@@ -348,6 +348,16 @@ pub async fn gnome_extension_remove() -> Result<ExtensionState, String> {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) fn sign_out() -> Result<(), String> {
+    client::sign_out()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn sign_out() -> Result<(), String> {
+    Err("Sign out from your system’s menu.".into())
+}
+
+#[cfg(target_os = "linux")]
 fn install_now() -> Result<ExtensionState, String> {
     if let ExtensionState::Unsupported { .. } | ExtensionState::NotNeeded = current_state() {
         return Err("Nimble's GNOME extension needs GNOME 50 or 51 on Wayland.".into());

@@ -3,7 +3,7 @@ import type { ShortcutValue, TilingSettings, WorkspaceLayer } from "./tiling";
 
 export type KeyCell =
   | { kind: "switch" | "send"; workspace: string }
-  | { kind: "previous" | "next" | "back" }
+  | { kind: "previous" | "next" | "back" | "sendPrevious" | "sendNext" }
   | { kind: "window"; command: WindowCommand };
 
 export const WINDOW_COMMANDS = [
@@ -12,7 +12,16 @@ export const WINDOW_COMMANDS = [
   "join left", "join down", "join up", "join right",
   "previous", "next", "resize shrink", "resize grow", "balance",
   "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus",
-  "toggle-display-awake", "toggle-nimble",
+  "toggle-display-awake", "toggle-nimble", "show-keys", "service",
+  "focus-display next", "focus-display previous", "focus-display left", "focus-display right",
+  "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right",
+  "layout tiles", "layout accordion", "layout scrolling", "layout zones",
+  "column take-in", "column take-out", "column cycle-width", "column maximise", "column centre",
+  "snap left", "snap right", "snap top", "snap bottom",
+  "snap top-left", "snap top-right", "snap bottom-left", "snap bottom-right",
+  "snap left-third", "snap middle-third", "snap right-third", "snap left-two-thirds", "snap right-two-thirds",
+  "snap maximise", "snap centre", "snap shrink", "snap grow", "snap restore",
+  "snap previous-display", "snap next-display",
 ] as const;
 export type WindowCommand = typeof WINDOW_COMMANDS[number];
 
@@ -25,7 +34,20 @@ export const WINDOW_NAMES: Record<WindowCommand, string> = {
   balance: "Even out sizes", "toggle-layout": "Tiles or Accordion", "toggle-float": "Float or tile",
   "toggle-fullscreen": "Fill the display", flatten: "Flatten the layout", "close-others": "Close other windows",
   "bar-focus": "Focus the Workspace bar", "toggle-display-awake": "Keep the display awake",
-  "toggle-nimble": "Show or hide Nimble",
+  "toggle-nimble": "Show or hide Nimble", "show-keys": "Show your keys", service: "Service mode",
+  "focus-display next": "Focus next display", "focus-display previous": "Focus previous display",
+  "focus-display left": "Focus display left", "focus-display right": "Focus display right",
+  "send-to-display next": "Send to next display and follow", "send-to-display previous": "Send to previous display and follow",
+  "send-to-display left": "Send to display left", "send-to-display right": "Send to display right",
+  "layout tiles": "Tiles", "layout accordion": "Accordion", "layout scrolling": "Scrolling", "layout zones": "Zones",
+  "column take-in": "Take into column", "column take-out": "Take out of column", "column cycle-width": "Cycle widths",
+  "column maximise": "Maximise column", "column centre": "Centre column",
+  "snap left": "Left half", "snap right": "Right half", "snap top": "Top half", "snap bottom": "Bottom half",
+  "snap top-left": "Top left", "snap top-right": "Top right", "snap bottom-left": "Bottom left", "snap bottom-right": "Bottom right",
+  "snap left-third": "Left third", "snap middle-third": "Middle third", "snap right-third": "Right third",
+  "snap left-two-thirds": "Left two-thirds", "snap right-two-thirds": "Right two-thirds",
+  "snap maximise": "Maximise", "snap centre": "Centre", "snap shrink": "Make smaller", "snap grow": "Make larger",
+  "snap restore": "Restore size", "snap previous-display": "Move to previous display", "snap next-display": "Move to next display",
 };
 
 export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
@@ -37,6 +59,8 @@ export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
   "bar-focus": "Arrows move, Return switches, Esc leaves",
   "toggle-display-awake": "Press again to let the display sleep",
   "toggle-nimble": "Works with management off",
+  "show-keys": "Works with management off", service: "The next key runs a service mode command",
+  "column cycle-width": "Half, two-thirds, then your setting", "snap restore": "Back to where it was before Snap",
 };
 
 /** A window command's hint, with what only macOS adds. */
@@ -49,7 +73,7 @@ export function windowHint(command: WindowCommand, platform: Platform): string |
 
 export interface DeskBinding {
   prefix: "workspace-" | "desk-";
-  verb: "switch" | "next" | "previous" | "back" | "send" | "send-and-follow" | "move-all-then-switch";
+  verb: "switch" | "next" | "previous" | "back" | "send" | "send-and-follow" | "send-next" | "send-previous" | "move-all-then-switch";
   workspace?: string;
   noWrap: boolean;
 }
@@ -74,7 +98,7 @@ export function workspaceName(reference: string): string {
 export function workspaceRef(name: string): string {
   return idsByName.get(name) ?? name;
 }
-const STEPS = new Set(["next", "previous"]);
+const STEPS = new Set(["next", "previous", "send-next", "send-previous"]);
 
 export function parseDesk(text: string): DeskBinding | null {
   const trimmed = text.trim();
@@ -136,7 +160,7 @@ function hasModifier(chord: string): boolean {
   return parts.some((mod) => mod !== "shift") || !/^(?:[a-z0-9]|[,./;'\-=[\]\\`]|space)$/.test(main);
 }
 
-const RESERVED: Record<Platform, Record<string, string>> = {
+export const RESERVED: Record<Platform, Record<string, string>> = {
   macos: {
     "super+tab": "⌘ Tab", "shift+super+tab": "⌘ ⇧ Tab", "super+space": "⌘ Space", "control+space": "⌃ Space",
     "super+q": "⌘ Q", "super+h": "⌘ H", "super+m": "⌘ M", "super+w": "⌘ W", "alt+super+escape": "⌥ ⌘ Esc",
@@ -168,16 +192,17 @@ export function inWorkspaceLayer(chord: string, modifier: WorkspaceLayer["modifi
   return mods.includes(modifier.toLowerCase()) && mods.every((mod) => mod === modifier.toLowerCase() || mod === "shift");
 }
 
-function workspaceActionChords(settings: TilingSettings | null): Set<string> {
+export function workspaceActionChords(settings: TilingSettings | null): Set<string> {
   const layer = workspaceLayer(settings);
   return new Set(layer.items.map((item) => chordId(`${layer.modifier}+${item.key}`)));
 }
 
-/** The direct keys as they work here. Only macOS turns a legacy ⌥T Tiles or Accordion key into Cycle layout. */
-function directKeys(settings: TilingSettings | null, platform: Platform = "macos"): Record<string, ShortcutValue> {
+export function directKeys(settings: TilingSettings | null, platform: Platform = "macos"): Record<string, ShortcutValue> {
   const direct = settings?.shortcuts?.direct ?? {};
   if (platform !== "macos") return direct;
   const cycle = chordId(DEFAULT_CYCLE_LAYOUT);
+  const names = (value: unknown) => typeof value === "string" && value.trim() === "cycle-layout";
+  if (Object.values(direct).some(names) || Object.values(settings?.shortcuts?.service ?? {}).some(names)) return direct;
   const legacy = Object.entries(direct).find(([key, value]) => chordId(key) === cycle
     && typeof value === "string" && ["toggle-layout", "choose-layout"].includes(value.trim()));
   return legacy ? { ...direct, [legacy[0]]: "cycle-layout" } : direct;
@@ -189,6 +214,10 @@ function fits(cell: Exclude<KeyCell, { kind: "window" }>, binding: DeskBinding):
       return binding.verb === "switch" && binding.workspace === cell.workspace;
     case "send":
       return binding.verb === "send-and-follow" && binding.workspace === cell.workspace;
+    case "sendPrevious":
+      return binding.verb === "send-previous";
+    case "sendNext":
+      return binding.verb === "send-next";
     default:
       return binding.verb === cell.kind;
   }
@@ -225,7 +254,7 @@ export function wrapState(settings: TilingSettings | null, platform: Platform = 
   return steps.some((binding) => binding.noWrap) ? "mixed" : "wrap";
 }
 
-function command(cell: KeyCell, prefix: DeskBinding["prefix"], stop: boolean): string {
+export function commandFor(cell: KeyCell, prefix: DeskBinding["prefix"], stop: boolean): string {
   switch (cell.kind) {
     case "window":
       return cell.command;
@@ -235,6 +264,10 @@ function command(cell: KeyCell, prefix: DeskBinding["prefix"], stop: boolean): s
       return `${prefix}send-and-follow ${workspaceRef(cell.workspace)}`;
     case "back":
       return `${prefix}back`;
+    case "sendPrevious":
+      return `${prefix}send-previous${stop ? " --no-wrap" : ""}`;
+    case "sendNext":
+      return `${prefix}send-next${stop ? " --no-wrap" : ""}`;
     default:
       return `${prefix}${cell.kind}${stop ? " --no-wrap" : ""}`;
   }
@@ -249,6 +282,9 @@ const WINDOW_WORDS: Record<string, string> = {
   "toggle-fullscreen": "makes the window fill the display", "close-others": "closes the other windows",
   reload: "reloads the tiling rules", service: "starts service mode", "bar-focus": "moves the keyboard to the Workspace bar",
   "toggle-display-awake": "keeps the display awake or lets it sleep", "toggle-nimble": "shows or hides Nimble",
+  "show-keys": "shows your keys", pause: "pauses window management",
+  "column take-in": "takes a window into the column", "column take-out": "takes the window out of the column",
+  "column cycle-width": "changes the column width", "column maximise": "makes the column fill the display", "column centre": "centres the column",
 };
 const DIRECTION_WORDS: Record<string, string> = { left: "to the left", right: "to the right", up: "above", down: "below" };
 
@@ -264,6 +300,8 @@ export function describe(value: ShortcutValue): string {
       case "next": return "goes to the next Workspace";
       case "previous": return "goes to the previous Workspace";
       case "back": return "goes back to the last Workspace";
+      case "send-next": return "sends the window to the next Workspace and follows";
+      case "send-previous": return "sends the window to the previous Workspace and follows";
     }
   }
   if (WINDOW_WORDS[value]) return WINDOW_WORDS[value];
@@ -272,6 +310,10 @@ export function describe(value: ShortcutValue): string {
   if (where && verb === "focus") return `focuses the window ${where}`;
   if (where && verb === "move") return `moves the window ${where}`;
   if (where && verb === "join") return `joins the window ${where}`;
+  if (verb === "focus-display") return `focuses the ${where ? "display" : direction} ${where ?? "display"}`;
+  if (verb === "send-to-display") return `sends the window to the ${where ? "display" : direction} ${where ?? "display"}`;
+  if (verb === "layout") return `switches the Workspace to ${WINDOW_NAMES[value as WindowCommand] ?? direction}`;
+  if (verb === "snap") return `snaps the window: ${(WINDOW_NAMES[value as WindowCommand] ?? direction).toLowerCase()}`;
   return `runs ${value}`;
 }
 
@@ -350,13 +392,13 @@ export function bind(settings: TilingSettings | null, cell: KeyCell, chord: stri
   let placed = false;
   for (const [existing, value] of Object.entries(directKeys(settings, platform))) {
     if (chordId(existing) === id) {
-      if (!placed) direct[existing] = command(cell, prefix, keepStop(value, stop));
+      if (!placed) direct[existing] = commandFor(cell, prefix, keepStop(value, stop));
       placed = true;
     } else if (!own.has(existing)) {
       direct[existing] = value;
     }
   }
-  if (!placed) direct[chord] = command(cell, prefix, stop);
+  if (!placed) direct[chord] = commandFor(cell, prefix, stop);
   return withDirect(settings, direct);
 }
 
@@ -381,7 +423,7 @@ export function setWrap(settings: TilingSettings | null, stop: boolean, platform
 export function cells(workspaces: string[]): KeyCell[] {
   return [
     ...workspaces.flatMap((workspace): KeyCell[] => [{ kind: "switch", workspace }, { kind: "send", workspace }]),
-    { kind: "previous" }, { kind: "next" }, { kind: "back" },
+    { kind: "previous" }, { kind: "next" }, { kind: "back" }, { kind: "sendPrevious" }, { kind: "sendNext" },
   ];
 }
 
@@ -460,7 +502,7 @@ export function renumber(settings: TilingSettings | null, workspaces: string[], 
         const digit = /^(?:Digit)?([1-9])$/i.exec(main);
         if (!digit || Number(digit[1]) === index + 1) continue;
         const to = [...parts, /^Digit/i.test(main) ? `Digit${index + 1}` : `${index + 1}`].join("+");
-        moves.push({ from: chord, to, value: command(cell, prefix, true), cell });
+        moves.push({ from: chord, to, value: commandFor(cell, prefix, true), cell });
       }
     }
   });

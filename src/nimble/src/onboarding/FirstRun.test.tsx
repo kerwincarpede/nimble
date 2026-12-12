@@ -1,598 +1,391 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { GnomeExtensionState } from "../app/gnomeExtension";
 import { HostContext, type Host } from "../app/platform";
 import type { View } from "../app/Toolbar";
-import type { LeaderRequest } from "../leader/api";
-import type { Leader, LeaderConfig, LeaderStatus } from "../leader/types";
+import type { LeaderConfig, LeaderStatus } from "../leader/types";
 import { LeadersContext, useLeaderStore } from "../leader/useLeaders";
-import type { Permissions } from "../runtime/types";
+import type { ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../live-workspaces/api";
+import type { TilingSettings } from "../live-workspaces/tiling";
+import type { KeyLayout, Permissions } from "../runtime/types";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
-import type { WorkspaceConfig, WorkspaceSnapshot } from "../workspace/api";
-import { WorkspacesContext, useWorkspaceStore } from "../workspace/useWorkspaces";
-import { SETUP_DISMISSED_KEY, setupDismissed } from "./dismissed";
+import { forgetInstalledApps } from "../workspace/apps";
+import { useWorkspaceStore, WorkspacesContext } from "../workspace/useWorkspaces";
+import { setupDismissed, setupResumes, tilesLater } from "./dismissed";
 import FirstRun from "./FirstRun";
 
 const MAC: Host = { platform: "macos", wayland: false };
+const WINDOWS: Host = { platform: "windows", wayland: false };
+const X11: Host = { platform: "linux", wayland: false };
+const WAYLAND: Host = { platform: "linux", wayland: true };
+const LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false };
+const APPS = ["Calendar", "Firefox", "Terminal"].map((name) => ({ name, app: { name } }));
 
-const STATUS: LeaderStatus = {
-  defaultTrigger: null,
-  error: null,
-  suggestions: ["Control+Alt+Space"],
-  nativeInput: true,
-  portal: { state: "notUsed" },
-};
-
-function snapshot(config: WorkspaceConfig, revision = "w1"): WorkspaceSnapshot {
-  return { folder: "/config", revision, recoveredFrom: null, config, profileErrors: {} };
-}
+const row = (name: string): NamedWorkspace => ({ name, color: null, display: "", keys: [], benches: [], commands: [], enter: [], leave: [] });
 
 interface Options {
-  leaders?: Leader[];
-  status?: Partial<LeaderStatus>;
+  layout?: Partial<KeyLayout>;
   permissions?: Permissions;
-  saveConfig?: (request: Extract<LeaderRequest, { kind: "saveConfig" }>) => void;
-  recordTrigger?: () => void;
-  openLeader?: () => void;
-  openPermission?: () => void;
-  checkPermissions?: () => void;
-  loadFails?: boolean;
+  listens?: boolean;
+  extension?: GnomeExtensionState;
+  ownership?: ManagementStatus["ownership"];
+  portal?: LeaderStatus["portal"];
 }
 
 function backend(options: Options = {}) {
-  let permissions: Permissions = options.permissions ?? { accessibility: "allowed", inputMonitoring: "needed" };
-  let leaderRevision = 1;
-  let workspaces = snapshot({ profiles: [] });
+  const state = {
+    permissions: options.permissions ?? { accessibility: "notNeeded", inputMonitoring: "notNeeded" } as Permissions,
+    listens: options.listens ?? true,
+    extension: options.extension ?? { state: "notNeeded" } as GnomeExtensionState,
+    leaders: { leaders: [] } as LeaderConfig,
+    recording: false,
+  };
+  let revision = 1;
+  let value: WorkspaceSnapshot = {
+    folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
+    workspaces: [], overlay: "", tiling: null, leaderKeys: [],
+    status: { ownership: options.ownership ?? "disabled", enabled: false, permission: true, workspaceMode: "focus", displays: [] },
+  };
+  const bump = (change: Partial<WorkspaceSnapshot>) => (value = { ...value, ...change, revision: `r${++revision}` });
   const calls = mockCommands({
-    leader_request: ({ request }) => {
+    gnome_extension: () => state.extension,
+    gnome_extension_install: () => (state.extension = { state: "signInNeeded" } as GnomeExtensionState),
+    "plugin:process|restart": () => null,
+    live_workspace_request: ({ request }) => {
       switch (request.kind) {
-        case "load":
-          if (options.loadFails) throw new Error("No configuration");
-          return { config: { leaders: options.leaders ?? [] }, revision: "r1", recoveredFrom: null };
-        case "status":
-          return { ...STATUS, ...options.status };
-        case "saveConfig":
-          options.saveConfig?.(request);
-          leaderRevision += 1;
-          return { revision: `r${leaderRevision}` };
-        case "recordTrigger":
-          options.recordTrigger?.();
+        case "load": return value;
+        case "status": return value.status;
+        case "recordKeys":
+          state.recording = request.recording;
           return null;
-        case "open":
-          options.openLeader?.();
-          return null;
-        default:
-          throw new Error(`Unexpected ${request.kind}`);
+        case "edit": {
+          expect(request.basedOn).toBe(value.revision);
+          const { edit } = request;
+          const rows = [...value.workspaces];
+          if (edit.kind === "create") rows.splice(edit.position ?? rows.length, 0, row(edit.name));
+          return bump({ workspaces: rows });
+        }
+        case "manage": {
+          if (request.action !== "enable") throw new Error(`Unexpected ${JSON.stringify(request.action)}`);
+          if (value.status.ownership === "unsupported") throw new Error("unsupported");
+          if (state.permissions.accessibility === "needed" || (state.extension.state !== "ready" && state.extension.state !== "notNeeded")) throw new Error("permissionRequired");
+          return bump({ status: { ...value.status, enabled: true, ownership: "manager" } });
+        }
+        default: throw new Error(`Unexpected live ${request.kind}`);
       }
     },
     runtime_request: ({ request }) => {
-      if (request.kind === "permissions") {
-        options.checkPermissions?.();
-        return permissions;
+      switch (request.kind) {
+        case "keyLayout": return { ...LAYOUT, ...options.layout };
+        case "permissions": return state.permissions;
+        case "openPermission":
+          state.permissions = { ...state.permissions, [request.which]: "allowed" };
+          return null;
+        case "prepareRestart":
+        case "signOut": return null;
+        case "saveNamespace":
+          expect(request.basedOn).toBe(value.revision);
+          bump({ tiling: request.value as TilingSettings });
+          return { revision: value.revision };
+        default: throw new Error(`Unexpected runtime ${request.kind}`);
       }
-      if (request.kind === "openPermission") {
-        options.openPermission?.();
-        permissions = { ...permissions, [request.which]: "allowed" };
-        return null;
+    },
+    leader_request: ({ request }) => {
+      switch (request.kind) {
+        case "load": return { config: state.leaders, revision: "r1", recoveredFrom: null };
+        case "status": return { error: null, suggestions: ["Control+Alt+Space"], nativeInput: state.listens, portal: options.portal ?? { state: "notUsed" } };
+        case "saveConfig":
+          state.leaders = request.config;
+          bump({ leaderKeys: request.config.leaders.filter(({ trigger }) => trigger.mode === "shortcut").map(({ name, trigger }) => ({ name, key: trigger.key })) });
+          return { revision: "r2" };
+        case "recordTrigger":
+        case "setHyper": return null;
+        default: throw new Error(`Unexpected leader ${request.kind}`);
       }
-      if (request.kind === "revision") return "r1";
-      throw new Error(`Unexpected ${request.kind}`);
     },
     workspace_request: ({ request }) => {
       switch (request.kind) {
-        case "displays":
-          return { platform: "macos", displays: [], wayland: false, unavailable: null };
-        case "load":
-          return workspaces;
-        case "save":
-          workspaces = snapshot(request.config, "w2");
-          return workspaces;
-        case "openWindows":
-          return { available: false, reason: "Capture needs Accessibility.", displays: [], windows: [] };
-        case "checkApps":
-          return request.apps.map(() => true);
-        default:
-          throw new Error(`Unexpected ${request.kind}`);
+        case "displays": return { platform: "macos", displays: [], wayland: false, unavailable: null };
+        case "load": return { folder: "/test/nimble", revision: "w1", recoveredFrom: null, config: { profiles: [] }, profileErrors: {} };
+        case "openWindows": return { available: false, reason: "Not here", displays: [], windows: [] };
+        case "apps": return APPS as never;
+        default: throw new Error(`Unexpected workspace ${request.kind}`);
       }
     },
   });
-  return calls;
+  return { calls, state, snapshot: () => value };
 }
 
-function Harness({ onDone }: { onDone: (next: View) => void }) {
+function Harness({ resume, onDone }: { resume?: boolean; onDone: (next: View) => void }) {
   const leaders = useLeaderStore();
   const workspaces = useWorkspaceStore();
   return (
     <WorkspacesContext.Provider value={workspaces}>
-      <LeadersContext.Provider value={leaders}>
-        <FirstRun onDone={onDone} />
-      </LeadersContext.Provider>
+      <LeadersContext.Provider value={leaders}><FirstRun resume={resume} onDone={onDone} /></LeadersContext.Provider>
     </WorkspacesContext.Provider>
   );
 }
 
-async function show(host: Host = MAC) {
+async function show(host: Host, resume = false) {
   const onDone = vi.fn<(next: View) => void>();
-  render(
-    <HostContext.Provider value={host}>
-      <Harness onDone={onDone} />
-    </HostContext.Provider>,
-  );
-  await act(async () => {});
-  return onDone;
+  const view = render(<HostContext.Provider value={host}><Harness resume={resume} onDone={onDone} /></HostContext.Provider>);
+  await screen.findByRole("dialog", { name: "Set up Nimble" });
+  return { onDone, ...view };
 }
 
-const sheet = () => screen.getByRole("dialog", { name: "Set up Nimble" });
-const rail = (text: string) => screen.getByLabelText(text);
-const requests = (calls: CommandCall[], kind: string) =>
-  calls.map((call) => (call.payload as { request?: { kind: string } } | undefined)?.request).filter((request) => request?.kind === kind);
-const savedConfigs = (calls: CommandCall[]) =>
-  requests(calls, "saveConfig").map((request) => request as Extract<LeaderRequest, { kind: "saveConfig" }>);
-
-async function next(user: UserEvent, name: RegExp | string = "Continue") {
-  await user.click(within(sheet()).getByRole("button", { name }));
-}
+const setup = () => within(screen.getByRole("dialog", { name: "Set up Nimble" }));
+const heading = (name: string) => screen.findByRole("heading", { name });
+const press = (user: UserEvent, name: string | RegExp) => user.click(setup().getByRole("button", { name }));
+const sent = (calls: CommandCall[], kind: string) => calls.filter(({ payload }) => (payload as { request?: { kind: string } } | undefined)?.request?.kind === kind);
+const direct = (tiling: TilingSettings | null) => tiling?.shortcuts?.direct ?? {};
 
 describe("FirstRun", () => {
-  beforeEach(() => localStorage.clear());
-
-  it("walks through every step and saves the chosen main leader", async () => {
-    const user = userEvent.setup();
-    const calls = backend();
-    const onDone = await show();
-    expect(rail("Step 1 of 5: Welcome")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Welcome to Nimble" })).toBeInTheDocument();
-    expect(within(sheet()).queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
-
-    await next(user, "Get started");
-    expect(rail("Step 2 of 5: Permissions")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Two permissions on macOS" })).toBeInTheDocument();
-    expect(screen.getByText("Allowed")).toBeInTheDocument();
-    expect(screen.getByText("Needed")).toBeInTheDocument();
-    expect(requests(calls, "openPermission")).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
-    await waitFor(() => expect(screen.getAllByText("Allowed")).toHaveLength(2));
-    expect(screen.queryByText(/Nimble checks again when you return\./)).not.toBeInTheDocument();
-    expect(requests(calls, "openPermission")).toEqual([{ kind: "openPermission", which: "inputMonitoring" }]);
-
-    await next(user, "Back");
-    expect(rail("Step 1 of 5: Welcome")).toBeInTheDocument();
-    await next(user, "Get started");
-    await next(user);
-
-    expect(rail("Step 3 of 5: Main leader")).toBeInTheDocument();
-    const tap = screen.getByRole("button", { name: /^Tap Right ⌘/ });
-    expect(tap).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Main leader: Tap Right ⌘. Click, then press a key." })).toHaveTextContent("Right ⌘");
-    const shortcut = screen.getByRole("button", { name: /⌃⌥SpaceShortcut/ });
-    await user.click(shortcut);
-    expect(shortcut).toHaveAttribute("aria-pressed", "true");
-    const hold = screen.getByRole("button", { name: /^Hold Space/ });
-    await user.click(hold);
-    expect(hold).toHaveAttribute("aria-pressed", "true");
-    expect(tap).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getAllByRole("status").some((status) => status.textContent === "Hold Space · click the key to choose another")).toBe(true);
-
-    await next(user);
-    await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
-    const [first] = savedConfigs(calls);
-    expect(first.basedOn).toBe("r1");
-    expect(first.config.leaders).toEqual([expect.objectContaining({ name: "Main", trigger: { key: "Space", mode: "hold", holdMs: 300 }, items: [] })]);
-
-    await next(user, "Not now");
-    expect(rail("Step 5 of 5: Done")).toBeInTheDocument();
-    expect(screen.getByText("Hold Space anywhere to open your menu.")).toBeInTheDocument();
-    expect(screen.getByText("Set up window management in Workspaces.")).toBeVisible();
-    expect(within(sheet()).queryByRole("button", { name: "Skip setup" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Try it now" }));
-    await waitFor(() => expect(requests(calls, "open")).toHaveLength(1));
-    const leaderId = savedConfigs(calls)[1].config.leaders[0].id;
-    expect(savedConfigs(calls)[1].basedOn).toBe("r2");
-    expect(requests(calls, "open")).toEqual([{ kind: "open", leaderId }]);
-
-    expect(setupDismissed()).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Go to Workspaces" }));
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
-    expect(savedConfigs(calls)).toHaveLength(3);
-    expect(localStorage.getItem(SETUP_DISMISSED_KEY)).toBe("1");
+  beforeEach(() => {
+    localStorage.clear();
+    forgetInstalledApps();
   });
 
-  it("saves the configuration as it is when setup is skipped early, inventing no key", async () => {
+  it.each([["Windows", WINDOWS], ["X11", X11]])("sets up tiling, four Workspaces, keys and a leader in one click on %s", async (_, host) => {
     const user = userEvent.setup();
-    const calls = backend();
-    const onDone = await show();
-    await next(user, "Skip setup");
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
-    expect(savedConfigs(calls)).toEqual([{ kind: "saveConfig", basedOn: "r1", config: { leaders: [] } }]);
-  });
-
-  it("keeps the chosen key when setup is skipped later, or the configuration as it is when that fails", async () => {
-    const user = userEvent.setup();
-    const existing: Leader = {
-      id: "main",
-      name: "Home",
-      trigger: { key: "Control+KeyK", mode: "shortcut", holdMs: 300 },
-      helpMode: "delayed",
-      helpDelayMs: 2000,
-      items: [],
-    };
-    let saves = 0;
-    const calls = backend({
-      leaders: [existing],
-      saveConfig: () => {
-        saves += 1;
-        if (saves === 2) throw new Error("That key is taken");
-      },
-    });
-    const onDone = await show();
-    await next(user, "Get started");
-    await next(user);
-    await user.click(screen.getByRole("button", { name: /^Hold Space/ }));
-    await next(user);
-    await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
-    await next(user, "Skip setup");
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
-    const held: LeaderConfig = { leaders: [{ ...existing, trigger: { key: "Space", mode: "hold", holdMs: 300 } }] };
-    expect(savedConfigs(calls).map((request) => [request.basedOn, request.config])).toEqual([
-      ["r1", held],
-      ["r2", held],
-      ["r2", held],
-    ]);
-  });
-
-  it("stays on the main leader step and says why when saving fails, and shows an existing leader's key", async () => {
-    const user = userEvent.setup();
-    const existing: Leader = {
-      id: "main",
-      name: "Home",
-      trigger: { key: "Control+KeyK", mode: "shortcut", holdMs: 300 },
-      helpMode: "delayed",
-      helpDelayMs: 2000,
-      items: [],
-    };
-    let fail = true;
-    const calls = backend({
-      leaders: [existing],
-      saveConfig: () => {
-        if (fail) throw new Error("That key is taken");
-      },
-    });
-    await show();
-    await next(user, "Get started");
-    await next(user);
-    expect(screen.getByRole("button", { name: "Main leader: ⌃K. Click, then press a key." })).toBeInTheDocument();
-    await next(user);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Nimble couldn't save your leader.");
-    expect(rail("Step 3 of 5: Main leader")).toBeInTheDocument();
-
-    fail = false;
-    await next(user);
-    await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
-    expect(savedConfigs(calls).slice(-1)[0]?.config.leaders[0]).toEqual(existing);
-    await next(user, "Not now");
-    expect(screen.getByText("Press ⌃K anywhere to open your menu.")).toBeInTheDocument();
-
-    fail = true;
-    await user.click(screen.getByRole("button", { name: "Try it now" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Nimble couldn't save your leader.");
-    expect(requests(calls, "open")).toHaveLength(0);
-  });
-
-  it("says why Try it now couldn't open the menu", async () => {
-    const user = userEvent.setup();
-    const existing: Leader = { id: "main", name: "Home", trigger: { key: "Control+KeyK", mode: "shortcut", holdMs: 300 }, helpMode: "delayed", helpDelayMs: 2000, items: [] };
-    backend({ leaders: [existing], openLeader: () => { throw new Error("The leader menu isn't ready"); } });
-    await show();
-    await next(user, "Get started");
-    await next(user);
-    await next(user);
-    await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
-    await next(user, "Not now");
-    await user.click(screen.getByRole("button", { name: "Try it now" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The leader menu isn't ready");
-  });
-
-  it("records a key for the main leader", async () => {
-    const user = userEvent.setup();
-    let recordFails = false;
-    const calls = backend({
-      recordTrigger: () => {
-        if (recordFails) throw new Error("Recording is busy");
-      },
-    });
-    const onDone = await show();
-    await next(user, "Get started");
-    await next(user);
-    const cap = () => screen.getByRole("button", { name: /^(Main leader|Listening)/ });
-
-    await user.click(cap());
-    await waitFor(() => expect(cap()).toHaveAccessibleName("Listening. Press the key you want. Esc to stop."));
-    expect(requests(calls, "recordTrigger")).toEqual([{ kind: "recordTrigger", enabled: true }]);
-    expect(cap()).toHaveFocus();
-    expect(cap()).toHaveTextContent("…");
-
-    fireEvent.keyDown(cap(), { key: "Escape", code: "Escape" });
-    expect(cap()).toHaveAccessibleName("Main leader: Tap Right ⌘. Click, then press a key.");
-    await waitFor(() => expect(requests(calls, "recordTrigger")).toContainEqual({ kind: "recordTrigger", enabled: false }));
-    expect(sheet()).toBeInTheDocument();
-    expect(onDone).not.toHaveBeenCalled();
-
-    await user.click(cap());
-    await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
-    fireEvent.keyDown(cap(), { key: "k", code: "KeyK" });
-    expect(screen.getByRole("alert")).toHaveTextContent("Use Tab, Space, F1 to F19");
-    fireEvent.keyDown(cap(), { key: "F20", code: "F20" });
-    expect(screen.getByRole("alert")).toHaveTextContent("F20 cannot be captured for Tap or Hold");
-    fireEvent.keyDown(cap(), { key: "F5", code: "F5", repeat: true });
-    expect(cap()).toHaveAccessibleName(/^Listening/);
-    fireEvent.keyDown(cap(), { key: "F5", code: "F5" });
-    expect(cap()).toHaveAccessibleName("Main leader: Tap F5. Click, then press a key.");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    fireEvent.keyDown(cap(), { key: "F6", code: "F6" });
-    expect(cap()).toHaveAccessibleName("Main leader: Tap F5. Click, then press a key.");
-
-    await user.click(screen.getByRole("button", { name: /⌃⌥SpaceShortcut/ }));
-    await user.click(cap());
-    await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
-    fireEvent.keyDown(cap(), { key: "Shift", code: "ShiftLeft", shiftKey: true });
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(cap()).toHaveAccessibleName(/^Listening/);
-    fireEvent.keyDown(cap(), { key: "Unidentified", code: "Unidentified" });
-    expect(screen.getByRole("alert")).toHaveTextContent("Press the main key of the shortcut while holding any modifiers.");
-    await user.click(screen.getByRole("button", { name: /⌃⌥SpaceShortcut/ }));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    await user.click(cap());
-    await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
-    await user.keyboard("{Control>}j{/Control}");
-    expect(cap()).toHaveAccessibleName("Main leader: ⌃J. Click, then press a key.");
-
-    await user.click(cap());
-    await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
-    await user.click(within(sheet()).getByRole("heading", { name: "Choose your main leader" }));
-    expect(cap()).toHaveAccessibleName("Main leader: ⌃J. Click, then press a key.");
-
-    recordFails = true;
-    await user.click(cap());
-    expect(await screen.findByRole("alert")).toHaveTextContent("Recording is busy");
-
-    await next(user);
-    await waitFor(() => expect(savedConfigs(calls)).toHaveLength(1));
-    expect(savedConfigs(calls)[0].config.leaders[0].trigger).toEqual({ key: "Control+KeyJ", mode: "shortcut", holdMs: 300 });
-  });
-
-  it("records Right ⌘ independently of the backend's default trigger", async () => {
-    const user = userEvent.setup();
-    backend();
-    await show();
-    await next(user, "Get started");
-    await next(user);
-    await user.click(screen.getByRole("button", { name: /^Hold Space/ }));
-    const cap = () => screen.getByRole("button", { name: /^(Main leader|Listening)/ });
-    await user.click(cap());
-    await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
-    fireEvent.keyDown(cap(), { key: "Meta", code: "MetaRight", metaKey: true });
-    expect(cap()).toHaveAccessibleName("Main leader: Hold Right ⌘. Click, then press a key.");
-  });
-
-  it("records F24 on Windows from first-run setup", async () => {
-    const user = userEvent.setup();
-    backend();
-    await show({ platform: "windows", wayland: false });
-    await next(user, "Get started");
-    const cap = () => screen.getByRole("button", { name: /^(Main leader|Listening)/ });
-    await user.click(cap());
-    await waitFor(() => expect(cap()).toHaveAccessibleName(/^Listening/));
-    fireEvent.keyDown(cap(), { key: "F24", code: "F24" });
-    expect(cap()).toHaveAccessibleName("Main leader: Hold F24. Click, then press a key.");
-  });
-
-  it("needs a key before it continues when nothing is suggested", async () => {
-    const user = userEvent.setup();
-    backend({ status: { nativeInput: false, suggestions: [] } });
-    await show({ platform: "windows", wayland: false });
-    expect(rail("Step 1 of 4: Welcome")).toBeInTheDocument();
-    await next(user, "Get started");
-    expect(rail("Step 2 of 4: Main leader")).toBeInTheDocument();
-    const cap = screen.getByRole("button", { name: "Main leader: No key yet. Click, then press a key." });
-    expect(cap).toHaveTextContent("—");
-    expect(within(sheet()).getByRole("button", { name: "Continue" })).toBeDisabled();
-  });
-
-  it("explains shortcut approval on Wayland", async () => {
-    const user = userEvent.setup();
-    backend();
-    await show({ platform: "linux", wayland: true });
-    await next(user, "Get started");
-    expect(rail("Step 2 of 5: Shortcuts")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Approve one shortcut" })).toBeInTheDocument();
-    expect(screen.getByText(/Tap, Hold and Hyper need the keyboard helper/)).toBeInTheDocument();
-    expect(screen.queryByText(/need an X11 session/)).not.toBeInTheDocument();
-  });
-
-  it("explains shortcut approval on GNOME with Nimble's extension", async () => {
-    const user = userEvent.setup();
-    backend();
-    await show({ platform: "linux", wayland: false, waylandSession: true });
-    await next(user, "Get started");
-    expect(screen.getByRole("heading", { name: "Approve one shortcut" })).toBeInTheDocument();
-  });
-
-  it("leaves out the permissions step on X11", async () => {
-    const user = userEvent.setup();
-    backend();
-    await show({ platform: "linux", wayland: false });
-    await next(user, "Get started");
-    expect(rail("Step 2 of 4: Main leader")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /permission|shortcut/i })).not.toBeInTheDocument();
-  });
-
-  it("shows a permission that cannot be opened", async () => {
-    const user = userEvent.setup();
-    backend({
-      openPermission: () => {
-        throw new Error("System Settings is not available");
-      },
-    });
-    await show();
-    await next(user, "Get started");
-    await user.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("System Settings is not available");
-  });
-
-  it("goes to Benches after making the first Bench", async () => {
-    const user = userEvent.setup();
-    vi.spyOn(crypto, "randomUUID").mockReturnValue("1-2-3-4-5");
-    const calls = backend();
-    const onDone = await show();
-    await next(user, "Get started");
-    await next(user);
-    await next(user);
-    await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
-
-    await user.click(screen.getByRole("button", { name: /From what's open now/ }));
-    expect(screen.getByRole("dialog", { name: "Keep what you have open" })).toBeInTheDocument();
-    expect(await screen.findByText(/Capture needs Accessibility\./)).toBeInTheDocument();
-    await user.click(within(screen.getByRole("dialog", { name: "Keep what you have open" })).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog", { name: "Keep what you have open" })).not.toBeInTheDocument();
-    expect(sheet()).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Start blank/ }));
-    const dialog = screen.getByRole("dialog", { name: "Untitled Bench" });
-    expect(within(dialog).queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
-    await replaceText(user, within(dialog).getByLabelText("Name"), "Writing");
-    await user.click(within(dialog).getByRole("button", { name: /Next/ }));
-    await user.click(within(dialog).getByRole("button", { name: /Website/ }));
-    await replaceText(user, within(dialog).getByLabelText("Address"), "https://docs.example.com");
-    await user.click(within(dialog).getByRole("button", { name: "Add website" }));
-    await user.click(within(dialog).getByRole("button", { name: "Create Bench" }));
-
-    expect(screen.getAllByRole("dialog")).toEqual([sheet()]);
-    expect(rail("Step 5 of 5: Done")).toBeInTheDocument();
-    await waitFor(() => expect(requests(calls, "save")).toHaveLength(1));
-    expect(requests(calls, "save")[0]).toEqual({
-      kind: "save",
-      folder: "/config",
-      basedOn: "w1",
-      config: { profiles: [expect.objectContaining({ id: "1-2-3-4-5", name: "Writing", items: [expect.objectContaining({ label: "docs.example.com" })] })] },
-    });
-    await next(user, "Go to Benches");
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("workspaces"));
-  });
-
-  it("finishes without saving when the configuration could not load", async () => {
-    const user = userEvent.setup();
-    const calls = backend({ loadFails: true });
-    const onDone = await show();
-    await next(user, "Skip setup");
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
-    expect(savedConfigs(calls)).toHaveLength(0);
-  });
-
-  it("remembers that setup was skipped even when the configuration can't be saved", async () => {
-    const user = userEvent.setup();
-    const calls = backend({
-      saveConfig: () => {
-        throw new Error("The disk is full");
-      },
-    });
-    const onDone = await show();
-    await next(user, "Skip setup");
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
-    expect(savedConfigs(calls)).toHaveLength(1);
+    const { snapshot, state } = backend();
+    const { onDone } = await show(host);
+    await heading("Welcome to Nimble");
+    await press(user, "Quick start");
+    await heading("You’re set");
+    expect(snapshot().workspaces.map(({ name }) => name)).toEqual(["1", "2", "3", "4"]);
+    expect(snapshot().tiling?.layout).toBe("tiles");
+    expect(Object.values(direct(snapshot().tiling))).toEqual(expect.arrayContaining(["focus left", "move right"]));
+    expect(snapshot().status.enabled).toBe(true);
+    expect(state.leaders.leaders).toHaveLength(1);
+    expect(state.leaders.leaders[0].items).toEqual([]);
+    expect(screen.queryByRole("dialog", { name: "Allow Nimble to work" })).not.toBeInTheDocument();
+    expect(setupResumes()).toBe(true);
+    await press(user, /^Go to Workspaces/);
+    expect(onDone).toHaveBeenCalledWith("live-workspaces");
     expect(setupDismissed()).toBe(true);
+    expect(setupResumes()).toBe(false);
   });
 
-  it("skips setup from the close button or Esc, but not from a click outside", async () => {
+  it("goes through every step with Enter and saves the names and app keys chosen", async () => {
     const user = userEvent.setup();
-    backend();
-    const onDone = await show();
-    await user.click(screen.getByTestId("scrim"));
-    expect(onDone).not.toHaveBeenCalled();
-    within(sheet()).getByRole("button", { name: "Close" }).focus();
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
-    expect(setupDismissed()).toBe(true);
+    const { snapshot, state } = backend();
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    expect(await heading("How should windows open?")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await heading("Choose a key style");
+    await user.click(screen.getByRole("radio", { name: /^Vim/ }));
+    await user.keyboard("{Enter}");
+    await heading("Name your Workspaces");
+    const second = screen.getByRole("textbox", { name: "Workspace 2" });
+    await user.clear(second);
+    await user.type(second, "1{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Give each Workspace a different name.");
+    await user.clear(second);
+    await user.type(second, "Web{Enter}");
+    await heading("Leader and apps");
+    await user.click(await screen.findByRole("checkbox", { name: /Firefox/ }));
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    expect(snapshot().workspaces.map(({ name }) => name)).toEqual(["1", "Web", "3", "4"]);
+    expect(state.leaders.leaders[0].items.map(({ key }) => key)).toEqual(["f"]);
+    expect(snapshot().status.enabled).toBe(true);
   });
 
-  it("keeps Skip setup on every step before Done and goes to Workspaces without creating a workspace", async () => {
+  it("offers Snap keys when windows are left alone and never turns management on", async () => {
     const user = userEvent.setup();
-    const calls = backend();
-    const onDone = await show();
-    for (const name of ["Get started", "Continue", "Continue"]) {
-      expect(within(sheet()).getByRole("button", { name: "Skip setup" })).toBeVisible();
-      await next(user, name);
-      await waitFor(() => expect(within(sheet()).getByRole("button", { name: "Skip setup" })).toBeInTheDocument());
+    const { snapshot, calls } = backend();
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await user.click(screen.getByRole("radio", { name: "Leave my windows alone" }));
+    await press(user, /^Continue/);
+    await heading("Choose a key style");
+    expect(screen.queryByRole("radio", { name: /^Vim/ })).not.toBeInTheDocument();
+    await press(user, /^Continue/);
+    await heading("Leader and apps");
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    expect(Object.values(direct(snapshot().tiling))).toEqual(expect.arrayContaining(["snap left", "snap right"]));
+    expect(snapshot().workspaces).toEqual([]);
+    expect(sent(calls, "manage")).toEqual([]);
+  });
+
+  it("leaves everything unset when every step is skipped, and says what each skip does", async () => {
+    const user = userEvent.setup();
+    const { snapshot, state } = backend();
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    expect(setup().getByText("Skipping leaves your windows as they are.")).toBeVisible();
+    await press(user, "Skip this step");
+    expect(setup().getByText("Skipping leaves window keys unset.")).toBeVisible();
+    await press(user, "Skip this step");
+    expect(setup().getByText("Skipping leaves the leader and app keys unset.")).toBeVisible();
+    await press(user, "Skip this step");
+    await heading("You’re set");
+    expect(snapshot()).toMatchObject({ tiling: null, workspaces: [], status: { enabled: false } });
+    expect(state.leaders.leaders).toEqual([]);
+    expect(setup().getByText(/No keys yet/)).toBeVisible();
+  });
+
+  it("keeps four numbered Workspaces when that step is skipped", async () => {
+    const user = userEvent.setup();
+    const { snapshot } = backend();
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await press(user, /^Continue/);
+    await heading("Name your Workspaces");
+    await press(user, "Remove a Workspace");
+    expect(setup().getByText("Skipping makes 4 numbered Workspaces.")).toBeVisible();
+    await press(user, "Skip this step");
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    expect(snapshot().workspaces).toHaveLength(4);
+  });
+
+  it("moves the sample windows with real keys while Nimble's own keys are held back", async () => {
+    const user = userEvent.setup();
+    const { state } = backend();
+    await show(WINDOWS);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await heading("Choose a key style");
+    await waitFor(() => expect(state.recording).toBe(true));
+    const said = () => screen.getAllByRole("status").map(({ textContent }) => textContent).join(" ");
+    const before = said();
+    await user.keyboard("{Alt>}2{/Alt}");
+    expect(said()).not.toBe(before);
+    await press(user, /^Continue/);
+    await waitFor(() => expect(state.recording).toBe(false));
+  });
+
+  it("explains two-step setup where Nimble can't move windows", async () => {
+    const user = userEvent.setup();
+    const { snapshot, state } = backend({ ownership: "unsupported" });
+    const { onDone } = await show(WAYLAND);
+    expect(setup().getByText(/doesn’t let apps move windows/)).toBeVisible();
+    await press(user, /^Set it up my way/);
+    expect(screen.getByRole("list", { name: "Step 1 of 2: Leader and apps" })).toBeVisible();
+    await press(user, /^Finish/);
+    await heading("You’re set");
+    expect(snapshot().tiling).toBeNull();
+    expect(state.leaders.leaders).toHaveLength(1);
+    await press(user, /^Open Nimble/);
+    expect(onDone).toHaveBeenCalledWith("leaders");
+  });
+
+  it("asks for macOS permissions once, updates as each is allowed, then finishes", async () => {
+    const user = userEvent.setup();
+    const { calls } = backend({ permissions: { accessibility: "needed", inputMonitoring: "needed" } });
+    await show(MAC);
+    await press(user, "Quick start");
+    const dialog = within(await screen.findByRole("dialog", { name: "Allow Nimble to work" }));
+    expect(tilesLater()).toBe(true);
+    expect(dialog.getByText("Accessibility")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Open System Settings for Accessibility" }));
+    expect(await dialog.findByText("Allowed")).toBeVisible();
+    const listening = dialog.queryByRole("button", { name: "Open System Settings for Input Monitoring" });
+    if (listening) await user.click(listening);
+    await user.click(await dialog.findByRole("button", { name: "Continue" }));
+    expect(screen.queryByRole("dialog", { name: "Allow Nimble to work" })).not.toBeInTheDocument();
+    expect(sent(calls, "prepareRestart")).toEqual([]);
+  });
+
+  it("offers Restart only when a granted permission isn't active yet", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const { calls } = backend({ permissions: { accessibility: "needed", inputMonitoring: "needed" }, listens: false });
+      await show(MAC);
+      await press(user, /^Set it up my way/);
+      await press(user, /^Continue/);
+      await heading("Choose a key style");
+      await user.selectOptions(screen.getByRole("combobox", { name: "Modifier" }), "Hyper");
+      await press(user, /^Continue/);
+      await press(user, /^Continue/);
+      calls.length = 0;
+      await press(user, /^Finish/);
+      const dialog = within(await screen.findByRole("dialog", { name: "Allow Nimble to work" }));
+      expect(dialog.queryByRole("button", { name: "Restart Nimble" })).not.toBeInTheDocument();
+      await user.click(dialog.getByRole("button", { name: "Open System Settings for Accessibility" }));
+      await user.click(dialog.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
+      await act(() => vi.advanceTimersByTimeAsync(8000));
+      await user.click(await dialog.findByRole("button", { name: "Restart Nimble" }));
+      await waitFor(() => expect(calls.map(({ cmd }) => cmd)).toContain("plugin:process|restart"));
+      expect(sent(calls, "prepareRestart")).toHaveLength(1);
+      expect(setupResumes()).toBe(true);
+    } finally {
+      vi.useRealTimers();
     }
-    await waitFor(() => expect(rail("Step 4 of 5: First Bench")).toBeInTheDocument());
-    expect(screen.getByText(/This is optional\./)).toBeInTheDocument();
-    await next(user, "Skip setup");
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith("live-workspaces"));
-    expect(requests(calls, "save")).toHaveLength(0);
   });
 
-  it("marks steps as current, completed or upcoming, reopens completed ones and moves focus to each step", async () => {
+  it("installs the GNOME extension, then offers Sign out", async () => {
     const user = userEvent.setup();
-    backend();
-    await show();
-    expect(screen.getByText(", current step").parentElement).toHaveAttribute("aria-current", "step");
-    expect(within(sheet()).getByRole("button", { name: "Get started" })).toHaveFocus();
-    expect(screen.getByText("Step 1 of 5")).toBeInTheDocument();
-    expect(within(rail("Step 1 of 5: Welcome")).queryAllByRole("button")).toHaveLength(0);
-
-    await next(user, "Get started");
-    expect(screen.getByRole("heading", { name: "Two permissions on macOS" })).toHaveFocus();
-    await next(user);
-    expect(screen.getByRole("heading", { name: "Choose your main leader" })).toHaveFocus();
-    const steps = rail("Step 3 of 5: Main leader");
-    expect(within(steps).getAllByRole("button").map((button) => button.textContent)).toEqual(["Welcome, completed", "Permissions, completed"]);
-
-    await user.click(within(steps).getByRole("button", { name: /^Welcome/ }));
-    expect(rail("Step 1 of 5: Welcome")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Welcome to Nimble" })).toHaveFocus();
-    expect(within(rail("Step 1 of 5: Welcome")).getAllByRole("button")).toHaveLength(1);
-    await user.click(within(rail("Step 1 of 5: Welcome")).getByRole("button", { name: /^Permissions/ }));
-    expect(rail("Step 2 of 5: Permissions")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Two permissions on macOS" })).toHaveFocus();
+    const { calls } = backend({ layout: { gnome: true }, extension: { state: "notInstalled" } as GnomeExtensionState, ownership: "permissionRequired" });
+    await show(WAYLAND);
+    await press(user, "Quick start");
+    const dialog = within(await screen.findByRole("dialog", { name: "Allow Nimble to work" }));
+    await user.click(dialog.getByRole("button", { name: "Install for GNOME extension" }));
+    expect(await dialog.findByText("Sign in again")).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Sign out…" }));
+    await waitFor(() => expect(sent(calls, "signOut")).toHaveLength(1));
   });
 
-  it("checks permissions again on return and says when a check fails", async () => {
+  it("only asks other Wayland desktops to approve shortcuts", async () => {
     const user = userEvent.setup();
-    let fail = false;
-    const calls = backend({
-      permissions: { accessibility: "needed", inputMonitoring: "needed" },
-      checkPermissions: () => {
-        if (fail) throw new Error("Couldn't read permissions");
-      },
-    });
-    await show();
-    await next(user, "Get started");
-    expect(screen.getAllByText("Needed")).toHaveLength(2);
-    expect(screen.getByText(/allow them later in Settings → Permissions/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Open System Settings for Accessibility" }));
-    await waitFor(() => expect(screen.getAllByText("Needed")).toHaveLength(1));
+    backend({ portal: { state: "pending" } as LeaderStatus["portal"] });
+    await show(WAYLAND);
+    await press(user, "Quick start");
+    const dialog = within(await screen.findByRole("dialog", { name: "Allow Nimble to work" }));
+    expect(dialog.getAllByRole("listitem")).toHaveLength(1);
+    expect(dialog.getByText("Shortcuts")).toBeVisible();
+    expect(dialog.getByText("Waiting…")).toBeVisible();
+  });
 
-    const before = requests(calls, "permissions").length;
-    fireEvent.focus(window);
-    await waitFor(() => expect(requests(calls, "permissions")).toHaveLength(before + 1));
+  it("finishes setup after Not now and shows what is off with Review", async () => {
+    const user = userEvent.setup();
+    backend({ permissions: { accessibility: "needed", inputMonitoring: "needed" } });
+    await show(MAC);
+    await press(user, "Quick start");
+    await user.click(await screen.findByRole("button", { name: "Not now" }));
+    await heading("You’re set");
+    expect(setup().getByText(/Some permissions are still off/)).toBeVisible();
+    await press(user, "Review");
+    expect(screen.getByRole("dialog", { name: "Allow Nimble to work" })).toBeVisible();
+  });
 
-    fail = true;
-    await user.click(screen.getByRole("button", { name: "Check again" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't read permissions");
-    fail = false;
-    await user.click(screen.getByRole("button", { name: "Check again" }));
-    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  it("comes back at Done after a restart", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    const { unmount } = await show(WINDOWS);
+    await press(user, "Quick start");
+    await heading("You’re set");
+    unmount();
+    await show(WINDOWS, true);
+    expect(await heading("You’re set")).toBeVisible();
+    expect(setup().getByText("4 Workspaces · Tiles layout · Nimble keys")).toBeVisible();
+    expect(fake.snapshot().status.enabled).toBe(true);
+  });
 
-    expect(screen.getByText(/Nimble checks again when you return\./)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Open System Settings for Input Monitoring" }));
-    await waitFor(() => expect(screen.getAllByText("Allowed")).toHaveLength(2));
-    fireEvent.focus(window);
-    await waitFor(() => expect(screen.queryByText(/Nimble checks again when you return\./)).not.toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
+  it("suggests another modifier where Option types letters on macOS", async () => {
+    const user = userEvent.setup();
+    backend({ layout: { modifierTypes: true } });
+    await show(MAC);
+    await press(user, /^Set it up my way/);
+    await press(user, /^Continue/);
+    await heading("Choose a key style");
+    expect(screen.getByRole("combobox", { name: "Modifier" })).not.toHaveValue("Alt");
+  });
 
-    await next(user);
-    expect(rail("Step 3 of 5: Main leader")).toBeInTheDocument();
+  it("leaves everything off when setup is skipped", async () => {
+    const user = userEvent.setup();
+    const { snapshot, calls } = backend();
+    const { onDone } = await show(WINDOWS);
+    await press(user, "Skip setup");
+    expect(onDone).toHaveBeenCalledWith("live-workspaces");
+    expect(snapshot().tiling).toBeNull();
+    expect(sent(calls, "manage")).toEqual([]);
+    expect(setupDismissed()).toBe(true);
   });
 });

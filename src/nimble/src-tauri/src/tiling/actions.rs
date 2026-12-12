@@ -1,3 +1,4 @@
+use super::snap::Snap;
 use super::tree::{Container, InnerGaps, MIN_TILE, Mode, Node, Orientation, Rect, WindowId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6,6 +7,48 @@ pub enum Direction {
     Down,
     Up,
     Right,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Toward {
+    Previous,
+    Next,
+    Left,
+    Right,
+}
+
+impl Toward {
+    fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "previous" => Self::Previous,
+            "next" => Self::Next,
+            "left" => Self::Left,
+            "right" => Self::Right,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Column {
+    TakeIn,
+    TakeOut,
+    CycleWidth,
+    Maximise,
+    Centre,
+}
+
+impl Column {
+    fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "take-in" => Self::TakeIn,
+            "take-out" => Self::TakeOut,
+            "cycle-width" => Self::CycleWidth,
+            "maximise" => Self::Maximise,
+            "centre" => Self::Centre,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,9 +73,38 @@ pub enum Action {
     CycleLayout,
     ToggleDisplayAwake,
     ToggleNimble,
+    FocusDisplay(Toward),
+    SendToDisplay(Toward),
+    SetLayout(Mode),
+    Column(Column),
+    Snap(Snap),
+    ShowKeys,
 }
 
+pub const WINDOW_VERBS: [&str; 9] = [
+    "focus",
+    "move",
+    "resize",
+    "join",
+    "focus-display",
+    "send-to-display",
+    "layout",
+    "column",
+    "snap",
+];
+
 impl Action {
+    pub fn standing(self) -> bool {
+        matches!(self, Self::ToggleNimble | Self::ShowKeys | Self::Snap(_))
+    }
+
+    pub fn repeats(self) -> bool {
+        matches!(
+            self,
+            Self::Grow | Self::Shrink | Self::Snap(Snap::Grow | Snap::Shrink)
+        )
+    }
+
     pub fn parse(command: &str) -> Option<Self> {
         use Action::*;
         Some(match command {
@@ -53,8 +125,20 @@ impl Action {
             "cycle-layout" => CycleLayout,
             "toggle-display-awake" => ToggleDisplayAwake,
             "toggle-nimble" => ToggleNimble,
+            "show-keys" => ShowKeys,
+            "layout tiles" => SetLayout(Mode::Tiles),
+            "layout accordion" => SetLayout(Mode::Accordion),
+            "layout scrolling" => SetLayout(Mode::Scrolling),
+            "layout zones" => SetLayout(Mode::Zones),
             _ => {
                 let (verb, dir) = command.split_once(' ')?;
+                match verb {
+                    "focus-display" => return Toward::parse(dir).map(FocusDisplay),
+                    "send-to-display" => return Toward::parse(dir).map(SendToDisplay),
+                    "column" => return self::Column::parse(dir).map(Column),
+                    "snap" => return self::Snap::parse(dir).map(Snap),
+                    _ => {}
+                }
                 let dir = match dir {
                     "left" => Direction::Left,
                     "right" => Direction::Right,
@@ -73,13 +157,15 @@ impl Action {
     }
 }
 
-pub const DESK_COMMANDS: [&str; 7] = [
+pub const DESK_COMMANDS: [&str; 9] = [
     "desk-switch",
     "desk-next",
     "desk-previous",
     "desk-back",
     "desk-send",
     "desk-send-and-follow",
+    "desk-send-next",
+    "desk-send-previous",
     "desk-move-all-then-switch",
 ];
 
@@ -100,7 +186,10 @@ pub fn desk_needs_name(command: &str) -> bool {
 }
 
 pub fn desk_steps(command: &str) -> bool {
-    matches!(desk_verb(command), Some("desk-next" | "desk-previous"))
+    matches!(
+        desk_verb(command),
+        Some("desk-next" | "desk-previous" | "desk-send-next" | "desk-send-previous")
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -723,5 +812,48 @@ mod tests {
         tree.edit(Grow, 3, AREA, NO_GAPS, 0).unwrap();
         tree.edit(Balance, 3, AREA, NO_GAPS, 0).unwrap();
         assert_eq!(widths(&tree), vec![300, 300, 300]);
+    }
+
+    #[test]
+    fn display_layout_column_and_snap_commands_are_read_by_name() {
+        assert_eq!(
+            Action::parse("focus-display left"),
+            Some(FocusDisplay(Toward::Left))
+        );
+        assert_eq!(
+            Action::parse("send-to-display next"),
+            Some(SendToDisplay(Toward::Next))
+        );
+        assert_eq!(
+            Action::parse("layout scrolling"),
+            Some(SetLayout(Mode::Scrolling))
+        );
+        assert_eq!(
+            Action::parse("column cycle-width"),
+            Some(Action::Column(super::Column::CycleWidth))
+        );
+        assert!(matches!(
+            Action::parse("snap left-two-thirds"),
+            Some(Action::Snap(_))
+        ));
+        assert_eq!(Action::parse("show-keys"), Some(ShowKeys));
+        for unknown in [
+            "focus-display up",
+            "layout grid",
+            "column",
+            "snap everywhere",
+        ] {
+            assert_eq!(Action::parse(unknown), None, "{unknown}");
+        }
+    }
+
+    #[test]
+    fn only_snap_the_window_and_the_key_list_work_with_window_management_off() {
+        for command in ["snap left", "show-keys", "toggle-nimble"] {
+            assert!(Action::parse(command).unwrap().standing(), "{command}");
+        }
+        for command in ["focus left", "layout tiles", "focus-display next"] {
+            assert!(!Action::parse(command).unwrap().standing(), "{command}");
+        }
     }
 }

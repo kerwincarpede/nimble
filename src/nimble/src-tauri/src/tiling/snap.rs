@@ -1,0 +1,262 @@
+use std::collections::BTreeMap;
+
+use super::tree::{Rect, WindowId};
+
+const STEP: i32 = 25;
+const LEAST: i32 = 200;
+const REMEMBERED: usize = 200;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Snap {
+    LeftHalf,
+    RightHalf,
+    TopHalf,
+    BottomHalf,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    LeftThird,
+    MiddleThird,
+    RightThird,
+    LeftTwoThirds,
+    RightTwoThirds,
+    Maximise,
+    Centre,
+    Shrink,
+    Grow,
+    Restore,
+    PreviousDisplay,
+    NextDisplay,
+}
+
+const NAMES: [(&str, Snap); 20] = [
+    ("left", Snap::LeftHalf),
+    ("right", Snap::RightHalf),
+    ("top", Snap::TopHalf),
+    ("bottom", Snap::BottomHalf),
+    ("top-left", Snap::TopLeft),
+    ("top-right", Snap::TopRight),
+    ("bottom-left", Snap::BottomLeft),
+    ("bottom-right", Snap::BottomRight),
+    ("left-third", Snap::LeftThird),
+    ("middle-third", Snap::MiddleThird),
+    ("right-third", Snap::RightThird),
+    ("left-two-thirds", Snap::LeftTwoThirds),
+    ("right-two-thirds", Snap::RightTwoThirds),
+    ("maximise", Snap::Maximise),
+    ("centre", Snap::Centre),
+    ("shrink", Snap::Shrink),
+    ("grow", Snap::Grow),
+    ("restore", Snap::Restore),
+    ("previous-display", Snap::PreviousDisplay),
+    ("next-display", Snap::NextDisplay),
+];
+
+impl Snap {
+    pub fn parse(name: &str) -> Option<Self> {
+        NAMES
+            .iter()
+            .find_map(|(known, snap)| (*known == name).then_some(*snap))
+    }
+
+    pub fn frame(self, from: Rect, area: Rect) -> Option<Rect> {
+        let part = |x: (i32, i32, i32), y: (i32, i32, i32)| {
+            let cut = |start: i32, length: i32, (first, last, of): (i32, i32, i32)| {
+                let at = |n: i32| start + (i64::from(length) * i64::from(n) / i64::from(of)) as i32;
+                (at(first), at(last) - at(first))
+            };
+            let (x, width) = cut(area.x, area.width, x);
+            let (y, height) = cut(area.y, area.height, y);
+            Rect {
+                x,
+                y,
+                width,
+                height,
+            }
+        };
+        const ALL: (i32, i32, i32) = (0, 1, 1);
+        const FIRST: (i32, i32, i32) = (0, 1, 2);
+        const LAST: (i32, i32, i32) = (1, 2, 2);
+        Some(match self {
+            Self::LeftHalf => part(FIRST, ALL),
+            Self::RightHalf => part(LAST, ALL),
+            Self::TopHalf => part(ALL, FIRST),
+            Self::BottomHalf => part(ALL, LAST),
+            Self::TopLeft => part(FIRST, FIRST),
+            Self::TopRight => part(LAST, FIRST),
+            Self::BottomLeft => part(FIRST, LAST),
+            Self::BottomRight => part(LAST, LAST),
+            Self::LeftThird => part((0, 1, 3), ALL),
+            Self::MiddleThird => part((1, 2, 3), ALL),
+            Self::RightThird => part((2, 3, 3), ALL),
+            Self::LeftTwoThirds => part((0, 2, 3), ALL),
+            Self::RightTwoThirds => part((1, 3, 3), ALL),
+            Self::Maximise => area,
+            Self::Centre => {
+                let (width, height) = (from.width.min(area.width), from.height.min(area.height));
+                Rect {
+                    x: area.x + (area.width - width) / 2,
+                    y: area.y + (area.height - height) / 2,
+                    width,
+                    height,
+                }
+            }
+            Self::Grow => resized(from, area, STEP),
+            Self::Shrink => resized(from, area, -STEP),
+            Self::Restore | Self::PreviousDisplay | Self::NextDisplay => return None,
+        })
+    }
+}
+
+fn resized(from: Rect, area: Rect, step: i32) -> Rect {
+    let side = |start: i32, length: i32, low: i32, room: i32| {
+        let length = (length + 2 * step).clamp(LEAST.min(length).min(room), room);
+        let start = start - step;
+        (start.clamp(low, low + room - length), length)
+    };
+    let (x, width) = side(from.x, from.width, area.x, area.width);
+    let (y, height) = side(from.y, from.height, area.y, area.height);
+    Rect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+pub fn carry(frame: Rect, from: Rect, to: Rect) -> Rect {
+    let scale = |value: i32, from: i32, to: i32| {
+        (i64::from(value) * i64::from(to) / i64::from(from.max(1))) as i32
+    };
+    let width = scale(frame.width, from.width, to.width).clamp(1, to.width.max(1));
+    let height = scale(frame.height, from.height, to.height).clamp(1, to.height.max(1));
+    let x = to.x + scale(frame.x - from.x, from.width, to.width);
+    let y = to.y + scale(frame.y - from.y, from.height, to.height);
+    Rect {
+        x: x.clamp(to.x, to.x + (to.width - width).max(0)),
+        y: y.clamp(to.y, to.y + (to.height - height).max(0)),
+        width,
+        height,
+    }
+}
+
+#[derive(Default)]
+pub struct Originals(BTreeMap<WindowId, (Rect, Rect)>);
+
+impl Originals {
+    pub fn snapped(&mut self, id: WindowId, from: Rect, to: Rect) {
+        let original = match self.0.get(&id) {
+            Some((original, last)) if near(*last, from) => *original,
+            _ => from,
+        };
+        if self.0.len() >= REMEMBERED && !self.0.contains_key(&id) {
+            self.0.pop_first();
+        }
+        self.0.insert(id, (original, to));
+    }
+
+    pub fn restore(&mut self, id: WindowId) -> Option<Rect> {
+        self.0.remove(&id).map(|(original, _)| original)
+    }
+
+    pub fn retain(&mut self, open: impl Fn(WindowId) -> bool) {
+        self.0.retain(|id, _| open(*id));
+    }
+}
+
+fn near(a: Rect, b: Rect) -> bool {
+    const CLOSE: i32 = 24;
+    (a.x - b.x).abs() <= CLOSE
+        && (a.y - b.y).abs() <= CLOSE
+        && (a.width - b.width).abs() <= CLOSE
+        && (a.height - b.height).abs() <= CLOSE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: Rect = Rect {
+        x: 100,
+        y: 30,
+        width: 1000,
+        height: 701,
+    };
+    const FROM: Rect = Rect {
+        x: 200,
+        y: 100,
+        width: 400,
+        height: 300,
+    };
+
+    fn at(snap: &str) -> Rect {
+        Snap::parse(snap).unwrap().frame(FROM, AREA).unwrap()
+    }
+
+    fn rect(x: i32, y: i32, width: i32, height: i32) -> Rect {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn parts_share_their_edges_and_fill_the_display() {
+        assert_eq!(at("left"), rect(100, 30, 500, 701));
+        assert_eq!(at("right"), rect(600, 30, 500, 701));
+        assert_eq!(at("top"), rect(100, 30, 1000, 350));
+        assert_eq!(at("bottom"), rect(100, 380, 1000, 351));
+        assert_eq!(at("top-left"), rect(100, 30, 500, 350));
+        assert_eq!(at("bottom-right"), rect(600, 380, 500, 351));
+        assert_eq!(at("left-third"), rect(100, 30, 333, 701));
+        assert_eq!(at("middle-third"), rect(433, 30, 333, 701));
+        assert_eq!(at("right-third"), rect(766, 30, 334, 701));
+        assert_eq!(at("left-two-thirds"), rect(100, 30, 666, 701));
+        assert_eq!(at("right-two-thirds"), rect(433, 30, 667, 701));
+        assert_eq!(at("maximise"), AREA);
+        assert_eq!(at("centre"), rect(400, 230, 400, 300));
+    }
+
+    #[test]
+    fn growing_stops_at_the_display_and_shrinking_at_a_usable_size() {
+        assert_eq!(at("grow"), rect(175, 75, 450, 350));
+        assert_eq!(at("shrink"), rect(225, 125, 350, 250));
+        assert_eq!(Snap::Grow.frame(AREA, AREA), Some(AREA));
+        let small = rect(300, 300, 210, 180);
+        let next = Snap::Shrink.frame(small, AREA).unwrap();
+        assert_eq!((next.width, next.height), (200, 180));
+    }
+
+    #[test]
+    fn a_display_move_keeps_the_part_of_the_display() {
+        let other = rect(1100, 0, 2000, 1402);
+        assert_eq!(carry(at("right"), AREA, other), rect(2100, 0, 1000, 1402));
+    }
+
+    #[test]
+    fn restore_goes_back_to_before_the_first_snap_unless_the_window_was_moved() {
+        let mut originals = Originals::default();
+        originals.snapped(1, FROM, at("left"));
+        originals.snapped(1, at("left"), at("right"));
+        assert_eq!(originals.restore(1), Some(FROM));
+        assert_eq!(originals.restore(1), None);
+        originals.snapped(1, FROM, at("left"));
+        let dragged = rect(500, 400, 300, 300);
+        originals.snapped(1, dragged, at("left"));
+        assert_eq!(originals.restore(1), Some(dragged));
+        originals.snapped(1, FROM, at("left"));
+        originals.retain(|id| id != 1);
+        assert_eq!(originals.restore(1), None);
+    }
+
+    #[test]
+    fn every_name_reads_back() {
+        for (name, snap) in NAMES {
+            assert_eq!(Snap::parse(name), Some(snap));
+        }
+        assert_eq!(Snap::parse("middle"), None);
+    }
+}

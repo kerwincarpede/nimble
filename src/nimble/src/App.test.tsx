@@ -10,6 +10,7 @@ import App from "./App";
 import type { LeaderRequest } from "./leader/api";
 import type { Leader, LeaderConfig } from "./leader/types";
 import type { Host } from "./app/platform";
+import { SHOW_KEYS_EVENT } from "./runtime/api";
 import type { Platform } from "./runtime/types";
 import { emitTo } from "./test/emitTo";
 import { SWAY } from "./test/compositors";
@@ -462,9 +463,9 @@ describe("App", () => {
     backend({ firstRun: true });
     render(<App />);
     await ready("Ctrl+,");
-    await user.click(await screen.findByRole("button", { name: "Get started" }));
-    await user.click(await screen.findByRole("button", { name: /^Main leader: / }));
-    await screen.findByRole("button", { name: /^Listening/ });
+    await user.click(await screen.findByRole("button", { name: /^Set it up my way/ }));
+    await user.click(await screen.findByRole("button", { name: "Shortcut…" }));
+    await screen.findByRole("button", { name: /^Press keys/ });
     await user.keyboard("{Control>},{/Control}");
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
   });
@@ -506,13 +507,24 @@ describe("App", () => {
     expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument();
   });
 
-  it("shows setup on a computer that hasn't dismissed it, even when the folder has leaders, skipping the leader step", async () => {
+  it("doesn't open setup for someone who already has leaders or Benches", async () => {
     backend({ platform: "macos" });
     localStorage.removeItem("nimble.setupDismissed");
     render(<App />);
-    const setup = await screen.findByRole("dialog", { name: "Set up Nimble" });
-    expect(within(setup).queryByText("Main leader")).not.toBeInTheDocument();
-    expect(within(setup).getByText("Permissions")).toBeInTheDocument();
+    await ready("⌘ ,");
+    expect(await screen.findByRole("navigation", { name: "Sections" })).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument();
+  });
+
+  it("shows every key when the cheat sheet command runs and hides it when it runs again", async () => {
+    backend();
+    render(<App />);
+    await ready("Ctrl+,");
+    await act(() => emit(SHOW_KEYS_EVENT, { toggle: true }));
+    expect(await screen.findByRole("dialog", { name: "Your keys" })).toBeVisible();
+    expect(screen.getByRole("searchbox", { name: "Find a key or action" })).toHaveFocus();
+    await act(() => emit(SHOW_KEYS_EVENT, { toggle: true }));
+    expect(screen.queryByRole("dialog", { name: "Your keys" })).not.toBeInTheDocument();
   });
 
   it("remembers skipping setup when the configuration can't be saved", async () => {
@@ -536,40 +548,11 @@ describe("App", () => {
     backend({ firstRun: true });
     render(<App />);
     await ready("Ctrl+,");
-    await user.click(await screen.findByRole("button", { name: "Get started" }));
-    expect(await screen.findByRole("heading", { name: "Choose your main leader" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    await user.click(await screen.findByRole("button", { name: "Not now" }));
-    await user.click(await screen.findByRole("button", { name: "Go to Workspaces" }));
+    await user.click(await screen.findByRole("button", { name: "Quick start" }));
+    expect(await screen.findByRole("heading", { name: "You’re set" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open Nimble" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Set up Nimble" })).not.toBeInTheDocument());
-    expect(await screen.findByRole("heading", { name: "Make your first Workspace" })).toBeVisible();
-    expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
-  });
-
-  it("creates a Bench in setup and reloads it when Nimble reopens", async () => {
-    const user = userEvent.setup();
-    const calls = backend({ firstRun: true });
-    const { unmount } = render(<App />);
-    await ready("Ctrl+,");
-    await user.click(await screen.findByRole("button", { name: "Get started" }));
-    await user.click(await screen.findByRole("button", { name: "Continue" }));
-    await screen.findByRole("heading", { name: "Make your first Bench" });
-    await user.click(within(screen.getByRole("dialog", { name: "Set up Nimble" })).getByRole("button", { name: /Start blank/ }));
-    const dialog = screen.getByRole("dialog", { name: "Untitled Bench" });
-    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Writing");
-    await user.click(within(dialog).getByRole("button", { name: /Next/ }));
-    await user.click(within(dialog).getByRole("button", { name: /Website/ }));
-    await user.type(within(dialog).getByRole("textbox", { name: "Address" }), "https://docs.example.com");
-    await user.click(within(dialog).getByRole("button", { name: "Add website" }));
-    await user.click(within(dialog).getByRole("button", { name: "Create Bench" }));
-    await user.click(await screen.findByRole("button", { name: "Go to Benches" }));
-    expect(await screen.findByRole("button", { name: "Writing, 1 thing · no layout" })).toBeVisible();
-
-    unmount();
-    const reload = calls.length;
-    render(<App />);
-    expect(await screen.findByRole("button", { name: "Writing, 1 thing · no layout" })).toBeVisible();
-    expect(calls.slice(reload)).toContainEqual({ cmd: "workspace_request", payload: { request: { kind: "load" } } });
+    expect(within(sections()).getByRole("button", { name: "Leader Cuts" })).toHaveAttribute("aria-current", "page");
   });
 
   it("creates a Workspace and finds it again after returning from Benches", async () => {

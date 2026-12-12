@@ -10,6 +10,7 @@ pub(crate) mod restart;
 pub mod rule_edit;
 pub mod rules;
 pub mod scrolling;
+pub mod snap;
 mod strip;
 pub mod tree;
 pub(crate) mod zone_overlay;
@@ -1795,6 +1796,54 @@ pub(crate) fn display_of(screens: &[Screen], frame: Rect) -> Option<&Screen> {
         })
 }
 
+pub(crate) fn display_toward<'a>(
+    screens: &'a [Screen],
+    here: &str,
+    toward: actions::Toward,
+) -> Result<&'a Screen, String> {
+    use actions::Toward;
+    if screens.len() < 2 {
+        return Err("There is only one display.".into());
+    }
+    let mut ordered: Vec<&Screen> = screens.iter().collect();
+    ordered.sort_by_key(|screen| (screen.bounds().x, screen.bounds().y));
+    let index = ordered
+        .iter()
+        .position(|screen| screen.id == here)
+        .unwrap_or(0);
+    let count = ordered.len();
+    match toward {
+        Toward::Next => return Ok(ordered[(index + 1) % count]),
+        Toward::Previous => return Ok(ordered[(index + count - 1) % count]),
+        Toward::Left | Toward::Right => {}
+    }
+    let (x, y) = ordered[index].bounds().centre();
+    ordered
+        .into_iter()
+        .filter(|screen| {
+            let there = screen.bounds().centre().0;
+            if toward == Toward::Left {
+                there < x
+            } else {
+                there > x
+            }
+        })
+        .min_by_key(|screen| {
+            let (there_x, there_y) = screen.bounds().centre();
+            (i64::from(there_x - x).abs(), i64::from(there_y - y).abs())
+        })
+        .ok_or_else(|| {
+            format!(
+                "There is no display to the {}.",
+                if toward == Toward::Left {
+                    "left"
+                } else {
+                    "right"
+                }
+            )
+        })
+}
+
 pub(crate) fn screen_for(screens: &[Screen], frame: Rect) -> &Screen {
     display_of(screens, frame)
         .or_else(|| screens.iter().find(|s| s.primary))
@@ -2237,24 +2286,74 @@ impl Tiler {
         self.engine.workspace_modes.contains_key(key)
     }
 
+    fn focused_workspace(&self, current: &str) -> String {
+        self.focused()
+            .and_then(|id| self.engine.desks.members.get(&id))
+            .filter(|key| self.engine.desks.shown(key))
+            .map_or(current, String::as_str)
+            .to_owned()
+    }
+
     pub(crate) fn cycle_workspace_mode(
         &mut self,
         screens: &[Screen],
         config: &TilingConfig,
         current: &str,
     ) -> Result<(), String> {
-        let key = self
-            .focused()
-            .and_then(|id| self.engine.desks.members.get(&id))
-            .filter(|key| self.engine.desks.shown(key))
-            .map_or(current, String::as_str)
-            .to_owned();
+        let key = self.focused_workspace(current);
         let current = self.engine.current_mode(screens, config, &key);
-        let next = config.next_layout(current);
-        if next == current {
+        self.set_shown_mode(screens, config, &key, config.next_layout(current))
+    }
+
+    pub(crate) fn choose_workspace_mode(
+        &mut self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        current: &str,
+        mode: tree::Mode,
+    ) -> Result<(), String> {
+        let key = self.focused_workspace(current);
+        self.set_shown_mode(screens, config, &key, mode)
+    }
+
+    fn set_shown_mode(
+        &mut self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        key: &str,
+        next: tree::Mode,
+    ) -> Result<(), String> {
+        if next == self.engine.current_mode(screens, config, key) {
             return Ok(());
         }
-        self.change_workspace_mode(screens, config, &key, Some(next))
+        self.change_workspace_mode(screens, config, key, Some(next))
+    }
+
+    pub(crate) fn focus_on_display(
+        &mut self,
+        screen: &Screen,
+        screens: &[Screen],
+    ) -> Result<(), String> {
+        let ids: Vec<WindowId> = self
+            .observed
+            .iter()
+            .filter(|window| !self.engine.parked.contains(&window.id))
+            .filter(|window| display_of(screens, window.frame).is_some_and(|s| s.id == screen.id))
+            .map(|window| window.id)
+            .collect();
+        let id = self
+            .desktop
+            .frontmost(&ids)
+            .or_else(|| ids.first().copied())
+            .ok_or_else(|| format!("There are no windows on {}.", screen.name))?;
+        self.desktop.focus(id)
+    }
+
+    pub(crate) fn holds(&self, id: WindowId) -> bool {
+        self.engine
+            .windows
+            .get(&id)
+            .is_some_and(|window| window.tree.is_some())
     }
 
     pub(crate) fn floats_window(&self, id: WindowId, config: &TilingConfig) -> bool {
@@ -3242,6 +3341,11 @@ impl Tiler {
                 self.move_between_zones(&key, id, direction, screens)?;
                 self.finish_action(screens, observed, config);
                 return Ok(());
+            }
+            if let actions::Action::Column(_) = action
+                && !self.engine.scrolls(&key)
+            {
+                return Err("Columns need the Scrolling layout.".into());
             }
             if action != Fullscreen && self.engine.scrolls(&key) {
                 if let Some(target) = self.engine.edit_strip(action, &key, id, screens, config)? {
@@ -4491,6 +4595,27 @@ mod tests {
         *clamp.lock().unwrap() = false;
         assert_eq!(tiler.place(&send, &screens), Ok(()));
         assert_eq!(tiler.place(&[], &screens), Ok(()));
+    }
+
+    #[test]
+    fn a_display_command_finds_the_display_beside_or_wraps_to_the_next() {
+        use actions::Toward;
+        let screens = [
+            screen("right", "Right", rect(900, 0, 900, 500), false),
+            screen("left", "Left", rect(-900, 0, 900, 500), false),
+            screen("main", "Main", rect(0, 0, 900, 500), true),
+        ];
+        let toward = |here, toward| display_toward(&screens, here, toward).map(|s| s.id.as_str());
+        assert_eq!(toward("main", Toward::Left), Ok("left"));
+        assert_eq!(toward("main", Toward::Right), Ok("right"));
+        assert_eq!(toward("main", Toward::Next), Ok("right"));
+        assert_eq!(toward("right", Toward::Next), Ok("left"));
+        assert_eq!(toward("left", Toward::Previous), Ok("right"));
+        assert_eq!(
+            toward("right", Toward::Right),
+            Err("There is no display to the right.".into())
+        );
+        assert!(display_toward(&screens[..1], "right", Toward::Next).is_err());
     }
 
     #[derive(Default)]

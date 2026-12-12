@@ -135,7 +135,7 @@ impl Desks {
         }
     }
 
-    fn active_on(&self, screen: &str, screens: &[Screen]) -> Option<&str> {
+    pub(super) fn active_on(&self, screen: &str, screens: &[Screen]) -> Option<&str> {
         let mut local = self
             .config
             .named
@@ -694,13 +694,13 @@ impl Desks {
         let count = self.config.named.len();
         let index = self.config.index(&current).unwrap_or(0);
         let name = match command {
-            "desk-next" => {
+            "desk-next" | "desk-send-next" => {
                 if count == 0 || (no_wrap && index + 1 >= count) {
                     return Ok(None);
                 }
                 &self.config.named[(index + 1) % count].name
             }
-            "desk-previous" => {
+            "desk-previous" | "desk-send-previous" => {
                 if count == 0 || (no_wrap && index == 0) {
                     return Ok(None);
                 }
@@ -721,7 +721,11 @@ impl Desks {
             .screen(screens)
             .ok_or("No display is available.")?;
         let stay = command == "desk-send";
-        let send = stay || command == "desk-send-and-follow";
+        let send = stay
+            || matches!(
+                command,
+                "desk-send-and-follow" | "desk-send-next" | "desk-send-previous"
+            );
         let all = command == "desk-move-all-then-switch";
         if send
             && !windows
@@ -914,7 +918,7 @@ impl Desks {
     }
 }
 
-fn move_to(window: &Observed, target: &Screen, screens: &[Screen]) -> Option<Move> {
+pub(super) fn move_to(window: &Observed, target: &Screen, screens: &[Screen]) -> Option<Move> {
     let (x, y) = window.frame.centre();
     if target.work_area.contains(x, y) {
         return None;
@@ -1869,5 +1873,46 @@ mod tests {
             );
         }
         assert_eq!(empty.current(), "");
+    }
+
+    #[test]
+    fn sending_to_the_next_workspace_follows_and_stops_at_the_last_one() {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::parse(Some(&json!({"named": [{"name": "1"}, {"name": "2"}]}))).unwrap(),
+            ..Default::default()
+        };
+        let windows = [window(1, "Editor", 10)];
+        desks.observe_with_mode(&windows, Some(1), &screens, true, &BTreeSet::new());
+        desks
+            .switch(
+                "desk-send-and-follow",
+                Some("1"),
+                false,
+                &windows,
+                Some(1),
+                &screens,
+            )
+            .unwrap();
+        desks
+            .switch("desk-send-next", None, true, &windows, Some(1), &screens)
+            .unwrap();
+        assert_eq!(desks.focus().0, "2");
+        assert_eq!(desks.view(&screens).members[&1], "2");
+        desks
+            .switch("desk-send-next", None, true, &windows, Some(1), &screens)
+            .unwrap();
+        assert_eq!(desks.focus().0, "2");
+        desks
+            .switch(
+                "desk-send-previous",
+                None,
+                true,
+                &windows,
+                Some(1),
+                &screens,
+            )
+            .unwrap();
+        assert_eq!(desks.view(&screens).members[&1], "1");
     }
 }

@@ -44,6 +44,8 @@ export const DESK_ACTIONS: { verb: DeskBinding["verb"]; name: string; named: boo
   { verb: "move-all-then-switch", name: "Move all windows", named: true },
   { verb: "previous", name: "Previous Workspace", named: false },
   { verb: "next", name: "Next Workspace", named: false },
+  { verb: "send-previous", name: "Send to previous and follow", named: false },
+  { verb: "send-next", name: "Send to next and follow", named: false },
   { verb: "back", name: "Last Workspace", named: false },
 ];
 
@@ -86,7 +88,7 @@ export function deskCommand(settings: TilingSettings, verb: DeskBinding["verb"],
   const prefix = desk?.prefix ?? commandPrefix(settings);
   if (DESK_ACTIONS.find((action) => action.verb === verb)?.named) return `${prefix}${verb} ${workspaceRef(workspace)}`;
   if (verb === "back") return `${prefix}back`;
-  const wraps = (desk?.verb === "next" || desk?.verb === "previous") && !desk.noWrap;
+  const wraps = !!desk && /next$|previous$/.test(desk.verb) && !desk.noWrap;
   return `${prefix}${verb}${wraps ? "" : " --no-wrap"}`;
 }
 

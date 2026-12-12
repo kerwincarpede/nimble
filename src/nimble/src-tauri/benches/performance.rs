@@ -387,6 +387,43 @@ fn bar_rows(criterion: &mut Criterion) {
     group.finish();
 }
 
+fn key_matching(criterion: &mut Criterion) {
+    let mut keys = Vec::new();
+    for number in 1..=9 {
+        keys.push((
+            format!("Alt+{number}"),
+            format!("workspace-switch {number}"),
+        ));
+        keys.push((
+            format!("Alt+Shift+{number}"),
+            format!("workspace-send-and-follow {number}"),
+        ));
+    }
+    for (key, direction) in [("H", "left"), ("J", "down"), ("K", "up"), ("L", "right")] {
+        keys.push((format!("Alt+{key}"), format!("focus {direction}")));
+        keys.push((format!("Alt+Shift+{key}"), format!("move {direction}")));
+    }
+    for (key, command) in [
+        ("Alt+BracketLeft", "previous"),
+        ("Alt+BracketRight", "next"),
+        ("Alt+Comma", "workspace-previous --no-wrap"),
+        ("Alt+Period", "workspace-next --no-wrap"),
+        ("Alt+O", "focus-display next"),
+        ("Alt+Shift+O", "send-to-display next"),
+        ("Alt+C", "toggle-display-awake"),
+        ("Alt+Shift+Slash", "show-keys"),
+    ] {
+        keys.push((key.into(), command.into()));
+    }
+    let keys: Vec<(&str, &str)> = keys
+        .iter()
+        .map(|(key, command)| (key.as_str(), command.as_str()))
+        .collect();
+    let mut press = nimble_lib::manager::key_matching_to_measure(&keys).expect("read the keys");
+    assert!(press() >= keys.len(), "every key runs a command");
+    criterion.bench_function("key-matching", |b| b.iter(|| black_box(press())));
+}
+
 fn configuration() -> (tempfile::TempDir, ConfigStore) {
     let folder = tempfile::tempdir().expect("create benchmark configuration folder");
     let store = ConfigStore::new(folder.path());
@@ -493,6 +530,7 @@ criterion_group!(
     drag_preview,
     glide_frame,
     bar_rows,
+    key_matching,
     config_load,
     tiling_config_read
 );

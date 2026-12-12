@@ -90,6 +90,38 @@ const key = (name: string) => screen.getByRole("button", { name: new RegExp(`^${
 describe("Keys", () => {
   beforeEach(() => localStorage.clear());
 
+  it("changes the key style, keeps the user's own key on a clash, and undoes it", async () => {
+    const user = userEvent.setup();
+    const before: TilingSettings = { shortcuts: { direct: { "Alt+J": "toggle-float" } } };
+    const { saves } = backend({ tiling: before });
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+    await open(user, /^Keys/);
+    await user.click(screen.getByRole("button", { name: "Change key style…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Change key style" }));
+    expect(dialog.getByRole("radio", { name: "Keep mine" })).toBeChecked();
+    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toMatchObject({ "Alt+J": "toggle-float", "Alt+L": "focus right" });
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].shortcuts?.direct).toEqual(before.shortcuts?.direct);
+  });
+
+  it("gives a clashing key to the style and moves the user's action to a free key", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+J": "close-others" } } } });
+    page();
+    await open(user, /^Keys/);
+    await user.click(screen.getByRole("button", { name: "Change key style…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Change key style" }));
+    await user.click(dialog.getByRole("radio", { name: /^Use / }));
+    await user.click(dialog.getByRole("button", { name: "Apply key style" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    const direct = saves[0].shortcuts?.direct ?? {};
+    expect(direct["Alt+J"]).toBe("focus left");
+    expect(Object.values(direct)).toContain("close-others");
+  });
+
   it("asks before clearing a single Workspace key, naming only Workspace keys", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+H": "focus left" } } } });
@@ -113,7 +145,7 @@ describe("Keys", () => {
     page(platform, platform === "linux");
     await open(user, /^Keys/);
     expect(screen.getByText(/These work anywhere while Nimble manages windows/)).toHaveTextContent("Esc cancels; Backspace clears.");
-    expect(screen.getByText("Works with management off")).toBeVisible();
+    expect(screen.getAllByText("Works with management off")).toHaveLength(2);
     expect(screen.queryByText(/Built in on macOS/)).toBeNull();
     expect(screen.queryByText(/If it has no shortcuts portal/) !== null).toBe(platform === "linux");
     for (const name of ["Focus the Workspace bar", "Choose Workspace layout"]) {

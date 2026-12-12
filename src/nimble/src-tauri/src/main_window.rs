@@ -9,6 +9,7 @@ pub const MANAGE_SETTING: &str = "manageNimble";
 
 /// Tells the page that the main window is coming back after it was hidden.
 pub const SHOWN_EVENT: &str = "main-window://shown";
+const SHOW_KEYS_EVENT: &str = "main-window://show-keys";
 
 static MANAGED: AtomicBool = AtomicBool::new(false);
 static HANDLE: AtomicU64 = AtomicU64::new(0);
@@ -384,6 +385,19 @@ pub fn show<R: Runtime>(app: &AppHandle<R>) {
         place(app);
         let _ = window.set_focus();
     }
+}
+
+pub fn show_keys<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    let was_focused = focused(app);
+    if !was_focused {
+        show(app);
+    }
+    app.emit_to(
+        crate::background::MAIN,
+        SHOW_KEYS_EVENT,
+        serde_json::json!({ "toggle": was_focused }),
+    )
+    .map_err(|error| error.to_string())
 }
 
 pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {

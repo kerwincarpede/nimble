@@ -26,6 +26,26 @@ pub enum Event {
     ExtensionChanged,
 }
 
+pub(super) fn sign_out() -> Result<(), String> {
+    const ASK_FIRST: u32 = 0;
+    wait(async {
+        zbus::connection::Builder::session()?
+            .method_timeout(CALL_TIMEOUT)
+            .build()
+            .await?
+            .call_method(
+                Some("org.gnome.SessionManager"),
+                "/org/gnome/SessionManager",
+                Some("org.gnome.SessionManager"),
+                "Logout",
+                &(ASK_FIRST,),
+            )
+            .await
+    })
+    .map(drop)
+    .map_err(|error| format!("Could not open the sign-out window. {error}"))
+}
+
 impl Event {
     pub fn from_signal(member: &str, focus: impl FnOnce() -> WindowId) -> Option<Self> {
         match member {

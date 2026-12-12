@@ -28,7 +28,7 @@ It is drawn on a 120 grid in `src/app/NimbleMark.tsx`:
 
 The logo is the mark beside the wordmark **nimble**: lowercase Instrument Sans at weight 650, tracked in to `-0.035em`, set at 0.92 of the mark's height with a gap of 0.3 of it. The i is dotless (`ı`) and dotted with its own stray tile: a small accent square, tilted like the one in the mark. `src/app/NimbleLogo.tsx` draws it as one image named "Nimble", so screen readers never spell out the wordmark.
 
-- The toolbar shows the logo with an 18 px mark; the first-run welcome shows it with a 64 px mark.
+- The toolbar shows the logo with an 18 px mark; the first-run welcome shows it with a 56 px mark.
 - Where the name is part of a sentence, write "Nimble" in plain text. The lowercase wordmark is only ever the logo.
 
 ### App icon
