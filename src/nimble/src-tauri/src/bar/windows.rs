@@ -1626,9 +1626,20 @@ fn wide(values: &[u16]) -> String {
 
 /// Measures every monitor, and marks the one a fullscreen app covers.
 fn monitors() -> Vec<Monitor> {
-    let mut found: Vec<Monitor> = Vec::new();
+    let mut measured: Vec<(Monitor, String)> = Vec::new();
     unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&raw mut found as isize));
+        let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&raw mut measured as isize));
+    }
+    let (mut found, connected): (Vec<Monitor>, Vec<(String, String)>) = measured
+        .into_iter()
+        .map(|(mut monitor, device_id)| {
+            let source = std::mem::take(&mut monitor.name);
+            (monitor, (source, device_id))
+        })
+        .unzip();
+    let names = crate::workspace::cached_display_names(&connected);
+    for (monitor, name) in found.iter_mut().zip(names) {
+        monitor.name = name;
     }
     found.sort_by_key(|monitor| !monitor.primary);
     if let Some((monitor, window)) = fullscreen_front() {
@@ -1696,28 +1707,23 @@ unsafe extern "system" fn collect(
             let device_id = wide(&device.DeviceID);
             let fallback = wide(&info.szDevice);
             let id = if found.as_bool() && !device_id.is_empty() {
-                device_id
+                device_id.clone()
             } else {
                 fallback.clone()
             };
-            let name = if found.as_bool() {
-                let model = wide(&device.DeviceString);
-                if model.is_empty() { fallback } else { model }
-            } else {
-                fallback
-            };
             let (mut dpi_x, mut dpi_y) = (96, 96);
             let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
-            let list = &mut *(data.0 as *mut Vec<Monitor>);
-            list.push(Monitor {
+            let list = &mut *(data.0 as *mut Vec<(Monitor, String)>);
+            let entry = Monitor {
                 id,
-                name,
+                name: fallback,
                 bounds: from_rect(info.monitorInfo.rcMonitor),
                 work: from_rect(info.monitorInfo.rcWork),
                 scale: f64::from(dpi_x.max(1)) / 96.0,
                 primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
                 full_screen: false,
-            });
+            };
+            list.push((entry, device_id));
         }
     }
     true.into()
