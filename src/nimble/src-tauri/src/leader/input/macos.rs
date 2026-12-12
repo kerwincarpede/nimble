@@ -217,7 +217,9 @@ fn accepts(key: u16, user_data: i64, source_pid: i64) -> bool {
 pub(super) fn start(driver: Driver) {
     std::thread::spawn(move || {
         loop {
-            run(&driver);
+            if crate::runtime::permissions::can_filter_keys() {
+                run(&driver);
+            }
             driver.capability(
             false,
             Some("Allow Nimble in Accessibility and Input Monitoring in System Settings to capture taps and holds.".into()),

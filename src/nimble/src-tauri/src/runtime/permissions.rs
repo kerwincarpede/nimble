@@ -86,6 +86,13 @@ pub fn request(which: Permission) -> Result<(), String> {
     }
 }
 
+/// Whether macOS lets Nimble filter keys. Starting a key listener without
+/// this access makes macOS show its own prompt, so check first.
+#[cfg(target_os = "macos")]
+pub fn can_filter_keys() -> bool {
+    macos::accessibility() || macos::post_events()
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use std::ffi::{CStr, c_char, c_void};
@@ -122,7 +129,7 @@ mod macos {
         }
     }
 
-    fn listen_function(name: &CStr) -> Option<unsafe extern "C" fn() -> bool> {
+    fn access_function(name: &CStr) -> Option<unsafe extern "C" fn() -> bool> {
         let symbol = unsafe { dlsym(DEFAULT, name.as_ptr()) };
         if symbol.is_null() {
             return None;
@@ -131,12 +138,17 @@ mod macos {
     }
 
     pub(super) fn input_monitoring() -> Option<bool> {
-        let preflight = listen_function(c"CGPreflightListenEventAccess")?;
+        let preflight = access_function(c"CGPreflightListenEventAccess")?;
         Some(unsafe { preflight() })
     }
 
+    pub(super) fn post_events() -> bool {
+        access_function(c"CGPreflightPostEventAccess")
+            .is_some_and(|preflight| unsafe { preflight() })
+    }
+
     pub(super) fn prompt_input_monitoring() {
-        if let Some(request) = listen_function(c"CGRequestListenEventAccess") {
+        if let Some(request) = access_function(c"CGRequestListenEventAccess") {
             unsafe { request() };
         }
     }
