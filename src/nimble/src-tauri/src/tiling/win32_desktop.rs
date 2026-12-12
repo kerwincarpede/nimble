@@ -632,6 +632,7 @@ impl Desktop for Win32Desktop {
 
     fn finished_glides(&mut self) -> Vec<(WindowId, Rect)> {
         let mut finished = self.glides.finished_glides();
+        self.placed.extend(finished.iter().copied());
         // Windows can report a drag once the window has already left its tile.
         finished.extend(
             picked_up().map(|(id, frame)| (id, self.placed.get(&id).copied().unwrap_or(frame))),
