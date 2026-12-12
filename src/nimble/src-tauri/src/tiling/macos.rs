@@ -203,6 +203,13 @@ fn window_number_result(
     }
 }
 
+fn sibling_number(read: Result<Option<u32>, IdentityError>) -> Result<Option<u32>, IdentityError> {
+    match read {
+        Err(IdentityError::Window { .. }) => Ok(None),
+        read => read,
+    }
+}
+
 fn session_away() -> bool {
     use core_foundation::dictionary::CFDictionary;
     let flag = |name: &str| {
@@ -1206,7 +1213,8 @@ fn match_number<T>(
             conflict |= identifier.as_deref().unwrap_or_default() != identity.identifier;
             conflict |= found.replace(element).is_some();
         } else if number.is_none() {
-            conflict = true;
+            conflict |= identity.identifier.is_empty()
+                || identifier.as_deref().unwrap_or_default() == identity.identifier;
         }
     }
     if !conflict {
@@ -1326,7 +1334,7 @@ fn eligible_identity_window(
         }
         wait_up_to(&element, timeout)?;
         let identifier = string(&element, "AXIdentifier").map_err(|_| unavailable())?;
-        let number = read_window_number(&element, Some(identity.number))?;
+        let number = sibling_number(read_window_number(&element, Some(identity.number)))?;
         Ok((element, number, identifier))
     });
     let Some(element) = match_number(identity, candidates, server_has_window)? else {
@@ -2204,6 +2212,45 @@ mod tests {
                 [Ok(((), Some(42), Some("_NS:31".into()))), Err(error)].into_iter(),
                 |_| unreachable!()
             ),
+            Err(IdentityError::Read(_))
+        ));
+    }
+
+    #[test]
+    fn an_unnumbered_window_with_another_identifier_never_hides_the_original() {
+        let key = key("FinderWindow");
+        let finder = |target: Option<u32>| {
+            target
+                .map(|n| Ok(((), Some(n), Some("FinderWindow".into()))))
+                .into_iter()
+                .chain([Ok((
+                    (),
+                    sibling_number(Err(IdentityError::Window {
+                        number: Some(42),
+                        reason: "macOS could not verify its window number.",
+                    }))?,
+                    None,
+                ))])
+                .collect::<Result<Vec<_>, IdentityError>>()
+        };
+        assert_eq!(
+            match_number(
+                &key,
+                finder(Some(42)).unwrap().into_iter().map(Ok),
+                |_| unreachable!()
+            )
+            .unwrap(),
+            Some(())
+        );
+        assert_eq!(
+            match_number(&key, finder(None).unwrap().into_iter().map(Ok), |_| Some(
+                false
+            ))
+            .unwrap(),
+            None
+        );
+        assert!(matches!(
+            sibling_number(Err(IdentityError::Read(ACCESSIBILITY.into()))),
             Err(IdentityError::Read(_))
         ));
     }
