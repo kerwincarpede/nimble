@@ -1253,12 +1253,12 @@ describe("Workspaces overview", () => {
     await waitFor(() => expect(overview).not.toBeInTheDocument());
   });
 
-  it("labels Workspace keys the way the bar's own system writes them", async () => {
+  it.each([["windows", "Alt+1"], ["linux", "Alt+1"], ["macos", "⌥1"]] as const)("shows a Workspace's shortcut with the key names of %s", async (platform, key) => {
     const user = userEvent.setup();
-    mockOverview("capsules", "windows");
+    mockOverview("capsules", platform);
     await user.click(await screen.findByRole("button", { name: "Workspace Code" }));
     const overview = await screen.findByRole("dialog", { name: "Workspaces overview" });
-    expect(within(overview).getByRole("button", { name: longName })).toHaveAccessibleDescription("1 window, Current, Alt+1");
+    expect(within(overview).getByRole("button", { name: longName })).toHaveAccessibleDescription(`1 window, Current, ${key}`);
   });
 
   it("moves along and between rows, reveals the card, and switches with Enter", async () => {

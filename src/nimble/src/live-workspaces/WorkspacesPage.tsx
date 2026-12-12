@@ -56,6 +56,13 @@ import "./scrolling.css";
 const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
 const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"] };
 
+/** Sentences for the codes the backend refuses a management change with. */
+const MANAGEMENT_REFUSALS: Record<string, string> = {
+  permissionRequired: "Window management needs Accessibility permission. Allow Nimble in Settings → Permissions.",
+  unsupported: "Window management isn’t available on this system.",
+  quitting: "Nimble is quitting.",
+};
+
 export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }: {
   start?: Page;
   request?: number;
@@ -213,7 +220,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       ] },
     });
     void saveSteps(steps).then((saved) => {
-      if (saved && digit) void saveSettings((settings) => bindDigit(settings, row.name, digit));
+      if (saved && digit) void saveSettings((settings) => bindDigit(settings, row.name, digit, platform));
     });
   };
   const moveWorkspace = (name: string, display: string, place: string) => {
@@ -251,7 +258,12 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         void reload();
         return false;
       }
-      setFailure({ message: String(error), kind: "management" });
+      const code = String(error);
+      const access = latest.current?.status?.access;
+      const message = code === "permissionRequired" && access && access !== "accessibility"
+        ? (access === "gnomeExtension" ? "Window management needs Nimble’s GNOME extension, which is off. Turn it on in Settings or GNOME’s Extensions app." : "Window management needs your desktop, which isn’t answering Nimble. Nimble tries again every few seconds.")
+        : MANAGEMENT_REFUSALS[code] ?? code;
+      setFailure({ message, kind: "management" });
       return false;
     }
   }, false);
@@ -500,7 +512,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
           keyDigit={macos || status.capabilities?.automation ? {
             value: switchDigit(tiling, row.name),
             free: freeDigits(tiling, snapshot.leaderKeys, platform, row.name),
-            onChange: (digit) => void saveSettings((settings) => (digit ? bindDigit(settings, row.name, digit) : unbindDigit(settings, row.name))),
+            onChange: (digit) => void saveSettings((settings) => (digit ? bindDigit(settings, row.name, digit, platform) : unbindDigit(settings, row.name, platform))),
           } : undefined} />
       </div>
     );
@@ -556,7 +568,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         second={<article ref={main} className="wp-main" data-fit={fit} aria-label="Open page">{currentPage()}</article>} />
       {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null}
-        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindDigit(settings, name, digit) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
+        onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindDigit(settings, name, digit, platform) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
         onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={() => void manage("recover")} />}
     </div>
   );

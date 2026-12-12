@@ -150,7 +150,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const [clearing, setClearing] = useState(false);
   const clearButton = useRef<HTMLButtonElement>(null);
   const [skipped, setSkipped] = useState<Planned[]>([]);
-  const wrap = wrapState(tiling);
+  const wrap = wrapState(tiling, platform);
   const [stopPreference, setStopPreference] = useState(true);
   const stop = wrap === null || wrap === "mixed" ? stopPreference : wrap === "stop";
   const wrapDisabled = wrap === null ? "Set a Previous or Next key first"
@@ -189,11 +189,11 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
     if (verdict.kind === "same") return;
     if (verdict.kind === "clash") return setClash({ cell, chord: verdict.chord, does: verdict.does });
     setClash(null);
-    void apply((current) => bind(current, cell, chord, stop), cellId(cell));
+    void apply((current) => bind(current, cell, chord, stop, platform), cellId(cell));
   };
   const cellProps = (cell: KeyCell) => {
     const id = cellId(cell);
-    const saved = chordsFor(tiling, cell);
+    const saved = chordsFor(tiling, cell, platform);
     const builtIn = cell.kind === "window" && cell.command === "toggle-nimble" && defaultToggleActive(tiling, platform)
       ? DEFAULT_TOGGLE_NIMBLE
       : cell.kind === "window" && cell.command === "cycle-layout" && defaultCycleActive(tiling, platform)
@@ -219,7 +219,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         holdKeys(true);
       },
       onRecord: (chord: string) => record(cell, chord),
-      onClear: () => { if (saved.length) void apply((current) => unbind(current, cell), id); },
+      onClear: () => { if (saved.length) void apply((current) => unbind(current, cell, platform), id); },
     };
   };
   const focusCell = (id: string) => [...document.querySelectorAll<HTMLButtonElement>("button[data-cell]")]
@@ -227,14 +227,14 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const inline = (cell: KeyCell) => {
     const id = cellId(cell);
     if (clash && cellId(clash.cell) === id) {
-      const old = chordsFor(tiling, cell)[0];
+      const old = chordsFor(tiling, cell, platform)[0];
       return (
         <div className="ws-clash" role="alert">
           <p>{keyLabel(clash.chord, platform)} already {clash.does}.</p>
           <button type="button" className="btn" disabled={disabled} onClick={() => {
             setClash(null);
             focusCell(id);
-            void apply((current) => bind(current, cell, clash.chord, stop), id);
+            void apply((current) => bind(current, cell, clash.chord, stop, platform), id);
           }}>Use it here</button>
           <button type="button" className="btn ghost" onClick={() => { setClash(null); focusCell(id); }}>{old ? `Keep ${keyLabel(old, platform)}` : "Cancel"}</button>
         </div>
@@ -243,8 +243,8 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
     if (notice?.cell === id) return <p className="ws-clash" role="alert"><Icon name="lock" /> {notice.text}</p>;
     return null;
   };
-  const bound = names.reduce((count, name) => count + chordsFor(tiling, { kind: "switch", workspace: name }).length + chordsFor(tiling, { kind: "send", workspace: name }).length, 0)
-    + (["previous", "next", "back"] as const).reduce((count, kind) => count + chordsFor(tiling, { kind }).length, 0);
+  const bound = names.reduce((count, name) => count + chordsFor(tiling, { kind: "switch", workspace: name }, platform).length + chordsFor(tiling, { kind: "send", workspace: name }, platform).length, 0)
+    + (["previous", "next", "back"] as const).reduce((count, kind) => count + chordsFor(tiling, { kind }, platform).length, 0);
   const suggest = (scope: "all" | "window") => {
     setClearing(false);
     setSkipped([]);
@@ -256,7 +256,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
   const adding = plan?.steps.filter((step) => !step.skipped).length ?? 0;
   const windowCell = (command: WindowCommand): KeyCell => ({ kind: "window", command });
   const lastName = names[names.length - 1];
-  const nextKey = chordsFor(tiling, { kind: "next" })[0];
+  const nextKey = chordsFor(tiling, { kind: "next" }, platform)[0];
 
   return (
     <div className="wp-page wp-keys">
@@ -264,9 +264,9 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         sub={`${works ? "These work anywhere while Nimble manages windows." : "Saved here and used where Nimble manages windows."} Choose a key, then press the keys you want. Esc cancels; ${platform === "macos" ? "Delete" : "Backspace"} clears.`}
         tools={<>
           {digitsOutOfOrder(tiling, names) && <button type="button" className="btn" disabled={disabled} onClick={() => {
-            setSkipped(renumber(tiling, names).skipped);
+            setSkipped(renumber(tiling, names, platform).skipped);
             focusOn(TITLE_ID);
-            void apply((current) => renumber(current, names).settings);
+            void apply((current) => renumber(current, names, platform).settings);
           }}>Match digit keys to the order</button>}
           <button type="button" className="btn" disabled={disabled} onClick={() => suggest("all")}>Use the suggested keys…</button>
           <button ref={clearButton} type="button" className="btn ghost" disabled={disabled || !bound} onClick={() => { setPlan(null); setClearing(true); }}>Clear Workspace keys…</button>
@@ -295,7 +295,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         <button type="button" className="btn danger" disabled={disabled} onClick={() => {
           setClearing(false);
           focusOn(TITLE_ID);
-          void apply((current) => clearAll(current, names));
+          void apply((current) => clearAll(current, names, platform));
         }}>Clear {plural(bound, "key")}</button>
         <button type="button" className="btn ghost" autoFocus onClick={() => { setClearing(false); clearButton.current?.focus(); }}>Keep</button>
       </section>}
@@ -343,7 +343,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
               <Segmented<"stop" | "wrap"> label="At the ends" size="sm" value={stop ? "stop" : "wrap"}
                 onChange={(value) => {
                   setStopPreference(value === "stop");
-                  void apply((current) => setWrap(current, value === "stop"));
+                  void apply((current) => setWrap(current, value === "stop", platform));
                 }}
                 options={[
                   { value: "stop", label: "Stop", disabled: wrapDisabled },
@@ -370,7 +370,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
             </table>
           </div>
           <div className="wp-singles">
-            {SINGLE_COMMANDS.filter((command) => offered(command, platform) || chordsFor(tiling, windowCell(command)).length).map((command) => {
+            {SINGLE_COMMANDS.filter((command) => offered(command, platform) || chordsFor(tiling, windowCell(command), platform).length).map((command) => {
               const cell = windowCell(command);
               const hint = windowHint(command, platform);
               return (

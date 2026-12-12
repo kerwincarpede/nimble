@@ -153,6 +153,15 @@ impl Desks {
             .map(|d| d.name.as_str())
     }
 
+    /// The Workspace `workspace-back` goes to.
+    pub(super) fn previous(&self) -> &str {
+        &self.previous
+    }
+
+    pub(super) fn set_previous(&mut self, previous: String) {
+        self.previous = previous;
+    }
+
     fn select(&mut self, name: &str, screens: &[Screen]) {
         let Some(index) = self.config.index(name) else {
             return;
@@ -182,7 +191,12 @@ impl Desks {
                 self.select_on(screen, desk);
             }
         }
+        let fresh = self.previous.is_empty();
         self.select(current, screens);
+        // A fresh start has no previous Workspace, not the first one it falls back to.
+        if fresh {
+            self.previous.clear();
+        }
     }
 
     fn select_on(&mut self, screen: &str, name: &str) {
@@ -387,6 +401,9 @@ impl Desks {
     }
 
     pub fn retarget(&mut self, old: &str, target: Option<&str>, removing: bool) {
+        if !removing && let Some(new) = target {
+            super::desk_config::rename_live_id(old, new);
+        }
         self.members.retain(|id, name| {
             if name != old {
                 return true;
@@ -405,6 +422,9 @@ impl Desks {
             if name == old {
                 *name = target.unwrap_or_default().into();
             }
+        }
+        if self.previous == self.current {
+            self.previous.clear();
         }
         for history in self.active.values_mut() {
             for name in history.iter_mut().filter(|name| *name == old) {
@@ -454,10 +474,20 @@ impl Desks {
         }
     }
 
-    pub fn replace_config(&mut self, config: Config, screens: &[Screen]) {
+    /// Returns whether the current Workspace moved to another display, so the
+    /// caller can select it there through a switch.
+    pub fn replace_config(&mut self, config: Config, screens: &[Screen]) -> bool {
         if self.config == config {
-            return;
+            return false;
         }
+        let current_display = |config: &Config| {
+            config
+                .index(self.current())
+                .and_then(|index| config.named[index].screen(screens))
+                .map(|screen| screen.id.clone())
+        };
+        let moved = current_display(&config)
+            .is_some_and(|display| Some(display) != current_display(&self.config));
         for (id, name) in &self.members {
             let display = |config: &Config| {
                 config
@@ -474,6 +504,7 @@ impl Desks {
         self.members.retain(|_, name| config.index(name).is_some());
         super::desk_config::remember_live_ids(&config.named);
         self.config = config;
+        moved
     }
 
     pub(super) fn summary(&self, screens: &[Screen]) -> Summary {
@@ -698,6 +729,10 @@ impl Desks {
                 .any(|w| Some(w.id) == focused && self.members.contains_key(&w.id))
         {
             return Err("No eligible window has focus.".into());
+        }
+        if stay && name == current && focused.is_some_and(|id| self.members.get(&id) == Some(&name))
+        {
+            return Ok(None);
         }
         let mut moves = Vec::new();
         for w in windows {
@@ -1337,6 +1372,91 @@ mod tests {
             desks
                 .switch("desk-send", Some("7"), false, &windows, Some(9), &screens)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn sending_a_window_to_the_workspace_it_is_on_keeps_it_focused() {
+        let windows = [window(1, "Editor", 10), window(2, "Editor", 20)];
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.observe(&windows, Some(2), &screens);
+        desks.observe(&windows, Some(1), &screens);
+        let sent = desks
+            .switch("desk-send", Some("1"), false, &windows, Some(1), &screens)
+            .unwrap();
+        assert!(sent.is_none_or(|sent| sent.focus.is_none_or(|id| id == 1)));
+        assert_eq!(desks.members[&1], "1");
+        assert_eq!(desks.last["1"].first(), Some(&1));
+    }
+
+    #[test]
+    fn a_renamed_workspace_keeps_its_id_for_event_commands() {
+        let screens = screens();
+        let config = |name: &str| {
+            Config::parse(Some(&json!({"named": [
+                {"id": "dev-tools", "name": name, "display": "ext"}
+            ]})))
+            .unwrap()
+        };
+        let mut desks = Desks::default();
+        desks.replace_config(config("Dev tools"), &screens);
+        assert_eq!(super::super::desk_config::live_id("Dev tools"), "dev-tools");
+
+        // The editor renames the running Workspace before it reloads the saved file.
+        desks.retarget("Dev tools", Some("Code"), false);
+        desks.config.named[0].name = "Code".into();
+        desks.replace_config(config("Code"), &screens);
+
+        assert_eq!(super::super::desk_config::live_id("Code"), "dev-tools");
+        assert_eq!(super::super::desk_config::live_name("dev-tools"), "Code");
+    }
+
+    #[test]
+    fn going_back_right_after_a_restart_does_not_jump_to_the_first_workspace() {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.restore_selection(&screens, &BTreeMap::new(), "3");
+        assert_eq!(desks.current(), "3");
+
+        assert_eq!(
+            desks
+                .switch("desk-back", None, false, &[], None, &screens)
+                .err()
+                .as_deref(),
+            Some("There is no previous Workspace.")
+        );
+        assert_eq!(desks.current(), "3");
+    }
+
+    #[test]
+    fn removing_the_previous_workspace_into_the_current_one_leaves_nothing_to_go_back_to() {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks
+            .switch("desk-switch", Some("2"), false, &[], None, &screens)
+            .unwrap();
+        desks
+            .switch("desk-switch", Some("3"), false, &[], None, &screens)
+            .unwrap();
+
+        desks.retarget("2", Some("3"), true);
+
+        assert_eq!(
+            desks
+                .switch("desk-back", None, false, &[], None, &screens)
+                .err()
+                .as_deref(),
+            Some("There is no previous Workspace.")
         );
     }
 

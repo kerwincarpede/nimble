@@ -45,7 +45,7 @@ use windows::{
                 GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetWindow,
                 GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
                 HWND_TOP, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-                PostMessageW, SET_WINDOW_POS_FLAGS, SW_RESTORE, SW_SHOWMINNOACTIVE,
+                PostMessageW, SET_WINDOW_POS_FLAGS, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
                 SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
                 SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
                 WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
@@ -353,16 +353,12 @@ impl Desktop for Win32Desktop {
                 size_of::<BOOL>() as u32,
             )
         };
-        let _ = unsafe {
-            ShowWindow(
-                window,
-                if minimise {
-                    SW_SHOWMINNOACTIVE
-                } else {
-                    SW_SHOWNOACTIVATE
-                },
-            )
+        let command = match win32::showing(minimise, crate::foreground::is_front(window)) {
+            win32::Showing::Restore => SW_SHOWNOACTIVATE,
+            win32::Showing::Minimise => SW_SHOWMINNOACTIVE,
+            win32::Showing::MinimiseFront => SW_MINIMIZE,
         };
+        let _ = unsafe { ShowWindow(window, command) };
         if minimise {
             self.hidden.insert(id);
         } else {

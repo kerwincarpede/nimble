@@ -8,7 +8,7 @@ use super::layout::{self, Frame, Geometry, Layout, Reservation};
 use super::registry::has_workspace_tab;
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea};
-use super::{Display, WindowSides};
+use super::{Display, WindowSides, Workspaces};
 
 /// One bar window to show, worked out from a display and the settings.
 pub(super) struct Screen {
@@ -141,6 +141,19 @@ pub(super) fn plan(
     all
 }
 
+/// `screens` without a rail's Workspace tab that would show no Workspaces,
+/// so its empty strip reserves no space. macOS leaves the tab out itself.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(super) fn without_empty_tabs(screens: Vec<Screen>, workspaces: &Workspaces) -> Vec<Screen> {
+    screens
+        .into_iter()
+        .filter(|screen| {
+            screen.display.layout != Layout::NotchTab.name()
+                || workspaces.has_content(&screen.display)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +231,49 @@ mod tests {
                 .iter()
                 .all(|screen| screen.display.layout != Layout::NotchTab.name())
         );
+    }
+
+    #[test]
+    fn a_rail_display_without_workspaces_gets_no_empty_workspace_tab() {
+        let mut saved = BarSettings::default();
+        saved.displays.insert(
+            "side".into(),
+            settings::DisplaySettings {
+                layout: Layout::RailLeft.name().into(),
+                ..settings::DisplaySettings::default()
+            },
+        );
+        let areas = || vec![area("main", false, true), area("side", false, false)];
+        let row = |display: &str| super::super::Workspace {
+            name: "Code".into(),
+            display_id: Some(display.into()),
+            showing: true,
+            focused: true,
+            windows: 1,
+        };
+        let tab_on_side = |workspaces: &Workspaces| {
+            without_empty_tabs(plan_for(areas(), &saved), workspaces)
+                .iter()
+                .any(|screen| {
+                    screen.display.id == "side" && screen.display.layout == Layout::NotchTab.name()
+                })
+        };
+
+        let elsewhere = Workspaces {
+            managing: true,
+            rows: vec![row("main")],
+        };
+        assert!(!tab_on_side(&elsewhere));
+        let kept = without_empty_tabs(plan_for(areas(), &saved), &elsewhere);
+        assert!(kept.iter().any(|screen| screen.display.id == "side"
+            && screen.display.layout == Layout::RailLeft.name()));
+
+        let here = Workspaces {
+            managing: true,
+            rows: vec![row("side")],
+        };
+        assert!(tab_on_side(&here));
+        assert!(tab_on_side(&Workspaces::default()));
     }
 
     #[test]

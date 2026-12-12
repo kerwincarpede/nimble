@@ -63,6 +63,10 @@ pub const CASES: &[(&str, Case)] = &[
     ("KDE Plasma: the zone editor covers a display", || {
         on_kwin(wayland::zone_editor)
     }),
+    (
+        "KDE Plasma: another virtual desktop and back keeps tile order and sizes",
+        || on_kwin(desktop_and_back),
+    ),
 ];
 
 pub const DRAWN_CASES: &[(&str, Case)] = &[
@@ -296,6 +300,45 @@ fn script(shell: &dyn Shell) -> Result<(), String> {
     wait_until("quitting removes the script", || Ok(!loaded()?))?;
     if shell.require(OTHER_WINDOW)?.hidden {
         return Err("Quitting left a window hidden.".into());
+    }
+    Ok(())
+}
+
+fn desktop_and_back(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 4)?;
+    let names = wayland::numbers(4);
+    let first = wayland::tiled(shell, &nimble, 4)?;
+    shell.focus(&names[0])?;
+    nimble.cli(&["move", "right"])?;
+    let moved = wayland::settled(shell, &names, "the move settles", |now| {
+        now != first.as_slice() && wayland::apart(now)
+    })?;
+    shell.focus(&names[0])?;
+    nimble.cli(&["resize", "grow"])?;
+    let before = wayland::settled(shell, &names, "the grow settles", |now| {
+        now != moved.as_slice() && wayland::apart(now)
+    })?;
+    run(
+        "if (workspace.desktops.length < 2) workspace.createDesktop(1, 'Away');\n\
+         workspace.currentDesktop = workspace.desktops[1];",
+    )?;
+    // On another virtual desktop KWin stops listing the windows, so Nimble
+    // tiles none until they come back.
+    wait_until("Nimble lets go of the windows on the other desktop", || {
+        Ok(nimble.cli(&["status"])?["tiledWindows"] == 0)
+    })
+    .map_err(|error| wayland::explain(shell, &error))?;
+    run("workspace.currentDesktop = workspace.desktops[0];")?;
+    wait_until("Nimble tiles the windows again", || {
+        Ok(nimble.cli(&["status"])?["tiledWindows"] == 4)
+    })
+    .map_err(|error| wayland::explain(shell, &error))?;
+    let after = wayland::settled(shell, &names, "the windows settle again", wayland::apart)?;
+    if after != before {
+        return Err(format!(
+            "Coming back changed the layout. Before {before:?}, after {after:?}."
+        ));
     }
     Ok(())
 }

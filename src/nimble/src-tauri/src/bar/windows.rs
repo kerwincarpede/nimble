@@ -257,6 +257,14 @@ fn reconcile(app: &AppHandle) {
             measured: &measured,
             own,
         };
+        let screens = screens::bars(&mut backend, &saved, ai_configured, |_, _, _| None);
+        // Bound first: a lock taken in the loop's own expression would be
+        // held through the loop, which locks the registry again.
+        let screens = {
+            let state = app.state::<State>();
+            let registry = state.registry.lock().unwrap();
+            screens::without_empty_tabs(screens, &registry.workspaces)
+        };
         for Screen {
             display,
             frame,
@@ -264,7 +272,7 @@ fn reconcile(app: &AppHandle) {
             reservation,
             full_screen,
             ..
-        } in screens::bars(&mut backend, &saved, ai_configured, |_, _, _| None)
+        } in screens
         {
             let label = label_for(&display);
             let layout = Layout::from_name(display.layout).unwrap_or(Layout::Full);
@@ -438,12 +446,28 @@ pub(super) fn close(app: &AppHandle, label: &str) {
 }
 
 pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
+    if !workspaces.managing {
+        let open = open_sessions(app, PanelId::Overview);
+        if !open.is_empty() {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                for (label, _) in open {
+                    let _ = close_detail_command(&handle, &label);
+                }
+            });
+        }
+    }
     let state = app.state::<State>();
-    let Some((_, snapshots)) = state.registry.lock().unwrap().set_workspaces(workspaces) else {
+    let Some((tabs_changed, snapshots)) = state.registry.lock().unwrap().set_workspaces(workspaces)
+    else {
         return;
     };
     for (label, snapshot) in snapshots {
         let _ = app.emit_to(label, STATE_CHANGED, snapshot);
+    }
+    if tabs_changed {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || reconcile(&handle));
     }
 }
 

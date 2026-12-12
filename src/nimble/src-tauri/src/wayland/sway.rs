@@ -38,6 +38,7 @@ const BENCH: &str = "_nimble_bench_";
 const HIDDEN: &str = "_nimble_hidden_";
 const CUT: &str = "_nimble_cut_";
 const CUT_TILED: &str = "_nimble_cut_tiled_";
+const FULLSCREEN: &str = "_nimble_fullscreen_";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -348,6 +349,23 @@ fn show(tree: &Tree, held: &Held) -> Vec<String> {
     commands
 }
 
+/// Sway ends a fullscreen view when another window lands on its workspace,
+/// so showing a window there turns the fullscreen one back on and marks it
+/// for the focus step that follows a Workspace switch.
+fn keep_fullscreen(tree: &Tree, shown: WindowId) -> Option<String> {
+    let covering = tree.windows.iter().find(|held| {
+        held.window.id != shown
+            && held.window.fullscreen
+            && !held.window.minimised
+            && held.window.on_current_workspace()
+    })?;
+    let id = covering.window.id;
+    Some(on(
+        id,
+        &["fullscreen enable".to_owned(), add(FULLSCREEN, id)],
+    ))
+}
+
 pub(crate) trait Ipc: Send + Sync {
     fn request(&self, kind: u32, payload: &str) -> Result<Vec<u8>, String>;
 }
@@ -640,13 +658,40 @@ impl Compositor for Sway {
     fn focus(&self, id: WindowId) -> Result<(), String> {
         let tree = self.tree()?;
         let held = tree.find(id)?;
-        let mut steps = if held.window.minimised && !held.stashed_by_you() {
+        let showing = held.window.minimised && !held.stashed_by_you();
+        let mut steps = if showing {
             show(&tree, held)
         } else {
             Vec::new()
         };
-        steps.push("focus".into());
-        self.change(id, &steps)
+        let kept = tree
+            .windows
+            .iter()
+            .find(|other| other.marked(FULLSCREEN) && !other.window.minimised);
+        let Some(kept) = kept else {
+            steps.push("focus".into());
+            let mut commands = vec![on(id, &steps)];
+            commands.extend(showing.then(|| keep_fullscreen(&tree, id)).flatten());
+            self.run(&commands)?;
+            self.left_scratchpad(id, &steps);
+            return Ok(());
+        };
+        let covering = kept.window.id;
+        let mut commands = Vec::new();
+        if !steps.is_empty() && covering != id {
+            commands.push(on(id, &steps));
+        }
+        commands.push(on(
+            covering,
+            &[
+                "focus".to_owned(),
+                "fullscreen enable".to_owned(),
+                remove(FULLSCREEN, covering),
+            ],
+        ));
+        self.run(&commands)?;
+        self.left_scratchpad(id, &steps);
+        Ok(())
     }
 
     fn raise(&self, id: WindowId) -> Result<(), String> {
@@ -684,7 +729,12 @@ impl Compositor for Sway {
         } else if held.stashed_by_you() {
             vec!["scratchpad show".to_owned()]
         } else {
-            show(&tree, held)
+            let steps = show(&tree, held);
+            let mut commands = vec![on(id, &steps)];
+            commands.extend(keep_fullscreen(&tree, id));
+            self.run(&commands)?;
+            self.left_scratchpad(id, &steps);
+            return Ok(());
         };
         self.change(id, &steps)
     }
@@ -1082,6 +1132,39 @@ mod tests {
             sway.raise(2).unwrap();
             assert!(sent(&fake).is_empty());
         }
+    }
+
+    #[test]
+    fn switching_back_to_a_workspace_keeps_its_fullscreen_window_fullscreen() {
+        let fullscreen = |marks: &[&str]| {
+            let mut covering = view(3, "con", marks);
+            covering["fullscreen_mode"] = json!(1);
+            covering
+        };
+        let (fake, sway) = sway(tree(
+            vec![view(1, "con", &[]), fullscreen(&[])],
+            vec![],
+            vec![],
+            vec![stashed(2, &["_nimble_hidden_2"])],
+        ));
+        sway.set_minimised(2, false).unwrap();
+        let shown = sent(&fake);
+        assert!(
+            shown[0].ends_with("[con_id=3] fullscreen enable, mark --add _nimble_fullscreen_3"),
+            "{shown:?}"
+        );
+
+        *fake.tree.lock().unwrap() = tree(
+            vec![view(1, "con", &[]), fullscreen(&["_nimble_fullscreen_3"])],
+            vec![],
+            vec![],
+            vec![],
+        );
+        sway.focus(1).unwrap();
+        assert_eq!(
+            sent(&fake),
+            ["[con_id=3] focus, fullscreen enable, unmark _nimble_fullscreen_3"]
+        );
     }
 
     #[test]

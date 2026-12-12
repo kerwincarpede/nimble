@@ -1047,7 +1047,7 @@ pub(super) fn commit(
         let overrides = settings
             .as_ref()
             .and_then(|value| value.get(super::DESK_DISPLAYS));
-        state
+        state.reselect_current |= state
             .desks
             .replace_config(config.with_displays(overrides), &screens);
         if matches!(edit, Edit::Remove { .. }) {

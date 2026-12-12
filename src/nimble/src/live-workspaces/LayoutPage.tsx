@@ -59,7 +59,7 @@ function DragKey({ tiling, macos, disabled, save }: { tiling: TilingSettings; ma
 function CycleChoices({ tiling, disabled, save }: { tiling: TilingSettings; disabled: boolean; save: SetupProps["save"] }) {
   const { platform } = useHost();
   const included = layoutsInCycle(tiling);
-  const chord = chordsFor(tiling, { kind: "window", command: "cycle-layout" })[0] ?? (defaultCycleActive(tiling, platform) ? DEFAULT_CYCLE_LAYOUT : undefined);
+  const chord = chordsFor(tiling, { kind: "window", command: "cycle-layout" }, platform)[0] ?? (defaultCycleActive(tiling, platform) ? DEFAULT_CYCLE_LAYOUT : undefined);
   return (
     <fieldset className="wp-cycle" disabled={disabled} aria-describedby={included.length === 1 ? "ws-cycle-last" : undefined}>
       <legend>Include when you cycle layouts{chord && <> <kbd className="kc xs">{keyLabel(chord, platform)}</kbd></>}</legend>

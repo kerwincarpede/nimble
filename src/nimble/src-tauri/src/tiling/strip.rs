@@ -65,7 +65,12 @@ impl FloatSlot {
             Return::Group(orientation) if tree.mode == Mode::Scrolling => {
                 scrolling::insert_in_group(tree, self.anchor, id, self.after, orientation)
             }
-            _ => tree.insert_beside(self.anchor, id, self.after),
+            _ => {
+                self.tiles
+                    .as_ref()
+                    .is_some_and(|slot| tree.put_back(slot, id))
+                    || tree.insert_beside(self.anchor, id, self.after)
+            }
         }
     }
 }
@@ -489,11 +494,23 @@ impl Engine {
             0 => (*order.get(1)?, false),
             _ => (order[index - 1], true),
         };
+        let tiles = (tree.mode != Mode::Scrolling)
+            .then(|| {
+                let root = self
+                    .areas
+                    .get(key)
+                    .map_or(Orientation::Horizontal, |(_, area, _)| {
+                        Orientation::automatic(*area)
+                    });
+                tree.slot_of(id, root)
+            })
+            .flatten();
         Some(FloatSlot {
             tree: key.to_owned(),
             anchor,
             after,
             group,
+            tiles,
         })
     }
 
@@ -1289,6 +1306,24 @@ mod tests {
         stage.act(Action::Shrink).unwrap();
         stage.act(Action::Balance).unwrap();
         assert_eq!(stage.across(1), (208, 792));
+    }
+
+    #[test]
+    fn every_grow_and_shrink_changes_what_you_see_until_it_cannot() {
+        let mut stage = Stage::one(3);
+        stage.config = serde_json::from_value(json!({
+            "layout": "scrolling", "inner": 8, "outer": 20,
+        }))
+        .unwrap();
+        stage.settle();
+        let mut seen = vec![stage.across(1)];
+        while stage.act(Action::Grow).is_ok() {
+            assert_ne!(seen.last(), Some(&stage.across(1)), "Grow did nothing");
+            seen.push(stage.across(1));
+        }
+        assert_eq!(stage.across(1), (20, 980));
+        stage.act(Action::Shrink).unwrap();
+        assert_ne!(stage.across(1), (20, 980), "Shrink did nothing");
     }
 
     #[test]

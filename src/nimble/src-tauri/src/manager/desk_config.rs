@@ -224,8 +224,26 @@ pub(crate) fn opens_on_target(config: &Config, opens_on: Option<&str>) -> Option
     config.resolve_name(reference).map(str::to_owned)
 }
 
+#[cfg(not(test))]
 static LIVE_IDS: std::sync::RwLock<BTreeMap<String, String>> =
     std::sync::RwLock::new(BTreeMap::new());
+
+#[cfg(not(test))]
+fn with_live_ids<R>(read: impl FnOnce(&mut BTreeMap<String, String>) -> R) -> R {
+    read(&mut LIVE_IDS.write().unwrap_or_else(|e| e.into_inner()))
+}
+
+// Each test thread keeps its own IDs, so parallel tests can't change each other's.
+#[cfg(test)]
+thread_local! {
+    static LIVE_IDS: std::cell::RefCell<BTreeMap<String, String>> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+#[cfg(test)]
+fn with_live_ids<R>(read: impl FnOnce(&mut BTreeMap<String, String>) -> R) -> R {
+    LIVE_IDS.with(|ids| read(&mut ids.borrow_mut()))
+}
 
 /// Remembers the IDs of the Workspaces the manager is running, for event command variables.
 pub(crate) fn remember_live_ids(named: &[Named]) {
@@ -233,7 +251,16 @@ pub(crate) fn remember_live_ids(named: &[Named]) {
         .iter()
         .map(|desk| (desk.name.clone(), desk.id.clone()))
         .collect();
-    *LIVE_IDS.write().unwrap_or_else(|e| e.into_inner()) = ids;
+    with_live_ids(|live| *live = ids);
+}
+
+/// Keeps a renamed Workspace's ID for event command variables.
+pub(crate) fn rename_live_id(old: &str, new: &str) {
+    with_live_ids(|ids| {
+        if let Some(id) = ids.remove(old) {
+            ids.insert(new.to_owned(), id);
+        }
+    });
 }
 
 /// The ID of a running Workspace, or the slug of its name when it isn't known. Empty stays empty.
@@ -241,24 +268,20 @@ pub(crate) fn live_id(name: &str) -> String {
     if name.is_empty() {
         return String::new();
     }
-    LIVE_IDS
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(name)
-        .filter(|id| !id.is_empty())
-        .cloned()
+    with_live_ids(|ids| ids.get(name).filter(|id| !id.is_empty()).cloned())
         .unwrap_or_else(|| workspace_slug(name))
 }
 
 /// The current name of a running Workspace an ID refers to; a name or unknown ID stays as written.
 pub(crate) fn live_name(reference: &str) -> String {
-    let ids = LIVE_IDS.read().unwrap_or_else(|e| e.into_inner());
-    if ids.contains_key(reference) {
-        return reference.to_owned();
-    }
-    ids.iter()
-        .find(|(_, id)| id.as_str() == reference)
-        .map_or_else(|| reference.to_owned(), |(name, _)| name.clone())
+    with_live_ids(|ids| {
+        if ids.contains_key(reference) {
+            return reference.to_owned();
+        }
+        ids.iter()
+            .find(|(_, id)| id.as_str() == reference)
+            .map_or_else(|| reference.to_owned(), |(name, _)| name.clone())
+    })
 }
 
 pub(crate) const PLATE_COLORS: usize = 6;

@@ -65,7 +65,10 @@ pub(super) fn colour(setting: &str, opacity: u8) -> String {
 /// The border for the focused window, or none when it should not show.
 pub(super) fn border(settings: &HighlightSettings, focused: Option<&Window>) -> Option<Border> {
     let window = focused.filter(|window| {
-        window.manageable()
+        window.normal
+            && !window.transient
+            && !window.nimble
+            && (!window.fullscreen || !settings.hide_in_full_screen)
             && !window.minimised
             && !settings
                 .ignore
@@ -194,6 +197,20 @@ mod tests {
         settings.roundness = Roundness::Auto(super::super::Auto::Auto);
         let center = border(&settings, Some(&window())).unwrap();
         assert_eq!((center.frame.x, center.radius), (102, AUTO_RADIUS));
+    }
+
+    #[test]
+    fn no_border_over_a_full_screen_window_unless_asked_for() {
+        let mut full = window();
+        full.fullscreen = true;
+        let settings = HighlightSettings::default();
+        assert!(settings.hide_in_full_screen);
+        assert_eq!(border(&settings, Some(&full)), None);
+        let shown = HighlightSettings {
+            hide_in_full_screen: false,
+            ..HighlightSettings::default()
+        };
+        assert!(border(&shown, Some(&full)).is_some());
     }
 
     #[test]

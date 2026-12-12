@@ -96,6 +96,27 @@ pub(crate) fn listing(window: &Candidate, iconic: bool, hidden_by_nimble: bool) 
     }
 }
 
+/// How Nimble shows or hides a window when it switches Workspaces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Showing {
+    /// Shown again without taking the keyboard.
+    Restore,
+    /// Minimised, leaving the keyboard where it is.
+    Minimise,
+    /// Minimised, handing the keyboard to the next window. A window minimised
+    /// without that keeps the keyboard while out of sight, so typing after a
+    /// switch to an empty Workspace would go to an app on the hidden one.
+    MinimiseFront,
+}
+
+pub(crate) fn showing(minimise: bool, front: bool) -> Showing {
+    match (minimise, front) {
+        (false, _) => Showing::Restore,
+        (true, false) => Showing::Minimise,
+        (true, true) => Showing::MinimiseFront,
+    }
+}
+
 /// Whether a window Nimble hid is still out of sight: minimised, or hidden by
 /// its app.
 pub(crate) fn still_hidden(iconic: bool, visible: bool) -> bool {
@@ -563,6 +584,14 @@ mod tests {
         assert_eq!(listing(&window(), true, false), Listing::Skipped);
         assert_eq!(listing(&window(), true, true), Listing::Listed);
         assert_eq!(listing(&window(), false, false), Listing::Listed);
+    }
+
+    #[test]
+    fn hiding_the_window_in_front_hands_the_keyboard_on() {
+        assert_eq!(showing(true, true), Showing::MinimiseFront);
+        assert_eq!(showing(true, false), Showing::Minimise);
+        assert_eq!(showing(false, true), Showing::Restore);
+        assert_eq!(showing(false, false), Showing::Restore);
     }
 
     #[test]

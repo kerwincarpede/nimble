@@ -420,6 +420,11 @@ fn reconcile(app: &AppHandle) {
     let mut reserved = BTreeMap::new();
     if enabled {
         let screens = screens::bars(&mut backend, &saved, ai_configured, |_, _, _| None);
+        let screens = {
+            let state = app.state::<State>();
+            let registry = state.registry.lock().unwrap();
+            screens::without_empty_tabs(screens, &registry.workspaces)
+        };
         for Screen {
             display,
             frame,

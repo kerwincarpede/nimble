@@ -374,7 +374,10 @@ impl AppRule {
 
     pub fn matches(&self, app: AppRef<'_>) -> bool {
         if app.app_ids.is_empty() {
-            return self.matches_macos(app.bundle_id, app.name);
+            // An X11 window started without a desktop entry carries only its
+            // `WM_CLASS`, as its name.
+            return self.matches_macos(app.bundle_id, app.name)
+                || (cfg!(target_os = "linux") && self.matches_linux(None, Some(app.name)));
         }
         app.app_ids.iter().any(|id| match id {
             AppId::BundleId { id } => self.matches_macos(Some(id), app.name),

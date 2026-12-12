@@ -582,7 +582,7 @@ impl WindowAccess for Desktop {
 
     fn place(
         &self,
-        (window, _, title): &Self::Handle,
+        (window, pid, title): &Self::Handle,
         _: &AppId,
         rect: Rect,
     ) -> Result<(), String> {
@@ -607,9 +607,11 @@ impl WindowAccess for Desktop {
         }
         let position = CGPoint::new(f64::from(rect.x), f64::from(rect.y));
         let size = CGSize::new(f64::from(rect.width), f64::from(rect.height));
-        set_geometry(window, "AXPosition", POSITION, &position)?;
-        set_geometry(window, "AXSize", SIZE, &size)?;
-        set_geometry(window, "AXPosition", POSITION, &position)?;
+        crate::tiling::macos::with_enhanced_off(*pid, || {
+            set_geometry(window, "AXPosition", POSITION, &position)?;
+            set_geometry(window, "AXSize", SIZE, &size)?;
+            set_geometry(window, "AXPosition", POSITION, &position)
+        })?;
         if frame(window)?.near(rect, 2) {
             Ok(())
         } else {

@@ -131,6 +131,51 @@ describe("Keys", () => {
     expect(screen.queryByText("Choose Workspace layout")).toBeNull();
   });
 
+  it("keeps an old Alt+T Choose Workspace layout key on Windows, so it can be cleared", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { shortcuts: { direct: { "Alt+T": "choose-layout" } } } });
+    page("windows");
+    await open(user, /^Keys/);
+    expect(key("Choose Workspace layout")).toHaveAccessibleName("Choose Workspace layout: Alt+T. Press to record a new key.");
+  });
+
+  it.each(["windows", "linux"] as const)("keeps an old Alt+T Tiles or Accordion key as it works on %s", async (platform) => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+T": "toggle-layout" } } }, status: { capabilities: { management: true, automation: true } } });
+    page(platform, false);
+    await open(user, /^Keys/);
+    expect(key("Tiles or Accordion")).toHaveAccessibleName("Tiles or Accordion: Alt+T. Press to record a new key.");
+    expect(key("Cycle Workspace layout")).toHaveAccessibleName("Cycle Workspace layout: No key. Press to record a new key.");
+    await user.click(key("Focus left"));
+    fireEvent.keyDown(key("Focus left"), { key: "h", code: "KeyH", altKey: true });
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout", "Alt+H": "focus left" });
+  });
+
+  it.each(["windows", "linux"] as const)("keeps an old Alt+T Tiles or Accordion key when a Workspace gets number keys on %s", async (platform) => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+T": "toggle-layout" } } }, status: { capabilities: { management: true, automation: true } } });
+    page(platform, false);
+    await user.click((await menu()).getByRole("button", { name: /^Code, Workspace/ }));
+    await choose(user, screen.getByRole("combobox", { name: "Keys" }), /^Alt\+3 switches/);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout", "Alt+3": "workspace-switch Code", "Alt+Shift+3": "workspace-send-and-follow Code" });
+    await choose(user, screen.getByRole("combobox", { name: "Keys" }), "No number keys");
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].shortcuts?.direct).toEqual({ "Alt+T": "toggle-layout" });
+  });
+
+  it("refuses a Shift key that would stop a capital letter from typing", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend();
+    page();
+    await open(user, /^Keys/);
+    await user.click(key("Focus left"));
+    fireEvent.keyDown(key("Focus left"), { key: "H", code: "KeyH", shiftKey: true });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Keys need a modifier, such as ⌥ or ⌃.");
+    expect(saves).toHaveLength(0);
+  });
+
   it("records, saves and reloads every Workspace's key pair", async () => {
     const user = userEvent.setup();
     const { saves, snapshot } = backend();
@@ -1016,6 +1061,19 @@ describe("Management strip", () => {
     expect(screen.queryByText("conflict")).toBeNull();
     expect(stillRunning.calls.some((call) => JSON.stringify(call.payload).includes('"action":"enable"'))).toBe(true);
     conflict.unmount();
+
+    for (const [code, sentence] of [
+      ["permissionRequired", "Window management needs Accessibility permission. Allow Nimble in Settings → Permissions."],
+      ["unsupported", "Window management isn’t available on this system."],
+      ["quitting", "Nimble is quitting."],
+    ]) {
+      backend({ status: { ownership: "disabled", enabled: false }, manageError: code });
+      const refused = render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage /></ToastProvider></HostContext.Provider>);
+      await user.click(await screen.findByRole("button", { name: "Turn on" }));
+      expect(await screen.findByText(sentence)).toBeVisible();
+      expect(screen.queryByText(code)).toBeNull();
+      refused.unmount();
+    }
 
     backend({ status: { workspaceMode: "focus", workspaceFallbackReason: "A window on an inactive Workspace came back into view." } });
     const fallback = page();

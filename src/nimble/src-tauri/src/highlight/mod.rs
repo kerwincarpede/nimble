@@ -308,6 +308,8 @@ struct Inner {
     sent: Vec<(String, HighlightState)>,
     mark_frame: Option<(Option<Rect>, u64)>,
     native_window: Option<u64>,
+    /// Where the window manager really put each overlay, in desktop units.
+    landed: Vec<(String, (f64, f64))>,
     #[cfg(target_os = "macos")]
     layout: LayoutTransition,
 }
@@ -451,6 +453,31 @@ fn relative(rect: Rect, display: Display) -> Rect {
     }
 }
 
+/// Where the window manager put an overlay, which keeps ordinary windows
+/// out of a panel's reserved space, so it can land off the spot asked for.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn landed(inner: &mut Inner, label: &str, origin: (f64, f64)) {
+    match inner.landed.iter_mut().find(|(l, _)| l == label) {
+        Some((_, at)) => *at = origin,
+        None => inner.landed.push((label.into(), origin)),
+    }
+}
+
+/// The display an overlay covers, starting where the overlay really is.
+fn overlay_display(inner: &Inner, label: &str, display: Display) -> Display {
+    match inner.landed.iter().find(|(l, _)| l == label) {
+        Some(&(_, (x, y))) => Display {
+            area: Rect {
+                x,
+                y,
+                ..display.area
+            },
+            ..display
+        },
+        None => display,
+    }
+}
+
 fn marked(inner: &Inner) -> bool {
     #[cfg(target_os = "macos")]
     if inner.layout.hidden {
@@ -559,7 +586,10 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
         let mut states: Vec<(String, HighlightState)> = inner
             .overlays
             .iter()
-            .map(|(label, display)| (label.clone(), state_for(&inner, *display)))
+            .map(|(label, display)| {
+                let display = overlay_display(&inner, label, *display);
+                (label.clone(), state_for(&inner, display))
+            })
             .collect();
         if SEPARATE_MARK {
             states.push((MARK_LABEL.into(), mark_state(&inner)));
@@ -808,6 +838,8 @@ fn sync_windows<R: Runtime>(app: &AppHandle<R>, enabled: bool) {
         let label = format!("{LABEL_PREFIX}{index}");
         let window = match app.get_webview_window(&label) {
             Some(window) => {
+                #[cfg(target_os = "linux")]
+                follow_display(&window, index);
                 if !window.is_visible().unwrap_or(true) {
                     let _ = window.show();
                 }
@@ -933,7 +965,27 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
 }
 
 fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<WebviewWindow<R>> {
-    create_panel(app, label, "highlight")
+    let window = create_panel(app, label, "highlight")?;
+    #[cfg(target_os = "linux")]
+    follow_landing(app, &window, label);
+    Some(window)
+}
+
+/// An X11 window manager keeps ordinary windows, the overlay among them, out
+/// of a panel's reserved space such as the Workspace bar's, so the overlay can
+/// land below the spot asked for. The ring is then drawn from where it landed.
+#[cfg(target_os = "linux")]
+fn follow_landing<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, label: &str) {
+    if wayland() {
+        return;
+    }
+    let (app, label) = (app.clone(), label.to_string());
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Moved(at) = event {
+            landed(&mut lock(), &label, (f64::from(at.x), f64::from(at.y)));
+            publish(&app);
+        }
+    });
 }
 
 pub(crate) fn create_panel<R: Runtime>(
@@ -998,6 +1050,19 @@ fn layer_on_wayland<R: Runtime>(window: &WebviewWindow<R>, label: &str) {
         layer();
     } else {
         let _ = window.run_on_main_thread(layer);
+    }
+}
+
+/// A layer surface stays on the display it was made for, and the display at
+/// an overlay's index changes when another one is unplugged, so the overlay
+/// moves to the display its label names now.
+#[cfg(target_os = "linux")]
+fn follow_display<R: Runtime>(window: &WebviewWindow<R>, index: usize) {
+    if wayland()
+        && let Ok(gtk) = window.gtk_window()
+        && crate::layer_shell::is_layer(&gtk)
+    {
+        crate::layer_shell::set_monitor(&gtk, Some(index));
     }
 }
 
@@ -1125,6 +1190,7 @@ pub fn highlight_request<R: Runtime>(
                 .find(|(label, _)| label == window.label())
                 .map(|(_, display)| *display)
                 .unwrap_or_default();
+            let display = overlay_display(&inner, window.label(), display);
             serde_json::to_value(state_for(&inner, display)).map_err(|e| e.to_string())
         }
     }
@@ -1414,6 +1480,24 @@ mod tests {
             ..on()
         };
         assert_eq!(signal(&quiet, true, true), None);
+    }
+
+    #[test]
+    fn an_overlay_the_window_manager_moved_draws_the_ring_where_it_landed() {
+        let mut inner = Inner {
+            settings: on(),
+            focused: Some(window(100.0)),
+            ..Inner::default()
+        };
+        let display = screen(0.0, 1.0);
+        let label = format!("{LABEL_PREFIX}0");
+        landed(&mut inner, &label, (0.0, 46.0));
+        let state = state_for(&inner, overlay_display(&inner, &label, display));
+        assert_eq!(state.rect.unwrap().y, 40.0 - 46.0);
+        assert_eq!(state.rect.unwrap().x, 100.0);
+        let other = format!("{LABEL_PREFIX}1");
+        let state = state_for(&inner, overlay_display(&inner, &other, display));
+        assert_eq!(state.rect.unwrap().y, 40.0);
     }
 
     #[test]

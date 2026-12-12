@@ -120,6 +120,8 @@ pub(crate) struct X11Desktop {
     requested: BTreeMap<WindowId, Instant>,
     /// The frame Nimble last asked each window to take.
     requested_frames: BTreeMap<WindowId, Rect>,
+    /// Listed windows that were fullscreen at the last scan.
+    covering: BTreeSet<WindowId>,
     glides: Glides<X11Glider>,
 }
 
@@ -558,6 +560,7 @@ impl X11Desktop {
             hidden: BTreeSet::new(),
             requested: BTreeMap::new(),
             requested_frames: BTreeMap::new(),
+            covering: BTreeSet::new(),
             glides: Glides::new(X11Glider::default()),
         }
     }
@@ -605,6 +608,7 @@ impl X11Desktop {
         let found = x.facts(&x.clients());
         let mut listed = Vec::new();
         let mut live = BTreeSet::new();
+        self.covering.clear();
         for (window, pid, candidate) in found {
             let id = WindowId::from(window);
             let mut hidden = self.hidden.contains(&id);
@@ -625,6 +629,9 @@ impl X11Desktop {
             };
             live.insert(id);
             if candidate.listed(current, hidden) {
+                if candidate.fullscreen {
+                    self.covering.insert(id);
+                }
                 listed.push((window, known));
             }
         }
@@ -655,7 +662,7 @@ impl X11Desktop {
         Observed {
             id,
             bundle_id: None,
-            app_ids: known.app.iter().cloned().collect(),
+            app_ids: x11::app_ids(known.app.clone(), &known.class),
             app_name: known.name.clone(),
             frame,
         }
@@ -682,6 +689,10 @@ impl Desktop for X11Desktop {
             animation: ewmh,
             automation: ewmh,
         }
+    }
+
+    fn covering(&self) -> BTreeSet<WindowId> {
+        self.covering.clone()
     }
 
     fn hiding(&self) -> Hiding {
@@ -793,13 +804,14 @@ impl Desktop for X11Desktop {
             || crate::workspace::app_of_pid(x.pid(window)),
             |known| known.app.clone(),
         );
+        let class = known.map_or_else(|| x.class(window), |known| known.class.clone());
         let name = known.map_or_else(
             || {
                 let entry = match &app {
                     Some(AppId::DesktopId { id }) => Some(id.as_str()),
                     _ => None,
                 };
-                x11::app_name(entry, &x.class(window))
+                x11::app_name(entry, &class)
             },
             |known| known.name.clone(),
         );
@@ -807,7 +819,7 @@ impl Desktop for X11Desktop {
             window: known.map(|_| id),
             name: Some(name),
             bundle_id: None,
-            app_ids: app.into_iter().collect(),
+            app_ids: x11::app_ids(app, &class),
         })
     }
 

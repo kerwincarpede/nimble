@@ -1,5 +1,6 @@
 use std::{
-    process::Command,
+    io::Read,
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -15,6 +16,9 @@ use crate::session::{
 pub const BAR_ON: &str = "\n[bar]\nenabled = true\n";
 const TOLERANCE: u32 = 3;
 const DISPLAY_WIDTH: i32 = 1280;
+/// How long a screenshot may take. A compositor that never draws a display
+/// would otherwise keep the screenshot tool, and the whole suite, waiting.
+const CAPTURE_LIMIT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
 pub struct Seen {
@@ -85,13 +89,49 @@ pub trait Shell {
 }
 
 pub fn capture(read: &mut Command) -> Result<Image, String> {
-    let output = read
-        .output()
+    capture_within(read, CAPTURE_LIMIT)
+}
+
+pub fn capture_within(read: &mut Command, limit: Duration) -> Result<Image, String> {
+    let tool = read.get_program().to_string_lossy().into_owned();
+    let mut child = read
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|error| format!("Could not take a screenshot. {error}"))?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = drain(child.stdout.take().map(|pipe| Box::new(pipe) as _));
+    let stderr = drain(child.stderr.take().map(|pipe| Box::new(pipe) as _));
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "{tool} did not take a screenshot within {} seconds.",
+                    limit.as_secs_f32()
+                ));
+            }
+            Err(error) => return Err(format!("Could not take a screenshot. {error}")),
+        }
+    };
+    let stdout = stdout.join().unwrap_or_default();
+    if !status.success() {
+        return Err(String::from_utf8_lossy(&stderr.join().unwrap_or_default()).into_owned());
     }
-    ppm(&output.stdout)
+    ppm(&stdout)
 }
 
 pub fn ppm(bytes: &[u8]) -> Result<Image, String> {
@@ -155,7 +195,7 @@ fn overlap(a: Frame, b: Frame) -> bool {
         && b.y + b.height > a.y + slack
 }
 
-fn apart(frames: &[Frame]) -> bool {
+pub fn apart(frames: &[Frame]) -> bool {
     frames
         .iter()
         .enumerate()
@@ -354,6 +394,46 @@ pub fn elsewhere(shell: &dyn Shell) -> Result<(), String> {
     }
     nimble.cli(&["workspace-switch", "1"])?;
     wait_until("the windows show again", || all_shown(shell, &names))
+}
+
+pub fn quit_elsewhere(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let names = numbers(3);
+    tiled(shell, &nimble, 3)?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("the windows are hidden", || all_hidden(shell, &names))
+        .map_err(|error| explain(shell, &error))?;
+    nimble.stop()?;
+    wait_until("quitting shows every window, tiled by the desktop", || {
+        Ok(all_shown(shell, &names)?
+            && (1..=3).all(|number| {
+                !shell.floats(&title(number)).unwrap_or(true)
+                    && shell.marks(&title(number)) == Ok(0)
+            }))
+    })
+    .map_err(|error| explain(shell, &error))?;
+    settled(shell, &names, "the windows share the display", apart).map(drop)
+}
+
+pub fn send_and_back(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let names = numbers(3);
+    let tiles = tiled(shell, &nimble, 3)?;
+    for _ in 0..3 {
+        shell.focus(&title(3))?;
+        nimble.cli(&["workspace-send", "2"])?;
+        nimble.cli(&["workspace-switch", "2"])?;
+        nimble.cli(&["workspace-send", "1"])?;
+        nimble.cli(&["workspace-switch", "1"])?;
+    }
+    settled(shell, &names, "the window comes back to its tile", |now| {
+        now.iter()
+            .zip(&tiles)
+            .all(|(now, before)| now.near(*before, TOLERANCE))
+    })
+    .map(drop)
 }
 
 pub fn recovery(shell: &dyn Shell) -> Result<(), String> {

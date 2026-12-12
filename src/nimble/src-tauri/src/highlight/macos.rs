@@ -243,10 +243,9 @@ impl Observer {
     }
 
     fn watch_window(&self, window: &CFType) {
-        if !self.watched.borrow_mut().replace(window.clone()) {
-            return;
-        }
-        register(&self.observer, window, "AXUIElementDestroyed");
+        self.watched.borrow_mut().watch(window.clone(), |window| {
+            register(&self.observer, window, "AXUIElementDestroyed")
+        });
     }
 }
 

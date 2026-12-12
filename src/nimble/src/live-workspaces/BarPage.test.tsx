@@ -244,6 +244,37 @@ it("keeps Default read-only and edits a user preset live", async () => {
   expect(screen.getByRole("slider", { name: "Height" }).nextElementSibling).toHaveTextContent("28 pt");
 });
 
+it("duplicates a look with a long name under a copy name that still fits", async () => {
+  const user = userEvent.setup();
+  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
+  const values = storedPreset(DEFAULT_PRESET);
+  const long = "Studio display with the notch tab at 9";
+  expect(long.length).toBeLessThanOrEqual(40);
+  let active = long;
+  let presets = [{ name: "Default", readOnly: true, values }, { name: long, readOnly: false, values }];
+  mockCommands({
+    bar_settings: (request) => {
+      const saved = request.preset?.save;
+      if (saved) {
+        if ([...saved.name].length > 40) throw "Use 40 characters or fewer.";
+        presets = [...presets.filter((entry) => entry.name !== saved.name), { name: saved.name, readOnly: false, values: saved.values }];
+      }
+      if (request.preset?.select) active = request.preset.select;
+      return { enabled: true, menuBarAutoHide: true, displays: [], preset: active, presets };
+    },
+  });
+  render(page());
+  await editLook(user);
+  await screen.findByRole("slider", { name: "Height" });
+
+  await user.click(screen.getByRole("button", { name: "Duplicate" }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/ copy$/));
+  expect(presets.map((entry) => entry.name)).toHaveLength(3);
+  expect(active).not.toBe(long);
+  expect([...active].length).toBeLessThanOrEqual(40);
+  expect(screen.queryByText("Use 40 characters or fewer.")).not.toBeInTheDocument();
+});
+
 it("renames a user preset once, cancels with Escape and deletes back to Default", async () => {
   const user = userEvent.setup();
   const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");

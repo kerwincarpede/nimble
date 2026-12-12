@@ -276,6 +276,11 @@ pub struct Engine {
     /// When a dragged window was let go, until its drop is recorded.
     let_go: Option<std::time::Instant>,
     strips: strip::Strips,
+    /// The layout of a tree whose windows all vanished in one check, as
+    /// they do when the compositor shows another of its own workspaces. It
+    /// comes back when they do, unless another window was tiled there first.
+    /// A Scrolling strip keeps its centred window with it.
+    away: BTreeMap<String, (Container, Option<WindowId>)>,
 }
 
 struct Drop {
@@ -292,6 +297,7 @@ struct FloatSlot {
     anchor: WindowId,
     after: bool,
     group: strip::Return,
+    tiles: Option<tree::Slot>,
 }
 
 fn join(
@@ -575,6 +581,7 @@ impl Engine {
     fn join_window(&mut self, screens: &[Screen], config: &TilingConfig, key: &str, id: WindowId) {
         let base = self.layout_for(screens, config, key);
         let mode = self.workspace_modes.get(key).copied().unwrap_or(base);
+        self.away.remove(key);
         if !self.join_strip(key, &[id]) {
             join(&mut self.trees, &mut self.tree_layouts, key, id, mode);
         }
@@ -592,10 +599,30 @@ impl Engine {
         config: &TilingConfig,
         joins: &mut Vec<(Arc<str>, Vec<WindowId>)>,
         dirty: &mut BTreeSet<Arc<str>>,
+        finish: bool,
     ) {
-        for (key, ids) in joins.drain(..) {
+        if joins.is_empty() {
+            return;
+        }
+        // Windows returning to a tree that left all at once wait for the end
+        // of the step, so they come back together in their old places.
+        let (now, waiting): (Vec<_>, Vec<_>) = std::mem::take(joins)
+            .into_iter()
+            .partition(|(key, _)| finish || !self.away.contains_key(&**key));
+        *joins = waiting;
+        for (key, ids) in now {
             let base = self.layout_for(screens, config, &key);
             let mode = self.workspace_modes.get(&*key).copied().unwrap_or(base);
+            if self.restore_away(screens, &key, &ids, mode) {
+                match self.tree_layouts.get_mut(&*key) {
+                    Some(layout) => *layout = base,
+                    None => {
+                        self.tree_layouts.insert(key.to_string(), base);
+                    }
+                }
+                dirty.insert(key);
+                continue;
+            }
             let joined = self.join_strip(&key, &ids);
             match self.trees.get_mut(&*key) {
                 Some(_) if joined => {}
@@ -621,6 +648,39 @@ impl Engine {
             }
             dirty.insert(key);
         }
+    }
+
+    /// Puts windows returning to a tree that all left at once back in the
+    /// places they had, and forgets the ones still missing.
+    fn restore_away(
+        &mut self,
+        screens: &[Screen],
+        key: &str,
+        ids: &[WindowId],
+        mode: tree::Mode,
+    ) -> bool {
+        let Some((mut saved, centred)) = self.away.remove(key) else {
+            return false;
+        };
+        let held = saved.windows();
+        if saved.mode != mode
+            || self
+                .trees
+                .get(key)
+                .is_some_and(|tree| !tree.windows().is_empty())
+            || !ids.iter().all(|id| held.contains(id))
+        {
+            return false;
+        }
+        let orientation = self.orientation(screens, key);
+        for id in held.into_iter().filter(|id| !ids.contains(id)) {
+            saved.remove(id, orientation);
+        }
+        if let Some(centred) = centred.filter(|id| ids.contains(id)) {
+            self.tree_focus.insert(key.to_owned(), centred);
+        }
+        self.trees.insert(key.to_owned(), saved);
+        true
     }
 
     fn zone_layout_for(
@@ -677,7 +737,13 @@ impl Engine {
         if let Some(assigned) = self.zone_assignments.get_mut(key) {
             assigned.remove(&id);
         }
-        let orientation = self.orientation(screens, key);
+        if self.fullscreen.get(key) == Some(&id) {
+            self.fullscreen.remove(key);
+        }
+        let orientation = self.areas.get(key).map_or_else(
+            || self.orientation(screens, key),
+            |(_, area, _)| Orientation::automatic(*area),
+        );
         self.pass_centre_on(id, key);
         if let Some(tree) = self.trees.get_mut(key) {
             tree.remove(id, orientation);
@@ -756,12 +822,11 @@ impl Engine {
                 }
             }
             if previous.as_ref().is_none_or(|p| {
-                p.float != config.float
-                    || p.layout != config.layout
-                    || p.display_layouts() != config.display_layouts()
+                p.layout != config.layout || p.display_layouts() != config.display_layouts()
             }) {
                 self.leave_strips();
                 self.trees.clear();
+                self.away.clear();
                 self.tree_layouts.clear();
                 self.areas.clear();
                 for tracked in self.windows.values_mut() {
@@ -799,6 +864,7 @@ impl Engine {
             .cloned()
             .collect();
         for key in gone {
+            self.away.remove(&key);
             self.tree_layouts.remove(&key);
             self.zone_assignments.remove(&key);
             self.active_zones.remove(&key);
@@ -841,6 +907,17 @@ impl Engine {
             })
             .copied()
             .collect();
+        if !closed.is_empty() {
+            for (key, tree) in &self.trees {
+                let ids = tree.windows();
+                if ids.len() > 1 && ids.iter().all(|id| closed.binary_search(id).is_ok()) {
+                    let centred = (tree.mode == tree::Mode::Scrolling)
+                        .then(|| self.tree_focus.get(key).copied())
+                        .flatten();
+                    self.away.insert(key.clone(), (tree.clone(), centred));
+                }
+            }
+        }
         for id in closed {
             self.floating_frames.remove(&id);
             if self.zone_floats.remove(&id) {
@@ -945,7 +1022,7 @@ impl Engine {
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
             let current = tracked.tree.clone();
             if floating {
-                self.flush_joins(screens, config, &mut joins, &mut dirty);
+                self.flush_joins(screens, config, &mut joins, &mut dirty, false);
                 if self.zone_floats.contains(&id)
                     && self.dropped.as_ref().is_some_and(|drop| {
                         drop.id == id && matches!(drop.gesture, placement::Gesture::Place(_))
@@ -969,6 +1046,10 @@ impl Engine {
                 tracked.target = None;
                 tracked.settled = false;
                 if let Some(key) = current {
+                    if !self.float_overrides.contains_key(&id) {
+                        // A float rule now covers it, so bring it back onto its display.
+                        self.leave_strip(id, &key);
+                    }
                     self.leave(screens, id, &key);
                     dirty.insert(key);
                 }
@@ -1038,7 +1119,7 @@ impl Engine {
                     .remove(&id)
                     .filter(|slot| *slot.tree == *key);
                 let tracked = if slot.is_some() {
-                    self.flush_joins(screens, config, &mut joins, &mut dirty);
+                    self.flush_joins(screens, config, &mut joins, &mut dirty, false);
                     self.windows.get_mut(&id).expect("tracked above")
                 } else {
                     tracked
@@ -1071,7 +1152,7 @@ impl Engine {
             let tracked = if joins.is_empty() {
                 tracked
             } else {
-                self.flush_joins(screens, config, &mut joins, &mut dirty);
+                self.flush_joins(screens, config, &mut joins, &mut dirty, false);
                 self.windows.get_mut(&id).expect("tracked above")
             };
             let rehomed = tracked.target.is_none()
@@ -1263,7 +1344,7 @@ impl Engine {
                 }
             }
         }
-        self.flush_joins(screens, config, &mut joins, &mut dirty);
+        self.flush_joins(screens, config, &mut joins, &mut dirty, true);
         merges.sort();
         for (_, id, next) in merges {
             self.join_window(screens, config, &next, id);
@@ -1496,10 +1577,49 @@ impl Engine {
                 .and_then(|window| window.tree.as_deref())
                 .and_then(|key| self.trees.get(key))
                 .filter(|tree| tree.mode != tree::Mode::Zones)
-                .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost)),
+                .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost))
+                .map(|hit| self.landing(id, hit)),
             gesture: placement::Gesture::Ordinary,
             at: std::time::Instant::now(),
         })
+    }
+
+    /// Points an edge drop at the tile the window gets once inserted there,
+    /// not at the half of the tile it is dropped on.
+    fn landing(&self, id: WindowId, mut hit: dropzone::Hit) -> dropzone::Hit {
+        let dropzone::Zone::Insert(edge) = hit.zone else {
+            return hit;
+        };
+        let Some(to) = self
+            .windows
+            .get(&hit.target)
+            .and_then(|tracked| tracked.tree.as_deref())
+            .filter(|key| !self.scrolls(key))
+        else {
+            return hit;
+        };
+        let (Some(tree), Some((_, area, inner))) = (self.trees.get(to), self.areas.get(to)) else {
+            return hit;
+        };
+        let root = Orientation::automatic(*area);
+        let mut tree = tree.clone();
+        tree.remove(id, root);
+        if !dropzone::insert(&mut tree, root, hit.target, id, edge) {
+            return hit;
+        }
+        tree.normalise(root);
+        let padding = self
+            .config
+            .as_ref()
+            .map_or(0, |config| config.accordion_padding);
+        if let Some((_, frame)) = tree
+            .frames(*area, *inner, padding, Some(id))
+            .into_iter()
+            .find(|(window, _)| *window == id)
+        {
+            hit.rect = frame;
+        }
+        hit
     }
 
     #[cfg(test)]
@@ -1641,6 +1761,23 @@ impl Engine {
             .map(|(_, tree)| tree.windows().len())
             .sum()
     }
+}
+
+/// The window in front of the zone `target` shares with others, so a focus key
+/// lands on the window you can see rather than one stacked behind it.
+fn front_of_zone(frames: &[(WindowId, Rect)], target: WindowId, desktop: &dyn Desktop) -> WindowId {
+    let Some(&(_, zone)) = frames.iter().find(|(id, _)| *id == target) else {
+        return target;
+    };
+    let stack: Vec<WindowId> = frames
+        .iter()
+        .filter(|(_, frame)| *frame == zone)
+        .map(|(id, _)| *id)
+        .collect();
+    if stack.len() < 2 {
+        return target;
+    }
+    desktop.frontmost(&stack).unwrap_or(target)
 }
 
 pub(crate) fn display_of(screens: &[Screen], frame: Rect) -> Option<&Screen> {
@@ -3150,6 +3287,7 @@ impl Tiler {
                         })
                         .collect::<Vec<_>>();
                     let target = actions::neighbour(&frames, id, direction)
+                        .map(|target| front_of_zone(&frames, target, &*self.desktop))
                         .ok_or("No tiled window in that direction.")?;
                     self.desktop.focus(target)?;
                     self.engine.focus = Some(target);
@@ -3240,7 +3378,11 @@ impl Tiler {
                             .flatten()
                     })
                     .collect::<Vec<_>>();
-                actions::neighbour(&frames, id, direction)?
+                front_of_zone(
+                    &frames,
+                    actions::neighbour(&frames, id, direction)?,
+                    &*self.desktop,
+                )
             }
             _ => tree
                 .edit(action, id, area, gap, config.accordion_padding)
@@ -3494,6 +3636,152 @@ mod tests {
         }
     }
 
+    /// Four tiled windows on display A, reordered with Move and with one
+    /// grown, settled in place.
+    fn arranged_four() -> Scenario {
+        use actions::{Action, Direction};
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", rect(0, 0, 1600, 800), true)],
+            (1..=4)
+                .map(|id| window(id, "Editor", rect(100 * id as i32, 100, 400, 300)))
+                .collect(),
+            TilingConfig::default(),
+        );
+        scenario.step();
+        let (_, area, gaps) = scenario.engine.areas["A"].clone();
+        let tree = scenario.engine.trees.get_mut("A").expect("display A tiles");
+        tree.edit(Action::Move(Direction::Left), 3, area, gaps, 0)
+            .expect("move");
+        tree.edit(Action::Grow, 4, area, gaps, 0).expect("grow");
+        scenario.engine.invalidate();
+        for _ in 0..3 {
+            scenario.step();
+        }
+        scenario
+    }
+
+    #[test]
+    fn windows_back_from_another_compositor_workspace_keep_their_order_and_sizes() {
+        let mut scenario = arranged_four();
+        let arranged = scenario.step().1;
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![1, 3, 2, 4]);
+
+        let away = std::mem::take(&mut scenario.windows);
+        scenario.step();
+        scenario.windows = away;
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![1, 3, 2, 4]);
+        assert_eq!(scenario.step().1, arranged);
+    }
+
+    #[test]
+    fn windows_back_on_one_display_keep_their_order_while_another_display_keeps_its_window() {
+        use actions::{Action, Direction};
+        let mut windows: Vec<Observed> = [1, 3, 5, 7]
+            .into_iter()
+            .map(|id| window(id, "Editor", rect(100 * id as i32, 100, 400, 300)))
+            .collect();
+        windows.push(window(4, "Editor", rect(1700, 100, 400, 300)));
+        let mut scenario = Scenario::new(
+            vec![
+                screen("A", "Built-in", rect(0, 0, 1600, 800), true),
+                screen("B", "External", rect(1600, 0, 1600, 800), false),
+            ],
+            windows,
+            TilingConfig::default(),
+        );
+        scenario.step();
+        let (_, area, gaps) = scenario.engine.areas["A"].clone();
+        let tree = scenario.engine.trees.get_mut("A").expect("display A tiles");
+        tree.edit(Action::Move(Direction::Left), 5, area, gaps, 0)
+            .expect("move");
+        scenario.engine.invalidate();
+        for _ in 0..3 {
+            scenario.step();
+        }
+        let order = scenario.engine.trees["A"].windows();
+        assert_eq!(order, vec![1, 5, 3, 7]);
+
+        let (away, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut scenario.windows)
+            .into_iter()
+            .partition(|w| w.id != 4);
+        scenario.windows = stay;
+        scenario.step();
+        scenario.windows.extend(away);
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), order);
+    }
+
+    #[test]
+    fn windows_closed_while_away_do_not_come_back_with_the_others() {
+        let mut scenario = arranged_four();
+        let away = std::mem::take(&mut scenario.windows);
+        scenario.step();
+        scenario.windows = away
+            .into_iter()
+            .filter(|w| w.id == 2 || w.id == 3)
+            .collect();
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![3, 2]);
+        scenario
+            .windows
+            .push(window(9, "Editor", rect(0, 0, 400, 300)));
+        scenario.step();
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![3, 2, 9]);
+    }
+
+    #[test]
+    fn scrolling_windows_back_from_another_compositor_workspace_keep_their_order_and_sizes() {
+        use actions::{Action, Direction};
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", rect(0, 0, 1600, 800), true)],
+            (1..=4)
+                .map(|id| window(id, "Editor", rect(100 * id as i32, 100, 400, 300)))
+                .collect(),
+            TilingConfig {
+                layout: tree::Mode::Scrolling,
+                ..TilingConfig::default()
+            },
+        );
+        scenario.step();
+        let (screens, config) = (scenario.screens.clone(), scenario.config.clone());
+        for (action, id) in [(Action::Move(Direction::Left), 3), (Action::Grow, 4)] {
+            scenario
+                .engine
+                .edit_strip(action, "A", id, &screens, &config)
+                .expect("edit");
+            scenario.step();
+        }
+        scenario.engine.invalidate();
+        for _ in 0..3 {
+            scenario.step();
+        }
+        let order = scenario.engine.trees["A"].windows();
+        let centred = scenario.engine.tree_focus.get("A").copied();
+        let arranged = scenario.step().1;
+        assert_ne!(order, vec![1, 2, 3, 4]);
+
+        let away = std::mem::take(&mut scenario.windows);
+        scenario.step();
+        scenario.windows = away;
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), order);
+        assert_eq!(scenario.engine.tree_focus.get("A").copied(), centred);
+        assert_eq!(scenario.step().1, arranged);
+    }
+
     fn tiling_scenarios() -> impl Strategy<Value = (Vec<Screen>, Vec<Observed>, TilingConfig)> {
         let window_frames = proptest::collection::vec((0..1000, 0..1000, 80..200, 80..200), 1..12);
         let displays = proptest::collection::vec(
@@ -3646,6 +3934,36 @@ mod tests {
         settle(&mut windows, &moves);
         engine.focus = Some(2);
         assert!(engine.step(&screens, &windows, &tiles).is_empty());
+    }
+
+    #[test]
+    fn a_window_floated_and_tiled_again_returns_to_its_column() {
+        use actions::{Action, Direction};
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 1200, 600), true)];
+        let windows = (1..=3)
+            .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+            .collect();
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let (area, gaps) = (rect(0, 0, 1200, 600), tree::InnerGaps::all(0));
+        let tree = scenario.engine.trees.get_mut("A").unwrap();
+        tree.edit(Action::Join(Direction::Right), 1, area, gaps, 0)
+            .unwrap();
+        scenario.engine.areas.remove("A");
+        let (_, before) = scenario.step();
+        assert_eq!(before[&3], rect(600, 0, 600, 600));
+
+        for id in [3, 1, 2] {
+            let slot = scenario.engine.float_slot("A", id).unwrap();
+            scenario.engine.float_slots.insert(id, slot);
+            scenario.engine.float_overrides.insert(id, true);
+            scenario.step();
+            scenario.engine.float_overrides.remove(&id);
+            scenario.step();
+            let (moves, after) = scenario.step();
+            assert_eq!(after, before, "after floating {id}");
+            assert!(moves.is_empty());
+        }
     }
 
     #[test]
@@ -4683,6 +5001,40 @@ mod tests {
         assert_eq!(windows[0].frame, rect(0, 0, 1200, 800));
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_window_class_rule_applies_to_an_x11_window_started_without_a_desktop_entry() {
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        // X11 names a window without a desktop entry after its `WM_CLASS`.
+        let started_from_a_shell = |id, class: &str, frame| Observed {
+            app_ids: Vec::new(),
+            id,
+            bundle_id: None,
+            app_name: class.into(),
+            frame,
+        };
+        let calculator = rect(300, 200, 240, 320);
+        let config = TilingConfig {
+            float: vec![rules::AppRule {
+                wm_class: Some("XCalc".into()),
+                ..rules::AppRule::default()
+            }],
+            ..no_gaps()
+        };
+        let mut scenario = Scenario::new(
+            screens,
+            vec![
+                started_from_a_shell(1, "XTerm", rect(10, 10, 300, 200)),
+                started_from_a_shell(2, "XCalc", calculator),
+            ],
+            config,
+        );
+        let (_, frames) = scenario.step();
+        assert_eq!(frames[&1], rect(0, 0, 1200, 800));
+        assert_eq!(frames[&2], calculator);
+        assert!(scenario.step().0.is_empty());
+    }
+
     #[test]
     fn a_window_floated_by_hand_stays_floating_when_the_workspace_leaves_zones() {
         use tree::Mode;
@@ -4769,6 +5121,81 @@ mod tests {
             "No zone in that direction."
         );
         assert_eq!(tiler.engine.trees["A"].mode, Mode::Zones);
+    }
+
+    #[test]
+    fn focusing_into_a_stacked_zone_picks_the_window_in_front() {
+        use actions::{Action, Direction};
+        use tree::Mode;
+
+        #[derive(Default)]
+        struct Stack {
+            windows: Vec<Observed>,
+            focused: WindowId,
+            front: Vec<WindowId>,
+        }
+        struct ZoneDesktop(Arc<Mutex<Stack>>);
+        impl Desktop for ZoneDesktop {
+            fn windows(&mut self) -> Result<Vec<Observed>, String> {
+                Ok(self.0.lock().unwrap().windows.clone())
+            }
+            fn apply(&mut self, moves: &[Move]) {
+                settle(&mut self.0.lock().unwrap().windows, moves);
+            }
+            fn focused(&self) -> Result<WindowId, String> {
+                Ok(self.0.lock().unwrap().focused)
+            }
+            fn focus(&self, id: WindowId) -> Result<(), String> {
+                let mut state = self.0.lock().unwrap();
+                state.focused = id;
+                state.front.retain(|window| *window != id);
+                state.front.insert(0, id);
+                Ok(())
+            }
+            fn frontmost(&self, candidates: &[WindowId]) -> Option<WindowId> {
+                let state = self.0.lock().unwrap();
+                state
+                    .front
+                    .iter()
+                    .copied()
+                    .find(|window| candidates.contains(window))
+            }
+        }
+
+        let config = TilingConfig {
+            layout: Mode::Zones,
+            zone_layout: Some("thirds".into()),
+            ..no_gaps()
+        };
+        let screens = [screen("A", "Display", rect(0, 0, 1200, 800), true)];
+        let state = Arc::new(Mutex::new(Stack {
+            windows: vec![
+                window(1, "Editor", rect(20, 20, 100, 100)),
+                window(2, "Mail", rect(30, 30, 100, 100)),
+                window(3, "Notes", rect(40, 40, 100, 100)),
+            ],
+            focused: 1,
+            front: vec![1, 3, 2],
+        }));
+        let mut tiler = Tiler::new(Box::new(ZoneDesktop(state.clone())));
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        let assignments = tiler.engine.zone_assignments.get_mut("A").unwrap();
+        assignments.insert(1, "thirds-1".into());
+        assignments.insert(2, "thirds-2".into());
+        assignments.insert(3, "thirds-2".into());
+        tiler.engine.areas.remove("A");
+        for _ in 0..2 {
+            tiler
+                .run(Command::Tick { active: true }, &screens, &config)
+                .unwrap();
+        }
+
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().focused, 3);
     }
 
     #[test]
@@ -5174,6 +5601,108 @@ mod tests {
         config.displays[0].layout = Some(tree::Mode::Tiles);
         engine.step(&screens, &windows, &config);
         assert_eq!(engine.trees["A"].mode, tree::Mode::Tiles);
+    }
+
+    #[test]
+    fn a_new_float_rule_floats_its_app_and_keeps_the_other_windows_in_place() {
+        use actions::{Action, Direction};
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 900, 500), true)];
+        let windows = vec![
+            window(1, "Editor", rect(0, 0, 100, 100)),
+            window(2, "Browser", rect(10, 10, 100, 100)),
+            window(3, "Terminal", rect(20, 20, 100, 100)),
+            window(4, "Calculator", rect(30, 30, 100, 100)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        let area = scenario.engine.areas["A"].1;
+        scenario
+            .engine
+            .trees
+            .get_mut("A")
+            .unwrap()
+            .edit(
+                Action::Move(Direction::Right),
+                1,
+                area,
+                tree::InnerGaps::all(0),
+                0,
+            )
+            .unwrap();
+        scenario.engine.areas.remove("A");
+        scenario.step();
+        assert_eq!(scenario.engine.trees["A"].windows(), [2, 1, 3, 4]);
+
+        scenario.config.float = vec![rules::FloatRule {
+            app_name: Some("Calculator".into()),
+            ..Default::default()
+        }];
+        scenario.step();
+        scenario.step();
+        assert_eq!(scenario.engine.trees["A"].windows(), [2, 1, 3]);
+        let (moves, _) = scenario.step();
+        assert!(moves.is_empty());
+    }
+
+    #[test]
+    fn closing_a_fullscreen_window_lets_zone_drops_onto_its_workspace_again() {
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let windows = vec![
+            window(1, "Editor", rect(0, 0, 100, 100)),
+            window(2, "Browser", rect(10, 10, 100, 100)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        scenario.engine.fullscreen.insert("A".into(), 1);
+        scenario.engine.areas.remove("A");
+        scenario.step();
+        assert!(
+            scenario
+                .engine
+                .targets(2, &scenario.screens, &scenario.config, (100, 100))
+                .is_none()
+        );
+        scenario.windows.retain(|window| window.id != 1);
+        scenario.step();
+        assert!(
+            scenario
+                .engine
+                .targets(2, &scenario.screens, &scenario.config, (100, 100))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn closing_a_window_keeps_joined_windows_stacked_when_side_gaps_turn_the_area_upright() {
+        use actions::{Action, Direction};
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 1000, 1000), true)];
+        let windows = (1..=4)
+            .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 100, 100)))
+            .collect();
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0,
+            "outer": {"top": 0, "bottom": 0, "left": 100, "right": 100}
+        }))
+        .unwrap();
+        let mut scenario = Scenario::new(screens, windows, config);
+        scenario.step();
+        let (_, area, gaps) = scenario.engine.areas["A"].clone();
+        assert!(area.height > area.width);
+        scenario
+            .engine
+            .trees
+            .get_mut("A")
+            .unwrap()
+            .edit(Action::Join(Direction::Down), 2, area, gaps, 0)
+            .unwrap();
+        scenario.engine.areas.remove("A");
+        let (_, joined) = scenario.step();
+        assert_eq!(joined[&2].y, joined[&3].y);
+        scenario.windows.retain(|window| window.id != 4);
+        scenario.step();
+        let (_, after) = scenario.step();
+        assert_eq!(after[&2].y, after[&3].y, "{after:?}");
+        assert_ne!(after[&2].x, after[&3].x, "{after:?}");
     }
 
     #[test]
@@ -7781,7 +8310,7 @@ mod tests {
         assert_eq!((hit.target, hit.zone), (2, dropzone::Zone::Swap));
         let left = engine.drop_zone(1, moved, 510, 250).unwrap();
         assert_eq!(left.zone, dropzone::Zone::Insert(dropzone::Edge::Left));
-        assert_eq!(left.rect, rect(500, 0, 250, 500));
+        assert_eq!(left.rect, rect(0, 0, 500, 500));
         assert_eq!(engine.drop_zone(1, rect(0, 0, 700, 500), 600, 250), None);
         assert_eq!(engine.drop_zone(9, moved, 600, 250), None);
     }
@@ -7883,6 +8412,35 @@ mod tests {
             engine.tiles(),
             vec![(1, rect(0, 0, 700, 500)), (2, rect(700, 0, 300, 500))]
         );
+    }
+
+    #[test]
+    fn the_insert_preview_shows_where_the_window_lands() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 500), true)];
+        let mut windows: Vec<Observed> = (1..=3)
+            .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+            .collect();
+        let config = no_gaps();
+        let mut engine = Engine::default();
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert_eq!(windows[0].frame, rect(0, 0, 400, 500));
+        assert_eq!(windows[2].frame, rect(800, 0, 400, 500));
+
+        // Drag the right window onto the right edge of the left one.
+        windows[2].frame = rect(250, 50, 400, 500);
+        let hit = engine.drop_zone(3, windows[2].frame, 350, 250).unwrap();
+        assert_eq!(
+            (hit.target, hit.zone),
+            (1, dropzone::Zone::Insert(dropzone::Edge::Right))
+        );
+        engine.record_drop(3, windows[2].frame, 350, 250);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        let moves = engine.step(&screens, &windows, &config);
+        let landed = moves.iter().find(|m| m.id == 3).unwrap().frame;
+        assert_eq!(landed, rect(400, 0, 400, 500));
+        assert_eq!(hit.rect, landed);
     }
 
     #[test]

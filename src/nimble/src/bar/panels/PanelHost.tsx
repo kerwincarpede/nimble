@@ -1,4 +1,5 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
+import type { Platform } from "../../runtime/types";
 import { Suspense, lazy, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { barPanelFit, barPanelPlace, type BarLayout, type BarPanel, type BarPanelId } from "../api";
 import { PanelHeader } from "./PanelHeader";
@@ -9,6 +10,7 @@ import "./panels.css";
 export interface PanelHostProps {
   panel: BarPanel;
   displayId: string;
+  platform?: Platform;
   layout: BarLayout;
   trigger: HTMLButtonElement | null;
   onSwitch: (name: string) => void;
@@ -122,9 +124,9 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
 }
 
 const OverviewPanel = lazy(() => import("./Overview").then(({ Overview }) => ({
-  default: ({ panel, displayId, layout, trigger, onSwitch, onLayout, focusLayout }: PanelHostProps) => (
+  default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, focusLayout }: PanelHostProps) => (
     <PanelFrame panel={panel} layout={layout} trigger={trigger} title="Workspaces overview" showHeader>
-      <Overview data={panel.overview} displayId={displayId} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />
+      <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />
     </PanelFrame>
   ),
 })));

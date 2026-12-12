@@ -1,4 +1,4 @@
-use super::tree::{Container, InnerGaps, Mode, Node, Orientation, Rect, WindowId};
+use super::tree::{Container, InnerGaps, MIN_TILE, Mode, Node, Orientation, Rect, WindowId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -167,25 +167,40 @@ pub(super) fn neighbour(
 ) -> Option<WindowId> {
     let (_, frame) = frames.iter().find(|(w, _)| *w == id)?;
     let (x, y) = frame.centre();
-    frames
-        .iter()
-        .filter_map(|(other, f)| {
-            let (a, b) = f.centre();
-            let dx = i64::from(a) - i64::from(x);
-            let dy = i64::from(b) - i64::from(y);
-            let (forward, side) = match dir {
-                Direction::Left => (-dx, dy),
-                Direction::Right => (dx, dy),
-                Direction::Up => (-dy, dx),
-                Direction::Down => (dy, dx),
-            };
-            (forward > 0).then_some((
-                (forward * forward + side * side, side.abs(), *other),
-                *other,
-            ))
-        })
-        .min_by_key(|(distance, _)| *distance)
-        .map(|(_, id)| id)
+    let across = matches!(dir, Direction::Left | Direction::Right);
+    // The span this window covers across the direction of travel.
+    let (start, end) = if across {
+        (frame.y, frame.y + frame.height)
+    } else {
+        (frame.x, frame.x + frame.width)
+    };
+    let mut best: Option<((bool, i64, i64, WindowId), WindowId)> = None;
+    for (other, f) in frames {
+        let (a, b) = f.centre();
+        let dx = i64::from(a) - i64::from(x);
+        let dy = i64::from(b) - i64::from(y);
+        let (forward, side) = match dir {
+            Direction::Left => (-dx, dy),
+            Direction::Right => (dx, dy),
+            Direction::Up => (-dy, dx),
+            Direction::Down => (dy, dx),
+        };
+        if forward <= 0 {
+            continue;
+        }
+        // A window level with this one comes before one off to the side,
+        // even when the diagonal one's centre is nearer.
+        let beside = if across {
+            f.y < end && start < f.y + f.height
+        } else {
+            f.x < end && start < f.x + f.width
+        };
+        let key = (!beside, forward * forward + side * side, side.abs(), *other);
+        if best.is_none_or(|(least, _)| key < least) {
+            best = Some((key, *other));
+        }
+    }
+    best.map(|(_, id)| id)
 }
 
 impl Container {
@@ -367,8 +382,9 @@ impl Container {
                 } else {
                     (other, pos)
                 };
+                let floor = f64::from(MIN_TILE) * units;
                 let delta =
-                    (RESIZE_STEP * units).min((parent.children[from].weight - units).max(0.0));
+                    (RESIZE_STEP * units).min((parent.children[from].weight - floor).max(0.0));
                 parent.children[from].weight -= delta;
                 parent.children[to].weight += delta;
             }
@@ -420,6 +436,49 @@ mod tests {
         tree.edit(Flatten, 2, AREA, NO_GAPS, 0).unwrap();
         assert_eq!(tree.children.len(), 3);
     }
+    #[test]
+    fn focus_prefers_the_window_beside_over_a_nearer_one_diagonally() {
+        use super::super::tree::Child;
+        let row = |left: (WindowId, f64), right: (WindowId, f64)| Child {
+            node: Node::Container(Container {
+                children: [left, right]
+                    .into_iter()
+                    .map(|(id, weight)| Child {
+                        node: Node::Window(id),
+                        weight,
+                    })
+                    .collect(),
+                ..Default::default()
+            }),
+            weight: 1.0,
+        };
+        // A narrow window 3 sits under window 1; window 4 fills the rest of
+        // the bottom row.
+        let mut tree = Container {
+            orientation: Some(Orientation::Vertical),
+            children: vec![row((1, 1.0), (2, 1.0)), row((3, 1.0), (4, 5.0))],
+            ..Default::default()
+        };
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 1200,
+            height: 800,
+        };
+        assert_eq!(
+            tree.edit(Focus(Direction::Right), 3, area, NO_GAPS, 0),
+            Ok(Some(4))
+        );
+        assert_eq!(
+            tree.edit(Focus(Direction::Left), 4, area, NO_GAPS, 0),
+            Ok(Some(3))
+        );
+        assert_eq!(
+            tree.edit(Focus(Direction::Up), 3, area, NO_GAPS, 0),
+            Ok(Some(1))
+        );
+    }
+
     #[test]
     fn accordion_directions_follow_its_order_not_its_overlapping_frames() {
         let mut tree = Container {
@@ -627,6 +686,25 @@ mod tests {
     #[test]
     fn bar_focus_does_not_edit_the_tree() {
         assert!(tree().edit(BarFocus, 1, AREA, NO_GAPS, 0).is_err());
+    }
+
+    #[test]
+    fn repeated_grow_and_shrink_never_squeeze_a_tile_below_the_smallest_tile() {
+        let widths = |tree: &Container| {
+            tree.frames(AREA, NO_GAPS, 0, None)
+                .into_iter()
+                .map(|(_, r)| r.width)
+                .collect::<Vec<_>>()
+        };
+        let mut shrunk = tree();
+        let mut grown = tree();
+        for _ in 0..12 {
+            let _ = shrunk.edit(Shrink, 1, AREA, NO_GAPS, 0);
+            let _ = grown.edit(Grow, 1, AREA, NO_GAPS, 0);
+        }
+        assert!(widths(&shrunk)[0] >= MIN_TILE, "{:?}", widths(&shrunk));
+        assert!(widths(&grown)[1] >= MIN_TILE, "{:?}", widths(&grown));
+        assert_eq!(widths(&shrunk).iter().sum::<i32>(), AREA.width);
     }
 
     #[test]

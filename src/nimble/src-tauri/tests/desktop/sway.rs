@@ -85,6 +85,26 @@ pub const CASES: &[(&str, Case)] = &[
         || on_sway(your_scratchpad),
     ),
     (
+        "Sway: quitting on another Workspace tiles every window again",
+        || on_sway(wayland::quit_elsewhere),
+    ),
+    (
+        "Sway: a fullscreen window leaves the layout and comes back",
+        || on_sway(fullscreen_and_back),
+    ),
+    (
+        "Sway: a fullscreen window stays fullscreen after a Workspace switch and back",
+        || on_sway(fullscreen_after_switch),
+    ),
+    (
+        "Sway: sending a window away and straight back keeps it tiled",
+        || on_sway(wayland::send_and_back),
+    ),
+    (
+        "Sway: the highlight stays after a display is unplugged",
+        || on_sway(highlight_after_unplug),
+    ),
+    (
         "Sway: three tiled windows with the bar and the highlight",
         || on_sway(|shell| wayland::showcase(shell, capture)),
     ),
@@ -94,6 +114,9 @@ struct Sway;
 
 fn on_sway(case: impl FnOnce(&dyn Shell) -> Result<(), String>) -> Result<(), String> {
     close_windows()?;
+    // New windows open on the focused display, and an earlier case may have
+    // left focus on the second one.
+    swaymsg(&["-r", "focus output HEADLESS-1"])?;
     case(&Sway)
 }
 
@@ -246,7 +269,25 @@ fn second_display(on: bool) -> Result<(), String> {
             .flatten()
             .filter(|output| output["active"] == true)
             .count())
+    })?;
+    if on { drawn("HEADLESS-2") } else { Ok(()) }
+}
+
+/// Sway 1.9 draws a headless display it turns back on only once something on
+/// it changes, and until then grim waits for that display forever. Setting
+/// its background again, as `scripts/test-desktop.mjs` sets it, draws it.
+fn drawn(output: &str) -> Result<(), String> {
+    let mut last = String::new();
+    wait_until(&format!("Sway draws {output} again"), || {
+        swaymsg(&["-r", &format!("output {output} bg #3a6ea5 solid_color")])?;
+        let read = wayland::capture_within(
+            Command::new("grim").args(["-o", output, "-t", "ppm", "-"]),
+            Duration::from_secs(1),
+        );
+        last = read.as_ref().err().cloned().unwrap_or_default();
+        Ok(read.is_ok())
     })
+    .map_err(|error| format!("{error} {last}"))
 }
 
 fn your_scratchpad(shell: &dyn Shell) -> Result<(), String> {
@@ -275,6 +316,77 @@ fn your_scratchpad(shell: &dyn Shell) -> Result<(), String> {
         return Err("Nimble marked a window it doesn't manage.".into());
     }
     Ok(())
+}
+
+fn fullscreen_and_back(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    let names = wayland::numbers(3);
+    let tiles = wayland::tiled(shell, &nimble, 3)?;
+    tell(&title(3), "fullscreen enable")?;
+    wayland::settled(
+        shell,
+        &wayland::numbers(2),
+        "the other two windows share the display",
+        |now| now[0].height.abs_diff(now[1].height) <= 3 && now[0].width > 600,
+    )?;
+    tell(&title(3), "fullscreen disable")?;
+    wayland::settled(shell, &names, "the window rejoins the layout", |now| {
+        now.iter()
+            .zip(&tiles)
+            .all(|(now, before)| now.near(*before, 3))
+    })
+    .map(drop)
+}
+
+fn fullscreen_after_switch(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 3)?;
+    wayland::tiled(shell, &nimble, 3)?;
+    let covering = title(3);
+    let fullscreen = || Ok(find(&covering)?.0["fullscreen_mode"] == 1);
+    tell(&covering, "fullscreen enable")?;
+    wait_until("Sway makes window 3 fullscreen", fullscreen)?;
+    nimble.cli(&["workspace-switch", "2"])?;
+    wait_until("Workspace 2 hides window 1", || {
+        Ok(shell.require(&title(1))?.hidden)
+    })?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    wait_until("Workspace 1 shows window 1 and focuses window 3", || {
+        Ok(!shell.require(&title(1))?.hidden && shell.require(&covering)?.focused)
+    })?;
+    std::thread::sleep(Duration::from_millis(500));
+    if !fullscreen()? {
+        return Err("Window 3 left fullscreen after the switch back.".into());
+    }
+    Ok(())
+}
+
+fn highlight_after_unplug(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    wayland::tiled(shell, &nimble, 2)?;
+    let shows = |number: usize| {
+        let name = title(number);
+        shell.focus(&name)?;
+        wait_within(
+            Duration::from_secs(20),
+            &format!("{name} is highlighted"),
+            || {
+                Ok(wayland::highlighted(
+                    &capture()?,
+                    shell.require(&name)?.frame,
+                ))
+            },
+        )
+        .map_err(|error| wayland::explain(shell, &error))
+    };
+    shows(1)?;
+    second_display(false)?;
+    let unplugged = shows(2).and_then(|()| shows(1));
+    second_display(true)?;
+    unplugged?;
+    shows(2)
 }
 
 fn two_displays() -> Result<(), String> {

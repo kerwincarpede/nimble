@@ -7,6 +7,7 @@ use std::{
 };
 
 use super::{
+    AppId,
     tree::{Rect, WindowId},
     zones::Modifiers,
 };
@@ -54,12 +55,10 @@ impl Candidate {
 
     /// Lists normal windows on the current desktop that are not minimised,
     /// and windows Nimble hid while they stay minimised. Windows you
-    /// minimised yourself are skipped.
+    /// minimised yourself are skipped. A fullscreen window stays listed, so
+    /// it keeps its tile and the others stay still behind it.
     pub(crate) fn listed(&self, current: Option<u32>, hidden_by_nimble: bool) -> bool {
-        self.recoverable()
-            && self.on_desktop(current)
-            && !self.fullscreen
-            && (!self.hidden || hidden_by_nimble)
+        self.recoverable() && self.on_desktop(current) && (!self.hidden || hidden_by_nimble)
     }
 }
 
@@ -275,6 +274,22 @@ pub(crate) fn app_name(entry: Option<&str>, class: &str) -> String {
     }
 }
 
+/// The app IDs rules match a window by. A window with a desktop entry also
+/// carries its `WM_CLASS`, as on Wayland, so window class rules still match
+/// it. The entry stays first, since launching and hooks use the first ID.
+pub(crate) fn app_ids(entry: Option<AppId>, class: &str) -> Vec<AppId> {
+    let mut ids: Vec<AppId> = entry.into_iter().collect();
+    let class = class.trim();
+    if ids.is_empty() || class.is_empty() {
+        return ids;
+    }
+    let class = AppId::DesktopId { id: class.into() };
+    if !ids.contains(&class) {
+        ids.push(class);
+    }
+    ids
+}
+
 /// The app key recovery stores for a window. Windows started without a
 /// desktop entry, such as from a shell, fall back to their `WM_CLASS`, then
 /// their process name, so the key is never empty.
@@ -344,6 +359,36 @@ impl AskedFocus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tiling::rules::{AppRef, AppRule};
+
+    #[test]
+    fn a_window_class_rule_applies_to_an_x11_window_with_a_desktop_entry() {
+        let desktop = |id: &str| AppId::DesktopId { id: id.into() };
+        let ids = app_ids(Some(desktop("org.gnome.Calculator")), "Gnome-calculator");
+        let calculator = AppRef {
+            bundle_id: None,
+            app_ids: &ids,
+            name: "Calculator",
+        };
+        let by_class = AppRule {
+            wm_class: Some("Gnome-calculator".into()),
+            ..AppRule::default()
+        };
+        let by_entry = AppRule {
+            desktop_id: Some("org.gnome.Calculator".into()),
+            ..AppRule::default()
+        };
+        let other_app = AppRule {
+            desktop_id: Some("org.gnome.Terminal".into()),
+            ..AppRule::default()
+        };
+        assert!(by_class.matches(calculator));
+        assert!(by_entry.matches(calculator));
+        assert!(!other_app.matches(calculator));
+        assert_eq!(ids[0], desktop("org.gnome.Calculator"));
+        assert_eq!(app_ids(Some(desktop("xterm")), "xterm"), [desktop("xterm")]);
+        assert!(app_ids(None, "XCalc").is_empty());
+    }
 
     #[test]
     fn a_window_asked_for_focus_counts_until_the_window_manager_answers() {
@@ -414,13 +459,18 @@ mod tests {
                 own_process: true,
                 ..normal()
             },
-            Candidate {
-                fullscreen: true,
-                ..normal()
-            },
         ] {
             assert!(!skipped.listed(Some(0), false), "{skipped:?}");
         }
+    }
+
+    #[test]
+    fn a_fullscreen_window_stays_listed_so_it_keeps_its_tile() {
+        let fullscreen = Candidate {
+            fullscreen: true,
+            ..normal()
+        };
+        assert!(fullscreen.listed(Some(0), false));
     }
 
     #[test]
