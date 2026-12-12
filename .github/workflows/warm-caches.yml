@@ -1,9 +1,8 @@
 name: Warm caches
 
 # Pull requests can read only their own caches and main's. Releases skip the
-# jobs that need these caches, so this saves them on main. Linux and Windows
-# build only when the toolchain or dependencies change. macOS also builds each
-# commit's app, which pull requests compare themselves with.
+# jobs that need these caches, so this saves them on main. It builds only when
+# the toolchain or dependencies change.
 on:
   push:
     branches: [main]
@@ -71,19 +70,8 @@ jobs:
           cache: macos
           save-cache: 'true'
 
-      - name: Read the Rust version
-        id: rust
-        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-
-      # Keep the path and key the same as in ci.yml.
-      - uses: actions/cache@v6
-        id: base-cache
-        with:
-          path: ${{ runner.temp }}/nimble-base
-          key: nimble-macos-base-${{ github.sha }}-${{ steps.rust.outputs.version }}-${{ hashFiles('.github/scripts/prepare_macos_visual_base.py', '.github/scripts/build_macos_base.sh') }}
-
-      - name: Build the base apps
-        if: steps.base-cache.outputs.cache-hit != 'true' || steps.setup.outputs.cache-hit != 'true'
+      - name: Build the release and test apps
+        if: steps.setup.outputs.cache-hit != 'true'
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/src/nimble/src-tauri/target
         run: .github/scripts/build_macos_base.sh . "${{ runner.temp }}/nimble-base"
