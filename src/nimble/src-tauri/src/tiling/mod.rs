@@ -1957,6 +1957,7 @@ pub trait Desktop: Send {
     fn focus(&self, _: WindowId) -> Result<(), String> {
         Err("Focus is unavailable.".into())
     }
+    fn focus_desktop(&self) {}
     fn raise(&self, _: WindowId) -> Result<(), String> {
         Ok(())
     }
@@ -2127,6 +2128,7 @@ enum Returning {
 enum NoFocus {
     Refused(String),
     Unsettled(String),
+    Unmanaged(String),
 }
 
 const RETURNING: &str = "Your windows are still coming back. Try again in a moment.";
@@ -2843,6 +2845,12 @@ impl Tiler {
         self.desktop.focus(id)
     }
 
+    pub(crate) fn leave_hidden_focus(&self) {
+        if self.focused().is_none() {
+            self.desktop.focus_desktop();
+        }
+    }
+
     pub(crate) fn raise(&self, ids: &[WindowId]) {
         for id in ids {
             let _ = self.desktop.raise(*id);
@@ -2955,7 +2963,7 @@ impl Tiler {
                         .unwrap_or("This app");
                     return Err(NoFocus::Refused(format!("{name} is excluded.")));
                 }
-                return Err(NoFocus::Unsettled(error));
+                return Err(NoFocus::Unmanaged(error));
             }
         };
         let ineligible = || "Focus an eligible visible window first.".to_owned();
@@ -2974,17 +2982,61 @@ impl Tiler {
         Ok(focused_window.clone())
     }
 
+    fn remembered_focus(
+        &self,
+        observed: &[Observed],
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Option<Observed> {
+        let pointer = self.desktop.pointer();
+        let pointed = screens.iter().find(|screen| {
+            pointer.is_some_and(|(x, y)| screen.bounds().contains(x, y))
+        });
+        let primary = screens.iter().find(|screen| screen.primary);
+        let stale = self.desktop.stale();
+        pointed.into_iter().chain(primary).find_map(|screen| {
+            let key = self
+                .engine
+                .desks
+                .selected
+                .get(&screen.id)
+                .map_or(screen.id.as_str(), String::as_str);
+            let id = *self.engine.tree_focus.get(key)?;
+            let window = observed.iter().find(|window| window.id == id)?;
+            let held = self
+                .engine
+                .trees
+                .get(key)
+                .is_some_and(|tree| tree.holds(id));
+            let eligible = held
+                && !self.engine.parked.contains(&id)
+                && !stale.contains(&id)
+                && !self.engine.is_excluded(window, config);
+            eligible.then(|| window.clone())
+        })
+    }
+
     fn settled_focus(
         &mut self,
         observed: &mut Vec<Observed>,
+        screens: &[Screen],
         config: &TilingConfig,
     ) -> Result<Observed, String> {
         let deadline = std::time::Instant::now() + FOCUS_WAIT;
+        let mut reread = false;
         loop {
             let error = match self.action_focus(observed, config) {
                 Ok(window) => return Ok(window),
                 Err(NoFocus::Refused(error)) => return Err(error),
                 Err(NoFocus::Unsettled(error)) => error,
+                Err(NoFocus::Unmanaged(error)) => {
+                    if reread
+                        && let Some(window) = self.remembered_focus(observed, screens, config)
+                    {
+                        return Ok(window);
+                    }
+                    error
+                }
             };
             if std::time::Instant::now() >= deadline {
                 return Err(error);
@@ -2992,6 +3044,7 @@ impl Tiler {
             std::thread::sleep(FOCUS_RETRY);
             let windows = self.desktop.reread_windows()?;
             *observed = self.logical_windows(windows)?;
+            reread = true;
         }
     }
 
@@ -3047,7 +3100,7 @@ impl Tiler {
         if self.restart.pending.is_some() {
             return Err("Wait for the Workspace layout to restore, then try again.".into());
         }
-        let focused = self.settled_focus(&mut observed, config);
+        let focused = self.settled_focus(&mut observed, screens, config);
         let stale = self.desktop.stale();
         self.engine.focus = match focused {
             Ok(window) if !stale.contains(&window.id) => Some(window.id),
@@ -3141,7 +3194,7 @@ impl Tiler {
         if action == Layout {
             return self.layout_action(screens, observed, config);
         }
-        let focused_window = self.settled_focus(&mut observed, config)?;
+        let focused_window = self.settled_focus(&mut observed, screens, config)?;
         let id = focused_window.id;
         #[cfg(target_os = "macos")]
         let _accordion_focus_change;
@@ -4500,6 +4553,8 @@ mod tests {
         scans: usize,
         focus_requests: Vec<WindowId>,
         refuse_focus: bool,
+        unmanaged_in_front: bool,
+        pointer: Option<(i32, i32)>,
     }
 
     struct NavigationDesktop(Arc<Mutex<Navigation>>);
@@ -4514,7 +4569,11 @@ mod tests {
             settle(&mut self.0.lock().unwrap().windows, moves);
         }
         fn focused(&self) -> Result<WindowId, String> {
-            Ok(self.0.lock().unwrap().focused)
+            let state = self.0.lock().unwrap();
+            if state.unmanaged_in_front {
+                return Err("No eligible focused window.".into());
+            }
+            Ok(state.focused)
         }
         fn focus(&self, id: WindowId) -> Result<(), String> {
             let mut state = self.0.lock().unwrap();
@@ -4523,7 +4582,11 @@ mod tests {
                 return Err("The requested window did not receive focus.".into());
             }
             state.focused = id;
+            state.unmanaged_in_front = false;
             Ok(())
+        }
+        fn pointer(&self) -> Option<(i32, i32)> {
+            self.0.lock().unwrap().pointer
         }
     }
 
@@ -4571,6 +4634,59 @@ mod tests {
             Err("No tiled window in that direction.".into())
         );
         assert_eq!(state.lock().unwrap().scans, 1);
+    }
+
+    #[test]
+    fn window_keys_act_from_the_last_focused_window_when_an_unmanaged_window_is_in_front() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 900, 500), true),
+            screen("B", "Second", rect(900, 0, 900, 500), false),
+        ];
+        let state = Arc::new(Mutex::new(Navigation {
+            windows: vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Editor", rect(20, 10, 300, 300)),
+                window(3, "Mail", rect(910, 10, 300, 300)),
+                window(4, "Mail", rect(920, 20, 300, 300)),
+            ],
+            focused: 1,
+            ..Navigation::default()
+        }));
+        let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
+        let tick = |tiler: &mut Tiler, state: &Arc<Mutex<Navigation>>, focused| {
+            state.lock().unwrap().focused = focused;
+            for _ in 0..2 {
+                tiler
+                    .run(Command::Tick { active: true }, &screens, &config)
+                    .unwrap();
+            }
+        };
+        tick(&mut tiler, &state, 1);
+        tick(&mut tiler, &state, 4);
+        tick(&mut tiler, &state, 1);
+        let in_front = |pointer| {
+            let mut state = state.lock().unwrap();
+            state.unmanaged_in_front = true;
+            state.pointer = pointer;
+            state.focus_requests.clear();
+        };
+
+        in_front(Some((100, 100)));
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().focus_requests, [2]);
+
+        in_front(Some((1700, 300)));
+        tiler
+            .action(Action::Focus(Direction::Left), &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().focus_requests, [3]);
+
+        in_front(None);
+        assert_eq!(tiler.action(Action::Balance, &screens, &config), Ok(()));
     }
 
     #[test]
