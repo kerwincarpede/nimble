@@ -4,18 +4,21 @@ description: Group live windows on macOS, Windows and Linux, switch between grou
 ---
 
 import Shot from '../../components/Shot.astro';
+import Walkthrough from '../../components/Walkthrough.astro';
 
 <p class="lead">A Workspace holds the windows for one job. Switch to it and your other windows wait their turn.</p>
 <p class="only">macOS, Windows, and Linux with X11, Sway, KDE Plasma 6, Hyprland or GNOME</p>
 
-<Shot name="workspaces" alt="The Displays page, with two displays on the map, four Workspaces in the menu and the focused display's layout and gaps" />
+<Walkthrough scene="workspaces" />
 
 ## Make a Workspace
 
 1. Open **Workspaces** and choose **+** beside **Workspaces** in the menu.
-2. Give it a name, a colour and a preferred display.
+2. Give it a name, a colour and a display. **Main display** follows whichever display is the main one. Nimble offers the next free number key, such as `⌥ 2`; choose **No keys for now** to skip it. **Step by step…** asks one thing at a time.
 3. Choose **Turn on** at the top to let Nimble manage your windows.
-4. With the [suggested keys](/nimble/workspace-shortcuts/), press `⌥ 1` to go to your first Workspace, or `⌥ ⇧ 1` to send a window there and follow it. On Windows and Linux, press `Alt+1` or `Alt+Shift+1`.
+4. Press `⌥ 1` to go to your first Workspace, or `⌥ ⇧ 1` to send a window there and follow it. On Windows and Linux, press `Alt+1` or `Alt+Shift+1`. For keys that step, move windows and change layouts, see [Workspace shortcuts](/nimble/workspace-shortcuts/).
+
+<Shot name="workspaces" alt="The Displays page, with two displays on the map, four Workspaces in the menu and the focused display's layout and gaps" />
 
 The setup checklist on **Displays** walks you through these steps and more. Choose **Hide** to put it away, or **Show setup guide** in **More** to bring it back.
 
@@ -26,6 +29,16 @@ Choosing a window from another Workspace in Mission Control, the Dock or `⌘ Ta
 On Windows, Nimble hides other Workspaces by minimising their windows, so every window stays on the taskbar even if Nimble stops. Windows you minimised yourself stay minimised. Windows on other virtual desktops are left alone, and administrator windows stay floating because Nimble runs without administrator rights. Nimble does not manage windows while komorebi or GlazeWM is running.
 
 On Linux with X11, Nimble works the same way: other Workspaces are minimised, so a stopped Nimble leaves every window on the taskbar, and windows you minimised yourself stay minimised. Nimble Workspaces sit within the current virtual desktop, and windows shown on every desktop are left alone. Gaps are in screen pixels. It needs a window manager that follows the EWMH standard, such as those of GNOME, KDE, Xfce or Cinnamon, and it reports instead of managing windows while i3, bspwm, awesome, xmonad, dwm, herbstluftwm or Qtile is running. On Wayland, Workspaces run on [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on [GNOME 50 and 51 with Nimble's extension](/nimble/gnome/).
+
+## Use more than one display
+
+<Walkthrough scene="displays" />
+
+Each Workspace belongs to one display, and each display shows one Workspace at a time. Switching changes only the display that Workspace is on. The others keep what they're showing.
+
+**Previous** and **Next** go through every Workspace in the order of the list, so they can take you to another display. With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#workspaces-and-displays), `⌥ O` goes to the next display and `⌥ ⇧ O` takes the window with you (`Alt+O` and `Alt+Shift+O` on Windows and Linux).
+
+To move a whole Workspace, drag it onto another display on the [map](#use-the-map), or change its **Preferred display**.
 
 ## Workspace IDs
 
@@ -57,7 +70,7 @@ With more than one display, **On** a display sets the layout this Workspace uses
 
 ## Pause, turn off or recover
 
-Use **Pause** to stop automatic tiling and **Resume** to pick up again. In **More**, **Turn off** releases management. Choose **Restore positions…** to return windows to their positions before Nimble first tiled them and turn off management. **Bring all windows back** turns management off and tries to recover hidden windows.
+Use **Pause** to stop automatic tiling and **Resume** to pick up again. Windows on your other Workspaces come back into view while Nimble is paused, so nothing is out of reach. In **More**, **Turn off** releases management. Choose **Restore positions…** to return windows to their positions before Nimble first tiled them and turn off management. **Bring all windows back** turns management off and tries to recover hidden windows.
 
 If the top of the page says management is blocked, choose **Open Permissions** to check Accessibility in [Settings](/nimble/settings/#permissions), or quit the other window manager it names, then choose **Turn on**.
 

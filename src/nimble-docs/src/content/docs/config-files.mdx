@@ -9,6 +9,8 @@ description: The files Nimble keeps in your config folder, and the settings you 
 
 Open **Settings → Configuration** and choose **Open in editor**, or **Open in VS Code** when you have it. The active folder defaults to `~/.config/nimble` (under your home folder on Windows too). Use **Change…** to select another folder, or **Open folder in VS Code** to open the whole folder. You can also link the folder or any configuration file to your dotfiles.
 
+[Config reference](/nimble/config-reference/) lists every setting you can write by hand. A `#:schema` line at the top of the file gives editors that support it, such as VS Code with a TOML extension, suggestions as you type.
+
 ## Use more than one file
 
 Start `settings.toml` with a format version. Put each section directly in this file or in an included file:
@@ -40,7 +42,22 @@ Nimble upgrades existing configurations by adding explicit includes for their cu
 
 Nimble reloads changed files. When you edit a value in the app, Nimble writes it to the file that defines it and keeps its comments and file links.
 
-**Export…** saves `settings.toml` and its included files as a portable ZIP. **Import…** takes a ZIP, and **Import folder…** takes a directory. Either import replaces the active configuration, including its commands.
+If you save a mistake, Nimble keeps running with the last version that worked, says what's wrong and won't write to that file until you fix it. See [Troubleshooting](/nimble/troubleshooting/#configuration).
+
+**Export…** saves `settings.toml` and its included files as a portable ZIP. **Import…** takes a ZIP, and **Import folder…** takes a directory.
+
+:::caution
+Either import replaces your whole configuration straight away, including its commands, without asking or keeping a copy. Choose **Export…** first. Only import files you trust, because a configuration can run commands.
+:::
+
+## Move to another computer
+
+1. On the old computer, open **Settings → Configuration** and choose **Export…**.
+2. Copy the ZIP to the new computer, install Nimble and choose **Import…**.
+3. Open **Leader Cuts** and **Benches**. Anything marked **Not set up here** was saved on a different system, so pick what it opens on this one. What you pick is added beside the original, so one configuration can serve them all.
+4. In each Bench, choose **Arrange windows…** and **Use connected displays** to save places for the new displays.
+
+To keep several computers in step instead, put the folder in your dotfiles or a synced folder, then use **Change…** on each one. If the folder you choose is empty, Nimble copies your current setup into it. If it already holds a configuration, Nimble uses that.
 
 ## Preferred displays
 
@@ -91,7 +108,7 @@ cycleLayouts = ["tiles", "scrolling", "zones"]
 
 `layout` is the layout for every display and Workspace without its own. It takes the same names as a Workspace, and starts as `"tiles"`.
 
-`cycleLayouts` lists the layouts that **Cycle Workspace layout** (`⌥ T`, or `Alt+T` on Windows and Linux) includes. The order in the list doesn't matter: it always goes through Tiles, Accordion, Scrolling, then Zones. Leave it out to include all four. The list needs at least one layout.
+`cycleLayouts` lists the layouts that **Cycle Workspace layout** includes. The order in the list doesn't matter: it always goes through Tiles, Accordion, Scrolling, then Zones. Leave it out to include all four. The list needs at least one layout.
 
 ## Scrolling
 

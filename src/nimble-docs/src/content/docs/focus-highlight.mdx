@@ -3,12 +3,17 @@ title: Focus highlight
 description: Mark the window you're typing in on macOS, Windows and Linux.
 ---
 
+import FocusDemo from '../../components/FocusDemo.astro';
 import Shot from '../../components/Shot.astro';
 
 <p class="lead">Give the window you're typing in its own little spotlight.</p>
 <p class="only">macOS, Windows, and Linux with X11, Sway, KDE Plasma 6, Hyprland or GNOME</p>
 
-<Shot name="focus" alt="Focus highlight settings, with presets and a preview" />
+## Try it here
+
+Pick a preset, then click another window or choose **Move focus**. **Corners** and **Tag** use the Workspace's colour, which is green in this demo.
+
+<FocusDemo />
 
 ## Turn it on
 
@@ -27,11 +32,26 @@ Open **Workspaces → Focus highlight** and turn on **Highlight the focused wind
 
 Change the shape, colour and effects below the presets. Your changes are kept under **Custom**. Try other presets and return to that look at any time, or choose **Save as preset** to give it a name. The preview stays beside the settings, so you can compare effects without rearranging the desktop.
 
+<Shot name="focus" alt="Focus highlight settings, with presets and a preview" />
+
+## Make it your own
+
+| Setting | Choices |
+| --- | --- |
+| **Style** | **Frame**, **Aura**, **Corners**, **Tag** or **None**. **None** leaves only **Dim others**. |
+| **Width** | 1 to 12 pixels |
+| **Roundness** | **Match the window's corners**, or 0 to 24 pixels |
+| **Placement** | **Outside**, **On the edge** or **Inside** the window |
+| **Colour** | **Accent**, **System**, **Workspace** or **Custom** |
+| **Opacity** and **Blend** | How solid the mark is, and how much it glows |
+| **Dim others** | Darkens every other window, by 5 to 60% |
+| **Motion** | **Jump** straight there, **Glide** across, or **Flash** when it arrives |
+
 ## When it shows
 
 - **Signals** turns the mark amber while a leader menu is open, and dashed while window management is paused.
-- **Hide in full screen** hides it over a full-screen window.
-- **Hide while moving** hides it while you drag or resize.
-- **Skip these apps** leaves apps out.
+- **Full screen** hides it over a full-screen window. This starts on.
+- **While moving** hides it while you drag or resize. This starts off.
+- **Skip these apps** leaves apps out. Put each on its own line.
 
 On Wayland, the highlight works on [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/). On GNOME 50 and 51, [Nimble's GNOME extension](/nimble/gnome/) draws it. Elsewhere, use your compositor's own focus border.

@@ -4,6 +4,7 @@ description: Save the apps, folders, websites and commands a project needs, and 
 ---
 
 import Shot from '../../components/Shot.astro';
+import Walkthrough from '../../components/Walkthrough.astro';
 
 <p class="lead">A Bench remembers what a project needs and where each window goes. Save the desk shuffle for when you're actually moving furniture.</p>
 
@@ -12,32 +13,49 @@ import Shot from '../../components/Shot.astro';
 ## Make a Bench
 
 1. Open **Benches** and choose **New**.
-2. Choose **From what's open now** to keep your current apps and window positions, or **Start blank**.
+2. Choose **From what's open now** to keep your current apps and window positions, or **Blank** to add things yourself. With no Benches yet, the page itself offers **Start blank**.
 3. Name it, check the list and choose **Create Bench**.
 
 On [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on GNOME with [Nimble's GNOME extension](/nimble/gnome/), Benches work as they do on X11. On other Wayland desktops, start blank and add each app yourself. To arrange the windows through your desktop, set a [compositor command](/nimble/place-windows/#use-a-compositor-command).
 
 ## Run it
 
-| Button | What it does |
-| --- | --- |
-| **Launch** | Opens everything in order, then puts each window in its saved place. |
-| **Switch** | Opens apps that aren't running. Existing windows stay where they are. Other items run only if **Run again on Switch** is on. |
-| **Rearrange** | Moves open windows back to their saved places. Opens nothing. |
+<Walkthrough scene="bench-run" />
+
+| Button | Use it to | What it does |
+| --- | --- | --- |
+| **Launch** | Start work | Opens everything in order, then puts each window in its saved place, including windows you already had open. |
+| **Switch** | Come back to a project | Opens apps that aren't running. Windows already open stay where they are. Websites, folders and commands run only if **Run again on Switch** is on for them. |
+| **Rearrange** | Tidy up | Moves open windows back to their saved places. Opens nothing. |
+
+Items run one at a time, in the order you see. Only one Bench runs at a time, so a second one says **A Bench is already running.** until the first finishes.
 
 Give a Bench a key in [Leader Cuts](/nimble/leader-cuts/) to run it from anywhere. You can also [switch Benches from a terminal](/nimble/commands/#inspect-and-run-benches).
 
-Use **Stop** to cancel the rest of a run. Items already opened can stay open. **Recent runs** in the Bench's header menu shows the last five runs. The [Workspace bar](/nimble/workspace-bar/) can also show a running Bench on macOS, Windows, Linux with X11, and GNOME with Nimble's extension. On a Mac with a notch, it shows there.
+**Stop** lets the current item finish, then cancels the rest. Items already opened can stay open. **Recent runs** in the Bench's header menu shows the last five runs. The [Workspace bar](/nimble/workspace-bar/) can also show a running Bench on macOS, Windows, Linux with X11, and GNOME with Nimble's extension. On a Mac with a notch, it shows there.
 
 ## Change what opens
 
 Everything the Bench opens is under **What opens**. Add apps, folders, websites and commands there. A command can run in a folder you pick. Expand **Advanced** to set its timeout, how much output to keep and any environment variables.
 
-- Double-click a row to change its name, app, folder or arguments.
+A Bench waits for each command to finish before it opens the next item, and stops a command after 60 seconds unless you change its timeout. Commands run with `sh -c`, or `cmd /C` on Windows, so pipes and `&&` work. To start something that keeps running, such as a development server, end the command with `&` on macOS and Linux, or begin it with `start` on Windows. One that ends with an error shows as **Failed last run**.
+
+- Click a folder, website or command to edit it. Double-click an app to change its name, app, folder or arguments.
 - Drag a row's handle to change the order.
 - Choose **Remove from Bench** in the row menu to remove an app and its saved windows. **Undo** brings them back.
 
-Select a row to edit its details and toggle whether to include it in runs. In a narrow window, use **App details** from the row menu. Select the Bench title to rename it, or open **Bench settings** to duplicate or delete it.
+Select an app to see its window details. Turn an item off to leave it out of runs without removing it. In a narrow window, use **App details** from the row menu. Select the Bench title to rename it, or open **Bench settings** to duplicate or delete it.
+
+### What the labels on a row mean
+
+| Label | Meaning |
+| --- | --- |
+| **Off** | Runs skip it until you turn it back on. |
+| **Not set up here** | It was saved on another system. Choose the app to use on this one. |
+| **Not installed** | Nimble can't find the app on this computer. |
+| **Failed last run** | The last run couldn't open it. **Recent runs** says why. |
+| **Reruns on Switch** | **Run again on Switch** is on. |
+| **Excluded · not positioned** | An [App rule](/nimble/workspace-rules/#app-rules) stops Nimble placing its windows. |
 
 ## Finish in a Workspace
 

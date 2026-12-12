@@ -50,10 +50,10 @@
   const activation = (n) => ({ id: 1, profileId: b0.id, profileName: b0.name, mode: 'switch', state: n >= 3 ? 'finished' : 'running', items: b0.items.map((it, i) => ({ id: it.id, label: it.label, result: { state: i < n ? 'completed' : i === n ? 'running' : 'pending' }, placements: i < n ? [{ state: 'restored', message: `Window restored on ${i < 2 ? STUDIO.name : LAPTOP.name}.` }] : [] })), layout: n >= 3 ? { state: 'restored', message: 'All windows are in place.' } : null });
   const apps = Object.keys(GLYPH).map((n) => ({ name: n, app: id(n) }));
   const R = {
-    app_info: () => ({ name: 'nimble', version: opts.version }), theme: () => opts.theme, text_scale: () => 100, fake_update: () => null, check_update: () => null, update_channel: () => 'stable',
+    gnome_extension: () => ({ state: 'notNeeded' }), app_info: () => ({ name: 'nimble', version: opts.version }), theme: () => opts.theme, text_scale: () => 100, fake_update: () => null, check_update: () => null, update_channel: () => 'stable',
     bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: displays.map(({ id, name }) => ({ id, name, notched: id === 'built-in', layout: 'auto', widgets: [] })), preset: 'Default', presets: [] }), highlight_request: { support: () => ({ backend: 'macos', compositor: null, composited: true }), state: () => ({ visible: false, rect: null, settings: highlight, deskColor: null, signal: null, solid: true, dim: false, serial: 1 }) },
     live_workspace_request: { load: () => live, status: () => status, edit: () => live, manage: () => live, recordKeys: () => null },
-    runtime_request: { platform: () => 'macos', load: () => ({ folder: live.folder, revision: 'r1', document: { version: 1, namespaces: { tiling, highlight } }, recoveredFrom: null }), revision: () => 'r1', saveNamespace: () => ({ revision: 'r1' }), files: () => [], vscode: () => false, setting: ({ key }) => (/highlight/i.test(key) ? highlight : null), setSetting: () => ({ revision: 'r1' }), startAtLogin: () => true, resumeWindowManagementAtLogin: () => true, background: () => ({ tray: true }), firstRun: () => false, permissions: () => ({ accessibility: 'allowed', inputMonitoring: 'allowed' }) },
+    runtime_request: { platform: () => 'macos', load: () => ({ folder: live.folder, revision: 'r1', document: { version: 1, namespaces: { tiling, highlight } }, recoveredFrom: null }), revision: () => 'r1', saveNamespace: () => ({ revision: 'r1' }), files: () => [], vscode: () => false, setting: ({ key }) => (/highlight/i.test(key) ? highlight : null), setSetting: () => ({ revision: 'r1' }), barSupport: () => ({ showsBar: true, reservesSpace: true }), keyLayout: () => ({ labels: {}, missing: [], modifierTypes: false, question: 'Slash', gnome: false, places: {} }), startAtLogin: () => true, resumeWindowManagementAtLogin: () => true, background: () => ({ tray: true }), firstRun: () => false, permissions: () => ({ accessibility: 'allowed', inputMonitoring: 'allowed' }) },
     leader_request: { status: () => ({ defaultTrigger: null, error: null, suggestions: [], nativeInput: true, nativeError: null, portal: { state: 'notUsed' }, hyper: { supported: true, enabled: false, active: false, error: null } }), load: () => leaderSnap, validate: () => null, saveConfig: () => ({ revision: 'l1' }), menuSettings: () => menu, setMenuSettings: () => menu, reveal: () => null, dismiss: () => null, activate: () => null },
     workspace_request: { status: () => ({ profiles: true }), load: () => ({ folder: live.folder, revision: 'w1', recoveredFrom: null, config: { profiles }, profileErrors: {} }), displays: () => ({ platform: 'macos', displays, wayland: false, unavailable: null, managesWorkspaces: true }), deskNames: () => workspaces.map((w) => w.name), deskColors: () => Object.fromEntries(workspaces.map((w) => [w.name, w.color])), appRules: () => ({ folder: live.folder, revision: 'r1', problem: null, float: [], exclude: [], builtInExclusions: [], pendingReleases: [], problems: [] }), excludedApps: ({ apps }) => apps.map(() => false), lastApp: () => null, activation: () => (opts.run == null ? null : activation(opts.run)), apps: () => apps, checkApps: ({ apps }) => apps.map(() => true), appIcons: ({ apps }) => apps.map((a) => icon(nameOf(a))), bundleNames: ({ bundleIds }) => bundleIds.map((b) => b.split('.').pop()), openWindows: () => ({ available: true, reason: null, displays, windows: [] }), activity: () => [] },
   };
@@ -80,6 +80,12 @@
       providers: [provider('claude', 'Claude', null, [limit('5-hour', 88, 190, 63), limit('Weekly', 72, 5200, 52)]), provider('codex', 'Codex', null, [limit('5-hour', 94, 250, 83), limit('Weekly', 58, 4600, 46)]), provider('copilot', 'Copilot', null, [limit('Monthly', 81, 24500, 55)])] }),
   };
   if (opts.bar) Object.assign(R, bar);
+  // A new install, for the setup screenshots.
+  if (opts.fresh) {
+    leaders.length = profiles.length = workspaces.length = 0;
+    Object.assign(status, { ownership: 'disabled', enabled: false, workspaces: [] });
+    tiling.shortcuts = {};
+  }
   const handlers = [], emit = (event, payload) => handlers.filter((h) => h.event === event).forEach((h) => window['_' + h.handler]({ event, id: 0, payload }));
   const label = opts.bar ? 'bar-local' : opts.overlay ? 'overlay' : 'main';
   const missing = (window.__missing = []);
@@ -97,6 +103,6 @@
     },
   };
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
-  const saved = { 'nimble.view': opts.view ?? 'workspaces', 'nimble.setupDismissed': '1', 'nimble.workspaces.guideHidden': 'true', ...opts.saved };
+  const saved = { 'nimble.view': opts.view ?? 'workspaces', ...(!opts.fresh && { 'nimble.setupDismissed': '1' }), 'nimble.workspaces.guideHidden': 'true', ...opts.saved };
   for (const k in saved) localStorage.setItem(k, saved[k]);
 }
