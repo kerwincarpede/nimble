@@ -3230,7 +3230,9 @@ impl Tiler {
         let id = self.engine.focus?;
         let tracked = self.engine.windows.get(&id)?;
         let from = tracked.tree.as_deref()?.to_owned();
-        let frame = tracked.target.or_else(|| self.desktop.live_frame(id).ok())?;
+        let frame = tracked
+            .target
+            .or_else(|| self.desktop.live_frame(id).ok())?;
         let display = self.engine.desks.display(&from);
         let here = screens.iter().find(|screen| screen.id == display)?;
         let there = next_screen(screens, here, direction)?;

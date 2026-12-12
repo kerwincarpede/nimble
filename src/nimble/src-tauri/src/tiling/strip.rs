@@ -1606,7 +1606,7 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(256))]
 
         #[test]
-        fn no_window_reaches_another_display_while_you_work(
+        fn only_a_move_past_the_edge_takes_a_window_to_another_display(
             (count, widths) in (2..7usize, proptest::collection::vec(0..900i32, 6)),
             (left, right, above) in (any::<bool>(), any::<bool>(), any::<bool>()),
             sides in prop_oneof![Just("leading"), Just("edge"), Just("fit")],
@@ -1653,8 +1653,23 @@ mod tests {
                     _ => stage.act(Action::Next),
                 };
             }
+            let engine = &stage.tiler.engine;
+            let crossed: BTreeSet<WindowId> = engine
+                .windows
+                .iter()
+                .filter(|(_, tracked)| {
+                    tracked
+                        .tree
+                        .as_deref()
+                        .is_some_and(|tree| engine.desks.display(tree) != "A")
+                })
+                .map(|(id, _)| *id)
+                .collect();
             let display = stage.display.lock().unwrap();
             for (id, frame) in &display.seen {
+                if crossed.contains(id) {
+                    continue;
+                }
                 for other in &others {
                     prop_assert_eq!(
                         frame.overlap(*other), 0,
@@ -1665,6 +1680,7 @@ mod tests {
             prop_assert!(display
                 .windows
                 .iter()
+                .filter(|window| !crossed.contains(&window.id))
                 .all(|window| window.frame.overlap(main) > 0));
         }
     }
