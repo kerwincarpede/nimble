@@ -827,28 +827,26 @@ pub fn front_app(shell: &dyn Shell) -> Result<(), String> {
 pub fn system_panels_list_top_apps(shell: &dyn Shell) -> Result<(), String> {
     let mut nimble = Nimble::start_with_settings(BAR_ON)?;
     let _windows = nimble.open_shell_windows(shell, 1)?;
-    wait_within(Duration::from_secs(20), "the bar shows", || {
-        let state = nimble.request(&json!({ "probe": "barState" }))?;
-        Ok(state["bars"]
-            .as_array()
-            .is_some_and(|bars| !bars.is_empty()))
+    // Both lists come in the one reading a CPU or Memory panel asks for.
+    wait_within(Duration::from_secs(20), "a bar opens its CPU panel", || {
+        nimble
+            .request(&json!({ "probe": "barOpenPanel", "panel": "cpu" }))
+            .map(|_| true)
     })?;
-    for (panel, list) in [("cpu", "busiestApps"), ("memory", "largestApps")] {
-        nimble.request(&json!({ "probe": "barOpenPanel", "panel": panel }))?;
-        wait_within(
-            Duration::from_secs(20),
-            &format!("the {panel} panel lists the top apps"),
-            || {
-                let reading = nimble.request(&json!({ "probe": "systemReading" }))?;
-                if reading["detail"][list].is_array() {
-                    Ok(true)
-                } else {
-                    Err(format!("{reading}"))
-                }
-            },
-        )?;
-        nimble.request(&json!({ "probe": "barClosePanel" }))?;
-    }
+    wait_within(
+        Duration::from_secs(20),
+        "the panel lists the top apps by CPU and by memory",
+        || {
+            let reading = nimble.request(&json!({ "probe": "systemReading" }))?;
+            let detail = &reading["detail"];
+            if detail["busiestApps"].is_array() && detail["largestApps"].is_array() {
+                Ok(true)
+            } else {
+                Err(format!("{reading}"))
+            }
+        },
+    )?;
+    nimble.request(&json!({ "probe": "barClosePanel" }))?;
     Ok(())
 }
 
