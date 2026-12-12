@@ -57,6 +57,14 @@ pub const CASES: &[(&str, Case)] = &[
     ("KDE Plasma: the bar names the app in front", || {
         on_kwin(wayland::front_app)
     }),
+    (
+        "KDE Plasma: the CPU and Memory panels list the top apps",
+        || on_kwin(wayland::system_panels_list_top_apps),
+    ),
+    (
+        "KDE Plasma: the bar's keyboard commands say the bar can't take the keyboard",
+        || on_kwin(wayland::bar_keyboard_commands_say_why),
+    ),
     ("KDE Plasma: the bar reserves its space", || {
         on_kwin(|shell| wayland::bar_reserves_space(shell, space_at_the_top))
     }),
