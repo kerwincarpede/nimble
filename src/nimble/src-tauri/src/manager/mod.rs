@@ -1952,7 +1952,13 @@ impl Manager {
         }
         let focus_result = if sent.is_none() {
             tiler.raise(&switch.raise);
-            switch.focus.map_or(Ok(()), |id| tiler.focus(id))
+            match switch.focus {
+                Some(id) => tiler.focus(id),
+                None => {
+                    tiler.leave_hidden_focus();
+                    Ok(())
+                }
+            }
         } else {
             Ok(())
         };
@@ -5813,6 +5819,10 @@ mod tests {
             Ok(())
         }
 
+        fn focus_desktop(&self) {
+            self.0.lock().unwrap().focused = None;
+        }
+
         fn raise(&self, id: crate::tiling::WindowId) -> Result<(), String> {
             self.0.lock().unwrap().raised.push(id);
             Ok(())
@@ -6872,6 +6882,27 @@ mod tests {
         });
         assert_eq!(failed, Err("GNOME Shell did not answer.".into()));
         assert_eq!(*fake.reads.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn switching_to_an_empty_workspace_moves_focus_off_the_window_it_hid() {
+        let (desktop, manager, _dir) = minimising_manager(vec![local_window(1, "terminal", 10)]);
+        let workspace = || manager.state.lock().unwrap().desks.focus().0.to_owned();
+        manager
+            .desk_command("desk-switch", Some("mail"), false)
+            .unwrap();
+        assert_eq!(workspace(), "Post");
+        assert_eq!(
+            desktop.lock().unwrap().minimised.clone().unwrap(),
+            [1].into()
+        );
+        assert_eq!(desktop.lock().unwrap().focused, None);
+
+        manager
+            .desk_command("desk-switch", Some("1"), false)
+            .unwrap();
+        assert_eq!(workspace(), "1");
+        assert_eq!(desktop.lock().unwrap().focused, Some(1));
     }
 
     #[test]

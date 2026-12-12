@@ -121,6 +121,11 @@ pub const CASES: &[(&str, Case)] = &[
         "restoring a hidden window shows its Workspace",
         workspace_restored_window,
     ),
+    #[cfg(target_os = "windows")]
+    (
+        "window keys work with Nimble in front and after an empty Workspace",
+        crate::drag_cases::keys_without_a_managed_window,
+    ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     ("a killed Nimble gets every window back", workspace_recovery),
     #[cfg(any(target_os = "linux", target_os = "windows"))]

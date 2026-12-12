@@ -317,12 +317,17 @@ fn desktop_and_back(shell: &dyn Shell) -> Result<(), String> {
     let _windows = nimble.open_shell_windows(shell, 4)?;
     let names = wayland::numbers(4);
     let first = wayland::tiled(shell, &nimble, 4)?;
-    shell.focus(&names[0])?;
+    let leftmost = first
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, frame)| (frame.x, frame.y))
+        .map_or(0, |(index, _)| index);
+    shell.focus(&names[leftmost])?;
     nimble.cli(&["move", "right"])?;
     let moved = wayland::settled(shell, &names, "the move settles", |now| {
         now != first.as_slice() && wayland::apart(now)
     })?;
-    shell.focus(&names[0])?;
+    shell.focus(&names[leftmost])?;
     nimble.cli(&["resize", "grow"])?;
     let before = wayland::settled(shell, &names, "the grow settles", |now| {
         now != moved.as_slice() && wayland::apart(now)
