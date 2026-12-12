@@ -824,6 +824,57 @@ pub fn front_app(shell: &dyn Shell) -> Result<(), String> {
     )
 }
 
+pub fn system_panels_list_top_apps(shell: &dyn Shell) -> Result<(), String> {
+    let mut nimble = Nimble::start_with_settings(BAR_ON)?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    wait_within(Duration::from_secs(20), "the bar shows", || {
+        let state = nimble.request(&json!({ "probe": "barState" }))?;
+        Ok(state["bars"]
+            .as_array()
+            .is_some_and(|bars| !bars.is_empty()))
+    })?;
+    for (panel, list) in [("cpu", "busiestApps"), ("memory", "largestApps")] {
+        nimble.request(&json!({ "probe": "barOpenPanel", "panel": panel }))?;
+        wait_within(
+            Duration::from_secs(20),
+            &format!("the {panel} panel lists the top apps"),
+            || {
+                let reading = nimble.request(&json!({ "probe": "systemReading" }))?;
+                if reading["detail"][list].is_array() {
+                    Ok(true)
+                } else {
+                    Err(format!("{reading}"))
+                }
+            },
+        )?;
+        nimble.request(&json!({ "probe": "barClosePanel" }))?;
+    }
+    Ok(())
+}
+
+/// On a layer-shell desktop the bar shows but can't take the keyboard, so
+/// both keyboard commands say that instead of saying there is no bar.
+pub fn bar_keyboard_commands_say_why(shell: &dyn Shell) -> Result<(), String> {
+    let mut nimble = Nimble::start_managed_with(BAR_ON)?;
+    let _windows = nimble.open_shell_windows(shell, 1)?;
+    wait_within(Duration::from_secs(20), "the bar shows", || {
+        let state = nimble.request(&json!({ "probe": "barState" }))?;
+        Ok(state["bars"]
+            .as_array()
+            .is_some_and(|bars| !bars.is_empty()))
+    })?;
+    for command in ["bar-focus", "choose-layout"] {
+        let answer = match nimble.cli(&[command]) {
+            Ok(reply) => reply["error"].as_str().unwrap_or_default().to_owned(),
+            Err(error) => error,
+        };
+        if !answer.contains("can’t take the keyboard") {
+            return Err(format!("nimble {command} answered: {answer}"));
+        }
+    }
+    Ok(())
+}
+
 pub fn showcase(shell: &dyn Shell, capture: fn() -> Result<Image, String>) -> Result<(), String> {
     let nimble = Nimble::start_managed_with(BAR_ON)?;
     let _windows = nimble.open_shell_windows(shell, 3)?;

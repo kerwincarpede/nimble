@@ -77,6 +77,13 @@ pub const CASES: &[(&str, Case)] = &[
     ("Sway: the bar names the app in front", || {
         on_sway(wayland::front_app)
     }),
+    ("Sway: the CPU and Memory panels list the top apps", || {
+        on_sway(wayland::system_panels_list_top_apps)
+    }),
+    (
+        "Sway: the bar's keyboard commands say the bar can't take the keyboard",
+        || on_sway(wayland::bar_keyboard_commands_say_why),
+    ),
     ("Sway: the zone editor covers a display", || {
         on_sway(wayland::zone_editor)
     }),
