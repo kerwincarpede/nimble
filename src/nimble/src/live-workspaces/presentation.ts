@@ -36,6 +36,8 @@ export function matchDisplay(wanted: string, displays: Displays): Displays[numbe
   if (!label) return;
   const exact = displays.filter((display) => displayLabel(display.name) === label);
   if (exact.length) return exact.length === 1 ? exact[0] : undefined;
+  const former = displays.find((display) => display.formerName && displayLabel(display.formerName) === label);
+  if (former) return former;
   const matches = displays.filter((display) => displayLabel(display.name).includes(label));
   return matches.length === 1 ? matches[0] : undefined;
 }
