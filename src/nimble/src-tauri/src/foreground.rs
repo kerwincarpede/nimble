@@ -4,10 +4,14 @@
 use std::time::Duration;
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+    SendInput, VIRTUAL_KEY,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, GetForegroundWindow, GetWindowTextW, SetForegroundWindow,
-    SwitchToThisWindow,
+    ASFW_ANY, AllowSetForegroundWindow, GWL_EXSTYLE, GetForegroundWindow, GetLastActivePopup,
+    GetWindowLongPtrW, GetWindowTextW, SetForegroundWindow, SetWindowLongPtrW, SwitchToThisWindow,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 const ATTEMPTS: usize = 5;
@@ -41,6 +45,35 @@ pub(crate) fn claim() {
     unsafe { SendInput(&[still], size_of::<INPUT>() as i32) };
 }
 
+const UNASSIGNED: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+
+pub(crate) fn keep_menu_closed(tag: usize) {
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: UNASSIGNED,
+                dwFlags: flags,
+                dwExtraInfo: tag,
+                ..KEYBDINPUT::default()
+            },
+        },
+    };
+    let events = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+    unsafe { SendInput(&events, size_of::<INPUT>() as i32) };
+}
+
+const fn unlisted(style: isize) -> isize {
+    (style | WS_EX_TOOLWINDOW.0 as isize) & !(WS_EX_APPWINDOW.0 as isize)
+}
+
+pub(crate) fn leave_switcher(window: HWND) {
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        SetWindowLongPtrW(window, GWL_EXSTYLE, unlisted(style));
+    }
+}
+
 /// Lets the app that the next action opens come to the front.
 pub(crate) fn share() {
     claim();
@@ -49,7 +82,8 @@ pub(crate) fn share() {
 }
 
 pub(crate) fn is_front(window: HWND) -> bool {
-    unsafe { GetForegroundWindow() == window }
+    let front = unsafe { GetForegroundWindow() };
+    front == window || (!front.is_invalid() && front == unsafe { GetLastActivePopup(window) })
 }
 
 pub(crate) fn activate(window: HWND) -> bool {
@@ -72,4 +106,15 @@ pub(crate) fn activate(window: HWND) -> bool {
     }
     unsafe { SwitchToThisWindow(window, true) };
     is_front(window)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_overlay_is_left_out_of_the_window_switcher() {
+        let listed = WS_EX_APPWINDOW.0 as isize | 0x20;
+        assert_eq!(unlisted(listed), WS_EX_TOOLWINDOW.0 as isize | 0x20);
+    }
 }

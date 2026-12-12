@@ -61,6 +61,7 @@ x11rb::atom_manager! {
         _GTK_FRAME_EXTENTS,
         _MOTIF_WM_HINTS,
         _NET_MOVERESIZE_WINDOW,
+        _NET_WM_MOVERESIZE,
         _NET_ACTIVE_WINDOW,
         _NET_CLOSE_WINDOW,
         _NET_RESTACK_WINDOW,
@@ -71,6 +72,7 @@ x11rb::atom_manager! {
 
 const ICONIC_STATE: u32 = 3;
 const STATE_REMOVE: u32 = 0;
+const MOVERESIZE_CANCEL: u32 = 11;
 
 #[derive(Clone)]
 struct Known {
@@ -364,6 +366,20 @@ impl Connected {
             )
             .map_err(error)?;
         self.conn.flush().map_err(error)
+    }
+
+    fn end_drag(&self, window: u32) -> Result<(), String> {
+        if self
+            .pointer()
+            .is_some_and(|(_, state)| x11::button_down(state))
+        {
+            self.message(
+                window,
+                self.atoms._NET_WM_MOVERESIZE,
+                [0, 0, MOVERESIZE_CANCEL, 0, 0],
+            )?;
+        }
+        Ok(())
     }
 
     /// The frame to report for a window asked to take `asked`. The steps the
@@ -739,6 +755,7 @@ impl Desktop for X11Desktop {
             // does in its own time.
             self.hidden.insert(id);
             self.requested.insert(id, Instant::now());
+            x.end_drag(window)?;
             x.message(window, x.atoms.WM_CHANGE_STATE, [ICONIC_STATE, 0, 0, 0, 0])?;
             if !x.wait_minimised(window, true, SETTLE) {
                 return Err("The X11 window manager did not minimise the window.".into());

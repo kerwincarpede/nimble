@@ -288,6 +288,17 @@ pub struct Slot {
     orientation: Orientation,
     mode: Mode,
     after: bool,
+    share: f64,
+}
+
+impl Slot {
+    pub fn share(&self) -> f64 {
+        self.share
+    }
+
+    pub fn set_share(&mut self, share: f64) {
+        self.share = share;
+    }
 }
 
 fn branch_windows(node: &Node) -> Vec<WindowId> {
@@ -313,7 +324,11 @@ impl Container {
                 0 => (self.children.get(1)?, false),
                 _ => (&self.children[index - 1], true),
             };
+            let others =
+                self.children.iter().map(|c| c.weight).sum::<f64>() - self.children[index].weight;
+            let average = others / (self.children.len() - 1) as f64;
             return Some(Slot {
+                share: self.children[index].weight / average,
                 root,
                 branch: branch_windows(&sibling.node),
                 orientation: own,
@@ -340,7 +355,7 @@ impl Container {
             .position(|child| branch_windows(&child.node) == slot.branch)
         {
             if own == slot.orientation {
-                let weight = self.children.iter().map(|c| c.weight).sum::<f64>()
+                let weight = slot.share * self.children.iter().map(|c| c.weight).sum::<f64>()
                     / self.children.len() as f64;
                 self.children.insert(
                     index + usize::from(slot.after),

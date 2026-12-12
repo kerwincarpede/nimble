@@ -9,11 +9,12 @@
 
 use std::{
     cell::Cell,
+    collections::{BTreeMap, BTreeSet},
     sync::{
         Mutex,
         mpsc::{self, RecvTimeoutError, Sender},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use windows::Win32::{
@@ -53,6 +54,25 @@ static PICKED_UP: Mutex<Option<(WindowId, Rect)>> = Mutex::new(None);
 
 pub(super) fn picked_up() -> Option<(WindowId, Rect)> {
     PICKED_UP.lock().ok()?.take()
+}
+
+const HAND_LIFE: Duration = Duration::from_secs(3);
+
+static BY_HAND: Mutex<BTreeMap<WindowId, Option<Instant>>> = Mutex::new(BTreeMap::new());
+
+fn note_hand(id: WindowId, ended: Option<Instant>) {
+    if let Ok(mut held) = BY_HAND.lock() {
+        if ended.is_none() {
+            held.retain(|_, ended| ended.is_some());
+        }
+        held.insert(id, ended);
+    }
+}
+
+pub(super) fn held_by_hand() -> Option<BTreeSet<WindowId>> {
+    let mut held = BY_HAND.lock().ok()?;
+    held.retain(|_, ended| ended.is_none_or(|at| at.elapsed() < HAND_LIFE));
+    Some(held.keys().copied().collect())
 }
 
 static CARRIED: Mutex<Option<Carry>> = Mutex::new(None);
@@ -184,6 +204,7 @@ impl Drags {
     }
 
     pub(super) fn started(&self, window: HWND) {
+        note_hand(id_of(window), None);
         // The keyboard can move a window too, and drops it nowhere.
         if !button_down() {
             return;
@@ -205,6 +226,7 @@ impl Drags {
     /// Returns whether a drag was followed, which wakes the manager itself
     /// once the drop is recorded.
     pub(super) fn ended(&self, window: HWND) -> bool {
+        note_hand(id_of(window), Some(Instant::now()));
         let Some(start) = self.start.take() else {
             return false;
         };

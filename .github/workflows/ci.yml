@@ -216,7 +216,7 @@ jobs:
 
       - name: Install a virtual display and window manager
         if: runner.os == 'Linux'
-        run: sudo python3 .github/scripts/install_linux_deps.py xvfb openbox dbus libgtk-3-bin
+        run: sudo python3 .github/scripts/install_linux_deps.py xvfb openbox dbus libgtk-3-bin picom xfwm4
 
       - name: Test on a real desktop
         working-directory: src/nimble
@@ -229,6 +229,13 @@ jobs:
           name: desktop-tests-${{ matrix.platform }}
           path: .playwright-mcp/desktop-tests/
           include-hidden-files: true
+
+      - name: Test drags with a compositor and with Xfwm
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        working-directory: src/nimble
+        run: |
+          NIMBLE_DESKTOP_COMPOSITOR=1 npm run test:desktop -- 'a Workspace change during'
+          NIMBLE_DESKTOP_WINDOW_MANAGER=xfwm4 npm run test:desktop -- 'a Workspace change during'
 
   # Shows the layer-shell bar, focus highlight and fallback in a headless
   # Sway session. Sway can't prove Hyprland or KDE; their sub-issues do.

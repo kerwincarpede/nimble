@@ -12,6 +12,7 @@ interface Props {
   serial?: number;
   moving?: boolean;
   fill?: number;
+  within?: { width: number; height: number };
 }
 
 function offset(settings: HighlightSettings): number {
@@ -20,13 +21,25 @@ function offset(settings: HighlightSettings): number {
   return 0;
 }
 
-export default function Mark({ settings, rect, deskColor, signal, platform, solid = false, serial = 0, moving = false, fill }: Props) {
+function framed(rect: HighlightRect, out: number, within: Props["within"]): HighlightRect {
+  const right = rect.x + rect.width;
+  const bottom = rect.y + rect.height;
+  const start = (edge: number) => (within && edge >= 0 ? Math.max(0, edge - out) : edge - out);
+  const end = (edge: number, limit: number | undefined) =>
+    limit !== undefined && edge <= limit ? Math.min(limit, edge + out) : edge + out;
+  const x = start(rect.x);
+  const y = start(rect.y);
+  return { x, y, width: end(right, within?.width) - x, height: end(bottom, within?.height) - y };
+}
+
+export default function Mark({ settings, rect, deskColor, signal, platform, solid = false, serial = 0, moving = false, fill, within }: Props) {
   if (settings.mark === "none") return null;
   const out = offset(settings);
   const r = radius(settings, platform);
   const paused = settings.signals && signal === "paused";
+  const frame = framed(rect, out, within);
   const box: CSSProperties = fill === undefined
-    ? { left: rect.x - out, top: rect.y - out, width: rect.width + out * 2, height: rect.height + out * 2 }
+    ? { left: frame.x, top: frame.y, width: frame.width, height: frame.height }
     : { left: fill - out, top: fill - out, right: fill - out, bottom: fill - out };
   const style = {
     ...box,

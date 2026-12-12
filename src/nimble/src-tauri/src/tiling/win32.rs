@@ -8,6 +8,7 @@ use super::tree::Rect;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Candidate {
     pub visible: bool,
+    pub iconic: bool,
     /// The `DWMWA_CLOAKED` value. Windows on another virtual desktop are
     /// cloaked by the shell; every other cloak means the app hid itself.
     pub cloaked: u32,
@@ -53,7 +54,19 @@ const SHELL_CLASSES: &[&str] = &[
     "NotifyIconOverflowWindow",
     "TopLevelWindowForOverflowXamlIsland",
     "XamlExplorerHostIslandWindow",
+    "MultitaskingViewFrame",
+    "ForegroundStaging",
 ];
+
+const PASSING_CLASSES: &[&str] = &["#32768", "tooltips_class32"];
+
+pub(crate) fn passing(class: &str, tool_window: bool) -> bool {
+    tool_window || PASSING_CLASSES.contains(&class)
+}
+
+pub(crate) fn part_of_shell(class: &str) -> bool {
+    SHELL_CLASSES.contains(&class)
+}
 
 impl Candidate {
     /// A normal window: visible, on this virtual desktop, not a tool, popup
@@ -69,7 +82,7 @@ impl Candidate {
     pub(crate) fn recoverable(&self, hidden_by_nimble: bool) -> bool {
         let elsewhere = !self.on_current_desktop && self.cloaked & !SHELL_CLOAK == 0;
         (self.visible || hidden_by_nimble)
-            && (self.cloaked == 0 || elsewhere)
+            && (self.cloaked == 0 || elsewhere || (hidden_by_nimble && self.iconic))
             && self.normal_shape()
     }
 
@@ -79,7 +92,7 @@ impl Candidate {
             && !self.child
             && !self.tool_window
             && (self.app_window || (!self.owned && !self.no_activate && self.titled))
-            && !SHELL_CLASSES.contains(&self.class.as_str())
+            && !part_of_shell(&self.class)
     }
 }
 
@@ -248,6 +261,16 @@ impl Insets {
             y: visible.y - self.top,
             width: (visible.width + self.left + self.right).max(1),
             height: (visible.height + self.top + self.bottom).max(1),
+        }
+    }
+
+    pub(crate) fn resize_border(border: i32, edge: i32) -> Self {
+        let hidden = (border - edge).max(0);
+        Self {
+            left: hidden,
+            top: 0,
+            right: hidden,
+            bottom: hidden,
         }
     }
 
@@ -523,6 +546,48 @@ mod tests {
             }
             .normal()
         );
+    }
+
+    #[test]
+    fn a_store_app_cloaked_while_nimble_keeps_it_minimised_can_come_back() {
+        let suspended = Candidate {
+            iconic: true,
+            cloaked: 1,
+            ..window()
+        };
+        assert!(suspended.recoverable(true));
+        assert!(!suspended.recoverable(false), "minimised by the user");
+        assert!(
+            !Candidate {
+                iconic: false,
+                ..suspended
+            }
+            .recoverable(true),
+            "closed by its app"
+        );
+    }
+
+    #[test]
+    fn menus_and_tooltips_never_wake_the_manager() {
+        assert!(passing("#32768", false));
+        assert!(passing("tooltips_class32", false));
+        assert!(passing("AnyApp", true));
+        assert!(!passing("Notepad", false));
+    }
+
+    #[test]
+    fn a_window_first_seen_minimised_is_given_the_usual_hidden_borders() {
+        let insets = Insets::resize_border(8, 1);
+        assert_eq!(
+            insets,
+            Insets {
+                left: 7,
+                top: 0,
+                right: 7,
+                bottom: 7
+            }
+        );
+        assert_eq!(Insets::resize_border(0, 1), Insets::default());
     }
 
     #[test]

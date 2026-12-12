@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use tauri_plugin_global_shortcut::Code;
 use windows::Win32::Foundation::{
@@ -47,7 +48,7 @@ use super::{
     Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, NativeInput,
 };
 
-const REPLAY_TAG: usize = 0x4749_4d42;
+pub(in crate::leader) const REPLAY_TAG: usize = 0x4749_4d42;
 const ALTGR_CONTROL_SCAN: u32 = 0x021d;
 
 struct Hook {
@@ -57,6 +58,7 @@ struct Hook {
     generation: u64,
     deferred: Option<KBDLLHOOKSTRUCT>,
     altgr_control_swallowed: bool,
+    frontless: Frontless,
     menu_keys: HashMap<u32, KBDLLHOOKSTRUCT>,
     menu_clicks: HashMap<(u32, u32), u64>,
 }
@@ -655,6 +657,21 @@ fn release_chords(releases: &[KBDLLHOOKSTRUCT]) {
     }
 }
 
+const FRONTLESS: Duration = Duration::from_millis(400);
+
+#[derive(Default)]
+struct Frontless(Option<Instant>);
+
+impl Frontless {
+    fn lasts(&mut self, missing: bool, now: Instant) -> bool {
+        if !missing {
+            self.0 = None;
+            return false;
+        }
+        now.duration_since(*self.0.get_or_insert(now)) >= FRONTLESS
+    }
+}
+
 enum Output {
     Native(Decision, Option<KBDLLHOOKSTRUCT>),
     Consume(Vec<INPUT>),
@@ -673,6 +690,7 @@ impl Hook {
             generation: 0,
             deferred: None,
             altgr_control_swallowed: false,
+            frontless: Frontless::default(),
             menu_keys: HashMap::new(),
             menu_clicks: HashMap::new(),
         }
@@ -695,11 +713,15 @@ impl Hook {
 
     fn tick(&mut self) -> (u64, Vec<KBDLLHOOKSTRUCT>) {
         let (version, mut releases) = self.sync();
-        if (self.hyper.source.is_some()
-            || !self.hyper.chords.is_empty()
-            || !self.hyper.swallowed.is_empty()
-            || self.altgr_control_swallowed)
-            && unsafe { GetForegroundWindow() }.is_invalid()
+        let frontless = self.frontless.lasts(
+            unsafe { GetForegroundWindow() }.is_invalid(),
+            Instant::now(),
+        );
+        if frontless
+            && (self.hyper.source.is_some()
+                || !self.hyper.chords.is_empty()
+                || !self.hyper.swallowed.is_empty()
+                || self.altgr_control_swallowed)
         {
             self.hyper.gate = HyperGate::default();
             releases.extend(self.hyper.cancel());
@@ -1110,6 +1132,17 @@ mod tests {
 
     fn assert_swallowed(output: Output) {
         assert!(matches!(output, Output::Consume(replay) if replay.is_empty()));
+    }
+
+    #[test]
+    fn a_switch_that_leaves_no_window_in_front_for_a_moment_keeps_hyper_held() {
+        let start = Instant::now();
+        let mut frontless = Frontless::default();
+        assert!(!frontless.lasts(true, start));
+        assert!(!frontless.lasts(true, start + FRONTLESS / 2));
+        assert!(!frontless.lasts(false, start + FRONTLESS));
+        assert!(!frontless.lasts(true, start + FRONTLESS * 2));
+        assert!(frontless.lasts(true, start + FRONTLESS * 3));
     }
 
     #[test]
