@@ -616,6 +616,50 @@ pub fn workspace_change_mid_glide() -> Result<(), String> {
     })
 }
 
+#[cfg(target_os = "windows")]
+pub fn keys_without_a_managed_window() -> Result<(), String> {
+    const MAIN_WINDOW: &str = "Nimble";
+    const DESKTOP: &str = "Program Manager";
+    let mut desk = Desk::open("", false)?;
+    let (left, right) = (desk.on_left.clone(), desk.on_right.clone());
+    let expect_front = |desk: &Desk, what: &str, wanted: &str| {
+        wait_until(what, || {
+            let front = desk.system.focused()?;
+            if front == wanted {
+                Ok(true)
+            } else {
+                Err(format!("{front:?} is in front, not {wanted:?}."))
+            }
+        })
+    };
+
+    desk.system.focus(&left)?;
+    desk.nimble.cli(&["workspace-switch", "2"])?;
+    expect_hidden(&desk, &[(&left, true), (&right, true)])?;
+    expect_front(
+        &desk,
+        "an empty Workspace leaves the desktop in front",
+        DESKTOP,
+    )?;
+    desk.nimble.cli(&["workspace-switch", "1"])?;
+    expect_hidden(&desk, &[(&left, false), (&right, false)])?;
+    expect_front(&desk, "switching back focuses the last window", &left)?;
+
+    desk.nimble
+        .request(&json!({ "probe": "mainWindow", "shown": true }))?;
+    desk.system.focus(MAIN_WINDOW)?;
+    desk.nimble.cli(&["focus", "right"])?;
+    expect_front(&desk, "Focus moves on from the last focused tile", &right)?;
+
+    desk.system.focus(MAIN_WINDOW)?;
+    desk.nimble.cli(&["workspace-switch", "2"])?;
+    expect_front(
+        &desk,
+        "an empty Workspace takes the keyboard from Nimble's window",
+        DESKTOP,
+    )
+}
+
 pub fn workspace_change_mid_drag() -> Result<(), String> {
     let mut desk = Desk::open("", false)?;
     let (left, right) = (desk.left, desk.right);
@@ -743,50 +787,6 @@ pub fn scrolling_strip() -> Result<(), String> {
             Err(format!("From the front, they are {stacking:?}."))
         }
     })
-}
-
-#[cfg(target_os = "windows")]
-pub fn keys_without_a_managed_window() -> Result<(), String> {
-    const MAIN_WINDOW: &str = "Nimble";
-    const DESKTOP: &str = "Program Manager";
-    let mut desk = Desk::open("", false)?;
-    let (left, right) = (desk.on_left.clone(), desk.on_right.clone());
-    let expect_front = |desk: &Desk, what: &str, wanted: &str| {
-        wait_until(what, || {
-            let front = desk.system.focused()?;
-            if front == wanted {
-                Ok(true)
-            } else {
-                Err(format!("{front:?} is in front, not {wanted:?}."))
-            }
-        })
-    };
-
-    desk.system.focus(&left)?;
-    desk.nimble.cli(&["workspace-switch", "2"])?;
-    expect_hidden(&desk, &[(&left, true), (&right, true)])?;
-    expect_front(
-        &desk,
-        "an empty Workspace leaves the desktop in front",
-        DESKTOP,
-    )?;
-    desk.nimble.cli(&["workspace-switch", "1"])?;
-    expect_hidden(&desk, &[(&left, false), (&right, false)])?;
-    expect_front(&desk, "switching back focuses the last window", &left)?;
-
-    desk.nimble
-        .request(&json!({ "probe": "mainWindow", "shown": true }))?;
-    desk.system.focus(MAIN_WINDOW)?;
-    desk.nimble.cli(&["focus", "right"])?;
-    expect_front(&desk, "Focus moves on from the last focused tile", &right)?;
-
-    desk.system.focus(MAIN_WINDOW)?;
-    desk.nimble.cli(&["workspace-switch", "2"])?;
-    expect_front(
-        &desk,
-        "an empty Workspace takes the keyboard from Nimble's window",
-        DESKTOP,
-    )
 }
 
 /// Windows Snap halves a window let go at the side of the screen and
