@@ -9,6 +9,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="$ROOT/src/nimble"
 DOCS="$ROOT/src/nimble-docs"
 MANIFEST="src-tauri/Cargo.toml"
+FRESH="$ROOT/.nimble-fresh"
 ACTIONS=" help setup dev build lint fmt test check perf docs docs-dev clean "
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -27,10 +28,13 @@ ${DIM}./build.sh lint test${RESET} lints and then tests.
 ${BOLD}Set up and run${RESET}
   setup                 Install the npm dependencies (npm ci)
   dev                   Run Nimble with live reload (npm run tauri dev)
+  dev --fresh           Build Nimble and start it as a new install. It starts
+                        empty each time, keeps everything in .nimble-fresh/ and
+                        leaves your configuration alone. No live reload
   build [--debug]       Build the installer for this platform (npm run tauri build)
   docs                  Build the docs site
   docs-dev              Run the docs site with live reload
-  clean                 Remove build output, coverage and saved benchmark runs
+  clean                 Remove build output, coverage, saved benchmark runs and .nimble-fresh/
 
 ${BOLD}Check${RESET}
   lint                  ESLint, TypeScript, the production bundle, rustfmt and Clippy
@@ -54,6 +58,7 @@ ${BOLD}Performance${RESET}
 
 ${BOLD}Examples${RESET}
   ./build.sh setup check
+  ./build.sh dev --fresh          ${DIM}# try first-run setup${RESET}
   ./build.sh perf save before     ${DIM}# on the code before your change${RESET}
   ./build.sh perf save after      ${DIM}# with your change${RESET}
   ./build.sh perf compare before after --fail
@@ -83,9 +88,84 @@ action_setup() {
 }
 
 action_dev() {
+  local fresh=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --fresh) fresh=1 ;;
+      *) fail "Unknown dev option \"$1\". Use --fresh." ;;
+    esac
+    shift
+  done
   ensure_deps
   need cargo
-  in_app npm run tauri dev
+  if [ "$fresh" -eq 1 ]; then dev_fresh; else in_app npm run tauri dev; fi
+}
+
+# Runs Nimble as a new install, with an empty home inside the repository. This
+# starts a built app, not "tauri dev": Restart Nimble in setup ends "tauri dev",
+# and macOS would give its permissions to the terminal. The app's own identifier
+# keeps it apart from an installed copy.
+dev_fresh() {
+  local home="$FRESH/home" config="$FRESH/tauri.conf.json" name="Nimble Fresh" id="com.kerwincarpede.nimble.fresh"
+  local built="${CARGO_TARGET_DIR:-$APP/src-tauri/target}/debug" environment=() plist_home
+  rm -rf "${FRESH:?}"
+  mkdir -p "$home/.config" "$home/.local/share" "$home/.local/state" "$home/.cache" \
+    "$home/AppData/Roaming" "$home/AppData/Local"
+  cat >"$config" <<EOF
+{
+  "productName": "$name",
+  "identifier": "$id",
+  "bundle": { "macOS": { "signingIdentity": "-", "infoPlist": "$FRESH/Info.plist" } }
+}
+EOF
+
+  step "Building Nimble"
+  case "$(uname -s)" in
+    Darwin)
+      # The webview finds ~/Library with CFFIXED_USER_HOME. "open" passes on the
+      # caller's environment, and so does Restart Nimble. The copy in the app is
+      # for a start without one.
+      environment=("HOME=$home" "CFFIXED_USER_HOME=$home")
+      plist_home="$(printf '%s' "$home" | sed 's/&/\&amp;/g; s/</\&lt;/g')"
+      cat >"$FRESH/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>LSEnvironment</key>
+  <dict>
+    <key>HOME</key>
+    <string>$plist_home</string>
+    <key>CFFIXED_USER_HOME</key>
+    <string>$plist_home</string>
+  </dict>
+</dict>
+</plist>
+EOF
+      in_app npm run tauri build -- --debug --bundles app --config "$config"
+      # A new build is a new app to macOS, so an earlier run's permissions no longer work.
+      tccutil reset Accessibility "$id" >/dev/null 2>&1 || true
+      tccutil reset ListenEvent "$id" >/dev/null 2>&1 || true
+      ;;
+    MINGW* | MSYS* | CYGWIN*)
+      in_app npm run tauri build -- --debug --no-bundle --config "$(cygpath -m "$config")"
+      home="$(cygpath -w "$home")"
+      environment=("USERPROFILE=$home" "APPDATA=$home\\AppData\\Roaming" "LOCALAPPDATA=$home\\AppData\\Local")
+      ;;
+    *)
+      in_app npm run tauri build -- --debug --no-bundle --config "$config"
+      environment=("HOME=$home" "XDG_CONFIG_HOME=$home/.config" "XDG_DATA_HOME=$home/.local/share"
+        "XDG_STATE_HOME=$home/.local/state" "XDG_CACHE_HOME=$home/.cache")
+      ;;
+  esac
+
+  step "Starting Nimble as a new install in .nimble-fresh/"
+  printf 'Quit your installed Nimble first, or both copies will answer the same keys.\n'
+  if [ "$(uname -s)" = "Darwin" ]; then
+    env "${environment[@]}" open -n -W "$built/bundle/macos/$name.app"
+  else
+    env "${environment[@]}" "$built/nimble"
+  fi
 }
 
 action_build() {
@@ -177,7 +257,7 @@ action_docs_dev() {
 
 action_clean() {
   step "Removing build output"
-  rm -rf "$APP/dist" "$APP/coverage" "$APP/.agent-check" "$DOCS/dist"
+  rm -rf "$APP/dist" "$APP/coverage" "$APP/.agent-check" "$DOCS/dist" "$FRESH"
   if command -v cargo >/dev/null 2>&1; then cargo_app clean; fi
 }
 

@@ -42,7 +42,21 @@ Nimble is built with Rust and [Tauri 2](https://tauri.app/), with a React + Type
 
 This starts Vite on port 1420 and opens the Nimble window. Frontend changes reload at once; Rust changes rebuild and restart the app.
 
-The window shows **Workspaces**, **Benches** and **Leader Cuts**, with **Settings** in a dialog. The Workspace bar and the focus highlight are set from the display map on the **Workspaces** page. Setup opens only when there are no leaders and no Benches, and it has not been finished or skipped on this computer; **Workspaces → Keys → Set up Nimble…** opens it again while no keys are set. Finishing or skipping it is remembered in the webview's local storage (`nimble.setupDismissed`), apart from the configuration. Setup saves every choice before it asks for permissions and sets `nimble.setupResume`, so a restart or a new sign-in reopens it at Done. If tiling still needs a permission, `nimble.setupTileLater` turns it on once the permission arrives. Windows and X11 show no permissions dialog. To try first-run setup without touching your own configuration, run with `HOME` (or `USERPROFILE` on Windows) pointing at an empty folder: the configuration folder is always `~/.config/nimble` and ignores `XDG_CONFIG_HOME`. On Linux, also point `XDG_CONFIG_HOME` and `XDG_DATA_HOME` at empty folders for that run; they give the webview fresh storage. The frontend tests fake the backend with `mockCommands`, so no test needs the Rust side running.
+The window shows **Workspaces**, **Benches** and **Leader Cuts**, with **Settings** in a dialog. The Workspace bar and the focus highlight are set from the display map on the **Workspaces** page. Setup opens only when there are no leaders and no Benches, and it has not been finished or skipped on this computer; **Workspaces → Keys → Set up Nimble…** opens it again while no keys are set. Finishing or skipping it is remembered in the webview's local storage (`nimble.setupDismissed`), apart from the configuration. Setup saves every choice before it asks for permissions and sets `nimble.setupResume`, so a restart or a new sign-in reopens it at Done. If tiling still needs a permission, `nimble.setupTileLater` turns it on once the permission arrives. Windows and X11 show no permissions dialog. The frontend tests fake the backend with `mockCommands`, so no test needs the Rust side running.
+
+### A new install
+
+To try first-run setup without touching your own configuration:
+
+```sh
+./build.sh dev --fresh
+```
+
+It builds a debug app named **Nimble Fresh** and starts it with an empty home in `.nimble-fresh/` at the repository root, which Git ignores. Each run deletes that folder and starts again at Welcome; `./build.sh clean` deletes it too. Quit your installed Nimble first, or both copies answer the same keys. The app manages your real windows once you allow it to.
+
+It starts a built app rather than `tauri dev`, so there is no live reload: **Restart Nimble** in setup would end `tauri dev`, and macOS would give the permissions to your terminal. It stays isolated after a restart. Always start it with this command, not from Finder. On macOS, each run also resets its Accessibility and Input Monitoring permissions.
+
+Nimble's configuration folder is always `~/.config/nimble` and ignores `XDG_CONFIG_HOME`, so the script changes `HOME` (`USERPROFILE` on Windows).
 
 ### Fake updates
 
