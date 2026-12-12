@@ -1,4 +1,5 @@
 import { assess, bind, bindingAt, chordId, chordsFor, commandPrefix, DEFAULT_TOGGLE_NIMBLE, defaultToggleActive, describe, inWorkspaceLayer, parseDesk, reservedBy, suggestions, WINDOW_COMMANDS, WINDOW_NAMES, workspaceLayer, workspaceRef, type DeskBinding, type WindowCommand } from "../live-workspaces/keyBindings";
+import { modifierLabel } from "../app/keys";
 import type { ShortcutValue, TilingSettings, WorkspaceLayer, WorkspaceModifier } from "../live-workspaces/tiling";
 import type { Platform } from "../runtime/types";
 import { MENU_KEY_NAMES, isReservedKey } from "./menuKeys";
@@ -12,6 +13,13 @@ export const WORKSPACE_MODIFIERS: { value: WorkspaceModifier; name: string }[] =
   { value: "Control", name: "Control (⌃)" },
   { value: "Super", name: "Command (⌘)" },
 ];
+
+export function workspaceSetLabels(modifier: WorkspaceModifier, platform: Platform): { primary: string; shift: string } {
+  const cap = modifierLabel(modifier, platform);
+  if (platform !== "macos") return { primary: cap, shift: `${cap} + ${modifierLabel("Shift", platform)}` };
+  const name = { Alt: "Option", Control: "Control", Super: "Command" }[modifier];
+  return { primary: `${cap} ${name}`, shift: `${modifierLabel(`${modifier}+Shift`, platform)} with Shift` };
+}
 
 export interface WorkspaceBinding {
   chord: string;

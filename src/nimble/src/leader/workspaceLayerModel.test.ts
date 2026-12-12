@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assess, workspaceLayer } from "../live-workspaces/keyBindings";
 import type { TilingSettings } from "../live-workspaces/tiling";
-import { changeWorkspaceModifier, deskCommand, freeKeyProblem, itemKeyProblem, moveWorkspaceKey, physicalMenuKey, rebindWorkspaceShortcut, restoreWorkspaceDefaults, setShortcut, shortcutName, workspaceBindings } from "./workspaceLayerModel";
+import { changeWorkspaceModifier, deskCommand, freeKeyProblem, itemKeyProblem, moveWorkspaceKey, physicalMenuKey, rebindWorkspaceShortcut, restoreWorkspaceDefaults, setShortcut, shortcutName, workspaceBindings, workspaceSetLabels } from "./workspaceLayerModel";
 
 const configured: TilingSettings = { shortcuts: {
   direct: {
@@ -19,6 +19,15 @@ function settings(result: ReturnType<typeof changeWorkspaceModifier>): TilingSet
 const direct = (value: TilingSettings) => value.shortcuts?.direct;
 
 describe("Workspace shortcut layer", () => {
+  it.each([
+    ["macos", [["⌥ Option", "⌥⇧ with Shift"], ["⌃ Control", "⌃⇧ with Shift"], ["⌘ Command", "⌘⇧ with Shift"]]],
+    ["windows", [["Alt", "Alt + Shift"], ["Ctrl", "Ctrl + Shift"], ["Win", "Win + Shift"]]],
+    ["linux", [["Alt", "Alt + Shift"], ["Ctrl", "Ctrl + Shift"], ["Super", "Super + Shift"]]],
+  ] as const)("names both sets for each Workspace key on %s", (platform, labels) => {
+    expect((["Alt", "Control", "Super"] as const).map((modifier) => workspaceSetLabels(modifier, platform)))
+      .toEqual(labels.map(([primary, shift]) => ({ primary, shift })));
+  });
+
   it("projects the configured keys onto primary, shifted and independent views", () => {
     expect(workspaceLayer(null)).toEqual({ enabled: true, modifier: "Alt", items: [] });
     expect(workspaceBindings(configured)).toMatchObject([
