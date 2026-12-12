@@ -1230,7 +1230,7 @@ mod tests {
         );
         let screen = |id: &str, name: &str, former: Option<&str>| -> Screen {
             serde_json::from_value(json!({
-                "id": id, "name": name, "formerName": former,
+                "id": id, "name": name, "formerName": former, "primary": false,
                 "workArea": {"x": 0, "y": 0, "width": 100, "height": 100}
             }))
             .unwrap()
