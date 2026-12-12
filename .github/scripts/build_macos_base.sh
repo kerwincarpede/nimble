@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the two apps CI compares a macOS pull request with: a release build
+# Builds the two apps performance.yml compares a commit with: a release build
 # for timing and a test build for screenshots.
 # Usage: build_macos_base.sh <checkout> <output folder>
 # Run npm ci in the checkout first. Set CARGO_TARGET_DIR to an absolute path.
