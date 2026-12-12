@@ -13,6 +13,33 @@ Nimble accepts commands while the app runs in the background. Use them from a te
 
 Use `nimble uninstall-cli` to undo the registration. If you installed a package that already provides the command, remove it through the package manager.
 
+## Use it in a script
+
+- A command that works exits with `0`. If Nimble refuses it or isn't running, the exit code is `1`, and the reason goes to standard error. An unknown command or a wrong argument exits with `2`.
+- Every command that talks to Nimble prints its state as one line of JSON. Pick out what you need with a tool such as `jq`, or send it to `/dev/null`.
+- Workspace and window commands work only while Nimble manages windows. `toggle-nimble`, `toggle-display-awake`, `show-keys` and `snap` work at any time.
+
+```sh
+# The Workspace you're on
+nimble status | jq -r '.workspaces[] | select(.focused).name'
+
+# Print the app in front as it changes
+nimble subscribe | jq --unbuffered -r '.focusedWindowAppName'
+```
+
+These are the parts of the JSON you're most likely to want:
+
+| Key | What it holds |
+| --- | --- |
+| `enabled`, `paused` | Whether Nimble manages windows, and whether it's paused |
+| `workspaces` | Each Workspace's `name` and `displayId`, whether it's `active` (showing on its display) and whether it's `focused` |
+| `displays` | Your displays |
+| `focusedWindowAppName` | The name of the app in front |
+| `tiledWindows` | How many windows are tiled |
+| `permission`, `conflict` | Why window management might be off |
+
+`subscribe` prints a line at least every 30 seconds, even if nothing has changed.
+
 ## Inspect and run Benches
 
 | Command | What it does |
@@ -43,7 +70,31 @@ These work on macOS, Windows, X11, [Sway, KDE Plasma 6 and Hyprland](/nimble/com
 | `nimble workspace-send-and-follow "Writing"` | Send the window and follow it. |
 | `nimble workspace-move-all-then-switch "Writing"` | Move the current Workspace's windows there and switch. |
 
-Window commands include `focus left`, `move right`, `join down`, `next`, `previous`, `resize grow`, `resize shrink`, `balance`, `flatten`, `close-others`, `toggle-float`, `toggle-fullscreen`, `toggle-layout`, `cycle-layout`, `choose-layout`, `bar-focus`, `toggle-display-awake`, `show-keys` and `toggle-nimble`. Run them after `nimble` or assign them under [Workspace shortcuts](/nimble/workspace-shortcuts/). **Keys** in Workspaces shows the bindings on your computer.
+The steps go round from the last Workspace to the first unless you add `--no-wrap`.
+
+### Window commands
+
+Run these after `nimble`, as in `nimble focus left`. You can also assign them in [**Workspaces → Keys**](/nimble/workspace-shortcuts/), where each has the name shown here.
+
+| Command | In **Keys** |
+| --- | --- |
+| `focus left`, `right`, `up` or `down` | **Focus left** and so on |
+| `move left`, `right`, `up` or `down` | **Move left** and so on |
+| `join left`, `right`, `up` or `down` | **Join left** and so on |
+| `previous`, `next` | **Previous window**, **Next window** |
+| `resize grow`, `resize shrink` | **Grow**, **Shrink** |
+| `balance` | **Even out sizes** |
+| `flatten` | **Flatten the layout** |
+| `toggle-layout` | **Tiles or Accordion** |
+| `cycle-layout` | **Cycle Workspace layout** |
+| `choose-layout` | **Choose Workspace layout** |
+| `toggle-float` | **Float or tile** |
+| `toggle-fullscreen` | **Fill the display** |
+| `close-others` | **Close other windows** |
+| `bar-focus` | **Focus the Workspace bar** |
+| `toggle-display-awake` | **Keep the display awake** |
+| `toggle-nimble` | **Show or hide Nimble** |
+| `show-keys` | **Show your keys** |
 
 ### Displays, layouts and columns
 
@@ -58,7 +109,7 @@ Window commands include `focus left`, `move right`, `join down`, `next`, `previo
 
 ### Snap windows
 
-Snap works while window management is off, so you can place one window without tiling the rest. While Nimble manages windows, it works on floating windows only. On Wayland, Snap needs a desktop [Nimble can move windows on](/nimble/platforms/).
+Snap works while window management is off, so you can [place one window](/nimble/snap-windows/) without tiling the rest. While Nimble manages windows, it works on floating windows only. On Wayland, Snap needs a desktop [Nimble can move windows on](/nimble/platforms/).
 
 | Command | What it does |
 | --- | --- |

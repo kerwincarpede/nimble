@@ -9,6 +9,7 @@ description: Which parts of Nimble work on macOS, Windows, Linux with X11, GNOME
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [Window management](/nimble/layouts/): Tiles, Accordion and Zones | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Scrolling](/nimble/layouts/#scroll-through-windows) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| [Snap](/nimble/snap-windows/): place one window at a time | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Workspaces](/nimble/workspaces/) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Workspace bar](/nimble/workspace-bar/) | Yes | Yes | Yes | Top edge only | Top edge only | Top edge only | Top edge only |
 | [Benches](/nimble/benches/) that place windows and send them to Workspaces | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -25,6 +26,7 @@ GNOME needs version 50 or 51 and [Nimble's extension](/nimble/gnome/). [Sway, KD
 - Nimble can't move windows that run as administrator.
 - The bar has no **AI usage** reading.
 - You can't move the keyboard to the bar with a shortcut.
+- `Alt` and a letter controls windows instead of opening an app's menu, if you use a tiling [key style](/nimble/workspace-shortcuts/#key-styles).
 - A window you let go at a screen edge goes back to its tile instead of staying snapped by Windows.
 - **Animate retiling** starts off, as on every system. Nothing animates while **Animation effects** is off in Windows.
 
@@ -33,12 +35,14 @@ GNOME needs version 50 or 51 and [Nimble's extension](/nimble/gnome/). [Sway, KD
 - Your window manager needs to follow the EWMH standard, as those of KDE, Xfce and Cinnamon do. See [Workspaces](/nimble/workspaces/#make-a-workspace) for the tiling window managers Nimble steps aside for.
 - The bar sits beside your desktop's own panels. On an edge between two displays, only Nimble's own tiling leaves room for it. See [the bar on X11](/nimble/workspace-bar/#on-linux-with-x11).
 - While you drag a window, the preview can cover it on GNOME and KDE. Without a compositor, the preview is an outline.
+- As on Windows, a tiling key style takes `Alt` and a letter from app menus.
 
 ## Linux with Wayland
 
 - Dragging a tiled window doesn't rearrange the others, and windows move without animation.
 - Tap, Hold and Hyper keys need the [keyboard helper](/nimble/wayland-keyboard-helper/). Shortcut leaders don't.
 - Leader and Workspace shortcuts go through your desktop's shortcuts portal. Sway has none and Hyprland leaves the keys unbound, so [add them to your own config](/nimble/compositors/#workspace-keys).
+- [Service mode](/nimble/workspace-shortcuts/#service-mode) isn't available, so give Join, Flatten and the other actions their own keys.
 - The bar runs along the top edge, without rails. On Sway, KDE Plasma and Hyprland it doesn't show layout changes, and you can't move the keyboard to it with a shortcut. Bench progress shows only on GNOME. On Sway, KDE Plasma and Hyprland it needs `gtk-layer-shell`; on GNOME, Nimble's extension.
 
 ### GNOME

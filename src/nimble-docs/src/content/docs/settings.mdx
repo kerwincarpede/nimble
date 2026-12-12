@@ -7,15 +7,22 @@ Open **Settings** with the gear in the toolbar, `⌘ ,` on macOS or `Ctrl+,` on 
 
 ## Start at login and stay in the background
 
-In **General**, turn on **Start at login** to start Nimble quietly at sign-in. Closing the main window leaves Nimble running so your leaders still work. Bring it back from the menu bar on macOS or the system tray on Windows and Linux. You can also open Nimble again from your app launcher. Use **Quit Nimble** to stop it.
+In **General**, turn on **Start at login** to start Nimble quietly at sign-in. Closing the main window leaves Nimble running so your leaders still work. Bring it back from the menu bar on macOS or the system tray on Windows and Linux. You can also open Nimble again from your app launcher. Use **Quit Nimble** to stop it. The same menu has **Bring all windows back**, in case you can't find one.
 
-On macOS, opening Nimble normally turns on window management when Accessibility is allowed and no other window manager is active. If setup restarted Nimble, window management stays off until you turn it on. Turn on **Resume window management at login** as well if you want the same behaviour when Nimble starts at sign-in. If management stays off, **General** shows the reason. You can turn it on from **Workspaces** when ready.
+### Window management when Nimble starts
+
+| How Nimble starts | macOS | Windows and Linux |
+| --- | --- | --- |
+| You open it | Window management turns on, if Accessibility is allowed and no other window manager is active | It's on or off, as you left it |
+| **Start at login** opens it | It stays off, unless **Resume window management at login** is on | It stays off, unless **Resume window management at login** is on |
+
+**Resume window management at login** starts off, and each computer keeps its own choice. If management stays off, **General** shows the reason. You can turn it on from **Workspaces** when ready. If setup restarted Nimble on a Mac before you chose anything, management stays off until you turn it on, in setup or later.
 
 Nimble looks for yabai and AeroSpace only when it opens and when you turn window management on. If one is running when Nimble opens, window management stays off and Nimble says so. Quit the other window manager, then choose **Turn on** in **Workspaces**. Nimble does not notice a window manager you start later.
 
 ## Make it easier to read
 
-In **Appearance**, choose **Auto** to follow your system theme, or pick **Light** or **Dark**. **Text size** scales Nimble and its leader menus. Use `⌘ +`, `⌘ -` and `⌘ 0` on macOS, or `Ctrl++`, `Ctrl+-` and `Ctrl+0` on Windows and Linux. The zero shortcut resets the size. Save the squinting for tiny print that can't be resized.
+In **Appearance**, choose **Auto** to follow your system theme, or pick **Light** or **Dark**. **Text size** scales Nimble and its leader menus from 85% to 130%. It starts at 110%. Use `⌘ +`, `⌘ -` and `⌘ 0` on macOS, or `Ctrl++`, `Ctrl+-` and `Ctrl+0` on Windows and Linux. The zero shortcut resets the size. Save the squinting for tiny print that can't be resized.
 
 Choose the menu's own appearance in [Leader menu](/nimble/leader-menu/).
 
@@ -27,10 +34,12 @@ On macOS and Windows, Nimble's own window floats above your layout. To have Nimb
 
 | Platform | What to check |
 | --- | --- |
-| macOS | In **Permissions**, open System Settings for **Accessibility** to let Nimble see and move windows. Allow **Input Monitoring** for Tap and Hold leaders. Hyper needs both permissions. |
+| macOS | In **Permissions**, open System Settings for **Accessibility** to let Nimble see and move windows. It covers Tap and Hold leaders and Hyper too. If **Input Monitoring** still says it's needed, allow that as well. |
 | Windows | There's no permission prompt. Nimble cannot move windows running as administrator. |
 | Linux with X11 | There's no permission prompt for leader keys or window placement. |
-| Linux with Wayland | Approve leader shortcuts through your desktop's **Shortcuts portal**, if available. You can also bind a shortcut yourself. Turn on the [keyboard helper](/nimble/wayland-keyboard-helper/) for Tap, Hold and Hyper. |
+| GNOME on Wayland | Install **Nimble's GNOME extension** to manage windows and show the bar, then sign out and in again. See [GNOME](/nimble/gnome/). |
+| Sway, KDE Plasma and Hyprland | Check that Nimble can manage windows on your version. See [what each needs](/nimble/compositors/#supported-versions). |
+| Any Wayland desktop | Approve leader shortcuts through your desktop's **Shortcuts portal**, if available. Under **No portal on your desktop?**, Nimble shows how to bind a shortcut yourself. Turn on the [keyboard helper](/nimble/wayland-keyboard-helper/) for Tap, Hold and Hyper. |
 
 See the [Wayland shortcut fallback](/nimble/leader-cuts/#wayland-shortcuts) if your desktop can't register a shortcut.
 
@@ -39,3 +48,5 @@ See the [Wayland shortcut fallback](/nimble/leader-cuts/#wayland-shortcuts) if y
 - **Configuration** shows the active folder and lets you [edit, import or export your setup](/nimble/config-files/).
 - **Updates** shows your version and lets you [choose an update channel](/nimble/updates/).
 - **About** shows your platform and version. Use **Open logs folder** under **Command logs** to see recent window manager command results. The logs stay on your computer. **About** also has copyable links to the docs, source and releases.
+
+If something isn't behaving, see [Troubleshooting](/nimble/troubleshooting/).

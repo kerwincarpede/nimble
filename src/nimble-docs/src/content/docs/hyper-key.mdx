@@ -3,8 +3,12 @@ title: Hyper key
 description: Turn Caps Lock or a spare modifier into a Hyper key on macOS, Windows, X11 and, with the keyboard helper, Wayland.
 ---
 
+import Walkthrough from '../../components/Walkthrough.astro';
+
 <p class="lead">Hold one key to press four. Your little finger can take the afternoon off.</p>
 <p class="only">macOS, Windows, X11, and Wayland with the <a href="/nimble/wayland-keyboard-helper/">keyboard helper</a></p>
+
+<Walkthrough scene="hyper" />
 
 ## Set it up
 
@@ -19,11 +23,15 @@ Hold it with another key to send all four modifiers:
 | Windows | `Ctrl+Alt+Shift+Win` |
 | Linux (X11, or Wayland with the keyboard helper) | `Ctrl+Alt+Shift+Super` |
 
-Turn off **Include Shift** to leave Shift out.
+Turn off **Include Shift** to leave Shift out. Hyper is off until you set it up, and **Include Shift** starts on.
+
+## Use it
+
+In the **Hyper Key** menu, each key you assign works with Hyper held down. There's no menu to wait for: Hyper and `E` can open your editor straight away. For shortcuts in another app, open that app's shortcut settings, then press Hyper and a key where it asks for one.
 
 ## When you only tap it
 
-**Quick Press** sets what a tap does: **Does Nothing**, **Escape** or **Caps Lock**. To use Caps Lock as a Tap leader as well, set Hyper to `Caps Lock` and choose **Does Nothing**. Holding it still sends the Hyper modifiers.
+**Quick Press** sets what a tap does: **Does Nothing**, **Escape** or **Caps Lock**. It starts as **Does Nothing**. Let go within 300 milliseconds for it to count as a tap. To use Caps Lock as a Tap leader as well, set Hyper to `Caps Lock` and choose **Does Nothing**. Holding it still sends the Hyper modifiers.
 
 ## If something doesn't work
 

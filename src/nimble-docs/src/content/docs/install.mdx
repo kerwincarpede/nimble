@@ -5,6 +5,7 @@ description: Install Nimble with one command on macOS or Linux, with Homebrew, o
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 import LatestRelease from '../../components/LatestRelease.astro';
+import Shot from '../../components/Shot.astro';
 
 ## macOS and Linux: one command
 
@@ -104,13 +105,24 @@ Closing the window keeps Nimble running in the system tray. On GNOME, the tray n
 
 ## First launch
 
-**Set up Nimble** opens the first time you start the app:
+**Set up Nimble** opens the first time you start the app, if you have no leaders or Benches yet:
+
+<Shot name="setup" alt="The Welcome page, with Quick start, Set it up my way and Skip setup beside a sample desktop" />
 
 - **Quick start** turns on window management with four Workspaces named 1 to 4, the Tiles layout, the Nimble [key style](/nimble/workspace-shortcuts/#key-styles) and a leader key.
-- **Set it up my way** goes through **Windows**, **Key style**, **Workspaces** and **Leader and apps**. Skip a step to leave that part unset. Try the keys on the sample windows before you continue.
+- **Set it up my way** goes through each part below.
 - **Skip setup** leaves everything off and opens **Workspaces → Keys**, where you can start setup again.
 
-Choose **Leave my windows alone** if you don't want tiling. You can still use Snap keys to place one window at a time. Where Nimble can't move windows, setup covers only your leader and apps.
+| Step | What you choose | If you skip it |
+| --- | --- | --- |
+| **Windows** | **Tile my windows**, or **Leave my windows alone** to place them yourself | Your windows stay as they are |
+| **Key style** | [Nimble, Vim or Scrolling](/nimble/workspace-shortcuts/#key-styles), or [Snap keys](/nimble/snap-windows/) if you leave your windows alone. Try the keys on the sample windows. | Window keys stay unset |
+| **Workspaces** | One to nine Workspaces, with the names you like | You get four, numbered |
+| **Leader and apps** | The [leader key](/nimble/leader-cuts/) that opens your menu, and a letter for each app. Nimble selects up to three apps you have open. | The leader and app keys stay unset |
+
+On the last page, **Try it** lets you practise on sample windows, and **Save a Bench…** saves the windows you have open.
+
+You can change all of this later. Use **Change key style…** in **Workspaces → Keys** for your keys, and **Leader Cuts** for your leader and apps. Where Nimble can't move windows, setup covers only your leader and apps.
 
 ### Permissions
 

@@ -1,0 +1,79 @@
+---
+// The app's own highlight presets and marks, drawn over sample windows.
+import { PRESETS } from '../../../nimble/src/focus/highlight';
+---
+
+<focus-demo class="demo not-content">
+	<div class="seg" role="group" aria-label="Preset">{PRESETS.map((preset, i) => <button type="button" data-preset={preset.id} aria-pressed={String(i === 0)}>{preset.name}</button>)}</div>
+	<div class="room" aria-hidden="true"></div>
+	<div class="foot"><p role="status">{PRESETS[0].hint}</p><button type="button" data-move>Move focus</button></div>
+</focus-demo>
+
+<script>
+	import '../../../nimble/src/focus/focus.css';
+	import { DEFAULT_HIGHLIGHT, PRESETS, applyPreset, markColor, radius, type PresetId } from '../../../nimble/src/focus/highlight';
+	import { appWindow } from '../landing/kit.js';
+	import { tiles } from '../walkthroughs/geometry';
+
+	const WORKSPACE = "#1f9d72";
+
+	class FocusDemo extends HTMLElement {
+		connectedCallback() {
+			const room = this.querySelector<HTMLElement>(".room")!, hint = this.querySelector("p")!;
+			const buttons = [...this.querySelectorAll<HTMLButtonElement>("[data-preset]")];
+			const windows = ["editor", "browser", "chat"].map((id) => {
+				const el: HTMLElement = appWindow(id);
+				room.append(el);
+				return el;
+			});
+			const overlay = document.createElement("div");
+			overlay.className = "marks";
+			room.append(overlay);
+			let settings = DEFAULT_HIGHLIGHT, focused = 1;
+
+			const draw = () => {
+				const rects = tiles({ x: 18, y: 22, w: room.clientWidth - 36, h: room.clientHeight - 40 }, [1, 1, 1], 18);
+				windows.forEach((el, i) => Object.assign(el.style, { left: `${rects[i].x}px`, top: `${rects[i].y}px`, width: `${rects[i].w}px`, height: `${rects[i].h}px` }));
+				const { x, y, w, h } = rects[focused], r = radius(settings, "");
+				const mark = document.createElement("div");
+				mark.className = `hl-mark hl-${settings.mark} hl-${settings.motion}`;
+				Object.assign(mark.style, { left: `${x - settings.width}px`, top: `${y - settings.width}px`, width: `${w + settings.width * 2}px`, height: `${h + settings.width * 2}px` });
+				const look = { color: markColor(settings, WORKSPACE), w: `${settings.width}px`, r: `${r + settings.width}px`, o: settings.opacity / 100, blend: settings.blend / 100 };
+				for (const [name, value] of Object.entries(look)) mark.style.setProperty(`--hl-${name}`, String(value));
+				if (settings.mark === "corners") mark.innerHTML = ["tl", "tr", "bl", "br"].map((corner) => `<span class="hl-c ${corner}"></span>`).join("");
+				if (settings.mark === "tag") mark.innerHTML = `<span class="hl-tab"></span>`;
+				overlay.replaceChildren(mark);
+				if (!settings.dimOthers) return;
+				const dim = document.createElement("div");
+				dim.className = "hl-dimming";
+				Object.assign(dim.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, borderRadius: `${r}px` });
+				dim.style.setProperty("--hl-dim", String(settings.dimOthers / 100));
+				overlay.prepend(dim);
+			};
+			const focus = (i: number) => { focused = i; draw(); };
+
+			buttons.forEach((button) => button.addEventListener("click", () => {
+				settings = applyPreset(settings, button.dataset.preset as PresetId);
+				buttons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+				hint.textContent = PRESETS.find((preset) => preset.id === button.dataset.preset)!.hint;
+				draw();
+			}));
+			windows.forEach((el, i) => el.addEventListener("click", () => focus(i)));
+			this.querySelector("[data-move]")!.addEventListener("click", () => focus((focused + 1) % windows.length));
+			new ResizeObserver(draw).observe(room);
+		}
+	}
+	customElements.define("focus-demo", FocusDemo);
+</script>
+
+<style>
+	focus-demo { display: block; }
+	.seg { width: auto; flex-wrap: wrap; justify-content: center; max-width: 100%; }
+	.room { height: clamp(260px, 30vw, 340px); border-radius: 0; }
+	focus-demo :global(.room .w) { border-radius: 16px; }
+	focus-demo :global(.marks) { position: absolute; inset: 0; pointer-events: none; }
+	.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 18px 14px; font: 500 15px/1.4 var(--ui); color: var(--ink); }
+	.foot button { flex: none; min-height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--ink); color: var(--bg); font: 600 14px/1 var(--ui); cursor: pointer; }
+	focus-demo button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+	@media (prefers-reduced-motion: reduce) { focus-demo :global(.hl-mark) { animation: none; transition: none; } }
+</style>
