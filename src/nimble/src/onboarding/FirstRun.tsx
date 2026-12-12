@@ -23,13 +23,14 @@ import {
 import { startDemo, useDemo } from "../live-workspaces/useDemo";
 import { useReadKeyLayout } from "../live-workspaces/useKeyLayout";
 import { useWorkspaceSnapshot } from "../live-workspaces/useWorkspaceSnapshot";
+import { runtime } from "../runtime/api";
 import type { KeyLayout } from "../runtime/types";
 import { workspace, type Displays, type InstalledApp } from "../workspace/api";
 import { useInstalledApps } from "../workspace/apps";
 import NewWorkspace from "../workspace/NewWorkspace";
 import { useWorkspaces } from "../workspace/useWorkspaces";
 import AppsStep from "./AppsStep";
-import { dismissSetup, resumeAtDone, resumesWithSteps, setupDismissed, tilesLater } from "./dismissed";
+import { dismissSetup, openInFrontNextTime, opensInFront, resumeAtDone, resumesWithSteps, setupDismissed, tilesLater } from "./dismissed";
 import Done from "./Done";
 import PermissionsDialog from "./PermissionsDialog";
 import { applySetup, leaderChoices, mainLeader, nameProblem, NUMBERED, opens, sameApp, startingDraft, suggestLetters, type SetupDraft } from "./setup";
@@ -106,6 +107,11 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const moved = useRef(false);
   const chosenRunning = useRef(false);
 
+  useEffect(() => {
+    if (!opensInFront()) return;
+    openInFrontNextTime(false);
+    runtime({ kind: "showWindow" }).catch(() => {});
+  }, []);
   useEffect(() => {
     workspace({ kind: "displays" }).then(setDisplays).catch(() => {});
   }, []);

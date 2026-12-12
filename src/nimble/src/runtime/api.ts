@@ -30,6 +30,7 @@ export type RuntimeRequest =
   | { kind: "openPermission"; which: PermissionName }
   | { kind: "keyLayout" }
   | { kind: "prepareRestart" }
+  | { kind: "showWindow" }
   | { kind: "signOut" }
   | { kind: "keyboardHelper" }
   | { kind: "setKeyboardHelper"; on: boolean };
@@ -65,6 +66,7 @@ export interface RuntimeResults {
   openPermission: null;
   keyLayout: KeyLayout;
   prepareRestart: null;
+  showWindow: null;
   signOut: null;
   keyboardHelper: KeyboardHelper;
   setKeyboardHelper: KeyboardHelper;

@@ -3,6 +3,7 @@ import { forget, remember, remembered } from "../leader/storage";
 export const SETUP_DISMISSED_KEY = "nimble.setupDismissed";
 const RESUME_KEY = "nimble.setupResume";
 const TILE_LATER_KEY = "nimble.setupTileLater";
+const IN_FRONT_KEY = "nimble.setupInFront";
 
 export function setupDismissed(): boolean {
   return remembered(SETUP_DISMISSED_KEY) === "1";
@@ -32,4 +33,14 @@ export function tileLater(wanted: boolean) {
 
 export function tilesLater(): boolean {
   return remembered(TILE_LATER_KEY) === "1";
+}
+
+/** macOS restarts Nimble in the background, so setup brings its window to the front when it opens again. */
+export function openInFrontNextTime(wanted: boolean) {
+  if (wanted) remember(IN_FRONT_KEY, "1");
+  else forget(IN_FRONT_KEY);
+}
+
+export function opensInFront(): boolean {
+  return remembered(IN_FRONT_KEY) === "1";
 }

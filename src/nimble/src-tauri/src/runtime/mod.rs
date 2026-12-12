@@ -284,6 +284,7 @@ pub enum RuntimeRequest {
     },
     KeyLayout,
     PrepareRestart,
+    ShowWindow,
     SignOut,
     KeyboardHelper,
     SetKeyboardHelper {
@@ -550,6 +551,10 @@ pub async fn handle<R: Runtime>(
         }
         RuntimeRequest::PrepareRestart => {
             crate::manager::prepare_for_restart().await;
+            Ok(Value::Null)
+        }
+        RuntimeRequest::ShowWindow => {
+            crate::main_window::show(app);
             Ok(Value::Null)
         }
         RuntimeRequest::SignOut => {

@@ -101,6 +101,7 @@ function backend(options: Options = {}) {
           state.permissions = { ...state.permissions, [request.which]: "allowed" };
           return null;
         case "prepareRestart":
+        case "showWindow":
         case "signOut": return null;
         case "saveNamespace":
           expect(request.basedOn).toBe(value.revision);
@@ -329,6 +330,7 @@ describe("FirstRun", () => {
     expect(sent(calls, "saveConfig")).toHaveLength(0);
     expect(onDone).not.toHaveBeenCalled();
     expect(setupDismissed()).toBe(false);
+    expect(sent(calls, "showWindow")).toHaveLength(0);
     unmount();
 
     state.permissions = { accessibility: "allowed", inputMonitoring: "allowed" };
@@ -337,6 +339,7 @@ describe("FirstRun", () => {
     expect(await setup().findByText("Sets all of this in one click.")).toBeVisible();
     expect(screen.queryByRole("dialog", { name: "Allow Nimble to work" })).not.toBeInTheDocument();
     expect(restarts(calls)).toHaveLength(1);
+    expect(sent(calls, "showWindow")).toHaveLength(1);
   });
 
   it("restarts by itself when the permission is allowed outside Nimble", async () => {

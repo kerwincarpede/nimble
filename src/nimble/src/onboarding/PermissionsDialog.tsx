@@ -6,6 +6,7 @@ import { installGnomeExtension } from "../app/gnomeExtension";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { runtime } from "../runtime/api";
+import { openInFrontNextTime } from "./dismissed";
 import type { Need, NeedId } from "./useNeeds";
 import "./onboarding.css";
 
@@ -65,9 +66,11 @@ export default function PermissionsDialog({ needs, first, onCheck, onClose }: Pr
     setRestarting(true);
     try {
       await runtime({ kind: "prepareRestart" });
+      openInFrontNextTime(true);
       await relaunch();
     } catch (error) {
       setRestarting(false);
+      openInFrontNextTime(false);
       throw error;
     }
   });
