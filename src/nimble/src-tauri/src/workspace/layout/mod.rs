@@ -9,6 +9,8 @@ use crate::runtime::action::{AppId, Platform, Target};
 
 use super::{apps, profiles::Profile};
 
+#[cfg(any(target_os = "windows", test))]
+mod display_names;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(super) mod leader;
 #[cfg(target_os = "macos")]
@@ -24,6 +26,8 @@ mod x11;
 
 #[cfg(target_os = "macos")]
 pub(super) use macos::{Desktop, focused_app, last_app, window_manager_conflict};
+#[cfg(target_os = "windows")]
+pub(crate) use windows::cached_display_names;
 #[cfg(target_os = "windows")]
 pub(super) use windows::{Desktop, display_dpi};
 #[cfg(target_os = "linux")]

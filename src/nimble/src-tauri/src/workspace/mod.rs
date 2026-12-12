@@ -7,6 +7,8 @@ mod late;
 #[cfg(test)]
 mod late_tests;
 mod layout;
+#[cfg(target_os = "windows")]
+pub(crate) use layout::cached_display_names;
 #[cfg(target_os = "linux")]
 pub(crate) use layout::desktop_entry_named;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
