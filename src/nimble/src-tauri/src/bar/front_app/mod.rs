@@ -14,7 +14,7 @@ pub(crate) use linux::{report, wanted};
 #[cfg(target_os = "macos")]
 pub(in crate::bar) use macos::{current_front_app, is_running};
 #[cfg(target_os = "windows")]
-pub(in crate::bar) use windows::{current_front_app, is_running};
+pub(in crate::bar) use windows::{current_front_app, executable, is_running};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -281,6 +281,16 @@ pub const CASES: &[(&str, Case)] = &[
         "tiles win over Windows Snap when dragging an outline",
         crate::drag_cases::snapped_outlined,
     ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "a minimised tile comes back to its own place",
+        crate::drag_cases::minimised,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "an app that resizes itself goes back to its tile",
+        crate::drag_cases::resized_by_its_app,
+    ),
     #[cfg(target_os = "windows")]
     (
         "a maximised tile leaves the other alone and comes back to its own",

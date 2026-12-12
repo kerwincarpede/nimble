@@ -321,6 +321,29 @@ pub(super) fn is_shell_window(class: &str, tool_window: bool) -> bool {
     tool_window || SHELL_CLASSES.contains(&class)
 }
 
+pub(super) const CORE_WINDOW: &str = "Windows.UI.Core.CoreWindow";
+
+pub(super) fn is_app_core_window(class: &str, executable: Option<&str>) -> bool {
+    class == CORE_WINDOW
+        && executable.is_some_and(|path| !path.to_ascii_lowercase().contains("\\windows\\"))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct AppWindow {
+    pub monitor: ScreenRect,
+    pub frame: ScreenRect,
+    pub topmost: bool,
+}
+
+pub(super) fn covered(monitor: ScreenRect, front_to_back: &[AppWindow]) -> bool {
+    front_to_back
+        .iter()
+        .filter(|window| window.monitor == monitor)
+        .map(|window| (window, is_fullscreen(window.frame, monitor, false)))
+        .find(|(window, full)| *full || !window.topmost)
+        .is_some_and(|(_, full)| full)
+}
+
 /// Whether the front window fills its monitor the way fullscreen games,
 /// videos and presentations do, so the bar steps out of the way. The desktop
 /// and the shell's own windows also cover the monitor but are never
@@ -392,6 +415,40 @@ mod tests {
             bottom,
             ..MONITOR
         }
+    }
+
+    #[test]
+    fn a_video_stays_uncovered_while_another_display_has_the_focus() {
+        let app = |monitor: ScreenRect, frame: ScreenRect, topmost| AppWindow {
+            monitor,
+            frame,
+            topmost,
+        };
+        let small = ScreenRect {
+            right: SECOND.left + 400,
+            bottom: SECOND.top + 300,
+            ..SECOND
+        };
+        let editor = app(MONITOR, window(48, 1400), false);
+        let video = app(SECOND, SECOND, false);
+        assert!(covered(SECOND, &[editor, video]));
+        assert!(!covered(MONITOR, &[editor, video]));
+        assert!(!covered(SECOND, &[app(SECOND, small, false), video]));
+        assert!(
+            covered(SECOND, &[app(SECOND, small, true), video]),
+            "a floating player on top"
+        );
+        assert!(!covered(SECOND, &[]));
+    }
+
+    #[test]
+    fn a_store_app_can_fill_the_screen_but_start_cannot() {
+        let start = r"C:\Windows\SystemApps\StartMenu\StartMenuExperienceHost.exe";
+        let game = r"C:\Program Files\WindowsApps\Game\game.exe";
+        assert!(is_app_core_window(CORE_WINDOW, Some(game)));
+        assert!(!is_app_core_window(CORE_WINDOW, Some(start)));
+        assert!(!is_app_core_window(CORE_WINDOW, None));
+        assert!(!is_app_core_window("Progman", Some(game)));
     }
 
     #[test]

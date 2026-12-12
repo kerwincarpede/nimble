@@ -8,16 +8,17 @@
 //! `super::appbar` and `super::screens`, which every system tests.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, OnceLock, RwLock};
+use std::sync::{Mutex, OnceLock, RwLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use tauri::{
     AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, DISPLAY_DEVICEW, DeleteObject, EnumDisplayDevicesW,
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONULL, MONITORINFO,
     MONITORINFOEXW, MonitorFromWindow, RGN_OR, SetWindowRgn,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -26,15 +27,16 @@ use windows::Win32::UI::Shell::{
     SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos,
-    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST,
-    MONITORINFOF_PRIMARY, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WM_APP, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
+    GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    HWND_TOPMOST, IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY, SW_HIDE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WM_APP, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 use windows::core::PCWSTR;
 
-use super::appbar::{self, Edge, ScreenRect};
+use super::appbar::{self, AppWindow, Edge, ScreenRect};
 use super::bench::BenchProgress;
 use super::layout::{self, Frame, Layout, Reservation};
 use super::notice::LayoutNotice;
@@ -52,6 +54,7 @@ const LAYOUT_CHANGED: &str = "bar://layout-changed";
 /// The message the shell would send app bar notices with. Nimble polls
 /// instead of subclassing the webview, so it only names the bar to Explorer.
 const APPBAR_CALLBACK: u32 = WM_APP + 0x235;
+const RELEASE_WAIT: Duration = Duration::from_millis(500);
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 /// How many times a second a clicked panel checks whether the keyboard
 /// moved to another app.
@@ -162,11 +165,16 @@ pub(super) fn start(app: &AppHandle) {
         .name("nimble-bar".into())
         .spawn(move || {
             apply(&handle);
+            let mut front = 0;
             loop {
                 for _ in 0..WATCH_STEPS {
                     std::thread::sleep(WATCH_EVERY / WATCH_STEPS);
                     close_on_click_away(&handle);
                     update_front_app(&handle);
+                    let now = unsafe { GetForegroundWindow() }.0 as isize;
+                    if std::mem::replace(&mut front, now) != now {
+                        break;
+                    }
                 }
                 let measured = monitors();
                 let changed = {
@@ -214,11 +222,23 @@ fn update_front_app(app: &AppHandle) {
 /// Hands every strip back to the shell, so a closing Nimble leaves no
 /// reserved space behind.
 pub(crate) fn release_all() {
-    let Ok(mut desktop) = DESKTOP.try_lock() else {
-        return;
-    };
-    for bar in desktop.bars.values_mut() {
-        unregister(bar);
+    let mut held = None;
+    crate::backoff::wait_until(
+        || {
+            held = match DESKTOP.try_lock() {
+                Ok(desktop) => Some(desktop),
+                Err(TryLockError::Poisoned(poison)) => Some(poison.into_inner()),
+                Err(TryLockError::WouldBlock) => None,
+            };
+            held.is_some()
+        },
+        RELEASE_WAIT,
+        crate::backoff::FIRST_STEP,
+    );
+    if let Some(mut desktop) = held {
+        for bar in desktop.bars.values_mut() {
+            unregister(bar);
+        }
     }
 }
 
@@ -771,11 +791,8 @@ impl BarWindows for Win32<'_> {
         );
         unsafe {
             let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(
-                hwnd,
-                GWL_EXSTYLE,
-                style | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) as isize,
-            );
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as isize);
+            crate::foreground::leave_switcher(hwnd);
             // A bar has no caption, frame or system menu, so a click never
             // makes Windows draw a title strip over it.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -830,7 +847,7 @@ impl BarWindows for Win32<'_> {
                 if bar.edge.is_some_and(|held| held != edge) {
                     unregister(bar);
                 }
-                bar.strip = register(hwnd, bar.monitor, edge, thickness, bar.strip.is_none());
+                bar.strip = register(hwnd, bar.monitor, edge, thickness, bar.strip);
                 bar.edge = bar.strip.map(|_| edge);
             }
             None => {
@@ -843,8 +860,8 @@ impl BarWindows for Win32<'_> {
         } else {
             frame
         };
-        resize(bar, frame, self.measured, None);
         bar.shown = true;
+        resize(bar, frame, self.measured, None);
     }
 
     /// Hides the window but keeps its strip, so tiled windows stay put while
@@ -960,16 +977,32 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
         _ => hits,
     };
     bar.hits.replace(hits.clone().unwrap_or_default());
-    unsafe {
+    if !bar.shown {
+        return;
+    }
+    let target = ScreenRect {
+        left: wanted.left + dx,
+        top: wanted.top + dy,
+        right: wanted.right + dx,
+        bottom: wanted.bottom + dy,
+    };
+    let place = || unsafe {
         let _ = SetWindowPos(
             hwnd,
             Some(HWND_TOPMOST),
-            wanted.left + dx,
-            wanted.top + dy,
-            wanted.width(),
-            wanted.height(),
+            target.left,
+            target.top,
+            target.width(),
+            target.height(),
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
+    };
+    place();
+    let mut landed = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &raw mut landed) }.is_ok() && from_rect(landed) != target {
+        place();
+    }
+    unsafe {
         let region = hits.and_then(|rects| {
             let mut rects = rects.into_iter();
             let first = rects.next()?;
@@ -1503,14 +1536,14 @@ fn pointer_on(bar: &Bar) -> bool {
     appbar::inside_hits(point, &hits)
 }
 
-/// Registers `hwnd` as an app bar on `monitor` when `new`, then asks for a
+/// Registers `hwnd` as an app bar on `monitor` when nothing is `held`, then asks for a
 /// strip `thickness` pixels deep along `edge` and takes what the shell grants.
 fn register(
     hwnd: HWND,
     monitor: ScreenRect,
     edge: Edge,
     thickness: i32,
-    new: bool,
+    held: Option<ScreenRect>,
 ) -> Option<ScreenRect> {
     let mut data = APPBARDATA {
         cbSize: size_of::<APPBARDATA>() as u32,
@@ -1524,13 +1557,16 @@ fn register(
         ..APPBARDATA::default()
     };
     unsafe {
-        if new && SHAppBarMessage(ABM_NEW, &raw mut data) == 0 {
+        if held.is_none() && SHAppBarMessage(ABM_NEW, &raw mut data) == 0 {
             note_error("Windows refused to register the bar as an app bar.".into());
             return None;
         }
         data.rc = to_rect(appbar::request_edge(monitor, edge, thickness));
         SHAppBarMessage(ABM_QUERYPOS, &raw mut data);
         let strip = appbar::settle_edge(monitor, edge, from_rect(data.rc), thickness);
+        if held == Some(strip) {
+            return held;
+        }
         data.rc = to_rect(strip);
         SHAppBarMessage(ABM_SETPOS, &raw mut data);
         Some(strip)
@@ -1647,41 +1683,80 @@ fn monitors() -> Vec<Monitor> {
         monitor.name = name;
     }
     found.sort_by_key(|monitor| !monitor.primary);
-    if let Some((monitor, window)) = fullscreen_front() {
-        for entry in &mut found {
-            entry.full_screen =
-                entry.bounds == monitor && appbar::is_fullscreen(window, entry.bounds, false);
-        }
+    let windows = app_windows();
+    for entry in &mut found {
+        entry.full_screen = appbar::covered(entry.bounds, &windows);
     }
     found
 }
 
-/// The front window and its monitor when it is an app, not part of the
-/// shell such as a taskbar thumbnail preview.
-fn fullscreen_front() -> Option<(ScreenRect, ScreenRect)> {
+fn app_windows() -> Vec<AppWindow> {
+    let mut windows: Vec<AppWindow> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(collect_app), LPARAM(&raw mut windows as isize)) };
+    windows
+}
+
+unsafe extern "system" fn collect_app(window: HWND, data: LPARAM) -> windows::core::BOOL {
+    let windows = unsafe { &mut *(data.0 as *mut Vec<AppWindow>) };
+    windows.extend(app_window(window));
+    true.into()
+}
+
+fn app_window(window: HWND) -> Option<AppWindow> {
     unsafe {
-        let front = GetForegroundWindow();
-        if front.is_invalid() {
+        if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+            return None;
+        }
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        let has = |flag: WINDOW_EX_STYLE| style & flag.0 as isize != 0;
+        if has(WS_EX_TRANSPARENT) || has(WS_EX_NOACTIVATE) {
             return None;
         }
         let mut class = [0u16; 64];
-        let length = GetClassNameW(front, &mut class);
+        let length = GetClassNameW(window, &mut class);
         let class = String::from_utf16_lossy(&class[..usize::try_from(length).unwrap_or(0)]);
-        let tool = (GetWindowLongPtrW(front, GWL_EXSTYLE) & WS_EX_TOOLWINDOW.0 as isize) != 0;
-        if appbar::is_shell_window(&class, tool) {
+        if appbar::is_shell_window(&class, has(WS_EX_TOOLWINDOW))
+            && (has(WS_EX_TOOLWINDOW)
+                || class != appbar::CORE_WINDOW
+                || !appbar::is_app_core_window(&class, executable_of(window).as_deref()))
+        {
+            return None;
+        }
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(
+            window,
+            DWMWA_CLOAKED,
+            (&raw mut cloaked).cast(),
+            size_of::<u32>() as u32,
+        );
+        if cloaked != 0 {
             return None;
         }
         let mut rect = RECT::default();
-        GetWindowRect(front, &raw mut rect).ok()?;
-        let monitor = MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST);
+        GetWindowRect(window, &raw mut rect).ok()?;
+        let frame = from_rect(rect);
+        if frame.width() <= 0 || frame.height() <= 0 {
+            return None;
+        }
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONULL);
         let mut info = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..MONITORINFO::default()
         };
         GetMonitorInfoW(monitor, &raw mut info)
             .as_bool()
-            .then(|| (from_rect(info.rcMonitor), from_rect(rect)))
+            .then(|| AppWindow {
+                monitor: from_rect(info.rcMonitor),
+                frame,
+                topmost: has(WS_EX_TOPMOST),
+            })
     }
+}
+
+fn executable_of(window: HWND) -> Option<String> {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
+    front_app::executable(pid)
 }
 
 unsafe extern "system" fn collect(

@@ -73,6 +73,7 @@ export default function HighlightWindow() {
           signal={state.signal}
           platform={platform}
           solid={state.solid}
+          within={{ width: window.innerWidth, height: window.innerHeight }}
           serial={state.serial}
           moving={state.moving}
         />

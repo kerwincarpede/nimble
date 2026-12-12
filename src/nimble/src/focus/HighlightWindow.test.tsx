@@ -56,6 +56,14 @@ describe("HighlightWindow", () => {
     expect(mark()).toBeNull();
   });
 
+  it("keeps the frame in view around a window that fills the display", async () => {
+    start(state({ rect: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight } }));
+    await waitFor(() => expect(mark()).not.toBeNull());
+    expect(mark()).toHaveStyle({ left: "0px", top: "0px", width: `${window.innerWidth}px`, height: `${window.innerHeight}px` });
+    await act(() => emit(HIGHLIGHT_STATE_EVENT, state({ rect: { x: -200, y: 0, width: 400, height: 300 } })));
+    await waitFor(() => expect(mark()).toHaveStyle({ left: "-202px", top: "0px", width: "404px", height: "302px" }));
+  });
+
   it("fills its own window on macOS, and a display overlay there only dims", async () => {
     start(state({ fill: 64, rect: null, dim: false }));
     await waitFor(() => expect(mark()).not.toBeNull());
