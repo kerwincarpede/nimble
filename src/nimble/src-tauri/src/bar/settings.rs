@@ -645,7 +645,10 @@ pub(super) fn display_parts(inputs: &Inputs<'_>) -> DisplayParts {
     } = *inputs;
     let place = &inputs.place;
     let choice = saved.choice(id, connected);
-    let described = describe(&choice, &saved.rules, catalogue, place, ai_configured);
+    let mut described = describe(&choice, &saved.rules, catalogue, place, ai_configured);
+    if desk.is_some_and(|desk| desk.top_only) {
+        described.using.side = "top";
+    }
     let desk = desk.filter(|desk| desk.areas.iter().any(|area| area.id == id));
     let live: Vec<BarPreview> = windows
         .iter()
@@ -1263,103 +1266,21 @@ pub(crate) async fn bar_settings(
                 }
             }
             let saved = load(&app);
-            let catalogue = bar_presets::current();
-            let windows = super::registry::windows(&app);
-            let workspaces = super::registry::workspaces(&app);
-            let summaries =
-                preset_summaries(&catalogue, desk.as_ref().is_some_and(|desk| desk.top_only));
-            let ids: Vec<&str> = connected
-                .iter()
-                .filter_map(|(id, _, _)| saved.saved_key(id, &connected))
-                .collect();
-            let kept = saved.kept(&ids);
-            let displays = connected
-                .iter()
-                .map(|(id, name, notched)| {
-                    let choice = saved.choice(id, &connected);
-                    let shown = showing.iter().find(|shown| &shown.id == id);
-                    let parts = display_parts(&Inputs {
-                        id,
-                        connected: &connected,
-                        place: place(id),
-                        saved: &saved,
-                        catalogue: &catalogue,
-                        desk: desk.as_ref(),
-                        windows: &windows,
-                        workspaces: &workspaces,
-                        summaries: &summaries,
-                        ai_configured,
-                    });
-                    DisplayStatus {
-                        id: id.clone(),
-                        name: name.clone(),
-                        notched: *notched,
-                        layout: stored_layout(&choice.layout).into(),
-                        widgets: with_ai_default(choice.widgets, ai_configured),
-                        preset: choice.preset,
-                        showing: shown
-                            .map(|shown| shown.preset.clone())
-                            .filter(|preset| !preset.is_empty()),
-                        area: shown.and_then(|shown| {
-                            Area::from_frame(shown.area, cfg!(target_os = "macos"))
-                        }),
-                        fallback: shown.and_then(|shown| shown.fallback.clone()),
-                        main: shown.is_some_and(|shown| shown.main)
-                            || desk.as_ref().is_some_and(|desk| {
-                                desk.areas.iter().any(|area| &area.id == id && area.primary)
-                            }),
-                        built_in: parts.built_in,
-                        size: parts.size,
-                        kind: parts.described.kind,
-                        own: parts.described.own,
-                        using: parts.described.using,
-                        default_choice: parts.described.default_choice,
-                        what_shows: parts.described.what_shows,
-                        what_shows_differs: parts.described.differs,
-                        bars: parts.bars,
-                        previews: parts.previews,
-                        sides: showing
-                            .iter()
-                            .filter(|shown| &shown.id == id)
-                            .filter_map(|shown| shown.side)
-                            .collect(),
-                        notch_width: shown
-                            .map(|shown| shown.notch_width)
-                            .filter(|width| *width > 0.0),
-                    }
-                })
-                .collect();
-            let (bar_presets, preset_problems) = catalogue_status(&catalogue);
-            Ok(Status {
-                enabled: saved.enabled,
+            Ok(build_status(&StatusInputs {
+                saved: &saved,
+                connected: &connected,
+                showing: &showing,
+                desk: desk.as_ref(),
+                windows: &super::registry::windows(&app),
+                workspaces: &super::registry::workspaces(&app),
+                catalogue: &bar_presets::current(),
+                ai_configured,
                 #[cfg(target_os = "macos")]
                 menu_bar_auto_hide: menu_bar_auto_hide(),
                 #[cfg(not(target_os = "macos"))]
                 menu_bar_auto_hide: false,
-                displays,
-                kept_displays: kept
-                    .iter()
-                    .filter_map(|id| {
-                        saved.displays.get(id).map(|choice| KeptDisplay {
-                            id: id.clone(),
-                            name: choice.name.clone().unwrap_or_else(|| id.clone()),
-                            preset: choice.preset.clone(),
-                        })
-                    })
-                    .collect(),
-                kept,
-                preset: preset::active_name(&saved.preset, &saved.presets).into(),
-                looks: preset::entries(&saved.presets),
-                top_only: desk.as_ref().is_some_and(|desk| desk.top_only),
-                presets: summaries,
-                capsules: drawn_capsules(),
-                layout_notice: saved.layout_notice,
-                bar_presets,
-                preset_problems,
-                rules: saved.rules,
-                shared: saved.shared,
                 created,
-            })
+            }))
         })
         .await
         .map_err(|error| error.to_string())?
@@ -1380,6 +1301,128 @@ pub(crate) async fn bar_settings(
             reveal_presets_folder,
         );
         Ok(unavailable())
+    }
+}
+
+pub(super) struct StatusInputs<'a> {
+    pub saved: &'a BarSettings,
+    pub connected: &'a [(String, String, bool)],
+    pub showing: &'a [super::registry::Showing],
+    pub desk: Option<&'a super::registry::Desk>,
+    pub windows: &'a [super::Display],
+    pub workspaces: &'a super::Workspaces,
+    pub catalogue: &'a Catalogue,
+    pub ai_configured: bool,
+    pub menu_bar_auto_hide: bool,
+    pub created: Option<String>,
+}
+
+pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
+    let StatusInputs {
+        saved,
+        connected,
+        showing,
+        desk,
+        windows,
+        workspaces,
+        catalogue,
+        ai_configured,
+        menu_bar_auto_hide,
+        ..
+    } = *inputs;
+    let top_only = desk.is_some_and(|desk| desk.top_only);
+    let summaries = preset_summaries(catalogue, top_only);
+    let ids: Vec<&str> = connected
+        .iter()
+        .filter_map(|(id, _, _)| saved.saved_key(id, connected))
+        .collect();
+    let kept = saved.kept(&ids);
+    let displays = connected
+        .iter()
+        .map(|(id, name, notched)| {
+            let choice = saved.choice(id, connected);
+            let shown = showing.iter().find(|shown| &shown.id == id);
+            let parts = display_parts(&Inputs {
+                id,
+                connected,
+                place: place_of(id, *notched, desk, showing),
+                saved,
+                catalogue,
+                desk,
+                windows,
+                workspaces,
+                summaries: &summaries,
+                ai_configured,
+            });
+            DisplayStatus {
+                id: id.clone(),
+                name: name.clone(),
+                notched: *notched,
+                layout: stored_layout(&choice.layout).into(),
+                widgets: with_ai_default(choice.widgets, ai_configured),
+                preset: choice.preset,
+                showing: shown
+                    .map(|shown| shown.preset.clone())
+                    .filter(|preset| !preset.is_empty()),
+                area: shown
+                    .and_then(|shown| Area::from_frame(shown.area, cfg!(target_os = "macos"))),
+                fallback: parts
+                    .bars
+                    .first()
+                    .and_then(|bar| bar.display.fallback.clone())
+                    .or_else(|| shown.and_then(|shown| shown.fallback.clone())),
+                main: shown.is_some_and(|shown| shown.main)
+                    || desk.is_some_and(|desk| {
+                        desk.areas.iter().any(|area| &area.id == id && area.primary)
+                    }),
+                built_in: parts.built_in,
+                size: parts.size,
+                kind: parts.described.kind,
+                own: parts.described.own,
+                using: parts.described.using,
+                default_choice: parts.described.default_choice,
+                what_shows: parts.described.what_shows,
+                what_shows_differs: parts.described.differs,
+                bars: parts.bars,
+                previews: parts.previews,
+                sides: showing
+                    .iter()
+                    .filter(|shown| &shown.id == id)
+                    .filter_map(|shown| shown.side)
+                    .collect(),
+                notch_width: shown
+                    .map(|shown| shown.notch_width)
+                    .filter(|width| *width > 0.0),
+            }
+        })
+        .collect();
+    let (bar_presets, preset_problems) = catalogue_status(catalogue);
+    Status {
+        enabled: saved.enabled,
+        menu_bar_auto_hide,
+        displays,
+        kept_displays: kept
+            .iter()
+            .filter_map(|id| {
+                saved.displays.get(id).map(|choice| KeptDisplay {
+                    id: id.clone(),
+                    name: choice.name.clone().unwrap_or_else(|| id.clone()),
+                    preset: choice.preset.clone(),
+                })
+            })
+            .collect(),
+        kept,
+        preset: preset::active_name(&saved.preset, &saved.presets).into(),
+        looks: preset::entries(&saved.presets),
+        top_only,
+        presets: summaries,
+        capsules: drawn_capsules(),
+        layout_notice: saved.layout_notice.clone(),
+        bar_presets,
+        preset_problems,
+        rules: saved.rules.clone(),
+        shared: saved.shared.clone(),
+        created: inputs.created.clone(),
     }
 }
 
@@ -2039,6 +2082,107 @@ mod tests {
         }
         assert!(parts_for(&off, MACBOOK, &desk, &[]).built_in);
         assert!(!parts_for(&off, HISENSE, &desk, &[]).built_in);
+    }
+
+    fn owner_status(bar: &BarSettings) -> serde_json::Value {
+        let desk = owner_desk();
+        let catalogue = Catalogue::default();
+        let workspaces = crate::bar::Workspaces::default();
+        let windows: Vec<crate::bar::Display> =
+            crate::bar::screens::as_shown(&desk, bar, &catalogue, true, &workspaces)
+                .into_iter()
+                .map(|screen| screen.display)
+                .collect();
+        let showing = crate::bar::registry::showing_of(windows.iter());
+        let connected = [
+            (
+                MACBOOK.to_string(),
+                "Built-in Retina Display".to_string(),
+                true,
+            ),
+            (HISENSE.to_string(), "HISENSE".to_string(), false),
+        ];
+        let status = super::build_status(&super::StatusInputs {
+            saved: bar,
+            connected: &connected,
+            showing: &showing,
+            desk: Some(&desk),
+            windows: &windows,
+            workspaces: &workspaces,
+            catalogue: &catalogue,
+            ai_configured: true,
+            menu_bar_auto_hide: true,
+            created: None,
+        });
+        let mut value = serde_json::to_value(&status).unwrap();
+        for display in value["displays"].as_array_mut().unwrap() {
+            display.as_object_mut().unwrap().remove("area");
+        }
+        value
+    }
+
+    #[test]
+    fn the_owner_s_status_matches_the_page_s_fixture() {
+        let value = owner_status(&owner_bar());
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../src/test/fixtures/bar-status-owner.json");
+        if std::env::var_os("NIMBLE_UPDATE_BAR_FIXTURE").is_some() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let text = serde_json::to_string_pretty(&value).unwrap();
+            std::fs::write(&path, text + "\n").unwrap();
+        }
+        assert_eq!(
+            value["displays"][0]["own"],
+            json!({ "preset": "nimble", "position": "top" })
+        );
+        assert!(value["displays"][1].get("own").is_none());
+        #[cfg(not(target_os = "windows"))]
+        {
+            let saved: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert!(
+                value == saved,
+                "the bar status no longer matches {}; rerun with NIMBLE_UPDATE_BAR_FIXTURE=1 and check the page tests",
+                path.display()
+            );
+        }
+    }
+
+    #[test]
+    fn a_preset_and_position_apply_together_and_undo_restores_the_choice_before() {
+        let mut bar = owner_bar();
+        let desk = owner_desk();
+        let connected: Vec<_> = desk
+            .areas
+            .iter()
+            .map(|area| (area.id.clone(), area.name.clone(), area.notch_height > 0.0))
+            .collect();
+        let send = |bar: &mut BarSettings, request: serde_json::Value| {
+            let change: DisplayChange = serde_json::from_value(request).unwrap();
+            bar.change_connected(change, &connected).unwrap();
+        };
+        for id in [MACBOOK, HISENSE] {
+            let before = described(&bar, id, &desk);
+            send(
+                &mut bar,
+                json!({ "id": id, "preset": "rail", "position": "right" }),
+            );
+            let after = described(&bar, id, &desk);
+            assert_eq!(
+                serde_json::to_value(&after.own).unwrap(),
+                json!({ "preset": "rail", "position": "right" })
+            );
+            assert_eq!((after.using.side, after.using.explicit), ("right", true));
+            let undo = match &before.own {
+                Some(own) => json!({ "id": id, "preset": own.preset, "position": own.position }),
+                None => json!({ "id": id, "preset": "" }),
+            };
+            send(&mut bar, undo);
+            let restored = described(&bar, id, &desk);
+            assert_eq!(restored.own, before.own, "{id}");
+            assert_eq!(restored.using, before.using, "{id}");
+            assert_eq!(restored.what_shows, before.what_shows, "{id}");
+        }
     }
 
     #[test]

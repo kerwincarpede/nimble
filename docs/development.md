@@ -78,6 +78,12 @@ NIMBLE_AI_USAGE_PROVIDER=claude cargo test --manifest-path src-tauri/Cargo.toml 
 
 In PowerShell, set the variable first with `$env:NIMBLE_AI_USAGE_PROVIDER = "claude"`.
 
+The Workspace bar page's tests read `src/test/fixtures/bar-status-owner.json`, the status the backend builds for a MacBook and an external display. A Rust test checks that the file still matches the backend on macOS and Linux. After an intended change to that status, rewrite the file from `src/nimble`, then run the frontend tests:
+
+```sh
+NIMBLE_UPDATE_BAR_FIXTURE=1 cargo test --manifest-path src-tauri/Cargo.toml --lib owner_s_status
+```
+
 ### Installers
 
 To build an installer for your platform, run `./build.sh build`, which runs `npm run tauri build` in `src/nimble/`.

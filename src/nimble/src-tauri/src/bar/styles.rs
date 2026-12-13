@@ -169,7 +169,7 @@ static SHIPPED: [Style; 3] = [
     Style {
         id: NIMBLE,
         name: "Nimble",
-        blurb: "Glass capsules with Workspaces round the notch, or a column down one side.",
+        blurb: "Glass and a black notch",
         renderer: Renderer::Nimble,
         positions: &[Edge::Top, Edge::Left, Edge::Right, Edge::Outer],
         default_position: Edge::Top,
@@ -189,7 +189,7 @@ static SHIPPED: [Style; 3] = [
     Style {
         id: "strip",
         name: "Strip",
-        blurb: "A solid panel along the whole edge, dense and calm.",
+        blurb: "A solid panel",
         renderer: Renderer::Surface,
         positions: &[Edge::Top, Edge::Bottom],
         default_position: Edge::Top,
@@ -201,7 +201,7 @@ static SHIPPED: [Style; 3] = [
     Style {
         id: "rail",
         name: "Rail",
-        blurb: "A solid column down one side that frees the top.",
+        blurb: "A column down one side",
         renderer: Renderer::Surface,
         positions: &[Edge::Left, Edge::Right, Edge::Outer],
         default_position: Edge::Outer,

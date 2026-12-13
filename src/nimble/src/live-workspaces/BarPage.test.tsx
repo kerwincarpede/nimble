@@ -279,7 +279,7 @@ describe("the Displays page's Workspace bar card", () => {
     const card = await screen.findByRole("region", { name: "Workspace bar" });
     await waitFor(() => expect(card).toHaveTextContent("Rail · Outer side"));
     expect(card).toHaveTextContent("Only this display. Other external displays use Nimble.");
-    expect(card).toHaveTextContent("Shows Workspaces, Front app, CPU, Memory, Volume and Clock.");
+    expect(card).toHaveTextContent("Shows Workspaces, Front app, CPU, Memory, Volume, Clock and AI usage.");
     await user.click(within(card).getByRole("button", { name: "Open Workspace bar" }));
     expect(await screen.findByRole("heading", { name: STUDIO.name, level: 2 })).toBeInTheDocument();
     expect(within(await presets(STUDIO.name)).getByRole("radio", { name: "Rail" })).toBeChecked();

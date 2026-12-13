@@ -25,7 +25,7 @@ const shipped = (summary: Omit<PresetSummary, "source" | "placeable" | "fixedPos
 const STYLES: Record<string, FakeStyle> = {
   nimble: {
     summary: shipped({
-      id: "nimble", name: "Nimble", blurb: "Glass capsules with Workspaces round the notch, or a column down one side.",
+      id: "nimble", name: "Nimble", blurb: "Glass and a black notch",
       positions: ["top", "left", "right", "outer"], defaultPosition: "top",
       defaultCapsules: ["frontApp", "workspaces", "cpu", "memory", "battery", "volume", "clock"],
     }),
@@ -34,7 +34,7 @@ const STYLES: Record<string, FakeStyle> = {
   },
   strip: {
     summary: shipped({
-      id: "strip", name: "Strip", blurb: "A solid panel along the whole edge, dense and calm.",
+      id: "strip", name: "Strip", blurb: "A solid panel",
       positions: ["top", "bottom"], defaultPosition: "top",
       defaultCapsules: ["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
     }),
@@ -43,7 +43,7 @@ const STYLES: Record<string, FakeStyle> = {
   },
   rail: {
     summary: shipped({
-      id: "rail", name: "Rail", blurb: "A solid column down one side that frees the top.",
+      id: "rail", name: "Rail", blurb: "A column down one side",
       positions: ["left", "right", "outer"], defaultPosition: "outer",
       defaultCapsules: ["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
     }),
@@ -83,6 +83,8 @@ export interface FakeBarSettings {
   files?: FakePresetFile[];
   problems?: PresetProblem[];
   capsules?: CapsuleId[];
+  /** AI usage providers are added, so AI usage shows unless a display switched it off. */
+  aiConfigured?: boolean;
 }
 
 const TOP_ONLY = "This desktop shows the Workspace bar only at the top.";
@@ -118,6 +120,7 @@ const OWNER_CAPSULES: CapsuleId[] = ["cpu", "workspaces", "frontApp", "memory", 
 export const MACBOOK: FakeDisplay = {
   id: "37D8832A", name: "Built-in Retina Display", size: [1512, 982], origin: [0, 0],
   notch: { width: 185, height: 38 }, main: true, builtIn: true, kind: "notched",
+  own: { preset: "nimble", position: "top" },
   widgets: OWNER_CAPSULES.map((id) => ({ id, enabled: true })),
 };
 
@@ -134,7 +137,7 @@ export function ownerSetup(): FakeBarSettings {
   return {
     enabled: true, menuBarAutoHide: true, topOnly: false,
     layoutNotice: { enabled: true, style: "drop", stayMs: 1500 },
-    rules: DEFAULT_RULES, displays: [MACBOOK, HISENSE], kept: [],
+    rules: DEFAULT_RULES, displays: [MACBOOK, HISENSE], kept: [], aiConfigured: true,
   };
 }
 
@@ -165,9 +168,15 @@ function sideOf(setup: FakeBarSettings, display: FakeDisplay, position: BarPosit
   return centre(display) <= rest ? "left" : "right";
 }
 
-function whatShows(display: FakeDisplay, style: FakeStyle, capsules: CapsuleId[] = CAPSULES): WhatShows[] {
-  const listed = (display.widgets ?? style.summary.defaultCapsules.map((id) => ({ id, enabled: true }))).filter(({ id }) => capsules.includes(id));
-  const rest = capsules.filter((id) => !listed.some((entry) => entry.id === id)).map((id) => ({ id, enabled: false }));
+function withAi(list: { id: CapsuleId; enabled: boolean }[], aiConfigured: boolean) {
+  return aiConfigured && !list.some(({ id }) => id === "ai") ? [...list, { id: "ai" as CapsuleId, enabled: true }] : list;
+}
+
+function whatShows(display: FakeDisplay | undefined, style: FakeStyle, capsules: CapsuleId[] = CAPSULES, aiConfigured = false): WhatShows[] {
+  const own = display?.widgets ?? style.summary.defaultCapsules.map((id) => ({ id, enabled: true }));
+  const listed = withAi(own, aiConfigured).filter(({ id }) => capsules.includes(id));
+  const rest = capsules.filter((id) => !listed.some((entry) => entry.id === id))
+    .map((id) => ({ id, enabled: style.summary.defaultCapsules.includes(id) }));
   return [...listed, ...rest].map(({ id, enabled }) => ({ id, enabled, zone: style.zone(id) }));
 }
 
@@ -188,7 +197,7 @@ function shape(side: BarSide, thickness: number, shows: WhatShows[]): BarShape {
 export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: string, position: BarPosition): BarPreview[] {
   const chosen = styleOf(setup, presetId) ?? STYLES.nimble;
   const style = setup.topOnly && !chosen.summary.positions.includes("top") ? STYLES.nimble : chosen;
-  const shows = whatShows(display, style, setup.capsules);
+  const shows = whatShows(display, style, setup.capsules, setup.aiConfigured);
   const side = sideOf(setup, display, position);
   const [width, height] = display.size;
   const notched = !!display.notch;
@@ -217,8 +226,9 @@ export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: 
 function displayStatus(setup: FakeBarSettings, display: FakeDisplay): BarDisplayStatus {
   const { style, position } = chosen(setup, display);
   const side = sideOf(setup, display, position);
-  const shows = whatShows(display, style, setup.capsules);
+  const shows = whatShows(display, style, setup.capsules, setup.aiConfigured);
   const enabled = shows.filter((entry) => entry.enabled).map(({ id }) => id);
+  const defaults = whatShows(undefined, style, setup.capsules, setup.aiConfigured).filter((entry) => entry.enabled).map(({ id }) => id);
   const rule = setup.rules[display.kind];
   const lands = setup.topOnly ? (style.summary.positions.includes("top") ? style.summary.name : "Nimble") : null;
   return {
@@ -228,7 +238,7 @@ function displayStatus(setup: FakeBarSettings, display: FakeDisplay): BarDisplay
     using: { preset: style.summary.id, position, side, explicit: !!display.own },
     defaultChoice: rule,
     whatShows: shows,
-    whatShowsDiffers: !!display.widgets && enabled.join() !== style.summary.defaultCapsules.filter((id) => (setup.capsules ?? CAPSULES).includes(id)).join(),
+    whatShowsDiffers: !!display.widgets && enabled.join() !== defaults.join(),
     fallback: lands && position !== "top" ? `This desktop shows the Workspace bar only at the top, so this display uses ${lands} at the top.` : undefined,
     bars: barsFor(setup, display, style.summary.id, position),
     previews: Object.fromEntries(stylesOf(setup).map(({ summary }) => [

@@ -128,6 +128,22 @@ pub(super) struct Showing {
     pub notch_width: f64,
 }
 
+pub(super) fn showing_of<'a>(displays: impl Iterator<Item = &'a Display>) -> Vec<Showing> {
+    displays
+        .filter(|display| display.layout != Layout::NotchTab.name())
+        .map(|display| Showing {
+            id: display.id.clone(),
+            preset: display.bar_preset.clone(),
+            fallback: display.fallback.clone(),
+            area: display.area,
+            main: display.primary,
+            kind: display.kind,
+            side: display.shape.as_ref().map(|shape| shape.side),
+            notch_width: display.notch_width,
+        })
+        .collect()
+}
+
 /// The preset each display's bar shows now, and why it fell back, if so.
 pub(super) fn showing(app: &AppHandle) -> Vec<Showing> {
     read(app, Vec::new(), Registry::showing)
@@ -436,20 +452,7 @@ impl Registry {
     }
 
     pub(super) fn showing(&self) -> Vec<Showing> {
-        self.panels
-            .values()
-            .filter(|panel| panel.display.layout != Layout::NotchTab.name())
-            .map(|panel| Showing {
-                id: panel.display.id.clone(),
-                preset: panel.display.bar_preset.clone(),
-                fallback: panel.display.fallback.clone(),
-                area: panel.display.area,
-                main: panel.display.primary,
-                kind: panel.display.kind,
-                side: panel.display.shape.as_ref().map(|shape| shape.side),
-                notch_width: panel.display.notch_width,
-            })
-            .collect()
+        showing_of(self.panels.values().map(|panel| &panel.display))
     }
 
     pub(super) fn visible_ai_presets(&self) -> Vec<String> {
