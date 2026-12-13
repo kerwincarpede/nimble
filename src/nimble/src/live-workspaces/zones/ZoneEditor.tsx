@@ -99,7 +99,8 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
   const zonesChanged = hasDraftChanges(draft, base, displays);
   const keysChanged = dragKeys.zoneDragModifier !== savedKeys.zoneDragModifier || dragKeys.desktopZoneDragModifier !== savedKeys.desktopZoneDragModifier;
   const savedLayouts = tiling?.zoneLayouts ?? [];
-  const deleting = savedLayouts.filter(({ id }) => removed.includes(id));
+  const inUse = (id: string) => savedLayoutUsages(id, base, displays, draft);
+  const deleting = savedLayouts.filter(({ id }) => removed.includes(id) && !inUse(id).length);
   const canApply = zonesChanged || deleting.length > 0 || keysChanged;
   const question = choices && sharingQuestions(draft, base, displays, choices)[0];
   const apply = async (answers: Record<string, Sharing>) => {
@@ -124,10 +125,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
           ...undo, layouts: [...undo.layouts, ...deleting.map((layout) => ({ id: layout.id, value: layout }))],
         }, name, zonesChanged ? undefined : `Deleted ${joinNames(deleting.map((layout) => layout.name))}`);
       }
-      if (keysChanged && onSaveDragKeys && !await onSaveDragKeys(dragKeys)) {
-        setSaving(false);
-        return;
-      }
+      if (keysChanged && onSaveDragKeys) await onSaveDragKeys(dragKeys);
       onClose();
     } catch (failure) {
       setError(String(failure));
@@ -165,7 +163,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
     setOverlay(shown);
     setError("");
     edits.clear();
-    const saved = tiling?.zoneLayouts ?? [];
+    const saved = savedLayouts.filter(({ id }) => !removed.includes(id));
     void openZoneOverlay({
       display: shown,
       title: `Zones for ${level.workspace ?? "every Workspace"} on ${display?.name ?? "every display"}`,
@@ -251,7 +249,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
     </>}>
     <div className="zone-editor-body" inert={saving || !!question || !!overlay}>
       <section className="zone-editor-main" aria-label="Zones">
-        <StartFrom current={resolved.zones.id} edited={!!own.geometry} saved={tiling?.zoneLayouts ?? []} portrait={portrait} onChoose={choose} />
+        <StartFrom current={resolved.zones.id} edited={!!own.geometry} saved={savedLayouts.filter(({ id }) => !removed.includes(id))} portrait={portrait} onChoose={choose} />
         <div className="zone-stage">
           <div className="zone-stage-head">
             <span className="zone-display-name"><Icon name="display" />
@@ -310,7 +308,7 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveD
         <ZoneSelection layout={resolved.zones} zones={zones} selected={edits.selected} edited={!!own.geometry}
           geometry={geometry} onRename={(name) => editLayout({ name })} onSaveAs={saveAsNew} onSplit={edits.split} onMerge={edits.merge} onRemove={edits.remove}
           onSize={edits.size} onOrder={edits.order} macos={platform === "macos"} />
-        <SavedLayouts layouts={savedLayouts} current={resolved.zones.id} removed={removed} usages={(id) => savedLayoutUsages(id, base, displays)}
+        <SavedLayouts layouts={savedLayouts} current={resolved.zones.id} removed={removed} usages={inUse}
           onUse={choose} onRemove={(layout) => setRemoved((list) => [...list, layout.id])}
           onRestore={(id) => setRemoved((list) => list.filter((entry) => entry !== id))} />
         {onSaveDragKeys && <DragKey keys={dragKeys} macos={platform === "macos"} onChange={setDragKeys} />}

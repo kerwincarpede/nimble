@@ -77,8 +77,8 @@ function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onCha
           </div>
           <small className="ws-muted">{NOTICE_STYLES.find((style) => style.value === value.style)?.text}</small>
         </fieldset>
-        <StaysFor value={value.stayMs} onChange={(stayMs) => onChange({ ...value, stayMs })} />
       </>}
+      <div hidden={!value.enabled}><StaysFor value={value.stayMs} onChange={(stayMs) => onChange({ ...value, stayMs })} /></div>
     </Card>
   );
 }
