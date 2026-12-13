@@ -100,14 +100,7 @@ pub(super) fn display_areas(monitors: &[Monitor]) -> (Vec<DisplayArea>, f64) {
 /// rail saved on a Mac (or by hand) shows as capsules there instead of
 /// reserving a whole side.
 pub(super) fn top_only(saved: &BarSettings) -> BarSettings {
-    let mut saved = saved.clone();
-    saved.top_only = true;
-    for display in saved.displays.values_mut() {
-        if Layout::parse(&display.layout).is_some_and(Layout::is_rail) {
-            display.layout = Layout::Capsules.name().into();
-        }
-    }
-    saved
+    screens::top_only(saved)
 }
 
 /// What to do with a display's bar surface.

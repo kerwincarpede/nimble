@@ -29,6 +29,41 @@ pub(super) fn prepare<R: Runtime>(app: &AppHandle<R>) {
     app.manage(State::default());
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Desk {
+    pub areas: Vec<super::window::DisplayArea>,
+    pub desktop_top: f64,
+    pub top_only: bool,
+}
+
+static DESK: Mutex<Option<Desk>> = Mutex::new(None);
+
+pub(super) fn keep_desk(desk: Desk) {
+    *DESK.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(desk);
+}
+
+pub(super) fn last_desk() -> Option<Desk> {
+    DESK.lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone()
+}
+
+pub(super) fn windows(app: &AppHandle) -> Vec<Display> {
+    read(app, Vec::new(), |registry| {
+        registry
+            .panels
+            .values()
+            .map(|panel| panel.display.clone())
+            .collect()
+    })
+}
+
+pub(super) fn workspaces(app: &AppHandle) -> Workspaces {
+    read(app, Workspaces::default(), |registry| {
+        registry.workspaces.clone()
+    })
+}
+
 fn read<T>(app: &AppHandle, none: T, read: impl FnOnce(&Registry) -> T) -> T {
     app.try_state::<State>().map_or(none, |state| {
         read(
@@ -609,6 +644,7 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         window_sides: None,
         bar: 0,
         area: [0.0; 4],
+        frame: [0.0; 4],
         shape: None,
         kind: "external",
     };
@@ -1138,6 +1174,7 @@ mod tests {
             window_sides: None,
             bar: 0,
             area: [0.0; 4],
+            frame: [0.0; 4],
             shape: None,
             kind: "external",
         };
@@ -1243,6 +1280,7 @@ mod tests {
                 window_sides: None,
                 bar: 0,
                 area: [0.0; 4],
+                frame: [0.0; 4],
                 shape: None,
                 kind: "external",
             };

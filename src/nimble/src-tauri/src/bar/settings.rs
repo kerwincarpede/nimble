@@ -110,6 +110,16 @@ fn main_layout(stored: &str) -> Option<Layout> {
     }
 }
 
+pub fn display_kind(built_in: bool, notched: bool) -> DisplayKind {
+    if notched {
+        DisplayKind::NotchedBuiltIn
+    } else if built_in {
+        DisplayKind::BuiltIn
+    } else {
+        DisplayKind::External
+    }
+}
+
 pub fn display_kind_name(kind: DisplayKind, (width, height): (f64, f64)) -> &'static str {
     if kind != DisplayKind::NotchedBuiltIn && bar_presets::is_ultrawide(width, height) {
         return "ultrawide";

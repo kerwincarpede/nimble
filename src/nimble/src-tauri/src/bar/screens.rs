@@ -4,11 +4,11 @@
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
-use super::bar_presets::{self, Catalogue, DisplayKind, Edge, Fallback, Length};
+use super::bar_presets::{self, Catalogue, Edge, Fallback, Length};
 use super::geometry::{self, Side};
 use super::layout::{self, Frame, Geometry, Layout, Reservation};
 use super::preset::Preset;
-use super::registry::has_workspace_tab;
+use super::registry::{Desk, display_label_is_bar, has_workspace_tab, label_for};
 use super::settings::{self, BarSettings, Resolved, Source};
 use super::styles::{self, Renderer};
 use super::window::{BarWindows, DisplayArea};
@@ -48,6 +48,11 @@ pub(super) fn plan(
     ai_configured: bool,
     sides: impl Fn(&str, f64, f64) -> Option<WindowSides>,
 ) -> Vec<Screen> {
+    super::registry::keep_desk(Desk {
+        areas: areas.clone(),
+        desktop_top,
+        top_only: saved.top_only,
+    });
     plan_in(
         areas,
         desktop_top,
@@ -161,6 +166,7 @@ pub(super) fn plan_in(
                 primary,
                 window_sides,
                 area: [full.x, full.y, full.width, full.height],
+                frame: relative(frame, full),
                 bar: 0,
                 shape: chosen.shape,
                 kind: chosen.kind,
@@ -172,6 +178,7 @@ pub(super) fn plan_in(
                     let (frame, reservation, wing_limit) = frame_for(extra.placed);
                     Screen {
                         display: Display {
+                            frame: relative(frame, full),
                             layout: extra.placed.layout.name(),
                             wing_limit: wing_limit.map(|limit| limit.width),
                             widgets: extra.capsules,
@@ -218,6 +225,7 @@ pub(super) fn plan_in(
             );
             Screen {
                 display: Display {
+                    frame: relative(frame, screen.full),
                     layout: Layout::NotchTab.name(),
                     wing_limit: None,
                     ..screen.display.clone()
@@ -367,7 +375,16 @@ fn window_id(id: &str) -> &str {
     }
 }
 
-fn rect(frame: Frame) -> Rect {
+fn relative(frame: Frame, full: Frame) -> [f64; 4] {
+    [
+        frame.x - full.x,
+        full.y + full.height - frame.y - frame.height,
+        frame.width,
+        frame.height,
+    ]
+}
+
+pub(super) fn rect(frame: Frame) -> Rect {
     // Points to whole pixels; only used to compare display positions.
     #[allow(clippy::cast_possible_truncation)]
     let round = |value: f64| value.round() as i32;
@@ -388,13 +405,7 @@ pub(super) fn choose(
     others: &[Rect],
     ai_configured: bool,
 ) -> Chosen {
-    let kind = if notched {
-        DisplayKind::NotchedBuiltIn
-    } else if built_in {
-        DisplayKind::BuiltIn
-    } else {
-        DisplayKind::External
-    };
+    let kind = settings::display_kind(built_in, notched);
     let size = (f64::from(screen.width), f64::from(screen.height));
     let rule_kind = settings::display_kind_name(kind, size);
     let resolved = settings::resolve_display(choice, kind, size, &saved.rules, catalogue);
@@ -515,7 +526,7 @@ fn at_the_top<'a>(
     )
 }
 
-fn file_bars(
+pub(super) fn file_bars(
     bars: &[bar_presets::Bar],
     widgets: &[settings::WidgetSetting],
 ) -> Vec<bar_presets::Bar> {
@@ -724,6 +735,99 @@ fn place_beside(
         row,
         capsule_row,
     }
+}
+
+pub(super) fn top_only(saved: &BarSettings) -> BarSettings {
+    let mut saved = saved.clone();
+    saved.top_only = true;
+    for display in saved.displays.values_mut() {
+        if Layout::parse(&display.layout).is_some_and(Layout::is_rail) {
+            display.layout = Layout::Capsules.name().into();
+        }
+    }
+    saved
+}
+
+pub(super) fn as_shown(
+    desk: &Desk,
+    saved: &BarSettings,
+    catalogue: &Catalogue,
+    ai_configured: bool,
+    workspaces: &Workspaces,
+) -> Vec<Screen> {
+    let saved = if desk.top_only {
+        top_only(saved)
+    } else {
+        saved.clone()
+    };
+    let planned = plan_in(
+        desk.areas.clone(),
+        desk.desktop_top,
+        &saved,
+        catalogue,
+        ai_configured,
+        |_, _, _| None,
+    );
+    if desk.top_only {
+        planned
+            .into_iter()
+            .filter(|screen| display_label_is_bar(&label_for(&screen.display)))
+            .collect()
+    } else {
+        without_empty_tabs(planned, workspaces)
+    }
+}
+
+pub(super) fn what_if(
+    desk: &Desk,
+    saved: &BarSettings,
+    catalogue: &Catalogue,
+    id: &str,
+    preset: &str,
+) -> BarSettings {
+    let connected = connected(desk);
+    let mut changed = saved.clone();
+    let key = saved
+        .saved_key(id, &connected)
+        .map_or_else(|| id.to_owned(), str::to_owned);
+    let mut choice = saved.choice(id, &connected);
+    let position = desk.areas.iter().find(|area| area.id == id).map(|area| {
+        let kind = settings::display_kind(area.built_in, area.notch_height > 0.0);
+        let size = (area.full.width, area.full.height);
+        settings::resolve_display(&choice, kind, size, &saved.rules, catalogue).position
+    });
+    let offered = styles::get(preset)
+        .zip(position)
+        .filter(|(style, position)| style.offers(*position))
+        .map(|(_, position)| styles::position_name(position).to_owned());
+    choice.preset = Some(preset.to_owned());
+    choice.position = offered;
+    choice.layout.clear();
+    changed.displays.insert(key, choice);
+    changed
+}
+
+pub(super) fn preview(
+    desk: &Desk,
+    saved: &BarSettings,
+    catalogue: &Catalogue,
+    ai_configured: bool,
+    workspaces: &Workspaces,
+    id: &str,
+    preset: &str,
+) -> Vec<Screen> {
+    let changed = what_if(desk, saved, catalogue, id, preset);
+    as_shown(desk, &changed, catalogue, ai_configured, workspaces)
+        .into_iter()
+        .filter(|screen| screen.display.id == id)
+        .collect()
+}
+
+fn connected(desk: &Desk) -> Vec<(String, String, bool)> {
+    desk.areas
+        .iter()
+        .map(|area| (area.id.clone(), area.name.clone(), false))
+        .collect()
 }
 
 /// `screens` without a rail's Workspace tab that would show no Workspaces,
@@ -1633,6 +1737,176 @@ style = "all"
         );
         assert_eq!(enabled(&widgets(HISENSE)), [("ai", true)]);
         assert_eq!(enabled(&widgets(ULTRAWIDE)), [("ai", true)]);
+    }
+
+    fn owner_desk_record(top_only: bool) -> Desk {
+        Desk {
+            areas: owner_desk(),
+            desktop_top: 982.0,
+            top_only,
+        }
+    }
+
+    fn drawn(screens: &[Screen]) -> Vec<(Display, Frame, Reservation)> {
+        screens
+            .iter()
+            .map(|screen| (screen.display.clone(), screen.frame, screen.reservation))
+            .collect()
+    }
+
+    #[test]
+    fn each_bar_knows_its_window_frame_from_the_display_s_top_left() {
+        let screens = plan(owner_desk(), 982.0, &owner_settings(), true, |_, _, _| None);
+        let macbook = screen_of(&screens, MACBOOK);
+        let [x, y, width, height] = macbook.display.frame;
+        assert_eq!((x, y), (0.0, 0.0), "a top bar starts at the top-left");
+        assert_eq!((width, height), (macbook.frame.width, macbook.frame.height));
+        let mut saved = owner_settings();
+        let hisense = saved.displays.get_mut(HISENSE).unwrap();
+        hisense.preset = Some("strip".into());
+        hisense.position = Some("bottom".into());
+        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
+        let [x, y, _, height] = screen_of(&screens, HISENSE).display.frame;
+        assert_eq!(x, 0.0);
+        assert_eq!(
+            y + height,
+            2160.0,
+            "a bottom bar ends at the display's bottom"
+        );
+    }
+
+    #[test]
+    fn a_preview_is_the_plan_after_really_choosing_that_preset_and_saves_nothing() {
+        let desk = owner_desk_record(false);
+        let saved = owner_settings();
+        let before = saved.clone();
+        let catalogue = Catalogue::default();
+        let workspaces = Workspaces::default();
+        let preview = preview(
+            &desk,
+            &saved,
+            &catalogue,
+            true,
+            &workspaces,
+            HISENSE,
+            "rail",
+        );
+        assert_eq!(saved, before, "the saved settings are untouched");
+        let mut chosen = owner_settings();
+        let hisense = chosen.displays.get_mut(HISENSE).unwrap();
+        hisense.preset = Some("rail".into());
+        hisense.layout.clear();
+        let real: Vec<Screen> = as_shown(&desk, &chosen, &catalogue, true, &workspaces)
+            .into_iter()
+            .filter(|screen| screen.display.id == HISENSE)
+            .collect();
+        assert_eq!(drawn(&preview), drawn(&real));
+        assert_eq!(preview[0].display.bar_preset, "rail");
+        let nimble = super::preview(
+            &desk,
+            &saved,
+            &catalogue,
+            true,
+            &workspaces,
+            MACBOOK,
+            "nimble",
+        );
+        let today: Vec<Screen> = as_shown(&desk, &saved, &catalogue, true, &workspaces)
+            .into_iter()
+            .filter(|screen| screen.display.id == MACBOOK)
+            .collect();
+        assert_eq!(
+            drawn(&nimble),
+            drawn(&today),
+            "Nimble at Top is what it shows now"
+        );
+    }
+
+    #[test]
+    fn a_preview_keeps_the_display_s_position_when_the_preset_offers_it() {
+        let desk = owner_desk_record(false);
+        let mut saved = owner_settings();
+        let hisense = saved.displays.get_mut(HISENSE).unwrap();
+        hisense.preset = Some("nimble".into());
+        hisense.position = Some("right".into());
+        let catalogue = Catalogue::default();
+        let workspaces = Workspaces::default();
+        let rail = preview(
+            &desk,
+            &saved,
+            &catalogue,
+            false,
+            &workspaces,
+            HISENSE,
+            "rail",
+        );
+        assert_eq!(rail[0].display.shape.as_ref().unwrap().side, "right");
+        let strip = preview(
+            &desk,
+            &saved,
+            &catalogue,
+            false,
+            &workspaces,
+            HISENSE,
+            "strip",
+        );
+        assert_eq!(
+            strip[0].display.shape.as_ref().unwrap().side,
+            "top",
+            "Strip's default"
+        );
+    }
+
+    #[test]
+    fn previews_on_a_top_only_desktop_match_what_the_bar_draws_there() {
+        let desk = owner_desk_record(true);
+        let mut saved = owner_settings();
+        saved.displays.get_mut(HISENSE).unwrap().layout = "rail-left".into();
+        let catalogue = Catalogue::default();
+        let workspaces = Workspaces::default();
+        let real: Vec<Screen> = plan_in(
+            owner_desk(),
+            982.0,
+            &top_only(&saved),
+            &catalogue,
+            false,
+            |_, _, _| None,
+        )
+        .into_iter()
+        .filter(|screen| display_label_is_bar(&label_for(&screen.display)))
+        .filter(|screen| screen.display.id == HISENSE)
+        .collect();
+        let nimble = preview(
+            &desk,
+            &saved,
+            &catalogue,
+            false,
+            &workspaces,
+            HISENSE,
+            "nimble",
+        );
+        assert_eq!(nimble[0].display.layout, Layout::Capsules.name());
+        let rail = preview(
+            &desk,
+            &saved,
+            &catalogue,
+            false,
+            &workspaces,
+            HISENSE,
+            "rail",
+        );
+        assert_eq!(rail.len(), 1, "no second window and no tab");
+        assert_eq!(rail[0].display.bar_preset, "nimble");
+        assert!(
+            rail[0]
+                .display
+                .fallback
+                .as_deref()
+                .unwrap()
+                .contains("only at the top")
+        );
+        assert_eq!(real.len(), 1);
+        assert_eq!(real[0].display.layout, Layout::Capsules.name());
     }
 
     #[test]
