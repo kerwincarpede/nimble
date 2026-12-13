@@ -14,7 +14,6 @@ import { StillNote } from "./AnimationFields";
 import { NumberField, type SetupProps } from "./SetupControls";
 import { effectiveGaps, MAX_ANIMATION_MS, type DisplayInfo, type Easing, type TilingSettings } from "./tiling";
 import "../app/settings.css";
-import "../bar/edit-look.css";
 import "./scrolling.css";
 
 const SAVE_DELAY = 120;
