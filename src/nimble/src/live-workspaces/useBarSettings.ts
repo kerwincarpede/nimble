@@ -1,36 +1,25 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
 import { barSettings, type BarSettingsRequest, type BarSettingsStatus } from "../bar/api";
-import { presetValues, type PresetValues } from "../bar/preset";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
-
-export interface BarLook {
-  name: string;
-  readOnly: boolean;
-  values: PresetValues;
-}
 
 export interface BarSettings {
   status: BarSettingsStatus | null;
-  look: BarLook;
   busy: boolean;
   failed: boolean;
   save: (request: BarSettingsRequest) => Promise<BarSettingsStatus | null>;
 }
 
-export function activeLook(status: BarSettingsStatus | null): BarLook {
-  const name = status?.preset ?? "Default";
-  const entry = status?.presets?.find((preset) => preset.name === name);
-  return { name, readOnly: entry?.readOnly ?? name === "Default", values: presetValues(entry?.values) };
-}
-
-export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice, preset }: BarSettingsRequest): BarSettingsStatus {
+export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice }: BarSettingsRequest): BarSettingsStatus {
   const next = { ...status };
   if (enabled !== undefined) next.enabled = enabled;
-  if (display) next.displays = status.displays.map((entry) => (entry.id === display.id ? { ...entry, ...display } : entry));
+  if (display) {
+    const { id, layout, widgets, preset } = display;
+    const old = { ...(layout && { layout }), ...(widgets && { widgets }), ...(preset !== undefined && { preset }) };
+    next.displays = status.displays.map((entry) => (entry.id === id ? { ...entry, ...old } : entry));
+  }
   if (layoutNotice) next.layoutNotice = layoutNotice;
-  if (preset?.select && status.presets?.some(({ name }) => name === preset.select)) next.preset = preset.select;
   return next;
 }
 
@@ -86,6 +75,5 @@ export function useBarSettings(shown: boolean, displays: string): BarSettings {
     return next;
   }, [load, toast]);
 
-  const look = useMemo(() => activeLook(status), [status]);
-  return { status, look, busy: pending > 0, failed, save };
+  return { status, busy: pending > 0, failed, save };
 }

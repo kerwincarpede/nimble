@@ -23,6 +23,9 @@ export interface BarDisplay {
   windowSides?: BarWindowSides;
   /** How this bar draws its preset; missing for the notch sleeve and old layouts. */
   shape?: BarShape;
+  /** The resolved preset ID. */
+  barPreset?: string;
+  fallback?: string;
 }
 
 export interface BarShape {
@@ -281,27 +284,85 @@ export function barOpenPage(): Promise<void> {
   return invoke("bar_open_page");
 }
 
+export type BarPosition = "top" | "bottom" | "left" | "right" | "outer";
+export type BarSide = "top" | "bottom" | "left" | "right";
+export type CapsuleId = "frontApp" | "workspaces" | "cpu" | "memory" | "ai" | "battery" | "volume" | "clock";
+export type CapsuleZone = "start" | "centre" | "end";
+export type DisplayKind = "notched" | "builtin" | "external" | "ultrawide";
+
+export interface BarNumbers {
+  numbers: number[];
+  current: number;
+}
+
 export interface BarSettingsStatus {
   enabled: boolean;
   menuBarAutoHide: boolean;
-  displays: BarDisplayStatus[];
-  /** Displays that aren't connected but still have saved bar settings. */
-  kept?: string[];
-  /** Those displays with their names and chosen presets, for Used before. */
-  keptDisplays?: { id: string; name: string; preset?: string; builtIn?: boolean; kind?: string }[];
-  preset?: string;
-  presets?: BarPresetEntry[];
-  layoutNotice?: LayoutNoticeSettings;
-  /** Every bar preset: the built-in ones, then the files in presets/. */
-  barPresets?: BarPresetSummary[];
+  layoutNotice: LayoutNoticeSettings;
+  /** This desktop places bars only at the top (GNOME). */
+  topOnly: boolean;
+  /** The gallery: shipped presets first, then files by file name. */
+  presets: PresetSummary[];
   /** Files in presets/ that Nimble skipped, with why. */
-  presetProblems?: PresetProblem[];
-  /** The preset each kind of display uses unless it chooses one. */
+  presetProblems: PresetProblem[];
+  /** The capsules this system draws. */
+  capsules: CapsuleId[];
+  displays: BarDisplayStatus[];
+  /** @deprecated The old Workspace bar page only. */
+  kept?: string[];
+  /** @deprecated The old Workspace bar page only. */
+  keptDisplays?: { id: string; name: string; preset?: string; builtIn?: boolean; kind?: string }[];
+  /** @deprecated The old Workspace bar page only. */
+  preset?: string;
+  /** @deprecated The old Workspace bar page only. */
+  barPresets?: BarPresetSummary[];
+  /** @deprecated The old Workspace bar page only. */
   rules?: BarPresetRules;
-  /** Each capsule's shared settings, which presets can override. */
+  /** @deprecated The old Workspace bar page only. */
   shared?: Record<string, Record<string, unknown>>;
-  /** The preset a Duplicate or New preset request just made. */
+  /** @deprecated The old Workspace bar page only. */
   created?: string;
+}
+
+export interface PresetPlacement {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface PresetSummary {
+  id: string;
+  name: string;
+  /** One line under the name; empty for files. */
+  blurb: string;
+  source: "shipped" | "file";
+  /** Offered, in the order Top, Bottom, Left, Right, Outer. */
+  positions: BarPosition[];
+  defaultPosition: BarPosition;
+  defaultCapsules: CapsuleId[];
+  placeable: Partial<Record<BarPosition, PresetPlacement>>;
+  /** Files set their own position. */
+  fixedPosition: boolean;
+}
+
+export interface BarPreview {
+  /** x, y, width and height in points from the display's top-left, y down. */
+  frame: [number, number, number, number];
+  display: BarDisplay;
+}
+
+export interface BarDisplayUsing {
+  preset: string;
+  position: BarPosition;
+  side: BarSide;
+  /** False while the display follows its kind's default. */
+  explicit: boolean;
+  arrangement?: "full" | "centre-wing";
+}
+
+export interface WhatShows {
+  id: CapsuleId;
+  enabled: boolean;
+  zone: CapsuleZone;
 }
 
 export interface BarPresetRules {
@@ -368,45 +429,76 @@ export interface BarDisplayStatus {
   id: string;
   name: string;
   notched: boolean;
-  layout: BarLayout | "auto";
-  widgets: BarWidgetSetting[];
-  /** The bar preset chosen for this display; missing while it follows its rule. */
-  preset?: string;
-  /** The bar preset the display's bar shows now. */
-  showing?: string;
-  /** Presets this display used before, most recent first. */
-  used?: string[];
-  /** Where the display sits on the desktop, in points with y growing downwards. */
-  area?: { x: number; y: number; width: number; height: number };
-  /** The camera notch's width in points, when the display has one. */
-  notchWidth?: number;
-  /** Why the bar shows another preset than the one chosen, if so. */
+  main: boolean;
+  builtIn: boolean;
+  /** Width and height in points. */
+  size: [number, number];
+  kind: DisplayKind;
+  /** The display's own choice; missing while it follows the default. */
+  own?: { preset: string; position?: BarPosition };
+  using: BarDisplayUsing;
+  /** What "Use the default" gives. */
+  defaultChoice: { preset: string; position: BarPosition };
+  whatShows: WhatShows[];
+  whatShowsDiffers: boolean;
+  /** Why the bar shows something other than the choice, if so. */
   fallback?: string;
-  /** The main display, where readings show when a preset keeps them there. */
-  main?: boolean;
-  /** The display rule that applies here. */
-  kind?: "notched" | "builtin" | "external" | "ultrawide";
-  /** Where each of its bars sits, in order: Outer side resolves to left or right. */
+  /** The bar windows shown on this display now. */
+  bars: BarPreview[];
+  /** By preset ID: the bars this display would show with that preset. */
+  previews: Record<string, BarPreview[]>;
+  /** @deprecated The old Workspace bar page only. */
+  layout?: BarLayout | "auto";
+  /** @deprecated The old Workspace bar page only. */
+  widgets?: BarWidgetSetting[];
+  /** @deprecated The old Workspace bar page only. */
+  preset?: string;
+  /** @deprecated The old Workspace bar page only. */
+  showing?: string;
+  /** @deprecated The old Workspace bar page only. */
+  used?: string[];
+  /** @deprecated The old Workspace bar page only. */
+  area?: { x: number; y: number; width: number; height: number };
+  /** @deprecated The old Workspace bar page only. */
+  notchWidth?: number;
+  /** @deprecated The old Workspace bar page only. */
   sides?: string[];
+}
+
+export interface BarDisplayRequest {
+  id: string;
+  /** A preset ID, or "" to use the default again. */
+  preset?: string;
+  position?: BarPosition;
+  widgets?: { id: CapsuleId; enabled: boolean }[];
+  /** Clears the list, so the preset's default capsules apply. */
+  resetWidgets?: boolean;
+  /** @deprecated The old Workspace bar page only. */
+  layout?: BarLayout | "auto";
 }
 
 export interface BarSettingsRequest {
   enabled?: boolean;
   openMenuBarSettings?: boolean;
-  /** `preset: ""` makes the display follow its rule again. */
-  display?: { id: string; layout?: BarLayout | "auto"; widgets?: BarWidgetSetting[]; preset?: string };
-  preset?: BarPresetChange;
   layoutNotice?: LayoutNoticeSettings;
-  /** Deletes one display's bar settings. */
+  /** Deletes a disconnected display's saved bar settings. */
   forget?: string;
+  display?: BarDisplayRequest;
+  /** A display ID: its preset and position become its kind's default, and it follows the default again. */
+  setDefault?: string;
+  /** Opens the presets folder, creating it first. */
+  revealPresetsFolder?: boolean;
+  /** @deprecated The old Workspace bar page only. */
+  preset?: BarPresetChange;
+  /** @deprecated The old Workspace bar page only. */
   rules?: BarPresetRules;
-  /** Duplicates, renames or deletes a preset file. Built-in presets are read-only. */
+  /** @deprecated The old Workspace bar page only. */
   presetFile?: { action: "duplicate"; id: string; name?: string } | { action: "rename"; id: string; name: string } | { action: "delete"; id: string }
     | { action: "resetCapsule"; id: string; capsule?: string; field?: string }
     | { action: "setCapsule"; id: string; capsule: string; settings: Record<string, unknown> }
     | { action: "setBars"; id: string; bars: PresetBar[] }
     | { action: "setStyle"; id: string; style: StoredPreset };
-  /** Merges into one capsule's shared settings; `settings: null` clears them. */
+  /** @deprecated The old Workspace bar page only. */
   shared?: { capsule: string; settings: Record<string, unknown> | null };
 }
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ToastProvider } from "../app/toasts";
 import type { BarSettingsRequest } from "../bar/api";
 import { choose } from "../test/choose";
+import { barStatus, ownerSetup } from "../test/mockBarSettings";
 import { mockCommands } from "../test/mockCommands";
 import { replaceText } from "../test/replaceText";
 import WorkspacesPage from "./WorkspacesPage";
@@ -12,6 +13,7 @@ import type { TilingSettings } from "./tiling";
 
 const builtIn = { id: "B", name: "Built-in", primary: true, builtIn: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } };
 const dell = { id: "D", name: "DELL", primary: false, workArea: { x: 1512, y: 0, width: 1920, height: 1080 } };
+const noBars = { ...barStatus(ownerSetup()), menuBarAutoHide: false, displays: [], kept: [] };
 const row = (name: string, display: string): NamedWorkspace =>
   ({ name, color: null, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
 
@@ -51,7 +53,7 @@ function backend(tiling: TilingSettings = { displays: [{ id: "H", layout: "accor
     bar_settings: (request) => {
       bars.push(request);
       if (request.forget) kept = kept.filter((id) => id !== request.forget);
-      return { enabled: true, menuBarAutoHide: false, displays: [], kept };
+      return { ...noBars, kept };
     },
   });
   return {
@@ -291,7 +293,7 @@ describe("the Workspaces map", () => {
     };
     mockCommands({
       live_workspace_request: ({ request }) => request.kind === "status" ? snapshot.status : snapshot,
-      bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays: [], kept: [] }),
+      bar_settings: () => noBars,
     });
     page();
     await user.click(await screen.findByRole("button", { name: "Docs, Workspace 1" }));
@@ -316,7 +318,7 @@ describe("the Workspaces map", () => {
         }
         return request.kind === "status" ? snapshot.status : snapshot;
       },
-      bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays: [], kept: [] }),
+      bar_settings: () => noBars,
     });
     page();
     await user.click(await screen.findByRole("button", { name: "Docs, Workspace 1" }));

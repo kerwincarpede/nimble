@@ -15,7 +15,7 @@ function enabled(widgets: Parameters<typeof arrangeWidgets>[0]): string[] {
 export function mapBar(status: BarSettingsStatus | null): MapBar {
   return {
     on: status?.enabled ?? true,
-    displays: Object.fromEntries((status?.displays ?? []).map(({ id, notched, widgets }) => [id, { notched, readings: enabled(widgets) }])),
+    displays: Object.fromEntries((status?.displays ?? []).map(({ id, notched, widgets }) => [id, { notched, readings: enabled(widgets ?? []) }])),
   };
 }
 

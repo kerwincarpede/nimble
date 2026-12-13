@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import DesktopMap, { type DesktopMapProps } from "./DesktopMap";
+import { barStatus, ownerSetup } from "../../test/mockBarSettings";
 import { mapBar } from "./readings";
 
 const status: ManagementStatus = {
@@ -66,7 +67,8 @@ describe("DesktopMap", () => {
 
   it("draws the readings each display shows", () => {
     const widgets = [{ id: "memory", enabled: false }, { id: "ai", enabled: true }];
-    render(map({ bar: mapBar({ enabled: true, menuBarAutoHide: true, displays: [{ id: "2", name: "DELL", notched: false, layout: "auto", widgets }] }) }));
+    const owner = barStatus(ownerSetup());
+    render(map({ bar: mapBar({ ...owner, displays: [{ ...owner.displays[1], id: "2", name: "DELL", notched: false, widgets }] }) }));
     expect(screen.getAllByText("MEM")).toHaveLength(1);
     expect(screen.getAllByText("AI")).toHaveLength(1);
   });

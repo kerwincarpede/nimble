@@ -3,7 +3,7 @@ import { Icon } from "../app/icons";
 import { showsBar, useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import { useNarrowerThan } from "../app/useNarrowerThan";
-import type { BarNumbers } from "../bar/BarPreview";
+import type { BarNumbers } from "../bar/api";
 import FocusSettings from "../focus/FocusSettings";
 import { choiceName, currentChoice } from "../focus/highlight";
 import { useHighlight } from "../focus/useHighlight";

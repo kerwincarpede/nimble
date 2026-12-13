@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Icon } from "../app/icons";
-import type { BarLayout } from "./api";
+import type { BarLayout, BarNumbers } from "./api";
 import type { PresetValues } from "./preset";
 import { WIDGETS } from "./widgets";
 import "@fontsource-variable/geist";
@@ -29,10 +29,7 @@ function previewStyle(v: PresetValues): CSSProperties {
   } as CSSProperties;
 }
 
-export interface BarNumbers {
-  numbers: number[];
-  current: number;
-}
+export type { BarNumbers };
 
 const SAMPLE_NUMBERS: BarNumbers = { numbers: [1, 2, 3, 4], current: 1 };
 

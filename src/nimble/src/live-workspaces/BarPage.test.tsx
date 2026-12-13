@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { choose } from "../test/choose";
 import { expect, it, vi } from "vitest";
 import { resetSettings } from "../runtime/settingStore";
-import { mockCommands } from "../test/mockCommands";
+import { mockCommands as mockTypedCommands, type CommandHandlers } from "../test/mockCommands";
 import BarPage from "./BarPage";
 import { DisplayBarCard } from "./DisplayCards";
 import { SaveStatus } from "./PageParts";
@@ -12,6 +12,10 @@ import type { Page } from "./page";
 import type { BarPresetSummary, BarSettingsRequest, BarSettingsStatus, PresetBar } from "../bar/api";
 import { ToastProvider } from "../app/toasts";
 import { HostContext } from "../app/platform";
+
+type OldStatus = Omit<Partial<BarSettingsStatus>, "displays"> & { displays: Partial<BarSettingsStatus["displays"][number]>[] };
+type OldHandlers = Omit<CommandHandlers, "bar_settings"> & { bar_settings?: (request: BarSettingsRequest) => OldStatus | Promise<OldStatus> };
+const mockCommands = (handlers: OldHandlers) => mockTypedCommands(handlers as CommandHandlers);
 
 const workspaces = { numbers: [1, 2], current: 1 };
 
@@ -825,7 +829,7 @@ it("changes a bar's thickness, gap and margin in its bar settings", async () => 
 /** A bar_settings fake whose Duplicate makes "<name> copy" and reports it as created. */
 function duplicatingBackend(requests: unknown[] = []) {
   let presets: BarPresetSummary[] = [...OFFICE_PRESETS];
-  return (request: BarSettingsRequest): BarSettingsStatus => {
+  return (request: BarSettingsRequest): OldStatus => {
     const file = request.presetFile as { action: string; id: string; name?: string } | undefined;
     let created: string | undefined;
     if (request.display || request.rules) requests.push(request);

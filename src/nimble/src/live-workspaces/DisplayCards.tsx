@@ -1,7 +1,7 @@
 import { Switch } from "../app/controls";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
-import type { BarNumbers } from "../bar/BarPreview";
+import type { BarNumbers } from "../bar/api";
 import type { ManagementStatus, NamedWorkspace, WorkspaceLayout } from "./api";
 import GapDiagram from "./GapDiagram";
 import LayoutPicker from "./LayoutPicker";
