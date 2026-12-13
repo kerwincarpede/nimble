@@ -230,6 +230,30 @@ pub(super) fn fit_rail(geometry: Geometry, layout: Layout, visible: Frame, rail:
     Geometry { frame, reservation }
 }
 
+/// A full-length top bar `thickness` tall, from a preset, in place of the
+/// standard bar height. It still clears the notch.
+pub(super) fn fit_full(
+    geometry: Geometry,
+    full: Frame,
+    notch_height: f64,
+    desktop_top: f64,
+    thickness: f64,
+) -> Geometry {
+    let top = full.y + full.height;
+    let height = thickness.max(1.0).max(notch_height);
+    Geometry {
+        frame: Frame {
+            y: top - height,
+            height,
+            ..geometry.frame
+        },
+        reservation: Reservation {
+            top: Some((desktop_top - top + height).ceil() as i32),
+            ..geometry.reservation
+        },
+    }
+}
+
 /// A side bar's size from its preset, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Rail {

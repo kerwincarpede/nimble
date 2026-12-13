@@ -512,7 +512,7 @@ function Bar() {
         );
       }
       if (id === "battery" || id === "volume" || id === "clock") {
-        return <DeviceWidget key={id} kind={id} showDate={!display.narrow && !rail}
+        return <DeviceWidget key={id} kind={id} showDate={!display.narrow && !rail} stacked={rail}
           expanded={panel?.id === id} onOpen={steady[id]} />;
       }
       if (id === "frontApp") {

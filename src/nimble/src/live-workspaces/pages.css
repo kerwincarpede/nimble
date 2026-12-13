@@ -307,3 +307,26 @@
 .wp-bar-displays li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .wp-bar-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .wp-bar-presets li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); }
+.wp-bar-try { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 10px 0 0; }
+.wp-bar-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.wp-bar-filters .btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.wp-bar-display-name { display: grid; gap: 2px; }
+.wp-bar-used { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.wp-bar-arrangement { position: relative; width: min(100%, 520px); max-height: 220px; margin: 10px auto; padding: 0; list-style: none; }
+.wp-bar-arrangement li { position: absolute; box-sizing: border-box; display: grid; place-content: center; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); font-size: 11px; text-align: center; overflow: hidden; }
+.wp-bar-arrangement li span { color: var(--ink-2); }
+.wp-bar-rename { display: inline-flex; align-items: center; gap: 4px; }
+.wp-bar-mark { position: absolute; background: var(--accent); border-radius: 2px; opacity: .8; }
+.wp-bar-mark[data-edge="top"] { inset: 3px 3px auto; height: 4px; }
+.wp-bar-mark[data-edge="bottom"] { inset: auto 3px 3px; height: 4px; }
+.wp-bar-mark[data-edge="left"] { inset: 3px auto 3px 3px; width: 4px; }
+.wp-bar-mark[data-edge="right"] { inset: 3px 3px 3px auto; width: 4px; }
+.wp-bar-mark.full { border-radius: 0; inset-inline: 0; }
+.wp-bar-mark.full:is([data-edge="left"], [data-edge="right"]) { inset-block: 0; inset-inline: auto; }
+.wp-bar-mark.full[data-edge="left"] { left: 0; }
+.wp-bar-mark.full[data-edge="right"] { right: 0; }
+.wp-bar-mark.fit:is([data-edge="top"], [data-edge="bottom"]) { inset-inline: 35%; }
+.wp-bar-mark.islands:is([data-edge="top"], [data-edge="bottom"]) { inset-inline: 20%; }
+.wp-bar-capsule-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; }
+.wp-bar-displays li:has(.wp-bar-capsule-settings) { flex-wrap: wrap; }
+.wp-bar-accounts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }

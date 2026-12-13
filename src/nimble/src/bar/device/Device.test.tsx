@@ -8,7 +8,7 @@ import { BAR_FOCUS_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type B
 import BarWindow from "../BarWindow";
 import * as workspaceButtons from "../WorkspaceButtons";
 import { deviceReadingEvent, type DeviceAudio, type DeviceReading } from "./api";
-import { batteryStatus, clockDate, currentWeek, isoWeek, monthCalendar } from "./format";
+import { batteryStatus, clockDate, currentWeek, isoWeek, monthCalendar, stackedTime } from "./format";
 
 const minuteMs = Date.UTC(2026, 11, 3, 10, 42);
 const audio = { outputId: 12, name: "MacBook Pro Speakers", volume: 45, volumeSettable: true, muted: false, muteSettable: true };
@@ -695,4 +695,14 @@ it("does not promise a time estimate that Windows and Linux may never give", () 
   expect(batteryStatus(waiting("charging"), "windows")).toBe("Charging");
   expect(batteryStatus(waiting("discharging"), "linux")).toBe("On battery");
   expect(batteryStatus({ percent: 50, power: { kind: "charging", minutes: 25 } }, "linux")).toBe("Charging · about 25 min until full");
+});
+
+it("stacks the clock's hours over its minutes on a side bar", async () => {
+  mockCommands({ bar_state: () => state("rail-left"), device_reading: () => ({ ...reading, clock: { ...reading.clock, time: "9:05 PM" } }) });
+  render(<BarWindow />);
+  const clock = await screen.findByRole("button", { name: /^Clock: 9:05 PM/ });
+  const stack = clock.querySelector(".bar-device-stack");
+  expect([...stack!.children].map((part) => part.textContent)).toEqual(["9", "05 PM"]);
+  expect(stackedTime("10:42")).toEqual(["10", "42"]);
+  expect(stackedTime("noon")).toBeNull();
 });

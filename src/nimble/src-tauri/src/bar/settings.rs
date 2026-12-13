@@ -10,6 +10,9 @@ use super::notice::LayoutNoticeSettings;
 use super::preset::{self, Preset};
 use crate::runtime::known_displays::display_label;
 
+/// How many presets a display remembers under Used before.
+const USED_BEFORE: usize = 3;
+
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BarSettings {
@@ -39,6 +42,9 @@ pub struct DisplaySettings {
     /// The bar preset chosen for this display, which wins over its rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
+    /// Presets this display used before, most recent first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub used: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -66,6 +72,27 @@ pub(super) fn with_ai_default(
     widgets
 }
 
+/// A display's place on the desktop in points, y growing downwards.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Area {
+    /// From a bar's display frame; macOS counts y upwards from the bottom.
+    pub fn from_frame([x, y, width, height]: [f64; 4], y_up: bool) -> Option<Self> {
+        (width > 0.0 && height > 0.0).then_some(Self {
+            x,
+            y: if y_up { -(y + height) } else { y },
+            width,
+            height,
+        })
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayStatus {
@@ -77,6 +104,18 @@ pub struct DisplayStatus {
     /// The preset chosen for this display, or none while it follows its rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
+    /// The preset the display's bar shows now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub showing: Option<String>,
+    /// Presets this display used before, most recent first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub used: Vec<String>,
+    /// Where the display sits, with y growing downwards, for the overview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<Area>,
+    /// Why the bar shows another preset than the one chosen, if so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -95,6 +134,15 @@ pub struct Status {
     preset_problems: Vec<PresetProblem>,
     /// The preset each kind of display uses unless it chooses one.
     rules: Rules,
+    /// Each capsule's shared settings.
+    shared: super::capsules::Shared,
+}
+
+/// New shared settings for one capsule; `None` clears them.
+#[derive(Deserialize, Debug)]
+pub struct SharedChange {
+    capsule: String,
+    settings: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -105,6 +153,17 @@ pub struct BarPresetSummary {
     built_in: bool,
     /// Every capsule the preset's bars show, once each.
     capsules: Vec<String>,
+    /// The capsules whose shared settings this preset overrides.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    overridden: Vec<String>,
+    /// Where each bar sits, for the overview's drawing.
+    bars: Vec<BarShape>,
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct BarShape {
+    edge: bar_presets::Edge,
+    length: bar_presets::Length,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -131,6 +190,22 @@ fn catalogue_status(catalogue: &Catalogue) -> (Vec<BarPresetSummary>, Vec<Preset
                     }
                     all
                 }),
+                overridden: entry
+                    .preset
+                    .overrides
+                    .iter()
+                    .filter(|(_, fields)| !fields.is_empty())
+                    .map(|(capsule, _)| capsule.clone())
+                    .collect(),
+                bars: entry
+                    .preset
+                    .bars
+                    .iter()
+                    .map(|bar| BarShape {
+                        edge: bar.edge,
+                        length: bar.length,
+                    })
+                    .collect(),
             })
             .collect(),
         catalogue
@@ -227,7 +302,16 @@ impl BarSettings {
             // A chosen preset replaces the layout saved before presets, and
             // following the rule clears both.
             entry.layout.clear();
-            entry.preset = (!preset.is_empty()).then_some(preset);
+            let next = (!preset.is_empty()).then_some(preset);
+            if let Some(old) = entry.preset.take().filter(|old| next.as_ref() != Some(old)) {
+                entry.used.retain(|used| used != &old);
+                entry.used.insert(0, old);
+                entry.used.truncate(USED_BEFORE);
+            }
+            if let Some(next) = &next {
+                entry.used.retain(|used| used != next);
+            }
+            entry.preset = next;
         }
     }
 
@@ -248,6 +332,20 @@ impl BarSettings {
             })
             .map(|(id, _)| id.clone())
             .collect()
+    }
+
+    /// Merges `change` into one capsule's shared settings, or clears them.
+    fn change_shared(&mut self, change: SharedChange) {
+        match change.settings {
+            Some(settings) => self
+                .shared
+                .entry(change.capsule)
+                .or_default()
+                .extend(settings),
+            None => {
+                self.shared.remove(&change.capsule);
+            }
+        }
     }
 
     /// The preset one display uses. Until presets are saved, a display's old
@@ -366,6 +464,8 @@ pub(crate) async fn bar_settings(
     forget: Option<String>,
     layout_notice: Option<LayoutNoticeSettings>,
     rules: Option<Rules>,
+    preset_file: Option<bar_presets::FileChange>,
+    shared: Option<SharedChange>,
 ) -> Result<Status, String> {
     if window.label() != crate::background::MAIN {
         return Err("Open Nimble Settings to change the Workspace bar.".into());
@@ -399,6 +499,7 @@ pub(crate) async fn bar_settings(
                 || forget.is_some()
                 || layout_notice.is_some()
                 || rules.is_some()
+                || shared.is_some()
             {
                 let runtime = app.state::<crate::runtime::RuntimeState>();
                 let mut settings = load(&app);
@@ -424,11 +525,23 @@ pub(crate) async fn bar_settings(
                 if let Some(rules) = rules {
                     settings.rules = rules;
                 }
+                if let Some(change) = shared {
+                    settings.change_shared(change);
+                }
                 let revision = runtime.set_setting(
                     "bar",
                     serde_json::to_value(settings).map_err(|e| e.to_string())?,
                 )?;
                 crate::runtime::announce_change(&app, &revision);
+            }
+            if let Some(change) = preset_file {
+                let folder = app
+                    .state::<crate::runtime::RuntimeState>()
+                    .store()
+                    .folder()
+                    .to_path_buf();
+                bar_presets::change_file(&folder, &bar_presets::current(), change)?;
+                bar_presets::reload(&folder);
             }
             let saved = load(&app);
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -440,10 +553,12 @@ pub(crate) async fn bar_settings(
                 .filter_map(|(id, _, _)| saved.saved_key(id, &connected))
                 .collect();
             let kept = saved.kept(&ids);
+            let showing = super::registry::showing(&app);
             let displays = connected
                 .iter()
                 .map(|(id, name, notched)| {
                     let choice = saved.choice(id, &connected);
+                    let shown = showing.iter().find(|shown| &shown.id == id);
                     DisplayStatus {
                         id: id.clone(),
                         name: name.clone(),
@@ -451,6 +566,14 @@ pub(crate) async fn bar_settings(
                         layout: stored_layout(&choice.layout).into(),
                         widgets: with_ai_default(choice.widgets, ai_configured),
                         preset: choice.preset,
+                        used: choice.used,
+                        showing: shown
+                            .map(|shown| shown.preset.clone())
+                            .filter(|preset| !preset.is_empty()),
+                        area: shown.and_then(|shown| {
+                            Area::from_frame(shown.area, cfg!(target_os = "macos"))
+                        }),
+                        fallback: shown.and_then(|shown| shown.fallback.clone()),
                     }
                 })
                 .collect();
@@ -469,6 +592,7 @@ pub(crate) async fn bar_settings(
                 bar_presets,
                 preset_problems,
                 rules: saved.rules,
+                shared: saved.shared,
             })
         })
         .await
@@ -484,6 +608,8 @@ pub(crate) async fn bar_settings(
             forget,
             layout_notice,
             rules,
+            preset_file,
+            shared,
         );
         Ok(unavailable())
     }
@@ -503,6 +629,7 @@ fn unavailable() -> Status {
         bar_presets: Vec::new(),
         preset_problems: Vec::new(),
         rules: Rules::default(),
+        shared: super::capsules::Shared::new(),
     }
 }
 
@@ -548,6 +675,73 @@ mod tests {
         settings.displays.get_mut("left").unwrap().preset = None;
         let migration = settings.migration(|_| false);
         assert_eq!(migration.overrides.keys().collect::<Vec<_>>(), ["left"]);
+    }
+
+    #[test]
+    fn the_overview_counts_y_downwards_on_every_system() {
+        use super::Area;
+        let above = Area::from_frame([840.0, 1440.0, 3440.0, 1440.0], true).unwrap();
+        assert_eq!((above.x, above.y), (840.0, -2880.0));
+        let below = Area::from_frame([0.0, 1440.0, 2560.0, 1440.0], false).unwrap();
+        assert_eq!(below.y, 1440.0);
+        assert_eq!(Area::from_frame([0.0; 4], false), None);
+    }
+
+    #[test]
+    fn shared_capsule_settings_merge_and_clear() {
+        let mut bar = BarSettings::default();
+        let change = |settings: Option<serde_json::Value>| {
+            serde_json::from_value::<super::SharedChange>(
+                json!({ "capsule": "aiUsage", "settings": settings }),
+            )
+            .unwrap()
+        };
+        bar.change_shared(change(Some(json!({ "intervalMinutes": 10 }))));
+        bar.change_shared(change(Some(json!({ "display": "lowest" }))));
+        assert_eq!(
+            serde_json::Value::Object(bar.shared["aiUsage"].clone()),
+            json!({ "intervalMinutes": 10, "display": "lowest" })
+        );
+        bar.change_shared(change(None));
+        assert!(bar.shared.is_empty());
+    }
+
+    #[test]
+    fn a_display_remembers_the_presets_it_used_before() {
+        let mut bar = BarSettings::default();
+        for preset in ["strip", "frame", "islands", "outer-rail", "strip", ""] {
+            bar.change(DisplayChange {
+                id: "dell".into(),
+                preset: Some(preset.into()),
+                ..DisplayChange::default()
+            });
+        }
+        let dell = &bar.displays["dell"];
+        assert_eq!(dell.preset, None, "following the rule again");
+        assert_eq!(dell.used, ["strip", "outer-rail", "islands"]);
+    }
+
+    #[test]
+    fn the_page_learns_which_capsules_a_preset_overrides() {
+        let mut presets = crate::bar::bar_presets::built_ins();
+        let mut fields = toml::Table::new();
+        fields.insert("intervalMinutes".into(), toml::Value::Integer(5));
+        presets[1].preset.overrides.insert("aiUsage".into(), fields);
+        presets[1]
+            .preset
+            .overrides
+            .insert("clock".into(), toml::Table::new());
+        let catalogue = crate::bar::bar_presets::Catalogue {
+            presets,
+            problems: Vec::new(),
+        };
+        let (presets, _) = super::catalogue_status(&catalogue);
+        assert!(presets[0].overridden.is_empty());
+        assert_eq!(
+            presets[1].overridden,
+            ["aiUsage"],
+            "an empty table overrides nothing"
+        );
     }
 
     #[test]

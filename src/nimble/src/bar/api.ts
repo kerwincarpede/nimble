@@ -281,6 +281,8 @@ export interface BarSettingsStatus {
   presetProblems?: PresetProblem[];
   /** The preset each kind of display uses unless it chooses one. */
   rules?: BarPresetRules;
+  /** Each capsule's shared settings, which presets can override. */
+  shared?: Record<string, Record<string, unknown>>;
 }
 
 export interface BarPresetRules {
@@ -296,6 +298,10 @@ export interface BarPresetSummary {
   builtIn: boolean;
   /** Every capsule the preset's bars show. */
   capsules?: string[];
+  /** The capsules whose shared settings this preset overrides. */
+  overridden?: string[];
+  /** Where each bar sits. */
+  bars?: { edge: "top" | "bottom" | "left" | "right" | "outer"; length: "floating" | "full" | "islands" | "fit" }[];
 }
 
 export interface PresetProblem {
@@ -324,6 +330,14 @@ export interface BarDisplayStatus {
   widgets: BarWidgetSetting[];
   /** The bar preset chosen for this display; missing while it follows its rule. */
   preset?: string;
+  /** The bar preset the display's bar shows now. */
+  showing?: string;
+  /** Presets this display used before, most recent first. */
+  used?: string[];
+  /** Where the display sits on the desktop, in points with y growing downwards. */
+  area?: { x: number; y: number; width: number; height: number };
+  /** Why the bar shows another preset than the one chosen, if so. */
+  fallback?: string;
 }
 
 export interface BarSettingsRequest {
@@ -336,6 +350,12 @@ export interface BarSettingsRequest {
   /** Deletes one display's bar settings. */
   forget?: string;
   rules?: BarPresetRules;
+  /** Duplicates, renames or deletes a preset file. Built-in presets are read-only. */
+  presetFile?: { action: "duplicate"; id: string } | { action: "rename"; id: string; name: string } | { action: "delete"; id: string }
+    | { action: "resetCapsule"; id: string; capsule?: string }
+    | { action: "setCapsule"; id: string; capsule: string; settings: Record<string, unknown> };
+  /** Merges into one capsule's shared settings; `settings: null` clears them. */
+  shared?: { capsule: string; settings: Record<string, unknown> | null };
 }
 
 export function barSettings(request: BarSettingsRequest = {}): Promise<BarSettingsStatus> {

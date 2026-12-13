@@ -476,6 +476,124 @@ pub fn new_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .unwrap_or_default()
 }
 
+/// A change to the preset files the page asks for.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum FileChange {
+    /// Copies any preset to a new custom file named "<name> copy".
+    Duplicate {
+        id: String,
+    },
+    Rename {
+        id: String,
+        name: String,
+    },
+    Delete {
+        id: String,
+    },
+    /// Drops a custom preset's overrides of one capsule, or of every capsule
+    /// when `capsule` is `None`, so it uses the shared settings again.
+    ResetCapsule {
+        id: String,
+        capsule: Option<String>,
+    },
+    /// Sets fields of one capsule in a custom preset, over the shared settings.
+    SetCapsule {
+        id: String,
+        capsule: String,
+        settings: toml::Table,
+    },
+}
+
+fn custom<'a>(catalogue: &'a Catalogue, id: &str) -> Result<&'a Entry, String> {
+    match catalogue.get(id) {
+        Some(entry) if entry.built_in => Err(format!(
+            "{} is built in. Duplicate it to change it.",
+            entry.preset.name
+        )),
+        Some(entry) => Ok(entry),
+        None => Err("That preset no longer exists.".into()),
+    }
+}
+
+fn write(config_folder: &Path, id: &str, preset: &BarPreset) -> Result<(), String> {
+    let text = toml::to_string_pretty(preset).map_err(|e| e.to_string())?;
+    let folder = folder(config_folder);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    std::fs::write(folder.join(format!("{id}.toml")), text).map_err(|e| e.to_string())
+}
+
+/// Applies `change` to the files in `presets/` and returns the preset ID it
+/// leaves selected: the copy for Duplicate, else the preset it changed.
+/// Built-in presets are read-only.
+pub fn change_file(
+    config_folder: &Path,
+    catalogue: &Catalogue,
+    change: FileChange,
+) -> Result<String, String> {
+    match change {
+        FileChange::Duplicate { id } => {
+            let entry = catalogue.get(&id).ok_or("That preset no longer exists.")?;
+            let name = format!("{} copy", entry.preset.name);
+            let new = new_id(&name, |taken| {
+                catalogue.get(taken).is_some()
+                    || folder(config_folder).join(format!("{taken}.toml")).exists()
+            });
+            let preset = BarPreset {
+                name,
+                based_on: Some(id),
+                ..entry.preset.clone()
+            };
+            write(config_folder, &new, &preset)?;
+            Ok(new)
+        }
+        FileChange::Rename { id, name } => {
+            let name = name.trim();
+            if name.is_empty() {
+                return Err("Give the preset a name.".into());
+            }
+            let entry = custom(catalogue, &id)?;
+            let preset = BarPreset {
+                name: name.into(),
+                ..entry.preset.clone()
+            };
+            write(config_folder, &id, &preset)?;
+            Ok(id)
+        }
+        FileChange::ResetCapsule { id, capsule } => {
+            let mut preset = custom(catalogue, &id)?.preset.clone();
+            match capsule {
+                Some(capsule) => {
+                    preset.overrides.remove(&capsule);
+                }
+                None => preset.overrides.clear(),
+            }
+            write(config_folder, &id, &preset)?;
+            Ok(id)
+        }
+        FileChange::SetCapsule {
+            id,
+            capsule,
+            settings,
+        } => {
+            let mut preset = custom(catalogue, &id)?.preset.clone();
+            preset
+                .overrides
+                .entry(capsule)
+                .or_default()
+                .extend(settings);
+            write(config_folder, &id, &preset)?;
+            Ok(id)
+        }
+        FileChange::Delete { id } => {
+            custom(catalogue, &id)?;
+            std::fs::remove_file(folder(config_folder).join(format!("{id}.toml")))
+                .map_err(|e| e.to_string())?;
+            Ok(id)
+        }
+    }
+}
+
 /// One display's bar as it was saved before presets.
 pub struct LegacyDisplay<'a> {
     pub key: &'a str,
@@ -592,6 +710,116 @@ pub fn resolve<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_custom_preset_resets_one_capsule_or_all_to_the_shared_settings() {
+        let config = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(folder(config.path())).unwrap();
+        std::fs::write(
+            folder(config.path()).join("studio.toml"),
+            "type = \"bar\"\nname = \"Studio\"\n[overrides.aiUsage]\nintervalMinutes = 5\n[overrides.clock]\nseconds = true\n",
+        )
+        .unwrap();
+        let reset = |capsule: Option<&str>| {
+            change_file(
+                config.path(),
+                &load(config.path()),
+                FileChange::ResetCapsule {
+                    id: "studio".into(),
+                    capsule: capsule.map(str::to_string),
+                },
+            )
+            .unwrap();
+            load(config.path())
+                .get("studio")
+                .unwrap()
+                .preset
+                .overrides
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let mut five = toml::Table::new();
+        five.insert("display".into(), toml::Value::String("lowest".into()));
+        change_file(
+            config.path(),
+            &load(config.path()),
+            FileChange::SetCapsule {
+                id: "studio".into(),
+                capsule: "aiUsage".into(),
+                settings: five,
+            },
+        )
+        .unwrap();
+        let catalogue = load(config.path());
+        let ai = &catalogue.get("studio").unwrap().preset.overrides["aiUsage"];
+        assert_eq!(ai["intervalMinutes"].as_integer(), Some(5), "kept");
+        assert_eq!(ai["display"].as_str(), Some("lowest"));
+        assert_eq!(reset(Some("aiUsage")), ["clock"]);
+        assert!(reset(None).is_empty());
+        assert!(
+            change_file(
+                config.path(),
+                &load(config.path()),
+                FileChange::ResetCapsule {
+                    id: "notch".into(),
+                    capsule: None
+                },
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_preset_is_duplicated_renamed_and_deleted_as_a_file_but_built_ins_stay() {
+        let config = tempfile::tempdir().unwrap();
+        let copy = change_file(
+            config.path(),
+            &load(config.path()),
+            FileChange::Duplicate {
+                id: "outer-rail".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(copy, "outer-rail-copy");
+        let catalogue = load(config.path());
+        let entry = catalogue.get(&copy).unwrap();
+        assert!(!entry.built_in);
+        assert_eq!(entry.preset.name, "Outer rail copy");
+        assert_eq!(entry.preset.based_on.as_deref(), Some("outer-rail"));
+        assert_eq!(
+            entry.preset.bars,
+            catalogue.get("outer-rail").unwrap().preset.bars
+        );
+        let rename = |id: &str, name: &str| {
+            change_file(
+                config.path(),
+                &load(config.path()),
+                FileChange::Rename {
+                    id: id.into(),
+                    name: name.into(),
+                },
+            )
+        };
+        rename(&copy, " Studio ").unwrap();
+        assert_eq!(
+            load(config.path()).get(&copy).unwrap().preset.name,
+            "Studio"
+        );
+        assert!(rename(&copy, "  ").is_err());
+        assert!(rename("notch", "Mine").unwrap_err().contains("built in"));
+        let delete = |id: &str| {
+            change_file(
+                config.path(),
+                &load(config.path()),
+                FileChange::Delete { id: id.into() },
+            )
+        };
+        assert!(delete("notch").is_err());
+        delete(&copy).unwrap();
+        assert!(load(config.path()).get(&copy).is_none());
+        assert!(delete(&copy).is_err());
+    }
 
     fn write(folder: &Path, name: &str, text: &str) {
         let presets = super::folder(folder);

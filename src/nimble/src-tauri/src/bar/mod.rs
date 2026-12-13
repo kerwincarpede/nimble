@@ -71,6 +71,10 @@ pub(crate) struct Display {
     primary: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     window_sides: Option<WindowSides>,
+    /// Where the display sits on the desktop, for the page's overview: x, y,
+    /// width and height in the system's own points.
+    #[serde(skip)]
+    area: [f64; 4],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

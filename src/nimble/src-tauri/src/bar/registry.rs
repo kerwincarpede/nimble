@@ -78,6 +78,20 @@ fn follow(
     true
 }
 
+/// One display's bar as the page sees it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Showing {
+    pub id: String,
+    pub preset: String,
+    pub fallback: Option<String>,
+    pub area: [f64; 4],
+}
+
+/// The preset each display's bar shows now, and why it fell back, if so.
+pub(super) fn showing(app: &AppHandle) -> Vec<Showing> {
+    read(app, Vec::new(), Registry::showing)
+}
+
 /// The bar presets of the bars now showing the AI usage widget.
 pub(super) fn visible_ai_presets(app: &AppHandle) -> Vec<String> {
     read(app, Vec::new(), Registry::visible_ai_presets)
@@ -365,6 +379,19 @@ impl Registry {
             .any(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
     }
 
+    pub(super) fn showing(&self) -> Vec<Showing> {
+        self.panels
+            .values()
+            .filter(|panel| panel.display.layout != Layout::NotchTab.name())
+            .map(|panel| Showing {
+                id: panel.display.id.clone(),
+                preset: panel.display.bar_preset.clone(),
+                fallback: panel.display.fallback.clone(),
+                area: panel.display.area,
+            })
+            .collect()
+    }
+
     pub(super) fn visible_ai_presets(&self) -> Vec<String> {
         let mut ids: Vec<String> = self
             .panels
@@ -528,6 +555,7 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         fallback: None,
         primary: false,
         window_sides: None,
+        area: [0.0; 4],
     };
     (
         label(id),
@@ -549,6 +577,28 @@ mod tests {
     use super::*;
     use crate::bar::layout::Frame;
     use crate::bar::{edge, settings};
+
+    #[test]
+    fn the_page_learns_each_display_s_shown_preset_and_fallback_without_tabs() {
+        let mut registry = Registry::default();
+        let (label_a, mut a) = panel("a", true, 40);
+        a.display.bar_preset = "floating-bar".into();
+        a.display.fallback = Some("GNOME can only show a floating bar".into());
+        let mut tab = a.clone();
+        tab.display.layout = Layout::NotchTab.name();
+        tab.display.bar_preset = "outer-rail".into();
+        registry.panels.insert(label_a, a);
+        registry.panels.insert(tab_label("a"), tab);
+        assert_eq!(
+            registry.showing(),
+            [Showing {
+                id: "a".into(),
+                preset: "floating-bar".into(),
+                fallback: Some("GNOME can only show a floating bar".into()),
+                area: [0.0; 4],
+            }]
+        );
+    }
 
     fn top(bottom: i32) -> Reservation {
         Reservation {
@@ -1026,6 +1076,7 @@ mod tests {
             bar_preset: String::new(),
             fallback: None,
             window_sides: None,
+            area: [0.0; 4],
         };
         let mut tab = rail.clone();
         tab.layout = Layout::NotchTab.name();
@@ -1110,6 +1161,7 @@ mod tests {
                 bar_preset: String::new(),
                 fallback: None,
                 window_sides: None,
+                area: [0.0; 4],
             };
         let mut registry = Registry::default();
         registry.panels.insert(

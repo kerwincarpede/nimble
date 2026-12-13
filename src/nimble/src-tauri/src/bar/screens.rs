@@ -103,9 +103,12 @@ pub(super) fn plan(
                 desktop_top,
                 preset.capsule_row(notch_height > 0.0).ceil(),
             );
-            let Geometry { frame, reservation } = match chosen.side_bar {
-                Some(rail) => layout::fit_rail(geometry, layout, visible, rail),
-                None => geometry,
+            let Geometry { frame, reservation } = match (chosen.side_bar, chosen.row) {
+                (Some(rail), _) => layout::fit_rail(geometry, layout, visible, rail),
+                (None, Some(row)) => {
+                    layout::fit_full(geometry, full, notch_height, desktop_top, row)
+                }
+                (None, None) => geometry,
             };
             let wing_limit = (layout == Layout::CentreWing)
                 .then(|| layout::centre_wing_limit(frame, visible, notch_offset));
@@ -124,6 +127,7 @@ pub(super) fn plan(
                 fallback: chosen.fallback,
                 primary,
                 window_sides,
+                area: [full.x, full.y, full.width, full.height],
             };
             Screen {
                 display,
@@ -179,6 +183,8 @@ pub(super) struct Chosen {
     pub fallback: Option<String>,
     /// A side bar's thickness, gap to windows and margin, from the preset.
     pub side_bar: Option<layout::Rail>,
+    /// A full-length top bar's thickness from the preset, in points.
+    pub row: Option<f64>,
 }
 
 fn rect(frame: Frame) -> Rect {
@@ -243,9 +249,16 @@ pub(super) fn choose(
                 f64::from(bar.margin)
             },
         });
+    let row = entry
+        .preset
+        .bars
+        .first()
+        .filter(|_| layout == Layout::Full && !saved_layout)
+        .map(|bar| f64::from(bar.thickness));
     if saved.top_only && layout.is_rail() {
         return Chosen {
             side_bar: None,
+            row: None,
             id: "floating-bar".into(),
             layout: Layout::Capsules,
             style,
@@ -264,6 +277,7 @@ pub(super) fn choose(
         style,
         fallback: None,
         side_bar,
+        row,
     }
 }
 
@@ -382,6 +396,32 @@ mod tests {
             left.reservation.left,
             Some(52),
             "and keeps windows 8 px away"
+        );
+    }
+
+    #[test]
+    fn a_full_length_top_bar_is_as_thick_as_its_preset_says() {
+        let saved: BarSettings = serde_json::from_value(serde_json::json!({
+            "displays": { "left": { "preset": "strip" }, "right": { "preset": "frame" } }
+        }))
+        .unwrap();
+        let screens = plan_for(office(), &saved);
+        let height = |id: &str| {
+            let screen = screens.iter().find(|s| s.display.id == id).unwrap();
+            assert_eq!(screen.display.layout, Layout::Full.name());
+            (screen.frame.height, screen.reservation.top)
+        };
+        // The test desktop is 982 points tall and these displays 1440, so
+        // the reservation is in that flipped space.
+        assert_eq!(
+            height("left"),
+            (28.0, Some(982 - 1440 + 28)),
+            "Strip is 28 px"
+        );
+        assert_eq!(
+            height("right"),
+            (36.0, Some(982 - 1440 + 36)),
+            "Frame is 36 px"
         );
     }
 

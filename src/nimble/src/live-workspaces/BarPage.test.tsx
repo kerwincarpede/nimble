@@ -471,7 +471,7 @@ it("lists the bar presets and names each preset file Nimble skipped", async () =
   render(page());
   const list = await screen.findByRole("list", { name: "Bar presets" });
   const items = within(list).getAllByRole("listitem");
-  expect(items.map((item) => item.textContent)).toEqual(["NotchBuilt-in", "Studio"]);
+  expect(items.map((item) => item.textContent)).toEqual(["NotchBuilt-inDuplicate", "StudioDuplicateRenameDelete"]);
   expect(screen.getByText(/Nimble skipped/).closest("p")).toHaveTextContent("Nimble skipped presets/broken.toml: expected a table");
 });
 
@@ -543,4 +543,231 @@ it("searches the capsules and says how many presets use each and which reach the
   expect(row("Battery")).toHaveTextContent("In 0 presets");
   await user.type(screen.getByRole("searchbox", { name: "Search capsules" }), "clo");
   expect(within(list).getAllByRole("listitem").map((item) => item.firstChild?.textContent)).toEqual(["Clock"]);
+});
+
+it("applies a preset to every display when asked, and tries one preset on them all", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  const presets: Record<string, string | undefined> = {};
+  mockCommands({
+    bar_settings: (request) => {
+      const display = request.display as { id: string; preset?: string } | undefined;
+      if (display) {
+        requests.push(display);
+        presets[display.id] = display.preset || undefined;
+      }
+      return {
+        enabled: true, menuBarAutoHide: true,
+        displays: [
+          { id: "left", name: "Left", notched: false, layout: "auto", widgets: [], preset: presets.left },
+          { id: "right", name: "Right", notched: false, layout: "auto", widgets: [], preset: presets.right },
+        ],
+        barPresets: [{ id: "outer-rail", name: "Outer rail", builtIn: true }, { id: "islands", name: "Islands", builtIn: true }],
+      };
+    },
+  });
+  render(page());
+  const scope = await screen.findByRole("radiogroup", { name: "Apply a preset to" });
+  expect(within(scope).getByRole("radio", { name: "Only this display" })).toBeChecked();
+  await choose(user, screen.getByRole("combobox", { name: "Bar preset on Left" }), "Islands");
+  await waitFor(() => expect(requests).toEqual([{ id: "left", preset: "islands" }]));
+  await user.click(within(scope).getByRole("radio", { name: "Every display" }));
+  await choose(user, screen.getByRole("combobox", { name: "Bar preset on Right" }), "Outer rail");
+  await waitFor(() => expect(requests.slice(1)).toEqual([{ id: "left", preset: "outer-rail" }, { id: "right", preset: "outer-rail" }]));
+  await choose(user, screen.getByRole("combobox", { name: "Preset to try" }), "Islands");
+  await user.click(screen.getByRole("button", { name: "Try on every display" }));
+  await waitFor(() => expect(requests.slice(3)).toEqual([{ id: "left", preset: "islands" }, { id: "right", preset: "islands" }]));
+});
+
+it("filters the capsules to those in a preset or those that use the network", async () => {
+  const user = userEvent.setup();
+  mockCommands({
+    bar_settings: () => ({
+      enabled: true, menuBarAutoHide: true, displays: [],
+      barPresets: [{ id: "strip", name: "Strip", builtIn: true, capsules: ["workspaces", "clock"] }],
+    }),
+  });
+  render(page());
+  const list = await screen.findByRole("list", { name: "Capsules" });
+  const names = () => within(list).queryAllByRole("listitem").map((item) => item.firstChild?.firstChild?.textContent);
+  await user.click(screen.getByRole("button", { name: "In a preset" }));
+  expect(screen.getByRole("button", { name: "In a preset" })).toHaveAttribute("aria-pressed", "true");
+  expect(names()).toEqual(expect.arrayContaining(["Workspaces", "Clock"]));
+  expect(names()).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Uses the network" }));
+  expect(names()).toEqual(["AI usage"]);
+});
+
+it("says which preset each display shows and why it fell back", async () => {
+  mockCommands({
+    bar_settings: () => ({
+      enabled: true, menuBarAutoHide: true,
+      displays: [{ id: "dp", name: "DP-1", notched: false, layout: "auto", widgets: [], showing: "floating-bar",
+        fallback: "This desktop can only show a floating bar at the top, so this display uses Floating bar." }],
+      barPresets: [{ id: "floating-bar", name: "Floating bar", builtIn: true }],
+    }),
+  });
+  render(page());
+  const list = await screen.findByRole("list", { name: "Displays" });
+  expect(within(list).getByText("Showing Floating bar")).toBeInTheDocument();
+  expect(within(list).getByRole("status")).toHaveTextContent("can only show a floating bar at the top");
+});
+
+it("puts a preset a display used before back with one click", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  mockCommands({
+    bar_settings: (request) => {
+      if (request.display) requests.push(request.display);
+      return {
+        enabled: true, menuBarAutoHide: true,
+        displays: [{ id: "dell", name: "DELL", notched: false, layout: "auto", widgets: [], used: ["islands", "gone"] }],
+        barPresets: [{ id: "outer-rail", name: "Outer rail", builtIn: true }, { id: "islands", name: "Islands", builtIn: true }],
+      };
+    },
+  });
+  render(page());
+  const used = await screen.findByRole("group", { name: "Used before on DELL" });
+  expect(within(used).getAllByRole("button").map((button) => button.textContent)).toEqual(["Islands"]);
+  await user.click(within(used).getByRole("button", { name: "Islands" }));
+  await waitFor(() => expect(requests).toEqual([{ id: "dell", preset: "islands" }]));
+});
+
+it("draws the displays where they sit, each with the preset it shows", async () => {
+  mockCommands({
+    bar_settings: () => ({
+      enabled: true, menuBarAutoHide: true,
+      displays: [
+        { id: "left", name: "Left", notched: false, layout: "auto", widgets: [], showing: "outer-rail", area: { x: 0, y: 0, width: 2560, height: 1440 } },
+        { id: "right", name: "Right", notched: false, layout: "auto", widgets: [], showing: "outer-rail", area: { x: 2560, y: 0, width: 2560, height: 1440 } },
+        { id: "wide", name: "Wide", notched: false, layout: "auto", widgets: [], showing: "islands", area: { x: 840, y: -1440, width: 3440, height: 1440 } },
+      ],
+      barPresets: [
+        { id: "outer-rail", name: "Outer rail", builtIn: true, bars: [{ edge: "outer", length: "full" }] },
+        { id: "islands", name: "Islands", builtIn: true, bars: [{ edge: "top", length: "islands" }] },
+      ],
+    }),
+  });
+  render(page());
+  const map = await screen.findByRole("list", { name: "Arrangement" });
+  const mark = (name: string) => within(map).getByText(name).closest("li")!.querySelector(".wp-bar-mark");
+  expect(mark("Left")).toHaveAttribute("data-edge", "left");
+  expect(mark("Right")).toHaveAttribute("data-edge", "right");
+  expect(mark("Wide")).toHaveAttribute("data-edge", "top");
+  const tile = (name: string) => within(map).getByText(name).closest("li")!;
+  expect(tile("Wide")).toHaveTextContent("Islands");
+  expect(tile("Wide").style.top).toBe("0%");
+  expect(tile("Right")).toHaveStyle({ left: "50%", top: "50%", width: "50%" });
+});
+
+it("shows only the capsules a preset overrides, and names those presets", async () => {
+  const user = userEvent.setup();
+  mockCommands({
+    bar_settings: () => ({
+      enabled: true, menuBarAutoHide: true, displays: [],
+      barPresets: [
+        { id: "studio", name: "Studio", builtIn: false, capsules: ["aiUsage", "clock"], overridden: ["aiUsage"] },
+        { id: "strip", name: "Strip", builtIn: true, capsules: ["clock"] },
+      ],
+    }),
+  });
+  render(page());
+  const list = await screen.findByRole("list", { name: "Capsules" });
+  await user.click(screen.getByRole("button", { name: "Overridden only" }));
+  const items = within(list).getAllByRole("listitem");
+  expect(items).toHaveLength(1);
+  expect(items[0]).toHaveTextContent("AI usage");
+  expect(items[0]).toHaveTextContent("Overridden in Studio");
+});
+
+it("duplicates any preset and renames or deletes only custom ones", async () => {
+  const user = userEvent.setup();
+  const changes: unknown[] = [];
+  mockCommands({
+    bar_settings: (request) => {
+      if (request.presetFile) changes.push(request.presetFile);
+      return {
+        enabled: true, menuBarAutoHide: true, displays: [],
+        barPresets: [{ id: "notch", name: "Notch", builtIn: true }, { id: "studio", name: "Studio", builtIn: false }],
+      };
+    },
+  });
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "Duplicate Notch" }));
+  expect(screen.queryByRole("button", { name: "Rename Notch" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete Notch" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Rename Studio" }));
+  const name = screen.getByRole("textbox", { name: "New name for Studio" });
+  await user.clear(name);
+  await user.type(name, "Desk{Enter}");
+  await user.click(screen.getByRole("button", { name: "Delete Studio" }));
+  await waitFor(() => expect(changes).toEqual([
+    { action: "duplicate", id: "notch" },
+    { action: "rename", id: "studio", name: "Desk" },
+    { action: "delete", id: "studio" },
+  ]));
+});
+
+it("resets a custom preset's capsule, or all its capsules, to the shared settings", async () => {
+  const user = userEvent.setup();
+  const changes: unknown[] = [];
+  mockCommands({
+    bar_settings: (request) => {
+      if (request.presetFile) changes.push(request.presetFile);
+      return {
+        enabled: true, menuBarAutoHide: true, displays: [],
+        barPresets: [{ id: "studio", name: "Studio", builtIn: false, capsules: ["aiUsage"], overridden: ["aiUsage"] }],
+      };
+    },
+  });
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "Reset AI usage in Studio to shared" }));
+  await user.click(screen.getByRole("button", { name: "Reset all capsules in Studio to shared" }));
+  await waitFor(() => expect(changes).toEqual([
+    { action: "resetCapsule", id: "studio", capsule: "aiUsage" },
+    { action: "resetCapsule", id: "studio" },
+  ]));
+});
+
+it("changes AI usage settings for every preset or over them for one custom preset", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  mockCommands({
+    bar_settings: (request) => {
+      if (request.shared || request.presetFile) requests.push(request.shared ?? request.presetFile);
+      return {
+        enabled: true, menuBarAutoHide: true, displays: [], shared: { aiUsage: { intervalMinutes: 10 } },
+        barPresets: [{ id: "notch", name: "Notch", builtIn: true }, { id: "studio", name: "Studio", builtIn: false }],
+      };
+    },
+  });
+  render(page());
+  const settings = await screen.findByRole("group", { name: "AI usage settings" });
+  expect(within(settings).getByRole("combobox", { name: "AI usage check interval" })).toHaveTextContent("10 min");
+  await choose(user, within(settings).getByRole("combobox", { name: "AI usage display" }), "Lowest balance");
+  await choose(user, within(settings).getByRole("combobox", { name: "Change AI usage for" }), "This preset: Studio");
+  await choose(user, within(settings).getByRole("combobox", { name: "AI usage check interval" }), "2 min");
+  await waitFor(() => expect(requests).toEqual([
+    { capsule: "aiUsage", settings: { display: "lowest" } },
+    { action: "setCapsule", id: "studio", capsule: "aiUsage", settings: { intervalMinutes: 2 } },
+  ]));
+});
+
+it("chooses which AI usage accounts the capsule shows", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  resetSettings({ aiUsage: { accounts: [{ id: "work", provider: "claude", nickname: "Work" }, { id: "home", provider: "codex", nickname: "Home" }] } });
+  mockCommands({
+    bar_settings: (request) => {
+      if (request.shared) requests.push(request.shared);
+      return {
+        enabled: true, menuBarAutoHide: true, displays: [],
+        barPresets: [{ id: "notch", name: "Notch", builtIn: true }],
+      };
+    },
+  });
+  render(page());
+  const accounts = await screen.findByRole("group", { name: "Accounts AI usage shows" });
+  await user.click(within(accounts).getByRole("checkbox", { name: /Home/ }));
+  await waitFor(() => expect(requests).toEqual([{ capsule: "aiUsage", settings: { accounts: ["work"] } }]));
 });

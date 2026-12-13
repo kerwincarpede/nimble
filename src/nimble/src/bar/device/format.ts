@@ -119,3 +119,9 @@ export function orderedChord(chord: string) {
   };
   return [...parts.sort((a, b) => rank(a) - rank(b)), main].join("+");
 }
+
+/** A side bar's clock: hours over minutes, with any AM or PM on the minutes. */
+export function stackedTime(time: string): [string, string] | null {
+  const match = /^(\d{1,2})[:.](\d{2})(.*)$/.exec(time.trim());
+  return match ? [match[1], `${match[2]}${match[3].trim() ? ` ${match[3].trim()}` : ""}`] : null;
+}
