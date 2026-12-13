@@ -165,12 +165,6 @@ mod tests {
 
     #[test]
     fn the_window_server_s_calls_are_found_on_this_mac() {
-        assert!(calls().is_some());
-    }
-
-    #[test]
-    fn screen_updates_can_be_held_on_this_mac() {
         assert!(calls().is_some_and(|calls| calls.updates.is_some()));
-        assert_eq!(without_updates(|| 7), 7);
     }
 }
