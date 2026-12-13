@@ -19,12 +19,20 @@ runs:
       run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
     # The desktop tests need the desktop-tests feature, so --all-targets
-    # skips them and the code behind that feature.
+    # skips them and the code behind that feature. Windows adds the CLI, as
+    # scripts/test-desktop.mjs builds it.
     - name: Lint the desktop tests
       shell: bash
       working-directory: src/nimble
+      env:
+        WINDOWS: ${{ runner.os == 'Windows' }}
       run: |
-        cargo clippy --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+        if [ "$WINDOWS" = true ]; then
+          set -- --features desktop-tests,windows-cli --bin nimble-cli
+        else
+          set -- --features desktop-tests
+        fi
+        cargo clippy --manifest-path src-tauri/Cargo.toml "$@" \
           --bin nimble --example test-windows --test desktop -- -D warnings
 
     - name: Test Rust

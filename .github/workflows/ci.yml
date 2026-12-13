@@ -13,6 +13,8 @@ on:
       - '!src/nimble-docs/**'
       - '!docs/**'
       - '!**/*.md'
+      # Native resources include licences and other shipped Markdown.
+      - 'src/nimble/src-tauri/**/*.md'
   workflow_dispatch:
 
 # A newer push to a pull request cancels the older run.

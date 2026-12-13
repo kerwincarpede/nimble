@@ -3,12 +3,15 @@ description: Install native and frontend dependencies and restore the Rust build
 inputs:
   cache:
     description: >-
-      Rust cache to use. Each one has a single writer in main.yml: linux
-      (Checks), linux-desktop (Desktop tests Linux), windows, macos, bench and
-      installers-*.
+      Rust cache to use. main.yml's jobs save them: linux (Checks),
+      linux-desktop (both Linux desktop jobs), windows, macos, bench and
+      installers.
     required: true
   save-cache:
-    description: Save the Rust cache when the job ends, even after a failure. Only main.yml's writers save.
+    description: >-
+      Save the Rust cache when the job succeeds. Only main.yml's jobs save. A
+      failed job never saves, or an early failure would store the old cache
+      under a new key that no later build replaces.
     default: 'false'
   components:
     description: Extra rustup components, such as clippy.
@@ -46,7 +49,6 @@ runs:
         workspaces: src/nimble/src-tauri
         shared-key: ${{ inputs.cache }}
         save-if: ${{ inputs.save-cache }}
-        cache-on-failure: ${{ inputs.save-cache }}
 
     - name: Install frontend dependencies
       shell: bash

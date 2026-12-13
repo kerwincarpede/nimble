@@ -34,7 +34,8 @@ on:
         default: false
 
 # Main builds never cancel each other: a newer push waits, and replaces any
-# push still waiting. A newer run on a branch cancels the older one.
+# run still waiting, including a re-run. A newer run on a branch cancels the
+# older one.
 concurrency:
   group: ${{ github.ref == 'refs/heads/main' && 'main-build' || format('main-build-{0}', github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -111,8 +112,13 @@ jobs:
           if grep --quiet --invert-match --extended-regexp '^(docs/|src/nimble-docs/)|\.md$' "$RUNNER_TEMP/changed"; then
             app=true
           fi
-          # A run started by hand always builds.
+          # A run started by hand always builds, unless there is nothing new
+          # to release.
           if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$main" = true ] && [ "$base" = "$(git rev-parse HEAD)" ]; then
+              echo "::error::$base_name is already released; push new commits to main first."
+              exit 1
+            fi
             app=true
           fi
           gnome_shell=false
@@ -122,8 +128,8 @@ jobs:
             gnome_shell=true
           fi
           docs=false
-          if [ "$main" = true ] && { [ "$EVENT" = workflow_dispatch ] || grep --quiet --extended-regexp \
-            '^(src/nimble-docs/|package-lock\.json$|\.github/workflows/main\.yml$)' "$RUNNER_TEMP/changed"; }; then
+          if [ "$main" = true ] && grep --quiet --extended-regexp \
+            '^(src/nimble-docs/|package-lock\.json$|\.github/workflows/main\.yml$)' "$RUNNER_TEMP/changed"; then
             docs=true
           fi
 
@@ -421,13 +427,15 @@ jobs:
   # GitHub runs at most five macOS jobs at a time per account, so one job
   # does all of macOS: Clippy, the Rust tests and the desktop suite, which
   # gate the release, then the speed comparison with the last release and
-  # the bar and panel screenshots, which never do. Saves the macos cache.
+  # the bar and panel screenshots. Publishing waits for those too, but their
+  # result never stops it. Saves the macos cache.
   macos:
     name: macOS
     needs: changes
     if: needs.changes.outputs.macos == 'true'
     runs-on: macos-latest
-    timeout-minutes: 75
+    # About 15 minutes of gating steps, then at most 50 of comparison steps.
+    timeout-minutes: 80
     outputs:
       slower: ${{ steps.timing.outputs.slower }}
     defaults:
@@ -507,7 +515,7 @@ jobs:
         id: compare-builds
         if: needs.changes.outputs.performance == 'true'
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 20
         env:
           CARGO_PROFILE_RELEASE_LTO: 'false'
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
@@ -533,7 +541,7 @@ jobs:
         id: timing
         if: steps.compare-builds.outcome == 'success'
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 15
         working-directory: .
         run: |
           report="$PWD/.playwright-mcp/desktop-tests"
@@ -553,7 +561,7 @@ jobs:
       - name: Capture bar, panel, zone preview and highlight on both builds
         if: ${{ !cancelled() && steps.compare-builds.outcome == 'success' }}
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 15
         run: |
           report="$GITHUB_WORKSPACE/.playwright-mcp/desktop-tests/compare"
           failed=0
@@ -727,6 +735,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          pattern: '*-report'
           path: reports
 
       - name: Open an issue for the slower commits
@@ -862,6 +871,8 @@ jobs:
   edge:
     name: Offer on Edge
     needs: [version, publish]
+    # publish runs past skipped jobs, which would skip this job too.
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
@@ -903,8 +914,8 @@ jobs:
 
   # Builds the Starlight site in src/nimble-docs and deploys it to GitHub
   # Pages (https://kerwincarpede.github.io/nimble/) when it changed since the
-  # last release, or on a run started by hand. Pages must use "GitHub
-  # Actions" as its source:
+  # last release. To deploy it by hand: gh workflow run docs.yml. Pages must
+  # use "GitHub Actions" as its source:
   #   gh api -X POST repos/kerwincarpede/nimble/pages -f build_type=workflow
   docs:
     name: Docs

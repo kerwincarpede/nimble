@@ -265,7 +265,7 @@ The desktop tests need the `desktop-tests` feature, so `cargo clippy --all-targe
 | Desktop tests (X11 and Sway) | Ubuntu 24.04 | `npm run test:desktop` on X11 with Openbox, the cases that change Workspace during a drag again with a compositor and with Xfwm, then the suite in a headless Sway session |
 | Desktop tests (KDE Plasma, GNOME and Hyprland) | Ubuntu 24.04 | Builds the suite once and runs it on KWin 6 and GNOME Shell 50.1 in containers and on Hyprland in a virtual machine. GNOME also runs the Workspace bar cases, then the suite again with the extension from before the bar. A desktop that fails does not stop the others |
 | Desktop tests (Windows) | Windows | `cargo clippy`, `cargo test` and `npm run test:desktop` |
-| macOS | macOS (Apple silicon) | `cargo clippy`, `cargo test` and the desktop suite. Then, without failing the job, it times 90 interleaved Workspace switches on normal builds of this commit and the last release, which counts as slower when the median is over 25% and over 25 ms slower, and captures the bar, Overview panel, zone preview and highlight on test builds of both. Nothing compares the screenshots automatically |
+| macOS | macOS (Apple silicon) | `cargo clippy`, `cargo test` and the desktop suite. Then, without failing the job (publishing waits for it, but its result never stops a release), it times 90 interleaved Workspace switches on normal builds of this commit and the last release, which counts as slower when the median is over 25% and over 25 ms slower, and captures the bar, Overview panel, zone preview and highlight on test builds of both. Nothing compares the screenshots automatically |
 | GNOME Shell 50, 50.1, 51 | Ubuntu 24.04 containers | Checks the extension in headless GNOME Shell when the extension or these checks changed since the last release |
 | Installers | Ubuntu 24.04, Windows, macOS | Calls [`installers.yml`](#packaging) to build signed installers into the draft |
 | Benchmarks | Ubuntu 24.04 | Runs the [benchmarks](#performance-checks) on this commit and the last release with [`compare_benchmarks.py`](../.github/scripts/compare_benchmarks.py). When one is slower, it runs both again and counts only the benchmarks that are slower both times. Never fails the build |
@@ -275,7 +275,7 @@ The desktop tests need the `desktop-tests` feature, so `cargo clippy --all-targe
 
 Each desktop job uploads its reports and screenshots (`desktop-tests-*`, `macos-performance-report`, `benchmark-report`), even when a case fails.
 
-One build runs at a time and is never cancelled. A push that lands meanwhile waits, and a newer push replaces one still waiting, so a burst of merges is built and released once, as its newest commit. When a job fails, fix the cause, or use **Re-run failed jobs** for a flaky one: the draft stays, and the release finishes once the job passes. Publishing deletes drafts that failed builds left behind more than a day ago.
+One build runs at a time and is never cancelled. A push that lands meanwhile waits, and a newer push replaces one still waiting, so a burst of merges is built and released once, as its newest commit. When a job fails, fix the cause, or use **Re-run failed jobs** for a flaky one: the draft stays, and the release finishes once the job passes. Re-run only while no newer build is running or waiting, because a re-run replaces a waiting build; otherwise the next build releases the same commits. Publishing deletes drafts that failed builds left behind more than a day ago.
 
 To run the main build's jobs on a branch before merging, choose the suites. A branch run compares with the commit where it left `main`, publishes nothing, saves no cache and opens no issue:
 
@@ -287,7 +287,7 @@ On a manual run with `macos`, select **Prove the macOS layout check rejects over
 
 ### Caches
 
-GitHub keeps 10 GB of caches per repository. Pull requests read Rust caches but never save them, since a pull request's copy is no use to any other. Each cache has one writer in the main build, which saves it even when the job fails: `linux` (Checks), `linux-desktop` (the Linux desktop jobs), `windows` (Desktop tests (Windows)), `macos` (macOS), `bench` (Benchmarks) and `installers` (each Installers job). The workflow-level `CARGO_*` variables are part of the cache key, so keep them the same in `ci.yml` and `main.yml`, and set any other `CARGO_*` variable on a step, never on a job.
+GitHub keeps 10 GB of caches per repository. Pull requests read Rust caches but never save them, since a pull request's copy is no use to any other. The main build saves each cache when the job that uses it passes, so an early failure cannot store an old cache under a new key: `linux` (Checks), `linux-desktop` (the Linux desktop jobs), `windows` (Desktop tests (Windows)), `macos` (macOS), `bench` (Benchmarks) and `installers` (each Installers job). The workflow-level `CARGO_*` variables are part of the cache key, so keep them the same in `ci.yml` and `main.yml`, and set any other `CARGO_*` variable on a step, never on a job.
 
 GitHub runs at most five macOS jobs at a time per account, so a branch that repeats tests to track down a flaky one holds up every pull request. Run one such probe at a time, name its workflow `Probe` rather than `CI`, give it `timeout-minutes: 20`, and cancel it once it has answered the question.
 
@@ -314,7 +314,7 @@ cd src/nimble-docs
 npm run dev     # or: npm run build, into dist/
 ```
 
-[`.github/workflows/docs.yml`](../.github/workflows/docs.yml) builds the site on pull requests that change it or the lockfile, and the [main build](#main-build) deploys it to GitHub Pages when such a change reaches `main`. Pages uses **GitHub Actions** as its source (`gh api -X POST repos/kerwincarpede/nimble/pages -f build_type=workflow`). `ci.yml` and the main build's release skip changes that touch only docs, so a docs change is never released.
+[`.github/workflows/docs.yml`](../.github/workflows/docs.yml) builds the site on pull requests that change it or the lockfile, and the [main build](#main-build) deploys it to GitHub Pages when such a change reaches `main`. `gh workflow run docs.yml` builds and deploys `main`'s site by hand. Pages uses **GitHub Actions** as its source (`gh api -X POST repos/kerwincarpede/nimble/pages -f build_type=workflow`). `ci.yml` and the main build's release skip changes that touch only docs, so a docs change is never released.
 
 ### One-line installer
 
@@ -351,7 +351,7 @@ gh workflow run main.yml -f bump=minor  # force patch, minor or major
 gh run watch                            # follow it
 ```
 
-A run started by hand waits for the build in progress, and a push that lands while it waits replaces it, so run it again then.
+A run started by hand waits for the build in progress, and a push that lands while it waits replaces it, so run it again then. It refuses to start when `main`'s newest commit is already released: push a new commit first.
 
 A release runs only from `main`, and refuses a commit that is already released. The **Protect release tags** ruleset lets publishing a draft create a `v*` tag, but no one can update or delete one afterwards.
 
