@@ -125,7 +125,7 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
   );
 }
 
-export function DisplayDetails({ display, presets, rules, trial, every, onTry, onEvery, onCancel, onUse, onFollow, onChoose }: {
+export function DisplayDetails({ display, presets, rules, trial, every, onTry, onEvery, onCancel, onUse, onFollow, onChoose, onOpen, onDuplicate }: {
   display: BarDisplayStatus;
   presets: BarPresetSummary[];
   rules?: BarPresetRules;
@@ -134,6 +134,8 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
   onTry: (id: string) => void;
   onEvery: (every: boolean) => void;
   onCancel: () => void;
+  onOpen: (id: string) => void;
+  onDuplicate: (id: string) => void;
   onUse: (id: string, scope: "every" | "only") => void;
   onFollow: () => void;
   onChoose: (id: string) => void;
@@ -158,6 +160,10 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
         {preset?.builtIn && <span className="ws-muted">{trial ? "Preview only" : "Read-only"}</span>}
       </p>
       <p className="ws-muted">{source}</p>
+      {preset && <div className="wp-detail-actions">
+        <button type="button" className="btn sm" onClick={() => onOpen(preset.id)}>{preset.builtIn ? "View preset" : "Edit preset"}</button>
+        {preset.builtIn && <button type="button" className="btn sm" onClick={() => onDuplicate(preset.id)}>Duplicate to edit</button>}
+      </div>}
       {display.fallback && <p className="notice warn" role="status"><Icon name="info" /><span>{display.fallback}</span></p>}
       <div className="wp-detail-actions">
         {display.preset && !trial && <button type="button" className="btn sm" onClick={onFollow}>Follow rule</button>}

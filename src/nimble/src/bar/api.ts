@@ -397,8 +397,8 @@ export interface BarSettingsRequest {
   forget?: string;
   rules?: BarPresetRules;
   /** Duplicates, renames or deletes a preset file. Built-in presets are read-only. */
-  presetFile?: { action: "duplicate"; id: string } | { action: "rename"; id: string; name: string } | { action: "delete"; id: string }
-    | { action: "resetCapsule"; id: string; capsule?: string }
+  presetFile?: { action: "duplicate"; id: string; name?: string } | { action: "rename"; id: string; name: string } | { action: "delete"; id: string }
+    | { action: "resetCapsule"; id: string; capsule?: string; field?: string }
     | { action: "setCapsule"; id: string; capsule: string; settings: Record<string, unknown> }
     | { action: "setBars"; id: string; bars: PresetBar[] }
     | { action: "setStyle"; id: string; style: StoredPreset };

@@ -637,10 +637,14 @@ describe("Panel shape on a preset bar", () => {
   beforeEach(() => mockWindows("bar-local"));
 
   it.each([
-    { layout: "rail-left", side: "left", offset: "inset-inline-start", value: "calc(100% + var(--panel-gap))" },
-    { layout: "rail-right", side: "right", offset: "inset-inline", value: "calc(100% + var(--panel-gap))" },
-    { layout: "bottom", side: "bottom", offset: "inset-block", value: "calc(100% + var(--panel-gap))" },
-  ] as const)("opens a panel beside or above a preset's $side bar, inside its window", async ({ layout, side, offset, value }) => {
+    { layout: "capsules", side: "top", length: "floating", offset: "inset-block-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "capsules", side: "top", length: "islands", offset: "inset-block-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "capsules", side: "top", length: "fit", offset: "inset-block-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "full", side: "top", length: "full", offset: "inset-block-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "rail-left", side: "left", length: "floating", offset: "inset-inline-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "rail-right", side: "right", length: "floating", offset: "inset-inline", value: "calc(100% + var(--panel-gap))" },
+    { layout: "bottom", side: "bottom", length: "floating", offset: "inset-block", value: "calc(100% + var(--panel-gap))" },
+  ] as const)("opens a panel past a preset's $side $layout bar, inside its window", async ({ layout, side, length, offset, value }) => {
     const removeCss = applyCss("src/bar/bar.css", "src/bar/panels/panels.css");
     try {
       const base = displayState(3, false, layout, [{ id: "cpu", enabled: true }]);
@@ -649,7 +653,7 @@ describe("Panel shape on a preset bar", () => {
         panel: systemPanel,
         display: {
           ...base.display,
-          shape: { side, length: "floating", thickness: 44, margin: 8, radius: 14, align: "centre", finish: "plain", start: ["workspaces"], centre: [], end: ["cpu"] },
+          shape: { side, length, thickness: 44, margin: 8, radius: 14, align: "centre", finish: "plain", start: ["workspaces"], centre: [], end: ["cpu"] },
         },
       };
       mockCommands({ bar_state: () => state, system_reading: () => systemReading });
@@ -658,7 +662,7 @@ describe("Panel shape on a preset bar", () => {
       expect(dialog.closest("main")).toHaveClass("bar-preset", `bar-${layout}`);
       expect(getComputedStyle(dialog).getPropertyValue(offset)).toContain(value);
       const bar = getComputedStyle(dialog.closest("main")!);
-      if (side === "bottom") expect(bar.height).toBe("calc(var(--preset-margin) + var(--preset-thickness))");
+      if (side === "bottom" || side === "top") expect(bar.height).toBe("calc(var(--preset-margin) + var(--preset-thickness))");
       else expect(bar.width).toBe("var(--preset-thickness)");
     } finally {
       removeCss();

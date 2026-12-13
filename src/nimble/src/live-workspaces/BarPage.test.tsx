@@ -25,6 +25,12 @@ function Harness({ onOpen }: { onOpen: (page: Page) => void }) {
 
 const page = (onOpen: (page: Page) => void = () => {}) => <ToastProvider><Harness onOpen={onOpen} /></ToastProvider>;
 
+/** Opens a preset's own page from the preset list, then one of its sections. */
+async function openPreset(user: ReturnType<typeof userEvent.setup>, name: string, section?: string) {
+  await user.click(await screen.findByRole("button", { name: new RegExp(`^(Edit|View) ${name}$`) }));
+  if (section) await user.click(screen.getByRole("button", { name: section }));
+}
+
 it("reads the macOS preference and persists the Workspace bar switch", async () => {
   const user = userEvent.setup();
   let enabled = false;
@@ -89,9 +95,10 @@ it("keeps quick changes made before the first one is saved, and writes them one 
       writing -= 1;
     }
     layoutNotice = request.layoutNotice ?? layoutNotice;
-    return { enabled: true, menuBarAutoHide: true, displays, layoutNotice };
+    return { enabled: true, menuBarAutoHide: true, displays, layoutNotice, barPresets: [{ id: "studio", name: "Studio", builtIn: false }] };
   } });
   render(page());
+  await openPreset(user, "Studio", "Motion");
   await user.click(await screen.findByRole("radio", { name: "All layouts" }));
   fireEvent.change(screen.getByRole("slider", { name: "Stays for" }), { target: { value: "1800" } });
   for (let write = 0; write < 2; write += 1) {
@@ -107,9 +114,10 @@ it("turns layout changes off and on, and picks their style and how long they sta
   let layoutNotice = { enabled: true, style: "drop" as "drop" | "bar" | "all", stayMs: 1200 };
   const calls = mockCommands({ bar_settings: (request) => {
     layoutNotice = request.layoutNotice ?? layoutNotice;
-    return { enabled: true, menuBarAutoHide: true, displays: [], layoutNotice };
+    return { enabled: true, menuBarAutoHide: true, displays: [], layoutNotice, barPresets: [{ id: "studio", name: "Studio", builtIn: false }] };
   } });
   render(page());
+  await openPreset(user, "Studio", "Motion");
   await user.click(await screen.findByRole("radio", { name: "All layouts" }));
   await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { layoutNotice: { enabled: true, style: "all", stayMs: 1200 } } }));
   expect(screen.getByText(/^Tiles, Accordion, Scrolling and Zones drop/)).toBeInTheDocument();
@@ -127,10 +135,12 @@ it("adds and removes integrations as accounts and saves the check interval", asy
   const user = userEvent.setup();
   resetSettings({ aiUsage: { refreshCommand: "old --write", display: "byProvider" } });
   const calls = mockCommands({
-    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [] }),
+    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "studio", name: "Studio", builtIn: false }] }),
     runtime_request: () => ({ revision: "r1" }),
   });
   render(page());
+  await openPreset(user, "Studio");
+  await user.click(screen.getByRole("button", { name: "AI usage" }));
   const interval = await screen.findByRole("combobox", { name: "Check interval" });
   const saved = (accounts: unknown[], intervalMinutes: number) => ({
     cmd: "runtime_request",
@@ -161,10 +171,12 @@ it("offers By provider by default and keeps old provider selections as accounts"
   const user = userEvent.setup();
   resetSettings({ aiUsage: { providers: ["codex"], intervalMinutes: 15 } });
   const calls = mockCommands({
-    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [] }),
+    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "studio", name: "Studio", builtIn: false }] }),
     runtime_request: () => ({ revision: "r1" }),
   });
   render(page());
+  await openPreset(user, "Studio");
+  await user.click(screen.getByRole("button", { name: "AI usage" }));
   const group = await screen.findByRole("radiogroup", { name: "AI usage display" });
   expect(within(group).getByRole("radio", { name: "By provider" })).toHaveAttribute("aria-checked", "true");
   expect(screen.getByText("Each account’s mark and its lowest remaining balance.")).toBeInTheDocument();
@@ -224,7 +236,7 @@ it("lists the bar presets and names each preset file Nimble skipped", async () =
   render(page());
   const list = await screen.findByRole("list", { name: "Bar presets" });
   const items = within(list).getAllByRole("listitem");
-  expect(items.map((item) => item.textContent)).toEqual(["NotchBuilt-inDuplicate", "StudioDuplicateRenameDelete"]);
+  expect(items.map((item) => item.textContent)).toEqual(["NotchBuilt-inViewDuplicate", "StudioEditDuplicateRenameDelete"]);
   expect(screen.getByText(/Nimble skipped/).closest("p")).toHaveTextContent("Nimble skipped presets/broken.toml: expected a table");
 });
 
@@ -261,6 +273,7 @@ it("searches the capsules and says how many presets use each and which reach the
     }),
   });
   render(page());
+  await openPreset(user, "Notch");
   const list = await screen.findByRole("list", { name: "Capsules" });
   const row = (name: string) => within(list).getByText(name).closest("li")!;
   expect(row("Workspaces")).toHaveTextContent("In 2 presets");
@@ -271,7 +284,7 @@ it("searches the capsules and says how many presets use each and which reach the
   expect(within(list).getAllByRole("listitem").map((item) => item.firstChild?.textContent)).toEqual(["Clock"]);
 });
 
-it("filters the capsules to those in a preset or those that use the network", async () => {
+it("groups the capsules by category and filters them to those in use or one category", async () => {
   const user = userEvent.setup();
   mockCommands({
     bar_settings: () => ({
@@ -280,13 +293,14 @@ it("filters the capsules to those in a preset or those that use the network", as
     }),
   });
   render(page());
+  await openPreset(user, "Strip");
   const list = await screen.findByRole("list", { name: "Capsules" });
   const names = () => within(list).queryAllByRole("listitem").map((item) => item.firstChild?.firstChild?.textContent);
-  await user.click(screen.getByRole("button", { name: "In a preset" }));
-  expect(screen.getByRole("button", { name: "In a preset" })).toHaveAttribute("aria-pressed", "true");
-  expect(names()).toEqual(expect.arrayContaining(["Workspaces", "Clock"]));
-  expect(names()).toHaveLength(2);
-  await user.click(screen.getByRole("button", { name: "Uses the network" }));
+  expect(within(list).getByText("System")).toBeInTheDocument();
+  expect(names()).toEqual(expect.arrayContaining(["Focus", "Network"]));
+  await choose(user, screen.getByRole("combobox", { name: "Show capsules" }), "In use");
+  expect(names()).toEqual(["Workspaces", "Clock"]);
+  await choose(user, screen.getByRole("combobox", { name: "Show capsules" }), "Work");
   expect(names()).toEqual(["AI usage"]);
 });
 
@@ -302,8 +316,9 @@ it("shows only the capsules a preset overrides, and names those presets", async 
     }),
   });
   render(page());
+  await openPreset(user, "Studio");
   const list = await screen.findByRole("list", { name: "Capsules" });
-  await user.click(screen.getByRole("button", { name: "Overridden only" }));
+  await choose(user, screen.getByRole("combobox", { name: "Show capsules" }), "Overridden only");
   const items = within(list).getAllByRole("listitem");
   expect(items).toHaveLength(1);
   expect(items[0]).toHaveTextContent("AI usage");
@@ -351,15 +366,16 @@ it("resets a custom preset's capsule, or all its capsules, to the shared setting
     },
   });
   render(page());
+  await user.click(await screen.findByRole("button", { name: "Reset all capsules in Studio to shared" }));
+  await openPreset(user, "Studio");
   await user.click(await screen.findByRole("button", { name: "Reset AI usage in Studio to shared" }));
-  await user.click(screen.getByRole("button", { name: "Reset all capsules in Studio to shared" }));
   await waitFor(() => expect(changes).toEqual([
-    { action: "resetCapsule", id: "studio", capsule: "aiUsage" },
     { action: "resetCapsule", id: "studio" },
+    { action: "resetCapsule", id: "studio", capsule: "aiUsage" },
   ]));
 });
 
-it("changes AI usage settings for every preset or over them for one custom preset", async () => {
+it("changes AI usage settings for every preset or over them for the open custom preset", async () => {
   const user = userEvent.setup();
   const requests: unknown[] = [];
   mockCommands({
@@ -372,18 +388,23 @@ it("changes AI usage settings for every preset or over them for one custom prese
     },
   });
   render(page());
+  await openPreset(user, "Studio");
+  await user.click(screen.getByRole("button", { name: "AI usage" }));
   const settings = await screen.findByRole("group", { name: "AI usage settings" });
+  expect(within(settings).getByRole("button", { name: "This preset" })).toHaveAttribute("aria-pressed", "true");
   expect(within(settings).getByRole("combobox", { name: "AI usage check interval" })).toHaveTextContent("10 min");
-  await choose(user, within(settings).getByRole("combobox", { name: "AI usage display" }), "Lowest balance");
-  await choose(user, within(settings).getByRole("combobox", { name: "Change AI usage for" }), "This preset: Studio");
+  expect(within(settings).getAllByText("Using shared")).toHaveLength(2);
   await choose(user, within(settings).getByRole("combobox", { name: "AI usage check interval" }), "2 min");
+  await user.click(within(settings).getByRole("button", { name: "Shared defaults" }));
+  expect(within(settings).getByText("Changes apply to every preset that uses these defaults.")).toBeInTheDocument();
+  await choose(user, within(settings).getByRole("combobox", { name: "AI usage display" }), "Lowest balance");
   await waitFor(() => expect(requests).toEqual([
-    { capsule: "aiUsage", settings: { display: "lowest" } },
     { action: "setCapsule", id: "studio", capsule: "aiUsage", settings: { intervalMinutes: 2 } },
+    { capsule: "aiUsage", settings: { display: "lowest" } },
   ]));
 });
 
-it("shows a preset's own AI usage settings and changes the accounts it shows", async () => {
+it("marks the AI usage fields a preset overrides, resets one to shared and changes the accounts it shows", async () => {
   const user = userEvent.setup();
   const requests: unknown[] = [];
   resetSettings({ aiUsage: { accounts: [{ id: "work", provider: "claude", nickname: "Work" }, { id: "home", provider: "codex", nickname: "Home" }] } });
@@ -394,29 +415,35 @@ it("shows a preset's own AI usage settings and changes the accounts it shows", a
         enabled: true, menuBarAutoHide: true, displays: [], shared: { aiUsage: { intervalMinutes: 10, display: "lowest" } },
         barPresets: [
           { id: "studio", name: "Studio", builtIn: false, overridden: ["aiUsage"], overrides: { aiUsage: { intervalMinutes: 1, accounts: ["work"] } } },
-          { id: "desk", name: "Desk", builtIn: false },
+          { id: "notch", name: "Notch", builtIn: true },
         ],
       };
     },
   });
   render(page());
+  await openPreset(user, "Studio");
+  await user.click(screen.getByRole("button", { name: "AI usage" }));
   const settings = await screen.findByRole("group", { name: "AI usage settings" });
   const accounts = within(settings).getByRole("group", { name: "Accounts AI usage shows" });
-  expect(within(accounts).getByRole("checkbox", { name: /Home/ })).toBeChecked();
-  expect(within(settings).getByRole("combobox", { name: "AI usage display" })).toHaveTextContent("Lowest balance");
-  await choose(user, within(settings).getByRole("combobox", { name: "Change AI usage for" }), "This preset: Studio");
   expect(within(settings).getByRole("combobox", { name: "AI usage check interval" })).toHaveTextContent("1 min");
   expect(within(settings).getByRole("combobox", { name: "AI usage display" })).toHaveTextContent("Lowest balance");
   expect(within(accounts).getByRole("checkbox", { name: /Home/ })).not.toBeChecked();
-  expect(within(settings).getAllByText("This preset")).toHaveLength(2);
+  expect(within(settings).getByText("Shared: 10 min", { exact: false }).closest("p")).toHaveTextContent("Overridden · Shared: 10 min");
+  expect(within(settings).getAllByText("Overridden")).toHaveLength(2);
   await user.click(within(accounts).getByRole("checkbox", { name: /Home/ }));
-  await choose(user, within(settings).getByRole("combobox", { name: "Change AI usage for" }), "This preset: Desk");
-  expect(within(settings).getByRole("combobox", { name: "AI usage check interval" })).toHaveTextContent("10 min");
-  expect(within(settings).queryByText("This preset")).not.toBeInTheDocument();
-  await user.click(within(accounts).getByRole("checkbox", { name: /Work/ }));
+  await user.click(within(settings).getAllByRole("button", { name: "Reset to shared" })[0]);
+  await user.click(within(settings).getByRole("button", { name: "Reset all AI usage settings in Studio" }));
+  await user.click(screen.getByRole("button", { name: "Back to displays" }));
+  await openPreset(user, "Notch");
+  await user.click(screen.getByRole("button", { name: "AI usage" }));
+  const locked = await screen.findByRole("group", { name: "AI usage settings" });
+  expect(within(locked).getByRole("button", { name: "Shared defaults" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(within(locked).getByRole("button", { name: "This preset" }));
+  expect(within(locked).getByRole("combobox", { name: "AI usage check interval" })).toBeDisabled();
   await waitFor(() => expect(requests).toEqual([
     { action: "setCapsule", id: "studio", capsule: "aiUsage", settings: { accounts: ["work", "home"] } },
-    { action: "setCapsule", id: "desk", capsule: "aiUsage", settings: { accounts: ["home"] } },
+    { action: "resetCapsule", id: "studio", capsule: "aiUsage", field: "intervalMinutes" },
+    { action: "resetCapsule", id: "studio", capsule: "aiUsage" },
   ]));
 });
 
@@ -438,14 +465,22 @@ it("moves a capsule to another bar, adds a bar and keeps built-in presets read-o
     },
   });
   render(page());
+  await openPreset(user, "Studio");
   const editor = await screen.findByRole("group", { name: "Bars in Studio" });
   expect(within(within(editor).getByRole("list", { name: "Left bar · Bottom" })).getByText("Clock")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Bar" }));
   await waitFor(() => expect(within(editor).getByRole("region", { name: "Top bar" })).toBeInTheDocument());
-  await choose(user, within(editor).getByRole("combobox", { name: "Move Clock to" }), "Top bar · Right");
+  await user.click(within(editor).getByRole("button", { name: "Clock" }));
+  await choose(user, screen.getByRole("combobox", { name: "Move Clock to" }), "Top bar · Right");
   await waitFor(() => expect(within(within(editor).getByRole("list", { name: "Top bar · Right" })).getByText("Clock")).toBeInTheDocument());
-  await choose(user, within(editor).getByRole("combobox", { name: "Move Front app to" }), "Remove from preset");
-  await choose(user, screen.getByRole("combobox", { name: "Add a capsule" }), "Battery");
+  await user.click(within(editor).getByRole("button", { name: "Front app" }));
+  await choose(user, screen.getByRole("combobox", { name: "Move Front app to" }), "Remove from preset");
+  await user.click(within(editor).getByRole("button", { name: "Add a capsule to the Left bar" }));
+  const catalogue = screen.getByRole("dialog", { name: "Capsules" });
+  expect(within(catalogue).getByRole("searchbox", { name: "Search capsules" })).toHaveFocus();
+  await user.click(within(catalogue).getByRole("switch", { name: "Show Battery in Studio" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Capsules" })).not.toBeInTheDocument();
   await waitFor(() => expect(requests).toHaveLength(4));
   expect(requests[requests.length - 1]).toEqual({ action: "setBars", id: "studio", bars: [
     { edge: "left", length: "full", start: ["workspaces"], centre: [], end: ["battery"] },
@@ -465,6 +500,7 @@ it("keeps Outer side away from Left and Right bars, which it could land on", asy
     },
   });
   render(page());
+  await openPreset(user, "Studio");
   const editor = await screen.findByRole("group", { name: "Bars in Studio" });
   await user.click(screen.getByRole("button", { name: "Bar" }));
   await user.click(screen.getByRole("button", { name: "Bar" }));
@@ -479,10 +515,16 @@ it("keeps Outer side away from Left and Right bars, which it could land on", asy
 
 it("asks to duplicate a built-in preset before editing it", async () => {
   mockCommands({
-    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "notch", name: "Notch", builtIn: true }] }),
+    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "notch", name: "Notch", builtIn: true, bars: [{ edge: "top", length: "floating" }] }] }),
   });
+  const user = userEvent.setup();
   render(page());
-  expect(await screen.findByText(/Duplicate one to change its bars and capsules/)).toBeInTheDocument();
+  await openPreset(user, "Notch");
+  expect(screen.getByRole("heading", { name: "Notch" })).toBeInTheDocument();
+  expect(screen.getByText("Read-only")).toBeInTheDocument();
+  expect(screen.getByText(/Duplicate this preset to change its settings/)).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Edge of bar 1" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Duplicate to edit" })).toBeEnabled();
 });
 
 it("changes a custom preset's glass and motion", async () => {
@@ -498,7 +540,7 @@ it("changes a custom preset's glass and motion", async () => {
     },
   });
   render(page());
-  await user.click(await screen.findByText("Motion"));
+  await openPreset(user, "Studio", "Motion");
   const speed = screen.getByLabelText("Speed");
   expect(speed).toHaveValue("1.5");
   fireEvent.change(speed, { target: { value: "0.5" } });
@@ -517,6 +559,7 @@ it("drags a capsule into another zone", async () => {
     },
   });
   render(page());
+  await openPreset(userEvent.setup(), "Studio");
   const editor = await screen.findByRole("group", { name: "Bars in Studio" });
   const data = new Map<string, string>();
   const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), getData: (type: string) => data.get(type) ?? "",
@@ -572,12 +615,16 @@ it("draws the displays where they sit, selects the main one, and says why each s
   await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { display: { id: "macbook", preset: "islands" } } }));
 });
 
-it("starts a new preset from the page header", async () => {
+it("names a new preset from the page header", async () => {
   const user = userEvent.setup();
   const calls = mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: OFFICE, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES }) });
   render(page());
   await user.click(await screen.findByRole("button", { name: "New preset" }));
-  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { presetFile: { action: "duplicate", id: "floating-bar" } } }));
+  const dialog = screen.getByRole("dialog", { name: "New preset" });
+  expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
+  await user.type(within(dialog).getByRole("textbox", { name: "Preset name" }), "Studio desk{Enter}");
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { presetFile: { action: "duplicate", id: "floating-bar", name: "Studio desk" } } }));
+  expect(screen.queryByRole("dialog", { name: "New preset" })).not.toBeInTheDocument();
 });
 
 it("tries a preset on one display or every display, then uses it for every display of that kind", async () => {
@@ -633,4 +680,36 @@ it("says why a display falls back to another preset", async () => {
   });
   render(page());
   expect((await screen.findByText(/can only show a floating bar/)).closest("p")).toHaveAttribute("role", "status");
+});
+
+it("opens the selected display's preset as its own page, read-only when built in", async () => {
+  const user = userEvent.setup();
+  const calls = mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: OFFICE, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES }) });
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "View preset" }));
+  expect(screen.getByRole("heading", { name: "Islands" })).toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Preset sections" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Capsule list" })).toBeInTheDocument();
+  expect(screen.getByRole("complementary", { name: "Capsule settings" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Duplicate to edit" }));
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { presetFile: { action: "duplicate", id: "islands" } } }));
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(await screen.findByRole("button", { name: "Duplicate to edit" })).toBeInTheDocument();
+});
+
+it("changes a bar's thickness, gap and margin in its bar settings", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  mockCommands({
+    bar_settings: (request) => {
+      if (request.presetFile) requests.push(request.presetFile);
+      return { enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "studio", name: "Studio", builtIn: false, bars: [{ edge: "outer", length: "floating" }] }] };
+    },
+  });
+  render(page());
+  await openPreset(user, "Studio");
+  await user.click(screen.getByText(/^Bar settings · 44 px · 8 px to windows/));
+  expect(screen.getByText("Use the fallback on a middle display, which has no outer side.")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("slider", { name: "Thickness of bar 1" }), { target: { value: "50" } });
+  await waitFor(() => expect(requests).toEqual([{ action: "setBars", id: "studio", bars: [{ edge: "outer", length: "floating", thickness: 50 }] }]));
 });

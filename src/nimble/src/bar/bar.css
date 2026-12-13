@@ -557,3 +557,7 @@
   border: 0;
   background: transparent;
 }
+
+/* A top preset bar opens its panels just past its own margin and thickness,
+   whatever older layout class it carries. */
+.workspace-bar.bar-preset[data-side="top"] .bar-panel { inset-block-start: calc(100% + var(--panel-gap)); }

@@ -480,9 +480,11 @@ pub fn new_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum FileChange {
-    /// Copies any preset to a new custom file named "<name> copy".
+    /// Copies any preset to a new custom file named `name`, or "<name> copy".
     Duplicate {
         id: String,
+        #[serde(default)]
+        name: Option<String>,
     },
     Rename {
         id: String,
@@ -492,10 +494,13 @@ pub enum FileChange {
         id: String,
     },
     /// Drops a custom preset's overrides of one capsule, or of every capsule
-    /// when `capsule` is `None`, so it uses the shared settings again.
+    /// when `capsule` is `None`, so it uses the shared settings again. With
+    /// `field`, drops only that one field of the capsule.
     ResetCapsule {
         id: String,
         capsule: Option<String>,
+        #[serde(default)]
+        field: Option<String>,
     },
     /// Sets fields of one capsule in a custom preset, over the shared settings.
     SetCapsule {
@@ -577,9 +582,12 @@ pub fn change_file(
     change: FileChange,
 ) -> Result<String, String> {
     match change {
-        FileChange::Duplicate { id } => {
+        FileChange::Duplicate { id, name } => {
             let entry = catalogue.get(&id).ok_or("That preset no longer exists.")?;
-            let name = format!("{} copy", entry.preset.name);
+            let name = name
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| format!("{} copy", entry.preset.name));
             let new = new_id(&name, |taken| {
                 catalogue.get(taken).is_some()
                     || folder(config_folder).join(format!("{taken}.toml")).exists()
@@ -605,13 +613,21 @@ pub fn change_file(
             write(config_folder, &id, &preset)?;
             Ok(id)
         }
-        FileChange::ResetCapsule { id, capsule } => {
+        FileChange::ResetCapsule { id, capsule, field } => {
             let mut preset = custom(catalogue, &id)?.preset.clone();
-            match capsule {
-                Some(capsule) => {
+            match (capsule, field) {
+                (Some(capsule), Some(field)) => {
+                    if let Some(own) = preset.overrides.get_mut(&capsule) {
+                        own.remove(&field);
+                        if own.is_empty() {
+                            preset.overrides.remove(&capsule);
+                        }
+                    }
+                }
+                (Some(capsule), None) => {
                     preset.overrides.remove(&capsule);
                 }
-                None => preset.overrides.clear(),
+                (None, _) => preset.overrides.clear(),
             }
             write(config_folder, &id, &preset)?;
             Ok(id)
@@ -784,6 +800,59 @@ mod tests {
     }
 
     #[test]
+    fn a_new_preset_takes_the_name_it_is_given() {
+        let config = tempfile::tempdir().unwrap();
+        let id = change_file(
+            config.path(),
+            &load(config.path()),
+            FileChange::Duplicate {
+                id: "floating-bar".into(),
+                name: Some(" Studio desk ".into()),
+            },
+        )
+        .unwrap();
+        let catalogue = load(config.path());
+        let made = catalogue.get(&id).unwrap();
+        assert_eq!(made.preset.name, "Studio desk");
+        assert!(!made.built_in);
+    }
+
+    #[test]
+    fn a_custom_preset_resets_one_field_of_a_capsule_to_the_shared_setting() {
+        let config = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(folder(config.path())).unwrap();
+        std::fs::write(
+            folder(config.path()).join("studio.toml"),
+            "type = \"bar\"\nname = \"Studio\"\n[overrides.aiUsage]\nintervalMinutes = 5\ndisplay = \"lowest\"\n",
+        )
+        .unwrap();
+        let reset = |field: &str| {
+            change_file(
+                config.path(),
+                &load(config.path()),
+                FileChange::ResetCapsule {
+                    id: "studio".into(),
+                    capsule: Some("aiUsage".into()),
+                    field: Some(field.into()),
+                },
+            )
+            .unwrap();
+            load(config.path())
+                .get("studio")
+                .unwrap()
+                .preset
+                .overrides
+                .clone()
+        };
+        let left = reset("intervalMinutes");
+        assert_eq!(left["aiUsage"].keys().collect::<Vec<_>>(), ["display"]);
+        assert!(
+            reset("display").is_empty(),
+            "a capsule with no fields of its own is gone"
+        );
+    }
+
+    #[test]
     fn a_custom_preset_resets_one_capsule_or_all_to_the_shared_settings() {
         let config = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(folder(config.path())).unwrap();
@@ -799,6 +868,7 @@ mod tests {
                 FileChange::ResetCapsule {
                     id: "studio".into(),
                     capsule: capsule.map(str::to_string),
+                    field: None,
                 },
             )
             .unwrap();
@@ -835,7 +905,8 @@ mod tests {
                 &load(config.path()),
                 FileChange::ResetCapsule {
                     id: "notch".into(),
-                    capsule: None
+                    capsule: None,
+                    field: None,
                 },
             )
             .is_err()
@@ -850,6 +921,7 @@ mod tests {
             &load(config.path()),
             FileChange::Duplicate {
                 id: "outer-rail".into(),
+                name: None,
             },
         )
         .unwrap();
@@ -936,6 +1008,7 @@ mod tests {
             &load(config.path()),
             FileChange::Duplicate {
                 id: "outer-rail".into(),
+                name: None,
             },
         )
         .unwrap();

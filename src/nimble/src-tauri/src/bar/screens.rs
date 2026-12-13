@@ -823,6 +823,30 @@ mod tests {
     }
 
     #[test]
+    fn side_by_side_displays_on_outer_rail_reserve_their_outer_edges() {
+        let areas = vec![
+            DisplayArea {
+                primary: false,
+                ..placed("left", "WEST", 0.0, 1280.0)
+            },
+            placed("right", "EAST", 1280.0, 1280.0),
+        ];
+        let screens = plan_for(areas, &BarSettings::default());
+        let screen = |id: &str| screens.iter().find(|s| s.display.id == id).unwrap();
+        let (west, east) = (screen("left"), screen("right"));
+        assert_eq!(
+            (west.display.layout, east.display.layout),
+            (Layout::RailLeft.name(), Layout::RailRight.name())
+        );
+        assert_eq!(west.reservation.left, Some(52), "the west rail's room");
+        assert_eq!(east.frame.x + east.frame.width, 2560.0, "on the east edge");
+        // Reservations are desktop edges: the east rail keeps windows left
+        // of 2560 - 44 - 8, though it is not the main display.
+        assert_eq!(east.reservation.right, Some(2508));
+        assert_eq!(east.reservation.left, None, "and only its outer side");
+    }
+
+    #[test]
     fn a_full_length_top_bar_is_as_thick_as_its_preset_says() {
         let saved: BarSettings = serde_json::from_value(serde_json::json!({
             "displays": { "left": { "preset": "strip" }, "right": { "preset": "frame" } }

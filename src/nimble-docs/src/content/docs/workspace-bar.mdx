@@ -91,7 +91,7 @@ With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#key-styles), pre
 
 ### Set up AI usage
 
-1. Open **Workspaces → Workspace bar**. Under **AI usage**, choose **Add account** and pick an integration. Repeat to track more than one Codex subscription.
+1. Open **Workspaces → Workspace bar**, open any preset and select **AI usage** in its capsule list. Choose **Add account** and pick an integration. Repeat to track more than one Codex subscription.
 2. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead. Claude, GitHub Copilot and Antigravity use your existing Claude Code, GitHub CLI and Antigravity CLI sign-ins.
 3. Adding your first account turns the reading on. If you've already changed a display's readings, select it on **Displays** and turn on **AI usage** under **Workspace bar**.
 4. Back on **Workspace bar**, choose **By provider** for one ring per provider, or **Lowest balance** for a single ring with the lowest balance of all. A provider's ring shows its shortest limit, such as a five-hour session, unless another limit has already run out.
@@ -112,7 +112,7 @@ Open the panel to see usage by limit and reset time where available. A mark on e
 
 ### Layout changes
 
-When you change layouts, the bar can briefly show the change at the notch or at the top centre of a display without one. Open **Workspaces → Workspace bar** and find **Layout changes**. Use **Show layout changes** to turn notices on or off, and the **Stays for** slider to set how long they stay visible, from 0.5 to 5 seconds. They start on, as **Drop**, for 1.2 seconds.
+When you change layouts, the bar can briefly show the change at the notch or at the top centre of a display without one. Open **Workspaces → Workspace bar**, open any preset and choose **Motion**, then find **Layout changes**. Use **Show layout changes** to turn notices on or off, and the **Stays for** slider to set how long they stay visible, from 0.5 to 5 seconds. They start on, as **Drop**, for 1.2 seconds.
 
 | Style | What you see |
 | --- | --- |
@@ -145,9 +145,15 @@ The details say whether the display **Follows rule** or has an **Override**. Cho
 
 Until you save a preset, a display keeps hiding the readings you turned off before presets.
 
-Choose **New preset** at the top of the page, or **Duplicate** beside any preset, to copy one into a file you can change. Your own presets also have **Rename** and **Delete**, and **Reset all** when they override a capsule's shared settings.
+Choose **New preset** at the top of the page and name it to start from a copy of **Floating bar**, or **Duplicate** beside any preset to copy it into a file you can change. Your own presets also have **Rename** and **Delete**, and **Reset all** when they override a capsule's shared settings.
 
-**Capsules** lists every capsule the bar can show, with a search field and filters for **In a preset**, **Overridden only** and **Uses the network**. Each says how many presets use it and which presets override its shared settings; **Reset to shared** drops one of your presets' overrides. **Uses the network** marks AI usage.
+### Edit a preset
+
+Choose **View preset** or **Edit preset** in a display's details, or **View** or **Edit** beside a preset, to open it as its own page. Built-in presets open read-only; choose **Duplicate to edit** to change a copy. The page has three parts under **Bars and capsules**:
+
+- **Capsules** on the left lists every capsule by category, with a search field and a filter for **Enabled**, **Overridden only**, **In use** or one category. Each says how many presets use it, and the switch adds it to the preset or takes it out. **Catalogue**, or **+ Capsule** on a bar, opens the same list as a dialog that adds to the bar you choose. **Uses the network** marks AI usage.
+- Each bar in the middle has its **Edge**, **Length** and **Bar settings**: thickness, gap to windows, margin and corner radius or style, fallback for **Outer side**, alignment for **Fit to content**, and readings on the main display only. Drag a capsule between zones, or select it and use **Move to** beside it.
+- The selected capsule's settings sit on the right. For AI usage, choose **This preset** or **Shared defaults**. A field this preset overrides says **Overridden · Shared:** with the shared value, and **Reset to shared** drops that override. The accounts and their sign-ins apply to every preset.
 
 The bar draws each preset as it is designed. **Floating** is one bar inset by its margin with round corners, **Full length** runs edge to edge, **Islands** floats each group on its own, and **Fit to content** is one pill as long as its capsules at its alignment. A rail shows the Workspaces down its top, the front app in the middle and readings with the clock, hours over minutes, at the bottom. With **Readings on main display only**, as in **Outer rail**, other displays' rails leave the readings out. A rail stops short of a top or bottom bar in the same preset. Every bar keeps tiled windows its margin, thickness and gap away. A bottom bar opens its panels upward, and a rail opens them beside it.
 
@@ -155,7 +161,7 @@ A preset with several bars, such as **Top and bottom**, shows each on its own ed
 
 ### Change a preset's look
 
-Your own presets have their own glass, type and motion under **Glass and type** and **Motion** in **Edit a preset**. Built-in presets are read-only, so choose **Duplicate** first.
+Your own presets have their own glass, type and motion under **Glass and type** and **Motion** at the top of the preset's page. Built-in presets are read-only, so choose **Duplicate** first.
 
 - **Layout** sets the Glass or Black theme, capsule grouping and alignment, rail position and dividers.
 - **Notch and Workspaces** places the Workspace numbers, changes the current Workspace marker and adjusts the notch shape, camera gap and slots.
