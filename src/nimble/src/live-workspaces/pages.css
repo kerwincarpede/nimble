@@ -178,6 +178,42 @@
 .wp-bar-hero .bp { height: 118px; border-radius: 0; }
 .wp-bar-hero.off .bp > :not(.bp-wall) { opacity: 0; }
 .wp-bar-off { position: absolute; inset: 0; display: grid; place-items: center; color: var(--glass-ink); font-size: 13px; }
+.wp-bar-hero-tools { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 10px; }
+.wp-bar-look-name { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 999px; background: rgb(10 12 24 / 45%); color: #fff; font-size: 12px; font-weight: 550; }
+.wp-bar-look-name .badge { color: rgb(255 255 255 / 75%); border-color: rgb(255 255 255 / 35%); }
+.wp-bar-hero-tools .btn { background: var(--bg); }
+.wp-head-switch { color: var(--ink-2); font-size: 12.5px; }
+.wp-bar-menu { display: flex; align-items: center; gap: 10px; }
+.wp-bar-menu > span { flex: 1; }
+.ln-styles { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ln-styles legend { padding: 0; margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.ln-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ln-choice { display: grid; gap: 7px; padding: 7px 7px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer; font-size: 12.5px; font-weight: 550; }
+.ln-choice:has(input:checked) { border-color: var(--accent-edge); background: var(--accent-soft); }
+.ln-choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ln-choice > span:last-child { display: flex; align-items: center; gap: 6px; }
+.ln-choice input { margin: 0; accent-color: var(--accent); }
+.ln-pic { position: relative; display: block; height: 54px; overflow: hidden; border-radius: 7px; background: linear-gradient(100deg, var(--bar-wall-a), var(--bar-wall-b) 45%, var(--bar-wall-c)); }
+.ln-notch { position: absolute; top: 0; left: 50%; width: 38%; height: 9px; transform: translateX(-50%); border-radius: 0 0 6px 6px; background: #000; }
+.ln-tab { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 7px; background: #000; color: #fff; font-size: 9px; font-weight: 600; white-space: nowrap; }
+.ln-tab.wide { gap: 5px; padding: 4px 6px; }
+.ln-bar { position: absolute; inset: 0 0 auto; height: 13px; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 5px; background: rgb(10 12 24 / 55%); }
+.ln-name { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; height: 9px; border-radius: 3px; background: #fff; color: #000; font-size: 7px; font-weight: 700; }
+.ln-dots { width: 22%; height: 4px; border-radius: 2px; background: rgb(255 255 255 / 45%); }
+.ln-glyph { position: relative; display: inline-block; flex: none; width: 13px; height: 9px; border: 1px solid rgb(255 255 255 / 55%); border-radius: 2px; }
+.ln-name .ln-glyph { width: 9px; height: 6px; border-color: #000; }
+.ln-glyph.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ln-name .ln-glyph.on { border-color: #000; box-shadow: none; }
+.ln-glyph b { position: absolute; background: currentColor; opacity: .7; }
+.ln-glyph.tiles b:first-child { left: 50%; top: 0; bottom: 0; width: 1px; }
+.ln-glyph.tiles b:last-child { left: 50%; right: 0; top: 50%; height: 1px; }
+.ln-glyph.accordion b:first-child { left: 25%; top: 0; bottom: 0; width: 1px; }
+.ln-glyph.accordion b:last-child { left: 45%; top: 0; bottom: 0; width: 1px; }
+.ln-glyph.scrolling b:first-child { left: 20%; top: 0; bottom: 0; width: 1px; }
+.ln-glyph.scrolling b:last-child { right: 20%; top: 0; bottom: 0; width: 1px; }
+.ln-glyph.zones { border-style: dashed; }
+.ln-glyph.zones b:first-child { left: 33%; top: 0; bottom: 0; width: 1px; }
+.ln-glyph.zones b:last-child { left: 66%; top: 0; bottom: 0; width: 1px; }
 .wp-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
 .wp-look { display: grid; gap: 8px; min-width: 0; padding: 6px 6px 9px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .wp-look:hover { border-color: var(--line-2); }

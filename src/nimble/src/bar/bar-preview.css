@@ -5,8 +5,8 @@
 .bp.n-tabular { font-variant-numeric: tabular-nums; }
 .bp.n-proportional { font-variant-numeric: proportional-nums; }
 .bp.tall { height: 210px; }
-.bp-wall { position: absolute; inset: 0; z-index: -1; background: linear-gradient(140deg, var(--bar-wall-a), var(--bar-wall-b) 55%, var(--bar-wall-c)); }
-.bp-wall::after { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 80% at 85% 120%, rgb(255 180 120 / 22%), transparent 60%); }
+.bp-wall { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 55%, rgb(20 24 60 / 28%)), linear-gradient(100deg, var(--bar-wall-a), var(--bar-wall-b) 42%, var(--bar-wall-c) 75%, var(--bar-wall-d)); }
+.bp-wall::after { content: none; }
 .bp-row { position: absolute; left: var(--edge); right: var(--edge); top: var(--inset); height: var(--capH); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--gap); }
 .bp-row > .bp-notch { position: relative; left: auto; transform: none; align-self: start; margin-top: calc(-1 * var(--inset)); }
 .bp-side { display: flex; align-items: center; gap: var(--gap); flex: 1 1 0; min-width: 0; overflow: hidden; }

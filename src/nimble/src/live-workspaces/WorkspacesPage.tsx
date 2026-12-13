@@ -514,7 +514,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       case "workspace": return rows[page.index] ? workspacePage(page.index) : null;
       case "layout": return <LayoutPage {...setupProps} away={away} onOpen={openFromPage} openZones={() => setZoneEditor({ level: DEFAULT_LEVEL })}
         />;
-      case "bar": return <BarPage bar={bar} saveStatus={saveStatus} {...barPreview} away={away} onOpen={openFromPage} />;
+      case "bar": return <BarPage bar={bar} saveStatus={saveStatus} {...barPreview} />;
       case "focus": return <div className="wp-page"><PageHead title="Focus highlight" scope="Every window" saveStatus={saveStatus} /><FocusSettings /></div>;
       case "keys": return <KeysPage {...setupProps} />;
       case "rules": return <AppRulesPage state={rules} platform={platform} overlay={snapshot.overlay} status={status} saveStatus={saveStatus}

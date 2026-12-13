@@ -303,7 +303,7 @@ describe("when the window comes back", () => {
     const values = storedPreset(DEFAULT_PRESET);
     await start({ bar: { enabled: true, menuBarAutoHide: true, displays: [], preset: "Night", presets: [{ name: "Night", readOnly: false, values }] } });
     await user.click(await entry(/^Workspace bar/));
-    await user.click(await screen.findByRole("button", { name: "Edit look…" }));
+    await user.click(await screen.findByRole("button", { name: "Customise…" }));
     await user.click(screen.getByRole("button", { name: "Rename" }));
     const name = screen.getByRole("textbox", { name: "Preset name" });
     await user.type(name, " two");
@@ -314,7 +314,7 @@ describe("when the window comes back", () => {
     expect(screen.getByRole("button", { name: "Rename" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: "Edit look…" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Customise…" })).toHaveFocus();
     await comeBack();
     expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus();
   });

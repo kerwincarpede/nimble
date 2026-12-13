@@ -18,13 +18,13 @@ const workspaces = { numbers: [1, 2], current: 1 };
 function Harness({ onOpen }: { onOpen: (page: Page) => void }) {
   const bar = useBarSettings(true, "");
   return <>
-    <BarPage bar={bar} saveStatus={<SaveStatus state="saved" />} notched readings={["frontApp", "workspaces", "clock"]} workspaces={workspaces} away={[]} onOpen={onOpen} />
+    <BarPage bar={bar} saveStatus={<SaveStatus state="saved" />} notched readings={["frontApp", "workspaces", "clock"]} workspaces={workspaces} />
     {(bar.status?.displays ?? []).map((display) => <DisplayBarCard key={display.id} display={display} bar={bar} workspaces={workspaces} flash={0} onOpen={onOpen} />)}
   </>;
 }
 
 const page = (onOpen: (page: Page) => void = () => {}) => <ToastProvider><Harness onOpen={onOpen} /></ToastProvider>;
-const editLook = async (user: UserEvent) => user.click(await screen.findByRole("button", { name: "Edit look…" }));
+const editLook = async (user: UserEvent) => user.click(await screen.findByRole("button", { name: "Customise…" }));
 
 it("reads the macOS preference and persists the Workspace bar switch", async () => {
   const user = userEvent.setup();
@@ -97,8 +97,7 @@ it("saves each display's layout, readings and their order on its own", async () 
   await user.click(screen.getByRole("switch", { name: "Show Clock on Studio Display" }));
   await waitFor(() => expect(calls.slice(before).filter((call) => call.cmd === "bar_settings" && JSON.stringify(call.payload).includes("widgets"))).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /^Studio Display/ }));
-  expect(onOpen).toHaveBeenCalledWith({ kind: "displays", display: "external", part: "bar" });
+  expect(screen.queryByRole("region", { name: "Layout and readings" })).toBeNull();
 });
 
 it("keeps quick changes made before the first one is saved, and writes them one at a time", async () => {
@@ -412,7 +411,7 @@ it("saves the last change when Edit look closes straight away, and brings back a
   expect(presets.find(({ name }) => name === "Night")?.values.capH).toBe(2400);
 });
 
-it("moves between looks with the arrow keys from one tab stop", async () => {
+it("shows the current look on the preview and picks another in Customise", async () => {
   const user = userEvent.setup();
   const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
   const values = storedPreset(DEFAULT_PRESET);
@@ -423,13 +422,10 @@ it("moves between looks with the arrow keys from one tab stop", async () => {
     return { enabled: true, menuBarAutoHide: true, displays: [], preset, presets };
   } });
   render(page());
-  const looks = await screen.findByRole("radiogroup", { name: "Look" });
-  const night = within(looks).getByRole("radio", { name: "Night" });
-  expect(night).toHaveAttribute("tabindex", "-1");
-  within(looks).getByRole("radio", { name: "Default" }).focus();
-  await user.keyboard("{ArrowRight}");
+  const preview = within(await screen.findByRole("region", { name: "Preview" }));
+  expect(await preview.findByText("Default")).toBeVisible();
+  expect(screen.queryByRole("radiogroup", { name: "Look" })).toBeNull();
+  await editLook(user);
+  await choose(user, screen.getByRole("combobox", { name: "Preset" }), /^Night/);
   await waitFor(() => expect(preset).toBe("Night"));
-  expect(night).toHaveFocus();
-  await waitFor(() => expect(night).toHaveAttribute("aria-checked", "true"));
-  expect(night).toHaveAttribute("tabindex", "0");
 });
