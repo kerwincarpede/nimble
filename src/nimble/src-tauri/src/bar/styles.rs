@@ -41,7 +41,6 @@ pub fn draws(capsule: &str) -> bool {
 pub struct Style {
     pub id: &'static str,
     pub name: &'static str,
-    #[cfg_attr(not(test), allow(dead_code))]
     pub blurb: &'static str,
     pub renderer: Renderer,
     pub positions: &'static [Edge],
@@ -213,7 +212,6 @@ static SHIPPED: [Style; 3] = [
     },
 ];
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn shipped() -> &'static [Style] {
     &SHIPPED
 }
@@ -263,7 +261,6 @@ pub fn parse_position(name: &str) -> Option<Edge> {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn position_name(position: Edge) -> &'static str {
     match position {
         Edge::Top => "top",

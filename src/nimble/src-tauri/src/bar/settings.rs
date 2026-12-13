@@ -256,6 +256,366 @@ pub fn what_shows(
     shown
 }
 
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnChoice {
+    pub preset: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<&'static str>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Using {
+    pub preset: String,
+    pub position: &'static str,
+    pub side: &'static str,
+    pub explicit: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrangement: Option<&'static str>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultChoice {
+    pub preset: String,
+    pub position: &'static str,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Shows {
+    pub id: String,
+    pub enabled: bool,
+    pub zone: styles::Zone,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Placeable {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetSummary {
+    pub id: String,
+    pub name: String,
+    pub blurb: String,
+    pub source: &'static str,
+    pub positions: Vec<&'static str>,
+    pub default_position: &'static str,
+    pub default_capsules: Vec<String>,
+    pub placeable: BTreeMap<&'static str, Placeable>,
+    pub fixed_position: bool,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BarPreview {
+    pub frame: [f64; 4],
+    pub display: super::Display,
+}
+
+impl BarPreview {
+    pub(super) fn of(display: super::Display) -> Self {
+        Self {
+            frame: display.frame,
+            display,
+        }
+    }
+}
+
+pub(super) struct Place {
+    pub built_in: bool,
+    pub notched: bool,
+    pub size: (f64, f64),
+    pub screen: crate::tiling::Rect,
+    pub others: Vec<crate::tiling::Rect>,
+}
+
+pub(super) struct Described {
+    pub kind: &'static str,
+    pub own: Option<OwnChoice>,
+    pub using: Using,
+    pub rule: String,
+    pub default_choice: DefaultChoice,
+    pub what_shows: Vec<Shows>,
+    pub differs: bool,
+}
+
+const TOP_ONLY: &str = "This desktop shows the Workspace bar only at the top.";
+
+pub(super) fn own_choice(choice: &DisplaySettings) -> Option<OwnChoice> {
+    if let Some(preset) = choice.preset.as_deref().filter(|id| !id.trim().is_empty()) {
+        return Some(OwnChoice {
+            preset: preset.to_owned(),
+            position: choice
+                .position
+                .as_deref()
+                .and_then(styles::parse_position)
+                .map(styles::position_name),
+        });
+    }
+    main_layout(&choice.layout).map(|layout| OwnChoice {
+        preset: styles::NIMBLE.into(),
+        position: Some(match layout {
+            Layout::RailLeft => "left",
+            Layout::RailRight => "right",
+            _ => "top",
+        }),
+    })
+}
+
+fn side_name(side: super::geometry::Side) -> &'static str {
+    match side {
+        super::geometry::Side::Top => "top",
+        super::geometry::Side::Bottom => "bottom",
+        super::geometry::Side::Left => "left",
+        super::geometry::Side::Right => "right",
+    }
+}
+
+fn enabled_ids(shows: &[Shows]) -> Vec<&str> {
+    shows
+        .iter()
+        .filter(|shown| shown.enabled)
+        .map(|shown| shown.id.as_str())
+        .collect()
+}
+
+fn file_shows(entry: &Entry, widgets: &[WidgetSetting]) -> Vec<Shows> {
+    let bars = super::screens::file_bars(&entry.preset.bars, widgets);
+    let mut shows: Vec<Shows> = Vec::new();
+    for bar in &bars {
+        for (zone, ids) in [
+            (styles::Zone::Start, &bar.start),
+            (styles::Zone::Centre, &bar.centre),
+            (styles::Zone::End, &bar.end),
+        ] {
+            for id in ids {
+                let id = super::screens::window_id(id);
+                if styles::draws(id) && !shows.iter().any(|shown| shown.id == id) {
+                    shows.push(Shows {
+                        id: id.to_owned(),
+                        enabled: true,
+                        zone,
+                    });
+                }
+            }
+        }
+    }
+    for id in styles::CAPSULES {
+        if styles::draws(id) && !shows.iter().any(|shown| shown.id == id) {
+            shows.push(Shows {
+                id: id.to_owned(),
+                enabled: false,
+                zone: styles::nimble().zone(id),
+            });
+        }
+    }
+    shows
+}
+
+fn style_shows(widgets: &[WidgetSetting], style: &Style, ai_configured: bool) -> Vec<Shows> {
+    what_shows(widgets, style, ai_configured)
+        .into_iter()
+        .map(|widget| Shows {
+            zone: style.zone(&widget.id),
+            id: widget.id,
+            enabled: widget.enabled,
+        })
+        .collect()
+}
+
+fn rule_value(source: &Source<'_>, position: Edge) -> String {
+    match source {
+        Source::Shipped(style) => format!("{}:{}", style.id, styles::position_name(position)),
+        Source::File(entry) => entry.id.clone(),
+    }
+}
+
+pub(super) fn describe(
+    choice: &DisplaySettings,
+    rules: &Rules,
+    catalogue: &Catalogue,
+    place: &Place,
+    ai_configured: bool,
+) -> Described {
+    let kind = display_kind(place.built_in, place.notched);
+    let resolved = resolve_display(choice, kind, place.size, rules, catalogue);
+    let fallback = match resolved.source {
+        Source::Shipped(style) if style.renderer == styles::Renderer::Surface => {
+            style.bar(resolved.position, &[]).fallback
+        }
+        Source::File(entry) => entry
+            .preset
+            .bars
+            .first()
+            .map_or(bar_presets::Fallback::Left, |bar| bar.fallback),
+        Source::Shipped(_) => bar_presets::Fallback::Left,
+    };
+    let side =
+        super::geometry::resolve_side(resolved.position, fallback, place.screen, &place.others);
+    let (what_shows, defaults) = match resolved.source {
+        Source::Shipped(style) => (
+            style_shows(&choice.widgets, style, ai_configured),
+            style_shows(&[], style, ai_configured),
+        ),
+        Source::File(entry) => (file_shows(entry, &choice.widgets), file_shows(entry, &[])),
+    };
+    let differs = !choice.widgets.is_empty() && enabled_ids(&what_shows) != enabled_ids(&defaults);
+    let (default_source, default_position) = default_for(kind, place.size, rules, catalogue);
+    Described {
+        kind: display_kind_name(kind, place.size),
+        own: own_choice(choice),
+        rule: rule_value(&resolved.source, resolved.position),
+        using: Using {
+            preset: resolved.source.id().to_owned(),
+            position: styles::position_name(resolved.position),
+            side: side_name(side),
+            explicit: resolved.explicit,
+            arrangement: resolved.arrangement.map(Layout::name),
+        },
+        default_choice: DefaultChoice {
+            preset: default_source.id().to_owned(),
+            position: styles::position_name(default_position),
+        },
+        what_shows,
+        differs,
+    }
+}
+
+const POSITIONS: [Edge; 5] = [
+    Edge::Top,
+    Edge::Bottom,
+    Edge::Left,
+    Edge::Right,
+    Edge::Outer,
+];
+
+fn placeable(positions: &[Edge], top_only: bool) -> BTreeMap<&'static str, Placeable> {
+    positions
+        .iter()
+        .map(|position| {
+            let ok = !top_only || *position == Edge::Top;
+            (
+                styles::position_name(*position),
+                Placeable {
+                    ok,
+                    reason: (!ok).then(|| TOP_ONLY.to_owned()),
+                },
+            )
+        })
+        .collect()
+}
+
+pub(super) fn preset_summaries(catalogue: &Catalogue, top_only: bool) -> Vec<PresetSummary> {
+    let shipped = styles::shipped().iter().map(|style| {
+        let positions: Vec<Edge> = POSITIONS
+            .into_iter()
+            .filter(|position| style.offers(*position))
+            .collect();
+        PresetSummary {
+            id: style.id.into(),
+            name: style.name.into(),
+            blurb: style.blurb.into(),
+            source: "shipped",
+            positions: positions
+                .iter()
+                .map(|p| styles::position_name(*p))
+                .collect(),
+            default_position: styles::position_name(style.default_position),
+            default_capsules: style
+                .default_capsules
+                .iter()
+                .filter(|id| styles::draws(id))
+                .map(|id| (*id).to_owned())
+                .collect(),
+            placeable: placeable(&positions, top_only),
+            fixed_position: false,
+        }
+    });
+    let files = catalogue
+        .presets
+        .iter()
+        .filter(|entry| !entry.built_in)
+        .map(|entry| {
+            let edge = entry.preset.bars.first().map_or(Edge::Top, |bar| bar.edge);
+            PresetSummary {
+                id: entry.id.clone(),
+                name: entry.preset.name.clone(),
+                blurb: String::new(),
+                source: "file",
+                positions: vec![styles::position_name(edge)],
+                default_position: styles::position_name(edge),
+                default_capsules: enabled_ids(&file_shows(entry, &[]))
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                placeable: placeable(&[edge], top_only),
+                fixed_position: true,
+            }
+        });
+    shipped.chain(files).collect()
+}
+
+pub(super) fn place_of(
+    id: &str,
+    notched: bool,
+    desk: Option<&super::registry::Desk>,
+    showing: &[super::registry::Showing],
+) -> Place {
+    let rect = |[x, y, width, height]: [f64; 4]| {
+        super::screens::rect(super::layout::Frame {
+            x,
+            y,
+            width,
+            height,
+        })
+    };
+    if let Some(desk) = desk
+        && let Some(area) = desk.areas.iter().find(|area| area.id == id)
+    {
+        return Place {
+            built_in: area.built_in || area.notch_height > 0.0,
+            notched: area.notch_height > 0.0,
+            size: (area.full.width, area.full.height),
+            screen: super::screens::rect(area.full),
+            others: desk
+                .areas
+                .iter()
+                .filter(|other| other.id != id)
+                .map(|other| super::screens::rect(other.full))
+                .collect(),
+        };
+    }
+    let area = showing
+        .iter()
+        .find(|shown| shown.id == id)
+        .map_or([0.0; 4], |shown| shown.area);
+    Place {
+        built_in: notched,
+        notched,
+        size: (area[2], area[3]),
+        screen: rect(area),
+        others: showing
+            .iter()
+            .filter(|shown| shown.id != id)
+            .map(|shown| rect(shown.area))
+            .collect(),
+    }
+}
+
+pub(super) fn drawn_capsules() -> Vec<&'static str> {
+    styles::CAPSULES
+        .into_iter()
+        .filter(|id| styles::draws(id))
+        .collect()
+}
+
 /// A display's place on the desktop in points, y growing downwards.
 #[derive(Serialize, Debug, Clone, Copy, PartialEq)]
 pub struct Area {
@@ -299,9 +659,17 @@ pub struct DisplayStatus {
     pub fallback: Option<String>,
     /// The main display, where readings show when a preset keeps them there.
     pub main: bool,
-    /// The display rule that applies: notched, builtin, external or ultrawide.
+    pub built_in: bool,
+    pub size: [f64; 2],
+    pub kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub kind: Option<&'static str>,
+    pub own: Option<OwnChoice>,
+    pub using: Using,
+    pub default_choice: DefaultChoice,
+    pub what_shows: Vec<Shows>,
+    pub what_shows_differs: bool,
+    pub bars: Vec<BarPreview>,
+    pub previews: BTreeMap<String, Vec<BarPreview>>,
     /// Where each of its bars sits, in order: Outer side resolves to left or right.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sides: Vec<&'static str>,
@@ -331,7 +699,10 @@ pub struct Status {
     /// Those displays with their names and chosen presets, for Used before.
     kept_displays: Vec<KeptDisplay>,
     preset: String,
-    presets: Vec<preset::Entry>,
+    looks: Vec<preset::Entry>,
+    top_only: bool,
+    presets: Vec<PresetSummary>,
+    capsules: Vec<&'static str>,
     layout_notice: LayoutNoticeSettings,
     /// The bar presets Nimble knows and the preset files it skipped.
     bar_presets: Vec<BarPresetSummary>,
@@ -436,6 +807,10 @@ struct DisplayChange {
     widgets: Option<Vec<WidgetSetting>>,
     /// The bar preset for this display, or "" to follow its kind's rule.
     preset: Option<String>,
+    position: Option<String>,
+    reset_widgets: Option<bool>,
+    #[serde(skip)]
+    using: Option<String>,
 }
 
 fn stored_layout(stored: &str) -> &'static str {
@@ -485,6 +860,11 @@ impl BarSettings {
         change: DisplayChange,
         connected: &[(String, String, bool)],
     ) -> Result<(), String> {
+        if let Some(position) = &change.position
+            && styles::parse_position(position).is_none()
+        {
+            return Err("Choose top, bottom, left, right or outer side.".into());
+        }
         let Some((_, name, _)) = connected.iter().find(|(id, _, _)| id == &change.id) else {
             // A display that is not connected keeps its saved settings, and
             // Used before can still change its preset.
@@ -516,6 +896,31 @@ impl BarSettings {
             entry.layout.clear();
             entry.position = None;
             entry.preset = (!preset.is_empty()).then_some(preset);
+        }
+        if let Some(position) = change.position.as_deref().and_then(styles::parse_position) {
+            if entry.preset.is_none() {
+                entry.preset = Some(change.using.unwrap_or_else(|| styles::NIMBLE.into()));
+            }
+            entry.layout.clear();
+            entry.position = Some(styles::position_name(position).into());
+        }
+        if change.reset_widgets == Some(true) {
+            entry.widgets.clear();
+        }
+    }
+
+    fn make_default(&mut self, key: &str, kind: &str, rule: String) {
+        match kind {
+            "notched" => self.rules.notched = rule,
+            "builtin" => self.rules.builtin = rule,
+            "external" => self.rules.external = rule,
+            "ultrawide" => self.rules.ultrawide = rule,
+            _ => return,
+        }
+        if let Some(entry) = self.displays.get_mut(key) {
+            entry.preset = None;
+            entry.position = None;
+            entry.layout.clear();
         }
     }
 
@@ -634,6 +1039,8 @@ pub(crate) async fn bar_settings(
     rules: Option<Rules>,
     preset_file: Option<bar_presets::FileChange>,
     shared: Option<SharedChange>,
+    set_default: Option<String>,
+    reveal_presets_folder: Option<bool>,
 ) -> Result<Status, String> {
     if window.label() != crate::background::MAIN {
         return Err("Open Nimble Settings to change the Workspace bar.".into());
@@ -662,7 +1069,28 @@ pub(crate) async fn bar_settings(
             }
             let connected = super::connected_displays(&app);
             let showing = super::registry::showing(&app);
+            let desk = super::registry::last_desk();
+            let catalogue = bar_presets::current();
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let ai_configured = super::ai_usage::configured(&app);
+            #[cfg(target_os = "windows")]
+            let ai_configured = false;
+            let place = |id: &str| {
+                let notched = connected
+                    .iter()
+                    .any(|(seen, _, notched)| seen == id && *notched);
+                place_of(id, notched, desk.as_ref(), &showing)
+            };
+            if reveal_presets_folder == Some(true) {
+                let folder = app
+                    .state::<crate::runtime::RuntimeState>()
+                    .store()
+                    .folder()
+                    .to_path_buf();
+                crate::runtime::reveal_folder(&bar_presets::folder(&folder))?;
+            }
             if enabled.is_some()
+                || set_default.is_some()
                 || display.is_some()
                 || preset.is_some()
                 || forget.is_some()
@@ -676,9 +1104,32 @@ pub(crate) async fn bar_settings(
                     settings.enabled = enabled;
                 }
                 if let Some(display) = display {
-                    let change: DisplayChange =
+                    let mut change: DisplayChange =
                         serde_json::from_value(display).map_err(|e| e.to_string())?;
+                    let choice = settings.choice(&change.id, &connected);
+                    let described = describe(
+                        &choice,
+                        &settings.rules,
+                        &catalogue,
+                        &place(&change.id),
+                        ai_configured,
+                    );
+                    change.using = Some(described.using.preset);
                     settings.change_connected(change, &connected)?;
+                }
+                if let Some(id) = &set_default {
+                    let choice = settings.choice(id, &connected);
+                    let described = describe(
+                        &choice,
+                        &settings.rules,
+                        &catalogue,
+                        &place(id),
+                        ai_configured,
+                    );
+                    let key = settings
+                        .saved_key(id, &connected)
+                        .map_or_else(|| id.clone(), str::to_owned);
+                    settings.make_default(&key, described.kind, described.rule);
                 }
                 if let Some(id) = &forget {
                     settings.forget(id);
@@ -718,10 +1169,11 @@ pub(crate) async fn bar_settings(
                 }
             }
             let saved = load(&app);
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            let ai_configured = super::ai_usage::configured(&app);
-            #[cfg(target_os = "windows")]
-            let ai_configured = false;
+            let catalogue = bar_presets::current();
+            let windows = super::registry::windows(&app);
+            let workspaces = super::registry::workspaces(&app);
+            let summaries =
+                preset_summaries(&catalogue, desk.as_ref().is_some_and(|desk| desk.top_only));
             let ids: Vec<&str> = connected
                 .iter()
                 .filter_map(|(id, _, _)| saved.saved_key(id, &connected))
@@ -732,6 +1184,35 @@ pub(crate) async fn bar_settings(
                 .map(|(id, name, notched)| {
                     let choice = saved.choice(id, &connected);
                     let shown = showing.iter().find(|shown| &shown.id == id);
+                    let place = place(id);
+                    let described =
+                        describe(&choice, &saved.rules, &catalogue, &place, ai_configured);
+                    let previews = desk
+                        .as_ref()
+                        .filter(|desk| desk.areas.iter().any(|area| &area.id == id))
+                        .map(|desk| {
+                            summaries
+                                .iter()
+                                .map(|summary| {
+                                    let bars = super::screens::preview(
+                                        desk,
+                                        &saved,
+                                        &catalogue,
+                                        ai_configured,
+                                        &workspaces,
+                                        id,
+                                        &summary.id,
+                                    );
+                                    (
+                                        summary.id.clone(),
+                                        bars.into_iter()
+                                            .map(|screen| BarPreview::of(screen.display))
+                                            .collect(),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     DisplayStatus {
                         id: id.clone(),
                         name: name.clone(),
@@ -746,8 +1227,25 @@ pub(crate) async fn bar_settings(
                             Area::from_frame(shown.area, cfg!(target_os = "macos"))
                         }),
                         fallback: shown.and_then(|shown| shown.fallback.clone()),
-                        main: shown.is_some_and(|shown| shown.main),
-                        kind: shown.map(|shown| shown.kind),
+                        main: shown.is_some_and(|shown| shown.main)
+                            || desk.as_ref().is_some_and(|desk| {
+                                desk.areas.iter().any(|area| &area.id == id && area.primary)
+                            }),
+                        built_in: place.built_in,
+                        size: [place.size.0, place.size.1],
+                        kind: described.kind,
+                        own: described.own,
+                        using: described.using,
+                        default_choice: described.default_choice,
+                        what_shows: described.what_shows,
+                        what_shows_differs: described.differs,
+                        bars: windows
+                            .iter()
+                            .filter(|display| &display.id == id)
+                            .cloned()
+                            .map(BarPreview::of)
+                            .collect(),
+                        previews,
                         sides: showing
                             .iter()
                             .filter(|shown| &shown.id == id)
@@ -759,7 +1257,7 @@ pub(crate) async fn bar_settings(
                     }
                 })
                 .collect();
-            let (bar_presets, preset_problems) = catalogue_status(&bar_presets::current());
+            let (bar_presets, preset_problems) = catalogue_status(&catalogue);
             Ok(Status {
                 enabled: saved.enabled,
                 #[cfg(target_os = "macos")]
@@ -779,7 +1277,10 @@ pub(crate) async fn bar_settings(
                     .collect(),
                 kept,
                 preset: preset::active_name(&saved.preset, &saved.presets).into(),
-                presets: preset::entries(&saved.presets),
+                looks: preset::entries(&saved.presets),
+                top_only: desk.as_ref().is_some_and(|desk| desk.top_only),
+                presets: summaries,
+                capsules: drawn_capsules(),
                 layout_notice: saved.layout_notice,
                 bar_presets,
                 preset_problems,
@@ -803,6 +1304,8 @@ pub(crate) async fn bar_settings(
             rules,
             preset_file,
             shared,
+            set_default,
+            reveal_presets_folder,
         );
         Ok(unavailable())
     }
@@ -818,7 +1321,10 @@ fn unavailable() -> Status {
         kept: Vec::new(),
         kept_displays: Vec::new(),
         preset: preset::DEFAULT_NAME.into(),
-        presets: preset::entries(&BTreeMap::new()),
+        looks: preset::entries(&BTreeMap::new()),
+        top_only: false,
+        presets: Vec::new(),
+        capsules: drawn_capsules(),
         layout_notice: LayoutNoticeSettings::default(),
         bar_presets: Vec::new(),
         preset_problems: Vec::new(),
@@ -831,8 +1337,9 @@ fn unavailable() -> Status {
 #[cfg(test)]
 mod tests {
     use super::{
-        BarSettings, DisplayChange, DisplayKind, DisplaySettings, Resolved, WidgetSetting,
-        bar_presets, resolve_display, stored_layout, what_shows, with_ai_default,
+        BarSettings, Described, DisplayChange, DisplayKind, DisplaySettings, Resolved,
+        WidgetSetting, bar_presets, describe, place_of, preset_summaries, resolve_display,
+        stored_layout, what_shows, with_ai_default,
     };
     use crate::bar::bar_presets::{Catalogue, Edge, Entry};
     use crate::bar::layout::Layout;
@@ -1111,6 +1618,280 @@ mod tests {
         );
     }
 
+    fn owner_bar() -> BarSettings {
+        serde_json::from_value(json!({
+            "enabled": true,
+            "preset": "",
+            "displays": {
+                MACBOOK: {
+                    "layout": "capsules",
+                    "name": "Built-in Retina Display",
+                    "builtIn": true,
+                    "kind": "notched",
+                    "widgets": [
+                        { "enabled": true, "id": "cpu" },
+                        { "enabled": true, "id": "workspaces" },
+                        { "enabled": true, "id": "frontApp" },
+                        { "enabled": true, "id": "memory" },
+                        { "enabled": true, "id": "ai" },
+                        { "enabled": true, "id": "battery" },
+                        { "enabled": true, "id": "volume" },
+                        { "enabled": true, "id": "clock" }
+                    ]
+                },
+                HISENSE: { "layout": "auto", "widgets": [], "name": "HISENSE" }
+            }
+        }))
+        .unwrap()
+    }
+
+    const MACBOOK: &str = "37D8832A-2D66-02CA-B9F7-8F30A301B230";
+    const HISENSE: &str = "151BBE7A-68EF-486A-B31D-04D4DAAE1B2E";
+
+    fn owner_desk() -> crate::bar::registry::Desk {
+        use crate::bar::layout::Frame;
+        use crate::bar::window::DisplayArea;
+        let frame = |x: f64, width: f64, height: f64| Frame {
+            x,
+            y: 0.0,
+            width,
+            height,
+        };
+        let area = |id: &str, full: Frame, notch: bool| DisplayArea {
+            id: id.into(),
+            name: id.into(),
+            full,
+            visible: full,
+            notch_height: if notch { 32.0 } else { 0.0 },
+            notch_left: if notch { 650.0 } else { 0.0 },
+            notch_right: if notch { 670.0 } else { 0.0 },
+            primary: notch,
+            full_screen: false,
+            built_in: notch,
+        };
+        crate::bar::registry::Desk {
+            areas: vec![
+                area(MACBOOK, frame(0.0, 1512.0, 982.0), true),
+                area(HISENSE, frame(1512.0, 3840.0, 2160.0), false),
+            ],
+            desktop_top: 982.0,
+            top_only: false,
+        }
+    }
+
+    fn described(bar: &BarSettings, id: &str, desk: &crate::bar::registry::Desk) -> Described {
+        let connected: Vec<_> = desk
+            .areas
+            .iter()
+            .map(|area| (area.id.clone(), area.name.clone(), area.notch_height > 0.0))
+            .collect();
+        let place = place_of(id, false, Some(desk), &[]);
+        describe(
+            &bar.choice(id, &connected),
+            &bar.rules,
+            &Catalogue::default(),
+            &place,
+            true,
+        )
+    }
+
+    #[test]
+    fn the_page_reads_the_owner_s_displays_as_nimble_at_the_top() {
+        let bar = owner_bar();
+        let desk = owner_desk();
+        let macbook = described(&bar, MACBOOK, &desk);
+        assert_eq!(
+            serde_json::to_value(&macbook.own).unwrap(),
+            json!({ "preset": "nimble", "position": "top" })
+        );
+        assert_eq!(
+            serde_json::to_value(&macbook.using).unwrap(),
+            json!({ "preset": "nimble", "position": "top", "side": "top", "explicit": true })
+        );
+        assert_eq!(macbook.kind, "notched");
+        let order: Vec<_> = macbook
+            .what_shows
+            .iter()
+            .map(|shown| shown.id.as_str())
+            .collect();
+        assert_eq!(
+            &order[..8],
+            [
+                "cpu",
+                "workspaces",
+                "frontApp",
+                "memory",
+                "ai",
+                "battery",
+                "volume",
+                "clock"
+            ]
+        );
+        assert!(macbook.what_shows.iter().all(|shown| shown.enabled));
+        assert!(macbook.differs, "the MacBook switched AI usage on");
+        let hisense = described(&bar, HISENSE, &desk);
+        assert_eq!(hisense.own, None);
+        assert_eq!(
+            serde_json::to_value(&hisense.using).unwrap(),
+            json!({ "preset": "nimble", "position": "top", "side": "top", "explicit": false })
+        );
+        assert_eq!(
+            serde_json::to_value(&hisense.default_choice).unwrap(),
+            json!({ "preset": "nimble", "position": "top" })
+        );
+        assert_eq!(hisense.kind, "external");
+        assert!(!hisense.differs);
+        let zones: Vec<_> = hisense
+            .what_shows
+            .iter()
+            .filter(|shown| shown.enabled)
+            .map(|shown| (shown.id.as_str(), shown.zone))
+            .collect();
+        assert!(zones.contains(&("workspaces", styles::Zone::Centre)));
+        assert!(zones.contains(&("ai", styles::Zone::Start)));
+    }
+
+    #[test]
+    fn a_layout_saved_on_main_reads_as_its_own_nimble_choice() {
+        let mut bar = owner_bar();
+        bar.displays.get_mut(HISENSE).unwrap().layout = "full".into();
+        let hisense = described(&bar, HISENSE, &owner_desk());
+        assert_eq!(
+            serde_json::to_value(&hisense.own).unwrap(),
+            json!({ "preset": "nimble", "position": "top" })
+        );
+        assert_eq!(hisense.using.arrangement, Some("full"));
+        bar.displays.get_mut(HISENSE).unwrap().layout = "rail-right".into();
+        let hisense = described(&bar, HISENSE, &owner_desk());
+        assert_eq!(hisense.using.side, "right");
+        assert_eq!(hisense.own.unwrap().position, Some("right"));
+    }
+
+    #[test]
+    fn choosing_a_position_on_a_display_that_follows_the_default_gives_it_its_own_choice() {
+        let mut bar = owner_bar();
+        let connected = [(HISENSE.to_string(), "HISENSE".to_string(), false)];
+        let change: DisplayChange = serde_json::from_value(json!({
+            "id": HISENSE, "position": "left"
+        }))
+        .unwrap();
+        bar.change_connected(
+            DisplayChange {
+                using: Some("nimble".into()),
+                ..change
+            },
+            &connected,
+        )
+        .unwrap();
+        let hisense = &bar.displays[HISENSE];
+        assert_eq!(hisense.preset.as_deref(), Some("nimble"));
+        assert_eq!(hisense.position.as_deref(), Some("left"));
+        assert_eq!(hisense.layout, "");
+        let sideways: DisplayChange =
+            serde_json::from_value(json!({ "id": HISENSE, "position": "sideways" })).unwrap();
+        assert!(bar.change_connected(sideways, &connected).is_err());
+        let rail: DisplayChange =
+            serde_json::from_value(json!({ "id": HISENSE, "preset": "rail", "position": "right" }))
+                .unwrap();
+        bar.change_connected(rail, &connected).unwrap();
+        assert_eq!(bar.displays[HISENSE].preset.as_deref(), Some("rail"));
+        assert_eq!(bar.displays[HISENSE].position.as_deref(), Some("right"));
+    }
+
+    #[test]
+    fn resetting_capsules_clears_the_display_s_list() {
+        let mut bar = owner_bar();
+        let reset: DisplayChange =
+            serde_json::from_value(json!({ "id": MACBOOK, "resetWidgets": true })).unwrap();
+        bar.change(reset);
+        assert!(bar.displays[MACBOOK].widgets.is_empty());
+        assert_eq!(bar.displays[MACBOOK].layout, "capsules", "the choice stays");
+    }
+
+    #[test]
+    fn setting_a_default_writes_the_rule_and_returns_the_display_to_it() {
+        let mut bar = owner_bar();
+        bar.displays.insert(
+            "studio".into(),
+            DisplaySettings {
+                name: Some("Studio".into()),
+                ..DisplaySettings::default()
+            },
+        );
+        bar.change(DisplayChange {
+            id: HISENSE.into(),
+            preset: Some("rail".into()),
+            position: Some("right".into()),
+            ..DisplayChange::default()
+        });
+        let desk = owner_desk();
+        let before = described(&bar, HISENSE, &desk);
+        bar.make_default(HISENSE, before.kind, before.rule.clone());
+        assert_eq!(bar.rules.external, "rail:right");
+        let hisense = &bar.displays[HISENSE];
+        assert_eq!(
+            (hisense.preset.as_ref(), hisense.position.as_ref()),
+            (None, None)
+        );
+        let after = described(&bar, HISENSE, &desk);
+        assert_eq!(after.own, None);
+        assert_eq!(
+            (
+                after.using.preset.as_str(),
+                after.using.position,
+                after.using.explicit
+            ),
+            ("rail", "right", false)
+        );
+        assert_eq!(after.default_choice.preset, "rail");
+        let saved = serde_json::to_value(&bar).unwrap();
+        assert_eq!(saved["rules"]["external"], "rail:right");
+        assert_eq!(bar.rules.notched, "nimble", "other kinds keep theirs");
+    }
+
+    #[test]
+    fn the_gallery_lists_shipped_presets_then_files_with_what_each_can_do() {
+        let catalogue = Catalogue {
+            presets: vec![Entry {
+                id: "studio".into(),
+                built_in: false,
+                preset: bar_presets::BarPreset {
+                    name: "Studio".into(),
+                    bars: vec![bar_presets::Bar {
+                        edge: Edge::Left,
+                        start: vec!["workspaces".into()],
+                        end: vec!["aiUsage".into(), "clock".into()],
+                        ..bar_presets::Bar::default()
+                    }],
+                    ..bar_presets::BarPreset::default()
+                },
+            }],
+            problems: Vec::new(),
+        };
+        let all = preset_summaries(&catalogue, false);
+        let ids: Vec<_> = all.iter().map(|summary| summary.id.as_str()).collect();
+        assert_eq!(ids, ["nimble", "strip", "rail", "studio"]);
+        let value = serde_json::to_value(&all[2]).unwrap();
+        assert_eq!(value["positions"], json!(["left", "right", "outer"]));
+        assert_eq!(value["defaultPosition"], "outer");
+        assert_eq!(value["source"], "shipped");
+        assert_eq!(value["fixedPosition"], false);
+        assert_eq!(value["placeable"]["left"], json!({ "ok": true }));
+        let studio = serde_json::to_value(&all[3]).unwrap();
+        assert_eq!(studio["source"], "file");
+        assert_eq!(studio["fixedPosition"], true);
+        assert_eq!(studio["positions"], json!(["left"]));
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(
+            studio["defaultCapsules"],
+            json!(["workspaces", "ai", "clock"])
+        );
+        let gnome = preset_summaries(&catalogue, true);
+        assert!(gnome[0].placeable["top"].ok);
+        assert!(!gnome[2].placeable["left"].ok);
+        assert!(gnome[2].placeable["left"].reason.is_some());
+    }
+
     #[test]
     fn the_overview_counts_y_downwards_on_every_system() {
         use super::Area;
@@ -1263,12 +2044,14 @@ mod tests {
                 },
             ]),
             preset: None,
+            ..DisplayChange::default()
         });
         bar.change(DisplayChange {
             id: "external".into(),
             layout: Some("centre-wing".into()),
             widgets: None,
             preset: None,
+            ..DisplayChange::default()
         });
         bar.change(DisplayChange {
             id: "built-in".into(),
@@ -1298,6 +2081,7 @@ mod tests {
             layout: Some(layout.into()),
             widgets: None,
             preset: None,
+            ..DisplayChange::default()
         };
         bar.change_connected(
             change("old", "rail-left"),
@@ -1354,6 +2138,7 @@ mod tests {
                 layout: (id != "plain").then(|| "rail-left".into()),
                 widgets: None,
                 preset: None,
+                ..DisplayChange::default()
             });
         }
         assert_eq!(bar.kept(&["built-in"]), ["external"]);

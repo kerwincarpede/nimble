@@ -368,7 +368,7 @@ impl Shape {
 }
 
 /// A preset capsule's ID as the bar window knows it.
-fn window_id(id: &str) -> &str {
+pub(super) fn window_id(id: &str) -> &str {
     match id {
         "aiUsage" => "ai",
         other => other,

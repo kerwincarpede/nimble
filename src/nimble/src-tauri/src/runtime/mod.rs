@@ -622,6 +622,10 @@ fn open_file(
     Ok(created)
 }
 
+pub(crate) fn reveal_folder(folder: &Path) -> Result<(), String> {
+    reveal(folder, Platform::current(), &SystemLauncher)
+}
+
 fn reveal(folder: &Path, platform: Platform, launcher: &dyn Launcher) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|e| format!("The folder could not be created. {e}"))?;
     let target = Target::Folder {
