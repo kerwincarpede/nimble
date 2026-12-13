@@ -134,7 +134,7 @@ function Thumb({ settings, platform }: { settings: HighlightSettings; platform: 
       <Window rect={other} focused={false} />
       <Window rect={focused} focused round={radius(shown, platform)} />
       <MotionCue settings={shown} from={other} />
-      <Mark settings={shown} rect={focused} deskColor="var(--c1)" signal={null} platform={platform} />
+      <Mark settings={shown} rect={focused} deskColor="var(--c1)" platform={platform} />
     </div>
   );
 }
@@ -158,7 +158,7 @@ function Preview({ settings, platform }: { settings: HighlightSettings; platform
           <>
             <Window rect={other} focused={false} />
             <Window rect={focused} focused round={radius(settings, platform)} testId="focus-window" />
-            <Mark settings={settings} rect={focused} deskColor="var(--c1)" signal={null} platform={platform} />
+            <Mark settings={settings} rect={focused} deskColor="var(--c1)" platform={platform} />
           </>
         )}
       </div>

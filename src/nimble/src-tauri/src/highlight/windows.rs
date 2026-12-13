@@ -32,7 +32,7 @@ use windows::{
                 EVENT_SYSTEM_MOVESIZESTART, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
                 GetForegroundWindow, GetMessageW, GetWindowLongW, GetWindowTextW,
                 GetWindowThreadProcessId, IsIconic, IsWindowVisible, MSG, OBJID_WINDOW,
-                PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT, WS_CAPTION,
+                PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT, WM_TIMER, WS_CAPTION,
                 WS_EX_TOOLWINDOW,
             },
         },
@@ -232,6 +232,8 @@ fn run<R: Runtime>(app: AppHandle<R>) {
                 refresh(GetForegroundWindow());
             } else if msg.message == WM_DRAW && msg.hwnd.0.is_null() {
                 super::windows_overlay::drain();
+            } else if msg.message == WM_TIMER && msg.hwnd.0.is_null() {
+                super::windows_overlay::tick_glide();
             } else {
                 DispatchMessageW(&msg);
             }

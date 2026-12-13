@@ -18,7 +18,7 @@ export const DEFAULT_THRESHOLD = 10;
 /** Sections of the report, in order. The first matching area wins. */
 const AREAS = [
   { title: 'Window management', match: /^rust\/(?:tiling-step|tiling-settled|focus-move|scrolling-focus-move|window-move|workspace-switch|drag-preview|drag-zones|glide-frame)\// },
-  { title: 'Focus highlight', match: /^frontend\/highlight\// },
+  { title: 'Focus highlight', match: /^(?:frontend\/highlight\/|rust\/highlight-)/ },
   { title: 'Workspace bar', match: /^frontend\/bar\// },
   { title: 'Desktop map', match: /^frontend\/desktop-map\// },
   { title: 'Configuration', match: /^rust\/(?:config-load|tiling-config-read)/ },
@@ -37,6 +37,7 @@ const LABELS = [
   [/^rust\/glide-frame\/(\d+)$/, (n) => `Work out one animation frame, ${n} windows`],
   [/^rust\/config-load$/, () => 'Load the configuration'],
   [/^rust\/tiling-config-read$/, () => 'Read the tiling settings for a shortcut'],
+  [/^rust\/highlight-rasterize$/, () => 'Draw the focus highlight'],
   [/^frontend\/highlight\/follow-focus$/, () => 'Follow 12 focus changes'],
   [/^frontend\/bar\/workspace-switch$/, () => 'Show a Workspace switch and back'],
   [/^frontend\/bar\/(\d+)$/, (n) => `Open the bar, ${n} windows`],

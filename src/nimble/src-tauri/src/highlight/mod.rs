@@ -1,8 +1,13 @@
-use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
+use std::sync::{
+    Condvar, LazyLock, Mutex, MutexGuard,
+    atomic::{AtomicBool, Ordering},
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tauri::{AppHandle, Listener, Manager, Runtime, WebviewWindow};
+#[cfg(target_os = "macos")]
+use tauri::WebviewWindow;
+use tauri::{AppHandle, Listener, Manager, Runtime};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -10,7 +15,7 @@ mod macos;
 mod macos_overlay;
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) mod observers;
-pub(crate) mod paint;
+pub mod paint;
 #[cfg(target_os = "macos")]
 mod skylight;
 #[cfg(target_os = "macos")]
@@ -80,7 +85,6 @@ mod platform {
 }
 
 pub const SETTING: &str = "highlight";
-pub const STATE_EVENT: &str = "highlight://state";
 pub const LABEL_PREFIX: &str = "highlight-";
 pub const MARK_LABEL: &str = "highlight-mark";
 const SEPARATE_MARK: bool = cfg!(target_os = "macos");
@@ -306,6 +310,8 @@ struct Inner {
     sent: Vec<(String, HighlightState)>,
     #[cfg(any(not(target_os = "windows"), test))]
     mark_frame: Option<(Option<Rect>, u64)>,
+    #[cfg(target_os = "windows")]
+    publish_seq: u64,
     native_window: Option<u64>,
     /// Where the window manager really put each overlay, in desktop units.
     landed: Vec<(String, (f64, f64))>,
@@ -532,6 +538,7 @@ fn state_on(inner: &Inner, display: Display, mark: bool) -> HighlightState {
     }
 }
 
+#[cfg(any(not(target_os = "windows"), test))]
 fn mark_state(inner: &Inner) -> HighlightState {
     HighlightState {
         visible: marked(inner),
@@ -590,71 +597,109 @@ fn solid() -> bool {
     false
 }
 
-fn dark_theme<R: Runtime>(app: &AppHandle<R>) -> bool {
-    match app
+static DARK: AtomicBool = AtomicBool::new(false);
+
+fn is_dark() -> bool {
+    DARK.load(Ordering::Relaxed)
+}
+
+fn store_dark<R: Runtime>(app: &AppHandle<R>, dark: bool) {
+    if DARK.swap(dark, Ordering::SeqCst) != dark {
+        let running = {
+            let mut inner = lock();
+            inner.sent.clear();
+            inner.running
+        };
+        if running {
+            publish(app);
+        }
+    }
+}
+
+pub(crate) fn refresh_theme<R: Runtime>(app: &AppHandle<R>) {
+    let explicit = app
+        .try_state::<crate::appearance::Appearance>()
+        .map(|state| state.theme());
+    match explicit {
+        Some(crate::appearance::Theme::Dark) => store_dark(app, true),
+        Some(crate::appearance::Theme::Light) => store_dark(app, false),
+        _ => {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let dark = handle
+                    .get_webview_window(crate::background::MAIN)
+                    .and_then(|window| window.theme().ok())
+                    .is_some_and(|theme| theme == tauri::Theme::Dark);
+                store_dark(&handle, dark);
+            });
+        }
+    }
+}
+
+pub(crate) fn on_theme_changed<R: Runtime>(app: &AppHandle<R>, dark: bool) {
+    let resolved = match app
         .try_state::<crate::appearance::Appearance>()
         .map(|state| state.theme())
     {
         Some(crate::appearance::Theme::Dark) => true,
         Some(crate::appearance::Theme::Light) => false,
-        _ => app
-            .get_webview_window(crate::background::MAIN)
-            .and_then(|window| window.theme().ok())
-            .is_some_and(|theme| theme == tauri::Theme::Dark),
-    }
+        _ => dark,
+    };
+    store_dark(app, resolved);
 }
 
 fn publish<R: Runtime>(app: &AppHandle<R>) {
-    let dark = dark_theme(app);
-    #[cfg(target_os = "windows")]
-    let windows_entries = {
-        let mut inner = lock();
-        let mut states: Vec<(String, Display, HighlightState)> = inner
-            .overlays
-            .iter()
-            .map(|(label, display)| {
-                let actual = overlay_display(&inner, label, *display);
-                let mut state = state_for(&inner, actual);
-                state.label = label.clone();
-                (label.clone(), actual, state)
-            })
-            .collect();
-        let mut changed = false;
-        for (label, _, state) in &states {
-            if !inner
-                .sent
-                .iter()
-                .any(|(sent, before)| sent == label && before == state)
-            {
-                changed = true;
-                match inner.sent.iter_mut().find(|(sent, _)| sent == label) {
-                    Some((_, before)) => *before = state.clone(),
-                    None => inner.sent.push((label.clone(), state.clone())),
-                }
-            }
-        }
-        if !changed {
-            return;
-        }
-        states
-            .drain(..)
-            .map(|(label, display, state)| windows_overlay::OverlayEntry {
-                label,
-                area: display.area,
-                css: display.css,
-                state,
-            })
-            .collect::<Vec<_>>()
-    };
     #[cfg(target_os = "windows")]
     {
-        windows_overlay::submit(windows_entries, dark);
-        return;
+        let (seq, dark, windows_entries) = {
+            let mut inner = lock();
+            let dark = is_dark();
+            let mut states: Vec<(String, Display, HighlightState)> = inner
+                .overlays
+                .iter()
+                .map(|(label, display)| {
+                    let actual = overlay_display(&inner, label, *display);
+                    let mut state = state_for(&inner, actual);
+                    state.label = label.clone();
+                    (label.clone(), actual, state)
+                })
+                .collect();
+            let mut changed = false;
+            for (label, _, state) in &states {
+                if !inner
+                    .sent
+                    .iter()
+                    .any(|(sent, before)| sent == label && before == state)
+                {
+                    changed = true;
+                    match inner.sent.iter_mut().find(|(sent, _)| sent == label) {
+                        Some((_, before)) => *before = state.clone(),
+                        None => inner.sent.push((label.clone(), state.clone())),
+                    }
+                }
+            }
+            if !changed {
+                return;
+            }
+            inner.publish_seq += 1;
+            let entries = states
+                .drain(..)
+                .map(|(label, display, state)| windows_overlay::OverlayEntry {
+                    label,
+                    area: display.area,
+                    css: display.css,
+                    state,
+                })
+                .collect::<Vec<_>>();
+            (inner.publish_seq, dark, entries)
+        };
+        windows_overlay::submit(seq, windows_entries, dark);
     }
 
     #[cfg(not(target_os = "windows"))]
-    let (states, placement, current_mark) = {
+    let (states, placement, current_mark, dark) = {
         let mut inner = lock();
+        let dark = is_dark();
         let mut states: Vec<(String, HighlightState)> = inner
             .overlays
             .iter()
@@ -698,7 +743,7 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
             inner.mark_frame = Some((frame, inner.serial));
             (frame, glide, inner.serial)
         });
-        (states, placement, current_mark)
+        (states, placement, current_mark, dark)
     };
     #[cfg(target_os = "macos")]
     {
@@ -939,7 +984,7 @@ fn sync_windows<R: Runtime>(app: &AppHandle<R>, enabled: bool) {
                 },
             )
             .collect();
-        linux_overlay::sync(app, &entries, dark_theme(app));
+        linux_overlay::sync(app, &entries, is_dark());
     }
     #[cfg(target_os = "macos")]
     {
@@ -947,7 +992,12 @@ fn sync_windows<R: Runtime>(app: &AppHandle<R>, enabled: bool) {
     }
     #[cfg(target_os = "windows")]
     if !enabled {
-        windows_overlay::submit(Vec::new(), dark_theme(app));
+        let seq = {
+            let mut inner = lock();
+            inner.publish_seq += 1;
+            inner.publish_seq
+        };
+        windows_overlay::submit(seq, Vec::new(), is_dark());
     }
     let mut inner = lock();
     inner.overlays = overlays;
@@ -1085,11 +1135,6 @@ pub(crate) fn create_panel<R: Runtime>(
     Some(window)
 }
 
-#[cfg(test)]
-fn overlay_monitor(label: &str) -> Option<usize> {
-    label.strip_prefix(LABEL_PREFIX)?.parse().ok()
-}
-
 /// Whether the overlays run: the highlight is on and something reports
 /// frames, either this system's own watcher or a compositor backend.
 const fn runs(enabled: bool, watcher: bool, frames: bool) -> bool {
@@ -1119,6 +1164,7 @@ pub(crate) fn drawing() -> bool {
 }
 
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
+    refresh_theme(app);
     apply(app);
     watch(app.clone());
     let handle = app.clone();
@@ -1161,14 +1207,10 @@ fn wayland() -> bool {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum HighlightRequest {
     Support,
-    State,
 }
 
 #[tauri::command]
-pub fn highlight_request<R: Runtime>(
-    window: WebviewWindow<R>,
-    request: HighlightRequest,
-) -> Result<Value, String> {
+pub fn highlight_request(request: HighlightRequest) -> Result<Value, String> {
     match request {
         HighlightRequest::Support => {
             let backend = if extension_draws() {
@@ -1191,24 +1233,6 @@ pub fn highlight_request<R: Runtime>(
                 "compositor": if backend == "wayland" { compositor() } else { None },
                 "composited": !solid(),
             }))
-        }
-        HighlightRequest::State => {
-            let inner = lock();
-            if window.label() == MARK_LABEL {
-                let state = HighlightState {
-                    label: MARK_LABEL.into(),
-                    ..mark_state(&inner)
-                };
-                return serde_json::to_value(state).map_err(|e| e.to_string());
-            }
-            let display = inner
-                .overlays
-                .iter()
-                .find(|(label, _)| label == window.label())
-                .map(|(_, display)| *display)
-                .unwrap_or_default();
-            let display = overlay_display(&inner, window.label(), display);
-            serde_json::to_value(state_for(&inner, display)).map_err(|e| e.to_string())
         }
     }
 }
@@ -1775,13 +1799,6 @@ mod tests {
         assert!(runs(true, false, true));
         assert!(!runs(true, false, false));
         assert!(!runs(false, true, true));
-    }
-
-    #[test]
-    fn each_display_overlay_is_pinned_to_its_own_display() {
-        assert_eq!(overlay_monitor(&format!("{LABEL_PREFIX}2")), Some(2));
-        assert_eq!(overlay_monitor(MARK_LABEL), None);
-        assert_eq!(overlay_monitor("zone-overlay-1"), None);
     }
 
     #[test]

@@ -203,6 +203,7 @@ pub(crate) fn prepare<R: Runtime>(app: &AppHandle<R>) {
 pub fn start(app: &AppHandle) {
     let state = app.state::<Appearance>();
     app.set_theme(state.theme().native());
+    crate::highlight::refresh_theme(app);
     let zoom = state.zoom();
     for window in windows(app) {
         set_zoom_now(&state, &window, zoom);
@@ -239,6 +240,7 @@ fn saved_theme<R: Runtime>(app: &AppHandle<R>) -> Theme {
 fn show_theme<R: Runtime>(app: &AppHandle<R>, theme: Theme) {
     app.state::<Appearance>().save_theme(theme);
     app.set_theme(theme.native());
+    crate::highlight::refresh_theme(app);
     redraw_frame(app);
     let _ = app.emit(THEME_EVENT, theme);
 }

@@ -374,7 +374,6 @@ pub(crate) fn wm_class(value: &[u8]) -> String {
     String::from_utf8_lossy(class).into_owned()
 }
 
-#[cfg(test)]
 #[derive(Debug, Default)]
 struct WindowFacts {
     state: Vec<u32>,
@@ -401,7 +400,6 @@ fn bytes(cookie: Option<Cookie<'_, RustConnection, GetPropertyReply>>) -> Vec<u8
         .map_or_else(Vec::new, |reply| reply.value)
 }
 
-#[cfg(test)]
 fn describe(client: Window, facts: WindowFacts, atoms: &Atoms) -> Option<Focused> {
     if facts.state.contains(&atoms._NET_WM_STATE_HIDDEN)
         || dialog(&facts.types, atoms._NET_WM_WINDOW_TYPE_DIALOG)
@@ -433,43 +431,35 @@ fn describe(client: Window, facts: WindowFacts, atoms: &Atoms) -> Option<Focused
     })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct CachedWindow {
-    app: String,
-    pid: u32,
-    dialog: bool,
-    frame: Option<Window>,
-}
-
-const WINDOW_CACHE_LIMIT: usize = 32;
+const FRAME_CACHE_LIMIT: usize = 32;
 
 #[derive(Debug, Default)]
-struct WindowCache {
-    entries: Vec<(Window, CachedWindow)>,
+struct FrameCache {
+    entries: Vec<(Window, u32, Window)>,
 }
 
-impl WindowCache {
-    fn get(&mut self, window: Window) -> Option<&mut CachedWindow> {
-        let index = self.entries.iter().position(|(id, _)| *id == window)?;
-        if index + 1 < self.entries.len() {
-            let entry = self.entries.remove(index);
-            self.entries.push(entry);
-        }
-        self.entries.last_mut().map(|(_, cached)| cached)
+impl FrameCache {
+    fn get(&mut self, window: Window, pid: u32) -> Option<Window> {
+        let index = self
+            .entries
+            .iter()
+            .position(|&(id, owner, _)| id == window && owner == pid)?;
+        let entry = self.entries.remove(index);
+        let frame = entry.2;
+        self.entries.push(entry);
+        Some(frame)
     }
 
-    fn put(&mut self, window: Window, cached: CachedWindow) {
-        if let Some(index) = self.entries.iter().position(|(id, _)| *id == window) {
-            self.entries.remove(index);
-        }
-        self.entries.push((window, cached));
-        while self.entries.len() > WINDOW_CACHE_LIMIT {
+    fn put(&mut self, window: Window, pid: u32, frame: Window) {
+        self.entries.retain(|&(id, _, _)| id != window);
+        self.entries.push((window, pid, frame));
+        while self.entries.len() > FRAME_CACHE_LIMIT {
             self.entries.remove(0);
         }
     }
 
     fn forget(&mut self, window: Window) {
-        self.entries.retain(|(id, _)| *id != window);
+        self.entries.retain(|&(id, _, _)| id != window);
     }
 }
 
@@ -482,7 +472,7 @@ struct Tracker {
     active: Option<(Window, Window)>,
     last: Option<Option<Focused>>,
     drag: Drag,
-    cache: WindowCache,
+    frames: FrameCache,
 }
 
 fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Result<()> {
@@ -510,7 +500,7 @@ fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Re
         active: None,
         last: None,
         drag: Drag::default(),
-        cache: WindowCache::default(),
+        frames: FrameCache::default(),
     };
     tracker.refresh_composite(Instant::now());
     tracker.follow_active(app)?;
@@ -545,11 +535,11 @@ fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Re
                 }
                 Event::ConfigureNotify(_) | Event::MapNotify(_) => changed = true,
                 Event::DestroyNotify(event) => {
-                    tracker.cache.forget(event.window);
+                    tracker.frames.forget(event.window);
                     refocus = true;
                 }
                 Event::ReparentNotify(event) => {
-                    tracker.cache.forget(event.window);
+                    tracker.frames.forget(event.window);
                     refocus = true;
                 }
                 Event::UnmapNotify(_) => {
@@ -639,15 +629,19 @@ impl Tracker {
             super::report_drag(app, dragging);
         }
         self.send_for(app, client);
+        let pid = self
+            .last
+            .as_ref()
+            .and_then(Option::as_ref)
+            .map_or(0, |focused| focused.pid);
         let next = client.map(|client| {
-            let frame = self
-                .cache
-                .get(client)
-                .and_then(|cached| cached.frame)
+            let frame = (pid != 0)
+                .then(|| self.frames.get(client, pid))
+                .flatten()
                 .unwrap_or_else(|| {
                     let frame = self.frame_of(client);
-                    if let Some(cached) = self.cache.get(client) {
-                        cached.frame = Some(frame);
+                    if pid != 0 {
+                        self.frames.put(client, pid, frame);
                     }
                     frame
                 });
@@ -670,11 +664,14 @@ impl Tracker {
                 self.conn.flush()?;
             }
             self.active = next;
+            if next.is_some() {
+                self.send_for(app, client);
+            }
         }
         Ok(())
     }
 
-    fn focused_for(&mut self, client: Option<Window>) -> Option<Focused> {
+    fn focused_for(&self, client: Option<Window>) -> Option<Focused> {
         let client = client?;
         let conn = &self.conn;
         let atoms = &self.atoms;
@@ -683,66 +680,36 @@ impl Tracker {
                 .ok()
         };
         let state_cookie = property(atoms._NET_WM_STATE, AtomEnum::ATOM.into());
+        let types_cookie = property(atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM.into());
         let size_cookie = conn.get_geometry(client).ok();
         let origin_cookie = conn.translate_coordinates(client, self.root, 0, 0).ok();
         let extents_cookie = property(atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL.into());
-        let cached = self.cache.get(client).cloned();
-        let (app, pid, is_dialog) = if let Some(cached) = cached {
-            (cached.app, cached.pid, cached.dialog)
+        let class_cookie = property(AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
+        let pid_cookie = property(atoms._NET_WM_PID, AtomEnum::CARDINAL.into());
+        let pid = numbers(pid_cookie);
+        let (net_name, name) = if pid.first().copied() == Some(std::process::id()) {
+            let net_cookie = property(atoms._NET_WM_NAME, atoms.UTF8_STRING);
+            let name_cookie = property(AtomEnum::WM_NAME.into(), AtomEnum::STRING.into());
+            (bytes(net_cookie), bytes(name_cookie))
         } else {
-            let types_cookie = property(atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM.into());
-            let class_cookie = property(AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
-            let pid_cookie = property(atoms._NET_WM_PID, AtomEnum::CARDINAL.into());
-            let types = numbers(types_cookie);
-            let app = wm_class(&bytes(class_cookie));
-            let pid = numbers(pid_cookie).first().copied().unwrap_or_default();
-            let is_dialog = dialog(&types, atoms._NET_WM_WINDOW_TYPE_DIALOG);
-            self.cache.put(
-                client,
-                CachedWindow {
-                    app: app.clone(),
-                    pid,
-                    dialog: is_dialog,
-                    frame: None,
-                },
-            );
-            (app, pid, is_dialog)
+            (Vec::new(), Vec::new())
         };
-        let state = numbers(state_cookie);
-        if state.contains(&atoms._NET_WM_STATE_HIDDEN) || is_dialog {
-            return None;
-        }
-        let (width, height) = size_cookie
-            .and_then(|cookie| cookie.reply().ok())
-            .map(|reply: GetGeometryReply| (reply.width, reply.height))?;
-        let (x, y) = origin_cookie
-            .and_then(|cookie| cookie.reply().ok())
-            .map(|reply: TranslateCoordinatesReply| (reply.dst_x, reply.dst_y))?;
-        let [left, right, top, bottom] = <[u32; 4]>::try_from(numbers(extents_cookie))
-            .map(|values| values.map(|value| value.min(4096) as i32))
-            .unwrap_or_default();
-        let title = if pid == std::process::id() {
-            let net_name = property(atoms._NET_WM_NAME, atoms.UTF8_STRING);
-            let name = property(AtomEnum::WM_NAME.into(), AtomEnum::STRING.into());
-            let net = bytes(net_name);
-            let chosen = if net.is_empty() { bytes(name) } else { net };
-            String::from_utf8_lossy(&chosen).into_owned()
-        } else {
-            String::new()
-        };
-        Some(Focused {
-            rect: Rect {
-                x: f64::from(i32::from(x) - left),
-                y: f64::from(i32::from(y) - top),
-                width: f64::from(i32::from(width) + left + right),
-                height: f64::from(i32::from(height) + top + bottom),
-            },
-            app,
-            title,
-            full_screen: state.contains(&atoms._NET_WM_STATE_FULLSCREEN),
+        let facts = WindowFacts {
+            state: numbers(state_cookie),
+            types: numbers(types_cookie),
+            size: size_cookie
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|reply: GetGeometryReply| (reply.width, reply.height)),
+            origin: origin_cookie
+                .and_then(|cookie| cookie.reply().ok())
+                .map(|reply: TranslateCoordinatesReply| (reply.dst_x, reply.dst_y)),
+            extents: numbers(extents_cookie),
+            net_name,
+            name,
+            class: bytes(class_cookie),
             pid,
-            window: u64::from(client),
-        })
+        };
+        describe(client, facts, atoms)
     }
 
     fn send<R: Runtime>(&mut self, app: &AppHandle<R>) {
@@ -780,22 +747,17 @@ mod tests {
     }
 
     #[test]
-    fn cached_windows_stay_recent_and_forget_closed_entries() {
-        let mut cache = WindowCache::default();
-        let entry = |app: &str| CachedWindow {
-            app: app.into(),
-            pid: 1,
-            dialog: false,
-            frame: Some(99),
-        };
-        for id in 1..=(WINDOW_CACHE_LIMIT as u32 + 2) {
-            cache.put(id, entry(&format!("app-{id}")));
+    fn cached_frames_require_matching_pid_and_evict_old_entries() {
+        let mut cache = FrameCache::default();
+        for id in 1..=(FRAME_CACHE_LIMIT as u32 + 2) {
+            cache.put(id, 100 + id, 1000 + id);
         }
-        assert!(cache.get(1).is_none());
-        assert!(cache.get(2).is_none());
-        assert_eq!(cache.get(3).unwrap().app, "app-3");
+        assert!(cache.get(1, 101).is_none());
+        assert!(cache.get(2, 102).is_none());
+        assert_eq!(cache.get(3, 103), Some(1003));
+        assert!(cache.get(3, 999).is_none());
         cache.forget(3);
-        assert!(cache.get(3).is_none());
+        assert!(cache.get(3, 103).is_none());
     }
 
     #[test]

@@ -1,33 +1,48 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::BTreeMap,
     ffi::c_void,
     mem::size_of,
     sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
 };
 
 use windows::{
     Win32::{
         Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM},
-        Graphics::Gdi::{
-            AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-            CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP,
-            HDC, HGDIOBJ, SelectObject,
+        Graphics::{
+            Dwm::DwmGetColorizationColor,
+            Gdi::{
+                AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+                CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject,
+                HBITMAP, HDC, HGDIOBJ, SelectObject,
+            },
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassExW, SW_HIDE,
-            SW_SHOWNOACTIVATE, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSEXW,
-            WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-            WS_POPUP,
+            CreateWindowExW, DefWindowProcW, DestroyWindow, KillTimer, RegisterClassExW,
+            SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE,
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, ShowWindow, SystemParametersInfoW,
+            ULW_ALPHA, UpdateLayeredWindow, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
-    core::{PCWSTR, w},
+    core::{BOOL, PCWSTR, w},
 };
 
-use super::{HighlightState, Rect, paint};
+use super::{HighlightState, Motion, Rect, paint};
 
 const CLASS_NAME: PCWSTR = w!("NimbleHighlightOverlay");
+const GLIDE_DURATION: Duration = Duration::from_millis(140);
+const GLIDE_FRAME_MS: u32 = 16;
+
+struct Glide {
+    from: Rect,
+    to: Rect,
+    started: Instant,
+    entry: OverlayEntry,
+    dark: bool,
+}
 
 struct Surface {
     hwnd: HWND,
@@ -35,6 +50,8 @@ struct Surface {
     bitmap: Option<(HBITMAP, *mut u8, usize, usize)>,
     old: HGDIOBJ,
     shown: bool,
+    shown_rect: Option<Rect>,
+    glide: Option<Glide>,
 }
 
 impl Surface {
@@ -71,6 +88,8 @@ impl Surface {
             bitmap: None,
             old: HGDIOBJ::default(),
             shown: false,
+            shown_rect: None,
+            glide: None,
         })
     }
 
@@ -129,6 +148,8 @@ impl Surface {
     }
 
     fn hide(&mut self) {
+        self.glide = None;
+        self.shown_rect = None;
         if self.shown {
             let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
             self.shown = false;
@@ -166,6 +187,53 @@ impl Surface {
             let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
             self.shown = true;
         }
+    }
+
+    fn draw_rect(
+        &mut self,
+        rect: Rect,
+        entry: &OverlayEntry,
+        dark: bool,
+        accent: Option<paint::Rgb>,
+    ) {
+        let display_area = entry.area;
+        let css_scale = entry.css;
+        let state = &entry.state;
+        let scale = if css_scale.is_finite() && css_scale > 0.0 {
+            1.0 / css_scale
+        } else {
+            1.0
+        };
+        let out = paint::offset(&state.settings);
+        let glow = paint::glow_margin(&state.settings);
+        let pad = out + glow + 2.0;
+        let disp_w = display_area.width * css_scale;
+        let disp_h = display_area.height * css_scale;
+        let box_x = (rect.x - pad).max(0.0);
+        let box_y = (rect.y - pad).max(0.0);
+        let box_r = (rect.x + rect.width + pad).min(disp_w);
+        let box_b = (rect.y + rect.height + pad).min(disp_h);
+        if box_r <= box_x || box_b <= box_y {
+            self.hide();
+            return;
+        }
+        let phys_x = (display_area.x + box_x * scale).floor() as i32;
+        let phys_y = (display_area.y + box_y * scale).floor() as i32;
+        let width = ((box_r - box_x) * scale).ceil().max(1.0) as usize;
+        let height = ((box_b - box_y) * scale).ceil().max(1.0) as usize;
+        let mut local = state.clone();
+        local.rect = Some(Rect {
+            x: rect.x - box_x,
+            y: rect.y - box_y,
+            width: rect.width,
+            height: rect.height,
+        });
+        let Some(buf) = self.ensure_buffer(width, height) else {
+            return;
+        };
+        paint::rasterize_overlay(buf, width, height, &local, scale, dark, accent);
+        self.present(phys_x, phys_y, width, height);
+        self.shown_rect = Some(rect);
     }
 }
 
@@ -206,6 +274,32 @@ fn register_class() -> Option<()> {
     ok.then_some(())
 }
 
+fn animations_enabled() -> bool {
+    let mut animated = BOOL::from(true);
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut animated).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+        .is_ok()
+    };
+    !ok || animated.as_bool()
+}
+
+fn system_accent() -> Option<paint::Rgb> {
+    let mut argb = 0u32;
+    let mut opaque = BOOL(0);
+    unsafe { DwmGetColorizationColor(&raw mut argb, &raw mut opaque).ok()? };
+    Some(paint::Rgb::new(
+        ((argb >> 16) & 0xff) as u8,
+        ((argb >> 8) & 0xff) as u8,
+        (argb & 0xff) as u8,
+    ))
+}
+
+#[derive(Clone)]
 pub(super) struct OverlayEntry {
     pub label: String,
     pub area: Rect,
@@ -214,6 +308,7 @@ pub(super) struct OverlayEntry {
 }
 
 struct RenderBatch {
+    seq: u64,
     entries: Vec<OverlayEntry>,
     dark: bool,
 }
@@ -222,15 +317,34 @@ static PENDING: Mutex<Option<RenderBatch>> = Mutex::new(None);
 
 thread_local! {
     static SURFACES: RefCell<BTreeMap<String, Surface>> = const { RefCell::new(BTreeMap::new()) };
+    static LAST_SEQ: Cell<u64> = const { Cell::new(0) };
+    static GLIDE_TIMER: Cell<usize> = const { Cell::new(0) };
 }
 
-pub(super) fn submit(entries: Vec<OverlayEntry>, dark: bool) {
+fn sync_timer(need: bool) {
+    GLIDE_TIMER.with(|timer| {
+        let current = timer.get();
+        if need && current == 0 {
+            let id = unsafe { SetTimer(None, 0, GLIDE_FRAME_MS, None) };
+            timer.set(id);
+        } else if !need && current != 0 {
+            let _ = unsafe { KillTimer(None, current) };
+            timer.set(0);
+        }
+    });
+}
+
+pub(super) fn submit(seq: u64, entries: Vec<OverlayEntry>, dark: bool) {
     if super::windows::on_watcher_thread() {
-        render(&entries, dark);
+        render(seq, &entries, dark);
     } else {
-        *PENDING
+        let mut pending = PENDING
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(RenderBatch { entries, dark });
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if pending.as_ref().is_none_or(|before| seq >= before.seq) {
+            *pending = Some(RenderBatch { seq, entries, dark });
+        }
+        drop(pending);
         super::windows::post_draw();
     }
 }
@@ -241,7 +355,7 @@ pub(super) fn drain() {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .take();
     if let Some(batch) = pending {
-        render(&batch.entries, batch.dark);
+        render(batch.seq, &batch.entries, batch.dark);
     }
 }
 
@@ -249,23 +363,68 @@ pub(super) fn clear() {
     *PENDING
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    sync_timer(false);
     SURFACES.with_borrow_mut(|surfaces| surfaces.clear());
 }
 
-pub(super) fn render(entries: &[OverlayEntry], dark: bool) {
-    SURFACES.with_borrow_mut(|surfaces| {
+pub(super) fn tick_glide() {
+    let any_gliding = SURFACES.with_borrow_mut(|surfaces| {
+        let accent = surfaces
+            .values()
+            .any(|surface| {
+                surface
+                    .glide
+                    .as_ref()
+                    .is_some_and(|glide| glide.entry.state.settings.color == "system")
+            })
+            .then(system_accent)
+            .flatten();
+        let mut active = false;
+        for surface in surfaces.values_mut() {
+            let Some(glide) = surface.glide.take() else {
+                continue;
+            };
+            let t = glide.started.elapsed().as_secs_f64() / GLIDE_DURATION.as_secs_f64();
+            let rect = if t >= 1.0 {
+                glide.to
+            } else {
+                paint::lerp_rect(glide.from, glide.to, t)
+            };
+            let color = (glide.entry.state.settings.color == "system")
+                .then_some(accent)
+                .flatten();
+            surface.draw_rect(rect, &glide.entry, glide.dark, color);
+            if t < 1.0 {
+                surface.glide = Some(glide);
+                active = true;
+            }
+        }
+        active
+    });
+    sync_timer(any_gliding);
+}
+
+pub(super) fn render(seq: u64, entries: &[OverlayEntry], dark: bool) {
+    if seq > 0 {
+        let prev = LAST_SEQ.get();
+        if seq < prev {
+            return;
+        }
+        LAST_SEQ.set(seq);
+    }
+    let accent = entries
+        .iter()
+        .any(|entry| entry.state.settings.color == "system")
+        .then(system_accent)
+        .flatten();
+    let animated = animations_enabled();
+    let any_gliding = SURFACES.with_borrow_mut(|surfaces| {
         let keep: Vec<&str> = entries.iter().map(|entry| entry.label.as_str()).collect();
         surfaces.retain(|label, _| keep.contains(&label.as_str()));
+        let mut gliding = false;
         for entry in entries {
             let label = &entry.label;
-            let display_area = entry.area;
-            let css_scale = entry.css;
             let state = &entry.state;
-            let scale = if css_scale.is_finite() && css_scale > 0.0 {
-                1.0 / css_scale
-            } else {
-                1.0
-            };
             if !state.visible || !state.settings.enabled {
                 if let Some(surface) = surfaces.get_mut(label) {
                     surface.hide();
@@ -273,47 +432,38 @@ pub(super) fn render(entries: &[OverlayEntry], dark: bool) {
                 continue;
             }
             let surface = match surfaces.entry(label.clone()) {
-                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::btree_map::Entry::Vacant(entry) => {
+                std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
+                std::collections::btree_map::Entry::Vacant(slot) => {
                     let Some(created) = Surface::create() else {
                         continue;
                     };
-                    entry.insert(created)
+                    slot.insert(created)
                 }
             };
-            let Some(rect) = state.rect.filter(|_| state.mark) else {
+            let Some(target) = state.rect.filter(|_| state.mark) else {
                 surface.hide();
                 continue;
             };
-            let out = paint::offset(&state.settings);
-            let glow = paint::glow_margin(&state.settings);
-            let pad = out + glow + 2.0;
-            let disp_w = display_area.width * css_scale;
-            let disp_h = display_area.height * css_scale;
-            let box_x = (rect.x - pad).max(0.0);
-            let box_y = (rect.y - pad).max(0.0);
-            let box_r = (rect.x + rect.width + pad).min(disp_w);
-            let box_b = (rect.y + rect.height + pad).min(disp_h);
-            if box_r <= box_x || box_b <= box_y {
-                surface.hide();
-                continue;
+            let should_glide = animated
+                && !state.moving
+                && state.settings.motion == Motion::Glide
+                && surface.shown_rect.is_some_and(|before| before != target);
+            if should_glide && let Some(from) = surface.shown_rect {
+                surface.glide = Some(Glide {
+                    from,
+                    to: target,
+                    started: Instant::now(),
+                    entry: entry.clone(),
+                    dark,
+                });
+                surface.draw_rect(from, entry, dark, accent);
+                gliding = true;
+            } else {
+                surface.glide = None;
+                surface.draw_rect(target, entry, dark, accent);
             }
-            let phys_x = (display_area.x + box_x * scale).floor() as i32;
-            let phys_y = (display_area.y + box_y * scale).floor() as i32;
-            let width = ((box_r - box_x) * scale).ceil().max(1.0) as usize;
-            let height = ((box_b - box_y) * scale).ceil().max(1.0) as usize;
-            let mut local = state.clone();
-            local.rect = Some(Rect {
-                x: rect.x - box_x,
-                y: rect.y - box_y,
-                width: rect.width,
-                height: rect.height,
-            });
-            let Some(buf) = surface.ensure_buffer(width, height) else {
-                continue;
-            };
-            paint::rasterize_overlay(buf, width, height, &local, scale, dark);
-            surface.present(phys_x, phys_y, width, height);
         }
+        gliding
     });
+    sync_timer(any_gliding);
 }

@@ -1,4 +1,5 @@
 use serde::Serialize;
+use tauri::Manager;
 
 mod app_icon;
 pub mod appearance;
@@ -94,6 +95,11 @@ pub fn run() {
             background::on_window_event(window, event);
             bar::on_window_event(window, event);
             tiling::zone_overlay::on_window_event(window, event);
+            if let tauri::WindowEvent::ThemeChanged(theme) = event
+                && window.label() == background::MAIN
+            {
+                highlight::on_theme_changed(window.app_handle(), *theme == tauri::Theme::Dark);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             app_info,

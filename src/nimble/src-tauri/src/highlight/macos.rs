@@ -326,22 +326,21 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
     let mut last: Option<Option<Focused>> = None;
     let mut active_pid: Option<i32> = None;
     let mut started = false;
+    let mut recheck = false;
     let mut native_seen = NATIVE_MOVE.load(Ordering::SeqCst);
     while RUNNING.load(Ordering::SeqCst) == generation {
         if started {
             let now = Instant::now();
             let retried = observers.retry(now);
-            let wait = observers::poll_wait(
-                retried || super::layout_refresh().is_some(),
-                observers.retry_wait(now),
-                drag.wait(now),
-            );
+            let immediate = retried || recheck || super::layout_refresh().is_some();
+            let wait = observers::poll_wait(immediate, observers.retry_wait(now), drag.wait(now));
             wake::run_until_woken(wait);
             if RUNNING.load(Ordering::SeqCst) != generation {
                 break;
             }
-            if retried {
+            if retried || recheck {
                 EVENTS.with(|events| events.borrow_mut().changed = true);
+                recheck = false;
             }
         }
         started = true;
@@ -402,7 +401,9 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
         }
         if switched {
             active_pid = pid;
-            observers.activate(pid, front_observer);
+            if observers.activate(pid, front_observer) {
+                recheck = true;
+            }
         }
         if let (Some(pid), Some(window)) = (pid, ax_window.as_ref())
             && let Some(observer) = observers.active_for(pid)

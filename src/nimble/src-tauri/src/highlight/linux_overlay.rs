@@ -24,7 +24,6 @@ struct Surface {
     xid: Option<u32>,
     cut: bool,
     dark: Rc<RefCell<bool>>,
-    glide: Option<gtk::glib::SourceId>,
 }
 
 #[derive(Default)]
@@ -34,6 +33,7 @@ struct RenderState {
     glide_from: Option<Rect>,
     glide_to: Option<Rect>,
     glide_started: Option<Instant>,
+    glide_gen: u64,
 }
 
 thread_local! {
@@ -71,6 +71,21 @@ fn rounded_rect(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64
     cr.close_path();
 }
 
+fn system_accent(widget: &gtk::Window) -> Option<paint::Rgb> {
+    let color = widget
+        .style_context()
+        .lookup_color("theme_selected_bg_color")?;
+    Some(paint::Rgb::new(
+        (color.red() * 255.0).round().clamp(0.0, 255.0) as u8,
+        (color.green() * 255.0).round().clamp(0.0, 255.0) as u8,
+        (color.blue() * 255.0).round().clamp(0.0, 255.0) as u8,
+    ))
+}
+
+fn animations_enabled() -> bool {
+    gtk::Settings::default().is_none_or(|settings| settings.is_gtk_enable_animations())
+}
+
 fn draw_surface(widget: &gtk::Window, cr: &gtk::cairo::Context, render: &RenderState, dark: bool) {
     cr.set_operator(gtk::cairo::Operator::Source);
     cr.set_source_rgba(0.0, 0.0, 0.0, 0.0);
@@ -97,6 +112,9 @@ fn draw_surface(widget: &gtk::Window, cr: &gtk::cairo::Context, render: &RenderS
         state.desk_color.as_deref(),
         state.signal,
         dark,
+        (state.settings.color == "system")
+            .then(|| system_accent(widget))
+            .flatten(),
     )
     .floats();
     if state.solid {
@@ -184,10 +202,8 @@ pub(super) fn sync<R: Runtime>(app: &AppHandle<R>, displays: &[MonitorSpec], dar
             .cloned()
             .collect();
         for label in remove {
-            if let Some(mut surface) = surfaces.remove(&label) {
-                if let Some(id) = surface.glide.take() {
-                    id.remove();
-                }
+            if let Some(surface) = surfaces.remove(&label) {
+                surface.state.borrow_mut().glide_gen += 1;
                 unsafe { surface.window.destroy() };
             }
         }
@@ -291,7 +307,6 @@ pub(super) fn sync<R: Runtime>(app: &AppHandle<R>, displays: &[MonitorSpec], dar
                     xid,
                     cut: !is_wayland,
                     dark: dark_cell,
-                    glide: None,
                 },
             );
         }
@@ -322,16 +337,15 @@ pub(super) fn render(states: Vec<(String, HighlightState)>, dark: bool) {
                     x11::cut_xid(xid, None);
                 }
             }
-            if let Some(id) = surface.glide.take() {
-                id.remove();
-            }
-            let glide_target = {
+            let glide_gen = {
                 let mut render = surface.state.borrow_mut();
+                render.glide_gen += 1;
                 let previous = render.shown_rect;
                 let next = state.rect.filter(|_| state.visible);
                 let glide = !state.solid
                     && !state.moving
                     && state.settings.motion == Motion::Glide
+                    && animations_enabled()
                     && previous.is_some()
                     && next.is_some()
                     && previous != next;
@@ -346,15 +360,18 @@ pub(super) fn render(states: Vec<(String, HighlightState)>, dark: bool) {
                     render.shown_rect = next;
                 }
                 render.state = Some(state);
-                glide
+                glide.then_some(render.glide_gen)
             };
             surface.window.queue_draw();
-            if glide_target {
+            if let Some(expected_gen) = glide_gen {
                 let window = surface.window.clone();
                 let state_cell = Rc::clone(&surface.state);
-                let source = gtk::glib::timeout_add_local(GLIDE_FRAME, move || {
+                gtk::glib::timeout_add_local(GLIDE_FRAME, move || {
                     let done = {
                         let mut render = state_cell.borrow_mut();
+                        if render.glide_gen != expected_gen {
+                            return gtk::glib::ControlFlow::Break;
+                        }
                         let (Some(from), Some(to), Some(started)) =
                             (render.glide_from, render.glide_to, render.glide_started)
                         else {
@@ -379,7 +396,6 @@ pub(super) fn render(states: Vec<(String, HighlightState)>, dark: bool) {
                         gtk::glib::ControlFlow::Continue
                     }
                 });
-                surface.glide = Some(source);
             }
         }
     });

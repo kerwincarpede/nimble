@@ -123,6 +123,33 @@ fn dash_pattern(stroke: f64) -> Option<Retained<AnyObject>> {
     }
 }
 
+fn system_accent() -> Option<paint::Rgb> {
+    let color_cls = AnyClass::get(c"NSColor")?;
+    let space_cls = AnyClass::get(c"NSColorSpace")?;
+    unsafe {
+        let accent: *mut AnyObject = msg_send![color_cls, controlAccentColor];
+        if accent.is_null() {
+            return None;
+        }
+        let srgb: *mut AnyObject = msg_send![space_cls, sRGBColorSpace];
+        if srgb.is_null() {
+            return None;
+        }
+        let converted: *mut AnyObject = msg_send![accent, colorUsingColorSpace: srgb];
+        if converted.is_null() {
+            return None;
+        }
+        let r: f64 = msg_send![converted, redComponent];
+        let g: f64 = msg_send![converted, greenComponent];
+        let b: f64 = msg_send![converted, blueComponent];
+        Some(paint::Rgb::new(
+            (r * 255.0).round().clamp(0.0, 255.0) as u8,
+            (g * 255.0).round().clamp(0.0, 255.0) as u8,
+            (b * 255.0).round().clamp(0.0, 255.0) as u8,
+        ))
+    }
+}
+
 pub(super) fn place_and_render(
     frame: Option<Rect>,
     glide: bool,
@@ -152,6 +179,9 @@ pub(super) fn place_and_render(
                     state.desk_color.as_deref(),
                     state.signal,
                     dark,
+                    (state.settings.color == "system")
+                        .then(system_accent)
+                        .flatten(),
                 )
                 .floats();
                 let cg_color = CGColor::rgb(r, g, b, 1.0);

@@ -1,11 +1,7 @@
-#[cfg(any(target_os = "linux", target_os = "windows", test))]
-use super::Rect;
-use super::{HighlightSettings, Placement, Roundness};
-#[cfg(any(target_os = "windows", test))]
-use super::{HighlightState, Mark};
+use super::{HighlightSettings, HighlightState, Mark, Placement, Rect, Roundness};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Rgb {
+pub struct Rgb {
     pub r: u8,
     pub g: u8,
     pub b: u8,
@@ -16,7 +12,7 @@ impl Rgb {
         Self { r, g, b }
     }
 
-    #[cfg(any(target_os = "linux", target_os = "macos", test))]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(crate) fn floats(self) -> (f64, f64, f64) {
         (
             f64::from(self.r) / 255.0,
@@ -78,12 +74,14 @@ pub(crate) fn resolve_color(
     desk_color: Option<&str>,
     signal: Option<&str>,
     dark: bool,
+    system_accent: Option<Rgb>,
 ) -> Rgb {
     if settings.signals && signal == Some("leader") {
         return signal_amber(dark);
     }
     match settings.color.as_str() {
-        "accent" | "system" => accent(dark),
+        "accent" => accent(dark),
+        "system" => system_accent.unwrap_or_else(|| accent(dark)),
         "desk" => desk_color
             .and_then(|color| desk_token(color, dark).or_else(|| parse_hex(color)))
             .unwrap_or_else(|| accent(dark)),
@@ -117,7 +115,6 @@ pub(crate) fn radius(settings: &HighlightSettings) -> f64 {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(crate) fn framed(rect: Rect, out: f64, within: Option<(f64, f64)>) -> Rect {
     let right = rect.x + rect.width;
     let bottom = rect.y + rect.height;
@@ -144,7 +141,7 @@ pub(crate) fn framed(rect: Rect, out: f64, within: Option<(f64, f64)>) -> Rect {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 pub(crate) fn lerp_rect(from: Rect, to: Rect, t: f64) -> Rect {
     let t = t.clamp(0.0, 1.0);
     let eased = 1.0 - (1.0 - t).powi(3);
@@ -166,7 +163,6 @@ pub(crate) fn glow_margin(settings: &HighlightSettings) -> f64 {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
 fn rounded_rect_sdf(px: f64, py: f64, cx: f64, cy: f64, half_w: f64, half_h: f64, r: f64) -> f64 {
     let r = r.min(half_w).min(half_h).max(0.0);
     let qx = (px - cx).abs() - (half_w - r);
@@ -176,7 +172,6 @@ fn rounded_rect_sdf(px: f64, py: f64, cx: f64, cy: f64, half_w: f64, half_h: f64
     (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - r
 }
 
-#[cfg(any(target_os = "windows", test))]
 fn dash_visible(px: f64, py: f64, rect: Rect, stroke: f64) -> bool {
     let step = (stroke * 5.0).max(8.0);
     let on = (stroke * 3.0).max(5.0);
@@ -192,7 +187,6 @@ fn dash_visible(px: f64, py: f64, rect: Rect, stroke: f64) -> bool {
     (pos % step) < on
 }
 
-#[cfg(any(target_os = "windows", test))]
 fn blend_premul(dst: &mut [u8], r: u8, g: u8, b: u8, alpha: f64) {
     let a = alpha.clamp(0.0, 1.0);
     if a <= 0.0 {
@@ -209,14 +203,14 @@ fn blend_premul(dst: &mut [u8], r: u8, g: u8, b: u8, alpha: f64) {
     dst[3] = (255.0 * a + da * inv).round().clamp(0.0, 255.0) as u8;
 }
 
-#[cfg(any(target_os = "windows", test))]
-pub(crate) fn rasterize_overlay(
+pub fn rasterize_overlay(
     buffer: &mut [u8],
     width: usize,
     height: usize,
     state: &HighlightState,
     scale: f64,
     dark: bool,
+    system_accent: Option<Rgb>,
 ) {
     buffer.fill(0);
     if !state.visible || !state.settings.enabled || width == 0 || height == 0 {
@@ -259,6 +253,7 @@ pub(crate) fn rasterize_overlay(
         state.desk_color.as_deref(),
         state.signal,
         dark,
+        system_accent,
     );
     let paused = state.settings.signals && state.signal == Some("paused");
     let aura = state.settings.mark == Mark::Aura && !state.solid;
@@ -365,31 +360,43 @@ mod tests {
             ..HighlightSettings::default()
         };
         assert_eq!(
-            resolve_color(&base, None, None, false),
+            resolve_color(&base, None, None, false, None),
             Rgb::new(0x4b, 0x62, 0xe3)
         );
         assert_eq!(
-            resolve_color(&base, None, None, true),
+            resolve_color(&base, None, None, true, None),
             Rgb::new(0x82, 0x97, 0xff)
         );
         assert_eq!(
-            resolve_color(&base, None, Some("leader"), false),
+            resolve_color(&base, None, Some("leader"), false, None),
             Rgb::new(0xf2, 0xa3, 0x0f)
+        );
+        let system = HighlightSettings {
+            color: "system".into(),
+            ..base.clone()
+        };
+        assert_eq!(
+            resolve_color(&system, None, None, false, Some(Rgb::new(0x10, 0x80, 0xf0))),
+            Rgb::new(0x10, 0x80, 0xf0)
+        );
+        assert_eq!(
+            resolve_color(&system, None, None, false, None),
+            Rgb::new(0x4b, 0x62, 0xe3)
         );
         let desk = HighlightSettings {
             color: "desk".into(),
             ..base.clone()
         };
         assert_eq!(
-            resolve_color(&desk, Some("var(--c2)"), None, false),
+            resolve_color(&desk, Some("var(--c2)"), None, false, None),
             Rgb::new(0x2c, 0x7a, 0x68)
         );
         assert_eq!(
-            resolve_color(&desk, Some("#112233"), None, false),
+            resolve_color(&desk, Some("#112233"), None, false, None),
             Rgb::new(0x11, 0x22, 0x33)
         );
         assert_eq!(
-            resolve_color(&desk, None, None, true),
+            resolve_color(&desk, None, None, true, None),
             Rgb::new(0x82, 0x97, 0xff)
         );
         let hex = HighlightSettings {
@@ -397,7 +404,7 @@ mod tests {
             ..base
         };
         assert_eq!(
-            resolve_color(&hex, None, None, false),
+            resolve_color(&hex, None, None, false, None),
             Rgb::new(0xff, 0x00, 0x00)
         );
     }
@@ -446,7 +453,15 @@ mod tests {
         };
         let (w, h) = (160, 140);
         let mut buf = vec![0u8; w * h * 4];
-        rasterize_overlay(&mut buf, w, h, &state(settings, Some(rect)), 1.0, false);
+        rasterize_overlay(
+            &mut buf,
+            w,
+            h,
+            &state(settings, Some(rect)),
+            1.0,
+            false,
+            None,
+        );
         let pixel = |x: usize, y: usize| -> [u8; 4] {
             let i = (y * w + x) * 4;
             [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]

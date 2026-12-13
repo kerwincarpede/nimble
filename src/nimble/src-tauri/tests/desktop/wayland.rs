@@ -824,6 +824,18 @@ pub fn highlight(shell: &dyn Shell, capture: fn() -> Result<Image, String>) -> R
         },
     )?;
     only(&app, OTHER_WINDOW)?;
+    let settings = nimble.settings_path();
+    let current = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    std::fs::write(&settings, format!("{current}motion = \"glide\"\n"))
+        .map_err(|error| error.to_string())?;
+    shell.focus(OTHER_WINDOW)?;
+    only(OTHER_WINDOW, &app)?;
+    shell.focus(&app)?;
+    only(&app, OTHER_WINDOW)?;
+    shell.focus(OTHER_WINDOW)?;
+    only(OTHER_WINDOW, &app)?;
+    shell.focus(&app)?;
+    only(&app, OTHER_WINDOW)?;
     shell.hide(&app)?;
     wait_until("a hidden window loses its highlight", || {
         Ok(!highlighted(

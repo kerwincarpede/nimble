@@ -34,19 +34,7 @@ export interface HighlightRect {
   height: number;
 }
 
-export interface HighlightState {
-  visible: boolean;
-  rect: HighlightRect | null;
-  settings: HighlightSettings;
-  deskColor: string | null;
-  signal: "leader" | "paused" | null;
-  solid: boolean;
-  moving?: boolean;
-  mark?: boolean;
-  fill?: number | null;
-  label?: string;
-  serial: number;
-}
+export type HighlightSignal = "leader" | "paused" | null;
 
 export type Backend = "macos" | "windows" | "x11" | "gnome" | "compositor" | "wayland" | "none";
 export type Compositor = "hyprland" | "sway" | "niri" | "other";
@@ -211,7 +199,7 @@ export function normalise(value: unknown): HighlightSettings {
   };
 }
 
-export function markColor(settings: HighlightSettings, deskColor: string | null, signal: HighlightState["signal"] = null): string {
+export function markColor(settings: HighlightSettings, deskColor: string | null, signal: HighlightSignal = null): string {
   if (settings.signals && signal === "leader") return "var(--signal)";
   if (settings.color === "accent") return "var(--accent)";
   if (settings.color === "system") return "AccentColor";
@@ -230,36 +218,6 @@ export function markOffset(settings: HighlightSettings): number {
   if (settings.placement === "outside") return settings.width;
   if (settings.placement === "center") return settings.width / 2;
   return 0;
-}
-
-export function framedRect(
-  rect: HighlightRect,
-  out: number,
-  within?: { width: number; height: number },
-): HighlightRect {
-  const right = rect.x + rect.width;
-  const bottom = rect.y + rect.height;
-  const start = (edge: number) => (within && edge >= 0 ? Math.max(0, edge - out) : edge - out);
-  const end = (edge: number, limit: number | undefined) =>
-    limit !== undefined && edge <= limit ? Math.min(limit, edge + out) : edge + out;
-  const x = start(rect.x);
-  const y = start(rect.y);
-  return { x, y, width: end(right, within?.width) - x, height: end(bottom, within?.height) - y };
-}
-
-export function markClassName(
-  settings: HighlightSettings,
-  signal: HighlightState["signal"],
-  solid: boolean,
-  moving: boolean,
-): string {
-  const paused = settings.signals && signal === "paused";
-  let classes = `hl-mark hl-${settings.mark} hl-${settings.motion}`;
-  if (paused) classes += " hl-paused";
-  if (signal === "leader" && settings.signals) classes += " hl-leader";
-  if (solid) classes += " hl-solid";
-  if (moving) classes += " hl-moving";
-  return classes;
 }
 
 export function parseIgnore(text: string): string[] {

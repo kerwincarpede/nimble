@@ -11,15 +11,8 @@
     width 140ms cubic-bezier(0.2, 0.8, 0.2, 1), height 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.hl-mark.hl-moving {
-  transition: none;
-}
-
 .hl-frame {
   border: var(--hl-w) solid var(--hl-color);
-}
-
-.hl-frame:not(.hl-solid) {
   filter: drop-shadow(0 0 calc(var(--hl-w) * var(--hl-blend) * 4) var(--hl-color));
 }
 
@@ -28,36 +21,10 @@
   box-shadow: 0 0 calc(var(--hl-w) * 3) var(--hl-w) var(--hl-color), inset 0 0 calc(var(--hl-w) * 2) 0 var(--hl-color);
 }
 
-.hl-aura.hl-solid {
-  box-shadow: none;
-  border-width: var(--hl-w);
-}
-
-.hl-solid {
-  border-radius: 0;
-}
-
-.hl-paused {
-  border-style: dashed;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hl-mark {
     transition: none;
   }
-}
-
-html.highlight-window,
-html.highlight-window body,
-html.highlight-window #root {
-  background: transparent;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.hl-surface {
-  position: fixed;
-  inset: 0;
 }
 
 .focus-settings {
