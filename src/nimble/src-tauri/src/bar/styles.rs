@@ -33,9 +33,15 @@ pub const CAPSULES: [&str; 8] = [
 
 pub const NIMBLE: &str = "nimble";
 
+pub fn draws(capsule: &str) -> bool {
+    CAPSULES.contains(&capsule) && (capsule != "ai" || cfg!(not(target_os = "windows")))
+}
+
+#[derive(Debug)]
 pub struct Style {
     pub id: &'static str,
     pub name: &'static str,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub blurb: &'static str,
     pub renderer: Renderer,
     pub positions: &'static [Edge],
@@ -207,6 +213,7 @@ static SHIPPED: [Style; 3] = [
     },
 ];
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn shipped() -> &'static [Style] {
     &SHIPPED
 }
@@ -256,6 +263,7 @@ pub fn parse_position(name: &str) -> Option<Edge> {
     }
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn position_name(position: Edge) -> &'static str {
     match position {
         Edge::Top => "top",

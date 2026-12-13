@@ -339,9 +339,9 @@ pub fn load(config_folder: &Path) -> Catalogue {
         };
         match read(&text) {
             Ok(None) => {}
-            Ok(Some(_)) if catalogue.get(id).is_some_and(|entry| entry.built_in) => {
+            Ok(Some(_)) if super::styles::is_reserved(id) => {
                 catalogue.problems.push(problem(format!(
-                    "{id} is a built-in preset's ID, so Nimble skipped this file."
+                    "{id} is a shipped preset's ID, so Nimble skipped this file."
                 )));
             }
             Ok(Some(mut preset)) => {
@@ -418,10 +418,10 @@ pub struct Rules {
 impl Default for Rules {
     fn default() -> Self {
         Self {
-            notched: "notch".into(),
-            builtin: "floating-bar".into(),
-            external: "outer-rail".into(),
-            ultrawide: "islands".into(),
+            notched: super::styles::NIMBLE.into(),
+            builtin: super::styles::NIMBLE.into(),
+            external: super::styles::NIMBLE.into(),
+            ultrawide: super::styles::NIMBLE.into(),
         }
     }
 }
@@ -430,27 +430,6 @@ impl Rules {
     pub fn is_default(&self) -> bool {
         self == &Self::default()
     }
-}
-
-/// The built-in preset that matches a display layout saved before presets.
-/// On a notched display the old capsule and notch tab layouts both drew the
-/// bar either side of the camera, which is the Notch preset.
-pub fn layout_preset(layout: &str, notched: bool) -> Option<&'static str> {
-    match layout {
-        "capsules" | "wings" | "notch-tab" if notched => Some("notch"),
-        "capsules" | "wings" => Some("floating-bar"),
-        "full" => Some("strip"),
-        "centre-wing" => Some("islands"),
-        "rail-left" => Some("left-rail"),
-        "rail-right" => Some("right-rail"),
-        "notch-tab" => Some("floating-bar"),
-        _ => None,
-    }
-}
-
-/// The capsule ID a widget saved before presets now uses.
-fn capsule_id(widget: &str) -> &str {
-    if widget == "ai" { "aiUsage" } else { widget }
 }
 
 /// Lowercase kebab-case ID made from a name, with `-2`, `-3` and so on added
@@ -669,72 +648,6 @@ pub fn change_file(
     }
 }
 
-/// One display's bar as it was saved before presets.
-pub struct LegacyDisplay<'a> {
-    pub key: &'a str,
-    pub name: &'a str,
-    pub notched: bool,
-    pub layout: &'a str,
-    pub hidden: Vec<&'a str>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Migration {
-    pub presets: Vec<Entry>,
-    pub overrides: BTreeMap<String, String>,
-}
-
-/// Moves today's per-display layouts, readings and the shared style into
-/// presets. A display with a saved layout or hidden readings gets its own
-/// preset, named after it and based on the built-in its layout maps to, and
-/// that preset becomes its display override. Displays with nothing saved
-/// follow the rules.
-pub fn migrate(displays: &[LegacyDisplay<'_>], style: &Preset) -> Migration {
-    let built = built_ins();
-    let mut migration = Migration::default();
-    for display in displays {
-        let mapped = layout_preset(display.layout, display.notched);
-        if mapped.is_none() && display.hidden.is_empty() {
-            continue;
-        }
-        let base = mapped.unwrap_or(if display.notched {
-            "notch"
-        } else {
-            "floating-bar"
-        });
-        let Some(source) = built.iter().find(|entry| entry.id == base) else {
-            continue;
-        };
-        let mut preset = source.preset.clone();
-        preset.name = display.name.to_string();
-        preset.based_on = Some(base.to_string());
-        preset.style = style.clone();
-        let hidden = display
-            .hidden
-            .iter()
-            .map(|widget| capsule_id(widget))
-            .collect::<Vec<_>>();
-        for bar in &mut preset.bars {
-            for zone in [&mut bar.start, &mut bar.centre, &mut bar.end] {
-                zone.retain(|capsule| !hidden.contains(&capsule.as_str()));
-            }
-        }
-        let id = new_id(display.name, |id| {
-            built.iter().any(|entry| entry.id == id)
-                || migration.presets.iter().any(|entry| entry.id == id)
-        });
-        migration
-            .overrides
-            .insert(display.key.to_string(), id.clone());
-        migration.presets.push(Entry {
-            id,
-            built_in: false,
-            preset,
-        });
-    }
-    migration
-}
-
 /// Whether a config change can change the bar: settings or the presets folder.
 pub fn touches_bar(file: Option<&str>) -> bool {
     crate::runtime::touches_settings(file) || file == Some(FOLDER)
@@ -752,34 +665,6 @@ pub fn is_built_in_connector(connector: &str) -> bool {
 /// A display at least 21:9 counts as ultrawide.
 pub fn is_ultrawide(width: f64, height: f64) -> bool {
     height > 0.0 && width * 9.0 >= height * 21.0
-}
-
-/// The preset a display uses: its override, else the Ultrawide rule when it is
-/// at least 21:9, else its kind's rule. A name the catalogue does not hold
-/// falls through to the next choice, and finally to the kind's default.
-pub fn resolve<'a>(
-    catalogue: &'a Catalogue,
-    rules: &Rules,
-    display_override: Option<&str>,
-    kind: DisplayKind,
-    size: (f64, f64),
-) -> &'a Entry {
-    let defaults = Rules::default();
-    let rule = |rules: &Rules| match kind {
-        DisplayKind::NotchedBuiltIn => rules.notched.clone(),
-        DisplayKind::BuiltIn => rules.builtin.clone(),
-        DisplayKind::External => rules.external.clone(),
-    };
-    let ultrawide = (kind != DisplayKind::NotchedBuiltIn && is_ultrawide(size.0, size.1))
-        .then(|| rules.ultrawide.clone());
-    display_override
-        .map(str::to_string)
-        .into_iter()
-        .chain(ultrawide)
-        .chain([rule(rules), rule(&defaults)])
-        .find_map(|id| catalogue.get(&id))
-        .or_else(|| catalogue.presets.first())
-        .expect("the catalogue always holds the built-in presets")
 }
 
 #[cfg(test)]
@@ -1167,10 +1052,16 @@ font = "mono"
             "notch.toml",
             "type = \"bar\"\nname = \"Mine\"\n",
         );
+        write(
+            folder.path(),
+            "rail.toml",
+            "type = \"bar\"\nname = \"Mine\"\n",
+        );
         let catalogue = load(folder.path());
         assert_eq!(catalogue.get("notch").unwrap().preset.name, "Notch");
-        assert_eq!(catalogue.problems.len(), 1);
-        assert_eq!(catalogue.problems[0].file, "notch.toml");
+        assert!(catalogue.get("rail").is_none(), "a shipped preset's ID");
+        let files: Vec<_> = catalogue.problems.iter().map(|p| p.file.as_str()).collect();
+        assert_eq!(files, ["notch.toml", "rail.toml"]);
     }
 
     #[test]
@@ -1196,109 +1087,6 @@ font = "mono"
             &[presets.join("old").join("nested.toml")],
             root
         ));
-    }
-
-    #[test]
-    fn each_display_uses_its_override_then_the_ultrawide_rule_then_its_kind() {
-        let catalogue = Catalogue {
-            presets: built_ins(),
-            problems: Vec::new(),
-        };
-        let rules = Rules::default();
-        let id =
-            |o: Option<&str>, kind, size| resolve(&catalogue, &rules, o, kind, size).id.clone();
-        assert_eq!(
-            id(None, DisplayKind::NotchedBuiltIn, (1512.0, 982.0)),
-            "notch"
-        );
-        assert_eq!(
-            id(None, DisplayKind::BuiltIn, (1920.0, 1200.0)),
-            "floating-bar"
-        );
-        assert_eq!(
-            id(None, DisplayKind::External, (2560.0, 1440.0)),
-            "outer-rail"
-        );
-        assert_eq!(id(None, DisplayKind::External, (3440.0, 1440.0)), "islands");
-        assert_eq!(
-            id(Some("strip"), DisplayKind::External, (3440.0, 1440.0)),
-            "strip"
-        );
-        assert_eq!(
-            id(Some("gone"), DisplayKind::External, (2560.0, 1440.0)),
-            "outer-rail"
-        );
-        let broken = Rules {
-            external: "deleted".into(),
-            ..Rules::default()
-        };
-        assert_eq!(
-            resolve(
-                &catalogue,
-                &broken,
-                None,
-                DisplayKind::External,
-                (2560.0, 1440.0)
-            )
-            .id,
-            "outer-rail"
-        );
-    }
-
-    #[test]
-    fn saved_layouts_map_to_the_matching_built_in() {
-        assert_eq!(layout_preset("capsules", false), Some("floating-bar"));
-        assert_eq!(layout_preset("full", false), Some("strip"));
-        assert_eq!(layout_preset("centre-wing", false), Some("islands"));
-        assert_eq!(layout_preset("rail-left", false), Some("left-rail"));
-        assert_eq!(layout_preset("rail-right", false), Some("right-rail"));
-        assert_eq!(layout_preset("notch-tab", true), Some("notch"));
-        assert_eq!(layout_preset("notch-tab", false), Some("floating-bar"));
-        assert_eq!(layout_preset("capsules", true), Some("notch"));
-        assert_eq!(layout_preset("wings", true), Some("notch"));
-        assert_eq!(layout_preset("full", true), Some("strip"));
-        assert_eq!(layout_preset("", false), None);
-    }
-
-    #[test]
-    fn today_s_bar_settings_become_presets_named_after_their_display() {
-        let style = Preset {
-            font: "mono".into(),
-            ..Preset::default()
-        };
-        let displays = [
-            LegacyDisplay {
-                key: "dell-1",
-                name: "DELL U2723QE",
-                notched: false,
-                layout: "rail-left",
-                hidden: vec!["cpu", "ai"],
-            },
-            LegacyDisplay {
-                key: "dell-2",
-                name: "DELL U2723QE",
-                notched: false,
-                layout: "rail-right",
-                hidden: Vec::new(),
-            },
-            LegacyDisplay {
-                key: "mbp",
-                name: "Built-in Retina Display",
-                notched: true,
-                layout: "",
-                hidden: Vec::new(),
-            },
-        ];
-        let migration = migrate(&displays, &style);
-        assert_eq!(migration.overrides["dell-1"], "dell-u2723qe");
-        assert_eq!(migration.overrides["dell-2"], "dell-u2723qe-2");
-        assert!(!migration.overrides.contains_key("mbp"));
-        let left = &migration.presets[0];
-        assert_eq!(left.preset.based_on.as_deref(), Some("left-rail"));
-        assert_eq!(left.preset.bars[0].edge, Edge::Left);
-        assert_eq!(left.preset.style.font, "mono");
-        assert!(!left.preset.bars[0].end.contains(&"cpu".to_string()));
-        assert_eq!(migration.presets[1].preset.bars[0].edge, Edge::Right);
     }
 
     #[test]

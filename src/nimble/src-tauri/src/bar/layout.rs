@@ -62,6 +62,7 @@ impl Layout {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn resolve(stored: &str) -> Self {
         Self::parse(stored).unwrap_or(Self::Capsules)
     }

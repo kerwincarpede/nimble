@@ -740,12 +740,12 @@ pub(crate) fn preset_resolution_to_measure(count: usize) -> impl Fn() -> usize {
         displays
             .iter()
             .map(|(key, (kind, size))| {
-                bar.display_preset(&catalogue, &bar.displays[key], *kind, *size)
-                    .preset
-                    .bars
+                settings::resolve_display(&bar.displays[key], *kind, *size, &bar.rules, &catalogue)
+                    .source
+                    .id()
                     .len()
             })
-            .filter(|bars| *bars > 0)
+            .filter(|id| *id > 0)
             .count()
     }
 }

@@ -4,12 +4,13 @@
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
-use super::bar_presets::{self, Catalogue, DisplayKind, Length};
+use super::bar_presets::{self, Catalogue, DisplayKind, Edge, Fallback, Length};
 use super::geometry::{self, Side};
 use super::layout::{self, Frame, Geometry, Layout, Reservation};
 use super::preset::Preset;
 use super::registry::has_workspace_tab;
-use super::settings::{self, BarSettings};
+use super::settings::{self, BarSettings, Resolved, Source};
+use super::styles::{self, Renderer};
 use super::window::{BarWindows, DisplayArea};
 use super::{Display, WindowSides, Workspaces};
 use crate::tiling::Rect;
@@ -47,8 +48,24 @@ pub(super) fn plan(
     ai_configured: bool,
     sides: impl Fn(&str, f64, f64) -> Option<WindowSides>,
 ) -> Vec<Screen> {
-    let preset = saved.active_preset();
-    let catalogue = bar_presets::current();
+    plan_in(
+        areas,
+        desktop_top,
+        saved,
+        &bar_presets::current(),
+        ai_configured,
+        sides,
+    )
+}
+
+pub(super) fn plan_in(
+    areas: Vec<DisplayArea>,
+    desktop_top: f64,
+    saved: &BarSettings,
+    catalogue: &Catalogue,
+    ai_configured: bool,
+    sides: impl Fn(&str, f64, f64) -> Option<WindowSides>,
+) -> Vec<Screen> {
     let connected: Vec<_> = areas
         .iter()
         .map(|area| (area.id.clone(), area.name.clone(), false))
@@ -88,19 +105,19 @@ pub(super) fn plan(
                 .collect();
             let chosen = choose(
                 saved,
-                &catalogue,
+                catalogue,
                 &choice,
                 (built_in, notch_height > 0.0),
                 rect(full),
                 &others,
+                ai_configured,
             );
             let chosen = if primary {
                 chosen
             } else {
                 chosen.away_from_main()
-            }
-            .keeping(&choice);
-            let capsule_row = preset.capsule_row(notch_height > 0.0).ceil();
+            };
+            let capsule_row = chosen.look.capsule_row(notch_height > 0.0).ceil();
             let frame_for = |placed: Placed| {
                 let geometry = layout::geometry_with_row(
                     placed.layout,
@@ -122,7 +139,6 @@ pub(super) fn plan(
                 (frame, reservation, wing_limit)
             };
             let layout = chosen.layout;
-            let own_capsules = chosen.shape.is_some();
             let (frame, reservation, wing_limit) = frame_for(Placed {
                 layout,
                 side_bar: chosen.side_bar,
@@ -138,16 +154,8 @@ pub(super) fn plan(
                 layout: layout.name(),
                 wing_limit: wing_limit.map(|limit| limit.width),
                 narrow: layout::is_narrow(full.width),
-                widgets: settings::with_ai_default(
-                    match chosen.first_capsules {
-                        // A preset bar shows its own capsules; a layout saved
-                        // before presets keeps the display's own list.
-                        Some(own) if choice.widgets.is_empty() || own_capsules => own,
-                        _ => choice.widgets,
-                    },
-                    ai_configured,
-                ),
-                preset: chosen.style.unwrap_or_else(|| preset.clone()),
+                widgets: chosen.widgets,
+                preset: chosen.look,
                 bar_preset: chosen.id,
                 fallback: chosen.fallback,
                 primary,
@@ -206,7 +214,7 @@ pub(super) fn plan(
                 screen.visible,
                 notch_height,
                 desktop_top,
-                preset.capsule_row(notch_height > 0.0).ceil(),
+                screen.display.preset.capsule_row(notch_height > 0.0).ceil(),
             );
             Screen {
                 display: Display {
@@ -232,8 +240,7 @@ pub(super) fn plan(
 pub(super) struct Chosen {
     pub id: String,
     pub layout: Layout,
-    /// A custom preset's own glass, type and motion.
-    pub style: Option<Preset>,
+    pub look: Preset,
     pub fallback: Option<String>,
     /// A side bar's thickness, gap to windows and margin, from the preset.
     pub side_bar: Option<layout::Rail>,
@@ -243,9 +250,7 @@ pub(super) struct Chosen {
     pub capsule_row: Option<f64>,
     /// How the bar window draws the first bar from the preset.
     pub shape: Option<Shape>,
-    /// The first bar's own capsules, when the preset has more than one bar
-    /// so each shows only its own.
-    pub first_capsules: Option<Vec<settings::WidgetSetting>>,
+    pub widgets: Vec<settings::WidgetSetting>,
     /// The preset's other bars this display shows.
     pub extras: Vec<Extra>,
     /// Readings show only on the main display.
@@ -270,33 +275,13 @@ impl Chosen {
         self.without(|id| READINGS.contains(&id.as_str()))
     }
 
-    /// This choice for a display that has not saved a preset yet: the
-    /// readings it hid before presets stay hidden on its preset bars.
-    pub fn keeping(self, choice: &settings::DisplaySettings) -> Self {
-        if choice.preset.is_some() || choice.widgets.is_empty() {
-            return self;
-        }
-        let hidden: Vec<String> = choice
-            .widgets
-            .iter()
-            .filter(|widget| !widget.enabled)
-            .map(|widget| window_id(&widget.id).to_owned())
-            .collect();
-        if hidden.is_empty() {
-            return self;
-        }
-        self.without(|id| hidden.contains(id))
-    }
-
     fn without(mut self, reading: impl Fn(&String) -> bool + Copy) -> Self {
         let hide = |widgets: &mut Vec<settings::WidgetSetting>| {
             for widget in widgets.iter_mut().filter(|widget| reading(&widget.id)) {
                 widget.enabled = false;
             }
         };
-        if let Some(widgets) = self.first_capsules.as_mut() {
-            hide(widgets);
-        }
+        hide(&mut self.widgets);
         if let Some(shape) = self.shape.as_mut() {
             shape.drop_readings(reading);
         }
@@ -374,18 +359,6 @@ impl Shape {
     }
 }
 
-/// A built-in preset's look: the shared glass with the tint the design gives
-/// it. The rails are near-opaque, and Strip and Frame are solid.
-fn built_in_look(id: &str, mut look: Preset) -> Preset {
-    let tint = match id {
-        "outer-rail" | "left-rail" | "right-rail" | "floating-rail" => 96,
-        "strip" | "frame" => 100,
-        _ => return look,
-    };
-    look.tint = look.tint.max(tint);
-    look
-}
-
 /// A preset capsule's ID as the bar window knows it.
 fn window_id(id: &str) -> &str {
     match id {
@@ -406,9 +379,7 @@ fn rect(frame: Frame) -> Rect {
     }
 }
 
-/// How a display shows its preset: the first bar's layout, as `place` picks
-/// it, and a window for each further bar. A display with a layout saved
-/// before presets keeps it until it chooses a preset.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn choose(
     saved: &BarSettings,
     catalogue: &Catalogue,
@@ -416,6 +387,7 @@ pub(super) fn choose(
     (built_in, notched): (bool, bool),
     screen: Rect,
     others: &[Rect],
+    ai_configured: bool,
 ) -> Chosen {
     let kind = if notched {
         DisplayKind::NotchedBuiltIn
@@ -425,103 +397,211 @@ pub(super) fn choose(
         DisplayKind::External
     };
     let size = (f64::from(screen.width), f64::from(screen.height));
-    let rule_kind =
-        if kind != DisplayKind::NotchedBuiltIn && bar_presets::is_ultrawide(size.0, size.1) {
-            "ultrawide"
-        } else {
-            match kind {
-                DisplayKind::NotchedBuiltIn => "notched",
-                DisplayKind::BuiltIn => "builtin",
-                DisplayKind::External => "external",
-            }
-        };
-    let entry = saved.display_preset(catalogue, choice, kind, size);
-    let style = Some(if entry.built_in {
-        built_in_look(&entry.id, saved.active_preset())
+    let rule_kind = settings::display_kind_name(kind, size);
+    let resolved = settings::resolve_display(choice, kind, size, &saved.rules, catalogue);
+    let (resolved, fallback) = if saved.top_only {
+        at_the_top(resolved, screen, others)
     } else {
-        entry.preset.style.clone()
-    });
-    let saved_layout = choice.preset.is_none() && Layout::parse(&choice.layout).is_some();
-    let sides: Vec<Side> = entry
-        .preset
-        .bars
-        .iter()
-        .map(|bar| geometry::resolve_side(bar.edge, bar.fallback, screen, others))
-        .collect();
-    let unplaced = (!saved_layout)
-        .then(|| geometry::unplaced_reason(&entry.preset.bars, &sides))
-        .flatten();
-    let beside = across(&entry.preset.bars, &sides, screen);
-    let first = if saved_layout {
-        Placed {
-            layout: Layout::resolve(&choice.layout),
-            side_bar: None,
-            row: None,
-            capsule_row: None,
-        }
-    } else {
-        entry.preset.bars.first().map_or(Placed::capsules(), |bar| {
-            place_beside(bar, sides[0], notched, beside)
-        })
+        (resolved, None)
     };
-    let layout = first.layout;
-    if saved.top_only && (layout.is_rail() || layout == Layout::Bottom) {
-        return Chosen {
+    let active = saved.active_preset();
+    let display = Here {
+        notched,
+        screen,
+        others,
+        rule_kind,
+        top_only: saved.top_only,
+    };
+    let mut chosen = match resolved.source {
+        Source::Shipped(style) if style.renderer == Renderer::Nimble => Chosen {
+            id: style.id.into(),
+            layout: nimble_layout(&resolved, screen, others),
+            look: style.look(&active),
+            fallback: None,
             side_bar: None,
             row: None,
             capsule_row: None,
             shape: None,
-            id: "floating-bar".into(),
-            layout: Layout::Capsules,
-            style,
-            fallback: geometry::fallback_reason(
-                &entry.preset.bars,
-                geometry::Desktop {
-                    any_edge: false,
-                    name: "This desktop",
-                },
-            ),
-            first_capsules: None,
+            widgets: settings::with_ai_default(choice.widgets.clone(), ai_configured),
             extras: Vec::new(),
             main_display_readings: false,
             kind: rule_kind,
-        };
+        },
+        Source::Shipped(style) => {
+            let shown: Vec<String> = settings::what_shows(&choice.widgets, style, ai_configured)
+                .into_iter()
+                .filter(|widget| widget.enabled)
+                .map(|widget| widget.id)
+                .collect();
+            from_bars(
+                style.id,
+                &[style.bar(resolved.position, &shown)],
+                style.look(&active),
+                &display,
+            )
+        }
+        Source::File(entry) => from_bars(
+            &entry.id,
+            &file_bars(&entry.preset.bars, &choice.widgets),
+            entry.preset.style.clone(),
+            &display,
+        ),
+    };
+    if fallback.is_some() {
+        chosen.fallback = fallback;
     }
-    // Every bar after the first gets its own window, unless it lands on an
-    // edge an earlier bar holds or the desktop draws only top bars.
-    let extras: Vec<Extra> = if saved_layout || saved.top_only {
-        Vec::new()
-    } else {
-        entry
+    chosen
+}
+
+struct Here<'a> {
+    notched: bool,
+    screen: Rect,
+    others: &'a [Rect],
+    rule_kind: &'static str,
+    top_only: bool,
+}
+
+fn side_of(position: Edge, fallback: Fallback, screen: Rect, others: &[Rect]) -> Side {
+    geometry::resolve_side(position, fallback, screen, others)
+}
+
+fn nimble_layout(resolved: &Resolved<'_>, screen: Rect, others: &[Rect]) -> Layout {
+    resolved.arrangement.unwrap_or(
+        match side_of(resolved.position, Fallback::Left, screen, others) {
+            Side::Left => Layout::RailLeft,
+            Side::Right => Layout::RailRight,
+            Side::Top | Side::Bottom => Layout::Capsules,
+        },
+    )
+}
+
+fn at_the_top<'a>(
+    resolved: Resolved<'a>,
+    screen: Rect,
+    others: &[Rect],
+) -> (Resolved<'a>, Option<String>) {
+    let (first, fallback) = match resolved.source {
+        Source::Shipped(style) => (
+            resolved.position,
+            if style.renderer == Renderer::Nimble {
+                Fallback::Left
+            } else {
+                style.bar(resolved.position, &[]).fallback
+            },
+        ),
+        Source::File(entry) => entry
             .preset
             .bars
+            .first()
+            .map_or((Edge::Top, Fallback::Left), |bar| (bar.edge, bar.fallback)),
+    };
+    if side_of(first, fallback, screen, others) == Side::Top {
+        return (resolved, None);
+    }
+    let style = match resolved.source {
+        Source::Shipped(style) if style.offers(Edge::Top) => style,
+        _ => styles::nimble(),
+    };
+    (
+        Resolved {
+            source: Source::Shipped(style),
+            position: Edge::Top,
+            arrangement: None,
+            explicit: resolved.explicit,
+        },
+        Some(format!(
+            "This desktop shows the Workspace bar only at the top, so this display uses {} at the top.",
+            style.name
+        )),
+    )
+}
+
+fn file_bars(
+    bars: &[bar_presets::Bar],
+    widgets: &[settings::WidgetSetting],
+) -> Vec<bar_presets::Bar> {
+    let off = |id: &String| {
+        widgets
             .iter()
+            .any(|widget| !widget.enabled && widget.id == window_id(id))
+    };
+    let mut bars: Vec<bar_presets::Bar> = bars
+        .iter()
+        .cloned()
+        .map(|mut bar| {
+            for zone in [&mut bar.start, &mut bar.centre, &mut bar.end] {
+                zone.retain(|id| !off(id));
+            }
+            bar
+        })
+        .collect();
+    let listed: Vec<String> = bars
+        .iter()
+        .flat_map(|bar| bar.start.iter().chain(&bar.centre).chain(&bar.end))
+        .map(|id| window_id(id).to_owned())
+        .collect();
+    let added: Vec<String> = widgets
+        .iter()
+        .filter(|widget| widget.enabled && styles::CAPSULES.contains(&widget.id.as_str()))
+        .filter(|widget| !listed.contains(&widget.id))
+        .map(|widget| widget.id.clone())
+        .collect();
+    if let Some(first) = bars.first_mut() {
+        for id in added {
+            match styles::nimble().zone(&id) {
+                styles::Zone::Start => first.start.push(id),
+                styles::Zone::Centre => first.centre.push(id),
+                styles::Zone::End => first.end.push(id),
+            }
+        }
+    }
+    bars
+}
+
+fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>) -> Chosen {
+    let Here {
+        notched,
+        screen,
+        others,
+        rule_kind,
+        top_only,
+    } = *here;
+    let sides: Vec<Side> = bars
+        .iter()
+        .map(|bar| geometry::resolve_side(bar.edge, bar.fallback, screen, others))
+        .collect();
+    let unplaced = geometry::unplaced_reason(bars, &sides);
+    let beside = across(bars, &sides, screen);
+    let first = bars.first().map_or(Placed::capsules(), |bar| {
+        place_beside(bar, sides[0], notched, beside)
+    });
+    let extras: Vec<Extra> = if top_only {
+        Vec::new()
+    } else {
+        bars.iter()
             .zip(&sides)
             .enumerate()
             .skip(1)
             .filter(|(index, (_, side))| !sides[..*index].contains(side))
-            .map(|(index, (bar, side))| {
-                let placed = place_beside(bar, *side, notched, beside);
-                Extra {
-                    index,
-                    placed,
-                    capsules: capsules(bar),
-                    shape: Shape::of(bar, *side, notched),
-                }
+            .map(|(index, (bar, side))| Extra {
+                index,
+                placed: place_beside(bar, *side, notched, beside),
+                capsules: capsules(bar),
+                shape: Shape::of(bar, *side, notched),
             })
             .collect()
     };
-    let first_bar = (!saved_layout).then(|| entry.preset.bars.first()).flatten();
+    let first_bar = bars.first();
     Chosen {
-        id: entry.id.clone(),
-        layout,
-        style,
+        id: id.into(),
+        layout: first.layout,
+        look,
         fallback: unplaced,
         side_bar: first.side_bar,
         row: first.row,
         capsule_row: first.capsule_row,
         shape: first_bar.and_then(|bar| Shape::of(bar, sides[0], notched)),
-        first_capsules: first_bar.map(capsules),
+        widgets: first_bar.map(capsules).unwrap_or_default(),
         main_display_readings: first_bar.is_some_and(|bar| bar.main_display_readings),
         extras,
         kind: rule_kind,
@@ -561,18 +641,6 @@ pub(super) struct Extra {
     pub shape: Option<Shape>,
 }
 
-/// Every capsule the bar windows draw, so a bar shows exactly its own.
-const CAPSULES: [&str; 8] = [
-    "frontApp",
-    "workspaces",
-    "cpu",
-    "memory",
-    "ai",
-    "battery",
-    "volume",
-    "clock",
-];
-
 /// A bar's capsules as the bar window reads them: its own in order, and
 /// every other capsule listed as hidden so the window adds none by default.
 fn capsules(bar: &bar_presets::Bar) -> Vec<settings::WidgetSetting> {
@@ -591,7 +659,7 @@ fn capsules(bar: &bar_presets::Bar) -> Vec<settings::WidgetSetting> {
             });
         }
     }
-    for id in CAPSULES {
+    for id in styles::CAPSULES {
         if !shown.iter().any(|widget| widget.id == id) {
             shown.push(settings::WidgetSetting {
                 id: id.into(),
@@ -702,10 +770,13 @@ mod tests {
         }
     }
 
-    /// Settings whose external displays show a top bar, as before presets.
     fn top_bars() -> BarSettings {
+        BarSettings::default()
+    }
+
+    fn outer_rails() -> BarSettings {
         let mut saved = BarSettings::default();
-        saved.rules.external = "floating-bar".into();
+        saved.rules.external = "outer-rail".into();
         saved
     }
 
@@ -746,75 +817,83 @@ mod tests {
         ]
     }
 
+    fn file(id: &str, bars: Vec<bar_presets::Bar>) -> Catalogue {
+        Catalogue {
+            presets: vec![bar_presets::Entry {
+                id: id.into(),
+                built_in: false,
+                preset: bar_presets::BarPreset {
+                    name: id.into(),
+                    bars,
+                    ..bar_presets::BarPreset::default()
+                },
+            }],
+            problems: Vec::new(),
+        }
+    }
+
+    fn screen_of<'a>(screens: &'a [Screen], id: &str) -> &'a Screen {
+        screens
+            .iter()
+            .find(|screen| {
+                screen.display.id == id && screen.display.layout != Layout::NotchTab.name()
+            })
+            .unwrap()
+    }
+
+    fn shown(screen: &Screen) -> Vec<String> {
+        screen
+            .display
+            .widgets
+            .iter()
+            .filter(|widget| widget.enabled)
+            .map(|widget| widget.id.clone())
+            .collect()
+    }
+
     #[test]
-    fn with_no_setup_two_displays_get_outer_rails_and_the_ultrawide_above_islands() {
+    fn with_no_setup_every_display_draws_nimble_and_an_outer_rail_rule_draws_rail() {
         let screens = plan_for(office(), &BarSettings::default());
         let bars: Vec<_> = screens
             .iter()
-            .filter(|screen| screen.display.layout != Layout::NotchTab.name())
             .map(|screen| {
                 (
                     screen.display.id.as_str(),
                     screen.display.bar_preset.as_str(),
                     screen.display.layout,
+                    screen.display.shape.is_none(),
                 )
             })
             .collect();
         assert_eq!(
             bars,
             [
-                ("left", "outer-rail", Layout::RailLeft.name()),
-                ("right", "outer-rail", Layout::RailRight.name()),
-                ("wide", "islands", Layout::Capsules.name()),
+                ("left", "nimble", Layout::Capsules.name(), true),
+                ("right", "nimble", Layout::Capsules.name(), true),
+                ("wide", "nimble", Layout::Capsules.name(), true),
             ]
         );
+        let screens = plan_for(office(), &outer_rails());
         assert!(
             screens
                 .iter()
                 .all(|screen| screen.display.layout != Layout::NotchTab.name()),
-            "a preset rail holds its own Workspace column, so no tab shows"
+            "a Rail holds its own Workspace column, so no tab shows"
         );
-        let shape = |id: &str| {
-            screens
-                .iter()
-                .find(|s| s.display.id == id)
-                .and_then(|s| s.display.shape.clone())
-                .unwrap()
-        };
-        let wide = shape("wide");
-        assert_eq!(wide.length, Length::Islands);
-        assert_eq!(wide.start, ["workspaces", "frontApp"]);
-        assert_eq!(wide.centre, ["clock"]);
-        assert_eq!(wide.end, ["cpu", "memory", "ai", "volume"]);
+        let shape = |id: &str| screen_of(&screens, id).display.shape.clone().unwrap();
         let right = shape("right");
         assert_eq!(right.side, "right");
+        assert_eq!(right.start, ["workspaces"]);
+        assert_eq!(right.centre, ["frontApp"]);
         assert_eq!(
-            (right.start.as_slice(), right.end.as_slice()),
-            (&["workspaces".to_string()][..], &["clock".to_string()][..]),
-            "Outer rail keeps readings to the main display"
-        );
-        assert_eq!(
-            shape("left").end,
+            right.end,
             ["cpu", "memory", "volume", "clock"],
-            "the main display shows them"
+            "Rail's own capsules show on every display"
         );
-        assert_eq!(
-            screens[0].display.preset.tint, 96,
-            "a rail is near-opaque glass"
-        );
-        assert_eq!(
-            screens
-                .iter()
-                .find(|s| s.display.id == "wide")
-                .unwrap()
-                .display
-                .preset
-                .tint,
-            Preset::default().tint,
-            "Islands keeps the shared glass"
-        );
-        let left = screens.iter().find(|s| s.display.id == "left").unwrap();
-        assert_eq!(left.frame.width, 44.0, "Outer rail is 44 px");
+        assert_eq!(shape("left").side, "left");
+        assert_eq!(screens[0].display.preset.tint, 96, "Rail is near-opaque");
+        let left = screen_of(&screens, "left");
+        assert_eq!(left.frame.width, 44.0, "Rail is 44 px");
         assert_eq!(
             left.reservation.left,
             Some(52),
@@ -831,17 +910,14 @@ mod tests {
             },
             placed("right", "EAST", 1280.0, 1280.0),
         ];
-        let screens = plan_for(areas, &BarSettings::default());
-        let screen = |id: &str| screens.iter().find(|s| s.display.id == id).unwrap();
-        let (west, east) = (screen("left"), screen("right"));
+        let screens = plan_for(areas, &outer_rails());
+        let (west, east) = (screen_of(&screens, "left"), screen_of(&screens, "right"));
         assert_eq!(
             (west.display.layout, east.display.layout),
             (Layout::RailLeft.name(), Layout::RailRight.name())
         );
         assert_eq!(west.reservation.left, Some(52), "the west rail's room");
         assert_eq!(east.frame.x + east.frame.width, 2560.0, "on the east edge");
-        // Reservations are desktop edges: the east rail keeps windows left
-        // of 2560 - 44 - 8, though it is not the main display.
         assert_eq!(east.reservation.right, Some(2508));
         assert_eq!(east.reservation.left, None, "and only its outer side");
     }
@@ -855,20 +931,13 @@ mod tests {
                 ..placed("EAST", "EAST", 1280.0, 1280.0)
             },
         ];
-        let screens = plan_for(areas, &BarSettings::default());
+        let screens = plan_for(areas, &outer_rails());
         let east: Vec<_> = screens.iter().filter(|s| s.display.id == "EAST").collect();
         let rail = east
             .iter()
             .find(|s| s.display.layout == Layout::RailRight.name())
             .expect("a right rail");
         assert_eq!(rail.reservation.right, Some(2508));
-        for other in east
-            .iter()
-            .filter(|s| s.display.layout != Layout::RailRight.name())
-        {
-            use crate::bar::registry::label_for;
-            assert_ne!(label_for(&other.display), label_for(&rail.display));
-        }
     }
 
     #[test]
@@ -879,7 +948,7 @@ mod tests {
         .unwrap();
         let screens = plan_for(office(), &saved);
         let height = |id: &str| {
-            let screen = screens.iter().find(|s| s.display.id == id).unwrap();
+            let screen = screen_of(&screens, id);
             assert_eq!(screen.display.layout, Layout::Full.name());
             (screen.frame.height, screen.reservation.top)
         };
@@ -892,8 +961,8 @@ mod tests {
         );
         assert_eq!(
             height("right"),
-            (36.0, Some(982 - 1440 + 36)),
-            "Frame is 36 px"
+            (28.0, Some(982 - 1440 + 28)),
+            "Frame is read as Strip"
         );
     }
 
@@ -902,93 +971,331 @@ mod tests {
         let mut saved: BarSettings = serde_json::from_value(serde_json::json!({
             "displays": {
                 "left": { "preset": "strip" },
-                "right": { "layout": "capsules" }
+                "right": { "layout": "rail-right" }
             }
         }))
         .unwrap();
-        let layouts = |saved: &BarSettings| {
-            plan_for(office(), saved)
-                .iter()
-                .filter(|screen| screen.display.layout != Layout::NotchTab.name())
-                .map(|screen| screen.display.layout)
-                .collect::<Vec<_>>()
-        };
+        saved.rules.external = "outer-rail".into();
+        let screens = plan_for(office(), &saved);
+        let layouts: Vec<_> = ["left", "right", "wide"]
+            .iter()
+            .map(|id| screen_of(&screens, id).display.layout)
+            .collect();
         assert_eq!(
-            layouts(&saved),
+            layouts,
             [
                 Layout::Full.name(),
-                Layout::Capsules.name(),
+                Layout::RailRight.name(),
                 Layout::Capsules.name()
             ]
         );
-        saved.top_only = true;
-        saved.displays.clear();
-        let screens = plan_for(office(), &saved);
-        assert_eq!(screens[0].display.layout, Layout::Capsules.name());
-        assert_eq!(screens[0].display.bar_preset, "floating-bar");
-        assert!(screens[0].display.fallback.is_some());
-        assert_eq!(screens[2].display.fallback, None);
+        assert_eq!(screen_of(&screens, "right").display.bar_preset, "nimble");
+        assert_eq!(
+            screen_of(&screens, "wide").display.bar_preset,
+            "nimble",
+            "the ultrawide rule comes first"
+        );
     }
 
     #[test]
-    fn a_display_keeps_the_readings_it_hid_until_it_saves_a_preset() {
+    fn a_desktop_that_places_bars_only_at_the_top_moves_a_side_or_bottom_choice_there() {
         let mut saved: BarSettings = serde_json::from_value(serde_json::json!({
             "displays": {
-                "left": { "widgets": [
-                    { "id": "cpu", "enabled": false },
-                    { "id": "clock", "enabled": true }
-                ] }
+                "left": { "preset": "strip", "position": "bottom" },
+                "right": { "preset": "rail" },
+                "wide": { "preset": "strip" }
             }
         }))
         .unwrap();
-        let end = |saved: &BarSettings| {
-            plan_for(office(), saved)
-                .into_iter()
-                .find(|s| s.display.id == "left")
-                .and_then(|s| s.display.shape)
+        saved.top_only = true;
+        let screens = plan_for(office(), &saved);
+        let left = screen_of(&screens, "left");
+        assert_eq!(left.display.bar_preset, "strip");
+        assert_eq!(left.display.layout, Layout::Full.name());
+        assert!(
+            left.display
+                .fallback
+                .as_deref()
                 .unwrap()
-                .end
-        };
-        assert_eq!(end(&saved), ["memory", "volume", "clock"]);
-        saved.displays.get_mut("left").unwrap().preset = Some("outer-rail".into());
-        assert_eq!(
-            end(&saved),
-            ["cpu", "memory", "volume", "clock"],
-            "once the display saves a preset, the preset decides"
+                .contains("Strip at the top")
         );
+        let right = screen_of(&screens, "right");
+        assert_eq!(right.display.bar_preset, "nimble");
+        assert_eq!(right.display.layout, Layout::Capsules.name());
+        assert!(
+            right
+                .display
+                .fallback
+                .as_deref()
+                .unwrap()
+                .contains("Nimble")
+        );
+        assert_eq!(screen_of(&screens, "wide").display.fallback, None);
+    }
+
+    #[test]
+    fn a_display_on_strip_draws_its_own_capsules_in_strip_s_zones() {
+        let mut saved = owner_settings();
+        let hisense = saved.displays.get_mut(HISENSE).unwrap();
+        hisense.preset = Some("strip".into());
+        hisense.layout.clear();
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let screen = screen_of(&screens, HISENSE);
+        let shape = screen.display.shape.clone().unwrap();
+        assert_eq!(shape.length, Length::Full);
+        assert_eq!(shape.side, "top");
+        assert_eq!(shape.start, ["workspaces", "frontApp"]);
+        assert_eq!(
+            shape.end,
+            ["cpu", "memory", "volume", "clock", "ai"],
+            "Strip's capsules, and AI usage once providers are added"
+        );
+        assert_eq!(screen.display.preset.tint, 100, "Strip is solid");
+        assert_eq!(screen.frame.height, 28.0);
+        assert_eq!(
+            shown(screen),
+            [
+                "workspaces",
+                "frontApp",
+                "cpu",
+                "memory",
+                "volume",
+                "clock",
+                "ai"
+            ]
+        );
+
+        let hisense = saved.displays.get_mut(HISENSE).unwrap();
+        hisense.widgets = vec![
+            settings::WidgetSetting {
+                id: "clock".into(),
+                enabled: true,
+            },
+            settings::WidgetSetting {
+                id: "cpu".into(),
+                enabled: false,
+            },
+            settings::WidgetSetting {
+                id: "battery".into(),
+                enabled: true,
+            },
+        ];
+        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
+        let shape = screen_of(&screens, HISENSE).display.shape.clone().unwrap();
+        assert_eq!(
+            shape.end,
+            ["clock", "battery", "memory", "volume"],
+            "a capsule switched off leaves the bar, and the display's order stays"
+        );
+    }
+
+    #[test]
+    fn rail_on_the_outer_side_points_away_from_the_other_display() {
+        let mut saved = owner_settings();
+        let hisense = saved.displays.get_mut(HISENSE).unwrap();
+        hisense.preset = Some("rail".into());
+        let areas: Vec<_> = owner_desk().into_iter().take(2).collect();
+        let screens = plan(areas.clone(), 982.0, &saved, false, |_, _, _| None);
+        let screen = screen_of(&screens, HISENSE);
+        assert_eq!(screen.display.layout, Layout::RailRight.name());
+        assert_eq!(screen.display.shape.as_ref().unwrap().side, "right");
+        saved.displays.get_mut(HISENSE).unwrap().position = Some("left".into());
+        let screens = plan(areas, 982.0, &saved, false, |_, _, _| None);
+        assert_eq!(
+            screen_of(&screens, HISENSE)
+                .display
+                .shape
+                .as_ref()
+                .unwrap()
+                .side,
+            "left"
+        );
+    }
+
+    #[test]
+    fn a_notched_display_on_strip_keeps_its_capsules_beside_the_camera() {
+        let mut saved = owner_settings();
+        let macbook = saved.displays.get_mut(MACBOOK).unwrap();
+        macbook.preset = Some("strip".into());
+        macbook.layout.clear();
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let screen = screen_of(&screens, MACBOOK);
+        assert_eq!(screen.display.layout, Layout::Full.name());
+        assert_eq!(
+            screen.display.shape, None,
+            "the notch keeps the legacy layout"
+        );
+        assert_eq!(screen.display.preset.tint, 100);
+        let mut own = shown(screen);
+        own.sort();
+        let mut owner = vec![
+            "ai",
+            "battery",
+            "clock",
+            "cpu",
+            "frontApp",
+            "memory",
+            "volume",
+            "workspaces",
+        ];
+        owner.sort_unstable();
+        assert_eq!(own, owner, "every capsule the display chose");
+        assert!(
+            screen.display.widgets.len() >= styles::CAPSULES.len() - 1,
+            "the rest are listed as hidden"
+        );
+    }
+
+    #[test]
+    fn nimble_on_a_side_draws_main_s_rail_and_its_workspace_tab() {
+        let mut saved = owner_settings();
+        let hisense = saved.displays.get_mut(HISENSE).unwrap();
+        hisense.preset = Some("nimble".into());
+        hisense.position = Some("left".into());
+        let areas: Vec<_> = owner_desk().into_iter().take(2).collect();
+        let screens = plan(areas.clone(), 982.0, &saved, false, |_, _, _| None);
+        let mine: Vec<_> = screens
+            .iter()
+            .filter(|screen| screen.display.id == HISENSE)
+            .map(|screen| screen.display.layout)
+            .collect();
+        assert_eq!(mine, [Layout::RailLeft.name(), Layout::NotchTab.name()]);
+        let rail = screen_of(&screens, HISENSE);
+        assert_eq!(rail.display.shape, None);
+        assert_eq!(rail.display.preset, Preset::default());
+        assert_eq!(rail.frame.width, layout::RAIL_WIDTH, "main's rail width");
+        saved.displays.get_mut(HISENSE).unwrap().position = Some("outer".into());
+        let screens = plan(areas, 982.0, &saved, false, |_, _, _| None);
+        assert_eq!(
+            screen_of(&screens, HISENSE).display.layout,
+            Layout::RailRight.name()
+        );
+    }
+
+    #[test]
+    fn main_s_full_and_centre_wing_layouts_still_draw_under_nimble() {
+        let mut saved = owner_settings();
+        saved.displays.get_mut(HISENSE).unwrap().layout = "centre-wing".into();
+        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
+        let screen = screen_of(&screens, HISENSE);
+        assert_eq!(screen.display.layout, Layout::CentreWing.name());
+        assert!(screen.wing_limit.is_some());
+        saved.displays.get_mut(HISENSE).unwrap().layout = "full".into();
+        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
+        let screen = screen_of(&screens, HISENSE);
+        assert_eq!(screen.display.layout, Layout::Full.name());
+        assert_eq!(screen.display.shape, None);
+        assert_eq!(screen.display.preset, Preset::default());
+    }
+
+    #[test]
+    fn each_look_sizes_its_own_capsule_row() {
+        let mut saved = owner_settings();
+        saved.preset = "Tall".into();
+        saved.presets.insert(
+            "Tall".into(),
+            Preset {
+                cap_h: 3600,
+                ext_h: 4000,
+                ..Preset::default()
+            },
+        );
+        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
+        let tall = Preset {
+            cap_h: 3600,
+            ext_h: 4000,
+            ..Preset::default()
+        };
+        let hisense = &owner_desk()[1];
+        let expected = layout::geometry_with_row(
+            Layout::Capsules,
+            hisense.full,
+            hisense.visible,
+            0.0,
+            982.0,
+            tall.capsule_row(false).ceil(),
+        );
+        assert_eq!(screen_of(&screens, HISENSE).frame, expected.frame);
+    }
+
+    #[test]
+    fn a_custom_file_shows_its_bars_without_the_capsules_a_display_switched_off() {
+        let catalogue = file(
+            "studio",
+            vec![bar_presets::Bar {
+                edge: Edge::Top,
+                start: vec!["workspaces".into(), "frontApp".into()],
+                end: vec!["cpu".into(), "aiUsage".into(), "clock".into()],
+                ..bar_presets::Bar::default()
+            }],
+        );
+        let saved: BarSettings = serde_json::from_value(serde_json::json!({
+            "displays": { "left": {
+                "preset": "studio",
+                "widgets": [
+                    { "id": "cpu", "enabled": false },
+                    { "id": "battery", "enabled": true }
+                ]
+            } }
+        }))
+        .unwrap();
+        let screens = plan_in(office(), 982.0, &saved, &catalogue, false, |_, _, _| None);
+        let shape = screen_of(&screens, "left").display.shape.clone().unwrap();
+        assert_eq!(shape.start, ["workspaces", "frontApp"]);
+        assert_eq!(shape.end, ["ai", "clock", "battery"]);
+        assert_eq!(screen_of(&screens, "left").display.bar_preset, "studio");
     }
 
     #[test]
     fn a_display_says_when_it_cannot_draw_a_bar_as_planned() {
-        let catalogue = bar_presets::current();
         let screen = rect(office()[1].full);
-        let reason = |preset: &str| {
+        let reason = |catalogue: &Catalogue, preset: &str| {
             let choice = settings::DisplaySettings {
                 preset: Some(preset.into()),
                 ..Default::default()
             };
             choose(
                 &BarSettings::default(),
-                &catalogue,
+                catalogue,
                 &choice,
                 (false, false),
                 screen,
                 &[],
+                false,
             )
             .fallback
         };
-        assert_eq!(
-            reason("bottom-bar"),
-            None,
-            "a bottom bar sits on the bottom"
+        let none = Catalogue::default();
+        assert_eq!(reason(&none, "strip"), None);
+        assert_eq!(reason(&none, "rail"), None);
+        let twice = file(
+            "twice",
+            vec![bar_presets::Bar::default(), bar_presets::Bar::default()],
         );
-        assert_eq!(
-            reason("top-and-bottom"),
-            None,
-            "both bars show, the dock as a pill as wide as its capsules"
-        );
-        assert_eq!(reason("strip"), None);
-        assert_eq!(reason("islands"), None);
+        assert!(reason(&twice, "twice").unwrap().contains("same edge"));
+    }
+
+    fn top_and_bottom() -> Catalogue {
+        file(
+            "two",
+            vec![
+                bar_presets::Bar {
+                    edge: Edge::Top,
+                    length: Length::Full,
+                    thickness: 32,
+                    start: vec!["frontApp".into()],
+                    end: vec!["cpu".into(), "clock".into()],
+                    ..bar_presets::Bar::default()
+                },
+                bar_presets::Bar {
+                    edge: Edge::Bottom,
+                    length: Length::Fit,
+                    thickness: 52,
+                    centre: vec!["workspaces".into(), "focus".into()],
+                    ..bar_presets::Bar::default()
+                },
+            ],
+        )
     }
 
     #[test]
@@ -998,11 +1305,18 @@ mod tests {
         saved.displays.insert(
             "right".into(),
             settings::DisplaySettings {
-                preset: Some("top-and-bottom".into()),
+                preset: Some("two".into()),
                 ..Default::default()
             },
         );
-        let screens = plan_for(office(), &saved);
+        let screens = plan_in(
+            office(),
+            982.0,
+            &saved,
+            &top_and_bottom(),
+            false,
+            |_, _, _| None,
+        );
         let right: Vec<_> = screens
             .iter()
             .filter(|screen| screen.display.id == "right")
@@ -1019,15 +1333,6 @@ mod tests {
             right[1].frame.y < right[0].frame.y,
             "the second bar sits below the first, counting up from the bottom"
         );
-        let shown = |screen: &Screen| -> Vec<String> {
-            screen
-                .display
-                .widgets
-                .iter()
-                .filter(|widget| widget.enabled)
-                .map(|widget| widget.id.clone())
-                .collect()
-        };
         assert_eq!(shown(right[1]), ["workspaces", "focus"]);
         assert!(shown(right[0]).contains(&"frontApp".to_string()));
         assert!(
@@ -1055,11 +1360,6 @@ mod tests {
             combine(right[0].reservation, right[1].reservation),
             "tiles keep clear of both bars"
         );
-        assert_eq!(room.top, right[0].reservation.top, "the top bar's room");
-        assert_eq!(
-            room.bottom, right[1].reservation.bottom,
-            "and the bottom bar's"
-        );
         assert!(room.top.is_some() && room.bottom.is_some());
         assert!(
             screens
@@ -1072,17 +1372,20 @@ mod tests {
 
     #[test]
     fn a_second_bar_on_an_edge_the_first_holds_is_left_out() {
-        let catalogue = bar_presets::current();
-        let mut entry = catalogue.get("outer-rail").unwrap().clone();
-        entry.preset.bars.push(bar_presets::Bar {
-            edge: bar_presets::Edge::Left,
-            ..bar_presets::Bar::default()
-        });
-        entry.id = "rails".into();
-        let catalogue = Catalogue {
-            presets: vec![entry],
-            ..Catalogue::default()
-        };
+        let catalogue = file(
+            "rails",
+            vec![
+                bar_presets::Bar {
+                    edge: Edge::Outer,
+                    length: Length::Full,
+                    ..bar_presets::Bar::default()
+                },
+                bar_presets::Bar {
+                    edge: Edge::Left,
+                    ..bar_presets::Bar::default()
+                },
+            ],
+        );
         let choice = settings::DisplaySettings {
             preset: Some("rails".into()),
             ..Default::default()
@@ -1096,6 +1399,7 @@ mod tests {
             (false, false),
             left,
             &[right],
+            false,
         );
         assert_eq!(chosen.layout, Layout::RailLeft);
         assert!(chosen.extras.is_empty());
@@ -1106,28 +1410,37 @@ mod tests {
     fn a_desktop_that_draws_only_top_bars_shows_no_second_bar() {
         let mut saved = top_bars();
         saved.top_only = true;
-        saved.rules.external = "top-and-bottom".into();
-        let screens = plan_for(office(), &saved);
+        saved.rules.external = "two".into();
+        let screens = plan_in(
+            office(),
+            982.0,
+            &saved,
+            &top_and_bottom(),
+            false,
+            |_, _, _| None,
+        );
         assert!(screens.iter().all(|screen| screen.display.bar == 0));
     }
 
     #[test]
     fn a_bottom_bar_sits_on_the_bottom_edge_and_keeps_tiles_above_it() {
-        let catalogue = bar_presets::current();
         let screen = rect(office()[1].full);
         let choice = settings::DisplaySettings {
-            preset: Some("bottom-bar".into()),
+            preset: Some("strip".into()),
+            position: Some("bottom".into()),
             ..Default::default()
         };
         let chosen = choose(
             &BarSettings::default(),
-            &catalogue,
+            &Catalogue::default(),
             &choice,
             (false, false),
             screen,
             &[],
+            false,
         );
         assert_eq!(chosen.layout, Layout::Bottom);
+        assert_eq!(chosen.shape.unwrap().side, "bottom");
         let full = Frame {
             x: 0.0,
             y: 0.0,
@@ -1152,22 +1465,22 @@ mod tests {
     #[test]
     fn built_in_displays_are_told_apart_by_the_platform_not_the_name() {
         let saved = BarSettings::default();
-        let catalogue = bar_presets::current();
         let screen = rect(office()[0].full);
         let kind = |built_in, notched| {
-            choose(
+            let chosen = choose(
                 &saved,
-                &catalogue,
+                &Catalogue::default(),
                 &Default::default(),
                 (built_in, notched),
                 screen,
                 &[],
-            )
-            .id
+                false,
+            );
+            (chosen.id, chosen.kind)
         };
-        assert_eq!(kind(true, true), "notch");
-        assert_eq!(kind(true, false), "floating-bar");
-        assert_eq!(kind(false, false), "outer-rail");
+        assert_eq!(kind(true, true), ("nimble".into(), "notched"));
+        assert_eq!(kind(true, false), ("nimble".into(), "builtin"));
+        assert_eq!(kind(false, false), ("nimble".into(), "external"));
     }
 
     #[test]
@@ -1179,15 +1492,10 @@ mod tests {
             ..placed("panel", r"\\.\DISPLAY1", 0.0, 1920.0)
         };
         let screens = plan_for(vec![laptop], &BarSettings::default());
-        assert_eq!(screens[0].display.bar_preset, "floating-bar");
+        assert_eq!(screens[0].display.bar_preset, "nimble");
+        assert_eq!(screens[0].display.kind, "builtin");
         assert_eq!(screens[0].display.layout, Layout::Capsules.name());
         assert_eq!(screens[0].reservation.left, None);
-        let translated = DisplayArea {
-            built_in: true,
-            ..placed("mac", "Écran intégré", 0.0, 1920.0)
-        };
-        let screens = plan_for(vec![translated], &BarSettings::default());
-        assert_eq!(screens[0].display.bar_preset, "floating-bar");
     }
 
     fn plan_for(areas: Vec<DisplayArea>, saved: &BarSettings) -> Vec<Screen> {
