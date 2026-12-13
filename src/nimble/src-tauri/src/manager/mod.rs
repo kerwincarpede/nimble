@@ -488,6 +488,8 @@ type ChoiceWriter = Box<dyn Fn(bool) + Send + Sync>;
 
 type ConflictCheck = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
+type Quitter = Box<dyn Fn() + Send + Sync>;
+
 struct Manager {
     state: Mutex<State>,
     changed: Condvar,
@@ -507,6 +509,7 @@ struct Manager {
     command_log: Option<command_log::Log>,
     remember_choice: Option<ChoiceWriter>,
     conflict_check: ConflictCheck,
+    quit: std::sync::OnceLock<Quitter>,
     snapped: Mutex<crate::tiling::snap::Originals>,
     carried: Mutex<std::collections::BTreeSet<crate::tiling::WindowId>>,
 }
@@ -608,6 +611,7 @@ impl Manager {
             command_log: None,
             remember_choice: None,
             conflict_check: Box::new(|| None),
+            quit: std::sync::OnceLock::new(),
             snapped: Mutex::default(),
             carried: Mutex::default(),
         }
@@ -3182,6 +3186,10 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
             manager.state.lock().unwrap().recipes = *early_recipes;
             MANAGER.get_or_init(|| std::sync::Arc::new(manager)).clone()
         };
+        let quit_app = app.clone();
+        let _ = manager
+            .quit
+            .set(Box::new(move || crate::background::quit(&quit_app)));
         let action_bench_app = app.clone();
         manager.init_action_runner(move |name: &str, done| {
             crate::workspace::switch_from_workspace_action(&action_bench_app, name, done)
@@ -4433,6 +4441,7 @@ pub fn dispatch() -> Option<i32> {
             | "bench-reapply"
             | "install-cli"
             | "uninstall-cli"
+            | "quit"
     ) {
         // Launch flags, paths and links still open the app; a word that only
         // looks like a command is a mistyped one.

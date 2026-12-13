@@ -380,6 +380,8 @@ pub fn watch_app_hiding<R: Runtime>(app: &AppHandle<R>) {
 pub fn show<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(crate::background::MAIN) {
         came_back(app);
+        #[cfg(target_os = "macos")]
+        crate::background::follow_main_window(app, true);
         let _ = window.unminimize();
         let _ = window.show();
         place(app);
@@ -426,11 +428,23 @@ pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         .get_webview_window(crate::background::MAIN)
         .ok_or("Nimble's window is not available.")?;
     if focused(app) {
-        window.hide().map_err(|error| error.to_string())?;
-        went_away();
-        activate_previous_app();
+        put_away(&window)
     } else {
         show(app);
+        Ok(())
+    }
+}
+
+/// Hides the main window, as closing it does, and gives focus back to the app
+/// in use when the window had it. Nimble keeps running in the background.
+pub fn put_away<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
+    let had_focus = window.is_focused().unwrap_or(false);
+    window.hide().map_err(|error| error.to_string())?;
+    went_away();
+    #[cfg(target_os = "macos")]
+    crate::background::follow_main_window(window.app_handle(), false);
+    if had_focus {
+        activate_previous_app();
     }
     Ok(())
 }

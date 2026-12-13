@@ -886,7 +886,13 @@ fn running_apps(overlay: &str) -> Vec<App> {
                 let overlay = !overlay.is_empty()
                     && (name.eq_ignore_ascii_case(overlay)
                         || bundle_id.as_deref() == Some(overlay));
-                if !overlay && app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+                // Nimble runs as a background app with no Dock icon, but its
+                // own window is tiled when the user asks for that.
+                let own = pid as u32 == std::process::id();
+                if !overlay
+                    && !own
+                    && app.activationPolicy() != NSApplicationActivationPolicy::Regular
+                {
                     return None;
                 }
                 Some(App {
@@ -1698,11 +1704,18 @@ impl Desktop for AxDesktop {
         let app = autoreleasepool(|_| {
             NSWorkspace::sharedWorkspace()
                 .frontmostApplication()
-                .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
-                .map(|app| app.processIdentifier())
-                .filter(|pid| {
-                    u32::try_from(*pid) != Ok(std::process::id()) || crate::main_window::managed()
+                .map(|app| {
+                    let own = u32::try_from(app.processIdentifier()) == Ok(std::process::id());
+                    (app, own)
                 })
+                .filter(|(app, own)| {
+                    if *own {
+                        crate::main_window::managed()
+                    } else {
+                        app.activationPolicy() == NSApplicationActivationPolicy::Regular
+                    }
+                })
+                .map(|(app, _)| app.processIdentifier())
         })?;
         let element = unsafe { AXUIElementCreateApplication(app) };
         if element.is_null() {
