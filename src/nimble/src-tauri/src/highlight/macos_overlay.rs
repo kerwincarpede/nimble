@@ -10,7 +10,7 @@ use objc2::{
 use objc2_app_kit::{NSScreen, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use super::{HighlightState, MARK_MARGIN, Mark, Rect, macos, paint};
+use super::{HighlightState, MARK_MARGIN, Mark, Rect, macos, paint, skylight};
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -45,6 +45,16 @@ fn disable_implicit_actions(body: impl FnOnce()) {
         }
     } else {
         body();
+    }
+}
+
+/// Sends every open Core Animation transaction to the screen now instead of
+/// at the end of this pass of the main thread.
+fn flush_layers() {
+    if let Some(tx) = AnyClass::get(c"CATransaction") {
+        unsafe {
+            let _: () = msg_send![tx, flush];
+        }
     }
 }
 
@@ -201,59 +211,81 @@ pub(super) fn place_and_render(
                 } else {
                     stroke * (f64::from(state.settings.blend) / 100.0) * 4.0
                 };
-                disable_implicit_actions(|| unsafe {
-                    let solid = &*mark.solid_layer;
-                    let dashed = &*mark.dashed_layer;
-                    if paused {
-                        let _: () = msg_send![solid, setHidden: Bool::YES];
-                        let _: () = msg_send![dashed, setHidden: Bool::NO];
-                        let _: () = msg_send![dashed, setFrame: layer_rect];
-                        let line_w = if aura { 1.0 } else { stroke };
-                        let half = line_w / 2.0;
-                        let path_rect = CGRect::new(
-                            &core_graphics::geometry::CGPoint::new(half, half),
-                            &core_graphics::geometry::CGSize::new(
-                                (layer_rect.size.width - line_w).max(0.0),
-                                (layer_rect.size.height - line_w).max(0.0),
-                            ),
-                        );
-                        let cr = (radius - half)
-                            .min(path_rect.size.width / 2.0)
-                            .min(path_rect.size.height / 2.0)
-                            .max(0.0);
-                        let path = CGPathCreateWithRoundedRect(path_rect, cr, cr, std::ptr::null());
-                        let _: () = msg_send![dashed, setPath: path];
-                        CGPathRelease(path);
-                        let _: () = msg_send![dashed, setStrokeColor: color_ptr];
-                        let _: () = msg_send![dashed, setLineWidth: line_w];
-                        let _: () = msg_send![dashed, setOpacity: opacity as f32];
-                        if let Some(pattern) = dash_pattern(stroke) {
-                            let _: () = msg_send![dashed, setLineDashPattern: &*pattern];
-                        }
-                    } else {
-                        let _: () = msg_send![dashed, setHidden: Bool::YES];
-                        let _: () = msg_send![solid, setHidden: Bool::NO];
-                        let _: () = msg_send![solid, setFrame: layer_rect];
-                        let border_w = if aura { 1.0 } else { stroke };
-                        let _: () = msg_send![solid, setBorderWidth: border_w];
-                        let _: () = msg_send![solid, setBorderColor: color_ptr];
-                        let _: () = msg_send![solid, setCornerRadius: radius];
-                        let _: () = msg_send![solid, setOpacity: opacity as f32];
-                        let zero = NSSize::new(0.0, 0.0);
-                        let _: () = msg_send![solid, setShadowOffset: zero];
-                        if glow > 0.0 {
-                            let _: () = msg_send![solid, setShadowColor: color_ptr];
-                            let _: () = msg_send![solid, setShadowRadius: glow];
-                            let shadow_a: f32 = if aura { 0.85 } else { 0.65 };
-                            let _: () = msg_send![solid, setShadowOpacity: shadow_a];
+                let restyle = || {
+                    disable_implicit_actions(|| unsafe {
+                        let solid = &*mark.solid_layer;
+                        let dashed = &*mark.dashed_layer;
+                        if paused {
+                            let _: () = msg_send![solid, setHidden: Bool::YES];
+                            let _: () = msg_send![dashed, setHidden: Bool::NO];
+                            let _: () = msg_send![dashed, setFrame: layer_rect];
+                            let line_w = if aura { 1.0 } else { stroke };
+                            let half = line_w / 2.0;
+                            let path_rect = CGRect::new(
+                                &core_graphics::geometry::CGPoint::new(half, half),
+                                &core_graphics::geometry::CGSize::new(
+                                    (layer_rect.size.width - line_w).max(0.0),
+                                    (layer_rect.size.height - line_w).max(0.0),
+                                ),
+                            );
+                            let cr = (radius - half)
+                                .min(path_rect.size.width / 2.0)
+                                .min(path_rect.size.height / 2.0)
+                                .max(0.0);
+                            let path =
+                                CGPathCreateWithRoundedRect(path_rect, cr, cr, std::ptr::null());
+                            let _: () = msg_send![dashed, setPath: path];
+                            CGPathRelease(path);
+                            let _: () = msg_send![dashed, setStrokeColor: color_ptr];
+                            let _: () = msg_send![dashed, setLineWidth: line_w];
+                            let _: () = msg_send![dashed, setOpacity: opacity as f32];
+                            if let Some(pattern) = dash_pattern(stroke) {
+                                let _: () = msg_send![dashed, setLineDashPattern: &*pattern];
+                            }
                         } else {
-                            let _: () = msg_send![solid, setShadowOpacity: 0.0f32];
+                            let _: () = msg_send![dashed, setHidden: Bool::YES];
+                            let _: () = msg_send![solid, setHidden: Bool::NO];
+                            let _: () = msg_send![solid, setFrame: layer_rect];
+                            let border_w = if aura { 1.0 } else { stroke };
+                            let _: () = msg_send![solid, setBorderWidth: border_w];
+                            let _: () = msg_send![solid, setBorderColor: color_ptr];
+                            let _: () = msg_send![solid, setCornerRadius: radius];
+                            let _: () = msg_send![solid, setOpacity: opacity as f32];
+                            let zero = NSSize::new(0.0, 0.0);
+                            let _: () = msg_send![solid, setShadowOffset: zero];
+                            if glow > 0.0 {
+                                let _: () = msg_send![solid, setShadowColor: color_ptr];
+                                let _: () = msg_send![solid, setShadowRadius: glow];
+                                let shadow_a: f32 = if aura { 0.85 } else { 0.65 };
+                                let _: () = msg_send![solid, setShadowOpacity: shadow_a];
+                            } else {
+                                let _: () = msg_send![solid, setShadowOpacity: 0.0f32];
+                            }
                         }
+                    })
+                };
+                let show = || {
+                    if !mark.window.isVisible() {
+                        mark.window.orderFrontRegardless();
                     }
-                });
-                mark.window.setFrame_display_animate(appkit, true, glide);
-                if !mark.window.isVisible() {
-                    mark.window.orderFrontRegardless();
+                };
+                if glide {
+                    // The glide runs AppKit's own animation, which blocks
+                    // until it ends: never hold the screen through it.
+                    restyle();
+                    mark.window.setFrame_display_animate(appkit, true, true);
+                    show();
+                } else {
+                    // The window moves at once while the border's layer
+                    // waits for its transaction to commit, so for a frame
+                    // the old window's border could show at the new place.
+                    // Hold the screen until both have landed.
+                    skylight::without_updates(|| {
+                        mark.window.setFrame_display_animate(appkit, true, false);
+                        restyle();
+                        flush_layers();
+                        show();
+                    });
                 }
             }
             _ => {

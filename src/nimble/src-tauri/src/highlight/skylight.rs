@@ -15,12 +15,16 @@ type MainConnectionId = unsafe extern "C" fn() -> i32;
 type RegisterNotifyProc = unsafe extern "C" fn(Handler, u32, *mut c_void) -> i32;
 type RequestNotificationsForWindows = unsafe extern "C" fn(i32, *const u32, i32) -> i32;
 type GetWindowBounds = unsafe extern "C" fn(i32, u32, *mut CGRect) -> i32;
+type UpdateSwitch = unsafe extern "C" fn(i32) -> i32;
 
 struct Calls {
     main_connection: MainConnectionId,
     register: RegisterNotifyProc,
     request: RequestNotificationsForWindows,
     bounds: GetWindowBounds,
+    /// Holds and releases this app's screen updates; missing on a macOS
+    /// that dropped them.
+    updates: Option<(UpdateSwitch, UpdateSwitch)>,
 }
 
 fn calls() -> Option<&'static Calls> {
@@ -51,6 +55,14 @@ fn calls() -> Option<&'static Calls> {
                     bounds: std::mem::transmute::<*mut c_void, GetWindowBounds>(find(
                         c"SLSGetWindowBounds",
                     )?),
+                    updates: find(c"SLSDisableUpdate")
+                        .zip(find(c"SLSReenableUpdate"))
+                        .map(|(disable, enable)| {
+                            (
+                                std::mem::transmute::<*mut c_void, UpdateSwitch>(disable),
+                                std::mem::transmute::<*mut c_void, UpdateSwitch>(enable),
+                            )
+                        }),
                 })
             }
         })
@@ -95,6 +107,26 @@ pub(super) fn bounds(window: u32) -> Option<Rect> {
     (result == 0 && rect.width > 0.0 && rect.height > 0.0).then_some(rect)
 }
 
+/// Runs `body` with this app's screen updates held, so every window and
+/// layer change it makes reaches the screen in the same frame.
+pub(super) fn without_updates<T>(body: impl FnOnce() -> T) -> T {
+    let Some((calls, (disable, enable))) =
+        calls().and_then(|calls| calls.updates.map(|updates| (calls, updates)))
+    else {
+        return body();
+    };
+    struct Held(UpdateSwitch, i32);
+    impl Drop for Held {
+        fn drop(&mut self) {
+            unsafe { (self.0)(self.1) };
+        }
+    }
+    let connection = unsafe { (calls.main_connection)() };
+    unsafe { disable(connection) };
+    let _held = Held(enable, connection);
+    body()
+}
+
 fn event_window(data: *const c_void, length: usize) -> Option<u32> {
     if data.is_null() || length < size_of::<u32>() {
         return None;
@@ -134,5 +166,11 @@ mod tests {
     #[test]
     fn the_window_server_s_calls_are_found_on_this_mac() {
         assert!(calls().is_some());
+    }
+
+    #[test]
+    fn screen_updates_can_be_held_on_this_mac() {
+        assert!(calls().is_some_and(|calls| calls.updates.is_some()));
+        assert_eq!(without_updates(|| 7), 7);
     }
 }
