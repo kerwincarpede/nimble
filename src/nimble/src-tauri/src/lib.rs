@@ -76,6 +76,8 @@ pub fn run() {
         .manage(leader::LeaderState::default())
         .manage(background::BackgroundState::default())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            background::stay_in_background(app);
             appearance::start(app.handle());
             runtime::start_watch(app.handle());
             let args: Vec<String> = std::env::args().collect();

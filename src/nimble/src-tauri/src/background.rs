@@ -9,6 +9,11 @@ use tauri_plugin_autostart::ManagerExt;
 mod login_preference;
 
 #[cfg(target_os = "macos")]
+mod app_menu;
+#[cfg(target_os = "macos")]
+pub use app_menu::stay_in_background;
+
+#[cfg(target_os = "macos")]
 mod login_item;
 
 #[cfg(target_os = "macos")]
@@ -90,11 +95,14 @@ pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &WindowEven
                 )
             {
                 crate::leader::dismiss(window.app_handle());
+            } else if let Some(main) = window
+                .app_handle()
+                .get_webview_window(MAIN)
+                .filter(|_| window.label() == MAIN)
+            {
+                let _ = crate::main_window::put_away(&main);
             } else {
                 let _ = window.hide();
-                if window.label() == MAIN {
-                    crate::main_window::went_away();
-                }
             }
         }
         WindowEvent::Focused(false) if dismisses_on_blur(window.label()) => {

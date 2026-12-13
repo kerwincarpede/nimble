@@ -221,6 +221,17 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
     }
     match req.command.as_str() {
         "status" | "snapshot" | "subscribe" => {}
+        "quit" => {
+            drop(state);
+            let Some(quit) = manager.quit.get() else {
+                return write_json(&mut stream, &json!({"version":1,"error":"unknownCommand"}));
+            };
+            // Answer first: quitting brings windows back and then ends this
+            // process, which would cut the reply off.
+            write_json(&mut stream, &json!({"version":1,"quitting":true}))?;
+            quit();
+            return Ok(());
+        }
         "enable" | "disable" | "pause" | "resume" => {
             drop(state);
             let result = match req.command.as_str() {
@@ -388,6 +399,28 @@ mod tests {
         write_json(&mut client, &req).unwrap();
         BufReader::new(client)
     }
+    #[test]
+    fn quit_answers_before_it_quits_nimble() {
+        let manager = manager();
+        let (quit, quitted) = std::sync::mpsc::channel();
+        let _ = manager.quit.set(Box::new(move || {
+            let _ = quit.send(());
+        }));
+        assert_eq!(
+            response(&mut request(manager.clone(), 1, "quit")),
+            json!({"version":1,"quitting":true})
+        );
+        assert!(quitted.recv_timeout(Duration::from_secs(2)).is_ok());
+    }
+
+    #[test]
+    fn quit_is_refused_where_nimble_cannot_quit() {
+        assert_eq!(
+            response(&mut request(manager(), 1, "quit"))["error"],
+            "unknownCommand"
+        );
+    }
+
     #[test]
     fn readiness_waits_until_the_host_listens() {
         let listening = Arc::new(Listening::new());
