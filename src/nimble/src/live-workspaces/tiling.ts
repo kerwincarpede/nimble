@@ -96,23 +96,23 @@ export function linked(gap: InnerGap | OuterGap | undefined): boolean {
   return gap === undefined || typeof gap === "number";
 }
 
-export function linkInner(settings: TilingSettings, link: boolean): TilingSettings {
-  const axes = innerAxes(settings.inner);
-  return { ...settings, inner: link ? axes.horizontal : { horizontal: axes.horizontal, vertical: axes.vertical } };
+function withGap(settings: TilingSettings, key: "inner" | "outer", value: InnerGap | OuterGap | undefined): TilingSettings {
+  const next = { ...settings };
+  delete next[key];
+  return value === undefined ? next : { ...next, [key]: value };
 }
 
-export function linkOuter(settings: TilingSettings, link: boolean): TilingSettings {
-  const sides = outerSides(settings.outer);
-  return { ...settings, outer: link ? sides.top : { ...sides } };
-}
-
-export function setGap(settings: TilingSettings, field: keyof Gaps, value: number): TilingSettings {
+/** Sets one default gap; an empty field goes back to Nimble's default, and equal values are saved as one number. */
+export function setDefaultGap(settings: TilingSettings, field: keyof Gaps, value: number | null): TilingSettings {
+  const cleared = value === null;
   if (field === "horizontal" || field === "vertical") {
-    if (linked(settings.inner)) return { ...settings, inner: value };
-    return { ...settings, inner: { ...(settings.inner as object), [field]: value } };
+    const axes = { ...innerAxes(settings.inner), [field]: value ?? DEFAULT_INNER };
+    const same = axes.horizontal === axes.vertical;
+    return withGap(settings, "inner", same ? (cleared && axes.horizontal === DEFAULT_INNER ? undefined : axes.horizontal) : axes);
   }
-  if (linked(settings.outer)) return { ...settings, outer: value };
-  return { ...settings, outer: { ...outerSides(settings.outer), [field]: value } };
+  const sides = { ...outerSides(settings.outer), [field]: value ?? DEFAULT_OUTER };
+  const same = SIDES.every((side) => sides[side] === sides.top);
+  return withGap(settings, "outer", same ? (cleared && sides.top === DEFAULT_OUTER ? undefined : sides.top) : sides);
 }
 
 function savedUnderFormerName(rule: DisplayRule, { formerName }: DisplayInfo): boolean {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  bounded, displayOf, effectiveGaps, findRule, innerAxes, linkInner, linkOuter, linked, newRule, outerSides, ownValues, ruleFor,
-  clearDisplayGaps, hasOwnGaps, setDisplayGap, setDisplayLayout, setGap, setRuleValue, type DisplayInfo,
+  bounded, displayOf, effectiveGaps, findRule, innerAxes, linked, newRule, outerSides, ownValues, ruleFor,
+  clearDisplayGaps, hasOwnGaps, setDisplayGap, setDefaultGap, setDisplayLayout, setRuleValue, type DisplayInfo,
 } from "./tiling";
 import { setOwnPeek } from "./scrolling";
 
@@ -21,15 +21,15 @@ describe("gaps", () => {
     expect([linked(undefined), linked(3), linked({ top: 1 })]).toEqual([true, true, false]);
   });
 
-  it("links and splits gaps without changing what is in effect", () => {
-    expect(linkInner({ inner: 6, layout: "tiles" }, false)).toEqual({ inner: { horizontal: 6, vertical: 6 }, layout: "tiles" });
-    expect(linkInner({ inner: { horizontal: 5, vertical: 9 } }, true)).toEqual({ inner: 5 });
-    expect(linkOuter({}, false)).toEqual({ outer: { top: 10, bottom: 10, left: 10, right: 10 } });
-    expect(linkOuter({ outer: { top: 50, bottom: 10, left: 10, right: 10 } }, true)).toEqual({ outer: 50 });
-    expect(setGap({ inner: 8 }, "vertical", 12)).toEqual({ inner: 12 });
-    expect(setGap({ inner: { horizontal: 8 } }, "vertical", 12)).toEqual({ inner: { horizontal: 8, vertical: 12 } });
-    expect(setGap({}, "left", 4)).toEqual({ outer: 4 });
-    expect(setGap({ outer: { top: 50 } }, "left", 4)).toEqual({ outer: { top: 50, bottom: 0, left: 4, right: 0 } });
+  it("sets one default gap at a time and clears it back to Nimble's default", () => {
+    expect(setDefaultGap({ inner: 8, layout: "tiles" }, "vertical", 12)).toEqual({ inner: { horizontal: 8, vertical: 12 }, layout: "tiles" });
+    expect(setDefaultGap({ inner: { horizontal: 8, vertical: 12 } }, "vertical", 8)).toEqual({ inner: 8 });
+    expect(setDefaultGap({ inner: { horizontal: 5, vertical: 12 } }, "vertical", null)).toEqual({ inner: { horizontal: 5, vertical: 8 } });
+    expect(setDefaultGap({ inner: { horizontal: 8, vertical: 12 } }, "vertical", null)).toEqual({});
+    expect(setDefaultGap({}, "left", 4)).toEqual({ outer: { top: 10, bottom: 10, left: 4, right: 10 } });
+    expect(setDefaultGap({ outer: 6 }, "left", 4)).toEqual({ outer: { top: 6, bottom: 6, left: 4, right: 6 } });
+    expect(setDefaultGap({ outer: { top: 6, bottom: 6, left: 4, right: 6 } }, "left", 6)).toEqual({ outer: 6 });
+    expect(setDefaultGap({ outer: { top: 10, bottom: 10, left: 4, right: 10 } }, "left", null)).toEqual({});
   });
 
   it("keeps opposite edges to half the screen", () => {

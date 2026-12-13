@@ -18,13 +18,13 @@ const workspaces = { numbers: [1, 2], current: 1 };
 function Harness({ onOpen }: { onOpen: (page: Page) => void }) {
   const bar = useBarSettings(true, "");
   return <>
-    <BarPage bar={bar} saveStatus={<SaveStatus state="saved" />} notched readings={["frontApp", "workspaces", "clock"]} workspaces={workspaces} away={[]} onOpen={onOpen} />
+    <BarPage bar={bar} saveStatus={<SaveStatus state="saved" />} notched readings={["frontApp", "workspaces", "clock"]} workspaces={workspaces} />
     {(bar.status?.displays ?? []).map((display) => <DisplayBarCard key={display.id} display={display} bar={bar} workspaces={workspaces} flash={0} onOpen={onOpen} />)}
   </>;
 }
 
 const page = (onOpen: (page: Page) => void = () => {}) => <ToastProvider><Harness onOpen={onOpen} /></ToastProvider>;
-const editLook = async (user: UserEvent) => user.click(await screen.findByRole("button", { name: "Edit look…" }));
+const editLook = async (user: UserEvent) => user.click(await screen.findByRole("button", { name: "Customise…" }));
 
 it("reads the macOS preference and persists the Workspace bar switch", async () => {
   const user = userEvent.setup();
@@ -67,7 +67,7 @@ it("saves each display's layout, readings and their order on its own", async () 
   render(page(onOpen));
   const layout = await screen.findByRole("combobox", { name: "Bar layout on Studio Display" });
   expect(layout).toHaveTextContent("Left rail");
-  expect(screen.getByRole("combobox", { name: "Bar layout on Built-in Display" })).toHaveTextContent("Default");
+  expect(screen.getByRole("combobox", { name: "Bar layout on Built-in Display" })).toHaveTextContent("Capsules");
   await choose(user, layout, "Centre wing");
   const sent = (display: object) => ({ cmd: "bar_settings", payload: { display: { id: "external", ...display } } });
   await waitFor(() => expect(calls).toContainEqual(sent({ layout: "centre-wing" })));
@@ -75,18 +75,29 @@ it("saves each display's layout, readings and their order on its own", async () 
   await user.click(screen.getByRole("switch", { name: "Show Workspaces on Studio Display" }));
   await waitFor(() => expect(calls).toContainEqual(sent({ widgets: widgets.map((widget) => widget.id === "workspaces" ? { ...widget, enabled: false } : widget) })));
   expect(screen.getByRole("button", { name: "Move Front app earlier on Studio Display" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Move Workspaces later on Studio Display" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Move Memory later on Studio Display" })).toBeEnabled();
+  const [frontApp, workspaces, cpu, memory, ai, battery, volume, clock] = widgets;
   await user.click(screen.getByRole("button", { name: "Move Front app later on Studio Display" }));
-  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [widgets[1], widgets[0], ...widgets.slice(2)] })));
+  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [ai, frontApp, workspaces, cpu, memory, battery, volume, clock] })));
+  await user.click(screen.getByRole("button", { name: "Move Memory earlier on Studio Display" }));
+  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [frontApp, ai, workspaces, memory, cpu, battery, volume, clock] })));
 
   const rows = within(screen.getByRole("list", { name: "Readings on Studio Display" })).getAllByRole("listitem");
+  expect(rows.map((item) => item.textContent)).toEqual(["Front app", "AI usage", "Workspaces", "CPU", "Memory", "Battery", "Volume", "Clock"]);
   const dataTransfer = { effectAllowed: "", setData: vi.fn() };
+  fireEvent.dragStart(rows[3], { dataTransfer });
+  fireEvent.dragOver(rows[5], { dataTransfer });
+  fireEvent.drop(rows[5], { dataTransfer });
+  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [frontApp, ai, workspaces, memory, battery, cpu, volume, clock] })));
+  const before = calls.length;
   fireEvent.dragStart(rows[0], { dataTransfer });
-  fireEvent.dragOver(rows[2], { dataTransfer });
-  fireEvent.drop(rows[2], { dataTransfer });
-  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [widgets[1], widgets[2], widgets[0], ...widgets.slice(3)] })));
+  fireEvent.dragOver(rows[4], { dataTransfer });
+  fireEvent.drop(rows[4], { dataTransfer });
+  await user.click(screen.getByRole("switch", { name: "Show Clock on Studio Display" }));
+  await waitFor(() => expect(calls.slice(before).filter((call) => call.cmd === "bar_settings" && JSON.stringify(call.payload).includes("widgets"))).toHaveLength(1));
 
-  await user.click(screen.getByRole("button", { name: /^Studio Display/ }));
-  expect(onOpen).toHaveBeenCalledWith({ kind: "displays", display: "external", part: "bar" });
+  expect(screen.queryByRole("region", { name: "Layout and readings" })).toBeNull();
 });
 
 it("keeps quick changes made before the first one is saved, and writes them one at a time", async () => {
@@ -112,7 +123,7 @@ it("keeps quick changes made before the first one is saved, and writes them one 
   await user.click(await screen.findByRole("switch", { name: "Show CPU on Built-in Display" }));
   await user.click(screen.getByRole("switch", { name: "Show Memory on Built-in Display" }));
   await user.click(screen.getByRole("radio", { name: "All layouts" }));
-  await user.click(screen.getByRole("radio", { name: "1.8 s" }));
+  fireEvent.change(screen.getByRole("slider", { name: "Stays for" }), { target: { value: "1800" } });
   expect(screen.getByRole("switch", { name: "Show CPU on Built-in Display" })).not.toBeChecked();
   for (let write = 0; write < 4; write += 1) {
     await waitFor(() => expect(open).toHaveLength(write + 1));
@@ -135,8 +146,12 @@ it("turns layout changes off and on, and picks their style and how long they sta
   await user.click(await screen.findByRole("radio", { name: "All layouts" }));
   await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { layoutNotice: { enabled: true, style: "all", stayMs: 1200 } } }));
   expect(screen.getByText(/^Tiles, Accordion, Scrolling and Zones drop/)).toBeInTheDocument();
-  await user.click(screen.getByRole("radio", { name: "1.8 s" }));
-  await waitFor(() => expect(layoutNotice.stayMs).toBe(1800));
+  const stays = screen.getByRole("slider", { name: "Stays for" });
+  expect(stays).toHaveValue("1200");
+  const before = calls.length;
+  for (const value of ["1400", "1600", "2500"]) fireEvent.change(stays, { target: { value } });
+  await waitFor(() => expect(layoutNotice.stayMs).toBe(2500));
+  expect(calls.slice(before).filter((call) => JSON.stringify(call.payload).includes("stayMs"))).toHaveLength(1);
   await user.click(screen.getByRole("switch", { name: "Show layout changes" }));
   await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "Style" })).toBeNull());
 });
@@ -400,7 +415,7 @@ it("saves the last change when Edit look closes straight away, and brings back a
   expect(presets.find(({ name }) => name === "Night")?.values.capH).toBe(2400);
 });
 
-it("moves between looks with the arrow keys from one tab stop", async () => {
+it("shows the current look on the preview and picks another in Customise", async () => {
   const user = userEvent.setup();
   const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
   const values = storedPreset(DEFAULT_PRESET);
@@ -411,13 +426,10 @@ it("moves between looks with the arrow keys from one tab stop", async () => {
     return { enabled: true, menuBarAutoHide: true, displays: [], preset, presets };
   } });
   render(page());
-  const looks = await screen.findByRole("radiogroup", { name: "Look" });
-  const night = within(looks).getByRole("radio", { name: "Night" });
-  expect(night).toHaveAttribute("tabindex", "-1");
-  within(looks).getByRole("radio", { name: "Default" }).focus();
-  await user.keyboard("{ArrowRight}");
+  const preview = within(await screen.findByRole("region", { name: "Preview" }));
+  expect(await preview.findByText("Default")).toBeVisible();
+  expect(screen.queryByRole("radiogroup", { name: "Look" })).toBeNull();
+  await editLook(user);
+  await choose(user, screen.getByRole("combobox", { name: "Preset" }), /^Night/);
   await waitFor(() => expect(preset).toBe("Night"));
-  expect(night).toHaveFocus();
-  await waitFor(() => expect(night).toHaveAttribute("aria-checked", "true"));
-  expect(night).toHaveAttribute("tabindex", "0");
 });

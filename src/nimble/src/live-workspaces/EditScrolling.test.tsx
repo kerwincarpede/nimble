@@ -36,7 +36,7 @@ function backend(tiling: TilingSettings, displays: ManagementStatus["displays"] 
 async function open(user: UserEvent, platform: Platform = "macos") {
   render(<HostContext.Provider value={{ platform, wayland: false }}><WorkspacesPage /></HostContext.Provider>);
   await user.click(await screen.findByRole("button", { name: /^Layout and spacing/ }));
-  await user.click(screen.getByRole("button", { name: "Edit scrolling…" }));
+  await user.click(screen.getByRole("button", { name: "Configure Scrolling" }));
   return within(screen.getByRole("dialog", { name: "Edit scrolling" }));
 }
 
@@ -63,9 +63,7 @@ describe("Edit scrolling", () => {
     await user.click(dialog.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(last().scrolling).toEqual({ peek: 20, sides: "edge", shared: "tuck", zones: "main-and-two", single: "fill", ends: "wrap" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(within(screen.getByRole("region", { name: "Scrolling" })).getByText("20% on each side")).toBeVisible();
-    expect(screen.getByText("Run off the edge · Main and two")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Edit scrolling…" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Configure Scrolling" })).toHaveFocus();
   });
 
   it("sets the sides separately and joins them again", async () => {
@@ -146,7 +144,6 @@ describe("Edit scrolling", () => {
     const user = userEvent.setup();
     const { last } = backend({ inner: 0, outer: 0, scrolling: { peek: { left: 10, right: 20 } } }, [tall]);
     const dialog = await open(user);
-    expect(screen.getByText("10% above, 20% below")).toBeInTheDocument();
     expect(preview("Browser")).toHaveStyle({ top: "10%", height: "70%", width: "100%" });
     await user.click(dialog.getByRole("radio", { name: "Another below" }));
     expect(preview("Terminal")).toHaveStyle({ top: "80%", height: "20%" });
@@ -190,7 +187,6 @@ describe("Edit scrolling", () => {
     await waitFor(() => expect(last().displays).toBeUndefined());
     expect(last().scrolling).toEqual({ peek: 10 });
     await user.click(dialog.getByRole("button", { name: "Done" }));
-    expect(screen.getByText("Every display and Workspace uses these defaults.")).toBeVisible();
   });
 
   it("links to each display with its own amount", async () => {

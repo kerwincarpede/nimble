@@ -53,8 +53,8 @@ function usages(id: string, draft: ZoneDraft, base: WorkspaceSnapshot, displays:
   ];
 }
 
-export function savedLayoutUsages(id: string, base: WorkspaceSnapshot, displays: DisplayInfo[]): string[] {
-  return usages(id, [], base, displays).map(({ name }) => name);
+export function savedLayoutUsages(id: string, base: WorkspaceSnapshot, displays: DisplayInfo[], draft: ZoneDraft = []): string[] {
+  return usages(id, draft, base, displays).map(({ name }) => name);
 }
 
 export function sharingQuestions(draft: ZoneDraft, base: WorkspaceSnapshot, displays: DisplayInfo[], choices: Record<string, Sharing> = {}) {

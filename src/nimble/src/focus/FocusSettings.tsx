@@ -376,19 +376,6 @@ export default function FocusSettings() {
           />
         )}
       </section>
-      </div>
-      <div className="wp-col">
-      <section className="focus-card">
-        <div className="focus-switch">
-          <div>
-            <b>Highlight the focused window</b>
-            <p>{settings.enabled ? "Marks the window you're typing into." : "Off. Turn it on to mark the window you're typing into."}</p>
-          </div>
-          <Switch label="Highlight the focused window" checked={settings.enabled} disabled={!drawn && support !== null} onChange={(enabled) => change({ enabled })} />
-        </div>
-        <SupportNote support={support} settings={settings} />
-      </section>
-
         <Card id="ws-focus-presets" title="Presets">
           <div ref={presetCards} className="focus-presets" role="radiogroup" aria-label="Presets" onKeyDown={moveRadio}>
             {PRESETS.map((preset) => (
@@ -434,8 +421,29 @@ export default function FocusSettings() {
               />
             )}
           </div>
-          <p className="focus-note">Changing any part below keeps your changes under Custom, so trying a preset never loses them.</p>
+          <p className="focus-note">Changing any part keeps your changes under Custom, so trying a preset never loses them.</p>
         </Card>
+        <Card id="ws-focus-effects" title="Effects">
+          <Row title="Motion" hint="Use Move focus under the preview to see it.">
+            <Segmented<Motion> size="sm" full label="Motion" value={settings.motion} onChange={(motion) => shape({ motion })} options={[
+              { value: "jump", label: "Jump" },
+              { value: "glide", label: "Glide" },
+            ]} />
+          </Row>
+        </Card>
+      </div>
+      <div className="wp-col">
+      <section className="focus-card">
+        <div className="focus-switch">
+          <div>
+            <b>Highlight the focused window</b>
+            <p>{settings.enabled ? "Marks the window you're typing into." : "Off. Turn it on to mark the window you're typing into."}</p>
+          </div>
+          <Switch label="Highlight the focused window" checked={settings.enabled} disabled={!drawn && support !== null} onChange={(enabled) => change({ enabled })} />
+        </div>
+        <SupportNote support={support} settings={settings} />
+      </section>
+
 
         <div className="focus-parts">
         <Card id="ws-focus-shape" title="Shape">
@@ -488,16 +496,8 @@ export default function FocusSettings() {
           )}
         </Card>
 
-        <Card id="ws-focus-effects" title="Effects">
-          <Row title="Motion" hint="Use Move focus under the preview to see it.">
-            <Segmented<Motion> size="sm" full label="Motion" value={settings.motion} onChange={(motion) => shape({ motion })} options={[
-              { value: "jump", label: "Jump" },
-              { value: "glide", label: "Glide" },
-            ]} />
-          </Row>
-        </Card>
 
-        <Card id="ws-focus-when" title="When it shows">
+        <Card id="ws-focus-when" title="When it shows" className="focus-when">
           <Toggle title="Signals" hint="Amber while a leader menu is open, dashed while window management is paused.">
             <Switch label="Signals" checked={settings.signals} onChange={(signals) => change({ signals })} />
           </Toggle>

@@ -18,7 +18,11 @@ export function appIdMeaning(platform: Platform): string {
 }
 
 export const EVENT_EXAMPLE: Record<Platform, { use: string; workspace: string; focus: string }> = {
-  macos: { use: "update SketchyBar", workspace: "sketchybar --trigger nimble_workspace_change", focus: "sketchybar --trigger nimble_front_app_change" },
+  macos: {
+    use: "write the Workspace to a file your status bar reads",
+    workspace: "echo \"$NIMBLE_FOCUSED_WORKSPACE\" > /tmp/nimble-workspace",
+    focus: "echo \"$NIMBLE_FOCUSED_APP\" > /tmp/nimble-app",
+  },
   windows: {
     use: "write the Workspace to a file your status bar reads",
     workspace: "echo %NIMBLE_FOCUSED_WORKSPACE% > %TEMP%\\nimble-workspace.txt",

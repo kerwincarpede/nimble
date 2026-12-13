@@ -3,7 +3,6 @@ import { Icon, type IconName } from "../app/icons";
 import { keyLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import type { ManagementStatus, NamedWorkspace } from "./api";
-import type { NotConnected } from "./map/remembered";
 import { plural, type Page, type SharedPage } from "./page";
 import { displayState, plateStyle, reorderHint } from "./presentation";
 
@@ -15,11 +14,10 @@ export interface MenuEntry {
   problem?: boolean;
 }
 
-function workspaceSummary(row: NamedWorkspace, status: ManagementStatus, away: NotConnected[]): { text: string; focused: boolean; problem: boolean } {
-  const { state, fallback, label, wanted } = displayState(row, status);
+function workspaceSummary(row: NamedWorkspace, status: ManagementStatus): { text: string; focused: boolean; problem: boolean } {
+  const { state, label } = displayState(row, status);
   const results = status.actionResults?.[row.name];
   const failed = [...results?.enter ?? [], ...results?.leave ?? []].filter((result) => result && !result.ok).length;
-  if (fallback) return { text: `↪ Waiting for ${away.find((display) => display.workspaces.includes(row.name))?.name ?? wanted}`, focused: false, problem: true };
   if (failed) return { text: `${plural(failed, "action")} failed`, focused: false, problem: true };
   const parts = [
     state?.focused && "Focused",
@@ -29,11 +27,10 @@ function workspaceSummary(row: NamedWorkspace, status: ManagementStatus, away: N
   return { text: parts.join(" · ") || label, focused: !!state?.focused, problem: false };
 }
 
-export default function WorkspaceMenu({ page, rows, status, away, displays, entries, icons = false, fold, editable, onOpen, onCreate, onReorder }: {
+export default function WorkspaceMenu({ page, rows, status, displays, entries, icons = false, fold, editable, onOpen, onCreate, onReorder }: {
   page: Page;
   rows: NamedWorkspace[];
   status: ManagementStatus;
-  away: NotConnected[];
   displays: MenuEntry;
   entries: MenuEntry[];
   icons?: boolean;
@@ -101,7 +98,7 @@ export default function WorkspaceMenu({ page, rows, status, away, displays, entr
       {rows.length > 0 ? (
         <ul className="nv-list" aria-label="Workspaces">
           {rows.map((row, index) => {
-            const { text, focused, problem } = workspaceSummary(row, status, away);
+            const { text, focused, problem } = workspaceSummary(row, status);
             const switchKey = row.keys.find((key) => key.scope === "direct" && /^(workspace|desk)-switch\s/.test(key.command));
             return (
               <li key={row.name}>

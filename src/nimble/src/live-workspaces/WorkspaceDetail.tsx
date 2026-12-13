@@ -195,7 +195,7 @@ export function WorkspaceCards({ row, index, status, benches, disabled, trail, z
   });
   return (
     <>
-      <div className="wp-deck">
+      <div className="wp-deck even">
         <Card id="ws-workspace-details" title="Display, colour and keys">
           <DisplayPicker label="Preferred display" value={row.display} displays={status.displays} automatic="Main display" follows="Follows whichever is main"
             awayName={away?.name} disabled={disabled} onChange={(display) => edit({ kind: "display", name: row.name, display })} />
@@ -215,7 +215,7 @@ export function WorkspaceCards({ row, index, status, benches, disabled, trail, z
             {row.id && <p className="ws-muted">ID <code aria-label="Workspace ID">{row.id}</code> · renaming keeps it</p>}
           </div>
         </Card>
-        <Card id="ws-workspace-layout" title="Layout">
+        <Card id="ws-workspace-layout" title="Layout" className="wp-fill-layout">
           <LayoutTrail steps={trail} onOpen={onOpen} />
           <LayoutPicker label={`Layout for ${row.name}`} compact disabled={disabled} value={row.layout ?? null} onZones={() => openZones("workspace")}
             inherited={{ title: `Follow ${label}`, layout: displayLayout }} onChange={(layout: WorkspaceLayout | null) => edit({ kind: "layout", name: row.name, layout })} />

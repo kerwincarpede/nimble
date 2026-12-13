@@ -10,8 +10,9 @@ import {
 } from "./scrolling";
 import ScrollingPreview from "./ScrollingPreview";
 import { MAIN_AREAS, peekText, sidePlacementText, SIDE_PLACEMENTS } from "./scrollingText";
-import type { SetupProps } from "./SetupControls";
-import { effectiveGaps, type DisplayInfo, type TilingSettings } from "./tiling";
+import { StillNote } from "./AnimationFields";
+import { NumberField, type SetupProps } from "./SetupControls";
+import { effectiveGaps, MAX_ANIMATION_MS, type DisplayInfo, type Easing, type TilingSettings } from "./tiling";
 import "../app/settings.css";
 import "../bar/edit-look.css";
 import "./scrolling.css";
@@ -177,8 +178,28 @@ export default function EditScrolling({ tiling, displays, known, own, animated, 
                 options={choices<StripEnds>([{ value: "space", label: "Leave space" }, { value: "wrap", label: "Wrap around" }])} />
             </Row>
           </div>
-          <p className="ws-muted">{animated ? "Gaps and animation are" : "Gaps are"} on Layout and spacing.</p>
+          <p className="ws-muted">Gaps are on Layout and spacing.</p>
         </section>
+        {animated && <section className="wp-look-section" aria-labelledby="sc-animation-title">
+          <h3 id="sc-animation-title">Animation</h3>
+          <div className="set-group">
+            <Row label="Animate scrolling">
+              <Switch label="Animate scrolling" checked={scrolling.animate} disabled={disabled} onChange={(animate) => edit({ animate })} />
+            </Row>
+            {scrolling.animate && <>
+              <Row label="Duration">
+                <NumberField label="Scrolling duration" hideLabel unit="ms" max={MAX_ANIMATION_MS} value={scrolling.duration} disabled={disabled}
+                  onCommit={(duration) => duration !== null && edit({ duration })} />
+              </Row>
+              <Row label="Easing" text="Retiling uses the same easing.">
+                <Segmented<Easing> label="Easing" size="sm" value={tiling.animation?.easing ?? "ease-out"}
+                  onChange={(easing) => void save((current) => ({ ...current, animation: { ...current.animation, easing } }))}
+                  options={choices<Easing>([{ value: "ease-out", label: "Ease out" }, { value: "ease-in-out", label: "Ease in-out" }, { value: "linear", label: "Linear" }])} />
+              </Row>
+            </>}
+          </div>
+          {scrolling.animate && <StillNote />}
+        </section>}
       </div>
     </Dialog>
   );

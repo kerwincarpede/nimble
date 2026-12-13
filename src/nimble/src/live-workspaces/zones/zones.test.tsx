@@ -229,6 +229,8 @@ describe("zone editor", () => {
     const onApply = vi.fn().mockResolvedValue(undefined);
     const snapshot = { ...base, workspaces: [{ ...docs, zoneLayout: saved.id }], tiling: { zoneLayout: saved.id, zoneLayouts: [saved] } };
     expect(savedLayoutUsages(saved.id, snapshot, snapshot.status.displays)).toEqual(["Default", "Docs"]);
+    const unsaved = changeDraft([], { workspace: null, display: home.id }, { zoneLayout: saved.id });
+    expect(savedLayoutUsages(saved.id, snapshot, snapshot.status.displays, unsaved)).toEqual(["Default", "Built-in", "Docs"]);
     render(<ZoneEditor snapshot={snapshot} target={{ level: { workspace: null, display: home.id } }} onApply={onApply} onClose={vi.fn()} />);
     const dialog = within(screen.getByRole("dialog"));
     await user.click(dialog.getByRole("button", { name: "Use the default instead" }));

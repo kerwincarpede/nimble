@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { Switch } from "../../app/controls";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { compositorSilent, gnomeExtensionOff } from "../managementState";
 import type { Page } from "../page";
@@ -20,11 +21,13 @@ export interface DesktopMapProps {
   workspace?: string | null;
   bar: MapBar | null;
   away?: NotConnected[];
+  showAway?: boolean;
+  onShowAway?: (show: boolean) => void;
   onOpen: (page: Page) => void;
   onMove?: (workspace: string, display: string) => void;
 }
 
-const DEFAULT_ROOM = { board: 900, page: 700 };
+const DEFAULT_ROOM = { board: 900, page: 700, limit: Infinity };
 
 const LEFT_READINGS: Record<string, string> = { frontApp: "App", ai: "AI" };
 const RIGHT_READINGS: Record<string, string> = { cpu: "CPU", memory: "MEM", battery: "100%", volume: "VOL", clock: "09:41" };
@@ -107,29 +110,48 @@ function Bar({ display, bar, shelf, showing, onOpen }: {
   );
 }
 
-export default function DesktopMap({ status, rows, tiling, selected, workspace = null, bar, away = [], onOpen, onMove }: DesktopMapProps) {
+export default function DesktopMap({ status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove }: DesktopMapProps) {
+  const away = showAway ? remembered : [];
   const board = useRef<HTMLElement>(null);
   const dragging = useRef<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [room, setRoom] = useState(DEFAULT_ROOM);
+  const drawn = useRef(0);
+  const watching = useRef<{ observer: ResizeObserver; content: Element | null } | null>(null);
   useLayoutEffect(() => {
     const element = board.current;
     const page = element?.closest<HTMLElement>(".wp-main");
     if (!element || !page || typeof ResizeObserver === "undefined") return;
     const measure = () => {
-      const next = { board: element.clientWidth, page: page.clientHeight };
-      if (next.board && next.page) setRoom((current) => (current.board === next.board && current.page === next.page ? current : next));
+      const content = element.closest<HTMLElement>(".wp-page");
+      const limit = content && drawn.current ? Math.floor(drawn.current + page.clientHeight - content.offsetHeight) : Infinity;
+      const next = { board: element.clientWidth, page: page.clientHeight, limit };
+      if (next.board && next.page) setRoom((current) => (current.board === next.board && current.page === next.page
+        && (current.limit === next.limit || Math.abs(current.limit - next.limit) < 2) ? current : next));
     };
-    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     observer.observe(page);
-    return () => observer.disconnect();
+    watching.current = { observer, content: null };
+    measure();
+    return () => {
+      observer.disconnect();
+      watching.current = null;
+    };
   }, []);
 
   const displays = inOrder(status.displays);
   const sizes = [...displays.map(displaySize), ...away.map(() => AWAY_SIZE)];
-  const { gap, widths, room: each } = fitDisplays(sizes, room.board, room.page);
+  const { gap, widths, room: each, height: drawnHeight } = fitDisplays(sizes, room.board, room.page, room.limit);
+  useLayoutEffect(() => {
+    drawn.current = drawnHeight;
+    const watch = watching.current;
+    const content = board.current?.closest(".wp-page") ?? null;
+    if (!watch || content === watch.content) return;
+    if (watch.content) watch.observer.unobserve(watch.content);
+    if (content) watch.observer.observe(content);
+    watch.content = content;
+  });
   const many = sizes.length > 1;
   const shown = rows.map((row, index): Shown => ({ row, index, at: displayState(row, status) }));
   const live = status.ownership === "manager" && !!status.enabled && !!status.workspaces?.some((state) => state.apps !== undefined);
@@ -177,7 +199,11 @@ export default function DesktopMap({ status, rows, tiling, selected, workspace =
   const mark = (id: string) => `${many ? (id === selected ? " on" : " dim") : ""}${over === id ? " drop" : ""}`;
 
   return (
-    <section ref={board} className="dk-board" aria-label="Your displays">
+    <section ref={board} className={`dk-board${remembered.length > 0 && onShowAway ? " has-tools" : ""}`} aria-label="Your displays">
+      {remembered.length > 0 && onShowAway && <label className="dk-tools">
+        <span>Show disconnected{showAway ? "" : ` (${remembered.length})`}</span>
+        <Switch label="Show disconnected displays" checked={showAway} onChange={onShowAway} />
+      </label>}
       {!sizes.length && <p className="ws-muted dk-none">{gnomeExtensionOff(status) ? "Turn on Nimble’s GNOME extension to see your displays." : compositorSilent(status) ? "Your displays appear here once your desktop answers Nimble." : "No connected displays were reported."}</p>}
       <div className="dk-row" style={{ gap }}>
         {displays.map((display, index) => {

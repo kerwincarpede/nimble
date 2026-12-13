@@ -15,9 +15,12 @@ describe("fitDisplays", () => {
   it("keeps the map to part of the page, between a smallest and a largest height", () => {
     const display = [{ width: 1600, height: 1000 }];
     const height = (page: number) => Math.round(fitDisplays(display, 2000, page).widths[0] / 1.6);
-    expect(height(200)).toBe(112);
-    expect(height(800)).toBe(240);
-    expect(height(3000)).toBe(330);
+    expect(height(200)).toBe(96);
+    expect(height(800)).toBe(192);
+    expect(height(3000)).toBe(280);
+    expect(Math.round(fitDisplays(display, 2000, 800, 150).widths[0] / 1.6)).toBe(150);
+    expect(Math.round(fitDisplays(display, 2000, 800, 40).widths[0] / 1.6)).toBe(96);
+    expect(fitDisplays(display, 2000, 800, 150).height).toBe(150);
     expect(fitDisplays([], 900, 600).widths).toEqual([]);
   });
 

@@ -90,7 +90,13 @@ describe("DesktopMap", () => {
     const user = userEvent.setup();
     const onOpen = vi.fn();
     const away = [{ id: "H", name: "HISENSE", workspaces: ["Plan"], layout: false, gaps: false, bar: true }];
-    render(map({ rows: [...rows, row("Plan", "HISENSE")], away, onOpen }));
+    const onShowAway = vi.fn();
+    const { rerender } = render(map({ rows: [...rows, row("Plan", "HISENSE")], away, onOpen, onShowAway }));
+    expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Show disconnected displays" }));
+    expect(onShowAway).toHaveBeenCalledWith(true);
+    rerender(map({ rows: [...rows, row("Plan", "HISENSE")], away, onOpen, onShowAway, showAway: true }));
+    expect(screen.getByRole("switch", { name: "Show disconnected displays" })).toBeChecked();
     expect(within(screen.getByRole("list", { name: "Waiting for HISENSE" })).getByRole("button", { name: "Plan, Workspace 3, waiting" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "HISENSE, not connected" }));
     expect(onOpen).toHaveBeenLastCalledWith({ kind: "displays", display: "H" });

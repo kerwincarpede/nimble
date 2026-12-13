@@ -81,7 +81,7 @@
 .ws-layout-tile { display: grid; grid-template-columns: auto 1fr; align-content: start; gap: 6px; }
 .ws-layout-tile small, .ws-layout-preview { grid-column: 1 / -1; }
 .ws-layout-tile:has(input:disabled) { color: var(--ink-3); cursor: default; }
-.ws-layout-tile .ws-layout-preview { position: relative; display: block; height: 44px; background: var(--sunk); border-radius: 5px; }
+.ws-layout-tile .ws-layout-preview { position: relative; display: block; width: 100%; aspect-ratio: 3 / 1; min-height: 56px; max-height: 112px; box-sizing: border-box; background: var(--sunk); border-radius: 6px; }
 .ws-layout-preview i { position: absolute; inset: 5px 51% 5px 5px; background: var(--surface); border: 1px solid var(--ink-3); border-radius: 3px; }
 .ws-layout-preview.tiles i:nth-child(2) { inset: 5px 5px 51% 51%; }
 .ws-layout-preview.tiles i:last-child { inset: 51% 5px 5px 51%; }
@@ -91,3 +91,6 @@
 .ws-layout-preview.zones i { inset: 5px 68% 5px 5px; border-style: dashed; }
 .ws-layout-preview.zones i:nth-child(2) { left: 35%; right: 35%; }
 .ws-layout-preview.zones i:last-child { left: 68%; right: 5px; }
+.ws-layout-cell { position: relative; display: grid; min-width: 0; }
+.ws-layout-tile.configurable { padding-bottom: 46px; }
+.ws-layout-configure { position: absolute; right: 10px; bottom: 10px; }

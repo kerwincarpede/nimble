@@ -99,9 +99,10 @@ describe("the Workspaces map", () => {
     expect(await screen.findByRole("list", { name: "Workspaces on HISENSE" })).toBeInTheDocument();
     plug([builtIn, dell], ["H"]);
     await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     expect(within(await screen.findByRole("region", { name: "Kept until you plug it in" })).getByText("Its bar layout and readings")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Displays, 1 display not connected" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Displays, / })).not.toHaveAccessibleName(/not connected/);
     plug([builtIn, dell, hisense], []);
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull();
@@ -130,6 +131,7 @@ describe("the Workspaces map", () => {
     const user = userEvent.setup();
     const { edits, saves } = backend();
     page();
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Remove the layout for HISENSE" }));
     await waitFor(() => expect(saves[saves.length - 1]).toEqual({}));
@@ -148,6 +150,7 @@ describe("the Workspaces map", () => {
     const { saves } = backend({ displays: [{ id: "H", layout: "accordion", inner: 4 }] });
     const latest = () => saves[saves.length - 1];
     page();
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Remove the layout for HISENSE" }));
     await waitFor(() => expect(latest()).toEqual({ displays: [{ id: "H", inner: 4 }] }));
@@ -164,6 +167,7 @@ describe("the Workspaces map", () => {
     const user = userEvent.setup();
     const { edits, saves, bars } = backend();
     page();
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Forget HISENSE…" }));
     const dialog = screen.getByRole("dialog", { name: "Forget HISENSE?" });
@@ -181,6 +185,7 @@ describe("the Workspaces map", () => {
     const user = userEvent.setup();
     const { edits } = backend(undefined, "settings.toml is read-only");
     page();
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Forget HISENSE…" }));
     await user.click(within(screen.getByRole("dialog", { name: "Forget HISENSE?" })).getByRole("button", { name: "Forget" }));
@@ -189,7 +194,7 @@ describe("the Workspaces map", () => {
     expect(screen.queryByText("Forgot HISENSE")).toBeNull();
   });
 
-  it("gives a display its own layout, links to what overrides it, and lists it with the defaults", async () => {
+  it("gives a display its own layout", async () => {
     const user = userEvent.setup();
     const { saves } = backend();
     page();
@@ -197,12 +202,6 @@ describe("the Workspaces map", () => {
     expect(layout.getByRole("radio", { name: "Use the default · Tiles" })).toBeChecked();
     await user.click(layout.getByRole("radio", { name: "Accordion" }));
     await waitFor(() => expect(saves[saves.length - 1].displays).toContainEqual({ name: "Built-in", layout: "accordion" }));
-    await user.click(screen.getByRole("button", { name: /^Layout and spacing/ }));
-    expect(screen.queryByRole("region", { name: "Your displays" })).toBeNull();
-    const own = within(screen.getByRole("region", { name: "Displays and Workspaces with their own" }));
-    expect(own.getAllByRole("button").map((button) => button.textContent)).toEqual(["Built-in Accordion", "HISENSE Not connected · own layout"]);
-    await user.click(own.getByRole("button", { name: /^Built-in/ }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Displays", level: 1 })).toHaveFocus());
   });
 
   it("gives a display its own side windows in Scrolling, and goes back to the default when they are cleared", async () => {
@@ -227,8 +226,6 @@ describe("the Workspaces map", () => {
     await waitFor(() => expect(saves[saves.length - 1].displays).toEqual([{ name: "Built-in", layout: "scrolling", scrolling: { peek: 18 } }]));
     await user.click(layout.getByRole("radio", { name: /^Use the default/ }));
     expect(await screen.findByRole("group", { name: "Side windows in Scrolling" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /^Layout and spacing/ }));
-    await user.click(within(screen.getByRole("region", { name: "Displays and Workspaces with their own" })).getByRole("button", { name: "Built-in own side windows" }));
     for (const side of ["left", "right"]) {
       await replaceText(user, await screen.findByRole("spinbutton", { name: `Shown ${side} on Built-in, percent` }), "");
       await user.tab();
@@ -251,8 +248,8 @@ describe("the Workspaces map", () => {
     const displays = [{ id: "H", scrolling: { peek: { left: 10, right: 25 } } }];
     const { saves } = backend({ displays });
     page();
-    await user.click(await screen.findByRole("button", { name: /^Layout and spacing/ }));
-    await user.click(within(screen.getByRole("region", { name: "Displays and Workspaces with their own" })).getByRole("button", { name: "HISENSE Not connected · own side windows" }));
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
+    await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     const kept = within(await screen.findByRole("region", { name: "Kept until you plug it in" }));
     expect(kept.getByText("In Scrolling, 10% on the left, 25% on the right")).toBeVisible();
     await user.click(kept.getByRole("button", { name: "Forget HISENSE…" }));
@@ -300,24 +297,6 @@ describe("the Workspaces map", () => {
     await user.click(await screen.findByRole("button", { name: "Docs, Workspace 1" }));
     await user.click(screen.getByRole("button", { name: "Edit zones…" }));
     expect(screen.getByRole("dialog")).toBeVisible();
-  });
-
-  it("lists a Workspace's own zones on a display in the same case as its other parts", async () => {
-    const user = userEvent.setup();
-    const snapshot: WorkspaceSnapshot = {
-      folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
-      workspaces: [{ ...row("Docs", ""), layout: "scrolling", zoneLayout: "thirds", displayLayouts: { [builtIn.id]: { zoneLayout: "thirds" } } }],
-      tiling: { layout: "tiles" }, leaderKeys: [],
-      status: { ownership: "manager", enabled: true, permission: true, displays: [builtIn, dell] },
-    };
-    mockCommands({
-      live_workspace_request: ({ request }) => request.kind === "status" ? snapshot.status : snapshot,
-      bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays: [], kept: [] }),
-    });
-    page();
-    await user.click(await screen.findByRole("button", { name: /^Layout and spacing/ }));
-    const own = within(screen.getByRole("region", { name: "Displays and Workspaces with their own" }));
-    expect(own.getByRole("button", { name: /^Docs/ })).toHaveTextContent("Docs Scrolling · own zones · own zones on Built-in");
   });
 
   it("routes the Workspace-wide Zones option to the Workspace scope even with a display override", async () => {

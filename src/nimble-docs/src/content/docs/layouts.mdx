@@ -89,7 +89,7 @@ On Windows and Linux, hold `Alt`.
 
 ### Change how it looks
 
-Open **Workspaces → Layout and spacing** and choose **Edit scrolling…** under **Scrolling**. The preview at the top changes as you do, and **Next window** scrolls it.
+Open **Workspaces → Layout and spacing** and choose **Configure…** on **Scrolling**. The preview at the top changes as you do, and **Next window** scrolls it.
 
 | Setting | What it does |
 | --- | --- |
@@ -128,13 +128,13 @@ On a display that is taller than it is wide, the strip scrolls up and down, so u
 
 ## Set the default
 
-Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. **Accordion offset** sets how much of the windows behind peeks out. **Displays and Workspaces with their own** lists what differs and takes you there.
+Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. **Configure…** on **Accordion** sets how much of the windows behind peeks out.
 
-Under **Include when you cycle layouts**, untick a layout to leave it out of **Cycle Workspace layout**. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Accordion, Scrolling, Zones. You can still choose a layout you left out anywhere else.
+Under **Include when you cycle layouts**, turn a layout off to leave it out of **Cycle Workspace layout**. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Accordion, Scrolling, Zones. You can still choose a layout you left out anywhere else.
 
 To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, turn on **Own gaps** to give the display its own.
 
-Use **Preview display** and **Preview layout** to try each layout with sample windows. The preview shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it. Unlink **Same both ways** for separate horizontal and vertical gaps, or **Same on every side** for separate edges.
+**Spacing** sets the default gaps around the edge and between windows, in the same diagram a display's **Gaps** uses. Grey numbers are Nimble's defaults; clear a field to go back to one. The preview in **Configure…** on **Accordion** shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it.
 
 To leave every window where you put it and place one at a time, turn window management off and use [Snap keys](/nimble/snap-windows/). For one window that needs to stay put, use the **Float or tile** key or set an [App rule](/nimble/workspace-rules/#app-rules). A floating window stays above the tiles, and hides and returns with its Workspace. Use the same key to put it back in its old place. To make one window fill the display for a while, use **Fill the display**, and again to go back.
 
@@ -142,7 +142,7 @@ To leave every window where you put it and place one at a time, turn window mana
 
 <p class="only">macOS, Windows and Linux with X11</p>
 
-Under **Animation**, turn on **Animate retiling** to glide windows into place when a layout changes, and set its **Duration**. **Animate scrolling** is for Scrolling. It's on to begin with and takes 220 ms; set it from 0 to 500 ms. Both use the same **Easing**. A window that can't keep up jumps straight to its place.
+Choose **Configure…** on **Tiles** or **Accordion** and turn on **Animate retiling** to glide windows into place when a layout changes, and set its **Duration**. It applies to Tiles, Accordion and Zones. **Animate scrolling** is in **Configure…** on **Scrolling**. It's on to begin with and takes 220 ms; set it from 0 to 500 ms. Both use the same **Easing**. A window that can't keep up jumps straight to its place.
 
 Workspace switches don't animate, and nothing does when your system asks for less motion: **Reduce motion** on macOS, **Animation effects** off on Windows, or animations off in your Linux desktop's settings.
 

@@ -45,8 +45,7 @@ import WorkspaceDialog, { type WorkspaceDialogue } from "./WorkspaceDialog";
 import { WorkspaceCards, WorkspaceHead } from "./WorkspaceDetail";
 import WorkspaceMenu, { type MenuEntry } from "./WorkspaceMenu";
 import type { ZoneCommit } from "./zones/commit";
-import type { ZoneLayout } from "./zones/presets";
-import { DEFAULT_LEVEL, layoutTitle, levelSettings, resolveZones } from "./zones/settings";
+import { DEFAULT_LEVEL, layoutTitle, resolveZones } from "./zones/settings";
 import ZoneEditor, { type ZoneEditorTarget } from "./zones/ZoneEditor";
 import "./workspaces.css";
 import "./map/map.css";
@@ -55,6 +54,7 @@ import "./pages.css";
 import "./scrolling.css";
 
 const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
+const SHOW_AWAY_KEY = "nimble.workspaces.showDisconnectedDisplays";
 const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"] };
 
 /** Sentences for the codes the backend refuses a management change with. */
@@ -106,6 +106,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     return writesConfig ? run.finally(() => setPendingSaves((count) => count - 1)) : run;
   }, []);
   const [upgradeDismissed, setUpgradeDismissed] = useState(() => remembered(UPGRADE_DISMISSED_KEY) === "true");
+  const [showAway, setShowAway] = useState(() => remembered(SHOW_AWAY_KEY) === "true");
   const [dismissedNotice, setDismissedNotice] = useState<string | null>(null);
 
   const fit = usePageFit(main, !!snapshot);
@@ -302,23 +303,6 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       }).catch((error: unknown) => toast(String(error), "warn")),
     });
   });
-  const applyZoneLayout = (layout: ZoneLayout, workspace: string | null) => {
-    const base = latest.current;
-    if (!base) return;
-    const level = { workspace, display: null };
-    const before = levelSettings(level, base.tiling, base.workspaces, allDisplays(base.status.displays, base.status.knownDisplays));
-    void applyZones(base,
-      { layouts: [], levels: [{ ...level, settings: { layout: "zones", zoneLayout: layout.id } }] },
-      { layouts: [], levels: [{ ...level, settings: { layout: before.layout, zoneLayout: before.zoneLayout } }] },
-      workspace ?? "every Workspace").catch((error: unknown) => toast(String(error), "warn"));
-  };
-  const deleteZoneLayout = (layout: ZoneLayout) => {
-    const base = latest.current;
-    if (!base) return;
-    void applyZones(base, { layouts: [{ id: layout.id, value: null }], levels: [] },
-      { layouts: [{ id: layout.id, value: layout }], levels: [] }, layout.name, `Deleted ${layout.name}`)
-      .catch((error: unknown) => toast(String(error), "warn"));
-  };
   const openTiling = () => openConfigFile("tiling").catch((e: unknown) => toast(String(e), "warn"));
   const codeButton = <button type="button" className="ws-link" onClick={() => void openTiling()}>Open configuration</button>;
   if (!snapshot) return <section className="ws-page ws-loading">
@@ -405,9 +389,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const emptyRules = rules.rules?.problems.length ?? 0;
   const ownLayouts = tiling?.displays?.filter((rule) => rule.layout).length ?? 0;
   const displaysEntry: MenuEntry = {
-    page: "displays", icon: "display", title: "Displays", problem: away.length > 0,
-    summary: away.length ? `${plural(away.length, "display")} not connected`
-      : [plural(status.displays.length, "display"), managed && status.tiledWindows !== undefined && plural(status.tiledWindows, "window")].filter(Boolean).join(" · "),
+    page: "displays", icon: "display", title: "Displays",
+    summary: [plural(status.displays.length, "display"), managed && status.tiledWindows !== undefined && plural(status.tiledWindows, "window")].filter(Boolean).join(" · "),
   };
   const entries: MenuEntry[] = [
     {
@@ -442,7 +425,12 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const saveDisplay = snapshot.problem ? undefined : (update: Parameters<typeof saveSettings>[0]) => void saveSettings(update);
 
   const map = (selected: string | null, workspace?: string) => (
-    <DesktopMap key="map" status={status} rows={rows} tiling={tiling} selected={selected} workspace={workspace} bar={drawnBar} away={away} onOpen={openFromMap}
+    <DesktopMap key="map" status={status} rows={rows} tiling={tiling} selected={selected} workspace={workspace} bar={drawnBar} away={away} showAway={showAway} onOpen={openFromMap}
+      onShowAway={(next) => {
+        remember(SHOW_AWAY_KEY, String(next));
+        setShowAway(next);
+        if (!next && page.kind === "displays" && away.some((entry) => entry.id === page.display)) setPage({ kind: "displays", display: firstDisplay?.id ?? null });
+      }}
       onMove={editable ? (name, id) => {
         const target = status.displays.find((screen) => screen.id === id);
         if (target) moveWorkspace(name, displayPreference(target, status.displays), target.name);
@@ -451,8 +439,9 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const displaysPage = (selected: string | null) => {
     const display = status.displays.find((entry) => entry.id === selected);
     const gone = display ? undefined : away.find((entry) => entry.id === selected);
-    const many = status.displays.length + away.length > 1;
-    const sub = many && [plural(status.displays.length, "display"), status.displays.length > 1 && mainDisplay && `${mainDisplay.name} is main`, away.length > 0 && `${away.length} not connected`].filter(Boolean).join(" · ");
+    const shownAway = showAway ? away : [];
+    const many = status.displays.length + shownAway.length > 1;
+    const sub = many && [plural(status.displays.length, "display"), status.displays.length > 1 && mainDisplay && `${mainDisplay.name} is main`, shownAway.length > 0 && `${shownAway.length} not connected`].filter(Boolean).join(" · ");
     const name = display?.name ?? gone?.name;
     return (
       <div className="wp-page wp-map-page">
@@ -472,7 +461,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
             </span>
             <ScopeTag display>Only this display</ScopeTag>
           </header>
-          {display && <div className="wp-deck" key={display.id}>
+          {display && <div className="wp-deck even" key={display.id}>
             <DisplayLayoutCard display={display} known={everyDisplay} rows={rows} status={status} tiling={tiling} save={saveDisplay} onOpen={openFromPage}
               openZones={(startOnDisplay) => setZoneEditor({ level: { workspace: null, display: display.id }, startOnDisplay })} />
             <DisplayGapsCard display={display} known={everyDisplay} tiling={tiling} save={saveDisplay} />
@@ -524,8 +513,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       case "displays": return displaysPage(page.display);
       case "workspace": return rows[page.index] ? workspacePage(page.index) : null;
       case "layout": return <LayoutPage {...setupProps} away={away} onOpen={openFromPage} openZones={() => setZoneEditor({ level: DEFAULT_LEVEL })}
-        applyZoneLayout={applyZoneLayout} deleteZoneLayout={deleteZoneLayout} />;
-      case "bar": return <BarPage bar={bar} saveStatus={saveStatus} {...barPreview} away={away} onOpen={openFromPage} />;
+        />;
+      case "bar": return <BarPage bar={bar} saveStatus={saveStatus} {...barPreview} />;
       case "focus": return <div className="wp-page"><PageHead title="Focus highlight" scope="Every window" saveStatus={saveStatus} /><FocusSettings /></div>;
       case "keys": return <KeysPage {...setupProps} />;
       case "rules": return <AppRulesPage state={rules} platform={platform} overlay={snapshot.overlay} status={status} saveStatus={saveStatus}
@@ -535,7 +524,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     }
   };
   const menu = (icons: boolean, fold?: ReactNode) => (
-    <WorkspaceMenu page={page} rows={rows} status={status} away={away} displays={displaysEntry} entries={entries} icons={icons} fold={fold} editable={editable}
+    <WorkspaceMenu page={page} rows={rows} status={status} displays={displaysEntry} entries={entries} icons={icons} fold={fold} editable={editable}
       onOpen={openPage} onCreate={create} onReorder={async (name, position) => (await save({ kind: "reorder", name, position })) ?? false} />
   );
 
@@ -568,7 +557,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       {platform === "linux" && host.bar?.unavailable && <p className="notice info" role="note"><Icon name="info" /><span>{host.bar.unavailable}</span></p>}
       <PanelRow panel="workspaces" compact={compact} first={compact ? menu(true) : (fold) => menu(false, fold)} folded={menu(true)}
         second={<article ref={main} className="wp-main" data-fit={fit} aria-label="Open page">{currentPage()}</article>} />
-      {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)} />}
+      {zoneEditor && <ZoneEditor target={zoneEditor} snapshot={snapshot} onApply={applyZones} onClose={() => setZoneEditor(null)}
+        onSaveDragKeys={macos || status.capabilities?.drag ? (keys) => saveSettings((current) => ({ ...current, ...keys })) : undefined} />}
       {dialogue && <WorkspaceDialog dialogue={dialogue.value} snapshot={dialogue.base} saving={saving} error={failure?.message ?? null}
         onSave={(edit) => void save(edit)} onKeys={(name, digit) => void saveSettings((settings, base) => base.workspaces.some((row) => row.name === name) ? bindDigit(settings, name, digit, platform) : settings)} onClose={() => { setDialogue(null); setFailure(null); }}
         onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={() => void manage("recover")} />}
