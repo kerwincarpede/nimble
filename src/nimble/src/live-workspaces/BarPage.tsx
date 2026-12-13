@@ -90,30 +90,6 @@ function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onCha
   );
 }
 
-function PresetChip({ preset, change, onOpen, onDuplicate }: { preset: BarPresetSummary; change: (request: NonNullable<BarSettingsRequest["presetFile"]>) => void; onOpen: () => void; onDuplicate: () => void }) {
-  const [name, setName] = useState<string | null>(null);
-  if (name !== null) {
-    return <li>
-      <form className="wp-bar-rename" onSubmit={(event) => { event.preventDefault(); if (name.trim()) change({ action: "rename", id: preset.id, name: name.trim() }); setName(null); }}>
-        <input aria-label={`New name for ${preset.name}`} value={name} autoFocus onChange={(event) => setName(event.currentTarget.value)} />
-        <button type="submit" className="btn sm" disabled={!name.trim()}>Save</button>
-        <button type="button" className="btn sm" onClick={() => setName(null)}>Cancel</button>
-      </form>
-    </li>;
-  }
-  return <li>
-    {preset.name}{preset.builtIn && <span className="badge">Built-in</span>}
-    <button type="button" className="btn sm" aria-label={`${preset.builtIn ? "View" : "Edit"} ${preset.name}`} onClick={onOpen}>{preset.builtIn ? "View" : "Edit"}</button>
-    <button type="button" className="btn sm" aria-label={`Duplicate ${preset.name}`} onClick={onDuplicate}>Duplicate</button>
-    {!preset.builtIn && <>
-      <button type="button" className="btn sm" aria-label={`Rename ${preset.name}`} onClick={() => setName(preset.name)}>Rename</button>
-      <button type="button" className="btn sm" aria-label={`Delete ${preset.name}`} onClick={() => change({ action: "delete", id: preset.id })}>Delete</button>
-      {(preset.overridden?.length ?? 0) > 0 && <button type="button" className="btn sm" aria-label={`Reset all capsules in ${preset.name} to shared`}
-        onClick={() => change({ action: "resetCapsule", id: preset.id })}>Reset all</button>}
-    </>}
-  </li>;
-}
-
 type Scope = "every" | "only";
 
 /** The Displays overview, the selected display's details beside the display
@@ -160,10 +136,15 @@ function PresetsPage({ status, presets, sample, save, onOpen, onDuplicate, onUse
     </div>
     <UsedBefore kept={status.keptDisplays ?? []} presets={presets} rules={status.rules}
       choose={(id, preset) => save({ display: { id, preset } })} />
-    <ul className="wp-bar-presets" aria-label="Bar presets">
-      {presets.map((preset) => <PresetChip key={preset.id} preset={preset} change={(presetFile) => save({ presetFile })}
-        onOpen={() => onOpen(preset.id, selected?.id)} onDuplicate={() => onDuplicate(preset.id, selected?.id)} />)}
-    </ul>
+    {presets.some((preset) => !preset.builtIn) && <section className="wp-your-presets" aria-label="Your presets">
+      <h3>Your presets</h3>
+      <ul>
+        {presets.filter((preset) => !preset.builtIn).map((preset) => <li key={preset.id}>
+          <button type="button" className="btn sm" aria-label={`Edit ${preset.name}`} onClick={() => onOpen(preset.id, selected?.id)}>
+            <Icon name="edit" />{preset.name}</button>
+        </li>)}
+      </ul>
+    </section>}
   </>;
 }
 
@@ -309,7 +290,7 @@ function AiUsageCapsule({ preset, shared, save }: {
         {accounts.length > 1 && source("accounts", Array.isArray(shared.accounts) ? `${shownIds(shared).length} accounts` : "All accounts")}
       </fieldset>
       <p className="ws-muted">AI usage is checked once, at the shortest interval among the bars showing it. Adding, removing and signing in to accounts applies to every preset.</p>
-      <AiUsageChoices />
+      <AiUsageChoices accountsOnly />
     </div>
   );
 }
@@ -608,6 +589,10 @@ function PresetStudio({ preset, presets, status, display, save, onDone, onDuplic
           : <h1>{preset.name}</h1>}
         {!preset.builtIn && renaming === null && <button type="button" className="btn sm" aria-label={`Rename ${preset.name}`}
           onClick={() => setRenaming(preset.name)}><Icon name="edit" /></button>}
+        {!preset.builtIn && renaming === null && <button type="button" className="btn sm" aria-label={`Delete ${preset.name}`}
+          onClick={() => { changeFile({ action: "delete", id: preset.id }); onDone(); }}><Icon name="trash" /></button>}
+        {!preset.builtIn && (preset.overridden?.length ?? 0) > 0 && <button type="button" className="btn sm" aria-label={`Reset all capsules in ${preset.name} to shared`}
+          onClick={() => changeFile({ action: "resetCapsule", id: preset.id })}>Reset all</button>}
         {preset.builtIn && <span className="badge">Read-only</span>}
         <div className="wp-studio-tabs" role="group" aria-label="Preset sections">
           {STUDIO_TABS.map((option) => <button key={option.value} type="button" className="btn sm" aria-pressed={tab === option.value}

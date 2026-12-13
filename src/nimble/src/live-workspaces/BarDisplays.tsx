@@ -392,14 +392,18 @@ function PresetPicker({ presets, display, current, onPick, onClose }: {
   return <div className="wp-studio-scrim" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
     <div className="wp-studio-dialog wp-picker" role="dialog" aria-modal="true" aria-label="Choose a preset">
       <h2>Choose a preset</h2>
-      <div className="wp-picker-grid">
-        {presets.map((preset, index) => <button key={preset.id} type="button" className="wp-picker-card" aria-pressed={preset.id === current}
-          aria-label={preset.name} autoFocus={index === 0} onClick={() => onPick(preset.id)}>
-          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={preset.bars ?? []} display={{ ...display, sides: undefined }} notch={preset.id === "notch"} /></span>
-          <span className="wp-picker-text"><b>{preset.name}</b><span className="ws-muted">{about(preset)}</span></span>
-          <Icon name={preset.builtIn ? "lock" : "edit"} />
-        </button>)}
-      </div>
+      {[presets.filter((preset) => preset.builtIn), presets.filter((preset) => !preset.builtIn)].map((group, groupIndex) => group.length > 0 && <section key={groupIndex}
+        className="wp-picker-group" aria-label={groupIndex === 0 ? "Built-in presets" : "Your presets"}>
+        {groupIndex === 1 && <h3>Your presets</h3>}
+        <div className="wp-picker-grid">
+          {group.map((preset, index) => <button key={preset.id} type="button" className="wp-picker-card" aria-pressed={preset.id === current}
+            aria-label={preset.name} autoFocus={groupIndex === 0 && index === 0} onClick={() => onPick(preset.id)}>
+            <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={preset.bars ?? []} display={{ ...display, sides: undefined }} notch={preset.id === "notch"} /></span>
+            <span className="wp-picker-text"><b>{preset.name}</b><span className="ws-muted">{about(preset)}</span></span>
+            <Icon name={preset.builtIn ? "lock" : "edit"} />
+          </button>)}
+        </div>
+      </section>)}
       <button type="button" className="btn sm" onClick={onClose}>Cancel</button>
     </div>
   </div>;

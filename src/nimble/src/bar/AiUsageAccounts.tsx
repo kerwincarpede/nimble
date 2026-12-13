@@ -148,7 +148,9 @@ function useAttention(): [Set<string>, (id: string) => void] {
   return [ids, clear];
 }
 
-export function AiUsageChoices() {
+/** The AI usage card: display, interval and the tracked accounts. `accountsOnly` keeps just the accounts,
+    for the AI usage capsule's inspector, which shows the display and interval per preset itself. */
+export function AiUsageChoices({ accountsOnly = false }: { accountsOnly?: boolean } = {}) {
   const stored = aiUsageSettings(useSyncExternalStore(subscribeSettings, () => setting("aiUsage")));
   const { accounts, intervalMinutes, display } = stored;
   const [problem, setProblem] = useState<string | null>(null);
@@ -196,7 +198,8 @@ export function AiUsageChoices() {
   const addable = AI_PROVIDERS.filter(({ id }) => id === "codex" || !accounts.some((account) => account.provider === id));
   const open = dialogue?.kind === "account" ? accounts.find(({ id }) => id === dialogue.id) : undefined;
   return (
-    <Card id="ws-ai-usage" title="AI usage">
+    <Card id="ws-ai-usage" title={accountsOnly ? "Accounts" : "AI usage"}>
+      {!accountsOnly && <>
       <RowSplit title="AI usage display" hint={display === "byProvider" ? "Each account’s mark and its lowest remaining balance." : "One ring with the lowest balance across your accounts."}>
         <Segmented<AiDisplay> label="AI usage display" size="sm" options={AI_DISPLAYS} value={display} onChange={(next) => save({ display: next })} />
       </RowSplit>
@@ -204,6 +207,7 @@ export function AiUsageChoices() {
         <Dropdown label="Check interval" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
           options={AI_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
       </RowSplit>
+      </>}
       <ul className="ai-accounts" aria-label="Tracked accounts">
         {accounts.map((account) => {
           const name = accountName(account);

@@ -27,7 +27,10 @@ const page = (onOpen: (page: Page) => void = () => {}) => <ToastProvider><Harnes
 
 /** Opens a preset's own page from the preset list, then one of its sections. */
 async function openPreset(user: ReturnType<typeof userEvent.setup>, name: string, section?: string) {
-  await user.click(await screen.findByRole("button", { name: new RegExp(`^(Edit|View) ${name}$`) }));
+  // Custom presets open from Your presets; a built-in one opens with View preset on the display that shows it.
+  await screen.findByRole("heading", { name: "Workspace bar" });
+  await waitFor(() => expect(screen.queryByRole("button", { name: `Edit ${name}` }) ?? screen.queryByRole("button", { name: "View preset" })).not.toBeNull());
+  await user.click(screen.queryByRole("button", { name: `Edit ${name}` }) ?? screen.getByRole("button", { name: "View preset" }));
   if (section) await user.click(screen.getByRole("button", { name: section }));
 }
 
@@ -225,7 +228,7 @@ it("leaves out the macOS menu bar on Wayland", async () => {
   expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
 });
 
-it("lists the bar presets and names each preset file Nimble skipped", async () => {
+it("lists only your presets outside the editor and names each preset file Nimble skipped", async () => {
   mockCommands({
     bar_settings: () => ({
       enabled: true, menuBarAutoHide: true, displays: [],
@@ -234,9 +237,9 @@ it("lists the bar presets and names each preset file Nimble skipped", async () =
     }),
   });
   render(page());
-  const list = await screen.findByRole("list", { name: "Bar presets" });
-  const items = within(list).getAllByRole("listitem");
-  expect(items.map((item) => item.textContent)).toEqual(["NotchBuilt-inViewDuplicate", "StudioEditDuplicateRenameDelete"]);
+  const yours = await screen.findByRole("region", { name: "Your presets" });
+  expect(within(yours).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Studio"]);
+  expect(screen.queryByRole("button", { name: "Duplicate Notch" })).not.toBeInTheDocument();
   expect(screen.getByText(/Nimble skipped/).closest("p")).toHaveTextContent("Nimble skipped presets/broken.toml: expected a table");
 });
 
@@ -265,7 +268,7 @@ it("searches the capsules and says how many presets use each and which reach the
   const user = userEvent.setup();
   mockCommands({
     bar_settings: () => ({
-      enabled: true, menuBarAutoHide: true, displays: [],
+      enabled: true, menuBarAutoHide: true, displays: [{ id: "d", name: "Display", notched: false, layout: "auto", widgets: [], showing: "notch" }],
       barPresets: [
         { id: "notch", name: "Notch", builtIn: true, capsules: ["frontApp", "aiUsage", "workspaces"] },
         { id: "strip", name: "Strip", builtIn: true, capsules: ["workspaces", "clock"] },
@@ -288,7 +291,7 @@ it("groups the capsules by category and filters them to those in use or one cate
   const user = userEvent.setup();
   mockCommands({
     bar_settings: () => ({
-      enabled: true, menuBarAutoHide: true, displays: [],
+      enabled: true, menuBarAutoHide: true, displays: [{ id: "d", name: "Display", notched: false, layout: "auto", widgets: [], showing: "strip" }],
       barPresets: [{ id: "strip", name: "Strip", builtIn: true, capsules: ["workspaces", "clock"] }],
     }),
   });
@@ -332,15 +335,18 @@ it("duplicates any preset and renames or deletes only custom ones", async () => 
     bar_settings: (request) => {
       if (request.presetFile) changes.push(request.presetFile);
       return {
-        enabled: true, menuBarAutoHide: true, displays: [],
+        enabled: true, menuBarAutoHide: true, displays: [{ id: "d", name: "Display", notched: false, layout: "auto", widgets: [], showing: "notch" }],
         barPresets: [{ id: "notch", name: "Notch", builtIn: true }, { id: "studio", name: "Studio", builtIn: false }],
       };
     },
   });
   render(page());
-  await user.click(await screen.findByRole("button", { name: "Duplicate Notch" }));
+  await openPreset(user, "Notch");
   expect(screen.queryByRole("button", { name: "Rename Notch" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Delete Notch" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Duplicate to edit" }));
+  await user.click(screen.getByRole("button", { name: "Back to displays" }));
+  await openPreset(user, "Studio");
   await user.click(screen.getByRole("button", { name: "Rename Studio" }));
   const name = screen.getByRole("textbox", { name: "New name for Studio" });
   await user.clear(name);
@@ -366,8 +372,8 @@ it("resets a custom preset's capsule, or all its capsules, to the shared setting
     },
   });
   render(page());
-  await user.click(await screen.findByRole("button", { name: "Reset all capsules in Studio to shared" }));
   await openPreset(user, "Studio");
+  await user.click(await screen.findByRole("button", { name: "Reset all capsules in Studio to shared" }));
   await user.click(await screen.findByRole("button", { name: "Reset AI usage in Studio to shared" }));
   await waitFor(() => expect(changes).toEqual([
     { action: "resetCapsule", id: "studio" },
@@ -441,7 +447,7 @@ it("marks the AI usage fields a preset overrides, resets one to shared and chang
     bar_settings: (request) => {
       if (request.shared || request.presetFile) requests.push(request.shared ?? request.presetFile);
       return {
-        enabled: true, menuBarAutoHide: true, displays: [], shared: { aiUsage: { intervalMinutes: 10, display: "lowest" } },
+        enabled: true, menuBarAutoHide: true, displays: [{ id: "d", name: "Display", notched: false, layout: "auto", widgets: [], showing: "notch" }], shared: { aiUsage: { intervalMinutes: 10, display: "lowest" } },
         barPresets: [
           { id: "studio", name: "Studio", builtIn: false, overridden: ["aiUsage"], overrides: { aiUsage: { intervalMinutes: 1, accounts: ["work"] } } },
           { id: "notch", name: "Notch", builtIn: true },
@@ -544,7 +550,7 @@ it("keeps Outer side away from Left and Right bars, which it could land on", asy
 
 it("asks to duplicate a built-in preset before editing it", async () => {
   mockCommands({
-    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "notch", name: "Notch", builtIn: true, bars: [{ edge: "top", length: "floating" }] }] }),
+    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [{ id: "d", name: "Display", notched: false, layout: "auto", widgets: [], showing: "notch" }], barPresets: [{ id: "notch", name: "Notch", builtIn: true, bars: [{ edge: "top", length: "floating" }] }] }),
   });
   const user = userEvent.setup();
   render(page());
