@@ -25,6 +25,7 @@ struct Keyboard {
     hold: Option<Hold>,
     behind: Option<u32>,
     adrift: Option<u32>,
+    restoring: usize,
 }
 
 static KEYBOARD: Mutex<Keyboard> = Mutex::new(Keyboard::new());
@@ -36,6 +37,7 @@ impl Keyboard {
             hold: None,
             behind: None,
             adrift: None,
+            restoring: 0,
         }
     }
 
@@ -85,7 +87,9 @@ impl Keyboard {
             self.adrift = None;
         }
         match &self.hold {
-            Some(hold) if typing_in_a_bar || active == Some(hold.bar) => Verdict::Rest,
+            Some(hold) if self.restoring > 0 || typing_in_a_bar || active == Some(hold.bar) => {
+                Verdict::Rest
+            }
             Some(_) => self.release(None).map_or(Verdict::Rest, |hold| {
                 self.adrift = hold.app.filter(|_| active.is_none());
                 Verdict::Close(hold.label)
@@ -140,6 +144,31 @@ pub(super) fn app_behind(window: u32) -> u32 {
 
 pub(super) fn focus_behind(window: u32) -> bool {
     lock(&KEYBOARD).focus_behind(window)
+}
+
+pub(crate) struct RestoreGuard;
+
+pub(super) fn hold_for_restore() -> RestoreGuard {
+    lock(&KEYBOARD).restoring += 1;
+    RestoreGuard
+}
+
+impl Drop for RestoreGuard {
+    fn drop(&mut self) {
+        let bar = {
+            let mut keyboard = lock(&KEYBOARD);
+            keyboard.restoring = keyboard.restoring.saturating_sub(1);
+            (keyboard.restoring == 0)
+                .then(|| keyboard.hold.as_ref().map(|hold| hold.bar))
+                .flatten()
+        };
+        if let Some(bar) = bar {
+            with_connection(|x| {
+                x.ask_to_activate(bar)?;
+                x.type_in(bar)
+            });
+        }
+    }
 }
 
 fn accept_focus(window: &WebviewWindow, accepts: bool) {
@@ -337,5 +366,18 @@ mod tests {
         keyboard.behind = Some(APP);
         keyboard.take("left", LEFT, None);
         assert_eq!(keyboard.release(None).and_then(|hold| hold.app), None);
+    }
+
+    #[test]
+    fn restoring_a_workspace_window_does_not_close_an_open_bar_panel() {
+        let mut keyboard = keyboard();
+        keyboard.take("left", LEFT, Some(APP));
+        keyboard.restoring = 1;
+        assert_eq!(keyboard.settle(false, Some(OTHER)), Verdict::Rest);
+        keyboard.restoring = 0;
+        assert_eq!(
+            keyboard.settle(false, Some(OTHER)),
+            Verdict::Close("left".into())
+        );
     }
 }

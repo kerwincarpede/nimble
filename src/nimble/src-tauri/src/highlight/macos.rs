@@ -357,10 +357,18 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
         let native = NATIVE_MOVE.load(Ordering::SeqCst);
         if native != native_seen {
             native_seen = native;
-            events.moved = true;
+            if !super::layout_hidden() {
+                events.moved = true;
+            }
+        }
+        let layout = super::layout_refresh();
+        if layout.is_some() {
+            drag = Drag::default();
+            events.moved = false;
         }
         let now = Instant::now();
-        if events.moved
+        if !super::layout_hidden()
+            && events.moved
             && let Some(dragging) = drag.moved(now)
         {
             super::report_drag(app, dragging);
@@ -370,7 +378,6 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
             super::report_drag(app, dragging);
             events.changed = true;
         }
-        let layout = super::layout_refresh();
         let mut ax_window = None;
         if switched || events.changed || layout.is_some() {
             let found = pid.and_then(focused_window);

@@ -127,6 +127,7 @@ pub(crate) struct X11Desktop {
     /// Listed windows that were fullscreen at the last scan.
     covering: BTreeSet<WindowId>,
     glides: Glides<X11Glider>,
+    app: Option<tauri::AppHandle>,
 }
 
 /// Shared with the window watcher, which sees each change of active window
@@ -595,6 +596,14 @@ impl X11Desktop {
             requested_frames: BTreeMap::new(),
             covering: BTreeSet::new(),
             glides: Glides::new(X11Glider::default()),
+            app: None,
+        }
+    }
+
+    pub(crate) fn with_app(app: tauri::AppHandle) -> Self {
+        Self {
+            app: Some(app),
+            ..Self::new()
         }
     }
 
@@ -763,6 +772,7 @@ impl Desktop for X11Desktop {
             x.wait_still(&[window]);
             self.requested.remove(&id);
         } else {
+            let _bar_hold = crate::bar::x11_hold_for_restore();
             x.restore(window)?;
             x.wait_still(&[window]);
             self.hidden.remove(&id);
@@ -1096,6 +1106,10 @@ impl Desktop for X11Desktop {
             self.apply(&instant);
         }
         self.glides.run(Landed);
+    }
+
+    fn layout_change(&self) -> Option<crate::highlight::LayoutChange> {
+        self.app.as_ref().map(crate::highlight::begin_layout_change)
     }
 
     fn apply(&mut self, moves: &[Move]) {

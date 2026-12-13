@@ -84,6 +84,7 @@ pub(crate) struct WaylandDesktop {
     asked: Mutex<BTreeMap<WindowId, Asked>>,
     released: bool,
     clock: Box<dyn Clock>,
+    app: Option<tauri::AppHandle>,
 }
 
 impl Default for WaylandDesktop {
@@ -95,11 +96,18 @@ impl Default for WaylandDesktop {
             asked: Mutex::default(),
             released: false,
             clock: Box::new(SystemClock),
+            app: None,
         }
     }
 }
 
 impl WaylandDesktop {
+    pub(crate) fn with_app(app: tauri::AppHandle) -> Self {
+        Self {
+            app: Some(app),
+            ..Self::default()
+        }
+    }
     #[cfg(test)]
     pub(crate) fn new(compositor: Arc<dyn Compositor>) -> Self {
         Self::with_clock(compositor, Box::new(SystemClock))
@@ -479,6 +487,10 @@ impl Desktop for WaylandDesktop {
         backoff::wait_placed(&*self.clock, &PLACED, &before, reached, || {
             self.frames(placed)
         })
+    }
+
+    fn layout_change(&self) -> Option<crate::highlight::LayoutChange> {
+        self.app.as_ref().map(crate::highlight::begin_layout_change)
     }
 
     fn apply(&mut self, moves: &[Move]) {

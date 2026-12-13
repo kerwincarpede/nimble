@@ -1,16 +1,29 @@
-use std::{cell::RefCell, ffi::c_void};
+use std::{
+    cell::RefCell,
+    ffi::c_void,
+    time::{Duration, Instant},
+};
 
-use core_foundation::base::TCFType;
+use core_foundation::{
+    base::TCFType,
+    date::CFAbsoluteTimeGetCurrent,
+    runloop::{
+        CFRunLoop, CFRunLoopTimer, CFRunLoopTimerContext, CFRunLoopTimerRef, kCFRunLoopCommonModes,
+    },
+};
 use core_graphics::{color::CGColor, geometry::CGRect};
 use objc2::{
     MainThreadMarker, msg_send,
     rc::Retained,
     runtime::{AnyClass, AnyObject, Bool},
 };
-use objc2_app_kit::{NSScreen, NSWindow};
+use objc2_app_kit::{NSScreen, NSWindow, NSWorkspace};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
 use super::{HighlightState, MARK_MARGIN, Mark, Rect, macos, paint, skylight};
+
+const GLIDE_DURATION: Duration = Duration::from_millis(140);
+const GLIDE_FRAME_SECS: f64 = 1.0 / 60.0;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -23,10 +36,29 @@ unsafe extern "C" {
     fn CGPathRelease(path: *const c_void);
 }
 
+struct Glide {
+    from: Rect,
+    to: Rect,
+    started: Instant,
+    state: HighlightState,
+    dark: bool,
+    timer: CFRunLoopTimer,
+}
+
+impl Drop for Glide {
+    fn drop(&mut self) {
+        unsafe {
+            CFRunLoop::get_main().remove_timer(&self.timer, kCFRunLoopCommonModes);
+        }
+    }
+}
+
 struct MarkOverlay {
     window: Retained<NSWindow>,
     solid_layer: Retained<AnyObject>,
     dashed_layer: Retained<AnyObject>,
+    shown_rect: Option<Rect>,
+    glide: Option<Glide>,
 }
 
 thread_local! {
@@ -48,8 +80,6 @@ fn disable_implicit_actions(body: impl FnOnce()) {
     }
 }
 
-/// Sends every open Core Animation transaction to the screen now instead of
-/// at the end of this pass of the main thread.
 fn flush_layers() {
     if let Some(tx) = AnyClass::get(c"CATransaction") {
         unsafe {
@@ -92,6 +122,8 @@ fn ensure_mark(mtm: MainThreadMarker) -> Option<()> {
             window,
             solid_layer,
             dashed_layer,
+            shown_rect: None,
+            glide: None,
         });
         Some(())
     })
@@ -103,13 +135,19 @@ fn primary_height(mtm: MainThreadMarker) -> Option<f64> {
         .map(|screen| screen.frame().size.height)
 }
 
+fn animations_enabled() -> bool {
+    !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+}
+
 pub(super) fn sync(enabled: bool) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
     if !enabled {
-        OVERLAY.with_borrow(|slot| {
-            if let Some(mark) = slot.as_ref() {
+        OVERLAY.with_borrow_mut(|slot| {
+            if let Some(mark) = slot.as_mut() {
+                mark.glide = None;
+                mark.shown_rect = None;
                 mark.window.orderOut(None);
             }
         });
@@ -160,6 +198,155 @@ fn system_accent() -> Option<paint::Rgb> {
     }
 }
 
+fn apply_frame(
+    mark: &MarkOverlay,
+    panel_rect: Rect,
+    state: &HighlightState,
+    dark: bool,
+    height: f64,
+) {
+    let appkit = macos::appkit_frame(panel_rect, height);
+    let out = paint::offset(&state.settings);
+    let stroke = f64::from(state.settings.width);
+    let radius = paint::radius(&state.settings) + out;
+    let opacity = f64::from(state.settings.opacity) / 100.0;
+    let (r, g, b) = paint::resolve_color(
+        &state.settings,
+        state.desk_color.as_deref(),
+        state.signal,
+        dark,
+        (state.settings.color == "system")
+            .then(system_accent)
+            .flatten(),
+    )
+    .floats();
+    let cg_color = CGColor::rgb(r, g, b, 1.0);
+    let color_ptr = cg_color.as_concrete_TypeRef() as *const c_void;
+    let paused = state.settings.signals && state.signal == Some("paused");
+    let aura = state.settings.mark == Mark::Aura;
+    let inset = MARK_MARGIN - out;
+    let layer_rect = NSRect::new(
+        NSPoint::new(inset, inset),
+        NSSize::new(
+            (panel_rect.width - inset * 2.0).max(0.0),
+            (panel_rect.height - inset * 2.0).max(0.0),
+        ),
+    );
+    let glow = if aura {
+        stroke * 3.0
+    } else {
+        stroke * (f64::from(state.settings.blend) / 100.0) * 4.0
+    };
+    skylight::without_updates(|| {
+        mark.window.setFrame_display_animate(appkit, true, false);
+        disable_implicit_actions(|| unsafe {
+            let solid = &*mark.solid_layer;
+            let dashed = &*mark.dashed_layer;
+            if paused {
+                let _: () = msg_send![solid, setHidden: Bool::YES];
+                let _: () = msg_send![dashed, setHidden: Bool::NO];
+                let _: () = msg_send![dashed, setFrame: layer_rect];
+                let line_w = if aura { 1.0 } else { stroke };
+                let half = line_w / 2.0;
+                let path_rect = CGRect::new(
+                    &core_graphics::geometry::CGPoint::new(half, half),
+                    &core_graphics::geometry::CGSize::new(
+                        (layer_rect.size.width - line_w).max(0.0),
+                        (layer_rect.size.height - line_w).max(0.0),
+                    ),
+                );
+                let cr = (radius - half)
+                    .min(path_rect.size.width / 2.0)
+                    .min(path_rect.size.height / 2.0)
+                    .max(0.0);
+                let path = CGPathCreateWithRoundedRect(path_rect, cr, cr, std::ptr::null());
+                let _: () = msg_send![dashed, setPath: path];
+                CGPathRelease(path);
+                let _: () = msg_send![dashed, setStrokeColor: color_ptr];
+                let _: () = msg_send![dashed, setLineWidth: line_w];
+                let _: () = msg_send![dashed, setOpacity: opacity as f32];
+                if let Some(pattern) = dash_pattern(stroke) {
+                    let _: () = msg_send![dashed, setLineDashPattern: &*pattern];
+                }
+            } else {
+                let _: () = msg_send![dashed, setHidden: Bool::YES];
+                let _: () = msg_send![solid, setHidden: Bool::NO];
+                let _: () = msg_send![solid, setFrame: layer_rect];
+                let border_w = if aura { 1.0 } else { stroke };
+                let _: () = msg_send![solid, setBorderWidth: border_w];
+                let _: () = msg_send![solid, setBorderColor: color_ptr];
+                let _: () = msg_send![solid, setCornerRadius: radius];
+                let _: () = msg_send![solid, setOpacity: opacity as f32];
+                let zero = NSSize::new(0.0, 0.0);
+                let _: () = msg_send![solid, setShadowOffset: zero];
+                if glow > 0.0 {
+                    let _: () = msg_send![solid, setShadowColor: color_ptr];
+                    let _: () = msg_send![solid, setShadowRadius: glow];
+                    let shadow_a: f32 = if aura { 0.85 } else { 0.65 };
+                    let _: () = msg_send![solid, setShadowOpacity: shadow_a];
+                } else {
+                    let _: () = msg_send![solid, setShadowOpacity: 0.0f32];
+                }
+            }
+        });
+        flush_layers();
+        if !mark.window.isVisible() {
+            mark.window.orderFrontRegardless();
+        }
+    });
+}
+
+extern "C" fn tick_glide(_timer: CFRunLoopTimerRef, _: *mut c_void) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(height) = primary_height(mtm) else {
+        return;
+    };
+    OVERLAY.with_borrow_mut(|slot| {
+        let Some(mark) = slot.as_mut() else {
+            return;
+        };
+        let Some(glide) = mark.glide.take() else {
+            return;
+        };
+        let t = glide.started.elapsed().as_secs_f64() / GLIDE_DURATION.as_secs_f64();
+        let rect = if t >= 1.0 {
+            glide.to
+        } else {
+            paint::lerp_rect(glide.from, glide.to, t)
+        };
+        apply_frame(mark, rect, &glide.state, glide.dark, height);
+        mark.shown_rect = Some(rect);
+        if t < 1.0 {
+            mark.glide = Some(glide);
+        }
+    });
+}
+
+fn start_glide(from: Rect, to: Rect, state: HighlightState, dark: bool) -> Glide {
+    let mut context = CFRunLoopTimerContext {
+        version: 0,
+        info: std::ptr::null_mut(),
+        retain: None,
+        release: None,
+        copyDescription: None,
+    };
+    let fire = unsafe { CFAbsoluteTimeGetCurrent() } + GLIDE_FRAME_SECS;
+    let timer = CFRunLoopTimer::new(fire, GLIDE_FRAME_SECS, 0, 0, tick_glide, &mut context);
+    unsafe {
+        CFRunLoop::get_main().add_timer(&timer, kCFRunLoopCommonModes);
+    }
+    Glide {
+        from,
+        to,
+        started: Instant::now(),
+        state,
+        dark,
+        timer,
+    }
+}
+
 pub(super) fn place_and_render(
     frame: Option<Rect>,
     glide: bool,
@@ -173,122 +360,27 @@ pub(super) fn place_and_render(
         return;
     };
     let _ = ensure_mark(mtm);
-    OVERLAY.with_borrow(|slot| {
-        let Some(mark) = slot.as_ref() else {
+    OVERLAY.with_borrow_mut(|slot| {
+        let Some(mark) = slot.as_mut() else {
             return;
         };
+        mark.glide = None;
         match (frame, mark_state) {
             (Some(panel_rect), Some(state)) if state.visible && state.settings.enabled => {
-                let appkit = macos::appkit_frame(panel_rect, height);
-                let out = paint::offset(&state.settings);
-                let stroke = f64::from(state.settings.width);
-                let radius = paint::radius(&state.settings) + out;
-                let opacity = f64::from(state.settings.opacity) / 100.0;
-                let (r, g, b) = paint::resolve_color(
-                    &state.settings,
-                    state.desk_color.as_deref(),
-                    state.signal,
-                    dark,
-                    (state.settings.color == "system")
-                        .then(system_accent)
-                        .flatten(),
-                )
-                .floats();
-                let cg_color = CGColor::rgb(r, g, b, 1.0);
-                let color_ptr = cg_color.as_concrete_TypeRef() as *const c_void;
-                let paused = state.settings.signals && state.signal == Some("paused");
-                let aura = state.settings.mark == Mark::Aura;
-                let inset = MARK_MARGIN - out;
-                let layer_rect = NSRect::new(
-                    NSPoint::new(inset, inset),
-                    NSSize::new(
-                        (panel_rect.width - inset * 2.0).max(0.0),
-                        (panel_rect.height - inset * 2.0).max(0.0),
-                    ),
-                );
-                let glow = if aura {
-                    stroke * 3.0
+                if glide
+                    && animations_enabled()
+                    && let Some(from) = mark.shown_rect.filter(|&before| before != panel_rect)
+                {
+                    apply_frame(mark, from, state, dark, height);
+                    mark.shown_rect = Some(from);
+                    mark.glide = Some(start_glide(from, panel_rect, state.clone(), dark));
                 } else {
-                    stroke * (f64::from(state.settings.blend) / 100.0) * 4.0
-                };
-                let restyle = || {
-                    disable_implicit_actions(|| unsafe {
-                        let solid = &*mark.solid_layer;
-                        let dashed = &*mark.dashed_layer;
-                        if paused {
-                            let _: () = msg_send![solid, setHidden: Bool::YES];
-                            let _: () = msg_send![dashed, setHidden: Bool::NO];
-                            let _: () = msg_send![dashed, setFrame: layer_rect];
-                            let line_w = if aura { 1.0 } else { stroke };
-                            let half = line_w / 2.0;
-                            let path_rect = CGRect::new(
-                                &core_graphics::geometry::CGPoint::new(half, half),
-                                &core_graphics::geometry::CGSize::new(
-                                    (layer_rect.size.width - line_w).max(0.0),
-                                    (layer_rect.size.height - line_w).max(0.0),
-                                ),
-                            );
-                            let cr = (radius - half)
-                                .min(path_rect.size.width / 2.0)
-                                .min(path_rect.size.height / 2.0)
-                                .max(0.0);
-                            let path =
-                                CGPathCreateWithRoundedRect(path_rect, cr, cr, std::ptr::null());
-                            let _: () = msg_send![dashed, setPath: path];
-                            CGPathRelease(path);
-                            let _: () = msg_send![dashed, setStrokeColor: color_ptr];
-                            let _: () = msg_send![dashed, setLineWidth: line_w];
-                            let _: () = msg_send![dashed, setOpacity: opacity as f32];
-                            if let Some(pattern) = dash_pattern(stroke) {
-                                let _: () = msg_send![dashed, setLineDashPattern: &*pattern];
-                            }
-                        } else {
-                            let _: () = msg_send![dashed, setHidden: Bool::YES];
-                            let _: () = msg_send![solid, setHidden: Bool::NO];
-                            let _: () = msg_send![solid, setFrame: layer_rect];
-                            let border_w = if aura { 1.0 } else { stroke };
-                            let _: () = msg_send![solid, setBorderWidth: border_w];
-                            let _: () = msg_send![solid, setBorderColor: color_ptr];
-                            let _: () = msg_send![solid, setCornerRadius: radius];
-                            let _: () = msg_send![solid, setOpacity: opacity as f32];
-                            let zero = NSSize::new(0.0, 0.0);
-                            let _: () = msg_send![solid, setShadowOffset: zero];
-                            if glow > 0.0 {
-                                let _: () = msg_send![solid, setShadowColor: color_ptr];
-                                let _: () = msg_send![solid, setShadowRadius: glow];
-                                let shadow_a: f32 = if aura { 0.85 } else { 0.65 };
-                                let _: () = msg_send![solid, setShadowOpacity: shadow_a];
-                            } else {
-                                let _: () = msg_send![solid, setShadowOpacity: 0.0f32];
-                            }
-                        }
-                    })
-                };
-                let show = || {
-                    if !mark.window.isVisible() {
-                        mark.window.orderFrontRegardless();
-                    }
-                };
-                if glide {
-                    // The glide runs AppKit's own animation, which blocks
-                    // until it ends: never hold the screen through it.
-                    restyle();
-                    mark.window.setFrame_display_animate(appkit, true, true);
-                    show();
-                } else {
-                    // The window moves at once while the border's layer
-                    // waits for its transaction to commit, so for a frame
-                    // the old window's border could show at the new place.
-                    // Hold the screen until both have landed.
-                    skylight::without_updates(|| {
-                        mark.window.setFrame_display_animate(appkit, true, false);
-                        restyle();
-                        flush_layers();
-                        show();
-                    });
+                    apply_frame(mark, panel_rect, state, dark, height);
+                    mark.shown_rect = Some(panel_rect);
                 }
             }
             _ => {
+                mark.shown_rect = None;
                 mark.window.orderOut(None);
             }
         }

@@ -1670,6 +1670,7 @@ impl Manager {
             &mut crate::tiling::Tiler,
         ) -> Result<Option<crate::tiling::WindowId>, String>,
     ) -> Result<DeskOutcome, String> {
+        let mut _layout_change: Option<crate::highlight::LayoutChange> = None;
         let mut state = self.state.lock().unwrap();
         let (command, target, no_wrap, bench) = match request {
             DeskRequest::Command {
@@ -1729,8 +1730,9 @@ impl Manager {
             return request.unavailable(error);
         }
         #[cfg(target_os = "macos")]
-        let _early_change =
-            matches!(request, DeskRequest::Window { .. }).then(|| tiler.desktop().layout_change());
+        if matches!(request, DeskRequest::Window { .. }) && _layout_change.is_none() {
+            _layout_change = tiler.desktop().layout_change();
+        }
         #[cfg(any(target_os = "macos", test))]
         if let DeskRequest::Window { id, early: true } = request {
             let State {
@@ -1746,6 +1748,9 @@ impl Manager {
         if let Some(bundle_id) = &requested_app
             && let Some(parked_bundle) = state.isolation.parked_bundle(bundle_id)
         {
+            if _layout_change.is_none() {
+                _layout_change = tiler.desktop().layout_change();
+            }
             crate::tiling::macos::unhide_app(parked_bundle);
         }
         state.isolation.retry_hiding();
@@ -1756,8 +1761,9 @@ impl Manager {
         }
         #[cfg(any(target_os = "macos", test))]
         if let (Some(bundle_id), Some(topology)) = (&requested_app, &topology) {
-            #[cfg(target_os = "macos")]
-            let _layout_change = tiler.desktop().layout_change();
+            if _layout_change.is_none() {
+                _layout_change = tiler.desktop().layout_change();
+            }
             state
                 .isolation
                 .repark_visible_app(tiler.desktop(), bundle_id, topology)?;
@@ -1929,8 +1935,9 @@ impl Manager {
         let Some(switch) = switch else {
             return Ok(DeskOutcome::Done);
         };
-        #[cfg(target_os = "macos")]
-        let _layout_change = tiler.desktop().layout_change();
+        if _layout_change.is_none() {
+            _layout_change = tiler.desktop().layout_change();
+        }
         let mut overlay_error = None;
         if let Some(topology) = &topology {
             let view = desks.view(&screens);
@@ -3987,6 +3994,7 @@ pub(crate) fn highlight_context(window: u64) -> Option<crate::highlight::Context
     Some(crate::highlight::Context {
         paused: state.paused && state.requested,
         desk_color: state.desks.color_of(window),
+        hidden: state.isolation.is_parked_native(window),
     })
 }
 
@@ -11151,5 +11159,88 @@ mod tests {
 
         assert!(revision() > steady);
         assert_eq!(manager.state.lock().unwrap().tiling_config, changed);
+    }
+
+    #[test]
+    fn layout_change_finishes_after_manager_state_unlocks_on_workspace_switch() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        type EndHook = Arc<std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+
+        struct GuardedDesktop {
+            on_end: EndHook,
+            windows: Vec<crate::tiling::Observed>,
+            focused: crate::tiling::WindowId,
+        }
+
+        impl crate::tiling::Desktop for GuardedDesktop {
+            fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
+                Ok(self.windows.clone())
+            }
+
+            fn apply(&mut self, _: &[crate::tiling::Move]) {}
+
+            fn focused(&self) -> Result<crate::tiling::WindowId, String> {
+                Ok(self.focused)
+            }
+
+            fn focus(&self, _: crate::tiling::WindowId) -> Result<(), String> {
+                Ok(())
+            }
+
+            fn layout_change(&self) -> Option<crate::highlight::LayoutChange> {
+                let hook = self.on_end.lock().unwrap().take()?;
+                Some(crate::highlight::test_layout_change(hook))
+            }
+        }
+
+        let on_end: EndHook = Arc::new(std::sync::Mutex::new(None));
+        let windows = vec![observed_win(
+            1,
+            "com.example.Alpha",
+            "Alpha",
+            0,
+            0,
+            800,
+            600,
+        )];
+        let manager = Arc::new(Manager::with_config(
+            || Observation {
+                supported: true,
+                permission: true,
+                focused: None,
+                displays: isolated_displays(),
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(GuardedDesktop {
+                on_end: on_end.clone(),
+                windows,
+                focused: 1,
+            }),
+        ));
+        manager.update(|state| {
+            state.requested = true;
+            true
+        });
+        let unlocked = Arc::new(AtomicBool::new(false));
+        let desk_updated = Arc::new(AtomicBool::new(false));
+        let probe_manager = manager.clone();
+        let probe_unlocked = unlocked.clone();
+        let probe_desk = desk_updated.clone();
+        *on_end.lock().unwrap() = Some(Box::new(move || {
+            if let Ok(state) = probe_manager.state.try_lock() {
+                probe_unlocked.store(true, Ordering::SeqCst);
+                probe_desk.store(state.desks.focus().0 == "2", Ordering::SeqCst);
+            }
+        }));
+
+        manager
+            .desk_command("desk-switch", Some("2"), false)
+            .unwrap();
+        assert!(unlocked.load(Ordering::SeqCst));
+        assert!(desk_updated.load(Ordering::SeqCst));
     }
 }

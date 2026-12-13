@@ -978,6 +978,10 @@ pub(crate) fn focus_behind(window: u32) -> bool {
     keyboard::focus_behind(window)
 }
 
+pub(crate) fn hold_for_restore() -> keyboard::RestoreGuard {
+    keyboard::hold_for_restore()
+}
+
 pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Result<bool, String> {
     let Some(to) = keyboard_sibling(from) else {
         return Ok(false);

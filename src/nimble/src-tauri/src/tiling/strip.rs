@@ -683,7 +683,6 @@ impl Tiler {
         {
             return None;
         }
-        #[cfg(target_os = "macos")]
         let _focus_change = self.desktop.layout_change();
         self.desktop.focus(target).ok()?;
         self.engine.focus = Some(target);
