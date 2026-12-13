@@ -336,6 +336,7 @@ mod native {
                 let mut dock_checked: Option<Instant> = None;
                 let mut overview = Overview::default();
                 let mut choosing: Option<Instant> = None;
+                let mut started = false;
                 loop {
                     if !wanted() {
                         observers.clear();
@@ -343,34 +344,24 @@ mod native {
                         dock_checked = None;
                         overview = Overview::default();
                         choosing = None;
+                        started = false;
                         front.pause();
                         std::thread::sleep(IDLE);
                         continue;
                     }
-                    let pid = frontmost_pid();
-                    observers.activate(pid, front_observer);
-                    if dock_checked.is_none_or(|at| at.elapsed() >= DOCK_CHECK) {
-                        dock_checked = Some(Instant::now());
-                        observers.retain(observers::alive);
-                        observers.ensure(front_observer);
-                        let found = dock_pid();
-                        if dock.as_ref().map(|o| o.pid) != found {
-                            dock = found
-                                .filter(|_| trusted())
-                                .and_then(|pid| Observer::attached(pid, &DOCK_NOTIFICATIONS));
-                            overview = Overview::default();
-                        }
+                    let mut retried = false;
+                    if started {
+                        let now = Instant::now();
+                        retried = observers.retry(now);
+                        let wait = event_wait(overview.in_use(now), choosing.is_some());
+                        wake::run_until_woken(observers::poll_wait(
+                            retried,
+                            observers.retry_wait(now),
+                            wait,
+                        ));
                     }
-                    let now = Instant::now();
-                    let retried = observers.retry(now);
-                    let wait = event_wait(overview.in_use(now), choosing.is_some());
-                    wake::run_until_woken(if retried {
-                        Duration::ZERO
-                    } else {
-                        observers
-                            .retry_wait(now)
-                            .map_or(wait, |retry| retry.min(wait))
-                    });
+                    started = true;
+                    let pid = frontmost_pid();
                     let now = Instant::now();
                     if let Some(open) = OVERVIEW.with(Cell::take) {
                         overview.hear(open, now);
@@ -388,6 +379,19 @@ mod native {
                     }
                     if wake && events.send(Event::Wake).is_err() {
                         return;
+                    }
+                    observers.activate(pid, front_observer);
+                    if dock_checked.is_none_or(|at| at.elapsed() >= DOCK_CHECK) {
+                        dock_checked = Some(Instant::now());
+                        observers.retain(observers::alive);
+                        observers.ensure(front_observer);
+                        let found = dock_pid();
+                        if dock.as_ref().map(|o| o.pid) != found {
+                            dock = found
+                                .filter(|_| trusted())
+                                .and_then(|pid| Observer::attached(pid, &DOCK_NOTIFICATIONS));
+                            overview = Overview::default();
+                        }
                     }
                 }
             });

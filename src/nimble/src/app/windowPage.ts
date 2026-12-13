@@ -1,7 +1,6 @@
 const PAGE_CLASSES: Record<string, string> = {
   bar: "workspace-bar-window",
   dropzone: "dropzone-window",
-  highlight: "highlight-window",
   "zone-overlay": "zone-overlay-window",
 };
 

@@ -11,7 +11,7 @@ function page(which: string | null) {
 }
 
 describe("a window that shows the desktop through it", () => {
-  it.each(["bar", "dropzone", "highlight", "zone-overlay"])("has no page colour from the first paint in %s", (which) => {
+  it.each(["bar", "dropzone", "zone-overlay"])("has no page colour from the first paint in %s", (which) => {
     const name = page(which).className;
     expect(name).not.toBe("");
     const clear = /\n([^{}]+)\{ background: transparent; overflow: hidden; \}/.exec(styles)?.[1] ?? "";
@@ -26,6 +26,6 @@ describe("a window that shows the desktop through it", () => {
   it("keeps the bar and the zone editor dark", () => {
     expect(page("bar").dataset.theme).toBe("dark");
     expect(page("zone-overlay").dataset.theme).toBe("dark");
-    expect(page("highlight").dataset.theme).toBeUndefined();
+    expect(page("dropzone").dataset.theme).toBeUndefined();
   });
 });

@@ -85,12 +85,12 @@ describe("FocusSettings", () => {
     const user = userEvent.setup();
     const { saved } = start(undefined, { enabled: true });
     const presets = screen.getByRole("radiogroup", { name: "Presets" });
-    expect(within(presets).getAllByRole("radio").map((card) => card.getAttribute("aria-label"))).toEqual(["Frame", "Aura", "Spotlight", "Corners", "Tag", "Flash"]);
-    await user.click(within(presets).getByRole("radio", { name: "Spotlight" }));
-    await waitFor(() => expect(lastSaved(saved)).toMatchObject({ enabled: true, mark: "frame", width: 1, opacity: 60, dimOthers: 45 }));
-    expect(within(presets).getByRole("radio", { name: "Spotlight" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText("Spotlight", { selector: "b" })).toBeInTheDocument();
-    expect(within(screen.getByTestId("focus-preview")).getByTestId("highlight-dim")).toBeInTheDocument();
+    expect(within(presets).getAllByRole("radio").map((card) => card.getAttribute("aria-label"))).toEqual(["Frame", "Aura"]);
+    await user.click(within(presets).getByRole("radio", { name: "Aura" }));
+    await waitFor(() => expect(lastSaved(saved)).toMatchObject({ enabled: true, mark: "aura", width: 4, opacity: 65 }));
+    expect(within(presets).getByRole("radio", { name: "Aura" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Aura", { selector: "b" })).toBeInTheDocument();
+    expect(within(screen.getByTestId("focus-preview")).getByTestId("highlight-mark")).toHaveClass("hl-aura");
   });
 
   it("moves through the presets with the arrow keys, one tab stop for the group", async () => {
@@ -122,7 +122,7 @@ describe("FocusSettings", () => {
 
   it("saves your look as a preset of your own, and deletes it", async () => {
     const user = userEvent.setup();
-    const { saved } = start(undefined, { enabled: true, mark: "corners", width: 6 });
+    const { saved } = start(undefined, { enabled: true, mark: "aura", width: 6 });
     await user.click(screen.getByRole("button", { name: "Save as preset" }));
     const name = screen.getByRole("textbox", { name: "Preset name" });
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -131,27 +131,27 @@ describe("FocusSettings", () => {
     expect(name).toHaveAccessibleDescription("Give the preset a name.");
     await replaceText(user, name, "Frame");
     expect(screen.getByRole("alert")).toHaveTextContent(/built-in/);
-    await replaceText(user, name, "Bold corners");
+    await replaceText(user, name, "Bold aura");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(lastSaved(saved).presets).toEqual([{ name: "Bold corners", ...lookOf({ ...DEFAULT_HIGHLIGHT, mark: "corners", width: 6 }) }]));
-    expect(await screen.findByText("Saved Bold corners")).toBeInTheDocument();
+    await waitFor(() => expect(lastSaved(saved).presets).toEqual([{ name: "Bold aura", ...lookOf({ ...DEFAULT_HIGHLIGHT, mark: "aura", width: 6 }) }]));
+    expect(await screen.findByText("Saved Bold aura")).toBeInTheDocument();
     const presets = screen.getByRole("radiogroup", { name: "Presets" });
-    expect(within(presets).getByRole("radio", { name: "Bold corners" })).toHaveAttribute("aria-checked", "true");
-    expect(within(presets).getByRole("radio", { name: "Bold corners" })).toHaveFocus();
+    expect(within(presets).getByRole("radio", { name: "Bold aura" })).toHaveAttribute("aria-checked", "true");
+    expect(within(presets).getByRole("radio", { name: "Bold aura" })).toHaveFocus();
     expect(within(presets).queryByRole("radio", { name: "Custom" })).toBeNull();
     fireEvent.change(screen.getByRole("slider", { name: "Width" }), { target: { value: "8" } });
     await user.click(await screen.findByRole("button", { name: "Save as preset" }));
-    await replaceText(user, screen.getByRole("textbox", { name: "Preset name" }), "bold corners");
+    await replaceText(user, screen.getByRole("textbox", { name: "Preset name" }), "bold aura");
     expect(screen.getByText("Replaces your preset of the same name.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Replace" }));
-    await waitFor(() => expect(lastSaved(saved).presets).toEqual([expect.objectContaining({ name: "bold corners", width: 8 })]));
-    await user.click(screen.getByRole("button", { name: "Delete bold corners" }));
+    await waitFor(() => expect(lastSaved(saved).presets).toEqual([expect.objectContaining({ name: "bold aura", width: 8 })]));
+    await user.click(screen.getByRole("button", { name: "Delete bold aura" }));
     await waitFor(() => expect(lastSaved(saved).presets).toEqual([]));
     expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
     expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "Custom" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(lastSaved(saved).presets).toEqual([expect.objectContaining({ name: "bold corners", width: 8 })]));
-    expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "bold corners" })).toBeInTheDocument();
+    await waitFor(() => expect(lastSaved(saved).presets).toEqual([expect.objectContaining({ name: "bold aura", width: 8 })]));
+    expect(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "bold aura" })).toBeInTheDocument();
   });
 
   it("closes the name field on Cancel or Escape", async () => {
@@ -169,7 +169,7 @@ describe("FocusSettings", () => {
   });
 
   it("draws the preview's mark above the window, so an inside mark stays visible", () => {
-    start(undefined, { enabled: true, placement: "inside", dimOthers: 30 });
+    start(undefined, { enabled: true, placement: "inside" });
     const preview = screen.getByTestId("focus-preview");
     const mark = within(preview).getByTestId("highlight-mark");
     const windows = preview.querySelectorAll(".focus-window");
@@ -177,16 +177,13 @@ describe("FocusSettings", () => {
     expect(focused.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(preview).getByTestId("focus-window")).toHaveStyle({ left: "70px", top: "58px", width: "270px", height: "160px" });
     expect(mark).toHaveStyle({ left: "70px", top: "58px" });
-    const dim = within(preview).getByTestId("highlight-dim");
-    expect(dim.compareDocumentPosition(focused) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("fills each slider's track up to its value", async () => {
-    start(undefined, { enabled: true, blend: 25, width: 12, opacity: 10, dimOthers: 60 });
+    start(undefined, { enabled: true, blend: 25, width: 12, opacity: 10 });
     expect(screen.getByLabelText("Width").style.getPropertyValue("--p")).toBe("100%");
     expect(screen.getByLabelText("Blend").style.getPropertyValue("--p")).toBe("25%");
     expect(screen.getByLabelText("Opacity").style.getPropertyValue("--p")).toBe("0%");
-    expect(screen.getByLabelText("Dim other windows").style.getPropertyValue("--p")).toBe("100%");
     expect(rangeFill(5, 5, 5)).toBe(0);
     expect(rangeFill(99, 0, 60)).toBe(100);
   });
@@ -205,10 +202,6 @@ describe("FocusSettings", () => {
     expect(screen.queryByLabelText("Custom colour")).toBeNull();
     await user.click(within(screen.getByRole("radiogroup", { name: "Colour" })).getByRole("radio", { name: "Custom" }));
     fireEvent.change(screen.getByLabelText("Custom colour"), { target: { value: "#ff8800" } });
-    expect(screen.queryByRole("slider", { name: "Dim other windows" })).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Dim others" }));
-    await waitFor(() => expect(lastSaved(saved).dimOthers).toBe(30));
-    fireEvent.change(screen.getByRole("slider", { name: "Dim other windows" }), { target: { value: "20" } });
     await user.click(within(screen.getByRole("radiogroup", { name: "Motion" })).getByRole("radio", { name: "Glide" }));
     await user.click(screen.getByRole("switch", { name: "Signals" }));
     await user.click(screen.getByRole("switch", { name: "Hide in full screen" }));
@@ -216,7 +209,7 @@ describe("FocusSettings", () => {
     const ignore = screen.getByRole("textbox", { name: "Skip these apps" });
     await replaceText(user, ignore, "Slack, zoom");
     await user.tab();
-    const look = { mark: "aura", width: 7, opacity: 50, blend: 0, dimOthers: 20, placement: "inside", motion: "glide", roundness: 4, color: "#ff8800" } as const;
+    const look = { mark: "aura", width: 7, opacity: 50, blend: 0, placement: "inside", motion: "glide", roundness: 4, color: "#ff8800" } as const;
     await waitFor(() => expect(lastSaved(saved)).toEqual({
       ...DEFAULT_HIGHLIGHT,
       enabled: true,
@@ -233,8 +226,6 @@ describe("FocusSettings", () => {
     expect(screen.queryByRole("slider", { name: "Roundness" })).toBeNull();
     await user.click(screen.getByRole("switch", { name: "Match the window's corners" }));
     await waitFor(() => expect(lastSaved(saved).roundness).toBe(16));
-    await user.click(screen.getByRole("switch", { name: "Dim others" }));
-    await waitFor(() => expect(lastSaved(saved).dimOthers).toBe(0));
     await user.click(within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name: "Frame" }));
     await waitFor(() => expect(lastSaved(saved)).toMatchObject({ ...lookOf(DEFAULT_HIGHLIGHT), signals: false, ignore: ["Slack", "zoom"] }));
   });
@@ -250,29 +241,13 @@ describe("FocusSettings", () => {
     expect(screen.getByText(/Uses the Workspace colour/)).toBeInTheDocument();
   });
 
-  it("shows only dimming when there is no mark", async () => {
-    start(undefined, { enabled: true, mark: "none", dimOthers: 40 });
-    expect(screen.queryByRole("region", { name: "Colour" })).toBeNull();
-    expect(screen.getByRole("radiogroup", { name: "Style" })).toBeInTheDocument();
-    expect(screen.queryByRole("slider", { name: "Width" })).toBeNull();
-    expect(screen.queryByRole("radiogroup", { name: "Placement" })).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Match the window's corners" })).toBeNull();
-    expect(screen.getByText(/only dimming under Effects/)).toBeInTheDocument();
-    expect(screen.getByRole("slider", { name: "Dim other windows" })).toBeInTheDocument();
-    expect(screen.queryByRole("radiogroup", { name: "Motion" })).toBeNull();
-  });
-
   it("tells the presets apart in their thumbnails", () => {
     start(undefined, { enabled: true });
     const card = (name: string) => within(screen.getByRole("radiogroup", { name: "Presets" })).getByRole("radio", { name });
-    expect(within(card("Flash")).getByTestId("motion-cue")).toHaveClass("flash");
     expect(within(card("Frame")).queryByTestId("motion-cue")).toBeNull();
-    expect(within(card("Spotlight")).getByTestId("highlight-dim")).toBeInTheDocument();
-    expect(within(card("Frame")).queryByTestId("highlight-dim")).toBeNull();
-    expect(within(card("Flash")).getByTestId("highlight-mark")).toHaveStyle({ "--hl-w": "4px" });
     expect(within(card("Frame")).getByTestId("highlight-mark")).toHaveStyle({ "--hl-w": "2px" });
-    expect(within(card("Corners")).getByTestId("highlight-mark").querySelectorAll(".hl-c")).toHaveLength(4);
-    expect(within(card("Tag")).getByTestId("highlight-mark").querySelector(".hl-tab")).not.toBeNull();
+    expect(within(card("Aura")).getByTestId("highlight-mark")).toHaveClass("hl-aura");
+    expect(within(card("Aura")).getByTestId("highlight-mark")).toHaveStyle({ "--hl-w": "4px" });
   });
 
   it("shows a glide in the Custom thumbnail", () => {
@@ -289,10 +264,10 @@ describe("FocusSettings", () => {
     await user.click(screen.getByRole("button", { name: "Move focus" }));
     expect(within(preview).getByTestId("focus-window")).toHaveStyle({ left: "236px", top: "26px" });
     expect(within(preview).getByTestId("highlight-mark")).toHaveStyle({ left: "234px", top: "24px" });
-    await user.click(within(screen.getByRole("radiogroup", { name: "Motion" })).getByRole("radio", { name: "Flash" }));
-    await waitFor(() => expect(lastSaved(saved).motion).toBe("flash"));
+    await user.click(within(screen.getByRole("radiogroup", { name: "Motion" })).getByRole("radio", { name: "Glide" }));
+    await waitFor(() => expect(lastSaved(saved).motion).toBe("glide"));
     expect(within(preview).getByTestId("focus-window")).toHaveStyle({ left: "70px", top: "58px" });
-    expect(within(preview).getByTestId("highlight-mark")).toHaveClass("hl-flash");
+    expect(within(preview).getByTestId("highlight-mark")).toHaveClass("hl-glide");
     await user.click(within(screen.getByRole("radiogroup", { name: "Motion" })).getByRole("radio", { name: "Jump" }));
     await waitFor(() => expect(lastSaved(saved).motion).toBe("jump"));
     expect(within(preview).getByTestId("focus-window")).toHaveStyle({ left: "70px", top: "58px" });

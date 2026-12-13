@@ -3,8 +3,8 @@
 //!
 //! It redraws only when the extension reports a focus or window change, so it
 //! costs nothing while nothing moves. GNOME draws a plain border: the colour,
-//! opacity, width, roundness, placement and the ignored apps apply; glow,
-//! dimming, the corner and dot marks and motion are not drawn there.
+//! opacity, width, roundness, placement and the ignored apps apply; glow and
+//! motion are not drawn there.
 
 use std::{
     sync::{

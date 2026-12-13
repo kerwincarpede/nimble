@@ -792,6 +792,7 @@ impl Manager {
     }
     fn notify_changed(&self) {
         self.changed.notify_all();
+        crate::highlight::notify_context_changed();
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         if crate::bar::has_visible_panels()
             && let Some(tx) = self.events.get()

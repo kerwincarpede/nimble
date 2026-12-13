@@ -1,6 +1,6 @@
-export type Mark = "frame" | "aura" | "corners" | "tag" | "none";
+export type Mark = "frame" | "aura";
 export type Placement = "outside" | "inside" | "center";
-export type Motion = "jump" | "glide" | "flash";
+export type Motion = "jump" | "glide";
 
 export interface HighlightSettings {
   enabled: boolean;
@@ -11,7 +11,6 @@ export interface HighlightSettings {
   opacity: number;
   roundness: "auto" | number;
   placement: Placement;
-  dimOthers: number;
   motion: Motion;
   signals: boolean;
   hideInFullScreen: boolean;
@@ -21,7 +20,7 @@ export interface HighlightSettings {
   custom: Look | null;
 }
 
-export const LOOK_KEYS = ["mark", "color", "blend", "width", "opacity", "roundness", "placement", "dimOthers", "motion"] as const;
+export const LOOK_KEYS = ["mark", "color", "blend", "width", "opacity", "roundness", "placement", "motion"] as const;
 export type Look = Pick<HighlightSettings, (typeof LOOK_KEYS)[number]>;
 
 export interface SavedPreset extends Look {
@@ -35,20 +34,7 @@ export interface HighlightRect {
   height: number;
 }
 
-export interface HighlightState {
-  visible: boolean;
-  rect: HighlightRect | null;
-  settings: HighlightSettings;
-  deskColor: string | null;
-  signal: "leader" | "paused" | null;
-  solid: boolean;
-  dim: boolean;
-  moving?: boolean;
-  mark?: boolean;
-  fill?: number | null;
-  label?: string;
-  serial: number;
-}
+export type HighlightSignal = "leader" | "paused" | null;
 
 export type Backend = "macos" | "windows" | "x11" | "gnome" | "compositor" | "wayland" | "none";
 export type Compositor = "hyprland" | "sway" | "niri" | "other";
@@ -59,7 +45,7 @@ export interface HighlightSupport {
   composited: boolean;
 }
 
-const FRAME: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", dimOthers: 0, motion: "jump" };
+const FRAME: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", motion: "jump" };
 
 export const DEFAULT_HIGHLIGHT: HighlightSettings = {
   enabled: false,
@@ -72,7 +58,7 @@ export const DEFAULT_HIGHLIGHT: HighlightSettings = {
   custom: null,
 };
 
-export type PresetId = "frame" | "aura" | "spotlight" | "corners" | "tag" | "flash";
+export type PresetId = "frame" | "aura";
 
 export interface Preset {
   id: PresetId;
@@ -84,10 +70,6 @@ export interface Preset {
 export const PRESETS: Preset[] = [
   { id: "frame", name: "Frame", hint: "A thin line around the window.", look: FRAME },
   { id: "aura", name: "Aura", hint: "A soft glow that spills past the edge.", look: { ...FRAME, mark: "aura", width: 4, opacity: 65 } },
-  { id: "spotlight", name: "Spotlight", hint: "A hairline, with every other window dimmed.", look: { ...FRAME, width: 1, opacity: 60, dimOthers: 45 } },
-  { id: "corners", name: "Corners", hint: "Brackets at the corners, in the Workspace colour.", look: { ...FRAME, mark: "corners", width: 3, color: "desk" } },
-  { id: "tag", name: "Tag", hint: "A thin line with a tab in the Workspace colour.", look: { ...FRAME, mark: "tag", color: "desk" } },
-  { id: "flash", name: "Flash", hint: "A bold frame that pulses when focus moves.", look: { ...FRAME, width: 5, motion: "flash" } },
 ];
 
 export const MAX_PRESET_NAME = 32;
@@ -153,9 +135,9 @@ export function deletePreset(settings: HighlightSettings, name: string): Highlig
   return presetFor(next, next) ? next : { ...next, custom: lookOf(next) };
 }
 
-const MARKS: Mark[] = ["frame", "aura", "corners", "tag", "none"];
+const MARKS: Mark[] = ["frame", "aura"];
 const PLACEMENTS: Placement[] = ["outside", "inside", "center"];
-const MOTIONS: Motion[] = ["jump", "glide", "flash"];
+const MOTIONS: Motion[] = ["jump", "glide"];
 const HEX = /^#[0-9a-f]{6}$/i;
 
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
@@ -184,7 +166,6 @@ function normaliseLook(raw: Record<string, unknown>): Look {
     opacity: clamp(raw.opacity, 10, 100, d.opacity),
     roundness: typeof raw.roundness === "number" ? clamp(raw.roundness, 0, 24, 0) : raw.roundness === "auto" ? "auto" : d.roundness,
     placement: oneOf(raw.placement, PLACEMENTS, d.placement),
-    dimOthers: clamp(raw.dimOthers, 0, 60, d.dimOthers),
     motion: oneOf(raw.motion, MOTIONS, d.motion),
   };
 }
@@ -218,7 +199,7 @@ export function normalise(value: unknown): HighlightSettings {
   };
 }
 
-export function markColor(settings: HighlightSettings, deskColor: string | null, signal: HighlightState["signal"] = null): string {
+export function markColor(settings: HighlightSettings, deskColor: string | null, signal: HighlightSignal = null): string {
   if (settings.signals && signal === "leader") return "var(--signal)";
   if (settings.color === "accent") return "var(--accent)";
   if (settings.color === "system") return "AccentColor";
@@ -231,6 +212,12 @@ export function radius(settings: HighlightSettings, platform: string): number {
   if (platform === "macos") return 10;
   if (platform === "windows") return 8;
   return 6;
+}
+
+export function markOffset(settings: HighlightSettings): number {
+  if (settings.placement === "outside") return settings.width;
+  if (settings.placement === "center") return settings.width / 2;
+  return 0;
 }
 
 export function parseIgnore(text: string): string[] {
@@ -257,7 +244,6 @@ export function waylandSnippet(compositor: Compositor | null, settings: Highligh
         "}",
         "decoration {",
         `    rounding = ${round}`,
-        settings.dimOthers > 0 ? `    dim_inactive = true\n    dim_strength = ${(settings.dimOthers / 100).toFixed(2)}` : "    dim_inactive = false",
         "}",
       ].join("\n");
     case "sway":
@@ -298,11 +284,9 @@ export function previewRects(width: number, height: number): { focused: Highligh
   return { focused: scale({ x: 70, y: 58, width: 270, height: 160 }), other: scale({ x: 236, y: 26, width: 180, height: 130 }) };
 }
 
-export function controlsFor(look: Look): { mark: boolean; blend: boolean; dimming: boolean } {
+export function controlsFor(look: Look): { blend: boolean } {
   return {
-    mark: look.mark !== "none",
-    blend: look.mark === "frame" || look.mark === "tag",
-    dimming: look.dimOthers > 0,
+    blend: look.mark === "frame",
   };
 }
 

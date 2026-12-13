@@ -18,9 +18,9 @@ use core_foundation::{
 use core_graphics::geometry::{CGPoint, CGSize};
 use objc2::MainThreadMarker;
 use objc2::rc::autoreleasepool;
-use objc2_app_kit::{NSRunningApplication, NSScreen, NSWindow, NSWorkspace};
+use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-use tauri::{AppHandle, Runtime, WebviewWindow};
+use tauri::{AppHandle, Runtime};
 
 use super::{
     Focused, Rect,
@@ -324,38 +324,35 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
     let mut overview = false;
     let mut drag = Drag::default();
     let mut last: Option<Option<Focused>> = None;
+    let mut active_pid: Option<i32> = None;
+    let mut started = false;
+    let mut recheck = false;
     let mut native_seen = NATIVE_MOVE.load(Ordering::SeqCst);
     while RUNNING.load(Ordering::SeqCst) == generation {
-        let pid = frontmost_pid();
-        let mut changed = observers.activate(pid, front_observer);
-        if dock_checked.is_none_or(|at| at.elapsed() >= DOCK_CHECK) {
-            dock_checked = Some(Instant::now());
-            observers.retain(observers::alive);
-            observers.ensure(front_observer);
-            let found = dock_pid();
-            if dock.as_ref().map(|o| o.pid) != found {
-                dock = found
-                    .filter(|_| trusted())
-                    .and_then(|pid| Observer::attached(pid, &DOCK_NOTIFICATIONS));
+        if started {
+            let now = Instant::now();
+            let retried = observers.retry(now);
+            let immediate = retried || recheck || super::layout_refresh().is_some();
+            let wait = observers::poll_wait(immediate, observers.retry_wait(now), drag.wait(now));
+            wake::run_until_woken(wait);
+            if RUNNING.load(Ordering::SeqCst) != generation {
+                break;
+            }
+            if retried || recheck {
+                EVENTS.with(|events| events.borrow_mut().changed = true);
+                recheck = false;
             }
         }
-        let now = Instant::now();
-        let wait = if observers.retry(now) {
-            changed = true;
-            Duration::ZERO
-        } else {
-            observers
-                .retry_wait(now)
-                .map_or(drag.wait(now), |retry| retry.min(drag.wait(now)))
-        };
-        wake::run_until_woken(wait);
+        started = true;
+        let pid = frontmost_pid();
+        let switched = pid != active_pid;
         let mut events = EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
         if let Some(open) = events.overview
             && open != overview
         {
             overview = open;
             super::report_overview(app, open);
-            changed |= !open;
+            events.changed |= !open;
         }
         let native = NATIVE_MOVE.load(Ordering::SeqCst);
         if native != native_seen {
@@ -371,38 +368,58 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
             && let Some(dragging) = drag.tick(now)
         {
             super::report_drag(app, dragging);
-            changed = true;
+            events.changed = true;
         }
         let layout = super::layout_refresh();
-        if !(changed || events.changed || layout.is_some()) {
-            continue;
-        }
-        let focused = if layout.is_some() {
-            frontmost_pid().and_then(|pid| focused_window(pid, observers.active_for(pid)))
-        } else {
-            pid.and_then(|pid| focused_window(pid, observers.active_for(pid)))
-        };
-        if let Some(generation) = layout
-            && !super::resume_layout(app, generation, focused.clone())
-        {
-            continue;
-        }
-        if last.as_ref() != Some(&focused) {
-            let window = focused.as_ref().map_or(0, |f| f.window);
-            if last
-                .as_ref()
-                .and_then(Option::as_ref)
-                .map_or(0, |f| f.window)
-                != window
+        let mut ax_window = None;
+        if switched || events.changed || layout.is_some() {
+            let found = pid.and_then(focused_window);
+            let focused = found.as_ref().map(|(focused, _)| focused.clone());
+            ax_window = found.map(|(_, window)| window);
+            if let Some(generation) = layout
+                && !super::resume_layout(app, generation, focused.clone())
             {
-                let _ = app.run_on_main_thread(move || {
-                    super::native_window(skylight::watch(window as u32).then_some(window));
-                });
+                continue;
             }
-            if layout.is_none() {
-                super::report(app, focused.clone());
+            if last.as_ref() != Some(&focused) {
+                let window = focused.as_ref().map_or(0, |f| f.window);
+                if last
+                    .as_ref()
+                    .and_then(Option::as_ref)
+                    .map_or(0, |f| f.window)
+                    != window
+                {
+                    let _ = app.run_on_main_thread(move || {
+                        super::native_window(skylight::watch(window as u32).then_some(window));
+                    });
+                }
+                if layout.is_none() {
+                    super::report(app, focused.clone());
+                }
+                last = Some(focused);
             }
-            last = Some(focused);
+        }
+        if switched {
+            active_pid = pid;
+            if observers.activate(pid, front_observer) {
+                recheck = true;
+            }
+        }
+        if let (Some(pid), Some(window)) = (pid, ax_window.as_ref())
+            && let Some(observer) = observers.active_for(pid)
+        {
+            observer.watch_window(window);
+        }
+        if dock_checked.is_none_or(|at| at.elapsed() >= DOCK_CHECK) {
+            dock_checked = Some(Instant::now());
+            observers.retain(observers::alive);
+            observers.ensure(front_observer);
+            let found = dock_pid();
+            if dock.as_ref().map(|o| o.pid) != found {
+                dock = found
+                    .filter(|_| trusted())
+                    .and_then(|pid| Observer::attached(pid, &DOCK_NOTIFICATIONS));
+            }
         }
     }
     if drag.last_move.is_some() {
@@ -425,32 +442,7 @@ pub(super) fn on_main_thread() -> bool {
     MainThreadMarker::new().is_some()
 }
 
-pub(super) fn place_mark<R: Runtime>(window: &WebviewWindow<R>, frame: Option<Rect>, glide: bool) {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return;
-    };
-    let Ok(pointer) = window.ns_window() else {
-        return;
-    };
-    if pointer.is_null() {
-        return;
-    }
-    let ns: &NSWindow = unsafe { &*pointer.cast::<NSWindow>() };
-    let Some(frame) = frame else {
-        ns.orderOut(None);
-        return;
-    };
-    let Some(primary) = NSScreen::screens(mtm).firstObject() else {
-        return;
-    };
-    let rect = appkit_frame(frame, primary.frame().size.height);
-    ns.setFrame_display_animate(rect, true, glide);
-    if !ns.isVisible() {
-        ns.orderFrontRegardless();
-    }
-}
-
-fn appkit_frame(frame: Rect, primary_height: f64) -> NSRect {
+pub(super) fn appkit_frame(frame: Rect, primary_height: f64) -> NSRect {
     NSRect::new(
         NSPoint::new(frame.x, primary_height - frame.y - frame.height),
         NSSize::new(frame.width, frame.height),
@@ -628,7 +620,7 @@ fn read_facts(window: &CFType) -> WindowFacts {
     read_facts_with(|| batch(window), |name| attribute(window, name))
 }
 
-fn focused_window(pid: i32, observer: Option<&Observer>) -> Option<Focused> {
+fn focused_window(pid: i32) -> Option<(Focused, CFType)> {
     let (hidden, app) = running_app(pid);
     if hidden {
         return None;
@@ -640,20 +632,20 @@ fn focused_window(pid: i32, observer: Option<&Observer>) -> Option<Focused> {
     if facts.minimized {
         return None;
     }
-    if let Some(observer) = observer {
-        observer.watch_window(&window);
-    }
     if !markable(facts.role.as_deref(), facts.subrole.as_deref()) {
         return None;
     }
-    Some(Focused {
-        rect: facts.rect?,
-        app,
-        title: facts.title,
-        full_screen: facts.full_screen,
-        pid: pid as u32,
-        window: window_number(&window).map_or(0, u64::from),
-    })
+    Some((
+        Focused {
+            rect: facts.rect?,
+            app,
+            title: facts.title,
+            full_screen: facts.full_screen,
+            pid: pid as u32,
+            window: window_number(&window).map_or(0, u64::from),
+        },
+        window,
+    ))
 }
 
 fn window_rect(origin: CGPoint, size: CGSize) -> Option<Rect> {

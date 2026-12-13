@@ -1,0 +1,264 @@
+use std::{cell::RefCell, ffi::c_void};
+
+use core_foundation::base::TCFType;
+use core_graphics::{color::CGColor, geometry::CGRect};
+use objc2::{
+    MainThreadMarker, msg_send,
+    rc::Retained,
+    runtime::{AnyClass, AnyObject, Bool},
+};
+use objc2_app_kit::{NSScreen, NSWindow};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+
+use super::{HighlightState, MARK_MARGIN, Mark, Rect, macos, paint};
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGPathCreateWithRoundedRect(
+        rect: CGRect,
+        corner_width: f64,
+        corner_height: f64,
+        transform: *const c_void,
+    ) -> *const c_void;
+    fn CGPathRelease(path: *const c_void);
+}
+
+struct MarkOverlay {
+    window: Retained<NSWindow>,
+    solid_layer: Retained<AnyObject>,
+    dashed_layer: Retained<AnyObject>,
+}
+
+thread_local! {
+    static OVERLAY: RefCell<Option<MarkOverlay>> = const { RefCell::new(None) };
+}
+
+fn disable_implicit_actions(body: impl FnOnce()) {
+    if let Some(tx) = AnyClass::get(c"CATransaction") {
+        unsafe {
+            let _: () = msg_send![tx, begin];
+            let _: () = msg_send![tx, setDisableActions: Bool::YES];
+        }
+        body();
+        unsafe {
+            let _: () = msg_send![tx, commit];
+        }
+    } else {
+        body();
+    }
+}
+
+fn root_layer(window: &NSWindow) -> Option<*mut AnyObject> {
+    unsafe {
+        let content: *mut AnyObject = msg_send![window, contentView];
+        if content.is_null() {
+            return None;
+        }
+        let _: () = msg_send![content, setWantsLayer: Bool::YES];
+        let layer: *mut AnyObject = msg_send![content, layer];
+        (!layer.is_null()).then_some(layer)
+    }
+}
+
+fn ensure_mark(mtm: MainThreadMarker) -> Option<()> {
+    OVERLAY.with_borrow_mut(|slot| {
+        if slot.is_some() {
+            return Some(());
+        }
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(100.0, 100.0));
+        let window = crate::leader::panel::create_highlight_panel(mtm, frame);
+        let root = root_layer(&window)?;
+        let layer_cls = AnyClass::get(c"CALayer")?;
+        let shape_cls = AnyClass::get(c"CAShapeLayer")?;
+        let solid_layer: Retained<AnyObject> = unsafe { msg_send![layer_cls, new] };
+        let dashed_layer: Retained<AnyObject> = unsafe { msg_send![shape_cls, new] };
+        unsafe {
+            let _: () = msg_send![&*dashed_layer, setFillColor: std::ptr::null::<c_void>()];
+            let _: () = msg_send![&*dashed_layer, setHidden: Bool::YES];
+            let _: () = msg_send![root, addSublayer: &*solid_layer];
+            let _: () = msg_send![root, addSublayer: &*dashed_layer];
+        }
+        *slot = Some(MarkOverlay {
+            window,
+            solid_layer,
+            dashed_layer,
+        });
+        Some(())
+    })
+}
+
+fn primary_height(mtm: MainThreadMarker) -> Option<f64> {
+    NSScreen::screens(mtm)
+        .firstObject()
+        .map(|screen| screen.frame().size.height)
+}
+
+pub(super) fn sync(enabled: bool) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    if !enabled {
+        OVERLAY.with_borrow(|slot| {
+            if let Some(mark) = slot.as_ref() {
+                mark.window.orderOut(None);
+            }
+        });
+        return;
+    }
+    let _ = ensure_mark(mtm);
+}
+
+fn dash_pattern(stroke: f64) -> Option<Retained<AnyObject>> {
+    let number_cls = AnyClass::get(c"NSNumber")?;
+    let array_cls = AnyClass::get(c"NSArray")?;
+    let on = (stroke * 3.0).max(5.0);
+    let off = (stroke * 2.0).max(3.0);
+    unsafe {
+        let a: Retained<AnyObject> = msg_send![number_cls, numberWithDouble: on];
+        let b: Retained<AnyObject> = msg_send![number_cls, numberWithDouble: off];
+        let ptrs: [*const AnyObject; 2] = [&*a, &*b];
+        let array: Retained<AnyObject> =
+            msg_send![array_cls, arrayWithObjects: ptrs.as_ptr(), count: 2usize];
+        Some(array)
+    }
+}
+
+fn system_accent() -> Option<paint::Rgb> {
+    let color_cls = AnyClass::get(c"NSColor")?;
+    let space_cls = AnyClass::get(c"NSColorSpace")?;
+    unsafe {
+        let accent: *mut AnyObject = msg_send![color_cls, controlAccentColor];
+        if accent.is_null() {
+            return None;
+        }
+        let srgb: *mut AnyObject = msg_send![space_cls, sRGBColorSpace];
+        if srgb.is_null() {
+            return None;
+        }
+        let converted: *mut AnyObject = msg_send![accent, colorUsingColorSpace: srgb];
+        if converted.is_null() {
+            return None;
+        }
+        let r: f64 = msg_send![converted, redComponent];
+        let g: f64 = msg_send![converted, greenComponent];
+        let b: f64 = msg_send![converted, blueComponent];
+        Some(paint::Rgb::new(
+            (r * 255.0).round().clamp(0.0, 255.0) as u8,
+            (g * 255.0).round().clamp(0.0, 255.0) as u8,
+            (b * 255.0).round().clamp(0.0, 255.0) as u8,
+        ))
+    }
+}
+
+pub(super) fn place_and_render(
+    frame: Option<Rect>,
+    glide: bool,
+    mark_state: Option<&HighlightState>,
+    dark: bool,
+) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(height) = primary_height(mtm) else {
+        return;
+    };
+    let _ = ensure_mark(mtm);
+    OVERLAY.with_borrow(|slot| {
+        let Some(mark) = slot.as_ref() else {
+            return;
+        };
+        match (frame, mark_state) {
+            (Some(panel_rect), Some(state)) if state.visible && state.settings.enabled => {
+                let appkit = macos::appkit_frame(panel_rect, height);
+                let out = paint::offset(&state.settings);
+                let stroke = f64::from(state.settings.width);
+                let radius = paint::radius(&state.settings) + out;
+                let opacity = f64::from(state.settings.opacity) / 100.0;
+                let (r, g, b) = paint::resolve_color(
+                    &state.settings,
+                    state.desk_color.as_deref(),
+                    state.signal,
+                    dark,
+                    (state.settings.color == "system")
+                        .then(system_accent)
+                        .flatten(),
+                )
+                .floats();
+                let cg_color = CGColor::rgb(r, g, b, 1.0);
+                let color_ptr = cg_color.as_concrete_TypeRef() as *const c_void;
+                let paused = state.settings.signals && state.signal == Some("paused");
+                let aura = state.settings.mark == Mark::Aura;
+                let inset = MARK_MARGIN - out;
+                let layer_rect = NSRect::new(
+                    NSPoint::new(inset, inset),
+                    NSSize::new(
+                        (panel_rect.width - inset * 2.0).max(0.0),
+                        (panel_rect.height - inset * 2.0).max(0.0),
+                    ),
+                );
+                let glow = if aura {
+                    stroke * 3.0
+                } else {
+                    stroke * (f64::from(state.settings.blend) / 100.0) * 4.0
+                };
+                disable_implicit_actions(|| unsafe {
+                    let solid = &*mark.solid_layer;
+                    let dashed = &*mark.dashed_layer;
+                    if paused {
+                        let _: () = msg_send![solid, setHidden: Bool::YES];
+                        let _: () = msg_send![dashed, setHidden: Bool::NO];
+                        let _: () = msg_send![dashed, setFrame: layer_rect];
+                        let line_w = if aura { 1.0 } else { stroke };
+                        let half = line_w / 2.0;
+                        let path_rect = CGRect::new(
+                            &core_graphics::geometry::CGPoint::new(half, half),
+                            &core_graphics::geometry::CGSize::new(
+                                (layer_rect.size.width - line_w).max(0.0),
+                                (layer_rect.size.height - line_w).max(0.0),
+                            ),
+                        );
+                        let cr = (radius - half)
+                            .min(path_rect.size.width / 2.0)
+                            .min(path_rect.size.height / 2.0)
+                            .max(0.0);
+                        let path = CGPathCreateWithRoundedRect(path_rect, cr, cr, std::ptr::null());
+                        let _: () = msg_send![dashed, setPath: path];
+                        CGPathRelease(path);
+                        let _: () = msg_send![dashed, setStrokeColor: color_ptr];
+                        let _: () = msg_send![dashed, setLineWidth: line_w];
+                        let _: () = msg_send![dashed, setOpacity: opacity as f32];
+                        if let Some(pattern) = dash_pattern(stroke) {
+                            let _: () = msg_send![dashed, setLineDashPattern: &*pattern];
+                        }
+                    } else {
+                        let _: () = msg_send![dashed, setHidden: Bool::YES];
+                        let _: () = msg_send![solid, setHidden: Bool::NO];
+                        let _: () = msg_send![solid, setFrame: layer_rect];
+                        let border_w = if aura { 1.0 } else { stroke };
+                        let _: () = msg_send![solid, setBorderWidth: border_w];
+                        let _: () = msg_send![solid, setBorderColor: color_ptr];
+                        let _: () = msg_send![solid, setCornerRadius: radius];
+                        let _: () = msg_send![solid, setOpacity: opacity as f32];
+                        let zero = NSSize::new(0.0, 0.0);
+                        let _: () = msg_send![solid, setShadowOffset: zero];
+                        if glow > 0.0 {
+                            let _: () = msg_send![solid, setShadowColor: color_ptr];
+                            let _: () = msg_send![solid, setShadowRadius: glow];
+                            let shadow_a: f32 = if aura { 0.85 } else { 0.65 };
+                            let _: () = msg_send![solid, setShadowOpacity: shadow_a];
+                        } else {
+                            let _: () = msg_send![solid, setShadowOpacity: 0.0f32];
+                        }
+                    }
+                });
+                mark.window.setFrame_display_animate(appkit, true, glide);
+                if !mark.window.isVisible() {
+                    mark.window.orderFrontRegardless();
+                }
+            }
+            _ => {
+                mark.window.orderOut(None);
+            }
+        }
+    });
+}

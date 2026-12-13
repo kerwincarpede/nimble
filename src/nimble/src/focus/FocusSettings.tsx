@@ -41,7 +41,7 @@ import {
   type Motion,
   type Placement,
 } from "./highlight";
-import Mark, { Dim } from "./Mark";
+import Mark from "./Mark";
 import { useHighlight } from "./useHighlight";
 
 type ColorChoice = "accent" | "system" | "desk" | "custom";
@@ -120,13 +120,10 @@ function Window({ rect, focused, round, testId }: { rect: HighlightRect; focused
   );
 }
 
-function MotionCue({ settings, rect, from }: { settings: HighlightSettings; rect: HighlightRect; from: HighlightRect }) {
-  if (settings.mark === "none" || settings.motion === "jump") return null;
+function MotionCue({ settings, from }: { settings: HighlightSettings; from: HighlightRect }) {
+  if (settings.motion !== "glide") return null;
   const style = { "--hl-color": markColor(settings, "var(--c1)") } as CSSProperties;
-  if (settings.motion === "glide") {
-    return <span className="focus-cue glide" style={{ ...style, ...placed(from) }} data-testid="motion-cue" />;
-  }
-  return <span className="focus-cue flash" style={{ ...style, ...placed(rect) }} data-testid="motion-cue" />;
+  return <span className="focus-cue glide" style={{ ...style, ...placed(from) }} data-testid="motion-cue" />;
 }
 
 function Thumb({ settings, platform }: { settings: HighlightSettings; platform: string }) {
@@ -135,10 +132,9 @@ function Thumb({ settings, platform }: { settings: HighlightSettings; platform: 
   return (
     <div className="focus-thumb" aria-hidden="true">
       <Window rect={other} focused={false} />
-      <Dim settings={shown} rect={focused} platform={platform} />
       <Window rect={focused} focused round={radius(shown, platform)} />
-      <MotionCue settings={shown} rect={focused} from={other} />
-      <Mark settings={shown} rect={focused} deskColor="var(--c1)" signal={null} platform={platform} />
+      <MotionCue settings={shown} from={other} />
+      <Mark settings={shown} rect={focused} deskColor="var(--c1)" platform={platform} />
     </div>
   );
 }
@@ -147,17 +143,13 @@ function Preview({ settings, platform }: { settings: HighlightSettings; platform
   const box = useRef<HTMLDivElement>(null);
   const size = useSize(box);
   const [moved, setMoved] = useState(false);
-  const [serial, setSerial] = useState(0);
   const [motion, setMotion] = useState(settings.motion);
   const { focused, other } = swapFocus(previewRects(size?.width ?? PREVIEW_SIZE.width, size?.height ?? PREVIEW_SIZE.height), moved);
   const ready = size !== null || typeof ResizeObserver === "undefined";
-  const move = () => {
-    setMoved((current) => !current);
-    setSerial((current) => current + 1);
-  };
+  const move = () => setMoved((current) => !current);
   if (motion !== settings.motion) {
     setMotion(settings.motion);
-    if (settings.mark !== "none" && settings.motion !== "jump") move();
+    if (settings.motion !== "jump") move();
   }
   return (
     <div className="focus-preview-box">
@@ -165,9 +157,8 @@ function Preview({ settings, platform }: { settings: HighlightSettings; platform
         {ready && (
           <>
             <Window rect={other} focused={false} />
-            <Dim settings={settings} rect={focused} platform={platform} />
             <Window rect={focused} focused round={radius(settings, platform)} testId="focus-window" />
-            <Mark settings={settings} rect={focused} deskColor="var(--c1)" signal={null} platform={platform} serial={serial} />
+            <Mark settings={settings} rect={focused} deskColor="var(--c1)" platform={platform} />
           </>
         )}
       </div>
@@ -253,7 +244,7 @@ function SupportNote({ support, settings }: { support: HighlightSupport | null; 
   const toast = useToast();
   if (!support || support.backend === "macos" || support.backend === "windows" || support.backend === "compositor") return null;
   if (support.backend === "gnome") {
-    return <p className="msg info">On GNOME, Nimble's extension draws a plain border. Colour, opacity, width, roundness, placement and skipped apps apply; glow, dimming, the other marks and motion don't.</p>;
+    return <p className="msg info">On GNOME, Nimble's extension draws a plain border. Colour, opacity, width, roundness, placement and skipped apps apply; glow and motion don't.</p>;
   }
   if (support.backend === "x11") {
     return support.composited ? null : <p className="msg info">No compositor is running, so the mark is drawn solid, without glow or fading.</p>;
@@ -452,77 +443,58 @@ export default function FocusSettings() {
             <Segmented<MarkKind> size="sm" full label="Style" value={settings.mark} onChange={(mark) => shape({ mark })} options={[
               { value: "frame", label: "Frame" },
               { value: "aura", label: "Aura" },
-              { value: "corners", label: "Corners" },
-              { value: "tag", label: "Tag" },
-              { value: "none", label: "None" },
             ]} />
           </Row>
-          {shown.mark && (
-            <>
-              <Row title="Width">
-                <Range label="Width" min={1} max={12} value={settings.width} unit=" px" onChange={(width) => shape({ width })} />
-              </Row>
-              <Row title="Roundness">
-                <span className="focus-round">
-                  <label className="focus-inline">
-                    <Switch label="Match the window's corners" checked={settings.roundness === "auto"} onChange={(auto) => shape({ roundness: auto ? "auto" : 16 })} />
-                    <span aria-hidden="true">Match window</span>
-                  </label>
-                  {settings.roundness !== "auto" && <Range label="Roundness" min={0} max={24} value={settings.roundness} unit=" px" onChange={(roundness) => shape({ roundness })} />}
-                </span>
-              </Row>
-              <Row title="Placement">
-                <Segmented<Placement> size="sm" full label="Placement" value={settings.placement} onChange={(placement) => shape({ placement })} options={[
-                  { value: "outside", label: "Outside" },
-                  { value: "center", label: "On the edge" },
-                  { value: "inside", label: "Inside" },
-                ]} />
-              </Row>
-            </>
-          )}
-          {!shown.mark && <p className="focus-note">No mark: only dimming under Effects shows which window has focus.</p>}
-        </Card>
-
-        {shown.mark && (
-          <Card id="ws-focus-colour" title="Colour">
-            <Row title="Colour" hint={colour === "desk" ? "Uses the Workspace colour. Windows without a Workspace use the accent." : undefined}>
-              <span className="focus-color">
-                <Segmented<ColorChoice> size="sm" full label="Colour" value={colour} onChange={(next) => shape({ color: next === "custom" ? hexOf(settings.color) : next })} options={[
-                  { value: "accent", label: "Accent" },
-                  { value: "system", label: "System" },
-                  { value: "desk", label: "Workspace" },
-                  { value: "custom", label: "Custom" },
-                ]} />
-                {colour === "custom" && <input type="color" aria-label="Custom colour" value={hexOf(settings.color)} onChange={(event) => shape({ color: event.target.value.toLowerCase() })} />}
-              </span>
-            </Row>
-            <Row title="Opacity">
-              <Range label="Opacity" min={10} max={100} value={settings.opacity} unit="%" onChange={(opacity) => shape({ opacity })} />
-            </Row>
-            {shown.blend && (
-              <Row title="Blend">
-                <Range label="Blend" min={0} max={100} value={settings.blend} unit="%" onChange={(blend) => shape({ blend })} />
-              </Row>
-            )}
-          </Card>
-        )}
-
-        <Card id="ws-focus-effects" title="Effects">
-          <Row title="Dim others">
+          <Row title="Width">
+            <Range label="Width" min={1} max={12} value={settings.width} unit=" px" onChange={(width) => shape({ width })} />
+          </Row>
+          <Row title="Roundness">
             <span className="focus-round">
-              <Switch label="Dim others" checked={shown.dimming} onChange={(on) => shape({ dimOthers: on ? 30 : 0 })} />
-              {shown.dimming && <Range label="Dim other windows" min={5} max={60} value={settings.dimOthers} unit="%" onChange={(dimOthers) => shape({ dimOthers })} />}
+              <label className="focus-inline">
+                <Switch label="Match the window's corners" checked={settings.roundness === "auto"} onChange={(auto) => shape({ roundness: auto ? "auto" : 16 })} />
+                <span aria-hidden="true">Match window</span>
+              </label>
+              {settings.roundness !== "auto" && <Range label="Roundness" min={0} max={24} value={settings.roundness} unit=" px" onChange={(roundness) => shape({ roundness })} />}
             </span>
           </Row>
-          {shown.mark && (
-            <Row title="Motion" hint="Use Move focus under the preview to see it.">
-              <Segmented<Motion> size="sm" full label="Motion" value={settings.motion} onChange={(motion) => shape({ motion })} options={[
-                { value: "jump", label: "Jump" },
-                { value: "glide", label: "Glide" },
-                { value: "flash", label: "Flash" },
+          <Row title="Placement">
+            <Segmented<Placement> size="sm" full label="Placement" value={settings.placement} onChange={(placement) => shape({ placement })} options={[
+              { value: "outside", label: "Outside" },
+              { value: "center", label: "On the edge" },
+              { value: "inside", label: "Inside" },
+            ]} />
+          </Row>
+        </Card>
+
+        <Card id="ws-focus-colour" title="Colour">
+          <Row title="Colour" hint={colour === "desk" ? "Uses the Workspace colour. Windows without a Workspace use the accent." : undefined}>
+            <span className="focus-color">
+              <Segmented<ColorChoice> size="sm" full label="Colour" value={colour} onChange={(next) => shape({ color: next === "custom" ? hexOf(settings.color) : next })} options={[
+                { value: "accent", label: "Accent" },
+                { value: "system", label: "System" },
+                { value: "desk", label: "Workspace" },
+                { value: "custom", label: "Custom" },
               ]} />
+              {colour === "custom" && <input type="color" aria-label="Custom colour" value={hexOf(settings.color)} onChange={(event) => shape({ color: event.target.value.toLowerCase() })} />}
+            </span>
+          </Row>
+          <Row title="Opacity">
+            <Range label="Opacity" min={10} max={100} value={settings.opacity} unit="%" onChange={(opacity) => shape({ opacity })} />
+          </Row>
+          {shown.blend && (
+            <Row title="Blend">
+              <Range label="Blend" min={0} max={100} value={settings.blend} unit="%" onChange={(blend) => shape({ blend })} />
             </Row>
           )}
+        </Card>
+
+        <Card id="ws-focus-effects" title="Effects">
+          <Row title="Motion" hint="Use Move focus under the preview to see it.">
+            <Segmented<Motion> size="sm" full label="Motion" value={settings.motion} onChange={(motion) => shape({ motion })} options={[
+              { value: "jump", label: "Jump" },
+              { value: "glide", label: "Glide" },
+            ]} />
+          </Row>
         </Card>
 
         <Card id="ws-focus-when" title="When it shows">

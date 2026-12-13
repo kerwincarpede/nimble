@@ -11,6 +11,9 @@ use std::{
 };
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
+use nimble_lib::highlight::{
+    HighlightSettings, HighlightState, Mark, Rect as HighlightRect, paint::rasterize_overlay,
+};
 use nimble_lib::runtime::config::ConfigStore;
 use nimble_lib::tiling::actions::{Action, Direction};
 use nimble_lib::tiling::animation::{AnimationConfig, Animator};
@@ -522,6 +525,49 @@ fn tiling_config_read(criterion: &mut Criterion) {
     criterion.bench_function("tiling-config-read", |b| b.iter(|| black_box(read())));
 }
 
+fn highlight_rasterize(criterion: &mut Criterion) {
+    let settings = HighlightSettings {
+        enabled: true,
+        mark: Mark::Frame,
+        width: 2,
+        ..HighlightSettings::default()
+    };
+    let rect = HighlightRect {
+        x: 16.0,
+        y: 16.0,
+        width: 800.0,
+        height: 600.0,
+    };
+    let state = HighlightState {
+        visible: true,
+        rect: Some(rect),
+        settings,
+        desk_color: None,
+        signal: None,
+        solid: false,
+        moving: false,
+        mark: true,
+        fill: None,
+        label: String::new(),
+        serial: 1,
+    };
+    let (width, height) = (832, 632);
+    let mut buffer = vec![0u8; width * height * 4];
+    criterion.bench_function("highlight-rasterize", |b| {
+        b.iter(|| {
+            rasterize_overlay(
+                black_box(&mut buffer),
+                width,
+                height,
+                black_box(&state),
+                1.0,
+                true,
+                None,
+            );
+        });
+    });
+}
+
 criterion_group!(
     benches,
     tiling_step,
@@ -534,6 +580,7 @@ criterion_group!(
     bar_rows,
     key_matching,
     config_load,
-    tiling_config_read
+    tiling_config_read,
+    highlight_rasterize
 );
 criterion_main!(benches);

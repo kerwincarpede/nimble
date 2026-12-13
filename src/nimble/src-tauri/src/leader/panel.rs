@@ -198,7 +198,7 @@ mod windows {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::{keep_app_inactive, swappable};
+pub(crate) use macos::{create_highlight_panel, keep_app_inactive, swappable};
 
 #[cfg(target_os = "macos")]
 pub fn convert_click_through<R: Runtime>(overlay: &WebviewWindow<R>) -> bool {
@@ -210,10 +210,12 @@ pub fn convert_click_through<R: Runtime>(overlay: &WebviewWindow<R>) -> bool {
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, NSObject};
-    use objc2::{ClassType, MainThreadOnly, define_class, msg_send, sel};
+    use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
     use objc2_app_kit::{
-        NSPanel, NSResponder, NSScreen, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+        NSBackingStoreType, NSPanel, NSResponder, NSScreen, NSWindow, NSWindowCollectionBehavior,
+        NSWindowStyleMask,
     };
     use objc2_foundation::{NSObjectProtocol, NSRect};
 
@@ -278,6 +280,38 @@ mod macos {
         if window.respondsToSelector(sel!(_setPreventsActivation:)) {
             let _: () = unsafe { msg_send![window, _setPreventsActivation: true] };
         }
+    }
+
+    pub(crate) fn create_highlight_panel(
+        mtm: MainThreadMarker,
+        frame: NSRect,
+    ) -> Retained<NSWindow> {
+        let alloc = HighlightPanel::alloc(mtm);
+        let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+        let panel: Retained<HighlightPanel> = unsafe {
+            msg_send![
+                alloc,
+                initWithContentRect: frame,
+                styleMask: style,
+                backing: NSBackingStoreType::Buffered,
+                defer: false,
+            ]
+        };
+        let window: Retained<NSWindow> = Retained::into_super(Retained::into_super(panel));
+        keep_app_inactive(&window);
+        window.setCollectionBehavior(click_through_behavior(window.collectionBehavior()));
+        window.setHidesOnDeactivate(false);
+        window.setIgnoresMouseEvents(true);
+        window.setOpaque(false);
+        window.setHasShadow(false);
+        window.setLevel(3);
+        if let Some(color_cls) = AnyClass::get(c"NSColor") {
+            let clear: *mut AnyObject = unsafe { msg_send![color_cls, clearColor] };
+            if !clear.is_null() {
+                let _: () = unsafe { msg_send![&*window, setBackgroundColor: clear] };
+            }
+        }
+        window
     }
 
     pub(super) unsafe fn convert_click_through(window: *mut NSWindow) -> bool {

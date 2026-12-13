@@ -1,5 +1,14 @@
 use std::time::{Duration, Instant};
 
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn poll_wait(immediate: bool, retry: Option<Duration>, fallback: Duration) -> Duration {
+    if immediate {
+        Duration::ZERO
+    } else {
+        retry.map_or(fallback, |wait| wait.min(fallback))
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) const OBSERVER_LIMIT: usize = 12;
 
@@ -497,6 +506,17 @@ mod tests {
             0
         });
         assert_eq!(asked, 2);
+    }
+
+    #[test]
+    fn poll_wait_skips_sleeping_when_work_is_already_ready() {
+        let idle = Duration::from_millis(250);
+        let retry = Some(Duration::from_millis(40));
+        assert_eq!(poll_wait(true, retry, idle), Duration::ZERO);
+        assert_eq!(poll_wait(true, None, idle), Duration::ZERO);
+        assert_eq!(poll_wait(false, retry, idle), Duration::from_millis(40));
+        assert_eq!(poll_wait(false, Some(Duration::from_secs(1)), idle), idle);
+        assert_eq!(poll_wait(false, None, idle), idle);
     }
 
     #[cfg(unix)]
