@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Switch } from "../app/controls";
 import { keyLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import EditScrolling from "./EditScrolling";
@@ -25,12 +26,10 @@ function CycleChoices({ tiling, disabled, save }: { tiling: TilingSettings; disa
       {LAYOUT_CHOICES.map(({ value, title }) => {
         const on = included.includes(value);
         const last = on && included.length === 1;
-        return <label key={value} className="wp-check">
-          <input type="checkbox" checked={on} disabled={last} aria-describedby={last ? "ws-cycle-last" : undefined}
-            onChange={(event) => {
-              const include = event.currentTarget.checked;
-              void save((current) => setInCycle(current, value, include));
-            }} />{title}
+        return <label key={value} className="ws-toggle wp-cycle-item">
+          <Switch label={title} checked={on} disabled={disabled || last} describedBy={last ? "ws-cycle-last" : undefined}
+            onChange={(include) => void save((current) => setInCycle(current, value, include))} />
+          <span aria-hidden="true">{title}</span>
         </label>;
       })}
       {included.length === 1 && <small id="ws-cycle-last" className="ws-muted">One layout always stays in.</small>}
