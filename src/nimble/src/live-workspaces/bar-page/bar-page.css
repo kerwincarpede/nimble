@@ -1,0 +1,40 @@
+.bar-mini {
+  --ink: #ecedef;
+  --ink-2: #a0a4ad;
+  --ink-3: #80858f;
+  position: relative;
+  overflow: hidden;
+  contain: strict;
+  width: 100%;
+  background: radial-gradient(130% 95% at 16% 0%, var(--bar-wall-a), var(--bar-wall-b) 36%, var(--bar-wall-c) 66%, var(--bar-wall-d));
+  pointer-events: none;
+}
+
+.bar-mini-screen {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
+}
+
+.bar-mini-notch {
+  position: absolute;
+  top: 0;
+  border-radius: 0 0 10px 10px;
+  background: #000;
+}
+
+.bar-mini-window {
+  position: absolute;
+  overflow: hidden;
+  contain: strict;
+}
+
+.bar-mini-window > .workspace-bar { height: 100%; }
+.bar-mini-window > .workspace-bar:not(.bar-rail, .bar-preset) { height: var(--bar-height); }
+.bar-mini-window > .bar-rail { width: 100%; }
+.bar-mini-window > .bar-narrow:not(.bar-rail) { --bar-side-room: min(252px, calc(var(--mini-window-width) * .27)); }
+
+.bar-mini :is(.workspace-bar, .workspace-bar *) {
+  animation: none !important;
+  transition: none !important;
+}
