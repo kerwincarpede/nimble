@@ -52,6 +52,13 @@ pub fn check_desks(value: &serde_json::Value) -> Result<(), String> {
     desk_config::Config::parse(Some(value)).map(|_| ())
 }
 
+/// Resolves the bar preset for `displays` displays of mixed kinds and sizes,
+/// returning how many resolved, for the preset resolution benchmark.
+#[doc(hidden)]
+pub fn preset_resolution_to_measure(displays: usize) -> impl Fn() -> usize {
+    crate::bar::preset_resolution_to_measure(displays)
+}
+
 #[doc(hidden)]
 #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
 pub fn bar_rows_to_measure(

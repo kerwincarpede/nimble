@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::bar_presets::{self, Catalogue, DisplayKind, Entry, Rules};
 use super::layout::Layout;
 use super::notice::LayoutNoticeSettings;
 use super::preset::{self, Preset};
@@ -17,6 +18,11 @@ pub struct BarSettings {
     pub preset: String,
     pub presets: BTreeMap<String, Preset>,
     pub layout_notice: LayoutNoticeSettings,
+    #[serde(skip_serializing_if = "Rules::is_default")]
+    pub rules: Rules,
+    /// Each capsule's shared settings, which presets can override.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub shared: super::capsules::Shared,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -26,6 +32,9 @@ pub struct DisplaySettings {
     pub name: Option<String>,
     pub layout: String,
     pub widgets: Vec<WidgetSetting>,
+    /// The bar preset chosen for this display, which wins over its rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -170,6 +179,68 @@ impl BarSettings {
             })
             .map(|(id, _)| id.clone())
             .collect()
+    }
+
+    /// The preset one display uses. Until presets are saved, a display's old
+    /// layout stands in for its override.
+    pub fn display_preset<'a>(
+        &self,
+        catalogue: &'a Catalogue,
+        choice: &DisplaySettings,
+        kind: DisplayKind,
+        size: (f64, f64),
+    ) -> &'a Entry {
+        let legacy =
+            bar_presets::layout_preset(&choice.layout, kind == DisplayKind::NotchedBuiltIn);
+        let chosen = choice.preset.as_deref().or(legacy);
+        bar_presets::resolve(catalogue, &self.rules, chosen, kind, size)
+    }
+
+    /// The presets the bar can show: each rule's and each saved display's.
+    pub fn presets_in_use<'a>(&self, catalogue: &'a Catalogue) -> Vec<&'a Entry> {
+        let rules = [
+            &self.rules.notched,
+            &self.rules.builtin,
+            &self.rules.external,
+            &self.rules.ultrawide,
+        ];
+        let displays = self.displays.values().filter_map(|choice| {
+            choice
+                .preset
+                .as_deref()
+                .or_else(|| bar_presets::layout_preset(&choice.layout, false))
+        });
+        let mut used: Vec<&Entry> = Vec::new();
+        for id in rules.into_iter().map(String::as_str).chain(displays) {
+            if let Some(entry) = catalogue.get(id)
+                && !used.iter().any(|seen| seen.id == entry.id)
+            {
+                used.push(entry);
+            }
+        }
+        used
+    }
+
+    /// Today's per-display layouts and readings moved into presets.
+    pub fn migration(&self, notched: impl Fn(&str) -> bool) -> bar_presets::Migration {
+        let displays = self
+            .displays
+            .iter()
+            .filter(|(_, choice)| choice.preset.is_none())
+            .map(|(key, choice)| bar_presets::LegacyDisplay {
+                key,
+                name: choice.name.as_deref().unwrap_or(key),
+                notched: notched(key),
+                layout: &choice.layout,
+                hidden: choice
+                    .widgets
+                    .iter()
+                    .filter(|widget| !widget.enabled)
+                    .map(|widget| widget.id.as_str())
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        bar_presets::migrate(&displays, &self.active_preset())
     }
 
     pub fn active_preset(&self) -> Preset {
@@ -381,6 +452,86 @@ mod tests {
     use super::{BarSettings, DisplayChange, WidgetSetting, stored_layout, with_ai_default};
     use crate::runtime::{config::ConfigStore, settings};
     use serde_json::json;
+
+    #[test]
+    fn a_display_s_old_layout_picks_its_preset_until_it_chooses_one() {
+        use crate::bar::bar_presets::{DisplayKind, current};
+        let catalogue = current();
+        let mut settings: BarSettings = serde_json::from_value(json!({
+            "displays": {
+                "left": { "layout": "rail-left" },
+                "wide": { "layout": "", "preset": "strip" },
+                "new": {}
+            }
+        }))
+        .unwrap();
+        let id = |settings: &BarSettings, key: &str, size| {
+            settings
+                .display_preset(
+                    &catalogue,
+                    &settings.displays[key],
+                    DisplayKind::External,
+                    size,
+                )
+                .id
+                .clone()
+        };
+        assert_eq!(id(&settings, "left", (2560.0, 1440.0)), "left-rail");
+        assert_eq!(id(&settings, "wide", (3440.0, 1440.0)), "strip");
+        assert_eq!(id(&settings, "new", (3440.0, 1440.0)), "islands");
+        assert_eq!(id(&settings, "new", (2560.0, 1440.0)), "outer-rail");
+        settings.displays.get_mut("left").unwrap().preset = Some("frame".into());
+        assert_eq!(id(&settings, "left", (2560.0, 1440.0)), "frame");
+        assert!(settings.migration(|_| false).overrides.is_empty());
+        settings.displays.get_mut("left").unwrap().preset = None;
+        let migration = settings.migration(|_| false);
+        assert_eq!(migration.overrides.keys().collect::<Vec<_>>(), ["left"]);
+    }
+
+    #[test]
+    fn presets_in_use_are_the_rules_and_each_saved_display_once() {
+        let catalogue = crate::bar::bar_presets::current();
+        let settings: BarSettings = serde_json::from_value(json!({
+            "displays": {
+                "a": { "preset": "frame" },
+                "b": { "layout": "rail-left" },
+                "c": { "preset": "notch" }
+            }
+        }))
+        .unwrap();
+        let ids = settings
+            .presets_in_use(&catalogue)
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            [
+                "notch",
+                "floating-bar",
+                "outer-rail",
+                "islands",
+                "frame",
+                "left-rail"
+            ]
+        );
+    }
+
+    #[test]
+    fn rules_and_display_presets_are_saved_only_when_chosen() {
+        let saved = serde_json::to_value(BarSettings::default()).unwrap();
+        assert!(saved.get("rules").is_none());
+        let settings: BarSettings = serde_json::from_value(json!({
+            "rules": { "external": "left-rail" },
+            "displays": { "a": { "preset": "frame" } }
+        }))
+        .unwrap();
+        assert_eq!(settings.rules.external, "left-rail");
+        assert_eq!(settings.rules.notched, "notch");
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert_eq!(saved["displays"]["a"]["preset"], "frame");
+        assert_eq!(saved["rules"]["external"], "left-rail");
+    }
 
     #[test]
     fn the_bar_is_opt_in_and_uses_shared_settings() {

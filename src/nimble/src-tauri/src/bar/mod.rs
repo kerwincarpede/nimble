@@ -1,11 +1,14 @@
 pub(crate) mod ai_usage;
 #[cfg(any(test, target_os = "windows", target_os = "linux"))]
 mod appbar;
+pub(crate) mod bar_presets;
 pub(crate) mod bench;
+pub(crate) mod capsules;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;
 mod front_app;
+pub(crate) mod geometry;
 #[cfg(target_os = "linux")]
 mod gnome;
 #[cfg(target_os = "linux")]
@@ -672,6 +675,55 @@ fn open_main_at<P: Serialize + Clone>(
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = (window, event, payload);
     Err(no_bar())
+}
+
+#[doc(hidden)]
+pub(crate) fn preset_resolution_to_measure(count: usize) -> impl Fn() -> usize {
+    use bar_presets::DisplayKind;
+    let folder = std::env::temp_dir().join("nimble-preset-bench");
+    let _ = std::fs::create_dir_all(bar_presets::folder(&folder));
+    for n in 0..8 {
+        let _ = std::fs::write(
+            bar_presets::folder(&folder).join(format!("custom-{n}.toml")),
+            "type = \"bar\"\n[[bars]]\nedge = \"outer\"\n",
+        );
+    }
+    let catalogue = bar_presets::load(&folder);
+    let mut bar = settings::BarSettings::default();
+    let kinds = [
+        (DisplayKind::NotchedBuiltIn, (1512.0, 982.0)),
+        (DisplayKind::External, (2560.0, 1440.0)),
+        (DisplayKind::External, (3440.0, 1440.0)),
+        (DisplayKind::BuiltIn, (1920.0, 1200.0)),
+    ];
+    let displays = (0..count)
+        .map(|n| {
+            let key = format!("display-{n}");
+            let choice = settings::DisplaySettings {
+                preset: (n % 3 == 0).then(|| format!("custom-{}", n % 8)),
+                layout: if n % 3 == 1 {
+                    "rail-left".into()
+                } else {
+                    String::new()
+                },
+                ..settings::DisplaySettings::default()
+            };
+            bar.displays.insert(key.clone(), choice);
+            (key, kinds[n % kinds.len()])
+        })
+        .collect::<Vec<_>>();
+    move || {
+        displays
+            .iter()
+            .map(|(key, (kind, size))| {
+                bar.display_preset(&catalogue, &bar.displays[key], *kind, *size)
+                    .preset
+                    .bars
+                    .len()
+            })
+            .filter(|bars| *bars > 0)
+            .count()
+    }
 }
 
 #[cfg(test)]

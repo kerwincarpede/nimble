@@ -42,10 +42,18 @@ fn unix_now() -> i64 {
 }
 
 fn settings(app: &AppHandle) -> AiUsageSettings {
-    app.state::<crate::runtime::RuntimeState>()
+    let runtime = app.state::<crate::runtime::RuntimeState>();
+    let saved: AiUsageSettings = runtime
         .setting("aiUsage")
         .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let bar: crate::bar::settings::BarSettings = runtime
+        .setting("bar")
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
+    let catalogue = crate::bar::bar_presets::current();
+    let in_use = bar.presets_in_use(&catalogue);
+    crate::bar::capsules::ai_settings(saved, &bar.shared, in_use.iter().map(|entry| &entry.preset))
 }
 
 fn shared(app: &AppHandle) -> Arc<Shared> {

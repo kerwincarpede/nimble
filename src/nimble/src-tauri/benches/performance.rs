@@ -392,6 +392,18 @@ fn bar_rows(criterion: &mut Criterion) {
     group.finish();
 }
 
+fn preset_resolution(criterion: &mut Criterion) {
+    let mut group = criterion.benchmark_group("preset-resolution");
+    for count in [4, 16] {
+        let resolve = nimble_lib::manager::preset_resolution_to_measure(count);
+        assert_eq!(resolve(), count, "every display resolves a preset");
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| black_box(resolve()));
+        });
+    }
+    group.finish();
+}
+
 fn key_matching(criterion: &mut Criterion) {
     let mut keys = Vec::new();
     for number in 1..=9 {
@@ -578,6 +590,7 @@ criterion_group!(
     drag_preview,
     glide_frame,
     bar_rows,
+    preset_resolution,
     key_matching,
     config_load,
     tiling_config_read,
