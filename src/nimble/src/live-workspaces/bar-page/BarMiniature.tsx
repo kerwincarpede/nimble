@@ -11,7 +11,7 @@ import "./bar-page.css";
 
 const ORIGINS = { top: "50% 0", bottom: "50% 100%", left: "0 50%", right: "100% 50%" } as const;
 
-const BarWindowPicture = memo(function BarWindowPicture({ bar, magnify }: { bar: BarPreview; magnify: number }) {
+const BarWindowPicture = memo(function BarWindowPicture({ bar, magnify, compact }: { bar: BarPreview; magnify: number; compact: boolean }) {
   const [x, y, frameWidth, frameHeight] = bar.frame;
   const edge = edgeOf(bar.display);
   const across = edge === "top" || edge === "bottom";
@@ -24,7 +24,7 @@ const BarWindowPicture = memo(function BarWindowPicture({ bar, magnify }: { bar:
   } as CSSProperties;
   return (
     <div className="bar-mini-window" style={style}>
-      <BarFace state={sampleBarState(across && magnify > 1 ? { ...bar.display, narrow: true } : bar.display)} />
+      <BarFace state={sampleBarState(compact || (across && magnify > 1) ? { ...bar.display, narrow: true } : bar.display)} />
     </div>
   );
 });
@@ -34,7 +34,7 @@ export function BarMiniature({ size, bars, crop = false, wallpaper = true, magni
   size: [number, number];
   /** The bar windows to draw: a display's `bars`, or one preset's `previews`. */
   bars: BarPreview[];
-  /** Fills a 16:10 tile, keeping the bar's edge in view, and draws a wide display on a 2560 by 1600 point canvas. */
+  /** Fills a 16:10 tile, keeping the bar's edge in view, and draws the display on a 720 by 450 point canvas so the bar reads at tile size. */
   crop?: boolean;
   /** Draws the sample wallpaper behind the bars; without it the miniature fills its parent, as on the display map. */
   wallpaper?: boolean;
@@ -72,7 +72,7 @@ export function BarMiniature({ size, bars, crop = false, wallpaper = true, magni
           width: `${notch.notchWidth}px`, height: `${notch.notchHeight}px`, left: `${(width - notch.notchWidth) / 2 + notch.notchOffset}px`,
         }} />}
         <SampleReadings>
-          {canvas.bars.map((bar, index) => <BarWindowPicture key={`${index}:${bar.display.layout}`} bar={bar} magnify={magnify} />)}
+          {canvas.bars.map((bar, index) => <BarWindowPicture key={`${index}:${bar.display.layout}`} bar={bar} magnify={magnify} compact={crop} />)}
         </SampleReadings>
       </div>
     </div>

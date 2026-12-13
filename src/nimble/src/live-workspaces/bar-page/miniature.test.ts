@@ -6,15 +6,18 @@ const frames = (bars: { frame: number[] }[]) => bars.map(({ frame }) => frame);
 
 describe("fitCanvas", () => {
   it("keeps a display that already fits", () => {
-    const bars = barsFor(ownerSetup(), MACBOOK, "nimble", "top");
-    expect(fitCanvas(MACBOOK.size, bars)).toEqual({ size: MACBOOK.size, bars });
+    const small = { ...MACBOOK, size: [700, 440] as [number, number] };
+    const bars = barsFor(ownerSetup(), small, "nimble", "top");
+    expect(fitCanvas(small.size, bars)).toEqual({ size: small.size, bars });
   });
 
-  it("shrinks a wide display's bars along their side and keeps their thickness and edge", () => {
+  it("redraws a display on a tile-sized canvas: bars shrink along their side and keep their thickness and edge", () => {
     const setup = ownerSetup();
-    expect(frames(fitCanvas(HISENSE.size, barsFor(setup, HISENSE, "strip", "top")).bars)).toEqual([[0, 0, 2560, 32]]);
-    expect(frames(fitCanvas(HISENSE.size, barsFor(setup, HISENSE, "rail", "right")).bars)).toEqual([[2516, 0, 44, 1600]]);
-    expect(frames(fitCanvas(HISENSE.size, barsFor(setup, HISENSE, "nimble", "left")).bars)).toEqual([[0, 0, 48, 1600], [1010, 0, 540, 46]]);
+    expect(fitCanvas(MACBOOK.size, barsFor(setup, MACBOOK, "nimble", "top"))).toMatchObject({ size: [720, 450] });
+    expect(frames(fitCanvas(MACBOOK.size, barsFor(setup, MACBOOK, "nimble", "top")).bars)).toEqual([[0, 0, 720, 70]]);
+    expect(frames(fitCanvas(HISENSE.size, barsFor(setup, HISENSE, "strip", "top")).bars)).toEqual([[0, 0, 720, 32]]);
+    expect(frames(fitCanvas(HISENSE.size, barsFor(setup, HISENSE, "rail", "right")).bars)).toEqual([[676, 0, 44, 450]]);
+    expect(frames(fitCanvas(HISENSE.size, barsFor(setup, HISENSE, "nimble", "left")).bars)).toEqual([[0, 0, 48, 450], [90, 0, 540, 46]]);
   });
 });
 

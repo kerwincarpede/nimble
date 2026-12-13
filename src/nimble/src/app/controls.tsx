@@ -6,6 +6,7 @@ export interface SegmentOption<T extends string> {
   value: T;
   label: ReactNode;
   disabled?: string;
+  hint?: string;
 }
 
 interface SegmentedProps<T extends string> {
@@ -56,8 +57,8 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
         type="button"
         data-value={option.value}
         disabled={!!option.disabled}
-        title={option.disabled}
-        aria-describedby={option.disabled ? `${why}-${index}` : undefined}
+        title={option.disabled ?? option.hint}
+        aria-describedby={option.disabled || option.hint ? `${why}-${index}` : undefined}
         onClick={() => onChange(option.value)}
         {...state}
       >
@@ -66,7 +67,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
     );
   });
   const reasons = options.map((option, index) =>
-    option.disabled ? <span key={option.value} id={`${why}-${index}`} className="visually-hidden">{option.disabled}</span> : null,
+    option.disabled || option.hint ? <span key={option.value} id={`${why}-${index}`} className="visually-hidden">{option.disabled ?? option.hint}</span> : null,
   );
   const thumbEl = (
     <span className="seg-thumb" aria-hidden="true" style={thumb ? { width: thumb.width, transform: `translateX(${thumb.left}px)` } : undefined} />

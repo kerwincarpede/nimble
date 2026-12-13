@@ -1,7 +1,8 @@
 import { Switch } from "../app/controls";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
-import type { BarNumbers } from "../bar/api";
+import { BarMiniature } from "./bar-page/BarMiniature";
+import { CAPSULE_NAME, choiceText, KIND, listed, presetName } from "./bar-page/words";
 import type { ManagementStatus, NamedWorkspace, WorkspaceLayout } from "./api";
 import GapDiagram from "./GapDiagram";
 import LayoutPicker from "./LayoutPicker";
@@ -104,34 +105,40 @@ export function DisplayGapsCard({ display, known, tiling, save }: {
 export function DisplayBarCard({ display, bar, flash, onOpen }: {
   display: { id: string; name: string };
   bar: BarSettings;
-  workspaces?: BarNumbers;
   flash: number;
   onOpen: (page: Page) => void;
 }) {
-  const settings = bar.status?.displays.find((entry) => entry.id === display.id);
+  const status = bar.status;
+  const settings = status?.displays.find((entry) => entry.id === display.id);
   const glow = flash > 0 && <i key={flash} className="wp-flash" aria-hidden="true" />;
-  const open = <div><button type="button" className="btn" onClick={() => onOpen({ kind: "bar" })}>Open Workspace bar</button></div>;
-  if (bar.status && !bar.status.enabled) return (
+  const open = <div><button type="button" className="btn" onClick={() => onOpen({ kind: "bar", display: display.id })}>Open Workspace bar</button></div>;
+  if (status && !status.enabled) return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3}>
       {glow}
       <p className="ws-muted">Off on every display.</p>
       {open}
     </Card>
   );
-  if (!settings) return (
+  if (!status || !settings) return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3}>
       {glow}
-      <p className="ws-muted">{bar.status ? "This display hasn’t reported its bar yet." : "Loading…"}</p>
+      <p className="ws-muted">{status ? "This display hasn’t reported its bar yet." : "Loading…"}</p>
     </Card>
   );
-  // The display's bar comes from its preset; the Workspace bar page sets
-  // which preset each display uses and what each one shows.
-  const id = settings.preset ?? settings.showing;
-  const preset = bar.status?.barPresets?.find((entry) => entry.id === id);
+  const many = status.displays.length > 1;
+  const kind = KIND[settings.kind];
+  const name = presetName(status.presets, settings.using.preset);
+  const fallback = presetName(status.presets, settings.defaultChoice.preset);
+  const shows = settings.whatShows.filter((row) => row.enabled && status.capsules.includes(row.id)).map((row) => CAPSULE_NAME[row.id]);
   return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3} className="wp-display-bar">
       {glow}
-      <p>{preset ? <>Uses <b>{preset.name}</b>{settings.preset ? " on this display." : ", from its display rule."}</> : "Uses its display rule."}</p>
+      <div className="bp-summary">
+        <span className="bp-thumb"><BarMiniature size={settings.size} bars={settings.bars} crop /></span>
+        <p><b>{name}</b>{choiceText(settings, status.presets, many).slice(name.length)}
+          <small>{settings.using.explicit ? `Only this display. Other ${kind.many} use ${fallback}.` : `The default for ${kind.many}.`}</small></p>
+      </div>
+      <p className="ws-muted">{shows.length ? `Shows ${listed(shows)}.` : "Shows no capsules."}</p>
       {open}
     </Card>
   );

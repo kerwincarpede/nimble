@@ -5,7 +5,8 @@ import Dropdown from "../app/Dropdown";
 import FileText from "../app/FileText";
 import { Segmented, Switch } from "../app/controls";
 import { useToast } from "../app/toast";
-import { Card, RowSplit } from "../live-workspaces/PageParts";
+import { RowSplit } from "../live-workspaces/PageParts";
+import { Icon } from "../app/icons";
 import { runtime } from "../runtime/api";
 import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
 import {
@@ -148,9 +149,7 @@ function useAttention(): [Set<string>, (id: string) => void] {
   return [ids, clear];
 }
 
-/** The AI usage card: display, interval and the tracked accounts. `accountsOnly` keeps just the accounts,
-    for the AI usage capsule's inspector, which shows the display and interval per preset itself. */
-export function AiUsageChoices({ accountsOnly = false }: { accountsOnly?: boolean } = {}) {
+export function AiUsageChoices() {
   const stored = aiUsageSettings(useSyncExternalStore(subscribeSettings, () => setting("aiUsage")));
   const { accounts, intervalMinutes, display } = stored;
   const [problem, setProblem] = useState<string | null>(null);
@@ -198,16 +197,15 @@ export function AiUsageChoices({ accountsOnly = false }: { accountsOnly?: boolea
   const addable = AI_PROVIDERS.filter(({ id }) => id === "codex" || !accounts.some((account) => account.provider === id));
   const open = dialogue?.kind === "account" ? accounts.find(({ id }) => id === dialogue.id) : undefined;
   return (
-    <Card id="ws-ai-usage" title={accountsOnly ? "Accounts" : "AI usage"}>
-      {!accountsOnly && <>
-      <RowSplit title="AI usage display" hint={display === "byProvider" ? "Each account’s mark and its lowest remaining balance." : "One ring with the lowest balance across your accounts."}>
-        <Segmented<AiDisplay> label="AI usage display" size="sm" options={AI_DISPLAYS} value={display} onChange={(next) => save({ display: next })} />
+    <div className="ai-usage-choices">
+      <RowSplit title="Show" hint={display === "byProvider" ? "Each account’s mark and its lowest remaining balance." : "One ring with the lowest balance across your accounts."}>
+        <Segmented<AiDisplay> label="Show" size="sm" options={AI_DISPLAYS} value={display} onChange={(next) => save({ display: next })} />
       </RowSplit>
-      <RowSplit title="Check interval" hint="Only while the AI usage reading is visible.">
-        <Dropdown label="Check interval" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
+      <RowSplit title="Check every" hint="Only while a bar shows AI usage. Claude is checked at most every 10 minutes.">
+        <Dropdown label="Check every" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
           options={AI_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
       </RowSplit>
-      </>}
+      <h3>Accounts</h3>
       <ul className="ai-accounts" aria-label="Tracked accounts">
         {accounts.map((account) => {
           const name = accountName(account);
@@ -227,6 +225,7 @@ export function AiUsageChoices({ accountsOnly = false }: { accountsOnly?: boolea
         <span className="ws-muted">{accounts.length === 0 ? "Add the accounts you want Nimble to check." : "Add another subscription, including more than one Codex account."}</span>
         <button ref={addButton} type="button" className="btn sm" onClick={(event) => openFrom(event, { kind: "add" })}>Add account</button>
       </div>
+      <p className="ai-usage-privacy"><Icon name="check" /><span>Nimble checks only the accounts you add, and only while a bar shows AI usage. These settings apply on every display.</span></p>
       {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
       {dialogue?.kind === "add" && (
         <Dialog top title="Add account" onClose={() => setDialogue(null)}>
@@ -262,6 +261,6 @@ export function AiUsageChoices({ accountsOnly = false }: { accountsOnly?: boolea
           onRemove={() => remove(open)} onReconnect={() => setDialogue({ kind: "codex", reconnect: open })}
           onClose={() => setDialogue(null)} />
       )}
-    </Card>
+    </div>
   );
 }

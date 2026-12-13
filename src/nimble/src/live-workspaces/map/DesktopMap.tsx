@@ -27,6 +27,9 @@ export interface DesktopMapProps {
   onShowAway?: (show: boolean) => void;
   onOpen: (page: Page) => void;
   onMove?: (workspace: string, display: string) => void;
+  labels?: Record<string, { text: string; tag?: string }>;
+  shelf?: boolean;
+  bareWhenOff?: boolean;
 }
 
 const DEFAULT_ROOM = { board: 900, page: 700, limit: Infinity };
@@ -92,9 +95,10 @@ function thicker(room: Rect, bar: BarPreview, size: Size, magnify: number): Rect
   }
 }
 
-function Bar({ display, on, bars, magnify, onOpen }: {
+function Bar({ display, on, bare, bars, magnify, onOpen }: {
   display: Display;
   on: boolean;
+  bare: boolean;
   bars: BarPreview[];
   magnify: number;
   onOpen: DesktopMapProps["onOpen"];
@@ -103,6 +107,7 @@ function Bar({ display, on, bars, magnify, onOpen }: {
   const label = on ? `Workspace bar on ${display.name}` : `Workspace bar is off on ${display.name}`;
   const button = (style?: CSSProperties) => <button type="button" className="map-part dd-bar-body" aria-label={label} title={label} style={style}
     onClick={() => onOpen({ kind: "displays", display: display.id, part: "bar" })} />;
+  if (!on && bare) return null;
   if (!on) return <div className="dd-bar off" style={{ height: `${BAR_POINTS * 100 / size.height}%` }}>{button()}</div>;
   if (!bars.length) return null;
   return <>
@@ -111,7 +116,9 @@ function Bar({ display, on, bars, magnify, onOpen }: {
   </>;
 }
 
-export default function DesktopMap({ status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove }: DesktopMapProps) {
+export default function DesktopMap({
+  status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove, labels, shelf = true, bareWhenOff = false,
+}: DesktopMapProps) {
   const away = showAway ? remembered : [];
   const board = useRef<HTMLElement>(null);
   const dragging = useRef<string | null>(null);
@@ -209,9 +216,9 @@ export default function DesktopMap({ status, rows, tiling, selected, workspace =
       <div className="dk-row" style={{ gap }}>
         {displays.map((display, index) => {
           const size = displaySize(display);
-          const shelf = shown.filter(({ at }) => at.display?.id === display.id);
-          const active = shelf.find(({ at }) => at.state?.focused) ?? shelf.find(({ at }) => at.state?.active);
-          const chosen = workspace ? shelf.find(({ row }) => row.name === workspace) : undefined;
+          const here = shown.filter(({ at }) => at.display?.id === display.id);
+          const active = here.find(({ at }) => at.state?.focused) ?? here.find(({ at }) => at.state?.active);
+          const chosen = workspace ? here.find(({ row }) => row.name === workspace) : undefined;
           const showing = chosen ?? active;
           const barHere = bar?.displays.find(({ id }) => id === display.id);
           const bars = bar?.enabled ? barHere?.bars ?? [] : [];
@@ -227,7 +234,7 @@ export default function DesktopMap({ status, rows, tiling, selected, workspace =
                     aria-pressed={display.id === selected && !workspace} onClick={() => onOpen({ kind: "displays", display: display.id })} />
                   <div className="dd-screen">
                     {barHere?.notched && !bars.length && <span className="dd-notch" />}
-                    {bar && <Bar display={display} on={bar.enabled} bars={bars} magnify={magnify} onOpen={onOpen} />}
+                    {bar && <Bar display={display} on={bar.enabled} bare={bareWhenOff} bars={bars} magnify={magnify} onOpen={onOpen} />}
                     <div className="dd-area" style={place({
                       x: free.x * 100 / size.width, y: free.y * 100 / size.height, width: free.width * 100 / size.width, height: free.height * 100 / size.height,
                     })}>
@@ -239,10 +246,11 @@ export default function DesktopMap({ status, rows, tiling, selected, workspace =
                 {display.builtIn ? <span className="dd-base" aria-hidden="true" /> : <span className="dd-stand" aria-hidden="true"><i /><b /></span>}
               </div>
               <div className="dk-label"><strong>{display.name}</strong>{display.primary && <span className="map-tag">Main</span>}
-                <small>{layoutTitle((live ? showing?.at.state?.activeLayout : undefined) ?? layout)}</small></div>
-              <ul className="map-shelf" aria-label={`Workspaces on ${display.name}`}>
-                {shelf.length ? shelf.map((entry) => chip(entry, false)) : <li className="dk-none">No Workspaces</li>}
-              </ul>
+                <small>{labels?.[display.id]?.text ?? layoutTitle((live ? showing?.at.state?.activeLayout : undefined) ?? layout)}</small>
+                {labels?.[display.id]?.tag && <span className="map-tag warn">{labels[display.id].tag}</span>}</div>
+              {shelf && <ul className="map-shelf" aria-label={`Workspaces on ${display.name}`}>
+                {here.length ? here.map((entry) => chip(entry, false)) : <li className="dk-none">No Workspaces</li>}
+              </ul>}
             </div>
           );
         })}

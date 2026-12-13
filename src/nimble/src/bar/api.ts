@@ -290,11 +290,6 @@ export type CapsuleId = "frontApp" | "workspaces" | "cpu" | "memory" | "ai" | "b
 export type CapsuleZone = "start" | "centre" | "end";
 export type DisplayKind = "notched" | "builtin" | "external" | "ultrawide";
 
-export interface BarNumbers {
-  numbers: number[];
-  current: number;
-}
-
 export interface BarSettingsStatus {
   enabled: boolean;
   menuBarAutoHide: boolean;
@@ -308,20 +303,8 @@ export interface BarSettingsStatus {
   /** The capsules this system draws. */
   capsules: CapsuleId[];
   displays: BarDisplayStatus[];
-  /** @deprecated The old Workspace bar page only. */
+  /** Displays that aren't connected but still have saved bar settings. */
   kept?: string[];
-  /** @deprecated The old Workspace bar page only. */
-  keptDisplays?: { id: string; name: string; preset?: string; builtIn?: boolean; kind?: string }[];
-  /** @deprecated The old Workspace bar page only. */
-  preset?: string;
-  /** @deprecated The old Workspace bar page only. */
-  barPresets?: BarPresetSummary[];
-  /** @deprecated The old Workspace bar page only. */
-  rules?: BarPresetRules;
-  /** @deprecated The old Workspace bar page only. */
-  shared?: Record<string, Record<string, unknown>>;
-  /** @deprecated The old Workspace bar page only. */
-  created?: string;
 }
 
 export interface PresetPlacement {
@@ -365,64 +348,9 @@ export interface WhatShows {
   zone: CapsuleZone;
 }
 
-export interface BarPresetRules {
-  notched: string;
-  builtin: string;
-  external: string;
-  ultrawide: string;
-}
-
-export interface BarPresetSummary {
-  id: string;
-  name: string;
-  builtIn: boolean;
-  /** Every capsule the preset's bars show. */
-  capsules?: string[];
-  /** The capsules whose shared settings this preset overrides. */
-  overridden?: string[];
-  /** The values of those overrides, by capsule. */
-  overrides?: Record<string, Record<string, unknown>>;
-  /** Each bar: where it sits and the capsules in its zones. */
-  bars?: PresetBar[];
-  /** The preset's glass, type and motion. */
-  style?: Partial<StoredPreset>;
-}
-
-export type BarEdge = "top" | "bottom" | "left" | "right" | "outer";
-export type BarLength = "floating" | "full" | "islands" | "fit";
-
-export interface PresetBar {
-  edge: BarEdge;
-  length: BarLength;
-  thickness?: number;
-  gap?: number;
-  margin?: number;
-  radius?: number;
-  align?: "start" | "centre" | "end";
-  finish?: "plain" | "segments" | "curved";
-  fallback?: "left" | "right";
-  mainDisplayReadings?: boolean;
-  start?: string[];
-  centre?: string[];
-  end?: string[];
-}
-
 export interface PresetProblem {
   file: string;
   message: string;
-}
-
-export interface BarPresetEntry {
-  name: string;
-  readOnly: boolean;
-  values: StoredPreset;
-}
-
-export interface BarPresetChange {
-  select?: string;
-  save?: { name: string; values: StoredPreset };
-  rename?: { from: string; to: string };
-  delete?: string;
 }
 
 export interface BarDisplayStatus {
@@ -447,22 +375,6 @@ export interface BarDisplayStatus {
   bars: BarPreview[];
   /** By preset ID: the bars this display would show with that preset. */
   previews: Record<string, BarPreview[]>;
-  /** @deprecated The old Workspace bar page only. */
-  layout?: BarLayout | "auto";
-  /** @deprecated The old Workspace bar page only. */
-  widgets?: BarWidgetSetting[];
-  /** @deprecated The old Workspace bar page only. */
-  preset?: string;
-  /** @deprecated The old Workspace bar page only. */
-  showing?: string;
-  /** @deprecated The old Workspace bar page only. */
-  used?: string[];
-  /** @deprecated The old Workspace bar page only. */
-  area?: { x: number; y: number; width: number; height: number };
-  /** @deprecated The old Workspace bar page only. */
-  notchWidth?: number;
-  /** @deprecated The old Workspace bar page only. */
-  sides?: string[];
 }
 
 export interface BarDisplayRequest {
@@ -473,8 +385,6 @@ export interface BarDisplayRequest {
   widgets?: { id: CapsuleId; enabled: boolean }[];
   /** Clears the list, so the preset's default capsules apply. */
   resetWidgets?: boolean;
-  /** @deprecated The old Workspace bar page only. */
-  layout?: BarLayout | "auto";
 }
 
 export interface BarSettingsRequest {
@@ -488,18 +398,6 @@ export interface BarSettingsRequest {
   setDefault?: string;
   /** Opens the presets folder, creating it first. */
   revealPresetsFolder?: boolean;
-  /** @deprecated The old Workspace bar page only. */
-  preset?: BarPresetChange;
-  /** @deprecated The old Workspace bar page only. */
-  rules?: BarPresetRules;
-  /** @deprecated The old Workspace bar page only. */
-  presetFile?: { action: "duplicate"; id: string; name?: string } | { action: "rename"; id: string; name: string } | { action: "delete"; id: string }
-    | { action: "resetCapsule"; id: string; capsule?: string; field?: string }
-    | { action: "setCapsule"; id: string; capsule: string; settings: Record<string, unknown> }
-    | { action: "setBars"; id: string; bars: PresetBar[] }
-    | { action: "setStyle"; id: string; style: StoredPreset };
-  /** @deprecated The old Workspace bar page only. */
-  shared?: { capsule: string; settings: Record<string, unknown> | null };
 }
 
 export function barSettings(request: BarSettingsRequest = {}): Promise<BarSettingsStatus> {

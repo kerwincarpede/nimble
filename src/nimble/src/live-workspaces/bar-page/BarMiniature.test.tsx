@@ -43,4 +43,12 @@ describe("BarMiniature", () => {
     rerender(<BarMiniature size={HISENSE.size} bars={display(HISENSE.id).previews.rail} crop />);
     expect(miniature).toHaveAttribute("data-edge", "right");
   });
+
+  it("draws a tile's bar with the short clock and an icon-only front app, as the narrow bar does", () => {
+    mockCommands({});
+    const macbook = display(MACBOOK.id);
+    const { container } = render(<BarMiniature size={macbook.size} bars={macbook.previews.nimble} crop />);
+    expect(container.querySelector("main.workspace-bar")).toHaveClass("bar-narrow");
+    expect(container.querySelector(".bar-mini-screen")).toHaveStyle({ width: "720px", height: "450px" });
+  });
 });

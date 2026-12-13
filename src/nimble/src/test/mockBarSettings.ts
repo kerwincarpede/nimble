@@ -1,6 +1,6 @@
 import type {
   BarDisplay, BarDisplayStatus, BarPosition, BarPreview, BarSettingsRequest, BarSettingsStatus, BarShape, BarSide, CapsuleId, CapsuleZone,
-  DisplayKind, LayoutNoticeSettings, PresetSummary, WhatShows,
+  DisplayKind, LayoutNoticeSettings, PresetProblem, PresetSummary, WhatShows,
 } from "../bar/api";
 import { storedPreset, DEFAULT_PRESET, type StoredPreset } from "../bar/preset";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
@@ -66,6 +66,12 @@ export interface FakeDisplay {
   widgets?: { id: CapsuleId; enabled: boolean }[];
 }
 
+export interface FakePresetFile {
+  id: string;
+  name: string;
+  position: BarPosition;
+}
+
 export interface FakeBarSettings {
   enabled: boolean;
   menuBarAutoHide: boolean;
@@ -74,6 +80,30 @@ export interface FakeBarSettings {
   rules: Record<DisplayKind, { preset: string; position: BarPosition }>;
   displays: FakeDisplay[];
   kept: string[];
+  files?: FakePresetFile[];
+  problems?: PresetProblem[];
+  capsules?: CapsuleId[];
+}
+
+const TOP_ONLY = "This desktop shows the Workspace bar only at the top.";
+
+function fileStyle(file: FakePresetFile): FakeStyle {
+  return {
+    summary: {
+      id: file.id, name: file.name, blurb: "", source: "file", positions: [file.position], defaultPosition: file.position,
+      defaultCapsules: STYLES.nimble.summary.defaultCapsules, placeable: { [file.position]: { ok: true } }, fixedPosition: true,
+    },
+    zone: STYLES.nimble.zone,
+    look: { tint: 90, size: 1200 },
+  };
+}
+
+function stylesOf(setup: FakeBarSettings): FakeStyle[] {
+  return [...Object.values(STYLES), ...(setup.files ?? []).map(fileStyle)];
+}
+
+function styleOf(setup: FakeBarSettings, id: string): FakeStyle | undefined {
+  return stylesOf(setup).find(({ summary }) => summary.id === id);
 }
 
 const DEFAULT_RULES: FakeBarSettings["rules"] = {
@@ -120,7 +150,7 @@ export function topOnlySetup(): FakeBarSettings {
 
 function chosen(setup: FakeBarSettings, display: FakeDisplay) {
   const choice = display.own ?? setup.rules[display.kind];
-  const style = STYLES[choice.preset] ?? STYLES.nimble;
+  const style = styleOf(setup, choice.preset) ?? STYLES.nimble;
   const position = choice.position && style.summary.positions.includes(choice.position) ? choice.position : style.summary.defaultPosition;
   return { style, position };
 }
@@ -135,9 +165,9 @@ function sideOf(setup: FakeBarSettings, display: FakeDisplay, position: BarPosit
   return centre(display) <= rest ? "left" : "right";
 }
 
-function whatShows(display: FakeDisplay, style: FakeStyle): WhatShows[] {
-  const listed = display.widgets ?? style.summary.defaultCapsules.map((id) => ({ id, enabled: true }));
-  const rest = CAPSULES.filter((id) => !listed.some((entry) => entry.id === id)).map((id) => ({ id, enabled: false }));
+function whatShows(display: FakeDisplay, style: FakeStyle, capsules: CapsuleId[] = CAPSULES): WhatShows[] {
+  const listed = (display.widgets ?? style.summary.defaultCapsules.map((id) => ({ id, enabled: true }))).filter(({ id }) => capsules.includes(id));
+  const rest = capsules.filter((id) => !listed.some((entry) => entry.id === id)).map((id) => ({ id, enabled: false }));
   return [...listed, ...rest].map(({ id, enabled }) => ({ id, enabled, zone: style.zone(id) }));
 }
 
@@ -156,8 +186,9 @@ function shape(side: BarSide, thickness: number, shows: WhatShows[]): BarShape {
 }
 
 export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: string, position: BarPosition): BarPreview[] {
-  const style = STYLES[presetId] ?? STYLES.nimble;
-  const shows = whatShows(display, style);
+  const chosen = styleOf(setup, presetId) ?? STYLES.nimble;
+  const style = setup.topOnly && !chosen.summary.positions.includes("top") ? STYLES.nimble : chosen;
+  const shows = whatShows(display, style, setup.capsules);
   const side = sideOf(setup, display, position);
   const [width, height] = display.size;
   const notched = !!display.notch;
@@ -172,7 +203,7 @@ export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: 
     }
     return [make([0, 0, width, top + SHADOW_BELOW], { layout: "capsules" })];
   }
-  const thickness = style.summary.id === "rail" ? 44 : 28;
+  const thickness = style.summary.id === "rail" ? 44 : style.summary.source === "file" ? 32 : 28;
   if (side === "left" || side === "right") {
     return [make([side === "left" ? 0 : width - thickness, 0, thickness, height], { layout: side === "left" ? "rail-left" : "rail-right", shape: shape(side, thickness, shows) })];
   }
@@ -186,9 +217,10 @@ export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: 
 function displayStatus(setup: FakeBarSettings, display: FakeDisplay): BarDisplayStatus {
   const { style, position } = chosen(setup, display);
   const side = sideOf(setup, display, position);
-  const shows = whatShows(display, style);
+  const shows = whatShows(display, style, setup.capsules);
   const enabled = shows.filter((entry) => entry.enabled).map(({ id }) => id);
   const rule = setup.rules[display.kind];
+  const lands = setup.topOnly ? (style.summary.positions.includes("top") ? style.summary.name : "Nimble") : null;
   return {
     id: display.id, name: display.name, notched: !!display.notch, main: !!display.main, builtIn: !!display.builtIn,
     size: display.size, kind: display.kind,
@@ -196,18 +228,14 @@ function displayStatus(setup: FakeBarSettings, display: FakeDisplay): BarDisplay
     using: { preset: style.summary.id, position, side, explicit: !!display.own },
     defaultChoice: rule,
     whatShows: shows,
-    whatShowsDiffers: enabled.join() !== style.summary.defaultCapsules.join(),
-    fallback: setup.topOnly && position !== "top" ? `${desktopName()} shows this as a top bar.` : undefined,
-    bars: setup.enabled ? barsFor(setup, display, style.summary.id, position) : [],
-    previews: Object.fromEntries(Object.values(STYLES).map(({ summary }) => [
+    whatShowsDiffers: !!display.widgets && enabled.join() !== style.summary.defaultCapsules.filter((id) => (setup.capsules ?? CAPSULES).includes(id)).join(),
+    fallback: lands && position !== "top" ? `This desktop shows the Workspace bar only at the top, so this display uses ${lands} at the top.` : undefined,
+    bars: barsFor(setup, display, style.summary.id, position),
+    previews: Object.fromEntries(stylesOf(setup).map(({ summary }) => [
       summary.id,
       barsFor(setup, display, summary.id, summary.positions.includes(position) ? position : summary.defaultPosition),
     ])),
   };
-}
-
-function desktopName() {
-  return "GNOME";
 }
 
 export function barStatus(setup: FakeBarSettings): BarSettingsStatus {
@@ -216,12 +244,12 @@ export function barStatus(setup: FakeBarSettings): BarSettingsStatus {
     menuBarAutoHide: setup.menuBarAutoHide,
     layoutNotice: setup.layoutNotice,
     topOnly: setup.topOnly,
-    presets: Object.values(STYLES).map(({ summary }) => setup.topOnly ? {
+    presets: stylesOf(setup).map(({ summary }) => setup.topOnly ? {
       ...summary,
-      placeable: Object.fromEntries(summary.positions.map((position) => [position, position === "top" ? { ok: true } : { ok: false, reason: "GNOME places the bar at the top" }])),
+      placeable: Object.fromEntries(summary.positions.map((position) => [position, position === "top" ? { ok: true } : { ok: false, reason: TOP_ONLY }])),
     } : summary),
-    presetProblems: [],
-    capsules: CAPSULES,
+    presetProblems: setup.problems ?? [],
+    capsules: setup.capsules ?? CAPSULES,
     displays: setup.displays.map((display) => displayStatus(setup, display)),
     kept: setup.kept,
   };

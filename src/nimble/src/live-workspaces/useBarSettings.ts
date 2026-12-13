@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
-import { barSettings, type BarSettingsRequest, type BarSettingsStatus } from "../bar/api";
+import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type PresetSummary } from "../bar/api";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 
 export interface BarSettings {
@@ -11,14 +11,22 @@ export interface BarSettings {
   save: (request: BarSettingsRequest) => Promise<BarSettingsStatus | null>;
 }
 
+function changed(entry: BarDisplayStatus, { preset, position, widgets }: BarDisplayRequest, presets: PresetSummary[]): BarDisplayStatus {
+  let next = entry;
+  if (widgets) {
+    next = { ...next, whatShows: next.whatShows.map((row) => ({ ...row, enabled: widgets.find(({ id }) => id === row.id)?.enabled ?? row.enabled })) };
+  }
+  if (preset === "") return { ...next, own: undefined, using: { ...next.using, ...next.defaultChoice, explicit: false } };
+  if (preset === undefined && position === undefined) return next;
+  const id = preset ?? next.using.preset;
+  const at = position ?? (preset === undefined ? next.using.position : presets.find((entry) => entry.id === id)?.defaultPosition ?? next.using.position);
+  return { ...next, own: { preset: id, position: at }, using: { ...next.using, preset: id, position: at, explicit: true, arrangement: undefined } };
+}
+
 export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice }: BarSettingsRequest): BarSettingsStatus {
   const next = { ...status };
   if (enabled !== undefined) next.enabled = enabled;
-  if (display) {
-    const { id, layout, widgets, preset } = display;
-    const old = { ...(layout && { layout }), ...(widgets && { widgets }), ...(preset !== undefined && { preset }) };
-    next.displays = status.displays.map((entry) => (entry.id === id ? { ...entry, ...old } : entry));
-  }
+  if (display) next.displays = status.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.presets) : entry));
   if (layoutNotice) next.layoutNotice = layoutNotice;
   return next;
 }

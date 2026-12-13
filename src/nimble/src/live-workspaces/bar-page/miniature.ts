@@ -3,7 +3,7 @@ import type { BarDisplay, BarPreview, BarSide } from "../../bar/api";
 export type Size = [number, number];
 
 export const TILE_ASPECT: Size = [16, 10];
-export const TILE_CANVAS: Size = [2560, 1600];
+export const TILE_CANVAS: Size = [720, 450];
 
 export function edgeOf(display: BarDisplay): BarSide {
   if (display.layout === "rail-left") return "left";

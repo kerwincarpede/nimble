@@ -3,7 +3,8 @@ export type SharedPage = "layout" | "bar" | "focus" | "keys" | "rules" | "events
 export type Page =
   | { kind: "displays"; display: string | null; part?: "bar" }
   | { kind: "workspace"; workspace: string; index: number }
-  | { kind: SharedPage };
+  | { kind: Exclude<SharedPage, "bar"> }
+  | { kind: "bar"; display?: string };
 
 export const DISPLAYS: Page = { kind: "displays", display: null };
 

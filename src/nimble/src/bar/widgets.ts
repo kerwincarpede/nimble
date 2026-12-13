@@ -1,5 +1,4 @@
-import type { Platform } from "../runtime/types";
-import type { BarDisplayStatus, BarLayout, BarWidgetSetting } from "./api";
+import type { BarWidgetSetting } from "./api";
 
 export type WidgetGroup = "left" | "centre" | "right";
 
@@ -96,20 +95,4 @@ export function canMoveWidget(choices: WidgetChoice[], id: string, by: -1 | 1): 
 
 export function setWidgetEnabled(choices: WidgetChoice[], id: string, enabled: boolean): BarWidgetSetting[] {
   return choices.map((widget) => ({ id: widget.id, enabled: widget.id === id ? enabled : widget.enabled }));
-}
-
-export const BAR_LAYOUTS: { value: BarLayout; label: string }[] = [
-  { value: "capsules", label: "Capsules" },
-  { value: "centre-wing", label: "Centre wing" },
-  { value: "full", label: "Full bar" },
-  { value: "rail-left", label: "Left rail" },
-  { value: "rail-right", label: "Right rail" },
-];
-
-export function shownLayout(layout: BarDisplayStatus["layout"]): BarDisplayStatus["layout"] {
-  return layout === "auto" ? "capsules" : layout;
-}
-
-export function barLayouts(platform: Platform, wayland: boolean): typeof BAR_LAYOUTS {
-  return platform === "linux" && wayland ? BAR_LAYOUTS.filter((layout) => !layout.value.startsWith("rail-")) : BAR_LAYOUTS;
 }
