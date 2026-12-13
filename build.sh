@@ -11,6 +11,8 @@ DOCS="$ROOT/src/nimble-docs"
 MANIFEST="src-tauri/Cargo.toml"
 FRESH="$ROOT/.nimble-fresh"
 ACTIONS=" help setup dev build lint fmt test check perf docs docs-dev clean "
+# The desktop tests need this feature, so clippy --all-targets skips them.
+DESKTOP_TESTS=(--features desktop-tests --bin nimble --example test-windows --test desktop)
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   BOLD=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; RESET=$'\033[0m'
@@ -37,7 +39,8 @@ ${BOLD}Set up and run${RESET}
   clean                 Remove build output, coverage, saved benchmark runs and .nimble-fresh/
 
 ${BOLD}Check${RESET}
-  lint                  ESLint, TypeScript, the production bundle, rustfmt and Clippy
+  lint                  ESLint, TypeScript, the production bundle, rustfmt and Clippy,
+                        also on the desktop tests
   fmt                   Format the Rust code
   test [suite]          Run the frontend and Rust tests. Suites:
                           changed    only the tests related to your changes
@@ -184,6 +187,8 @@ action_lint() {
   cargo_app fmt --check
   step "Clippy"
   cargo_app clippy --all-targets -- -D warnings
+  step "Clippy on the desktop tests"
+  cargo_app clippy "${DESKTOP_TESTS[@]}" -- -D warnings
 }
 
 action_fmt() {
@@ -230,6 +235,7 @@ action_check() {
   run_check "Frontend tests with coverage" in_app npm run test:coverage
   run_check "Rust formatting" cargo_app fmt --check
   run_check "Clippy" cargo_app clippy --all-targets -- -D warnings
+  run_check "Clippy on the desktop tests" cargo_app clippy "${DESKTOP_TESTS[@]}" -- -D warnings
   run_check "Rust tests" cargo_app test
 
   printf '\n%sCheck summary%s\n' "$BOLD" "$RESET"

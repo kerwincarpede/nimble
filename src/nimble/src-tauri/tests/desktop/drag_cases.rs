@@ -660,6 +660,8 @@ pub fn keys_without_a_managed_window() -> Result<(), String> {
     )
 }
 
+// Only X11 runs this case; see cases.rs.
+#[cfg(target_os = "linux")]
 pub fn workspace_change_mid_drag() -> Result<(), String> {
     let mut desk = Desk::open("", false)?;
     let (left, right) = (desk.left, desk.right);

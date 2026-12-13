@@ -13,7 +13,7 @@ is not a pre-release). The rolling `edge` release is never chosen.
 
 Prints `id=`, `tag=` and `version=` lines for $GITHUB_OUTPUT, and writes
 the release's notes to --body without the "Edge build" paragraph that
-release.yml put at their top.
+main.yml put at their top.
 """
 
 import argparse
@@ -25,7 +25,7 @@ from pathlib import Path
 # Release tags: "v1.2.3". The rolling "edge" release is not one.
 VERSION_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
-# The paragraph release.yml opens an Edge release's notes with.
+# The paragraph main.yml opens an Edge release's notes with.
 EDGE_NOTE = "**Edge build.**"
 
 
