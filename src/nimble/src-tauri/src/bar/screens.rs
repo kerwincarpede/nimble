@@ -379,7 +379,6 @@ fn rect(frame: Frame) -> Rect {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn choose(
     saved: &BarSettings,
     catalogue: &Catalogue,
