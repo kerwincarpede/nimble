@@ -651,6 +651,7 @@ pub(crate) fn on_theme_changed<R: Runtime>(app: &AppHandle<R>, dark: bool) {
 fn publish<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(target_os = "windows")]
     {
+        let _ = app;
         let (seq, dark, windows_entries) = {
             let mut inner = lock();
             let dark = is_dark();
