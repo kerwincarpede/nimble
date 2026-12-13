@@ -386,9 +386,9 @@
 .wp-try-tile { display: grid; gap: 6px; justify-items: center; padding: 8px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 11px; cursor: pointer; }
 .wp-try-tile[aria-pressed="true"] { border-color: var(--accent, #4b62e3); background: color-mix(in srgb, var(--accent, #4b62e3) 14%, transparent); }
 .wp-try-mini { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 4px; background: linear-gradient(135deg, #d3a7ae, #6378bd); }
-.wp-scope { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
-.wp-scope h4 { margin: 0; }
-.wp-scope > .btn:not(.sm) { display: grid; justify-items: start; text-align: start; height: auto; padding: 8px 12px; }
+.wp-scope-ask { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.wp-scope-ask h4 { margin: 0; }
+.wp-scope-ask > .btn:not(.sm) { display: grid; justify-items: start; text-align: start; height: auto; padding: 8px 12px; }
 .wp-used-before { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 .wp-used-before h3 { margin: 0; font-size: 13px; }
 .wp-used-before ul { display: flex; gap: 16px; margin: 0; padding: 0; list-style: none; }

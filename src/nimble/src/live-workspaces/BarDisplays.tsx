@@ -428,7 +428,7 @@ export function ScopeDialog({ name, display, onEvery, onOnly, onCancel }: {
     window.addEventListener("keydown", close, true);
     return () => window.removeEventListener("keydown", close, true);
   }, [onCancel]);
-  return <div className="wp-scope" role="dialog" aria-label={`Use ${name} on…`}>
+  return <div className="wp-scope-ask" role="dialog" aria-label={`Use ${name} on…`}>
     <h4>Use {name} on…</h4>
     <button type="button" className="btn" onClick={onEvery}>
       <b>{EVERY[kindOf(display)]}</b><span className="ws-muted">Updates the rule and clears this display’s override.</span>
