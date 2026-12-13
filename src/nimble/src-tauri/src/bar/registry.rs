@@ -491,18 +491,27 @@ pub(super) fn label(id: &str) -> String {
     format!("bar-{}", label_id(id))
 }
 
+/// The window label of a display's bar after its first: `bar-<id>:bar<n>`.
+/// The colon keeps it apart from another display's ID ending in a number.
+pub(super) fn extra_label(id: &str, bar: usize) -> String {
+    format!("bar-{}:bar{bar}", label_id(id))
+}
+
 pub(super) fn tab_label(id: &str) -> String {
     format!("bar-{}-tab", label_id(id))
 }
 
 pub(super) fn has_workspace_tab(display: &Display) -> bool {
-    Layout::parse(display.layout).is_some_and(Layout::is_rail)
+    display.bar == 0
+        && Layout::parse(display.layout).is_some_and(Layout::is_rail)
         && super::shows_workspaces(&display.widgets)
 }
 
 pub(super) fn label_for(display: &Display) -> String {
     if display.layout == Layout::NotchTab.name() {
         tab_label(&display.id)
+    } else if display.bar > 0 {
+        extra_label(&display.id, display.bar)
     } else {
         label(&display.id)
     }
@@ -518,8 +527,13 @@ pub(super) fn keyboard_sibling(label: &str) -> Option<String> {
     label.starts_with("bar-").then(|| format!("{label}-tab"))
 }
 
+/// Whether `label` is a display's first bar: not its Workspace tab and not
+/// one of its preset's further bars.
 pub(super) fn display_label_is_bar(label: &str) -> bool {
-    !label.ends_with("-tab")
+    let extra = label.rsplit_once(":bar").is_some_and(|(_, index)| {
+        !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    !label.ends_with("-tab") && !extra
 }
 
 pub(super) fn steps_aside(label: &str, aside: Option<&str>) -> bool {
@@ -582,6 +596,7 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         fallback: None,
         primary: false,
         window_sides: None,
+        bar: 0,
         area: [0.0; 4],
     };
     (
@@ -1104,6 +1119,7 @@ mod tests {
             bar_preset: String::new(),
             fallback: None,
             window_sides: None,
+            bar: 0,
             area: [0.0; 4],
         };
         let mut tab = rail.clone();
@@ -1206,6 +1222,7 @@ mod tests {
                 bar_preset: String::new(),
                 fallback: None,
                 window_sides: None,
+                bar: 0,
                 area: [0.0; 4],
             };
         let mut registry = Registry::default();
@@ -1404,5 +1421,10 @@ mod tests {
             "bar-37D8832A-2D66-02CA-B9F7-8F30A301B230"
         );
         assert_eq!(super::tab_label("a{b}"), "bar-a_b_-tab");
+        assert_eq!(super::extra_label("a{b}", 1), "bar-a_b_:bar1");
+        assert!(super::display_label_is_bar("bar-a"));
+        assert!(super::display_label_is_bar("bar-a:bar"));
+        assert!(!super::display_label_is_bar("bar-a-tab"));
+        assert!(!super::display_label_is_bar("bar-a:bar1"));
     }
 }

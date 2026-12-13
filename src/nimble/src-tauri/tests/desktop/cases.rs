@@ -333,6 +333,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
+        "X11 top and bottom bars on one display each reserve their edge",
+        x11_top_and_bottom_bars,
+    ),
+    #[cfg(target_os = "linux")]
+    (
         "X11 bar gives the keyboard back however its panel closes",
         x11_bar_keyboard,
     ),
@@ -1935,7 +1940,18 @@ fn outer_rail_reserves_a_side() -> Result<(), String> {
     if state["leftover"] != false {
         return Err(format!("Space is reserved that no bar holds: {state}"));
     }
-    let panels = state["panels"].as_array().cloned().unwrap_or_default();
+    // A rail showing Workspaces keeps them in its own tab window, which is
+    // not the rail and is left out here.
+    let panels: Vec<Value> = state["panels"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|panel| panel["layout"] != json!("notch-tab"))
+        .collect();
+    if panels.is_empty() {
+        return Err(format!("No rail shows: {state}"));
+    }
     for panel in &panels {
         let layout = panel["layout"].as_str().unwrap_or_default();
         if !matches!(layout, "rail-left" | "rail-right") {
@@ -3149,7 +3165,19 @@ fn x11_outer_rails() -> Result<(), String> {
     )?;
     wait_until("both displays show a rail", || {
         let panels = bar_panels(&mut nimble)?;
-        Ok(panels.len() == 2 && panels.iter().all(|panel| panel["shown"] == json!(true)))
+        // Each rail may also show its Workspace tab, which is not a rail.
+        let rails = panels
+            .iter()
+            .filter(|panel| {
+                matches!(panel["layout"].as_str(), Some("rail-left" | "rail-right"))
+                    && panel["shown"] == json!(true)
+            })
+            .count();
+        if rails == 2 {
+            Ok(true)
+        } else {
+            Err(format!("The displays show these bars: {panels:?}"))
+        }
     })?;
     wait_until(
         "each rail reserves the side away from the other display",
@@ -3197,6 +3225,48 @@ fn x11_outer_rails() -> Result<(), String> {
     })?;
     nimble.stop()?;
     wait_until("stopping Nimble gives both sides back", || {
+        Ok(system.struts(BAR).is_empty())
+    })
+}
+
+/// A display shows both bars of Top and bottom, each in its own window with
+/// its own strut, so tiled windows keep clear of both.
+#[cfg(target_os = "linux")]
+fn x11_top_and_bottom_bars() -> Result<(), String> {
+    const TOP: usize = 2;
+    const BOTTOM: usize = 3;
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar_settings(
+        "[bar.rules]\nexternal = \"top-and-bottom\"\n",
+        &[("NIMBLE_TEST_X11_DISPLAYS", "ONE=1280x800+0+0")],
+    )?;
+    wait_until("the display shows a top bar and a bottom bar", || {
+        let panels = bar_panels(&mut nimble)?;
+        let layouts: Vec<_> = panels
+            .iter()
+            .filter(|panel| panel["displayId"] == json!("ONE") && panel["shown"] == json!(true))
+            .map(|panel| panel["layout"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        if layouts.len() == 2
+            && layouts.contains(&"full".to_owned())
+            && layouts.contains(&"bottom".to_owned())
+        {
+            Ok(true)
+        } else {
+            Err(format!("The display shows these bars: {panels:?}"))
+        }
+    })?;
+    wait_until("the desktop holds a strut for each bar", || {
+        let struts = system.struts(BAR);
+        let sides = |side: usize| struts.iter().filter(|strut| strut[side] > 0).count();
+        if sides(TOP) == 1 && sides(BOTTOM) == 1 {
+            Ok(true)
+        } else {
+            Err(format!("The bar windows have these struts: {struts:?}"))
+        }
+    })?;
+    nimble.stop()?;
+    wait_until("stopping Nimble gives both edges back", || {
         Ok(system.struts(BAR).is_empty())
     })
 }

@@ -581,7 +581,9 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
         if MainThreadMarker::new().is_some() {
             let found = screens(&handle, &BarSettings::default(), false)
                 .into_iter()
-                .filter(|screen| screen.display.layout != Layout::NotchTab.name())
+                .filter(|screen| {
+                    screen.display.layout != Layout::NotchTab.name() && screen.display.bar == 0
+                })
                 .map(|screen| {
                     (
                         screen.display.id,

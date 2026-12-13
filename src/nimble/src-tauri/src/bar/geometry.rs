@@ -240,23 +240,31 @@ pub fn fallback_reason(bars: &[Bar], desktop: Desktop) -> Option<String> {
     })
 }
 
-/// Why a display shows `bars` as one floating top bar, when the bar windows
-/// can draw only one bar per display along the top or a side: several bars,
-/// or a fit-to-content bar it cannot size. `first` is where the first bar
-/// resolved on this display.
-pub fn unplaced_reason(bars: &[Bar], first: Side) -> Option<String> {
-    let bar = bars.first()?;
-    if bars.len() > 1 {
-        Some("Nimble shows one bar per display for now, so this display shows only the preset's first bar.".into())
-    } else if bar.length == Length::Fit && first.is_vertical() {
-        Some("Nimble runs a fit-to-content side bar along its whole edge for now.".into())
-    } else if bar.length == Length::Fit && first == Side::Bottom {
-        Some("Nimble runs a fit-to-content bottom bar along its whole edge for now.".into())
-    } else if bar.length == Length::Fit && bar.align != Align::Centre {
-        Some("Nimble centres a fit-to-content bar at the top for now.".into())
-    } else {
-        None
+/// Why a display cannot draw one of `bars` as planned: a fit-to-content bar
+/// it cannot size, or a second bar on an edge another bar already holds.
+/// `sides` is where each bar resolved on this display.
+pub fn unplaced_reason(bars: &[Bar], sides: &[Side]) -> Option<String> {
+    for (index, (bar, side)) in bars.iter().zip(sides).enumerate() {
+        if sides[..index].contains(side) {
+            return Some(
+                "Two of this preset's bars land on the same edge here, so this display shows only the first.".into(),
+            );
+        }
+        if bar.length == Length::Fit && side.is_vertical() {
+            return Some(
+                "Nimble runs a fit-to-content side bar along its whole edge for now.".into(),
+            );
+        }
+        if bar.length == Length::Fit && *side == Side::Bottom {
+            return Some(
+                "Nimble runs a fit-to-content bottom bar along its whole edge for now.".into(),
+            );
+        }
+        if bar.length == Length::Fit && bar.align != Align::Centre {
+            return Some("Nimble centres a fit-to-content bar at the top for now.".into());
+        }
     }
+    None
 }
 
 /// A side bar stacks its content: the clock shows hours over minutes.
@@ -465,18 +473,21 @@ mod tests {
     fn a_display_says_when_it_cannot_draw_a_preset_as_planned() {
         let top = bar(Edge::Top, Length::Floating);
         let bottom = bar(Edge::Bottom, Length::Floating);
-        assert_eq!(unplaced_reason(std::slice::from_ref(&top), Side::Top), None);
         assert_eq!(
-            unplaced_reason(&[bar(Edge::Left, Length::Full)], Side::Left),
+            unplaced_reason(std::slice::from_ref(&top), &[Side::Top]),
             None
         );
         assert_eq!(
-            unplaced_reason(std::slice::from_ref(&bottom), Side::Bottom),
+            unplaced_reason(&[bar(Edge::Left, Length::Full)], &[Side::Left]),
+            None
+        );
+        assert_eq!(
+            unplaced_reason(std::slice::from_ref(&bottom), &[Side::Bottom]),
             None,
             "a bottom bar is placed on the bottom edge"
         );
         assert_eq!(
-            unplaced_reason(&[bar(Edge::Top, Length::Fit)], Side::Top),
+            unplaced_reason(&[bar(Edge::Top, Length::Fit)], &[Side::Top]),
             None,
             "a centred fit-to-content top bar is the content-sized pill"
         );
@@ -484,14 +495,21 @@ mod tests {
             align: Align::Start,
             ..bar(Edge::Top, Length::Fit)
         };
-        assert!(unplaced_reason(&[start], Side::Top).is_some());
-        assert!(unplaced_reason(&[bar(Edge::Left, Length::Fit)], Side::Left).is_some());
-        assert!(
-            unplaced_reason(&[top, bottom], Side::Top)
-                .unwrap()
-                .contains("first bar")
+        assert!(unplaced_reason(&[start], &[Side::Top]).is_some());
+        assert!(unplaced_reason(&[bar(Edge::Left, Length::Fit)], &[Side::Left]).is_some());
+        assert_eq!(
+            unplaced_reason(&[top.clone(), bottom], &[Side::Top, Side::Bottom]),
+            None,
+            "a display shows several bars on different edges"
         );
-        assert_eq!(unplaced_reason(&[], Side::Top), None);
+        let outer = bar(Edge::Outer, Length::Full);
+        assert!(
+            unplaced_reason(&[top, outer], &[Side::Top, Side::Top])
+                .unwrap()
+                .contains("same edge"),
+            "an outer bar that lands on another bar's edge is left out"
+        );
+        assert_eq!(unplaced_reason(&[], &[]), None);
     }
 
     #[test]

@@ -77,6 +77,10 @@ pub(crate) struct Display {
     /// width and height in the system's own points.
     #[serde(skip)]
     area: [f64; 4],
+    /// Which of its preset's bars this is: 0 for the first, which also
+    /// carries the display's Workspace tab.
+    #[serde(skip)]
+    bar: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

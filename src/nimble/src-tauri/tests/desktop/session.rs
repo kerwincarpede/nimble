@@ -715,7 +715,13 @@ impl Terminal {
 pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tiles\"\nzoneLayout = \"thirds\"\naccordionPadding = 30\n\n[workspaces]\noverlay = \"\"\n\n[[workspaces.named]]\nname = \"1\"\n\n[[workspaces.named]]\nname = \"2\"\n";
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-const BAR_ON: &str = "\n[bar]\nenabled = true\n";
+const BAR_ON: &str = "\n[bar]\nenabled = true\n\n[bar.rules]\nnotched = \"floating-bar\"\nbuiltin = \"floating-bar\"\nexternal = \"floating-bar\"\nultrawide = \"floating-bar\"\n";
+
+/// Pins every kind of display to the Floating bar preset, so the cases that
+/// expect a top bar keep one whether a virtual display counts as external or
+/// built-in, and whatever the default rules are.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const FLOATING_BAR: &str = "[bar.rules]\nnotched = \"floating-bar\"\nbuiltin = \"floating-bar\"\nexternal = \"floating-bar\"\nultrawide = \"floating-bar\"\n";
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 impl Nimble {
@@ -981,22 +987,12 @@ impl Nimble {
     /// Starts Nimble with the Workspace bar turned on.
     #[cfg(target_os = "windows")]
     pub fn start_with_bar() -> Result<Self, String> {
-        let home = new_home()?;
-        let settings = home.join(".config").join("nimble").join("settings.toml");
-        let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
-        fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
-            .map_err(|error| error.to_string())?;
-        Self::start_home(home, &[])
+        Self::start_with_bar_settings(FLOATING_BAR, &[])
     }
 
     #[cfg(target_os = "linux")]
     pub fn start_with_bar(env: &[(&str, &str)]) -> Result<Self, String> {
-        let home = new_home()?;
-        let settings = home.join(".config").join("nimble").join("settings.toml");
-        let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
-        fs::write(&settings, format!("[bar]\nenabled = true\n\n{current}"))
-            .map_err(|error| error.to_string())?;
-        Self::start_home(home, env)
+        Self::start_with_bar_settings(FLOATING_BAR, env)
     }
 
     /// Starts Nimble with the bar on and `more` settings after `[bar]`, such
