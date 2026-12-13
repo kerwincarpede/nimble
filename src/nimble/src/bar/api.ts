@@ -279,12 +279,23 @@ export interface BarSettingsStatus {
   barPresets?: BarPresetSummary[];
   /** Files in presets/ that Nimble skipped, with why. */
   presetProblems?: PresetProblem[];
+  /** The preset each kind of display uses unless it chooses one. */
+  rules?: BarPresetRules;
+}
+
+export interface BarPresetRules {
+  notched: string;
+  builtin: string;
+  external: string;
+  ultrawide: string;
 }
 
 export interface BarPresetSummary {
   id: string;
   name: string;
   builtIn: boolean;
+  /** Every capsule the preset's bars show. */
+  capsules?: string[];
 }
 
 export interface PresetProblem {
@@ -311,16 +322,20 @@ export interface BarDisplayStatus {
   notched: boolean;
   layout: BarLayout | "auto";
   widgets: BarWidgetSetting[];
+  /** The bar preset chosen for this display; missing while it follows its rule. */
+  preset?: string;
 }
 
 export interface BarSettingsRequest {
   enabled?: boolean;
   openMenuBarSettings?: boolean;
-  display?: { id: string; layout?: BarLayout | "auto"; widgets?: BarWidgetSetting[] };
+  /** `preset: ""` makes the display follow its rule again. */
+  display?: { id: string; layout?: BarLayout | "auto"; widgets?: BarWidgetSetting[]; preset?: string };
   preset?: BarPresetChange;
   layoutNotice?: LayoutNoticeSettings;
   /** Deletes one display's bar settings. */
   forget?: string;
+  rules?: BarPresetRules;
 }
 
 export function barSettings(request: BarSettingsRequest = {}): Promise<BarSettingsStatus> {

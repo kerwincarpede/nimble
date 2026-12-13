@@ -564,6 +564,10 @@ fn display_areas(mtm: MainThreadMarker) -> (Vec<DisplayArea>, f64) {
                 notch_right,
                 primary: index == 0,
                 full_screen,
+                built_in: core_graphics::display::CGDisplay::new(crate::workspace::screen_number(
+                    &screen,
+                )?)
+                .is_builtin(),
             })
         })
         .collect();

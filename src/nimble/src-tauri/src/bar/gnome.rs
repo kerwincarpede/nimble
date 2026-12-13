@@ -372,6 +372,7 @@ fn plan(displays: &[model::Display], saved: &BarSettings, ai_configured: bool) -
             notch_right: 0.0,
             primary: display.primary,
             full_screen: display.fullscreen,
+            built_in: super::bar_presets::is_built_in_connector(&display.id),
         })
         .collect();
     let saved = layer_shell::top_only(saved);

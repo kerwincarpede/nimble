@@ -149,6 +149,9 @@ pub(super) struct DisplayArea {
     pub notch_right: f64,
     pub primary: bool,
     pub full_screen: bool,
+    /// Whether this is the computer's own screen, from a platform signal
+    /// rather than the display's name, which can be translated.
+    pub built_in: bool,
 }
 
 /// Where a bar window sits relative to the system's own menu bar.

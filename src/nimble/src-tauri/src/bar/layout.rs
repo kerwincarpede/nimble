@@ -196,31 +196,47 @@ pub(super) fn geometry_with_row(
 }
 
 /// A rail `thickness` wide that keeps tiled windows `gap` further away, for a
-/// side bar from a preset. Other layouts are left as they are.
-pub(super) fn fit_rail(
-    geometry: Geometry,
-    layout: Layout,
-    visible: Frame,
-    thickness: f64,
-    gap: f64,
-) -> Geometry {
+/// side bar from a preset. A floating rail stands `margin` off its edge and
+/// the display's top and bottom; a full-length one passes 0. Other layouts
+/// are left as they are.
+pub(super) fn fit_rail(geometry: Geometry, layout: Layout, visible: Frame, rail: Rail) -> Geometry {
     let Geometry {
         mut frame,
         mut reservation,
     } = geometry;
+    let Rail {
+        thickness,
+        gap,
+        margin,
+    } = rail;
+    if layout.is_rail() && margin > 0.0 {
+        let height = (frame.height - 2.0 * margin).max(thickness);
+        frame.y += (frame.height - height) / 2.0;
+        frame.height = height;
+    }
     match layout {
         Layout::RailLeft => {
+            frame.x = visible.x + margin;
             frame.width = thickness;
             reservation.left = Some((frame.x + thickness + gap).ceil() as i32);
         }
         Layout::RailRight => {
-            frame.x = visible.x + visible.width - thickness;
+            frame.x = visible.x + visible.width - margin - thickness;
             frame.width = thickness;
             reservation.right = Some((frame.x - gap).floor() as i32);
         }
         _ => {}
     }
     Geometry { frame, reservation }
+}
+
+/// A side bar's size from its preset, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Rail {
+    pub thickness: f64,
+    pub gap: f64,
+    /// How far a floating rail stands off its edges; 0 for full length.
+    pub margin: f64,
 }
 
 pub(super) fn centre_wing_limit(row: Frame, visible: Frame, notch_offset: f64) -> Frame {
@@ -521,14 +537,19 @@ mod tests {
         assert_eq!(external.frame.height, CAPSULE_ROW + SHADOW_BELOW);
         let tall = geometry_with_row(Layout::Capsules, MACBOOK, MACBOOK, 38.0, 982.0, 48.0);
         let left = geometry_with_row(Layout::RailLeft, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
-        let fitted = fit_rail(left, Layout::RailLeft, MACBOOK, 44.0, 10.0);
+        let rail = Rail {
+            thickness: 44.0,
+            gap: 10.0,
+            margin: 0.0,
+        };
+        let fitted = fit_rail(left, Layout::RailLeft, MACBOOK, rail);
         assert_eq!(fitted.frame.width, 44.0);
         assert_eq!(
             fitted.reservation.left,
             Some((MACBOOK.x + 54.0).ceil() as i32)
         );
         let right = geometry_with_row(Layout::RailRight, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
-        let fitted = fit_rail(right, Layout::RailRight, MACBOOK, 44.0, 10.0);
+        let fitted = fit_rail(right, Layout::RailRight, MACBOOK, rail);
         assert_eq!(fitted.frame.x, MACBOOK.x + MACBOOK.width - 44.0);
         assert_eq!(
             fitted.reservation.right,
@@ -615,5 +636,27 @@ mod tests {
         let tab = geometry(Layout::NotchTab, MACBOOK, visible, 38.0, 982.0);
         assert_eq!(tab.frame.height, CAPSULE_ROW);
         assert_eq!(tab.reservation.top, None);
+    }
+
+    #[test]
+    fn a_floating_rail_stands_off_its_edge_and_keeps_windows_past_it() {
+        let rail = Rail {
+            thickness: 44.0,
+            gap: 8.0,
+            margin: 8.0,
+        };
+        let left = geometry_with_row(Layout::RailLeft, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let floating = fit_rail(left, Layout::RailLeft, MACBOOK, rail);
+        assert_eq!(floating.frame.x, MACBOOK.x + 8.0);
+        assert_eq!(floating.frame.y, left.frame.y + 8.0);
+        assert_eq!(floating.frame.height, left.frame.height - 16.0);
+        assert_eq!(floating.reservation.left, Some((MACBOOK.x + 60.0) as i32));
+        let right = geometry_with_row(Layout::RailRight, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let floating = fit_rail(right, Layout::RailRight, MACBOOK, rail);
+        assert_eq!(floating.frame.x, MACBOOK.x + MACBOOK.width - 52.0);
+        assert_eq!(
+            floating.reservation.right,
+            Some((MACBOOK.x + MACBOOK.width - 60.0) as i32)
+        );
     }
 }

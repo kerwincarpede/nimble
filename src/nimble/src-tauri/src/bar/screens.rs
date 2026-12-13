@@ -70,6 +70,7 @@ pub(super) fn plan(
                 notch_right,
                 primary,
                 full_screen,
+                built_in,
             } = area;
             let (notch_width, notch_offset) = if notch_height > 0.0 {
                 (
@@ -89,7 +90,7 @@ pub(super) fn plan(
                 saved,
                 &catalogue,
                 &choice,
-                (&name, notch_height > 0.0),
+                (built_in, notch_height > 0.0),
                 rect(full),
                 &others,
             );
@@ -103,9 +104,7 @@ pub(super) fn plan(
                 preset.capsule_row(notch_height > 0.0).ceil(),
             );
             let Geometry { frame, reservation } = match chosen.side_bar {
-                Some((thickness, gap)) => {
-                    layout::fit_rail(geometry, layout, visible, thickness, gap)
-                }
+                Some(rail) => layout::fit_rail(geometry, layout, visible, rail),
                 None => geometry,
             };
             let wing_limit = (layout == Layout::CentreWing)
@@ -178,8 +177,8 @@ pub(super) struct Chosen {
     /// A custom preset's own glass, type and motion.
     pub style: Option<Preset>,
     pub fallback: Option<String>,
-    /// A side bar's thickness and gap to windows, from the preset.
-    pub side_bar: Option<(f64, f64)>,
+    /// A side bar's thickness, gap to windows and margin, from the preset.
+    pub side_bar: Option<layout::Rail>,
 }
 
 fn rect(frame: Frame) -> Rect {
@@ -202,13 +201,13 @@ pub(super) fn choose(
     saved: &BarSettings,
     catalogue: &Catalogue,
     choice: &settings::DisplaySettings,
-    (name, notched): (&str, bool),
+    (built_in, notched): (bool, bool),
     screen: Rect,
     others: &[Rect],
 ) -> Chosen {
     let kind = if notched {
         DisplayKind::NotchedBuiltIn
-    } else if bar_presets::is_built_in_name(name) {
+    } else if built_in {
         DisplayKind::BuiltIn
     } else {
         DisplayKind::External
@@ -235,7 +234,15 @@ pub(super) fn choose(
         .bars
         .first()
         .filter(|_| layout.is_rail() && !saved_layout)
-        .map(|bar| (f64::from(bar.thickness), f64::from(bar.gap)));
+        .map(|bar| layout::Rail {
+            thickness: f64::from(bar.thickness),
+            gap: f64::from(bar.gap),
+            margin: if bar.length == Length::Full {
+                0.0
+            } else {
+                f64::from(bar.margin)
+            },
+        });
     if saved.top_only && layout.is_rail() {
         return Chosen {
             side_bar: None,
@@ -299,6 +306,7 @@ mod tests {
             notch_right: if notch { 670.0 } else { 0.0 },
             primary,
             full_screen: false,
+            built_in: false,
         }
     }
 
@@ -326,6 +334,7 @@ mod tests {
             notch_right: 0.0,
             primary: id == "left",
             full_screen: false,
+            built_in: false,
         }
     }
 
@@ -410,25 +419,44 @@ mod tests {
     }
 
     #[test]
-    fn built_in_displays_are_told_apart_by_name() {
+    fn built_in_displays_are_told_apart_by_the_platform_not_the_name() {
         let saved = BarSettings::default();
         let catalogue = bar_presets::current();
         let screen = rect(office()[0].full);
-        let kind = |name: &str, notched| {
+        let kind = |built_in, notched| {
             choose(
                 &saved,
                 &catalogue,
                 &Default::default(),
-                (name, notched),
+                (built_in, notched),
                 screen,
                 &[],
             )
             .id
         };
-        assert_eq!(kind("Built-in Retina Display", true), "notch");
-        assert_eq!(kind("Built-in Display", false), "floating-bar");
-        assert_eq!(kind("eDP-1", false), "floating-bar");
-        assert_eq!(kind("DELL U2723QE", false), "outer-rail");
+        assert_eq!(kind(true, true), "notch");
+        assert_eq!(kind(true, false), "floating-bar");
+        assert_eq!(kind(false, false), "outer-rail");
+    }
+
+    #[test]
+    fn a_windows_laptop_screen_keeps_its_top_bar_whatever_its_name() {
+        // Windows names a monitor by its GDI device or model and macOS
+        // translates its names; the platform's built-in signal decides.
+        let laptop = DisplayArea {
+            built_in: true,
+            ..placed("panel", r"\\.\DISPLAY1", 0.0, 1920.0)
+        };
+        let screens = plan_for(vec![laptop], &BarSettings::default());
+        assert_eq!(screens[0].display.bar_preset, "floating-bar");
+        assert_eq!(screens[0].display.layout, Layout::Capsules.name());
+        assert_eq!(screens[0].reservation.left, None);
+        let translated = DisplayArea {
+            built_in: true,
+            ..placed("mac", "Écran intégré", 0.0, 1920.0)
+        };
+        let screens = plan_for(vec![translated], &BarSettings::default());
+        assert_eq!(screens[0].display.bar_preset, "floating-bar");
     }
 
     fn plan_for(areas: Vec<DisplayArea>, saved: &BarSettings) -> Vec<Screen> {

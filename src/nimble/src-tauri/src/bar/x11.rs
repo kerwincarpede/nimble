@@ -240,6 +240,7 @@ impl BarWindows for X11<'_> {
                 notch_right: 0.0,
                 primary: area.primary,
                 full_screen: area.fullscreen,
+                built_in: super::bar_presets::is_built_in_connector(&area.id),
             })
             .collect();
         (areas, f64::from(*height) / self.scale)

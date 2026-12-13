@@ -301,5 +301,9 @@
   .nv { transition: none; }
 }
 
+.wp-bar-capsule-search { display: flex; margin: 0 0 8px; }
+.wp-bar-rules-title { margin: 14px 0 0; font-size: 12px; font-weight: 600; }
+.wp-bar-displays { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.wp-bar-displays li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .wp-bar-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .wp-bar-presets li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); }

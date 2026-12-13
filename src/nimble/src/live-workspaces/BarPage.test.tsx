@@ -474,3 +474,73 @@ it("lists the bar presets and names each preset file Nimble skipped", async () =
   expect(items.map((item) => item.textContent)).toEqual(["NotchBuilt-in", "Studio"]);
   expect(screen.getByText(/Nimble skipped/).closest("p")).toHaveTextContent("Nimble skipped presets/broken.toml: expected a table");
 });
+
+it("chooses a bar preset for one display and lets it follow its rule again", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  let preset: string | undefined;
+  mockCommands({
+    bar_settings: (request) => {
+      const display = request.display as { id: string; preset?: string } | undefined;
+      if (display) {
+        requests.push(display);
+        preset = display.preset || undefined;
+      }
+      return {
+        enabled: true, menuBarAutoHide: true,
+        displays: [{ id: "dell", name: "DELL U2723QE", notched: false, layout: "auto", widgets: [], preset }],
+        barPresets: [{ id: "outer-rail", name: "Outer rail", builtIn: true }, { id: "islands", name: "Islands", builtIn: true }],
+      };
+    },
+  });
+  render(page());
+  const dropdown = await screen.findByRole("combobox", { name: "Bar preset on DELL U2723QE" });
+  expect(dropdown).toHaveTextContent("Follow rule");
+  await choose(user, dropdown, "Islands");
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Bar preset on DELL U2723QE" })).toHaveTextContent("Islands"));
+  await choose(user, screen.getByRole("combobox", { name: "Bar preset on DELL U2723QE" }), "Follow rule");
+  await waitFor(() => expect(requests).toEqual([{ id: "dell", preset: "islands" }, { id: "dell", preset: "" }]));
+});
+
+it("changes the preset a kind of display uses", async () => {
+  const user = userEvent.setup();
+  let rules = { notched: "notch", builtin: "floating-bar", external: "outer-rail", ultrawide: "islands" };
+  mockCommands({
+    bar_settings: (request) => {
+      rules = (request.rules as typeof rules | undefined) ?? rules;
+      return {
+        enabled: true, menuBarAutoHide: true, displays: [], rules,
+        barPresets: [{ id: "outer-rail", name: "Outer rail", builtIn: true }, { id: "islands", name: "Islands", builtIn: true }],
+      };
+    },
+  });
+  render(page());
+  const external = await screen.findByRole("combobox", { name: "Preset for External" });
+  expect(external).toHaveTextContent("Outer rail");
+  await choose(user, external, "Islands");
+  await waitFor(() => expect(rules.external).toBe("islands"));
+  expect(rules.ultrawide).toBe("islands");
+  expect(screen.getByRole("combobox", { name: "Preset for External" })).toHaveTextContent("Islands");
+});
+
+it("searches the capsules and says how many presets use each and which reach the network", async () => {
+  const user = userEvent.setup();
+  mockCommands({
+    bar_settings: () => ({
+      enabled: true, menuBarAutoHide: true, displays: [],
+      barPresets: [
+        { id: "notch", name: "Notch", builtIn: true, capsules: ["frontApp", "aiUsage", "workspaces"] },
+        { id: "strip", name: "Strip", builtIn: true, capsules: ["workspaces", "clock"] },
+      ],
+    }),
+  });
+  render(page());
+  const list = await screen.findByRole("list", { name: "Capsules" });
+  const row = (name: string) => within(list).getByText(name).closest("li")!;
+  expect(row("Workspaces")).toHaveTextContent("In 2 presets");
+  expect(row("AI usage")).toHaveTextContent("Uses the network");
+  expect(row("AI usage")).toHaveTextContent("In 1 preset");
+  expect(row("Battery")).toHaveTextContent("In 0 presets");
+  await user.type(screen.getByRole("searchbox", { name: "Search capsules" }), "clo");
+  expect(within(list).getAllByRole("listitem").map((item) => item.firstChild?.textContent)).toEqual(["Clock"]);
+});

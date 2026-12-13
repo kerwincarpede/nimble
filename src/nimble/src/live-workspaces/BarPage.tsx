@@ -2,12 +2,14 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Fader, Switch } from "../app/controls";
 import { hasMenuBar, useHost } from "../app/platform";
 import { AiUsageChoices } from "../bar/AiUsageAccounts";
-import type { BarPresetSummary, LayoutNoticeSettings, LayoutNoticeStyle, PresetProblem } from "../bar/api";
+import Dropdown from "../app/Dropdown";
+import type { BarDisplayStatus, BarPresetRules, BarPresetSummary, LayoutNoticeSettings, LayoutNoticeStyle, PresetProblem } from "../bar/api";
 import BarPreview, { type BarNumbers } from "../bar/BarPreview";
 import EditLook from "../bar/EditLook";
 import { Icon } from "../app/icons";
 import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
 import { DEFAULT_PRESET, storedPreset } from "../bar/preset";
+import { WIDGETS } from "../bar/widgets";
 import { Card, PageHead } from "./PageParts";
 import type { BarSettings } from "./useBarSettings";
 
@@ -83,10 +85,43 @@ function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onCha
   );
 }
 
-function BarPresets({ presets, problems }: { presets: BarPresetSummary[]; problems: PresetProblem[] }) {
+const RULES: { kind: keyof BarPresetRules; label: string }[] = [
+  { kind: "notched", label: "Built-in with a notch" },
+  { kind: "builtin", label: "Built-in" },
+  { kind: "external", label: "External" },
+  { kind: "ultrawide", label: "Ultrawide (21:9 or wider)" },
+];
+
+function BarPresets({ presets, problems, displays, rules, choose, changeRules }: {
+  presets: BarPresetSummary[];
+  problems: PresetProblem[];
+  displays: BarDisplayStatus[];
+  rules?: BarPresetRules;
+  choose: (display: string, preset: string) => void;
+  changeRules: (rules: BarPresetRules) => void;
+}) {
+  const options = [{ value: "", label: "Follow rule" }, ...presets.map((preset) => ({ value: preset.id, label: preset.name }))];
   return (
     <Card id="ws-bar-presets" title="Bar presets">
       <p className="ws-muted">Each display uses a preset. Add your own as files in the presets folder in the config folder.</p>
+      {displays.length > 0 && <ul className="wp-bar-displays" aria-label="Displays">
+        {displays.map((display) => <li key={display.id}>
+          <span>{display.name}</span>
+          <Dropdown label={`Bar preset on ${display.name}`} className="fit" options={options}
+            value={display.preset && presets.some((preset) => preset.id === display.preset) ? display.preset : ""}
+            onChange={(preset) => choose(display.id, preset)} />
+        </li>)}
+      </ul>}
+      {rules && <>
+        <h4 className="wp-bar-rules-title">Rules</h4>
+        <ul className="wp-bar-displays" aria-label="Rules">
+          {RULES.map(({ kind, label }) => <li key={kind}>
+            <span>{label}</span>
+            <Dropdown label={`Preset for ${label}`} className="fit" options={options.slice(1)} value={rules[kind]}
+              onChange={(preset) => changeRules({ ...rules, [kind]: preset })} />
+          </li>)}
+        </ul>
+      </>}
       {problems.map((problem) => <p key={problem.file} className="notice warn" role="status">
         <Icon name="info" /><span>Nimble skipped <b>presets/{problem.file}</b>: {problem.message}</span>
       </p>)}
@@ -95,6 +130,33 @@ function BarPresets({ presets, problems }: { presets: BarPresetSummary[]; proble
           {preset.name}{preset.builtIn && <span className="badge">Built-in</span>}
         </li>)}
       </ul>
+    </Card>
+  );
+}
+
+/** Today's capsules under the IDs presets use. Only AI usage reaches the network. */
+const CAPSULES = WIDGETS.map(({ id, label }) => ({ id: id === "ai" ? "aiUsage" : id, label, network: id === "ai" }));
+
+function CapsuleCatalogue({ presets }: { presets: BarPresetSummary[] }) {
+  const [text, setText] = useState("");
+  const query = text.trim().toLowerCase();
+  const shown = CAPSULES.filter((capsule) => capsule.label.toLowerCase().includes(query));
+  return (
+    <Card id="ws-bar-capsules" title="Capsules">
+      <label className="search wp-bar-capsule-search">
+        <Icon name="search" />
+        <input type="search" aria-label="Search capsules" placeholder="Search capsules" value={text} onChange={(event) => setText(event.currentTarget.value)} />
+      </label>
+      <ul className="wp-bar-displays" aria-label="Capsules">
+        {shown.map((capsule) => {
+          const count = presets.filter((preset) => preset.capsules?.includes(capsule.id)).length;
+          return <li key={capsule.id}>
+            <span>{capsule.label}{capsule.network && <span className="badge">Uses the network</span>}</span>
+            <span className="ws-muted">In {count} {count === 1 ? "preset" : "presets"}</span>
+          </li>;
+        })}
+      </ul>
+      {shown.length === 0 && <p className="ws-muted">No capsule matches “{text.trim()}”.</p>}
     </Card>
   );
 }
@@ -140,7 +202,10 @@ export default function BarPage({ bar, saveStatus, notched, readings, workspaces
           <AiUsageChoices />
         </div>
       </div>
-      {on && status?.barPresets && <BarPresets presets={status.barPresets} problems={status.presetProblems ?? []} />}
+      {on && status?.barPresets && <BarPresets presets={status.barPresets} problems={status.presetProblems ?? []}
+        displays={status.displays} rules={status.rules} choose={(id, preset) => void save({ display: { id, preset } })}
+        changeRules={(rules) => void save({ rules })} />}
+      {on && status?.barPresets && <CapsuleCatalogue presets={status.barPresets} />}
       {editing && <EditLook look={look} presets={presets} notched={notched} readings={readings} workspaces={workspaces} save={save}
         onClose={() => setEditing(false)} />}
     </div>

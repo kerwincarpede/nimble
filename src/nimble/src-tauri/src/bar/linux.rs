@@ -84,6 +84,7 @@ pub(super) fn display_areas(monitors: &[Monitor]) -> (Vec<DisplayArea>, f64) {
                 notch_right: 0.0,
                 primary: monitor.primary,
                 full_screen: false,
+                built_in: super::bar_presets::is_built_in_connector(&monitor.id),
             }
         })
         .collect();

@@ -5,13 +5,16 @@ pub(super) struct MonitorName {
     pub(super) source: String,
     pub(super) path: String,
     pub(super) model: String,
+    /// Whether the connection is the computer's own panel, from the
+    /// connector Windows reports rather than the name.
+    pub(super) built_in: bool,
 }
 
-pub(super) fn model_for<'a>(
+fn matching<'a>(
     names: &'a [MonitorName],
     source: &str,
     device_id: &str,
-) -> Option<&'a str> {
+) -> Option<&'a MonitorName> {
     let mut same_source = names
         .iter()
         .filter(|entry| entry.source.eq_ignore_ascii_case(source));
@@ -26,7 +29,21 @@ pub(super) fn model_for<'a>(
     } else {
         same_source.find(|entry| entry.path.eq_ignore_ascii_case(device_id))?
     };
-    real_display_name(&chosen.model)
+    Some(chosen)
+}
+
+pub(super) fn model_for<'a>(
+    names: &'a [MonitorName],
+    source: &str,
+    device_id: &str,
+) -> Option<&'a str> {
+    real_display_name(&matching(names, source, device_id)?.model)
+}
+
+/// Whether the display on `source` is the computer's own panel. An unknown
+/// or ambiguous display counts as external.
+pub(super) fn is_built_in(names: &[MonitorName], source: &str, device_id: &str) -> bool {
+    matching(names, source, device_id).is_some_and(|entry| entry.built_in)
 }
 
 pub(super) fn display_name(
@@ -57,18 +74,36 @@ impl NameCache {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn names(
         &mut self,
         connected: &[(String, String)],
         read: impl FnOnce() -> Vec<MonitorName>,
     ) -> Vec<String> {
+        self.details(connected, read)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    /// Each connected display's name and whether it is the built-in panel.
+    pub(super) fn details(
+        &mut self,
+        connected: &[(String, String)],
+        read: impl FnOnce() -> Vec<MonitorName>,
+    ) -> Vec<(String, bool)> {
         if !connected.is_empty() && (self.names.is_empty() || self.connected != connected) {
             self.names = read();
             self.connected = connected.to_vec();
         }
         connected
             .iter()
-            .map(|(source, device_id)| display_name(&self.names, source, device_id).0)
+            .map(|(source, device_id)| {
+                (
+                    display_name(&self.names, source, device_id).0,
+                    is_built_in(&self.names, source, device_id),
+                )
+            })
             .collect()
     }
 }
@@ -84,6 +119,7 @@ mod tests {
             source: source.into(),
             path: path.into(),
             model: model.into(),
+            built_in: false,
         }
     }
 
@@ -190,5 +226,27 @@ mod tests {
         assert_eq!(cache.names(&connected, Vec::new), ["Dell 40F1"]);
         let read = vec![monitor(r"\\.\DISPLAY1", &path, "DELL U2723QE")];
         assert_eq!(cache.names(&connected, || read), ["DELL U2723QE"]);
+    }
+
+    #[test]
+    fn a_laptop_panel_is_built_in_from_its_connector_not_its_name() {
+        let panel = device("BOE0A8D");
+        let dell = device("DEL40F1");
+        let names = vec![
+            MonitorName {
+                built_in: true,
+                ..monitor(r"\\.\DISPLAY1", &panel, "")
+            },
+            monitor(r"\\.\DISPLAY2", &dell, "DELL U2723QE"),
+        ];
+        let connected = vec![
+            (r"\\.\DISPLAY1".to_owned(), panel),
+            (r"\\.\DISPLAY2".to_owned(), dell),
+            (r"\\.\DISPLAY3".to_owned(), String::new()),
+        ];
+        let mut cache = NameCache::new();
+        let details = cache.details(&connected, || names);
+        let built_in: Vec<bool> = details.iter().map(|(_, built_in)| *built_in).collect();
+        assert_eq!(built_in, [true, false, false]);
     }
 }

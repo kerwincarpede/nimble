@@ -74,6 +74,7 @@ struct Monitor {
     scale: f64,
     primary: bool,
     full_screen: bool,
+    built_in: bool,
 }
 
 struct Bar {
@@ -757,6 +758,7 @@ impl BarWindows for Win32<'_> {
                 notch_right: 0.0,
                 primary: monitor.primary,
                 full_screen: monitor.full_screen,
+                built_in: monitor.built_in,
             })
             .collect();
         (areas, desktop_top)
@@ -1679,8 +1681,9 @@ fn monitors() -> Vec<Monitor> {
         })
         .unzip();
     let names = crate::workspace::cached_display_names(&connected);
-    for (monitor, name) in found.iter_mut().zip(names) {
+    for (monitor, (name, built_in)) in found.iter_mut().zip(names) {
         monitor.name = name;
+        monitor.built_in = built_in;
     }
     found.sort_by_key(|monitor| !monitor.primary);
     let windows = app_windows();
@@ -1802,6 +1805,7 @@ unsafe extern "system" fn collect(
                 scale: f64::from(dpi_x.max(1)) / 96.0,
                 primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
                 full_screen: false,
+                built_in: false,
             };
             list.push((entry, device_id));
         }

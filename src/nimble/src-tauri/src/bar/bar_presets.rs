@@ -547,10 +547,13 @@ pub fn touches_bar(file: Option<&str>) -> bool {
     crate::runtime::touches_settings(file) || file == Some(FOLDER)
 }
 
-/// Whether a display's name says it is the computer's own screen.
-pub fn is_built_in_name(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    lower.contains("built-in") || lower.starts_with("edp") || lower.starts_with("lvds")
+/// Whether a Linux connector name (from the kernel, never translated) is the
+/// computer's own panel: eDP, LVDS or DSI.
+#[cfg(any(target_os = "linux", test))]
+pub fn is_built_in_connector(connector: &str) -> bool {
+    ["edp", "lvds", "dsi"]
+        .iter()
+        .any(|prefix| connector.to_ascii_lowercase().starts_with(prefix))
 }
 
 /// A display at least 21:9 counts as ultrawide.
@@ -847,5 +850,15 @@ font = "mono"
         assert_eq!(new_id("Office ultrawide", |_| false), "office-ultrawide");
         assert_eq!(new_id("Notch", |id| id == "notch"), "notch-2");
         assert_eq!(new_id("  !! ", |_| false), "preset");
+    }
+
+    #[test]
+    fn linux_connectors_for_a_laptop_panel_are_built_in() {
+        for connector in ["eDP-1", "LVDS-1", "DSI-1"] {
+            assert!(is_built_in_connector(connector), "{connector}");
+        }
+        for connector in ["DP-2", "HDMI-A-1", "Built-in Display"] {
+            assert!(!is_built_in_connector(connector), "{connector}");
+        }
     }
 }

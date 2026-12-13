@@ -74,6 +74,9 @@ pub struct DisplayStatus {
     pub notched: bool,
     pub layout: String,
     pub widgets: Vec<WidgetSetting>,
+    /// The preset chosen for this display, or none while it follows its rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -90,6 +93,8 @@ pub struct Status {
     /// The bar presets Nimble knows and the preset files it skipped.
     bar_presets: Vec<BarPresetSummary>,
     preset_problems: Vec<PresetProblem>,
+    /// The preset each kind of display uses unless it chooses one.
+    rules: Rules,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -98,6 +103,8 @@ pub struct BarPresetSummary {
     id: String,
     name: String,
     built_in: bool,
+    /// Every capsule the preset's bars show, once each.
+    capsules: Vec<String>,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -116,6 +123,14 @@ fn catalogue_status(catalogue: &Catalogue) -> (Vec<BarPresetSummary>, Vec<Preset
                 id: entry.id.clone(),
                 name: entry.preset.name.clone(),
                 built_in: entry.built_in,
+                capsules: entry.preset.bars.iter().fold(Vec::new(), |mut all, bar| {
+                    for id in bar.start.iter().chain(&bar.centre).chain(&bar.end) {
+                        if !all.contains(id) {
+                            all.push(id.clone());
+                        }
+                    }
+                    all
+                }),
             })
             .collect(),
         catalogue
@@ -135,6 +150,8 @@ struct DisplayChange {
     id: String,
     layout: Option<String>,
     widgets: Option<Vec<WidgetSetting>>,
+    /// The bar preset for this display, or "" to follow its kind's rule.
+    preset: Option<String>,
 }
 
 fn stored_layout(stored: &str) -> &'static str {
@@ -206,6 +223,12 @@ impl BarSettings {
         if let Some(widgets) = change.widgets {
             entry.widgets = widgets;
         }
+        if let Some(preset) = change.preset {
+            // A chosen preset replaces the layout saved before presets, and
+            // following the rule clears both.
+            entry.layout.clear();
+            entry.preset = (!preset.is_empty()).then_some(preset);
+        }
     }
 
     /// Deletes what the bar kept for one display: its layout and readings.
@@ -219,7 +242,9 @@ impl BarSettings {
             .iter()
             .filter(|(id, choice)| {
                 !connected.contains(&id.as_str())
-                    && (!choice.layout.is_empty() || !choice.widgets.is_empty())
+                    && (!choice.layout.is_empty()
+                        || !choice.widgets.is_empty()
+                        || choice.preset.is_some())
             })
             .map(|(id, _)| id.clone())
             .collect()
@@ -331,6 +356,7 @@ pub(super) fn menu_bar_auto_hide() -> bool {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // One optional argument per change Settings sends.
 pub(crate) async fn bar_settings(
     window: tauri::WebviewWindow,
     enabled: Option<bool>,
@@ -339,6 +365,7 @@ pub(crate) async fn bar_settings(
     preset: Option<serde_json::Value>,
     forget: Option<String>,
     layout_notice: Option<LayoutNoticeSettings>,
+    rules: Option<Rules>,
 ) -> Result<Status, String> {
     if window.label() != crate::background::MAIN {
         return Err("Open Nimble Settings to change the Workspace bar.".into());
@@ -371,6 +398,7 @@ pub(crate) async fn bar_settings(
                 || preset.is_some()
                 || forget.is_some()
                 || layout_notice.is_some()
+                || rules.is_some()
             {
                 let runtime = app.state::<crate::runtime::RuntimeState>();
                 let mut settings = load(&app);
@@ -392,6 +420,9 @@ pub(crate) async fn bar_settings(
                 }
                 if let Some(layout_notice) = layout_notice {
                     settings.layout_notice = layout_notice;
+                }
+                if let Some(rules) = rules {
+                    settings.rules = rules;
                 }
                 let revision = runtime.set_setting(
                     "bar",
@@ -419,6 +450,7 @@ pub(crate) async fn bar_settings(
                         notched: *notched,
                         layout: stored_layout(&choice.layout).into(),
                         widgets: with_ai_default(choice.widgets, ai_configured),
+                        preset: choice.preset,
                     }
                 })
                 .collect();
@@ -436,6 +468,7 @@ pub(crate) async fn bar_settings(
                 layout_notice: saved.layout_notice,
                 bar_presets,
                 preset_problems,
+                rules: saved.rules,
             })
         })
         .await
@@ -450,6 +483,7 @@ pub(crate) async fn bar_settings(
             preset,
             forget,
             layout_notice,
+            rules,
         );
         Ok(unavailable())
     }
@@ -468,12 +502,16 @@ fn unavailable() -> Status {
         layout_notice: LayoutNoticeSettings::default(),
         bar_presets: Vec::new(),
         preset_problems: Vec::new(),
+        rules: Rules::default(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{BarSettings, DisplayChange, WidgetSetting, stored_layout, with_ai_default};
+    use super::{
+        BarSettings, DisplayChange, DisplayKind, WidgetSetting, bar_presets, stored_layout,
+        with_ai_default,
+    };
     use crate::runtime::{config::ConfigStore, settings};
     use serde_json::json;
 
@@ -525,6 +563,18 @@ mod tests {
         assert_eq!(presets.len(), 12);
         assert_eq!(presets[0].name, "Notch");
         assert!(presets[0].built_in);
+        assert_eq!(
+            presets[0].capsules,
+            [
+                "frontApp",
+                "aiUsage",
+                "workspaces",
+                "battery",
+                "volume",
+                "clock"
+            ],
+            "each capsule once, in bar order"
+        );
         assert_eq!(problems[0].file, "notch.toml");
     }
 
@@ -594,11 +644,13 @@ mod tests {
                     enabled: true,
                 },
             ]),
+            preset: None,
         });
         bar.change(DisplayChange {
             id: "external".into(),
             layout: Some("centre-wing".into()),
             widgets: None,
+            preset: None,
         });
         bar.change(DisplayChange {
             id: "built-in".into(),
@@ -627,6 +679,7 @@ mod tests {
             id: id.into(),
             layout: Some(layout.into()),
             widgets: None,
+            preset: None,
         };
         bar.change_connected(
             change("old", "rail-left"),
@@ -650,6 +703,40 @@ mod tests {
     }
 
     #[test]
+    fn a_display_can_choose_a_preset_and_go_back_to_its_rule() {
+        let mut bar = BarSettings::default();
+        let pick = |preset: &str| DisplayChange {
+            id: "dell".into(),
+            preset: Some(preset.into()),
+            ..DisplayChange::default()
+        };
+        bar.change(DisplayChange {
+            id: "dell".into(),
+            layout: Some("rail-left".into()),
+            ..DisplayChange::default()
+        });
+        bar.change(pick("islands"));
+        assert_eq!(bar.displays["dell"].preset.as_deref(), Some("islands"));
+        assert_eq!(bar.displays["dell"].layout, "", "the old layout gives way");
+        assert_eq!(bar.kept(&[]), ["dell"], "kept while unplugged");
+        let catalogue = bar_presets::current();
+        let chosen = |bar: &BarSettings| {
+            bar.display_preset(
+                &catalogue,
+                &bar.displays["dell"],
+                DisplayKind::External,
+                (2560.0, 1440.0),
+            )
+            .id
+            .clone()
+        };
+        assert_eq!(chosen(&bar), "islands");
+        bar.change(pick(""));
+        assert_eq!(bar.displays["dell"].preset, None);
+        assert_eq!(chosen(&bar), "outer-rail", "Follow rule");
+    }
+
+    #[test]
     fn forgetting_a_display_deletes_its_bar_settings() {
         let mut bar = BarSettings::default();
         for id in ["external", "built-in", "plain"] {
@@ -657,6 +744,7 @@ mod tests {
                 id: id.into(),
                 layout: (id != "plain").then(|| "rail-left".into()),
                 widgets: None,
+                preset: None,
             });
         }
         assert_eq!(bar.kept(&["built-in"]), ["external"]);
