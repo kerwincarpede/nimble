@@ -44,7 +44,7 @@ export function DisplayLayoutCard({ display, known, rows, status, tiling, save, 
   const overriding = rows.map((row, index) => ({ row, index })).filter(({ row }) =>
     displayState(row, status).display?.id === display.id && (row.layout || row.displayLayouts?.[display.id]?.layout));
   return (
-    <Card id="ws-display-layout" title="Layout" level={3} className="wp-display-layout">
+    <Card id="ws-display-layout" title="Layout" level={3} className="wp-display-layout wp-fill-layout">
       <LayoutPicker label={`Layout on ${display.name}`} compact disabled={!save} onZones={() => openZones()}
         value={resolved.own ? resolved.layout : null} inherited={{ title: "Use the default", layout: tiling?.layout ?? "tiles" }}
         onChange={(layout: WorkspaceLayout | null) => save?.((settings) => setDisplayLayout(settings, display, known, layout))} />

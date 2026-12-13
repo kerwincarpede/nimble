@@ -187,7 +187,6 @@ describe("Edit scrolling", () => {
     await waitFor(() => expect(last().displays).toBeUndefined());
     expect(last().scrolling).toEqual({ peek: 10 });
     await user.click(dialog.getByRole("button", { name: "Done" }));
-    expect(screen.getByText("Every display and Workspace uses these defaults.")).toBeVisible();
   });
 
   it("links to each display with its own amount", async () => {

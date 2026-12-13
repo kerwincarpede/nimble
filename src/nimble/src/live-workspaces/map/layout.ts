@@ -16,8 +16,8 @@ export const NOTCHED_BAR_POINTS = 38;
 export const AWAY_SIZE: Size = { width: 1920 * 0.6, height: 1080 * 0.6 };
 
 const BOARD_PADDING = 40;
-const MIN_HEIGHT = 112;
-const MAX_HEIGHT = 330;
+const MIN_HEIGHT = 96;
+const MAX_HEIGHT = 280;
 const SHORT_PAGE = 620;
 
 export function displaySize({ workArea, systemBottomInset = 0 }: Displays[number]): Size {
@@ -35,15 +35,16 @@ export function inOrder(displays: Displays): Displays {
   return [...displays].sort((a, b) => a.workArea.x - b.workArea.x || a.workArea.y - b.workArea.y);
 }
 
-export function fitDisplays(sizes: Size[], board: number, page: number): { gap: number; widths: number[]; room: number } {
+/** Sizes the drawn displays to the board's width and part of the page, and no taller than `limit` so the page below still fits. */
+export function fitDisplays(sizes: Size[], board: number, page: number, limit = Infinity): { gap: number; widths: number[]; room: number; height: number } {
   const gap = Math.max(12, Math.min(52, board * 0.035));
-  if (!sizes.length) return { gap, widths: [], room: 0 };
+  if (!sizes.length) return { gap, widths: [], room: 0, height: 0 };
   const width = Math.max(1, board - BOARD_PADDING - gap * (sizes.length - 1));
-  const height = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, page * (page < SHORT_PAGE ? 0.24 : 0.3)));
+  const height = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, limit, page * (page < SHORT_PAGE ? 0.2 : 0.24)));
   const total = sizes.reduce((sum, size) => sum + size.width, 0);
   const tallest = Math.max(...sizes.map((size) => size.height));
   const scale = Math.min(width * (sizes.length > 1 ? 0.94 : 0.86) / total, height / tallest);
-  return { gap, widths: sizes.map((size) => Math.floor(size.width * scale)), room: Math.floor(width / sizes.length) };
+  return { gap, widths: sizes.map((size) => Math.floor(size.width * scale)), room: Math.floor(width / sizes.length), height: Math.floor(tallest * scale) };
 }
 
 export function windowFrames(area: Size, layout: Exclude<WorkspaceLayout, "scrolling" | "zones">, gaps: Gaps, offset: number, windows: number): Rect[] {

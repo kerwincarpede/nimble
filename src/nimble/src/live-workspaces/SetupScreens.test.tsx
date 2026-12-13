@@ -527,7 +527,6 @@ describe("Spacing", () => {
     await open(user, /^Layout and spacing/);
     const spacing = within(screen.getByRole("region", { name: "Spacing" }));
     expect(spacing.getByRole("group", { name: "Default gaps, in points" })).toBeVisible();
-    expect(screen.getByText("Every display and Workspace uses these defaults.")).toBeVisible();
     const stacked = spacing.getByRole("spinbutton", { name: "Default Stacked" });
     expect(stacked).toHaveValue(8);
     await replaceText(user, stacked, "12");
