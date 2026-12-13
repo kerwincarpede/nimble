@@ -25,6 +25,23 @@ pub(crate) struct Usage {
     display: AiUsageDisplay,
 }
 
+impl Usage {
+    /// This usage as one bar shows it: in `display` mode, and with only
+    /// `accounts` when its preset lists them.
+    pub(super) fn shown(mut self, display: AiUsageDisplay, accounts: Option<&[String]>) -> Self {
+        self.display = display;
+        if let Some(accounts) = accounts {
+            let mut balances = std::mem::take(&mut self.summary.balances);
+            balances.retain(|balance| accounts.contains(&balance.id));
+            self.summary = view::summary_of(balances);
+            if let Some(providers) = &mut self.providers {
+                providers.retain(|provider| accounts.contains(&provider.id));
+            }
+        }
+        self
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Changes {
     pub summary: bool,
@@ -266,6 +283,30 @@ mod tests {
         );
         assert_eq!(restarted.checked_at("claude"), Some(1000));
         assert_eq!(restarted.usage(true).summary.percent, Some(50));
+    }
+
+    #[test]
+    fn a_bar_shows_only_its_preset_accounts_in_its_display_mode() {
+        let mut state = State::default();
+        state.configure(
+            &AiUsageSettings {
+                accounts: vec![account("work", Claude), account("home", ProviderId::Codex)],
+                ..Default::default()
+            },
+            1000,
+        );
+        state.checked("work", Ok(reading(80.0)), 1000);
+        state.checked("home", Ok(reading(20.0)), 1000);
+        assert_eq!(state.usage(true).summary.percent, Some(20));
+        let work = ["work".to_string()];
+        let shown = state.usage(true).shown(AiUsageDisplay::Lowest, Some(&work));
+        assert_eq!(shown.display, AiUsageDisplay::Lowest);
+        assert_eq!(shown.summary.percent, Some(80));
+        assert_eq!(shown.summary.balances.len(), 1);
+        assert_eq!(shown.providers.unwrap().len(), 1);
+        let every = state.usage(false).shown(AiUsageDisplay::ByProvider, None);
+        assert_eq!(every.summary.balances.len(), 2);
+        assert_eq!(every.display, AiUsageDisplay::ByProvider);
     }
 
     #[test]

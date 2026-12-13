@@ -46,7 +46,7 @@ pub(super) fn surface(full: Frame, edge: Edge, frames: &[Frame]) -> Frame {
     let right = full.x + full.width;
     let reach = |measure: &dyn Fn(&Frame) -> f64| frames.iter().map(measure).fold(1.0, f64::max);
     match edge {
-        Edge::Top | Edge::Bottom => {
+        Edge::Top => {
             let height = reach(&|frame| frame.height.max(top - frame.y));
             Frame {
                 y: top - height,
@@ -54,6 +54,10 @@ pub(super) fn surface(full: Frame, edge: Edge, frames: &[Frame]) -> Frame {
                 ..full
             }
         }
+        Edge::Bottom => Frame {
+            height: reach(&|frame| frame.height.max(frame.y + frame.height - full.y)),
+            ..full
+        },
         Edge::Left => Frame {
             width: reach(&|frame| frame.x + frame.width - full.x),
             ..full
@@ -70,18 +74,22 @@ pub(super) fn surface(full: Frame, edge: Edge, frames: &[Frame]) -> Frame {
 }
 
 /// The part of the closed bar that takes clicks: the row it reserves along
-/// the top, without the shadow below it, or a side rail itself.
+/// the top or bottom, without the shadow beside it, or a side rail itself.
 pub(super) fn strip(full: Frame, frame: Frame, edge: Edge, zone: i32) -> Frame {
+    let height = f64::from(zone);
     match edge {
-        Edge::Top | Edge::Bottom => {
-            let height = f64::from(zone);
-            Frame {
-                x: frame.x,
-                y: full.y + full.height - height,
-                width: frame.width,
-                height,
-            }
-        }
+        Edge::Top => Frame {
+            x: frame.x,
+            y: full.y + full.height - height,
+            width: frame.width,
+            height,
+        },
+        Edge::Bottom => Frame {
+            x: frame.x,
+            y: full.y,
+            width: frame.width,
+            height,
+        },
         Edge::Left | Edge::Right => frame,
     }
 }
@@ -227,5 +235,25 @@ mod tests {
                 height: 46.0
             }
         );
+    }
+    #[test]
+    fn a_bottom_bar_takes_clicks_and_grows_up_from_its_own_display_bottom() {
+        let frame = Frame {
+            x: 1932.0,
+            y: 12.0,
+            width: 1896.0,
+            height: 40.0,
+        };
+        let strip = strip(FULL, frame, Edge::Bottom, 52);
+        assert_eq!((strip.y, strip.height), (0.0, 52.0), "not the top row");
+        assert_eq!((strip.x, strip.width), (frame.x, frame.width));
+        let panel = Frame {
+            y: 52.0,
+            height: 300.0,
+            ..frame
+        };
+        let held = surface(FULL, Edge::Bottom, &[frame, panel]);
+        assert_eq!((held.y, held.height), (0.0, 352.0));
+        assert_eq!((held.x, held.width), (FULL.x, FULL.width));
     }
 }

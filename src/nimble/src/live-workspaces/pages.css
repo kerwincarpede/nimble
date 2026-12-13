@@ -307,6 +307,17 @@
 .wp-bar-displays li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .wp-bar-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .wp-bar-presets li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); }
+.wp-bar-editor { display: grid; gap: 10px; margin: 8px 0 0; }
+.wp-bar-editor-bar { padding: 10px; border-radius: 12px; background: var(--surface-2); }
+.wp-bar-editor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wp-bar-zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; }
+.wp-bar-editor-bar[data-edge="left"] .wp-bar-zones, .wp-bar-editor-bar[data-edge="right"] .wp-bar-zones,
+.wp-bar-editor-bar[data-edge="outer"] .wp-bar-zones { grid-template-columns: minmax(0, 1fr); }
+.wp-bar-zone { display: grid; gap: 4px; margin: 0; padding: 6px; list-style: none; border: 1px dashed var(--line); border-radius: 8px; }
+.wp-bar-zone li[draggable] { cursor: grab; }
+.wp-bar-zone li { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.wp-bar-style { margin: 10px 0 0; }
+.wp-bar-style > summary { cursor: pointer; font-weight: 600; }
 .wp-bar-try { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 10px 0 0; }
 .wp-bar-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .wp-bar-filters .btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }

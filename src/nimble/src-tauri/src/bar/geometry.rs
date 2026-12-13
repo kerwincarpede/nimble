@@ -240,6 +240,21 @@ pub fn fallback_reason(bars: &[Bar], desktop: Desktop) -> Option<String> {
     })
 }
 
+/// Why a display shows `bars` as one floating top bar, when the bar windows
+/// can draw only one bar per display along the top or a side: several bars,
+/// a bottom bar or a fit-to-content pill. `first` is where the first bar
+/// resolved on this display.
+pub fn unplaced_reason(bars: &[Bar], first: Side) -> Option<String> {
+    let bar = bars.first()?;
+    if bars.len() > 1 {
+        Some("Nimble shows one bar per display for now, so this display shows only the preset's first bar.".into())
+    } else if first == Side::Bottom || bar.length == Length::Fit {
+        Some("Nimble can't place bottom or fit-to-content bars yet, so this display uses a floating bar at the top.".into())
+    } else {
+        None
+    }
+}
+
 /// A side bar stacks its content: the clock shows hours over minutes.
 pub fn stacked_clock(hours: &str, minutes: &str) -> [String; 2] {
     [hours.to_string(), minutes.to_string()]
@@ -440,6 +455,29 @@ mod tests {
             fallback_reason(&[bar(Edge::Left, Length::Full)], layer_shell),
             None
         );
+    }
+
+    #[test]
+    fn a_display_says_when_it_cannot_draw_a_preset_as_planned() {
+        let top = bar(Edge::Top, Length::Floating);
+        let bottom = bar(Edge::Bottom, Length::Floating);
+        assert_eq!(unplaced_reason(std::slice::from_ref(&top), Side::Top), None);
+        assert_eq!(
+            unplaced_reason(&[bar(Edge::Left, Length::Full)], Side::Left),
+            None
+        );
+        assert!(
+            unplaced_reason(std::slice::from_ref(&bottom), Side::Bottom)
+                .unwrap()
+                .contains("bottom")
+        );
+        assert!(unplaced_reason(&[bar(Edge::Top, Length::Fit)], Side::Top).is_some());
+        assert!(
+            unplaced_reason(&[top, bottom], Side::Top)
+                .unwrap()
+                .contains("first bar")
+        );
+        assert_eq!(unplaced_reason(&[], Side::Top), None);
     }
 
     #[test]

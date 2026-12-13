@@ -222,19 +222,28 @@ pub(super) fn choose(
     let entry = saved.display_preset(catalogue, choice, kind, size);
     let style = (!entry.built_in).then(|| entry.preset.style.clone());
     let saved_layout = choice.preset.is_none() && Layout::parse(&choice.layout).is_some();
-    let layout = if saved_layout {
-        Layout::resolve(&choice.layout)
-    } else {
-        entry.preset.bars.first().map_or(Layout::Capsules, |bar| {
-            match geometry::resolve_side(bar.edge, bar.fallback, screen, others) {
-                Side::Left => Layout::RailLeft,
-                Side::Right => Layout::RailRight,
-                Side::Top if bar.length == Length::Full => Layout::Full,
-                Side::Top if bar.length == Length::Islands && !notched => Layout::CentreWing,
-                _ => Layout::Capsules,
-            }
-        })
-    };
+    let first = entry
+        .preset
+        .bars
+        .first()
+        .map(|bar| geometry::resolve_side(bar.edge, bar.fallback, screen, others));
+    let unplaced = first
+        .filter(|_| !saved_layout)
+        .and_then(|side| geometry::unplaced_reason(&entry.preset.bars, side));
+    let layout =
+        if saved_layout {
+            Layout::resolve(&choice.layout)
+        } else {
+            entry.preset.bars.first().map_or(Layout::Capsules, |bar| {
+                match first.unwrap_or(Side::Top) {
+                    Side::Left => Layout::RailLeft,
+                    Side::Right => Layout::RailRight,
+                    Side::Top if bar.length == Length::Full => Layout::Full,
+                    Side::Top if bar.length == Length::Islands && !notched => Layout::CentreWing,
+                    _ => Layout::Capsules,
+                }
+            })
+        };
     let side_bar = entry
         .preset
         .bars
@@ -275,7 +284,7 @@ pub(super) fn choose(
         id: entry.id.clone(),
         layout,
         style,
-        fallback: None,
+        fallback: unplaced,
         side_bar,
         row,
     }
@@ -456,6 +465,31 @@ mod tests {
         assert_eq!(screens[0].display.bar_preset, "floating-bar");
         assert!(screens[0].display.fallback.is_some());
         assert_eq!(screens[2].display.fallback, None);
+    }
+
+    #[test]
+    fn a_display_says_when_it_shows_a_bottom_or_second_bar_as_a_top_bar() {
+        let catalogue = bar_presets::current();
+        let screen = rect(office()[1].full);
+        let reason = |preset: &str| {
+            let choice = settings::DisplaySettings {
+                preset: Some(preset.into()),
+                ..Default::default()
+            };
+            choose(
+                &BarSettings::default(),
+                &catalogue,
+                &choice,
+                (false, false),
+                screen,
+                &[],
+            )
+            .fallback
+        };
+        assert!(reason("bottom-bar").unwrap().contains("bottom"));
+        assert!(reason("top-and-bottom").unwrap().contains("first bar"));
+        assert_eq!(reason("strip"), None);
+        assert_eq!(reason("islands"), None);
     }
 
     #[test]

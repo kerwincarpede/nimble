@@ -300,8 +300,31 @@ export interface BarPresetSummary {
   capsules?: string[];
   /** The capsules whose shared settings this preset overrides. */
   overridden?: string[];
-  /** Where each bar sits. */
-  bars?: { edge: "top" | "bottom" | "left" | "right" | "outer"; length: "floating" | "full" | "islands" | "fit" }[];
+  /** The values of those overrides, by capsule. */
+  overrides?: Record<string, Record<string, unknown>>;
+  /** Each bar: where it sits and the capsules in its zones. */
+  bars?: PresetBar[];
+  /** The preset's glass, type and motion. */
+  style?: Partial<StoredPreset>;
+}
+
+export type BarEdge = "top" | "bottom" | "left" | "right" | "outer";
+export type BarLength = "floating" | "full" | "islands" | "fit";
+
+export interface PresetBar {
+  edge: BarEdge;
+  length: BarLength;
+  thickness?: number;
+  gap?: number;
+  margin?: number;
+  radius?: number;
+  align?: "start" | "centre" | "end";
+  finish?: "plain" | "segments" | "curved";
+  fallback?: "left" | "right";
+  mainDisplayReadings?: boolean;
+  start?: string[];
+  centre?: string[];
+  end?: string[];
 }
 
 export interface PresetProblem {
@@ -353,7 +376,9 @@ export interface BarSettingsRequest {
   /** Duplicates, renames or deletes a preset file. Built-in presets are read-only. */
   presetFile?: { action: "duplicate"; id: string } | { action: "rename"; id: string; name: string } | { action: "delete"; id: string }
     | { action: "resetCapsule"; id: string; capsule?: string }
-    | { action: "setCapsule"; id: string; capsule: string; settings: Record<string, unknown> };
+    | { action: "setCapsule"; id: string; capsule: string; settings: Record<string, unknown> }
+    | { action: "setBars"; id: string; bars: PresetBar[] }
+    | { action: "setStyle"; id: string; style: StoredPreset };
   /** Merges into one capsule's shared settings; `settings: null` clears them. */
   shared?: { capsule: string; settings: Record<string, unknown> | null };
 }

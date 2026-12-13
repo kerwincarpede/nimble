@@ -503,6 +503,38 @@ pub enum FileChange {
         capsule: String,
         settings: toml::Table,
     },
+    /// Replaces a custom preset's bars, as the editor arranges them.
+    SetBars {
+        id: String,
+        bars: Vec<Bar>,
+    },
+    /// Replaces a custom preset's glass, type and motion.
+    SetStyle {
+        id: String,
+        style: Box<Preset>,
+    },
+}
+
+/// `bars` as the editor may save them: at least one, at most one per edge,
+/// sizes in range, and each capsule shown once.
+fn checked_bars(bars: Vec<Bar>) -> Result<Vec<Bar>, String> {
+    if bars.is_empty() {
+        return Err("A preset needs at least one bar.".into());
+    }
+    let mut edges = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut checked = Vec::new();
+    for mut bar in bars {
+        if edges.contains(&bar.edge) {
+            return Err("Each edge can hold one bar.".into());
+        }
+        edges.push(bar.edge);
+        for zone in [&mut bar.start, &mut bar.centre, &mut bar.end] {
+            zone.retain(|id| seen.insert(id.clone()));
+        }
+        checked.push(bar.clamped());
+    }
+    Ok(checked)
 }
 
 fn custom<'a>(catalogue: &'a Catalogue, id: &str) -> Result<&'a Entry, String> {
@@ -582,6 +614,18 @@ pub fn change_file(
                 .entry(capsule)
                 .or_default()
                 .extend(settings);
+            write(config_folder, &id, &preset)?;
+            Ok(id)
+        }
+        FileChange::SetBars { id, bars } => {
+            let mut preset = custom(catalogue, &id)?.preset.clone();
+            preset.bars = checked_bars(bars)?;
+            write(config_folder, &id, &preset)?;
+            Ok(id)
+        }
+        FileChange::SetStyle { id, style } => {
+            let mut preset = custom(catalogue, &id)?.preset.clone();
+            preset.style = *style;
             write(config_folder, &id, &preset)?;
             Ok(id)
         }
@@ -767,6 +811,82 @@ mod tests {
                 },
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn the_editor_moves_capsules_and_adds_a_bar_but_keeps_one_bar_per_edge() {
+        let config = tempfile::tempdir().unwrap();
+        let copy = change_file(
+            config.path(),
+            &load(config.path()),
+            FileChange::Duplicate {
+                id: "outer-rail".into(),
+            },
+        )
+        .unwrap();
+        let mut bars = load(config.path()).get(&copy).unwrap().preset.bars.clone();
+        let clock = bars[0].end.iter().position(|id| id == "clock").unwrap();
+        bars[0].end.remove(clock);
+        bars.push(Bar {
+            edge: Edge::Bottom,
+            thickness: 99,
+            start: vec!["clock".into(), "workspaces".into()],
+            ..Bar::default()
+        });
+        let set = |bars: Vec<Bar>| {
+            change_file(
+                config.path(),
+                &load(config.path()),
+                FileChange::SetBars {
+                    id: copy.clone(),
+                    bars,
+                },
+            )
+        };
+        set(bars.clone()).unwrap();
+        let saved = load(config.path()).get(&copy).unwrap().preset.bars.clone();
+        assert_eq!(saved.len(), 2);
+        assert!(!saved[0].end.contains(&"clock".to_string()));
+        assert_eq!(saved[1].edge, Edge::Bottom);
+        assert_eq!(saved[1].thickness, 60, "clamped");
+        assert_eq!(
+            saved[1].start,
+            ["clock"],
+            "Workspaces stays in its first bar"
+        );
+        let mut twice = bars.clone();
+        twice[1].edge = twice[0].edge;
+        assert!(set(twice).is_err());
+        assert!(set(Vec::new()).is_err());
+        let style = Preset {
+            blur: 12,
+            speed: 50,
+            ..Preset::default()
+        };
+        change_file(
+            config.path(),
+            &load(config.path()),
+            FileChange::SetStyle {
+                id: copy.clone(),
+                style: Box::new(style.clone()),
+            },
+        )
+        .unwrap();
+        let saved = load(config.path()).get(&copy).unwrap().preset.clone();
+        assert_eq!(saved.style, style);
+        assert_eq!(saved.bars.len(), 2, "the bars stay");
+        assert!(
+            change_file(
+                config.path(),
+                &load(config.path()),
+                FileChange::SetBars {
+                    id: "outer-rail".into(),
+                    bars,
+                },
+            )
+            .is_err(),
+            "built-in presets are read-only"
         );
     }
 

@@ -156,14 +156,14 @@ pub struct BarPresetSummary {
     /// The capsules whose shared settings this preset overrides.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     overridden: Vec<String>,
-    /// Where each bar sits, for the overview's drawing.
-    bars: Vec<BarShape>,
-}
-
-#[derive(Serialize, Debug, PartialEq, Eq)]
-pub struct BarShape {
-    edge: bar_presets::Edge,
-    length: bar_presets::Length,
+    /// The values of those overrides, so the page shows this preset's own.
+    #[serde(skip_serializing_if = "super::capsules::Shared::is_empty")]
+    overrides: super::capsules::Shared,
+    /// Each bar: where it sits for the overview, and its capsules for the
+    /// editor.
+    bars: Vec<bar_presets::Bar>,
+    /// The preset's glass, type and motion.
+    style: Preset,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -197,15 +197,17 @@ fn catalogue_status(catalogue: &Catalogue) -> (Vec<BarPresetSummary>, Vec<Preset
                     .filter(|(_, fields)| !fields.is_empty())
                     .map(|(capsule, _)| capsule.clone())
                     .collect(),
-                bars: entry
+                overrides: entry
                     .preset
-                    .bars
+                    .overrides
                     .iter()
-                    .map(|bar| BarShape {
-                        edge: bar.edge,
-                        length: bar.length,
+                    .filter(|(_, fields)| !fields.is_empty())
+                    .map(|(capsule, fields)| {
+                        (capsule.clone(), super::capsules::toml_to_json(fields))
                     })
                     .collect(),
+                bars: entry.preset.bars.clone(),
+                style: entry.preset.style.clone(),
             })
             .collect(),
         catalogue
@@ -742,6 +744,11 @@ mod tests {
             ["aiUsage"],
             "an empty table overrides nothing"
         );
+        assert_eq!(
+            presets[1].overrides["aiUsage"]["intervalMinutes"], 5,
+            "the page shows the preset's own value"
+        );
+        assert!(!presets[1].overrides.contains_key("clock"));
     }
 
     #[test]

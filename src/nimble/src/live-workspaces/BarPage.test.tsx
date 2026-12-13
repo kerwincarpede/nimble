@@ -10,6 +10,7 @@ import { DisplayBarCard } from "./DisplayCards";
 import { SaveStatus } from "./PageParts";
 import { useBarSettings } from "./useBarSettings";
 import type { Page } from "./page";
+import type { PresetBar } from "../bar/api";
 import { ToastProvider } from "../app/toasts";
 import { HostContext } from "../app/platform";
 
@@ -559,8 +560,10 @@ it("applies a preset to every display when asked, and tries one preset on them a
       return {
         enabled: true, menuBarAutoHide: true,
         displays: [
-          { id: "left", name: "Left", notched: false, layout: "auto", widgets: [], preset: presets.left },
-          { id: "right", name: "Right", notched: false, layout: "auto", widgets: [], preset: presets.right },
+          { id: "left", name: "Left", notched: false, layout: "auto", widgets: [], preset: presets.left, showing: presets.left ?? "outer-rail",
+            area: { x: 0, y: 0, width: 2560, height: 1440 } },
+          { id: "right", name: "Right", notched: false, layout: "auto", widgets: [], preset: presets.right, showing: presets.right ?? "outer-rail",
+            area: { x: 2560, y: 0, width: 2560, height: 1440 } },
         ],
         barPresets: [{ id: "outer-rail", name: "Outer rail", builtIn: true }, { id: "islands", name: "Islands", builtIn: true }],
       };
@@ -576,7 +579,17 @@ it("applies a preset to every display when asked, and tries one preset on them a
   await waitFor(() => expect(requests.slice(1)).toEqual([{ id: "left", preset: "outer-rail" }, { id: "right", preset: "outer-rail" }]));
   await choose(user, screen.getByRole("combobox", { name: "Preset to try" }), "Islands");
   await user.click(screen.getByRole("button", { name: "Try on every display" }));
+  const arrangement = screen.getByRole("list", { name: "Arrangement" });
+  expect(within(arrangement).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["LeftIslands", "RightIslands"]);
+  expect(screen.getByText(/Previewing/)).toHaveTextContent("Previewing Islands on every display");
+  expect(requests).toHaveLength(3);
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(within(arrangement).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["LeftOuter rail", "RightOuter rail"]);
+  expect(requests).toHaveLength(3);
+  await user.click(screen.getByRole("button", { name: "Try on every display" }));
+  await user.click(screen.getByRole("button", { name: "Keep" }));
   await waitFor(() => expect(requests.slice(3)).toEqual([{ id: "left", preset: "islands" }, { id: "right", preset: "islands" }]));
+  expect(screen.getByRole("button", { name: "Try on every display" })).toBeInTheDocument();
 });
 
 it("filters the capsules to those in a preset or those that use the network", async () => {
@@ -753,21 +766,124 @@ it("changes AI usage settings for every preset or over them for one custom prese
   ]));
 });
 
-it("chooses which AI usage accounts the capsule shows", async () => {
+it("shows a preset's own AI usage settings and changes the accounts it shows", async () => {
   const user = userEvent.setup();
   const requests: unknown[] = [];
   resetSettings({ aiUsage: { accounts: [{ id: "work", provider: "claude", nickname: "Work" }, { id: "home", provider: "codex", nickname: "Home" }] } });
   mockCommands({
     bar_settings: (request) => {
-      if (request.shared) requests.push(request.shared);
+      if (request.shared || request.presetFile) requests.push(request.shared ?? request.presetFile);
       return {
-        enabled: true, menuBarAutoHide: true, displays: [],
-        barPresets: [{ id: "notch", name: "Notch", builtIn: true }],
+        enabled: true, menuBarAutoHide: true, displays: [], shared: { aiUsage: { intervalMinutes: 10, display: "lowest" } },
+        barPresets: [
+          { id: "studio", name: "Studio", builtIn: false, overridden: ["aiUsage"], overrides: { aiUsage: { intervalMinutes: 1, accounts: ["work"] } } },
+          { id: "desk", name: "Desk", builtIn: false },
+        ],
       };
     },
   });
   render(page());
-  const accounts = await screen.findByRole("group", { name: "Accounts AI usage shows" });
+  const settings = await screen.findByRole("group", { name: "AI usage settings" });
+  const accounts = within(settings).getByRole("group", { name: "Accounts AI usage shows" });
+  expect(within(accounts).getByRole("checkbox", { name: /Home/ })).toBeChecked();
+  expect(within(settings).getByRole("combobox", { name: "AI usage display" })).toHaveTextContent("Lowest balance");
+  await choose(user, within(settings).getByRole("combobox", { name: "Change AI usage for" }), "This preset: Studio");
+  expect(within(settings).getByRole("combobox", { name: "AI usage check interval" })).toHaveTextContent("1 min");
+  expect(within(settings).getByRole("combobox", { name: "AI usage display" })).toHaveTextContent("Lowest balance");
+  expect(within(accounts).getByRole("checkbox", { name: /Home/ })).not.toBeChecked();
+  expect(within(settings).getAllByText("This preset")).toHaveLength(2);
   await user.click(within(accounts).getByRole("checkbox", { name: /Home/ }));
-  await waitFor(() => expect(requests).toEqual([{ capsule: "aiUsage", settings: { accounts: ["work"] } }]));
+  await choose(user, within(settings).getByRole("combobox", { name: "Change AI usage for" }), "This preset: Desk");
+  expect(within(settings).getByRole("combobox", { name: "AI usage check interval" })).toHaveTextContent("10 min");
+  expect(within(settings).queryByText("This preset")).not.toBeInTheDocument();
+  await user.click(within(accounts).getByRole("checkbox", { name: /Work/ }));
+  await waitFor(() => expect(requests).toEqual([
+    { action: "setCapsule", id: "studio", capsule: "aiUsage", settings: { accounts: ["work", "home"] } },
+    { action: "setCapsule", id: "desk", capsule: "aiUsage", settings: { accounts: ["home"] } },
+  ]));
+});
+
+it("moves a capsule to another bar, adds a bar and keeps built-in presets read-only", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  let bars: PresetBar[] = [{ edge: "left", length: "full", start: ["workspaces"], centre: ["frontApp"], end: ["clock"] }];
+  mockCommands({
+    bar_settings: (request) => {
+      const file = request.presetFile as { action: string; bars: typeof bars } | undefined;
+      if (file) {
+        requests.push(file);
+        if (file.action === "setBars") bars = file.bars;
+      }
+      return {
+        enabled: true, menuBarAutoHide: true, displays: [],
+        barPresets: [{ id: "outer-rail", name: "Outer rail", builtIn: true, bars: [] }, { id: "studio", name: "Studio", builtIn: false, bars }],
+      };
+    },
+  });
+  render(page());
+  const editor = await screen.findByRole("group", { name: "Bars in Studio" });
+  expect(within(within(editor).getByRole("list", { name: "Left bar · Bottom" })).getByText("Clock")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Bar" }));
+  await waitFor(() => expect(within(editor).getByRole("region", { name: "Top bar" })).toBeInTheDocument());
+  await choose(user, within(editor).getByRole("combobox", { name: "Move Clock to" }), "Top bar · Right");
+  await waitFor(() => expect(within(within(editor).getByRole("list", { name: "Top bar · Right" })).getByText("Clock")).toBeInTheDocument());
+  await choose(user, within(editor).getByRole("combobox", { name: "Move Front app to" }), "Remove from preset");
+  await choose(user, screen.getByRole("combobox", { name: "Add a capsule" }), "Battery");
+  await waitFor(() => expect(requests).toHaveLength(4));
+  expect(requests[requests.length - 1]).toEqual({ action: "setBars", id: "studio", bars: [
+    { edge: "left", length: "full", start: ["workspaces"], centre: [], end: ["battery"] },
+    { edge: "top", length: "floating", start: [], centre: [], end: ["clock"] },
+  ] });
+  expect(within(editor).getByRole("combobox", { name: "Edge of bar 2" })).toHaveTextContent("Top");
+});
+
+it("asks to duplicate a built-in preset before editing it", async () => {
+  mockCommands({
+    bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "notch", name: "Notch", builtIn: true }] }),
+  });
+  render(page());
+  expect(await screen.findByText(/Duplicate one to change its bars and capsules/)).toBeInTheDocument();
+});
+
+it("changes a custom preset's glass and motion", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  mockCommands({
+    bar_settings: (request) => {
+      if (request.presetFile) requests.push(request.presetFile);
+      return {
+        enabled: true, menuBarAutoHide: true, displays: [],
+        barPresets: [{ id: "studio", name: "Studio", builtIn: false, bars: [{ edge: "top", length: "floating" }], style: { blur: 3200, speed: 150 } }],
+      };
+    },
+  });
+  render(page());
+  await user.click(await screen.findByText("Motion"));
+  const speed = screen.getByLabelText("Speed");
+  expect(speed).toHaveValue("1.5");
+  fireEvent.change(speed, { target: { value: "0.5" } });
+  await waitFor(() => expect(requests).toEqual([expect.objectContaining({ action: "setStyle", id: "studio", style: expect.objectContaining({ speed: 50, blur: 3200 }) })]));
+});
+
+it("drags a capsule into another zone", async () => {
+  const requests: unknown[] = [];
+  mockCommands({
+    bar_settings: (request) => {
+      if (request.presetFile) requests.push(request.presetFile);
+      return {
+        enabled: true, menuBarAutoHide: true, displays: [],
+        barPresets: [{ id: "studio", name: "Studio", builtIn: false, bars: [{ edge: "top", length: "floating", start: ["clock"], centre: [], end: [] }] }],
+      };
+    },
+  });
+  render(page());
+  const editor = await screen.findByRole("group", { name: "Bars in Studio" });
+  const data = new Map<string, string>();
+  const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), getData: (type: string) => data.get(type) ?? "",
+    get types() { return [...data.keys()]; }, effectAllowed: "" };
+  fireEvent.dragStart(within(editor).getByText("Clock").closest("li")!, { dataTransfer });
+  const right = within(editor).getByRole("list", { name: "Top bar · Right" });
+  fireEvent.dragOver(right, { dataTransfer });
+  fireEvent.drop(right, { dataTransfer });
+  await waitFor(() => expect(requests).toEqual([{ action: "setBars", id: "studio", bars: [{ edge: "top", length: "floating", start: [], centre: [], end: ["clock"] }] }]));
 });

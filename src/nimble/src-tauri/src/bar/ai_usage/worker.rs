@@ -327,7 +327,27 @@ fn deliver(app: &AppHandle, changes: Changes) {
 
 fn send(app: &AppHandle, label: &str, usage: &Usage) {
     let event = format!("bar://ai-usage/{label}");
-    let _ = app.emit_to(label, &event, usage);
+    let _ = app.emit_to(label, &event, for_bar(app, label, usage.clone()));
+}
+
+/// `usage` as the bar window `label` shows it: its preset's display mode and
+/// accounts.
+pub(super) fn for_bar(app: &AppHandle, label: &str, usage: Usage) -> Usage {
+    let runtime = app.state::<crate::runtime::RuntimeState>();
+    let saved: AiUsageSettings = runtime
+        .setting("aiUsage")
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
+    let bar: crate::bar::settings::BarSettings = runtime
+        .setting("bar")
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
+    let catalogue = crate::bar::bar_presets::current();
+    let preset = bars::preset_of(app, label)
+        .and_then(|id| catalogue.get(&id))
+        .map(|entry| &entry.preset);
+    let view = crate::bar::capsules::ai_usage(&saved, &bar.shared, preset);
+    usage.shown(view.display, view.accounts.as_deref())
 }
 
 pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
@@ -370,8 +390,9 @@ pub(super) fn current(app: &AppHandle, label: &str) -> Usage {
     shared(app).state.lock().unwrap().usage(detail)
 }
 
-pub(super) fn current_with_providers(app: &AppHandle) -> Usage {
-    shared(app).state.lock().unwrap().usage(true)
+pub(super) fn current_with_providers(app: &AppHandle, label: &str) -> Usage {
+    let usage = shared(app).state.lock().unwrap().usage(true);
+    for_bar(app, label, usage)
 }
 
 pub(in crate::bar) fn send_current(app: &AppHandle, label: &str) {

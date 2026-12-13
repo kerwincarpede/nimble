@@ -92,6 +92,16 @@ pub(super) fn showing(app: &AppHandle) -> Vec<Showing> {
     read(app, Vec::new(), Registry::showing)
 }
 
+/// The bar preset the bar window `label` shows.
+pub(super) fn preset_of(app: &AppHandle, label: &str) -> Option<String> {
+    read(app, None, |registry| {
+        registry
+            .panels
+            .get(label)
+            .map(|panel| panel.display.bar_preset.clone())
+    })
+}
+
 /// The bar presets of the bars now showing the AI usage widget.
 pub(super) fn visible_ai_presets(app: &AppHandle) -> Vec<String> {
     read(app, Vec::new(), Registry::visible_ai_presets)

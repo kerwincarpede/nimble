@@ -180,7 +180,10 @@ pub(crate) fn ai_usage(window: tauri::WebviewWindow) -> Result<Usage, String> {
         if !window.label().starts_with("bar-") && window.label() != "main" {
             return Err("This window has no Workspace bar.".into());
         }
-        Ok(worker::current_with_providers(window.app_handle()))
+        Ok(worker::current_with_providers(
+            window.app_handle(),
+            window.label(),
+        ))
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {

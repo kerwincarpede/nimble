@@ -15,7 +15,7 @@ const INTERVALS: [u8; 6] = [1, 2, 5, 10, 15, 30];
 /// keyed by capsule ID.
 pub type Shared = BTreeMap<String, Map<String, Value>>;
 
-fn toml_to_json(table: &toml::Table) -> Map<String, Value> {
+pub(super) fn toml_to_json(table: &toml::Table) -> Map<String, Value> {
     serde_json::to_value(table)
         .ok()
         .and_then(|value| match value {

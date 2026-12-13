@@ -24,10 +24,16 @@ function sectionId(title: string): string {
   return `ws-look-${title.toLowerCase().replace(/\s+/g, "-")}`;
 }
 
-function Field({ field, values, locked, onChange }: { field: PresetField; values: PresetValues; locked: string | undefined; onChange: Edit }) {
+export function Field({ field, values, locked, onChange, idPrefix = "bar-preset" }: {
+  field: PresetField;
+  values: PresetValues;
+  locked: string | undefined;
+  onChange: Edit;
+  idPrefix?: string;
+}) {
   if (field.kind === "slider") {
     const value = values[field.key];
-    const id = `bar-preset-${field.key}`;
+    const id = `${idPrefix}-${field.key}`;
     return (
       <div className="set-row">
         <div><b><label htmlFor={id}>{field.label}</label></b></div>
@@ -43,7 +49,7 @@ function Field({ field, values, locked, onChange }: { field: PresetField; values
   if (field.kind === "choice") return (
     <div className="set-row">
       <div><b>{field.label}</b></div>
-      <Segmented<string> label={field.label} size="sm" id={`bar-preset-${field.key}`} value={values[field.key]}
+      <Segmented<string> label={field.label} size="sm" id={`${idPrefix}-${field.key}`} value={values[field.key]}
         options={field.options.map((option) => ({ ...option, disabled: locked }))}
         onChange={(next) => onChange(field.key, next as PresetValues[typeof field.key])} />
     </div>
