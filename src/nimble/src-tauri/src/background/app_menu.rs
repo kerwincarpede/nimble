@@ -1,15 +1,37 @@
-//! Keeps Nimble a background app on macOS: no Dock icon, no place in the app
-//! switcher, and ⌘Q closes the window instead of quitting. Quit Nimble from
-//! the menu bar icon or with `nimble quit`.
+//! Keeps Nimble a background app on macOS. It has a Dock icon and a place in
+//! the app switcher only while its window is open, and ⌘Q closes the window
+//! instead of quitting. Quit Nimble from the menu bar icon, the app menu's
+//! Quit item, which has no key, or with `nimble quit`.
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager as _, Runtime};
 
 /// The ⌘Q item. It closes the main window, as the close button does.
 pub const CLOSE_ID: &str = "nimble-close-window";
+/// Quit in the app menu, with no key so it is never pressed by accident.
+pub const QUIT_ID: &str = "nimble-quit";
+
+/// macOS lists only apps with a Dock icon in ⌘Tab, so Nimble takes one while
+/// its window is open and gives it up when the window closes.
+pub fn policy(window_open: bool) -> tauri::ActivationPolicy {
+    if window_open {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    }
+}
+
+pub fn follow_main_window<R: Runtime>(app: &AppHandle<R>, open: bool) {
+    let _ = app.set_activation_policy(policy(open));
+}
 
 pub fn stay_in_background<R: Runtime>(app: &mut tauri::App<R>) {
-    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+    let args: Vec<String> = std::env::args().collect();
+    let open = !super::opens_leader(&args)
+        && app
+            .get_webview_window(super::MAIN)
+            .is_some_and(|window| window.is_visible().unwrap_or(false));
+    app.set_activation_policy(policy(open));
     let handle = app.handle().clone();
     match menu(&handle) {
         Ok(menu) => {
@@ -20,8 +42,11 @@ pub fn stay_in_background<R: Runtime>(app: &mut tauri::App<R>) {
         Err(error) => eprintln!("Nimble could not build its menu: {error}"),
     }
     handle.on_menu_event(|app, event| {
-        if closes_window(event.id().as_ref()) {
+        let id = event.id().as_ref();
+        if closes_window(id) {
             close_window(app);
+        } else if id == QUIT_ID {
+            super::quit(app);
         }
     });
 }
@@ -44,6 +69,8 @@ enum Entry {
     HideOthers,
     /// ⌘Q, which closes the main window.
     CloseNimble,
+    /// Quits, with no key.
+    Quit,
     CloseWindow,
     Undo,
     Redo,
@@ -65,7 +92,15 @@ const LAYOUT: &[(&str, &[Entry])] = {
     &[
         (
             "",
-            &[About, Separator, Hide, HideOthers, Separator, CloseNimble],
+            &[
+                About,
+                Separator,
+                Hide,
+                HideOthers,
+                Separator,
+                CloseNimble,
+                Quit,
+            ],
         ),
         ("File", &[CloseWindow]),
         (
@@ -91,6 +126,13 @@ fn item<R: Runtime>(
             "Close Nimble",
             true,
             Some(CLOSE_KEY),
+        )?),
+        Entry::Quit => Box::new(MenuItem::with_id(
+            app,
+            QUIT_ID,
+            "Quit Nimble",
+            true,
+            None::<&str>,
         )?),
         Entry::CloseWindow => Box::new(PredefinedMenuItem::close_window(app, None)?),
         Entry::Undo => Box::new(PredefinedMenuItem::undo(app, None)?),
@@ -139,6 +181,12 @@ mod tests {
         assert_eq!(CLOSE_KEY, "CmdOrCtrl+Q");
         assert!(closes_window(CLOSE_ID));
         assert!(!closes_window("quit"));
+    }
+
+    #[test]
+    fn nimble_is_in_the_app_switcher_only_while_its_window_is_open() {
+        assert!(matches!(policy(true), tauri::ActivationPolicy::Regular));
+        assert!(matches!(policy(false), tauri::ActivationPolicy::Accessory));
     }
 
     #[test]

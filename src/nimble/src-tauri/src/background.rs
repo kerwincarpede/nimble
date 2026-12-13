@@ -11,7 +11,7 @@ mod login_preference;
 #[cfg(target_os = "macos")]
 mod app_menu;
 #[cfg(target_os = "macos")]
-pub use app_menu::stay_in_background;
+pub use app_menu::{follow_main_window, stay_in_background};
 
 #[cfg(target_os = "macos")]
 mod login_item;
@@ -124,6 +124,8 @@ pub fn on_first_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
         if let Some(window) = app.get_webview_window(MAIN) {
             let _ = window.hide();
         }
+        #[cfg(target_os = "macos")]
+        follow_main_window(app, false);
         crate::leader::activate(app);
     }
 }
