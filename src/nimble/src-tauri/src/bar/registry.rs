@@ -78,6 +78,11 @@ fn follow(
     true
 }
 
+/// The bar presets of the bars now showing the AI usage widget.
+pub(super) fn visible_ai_presets(app: &AppHandle) -> Vec<String> {
+    read(app, Vec::new(), Registry::visible_ai_presets)
+}
+
 pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
     read(app, false, |registry| registry.shows_detail(label, id))
 }
@@ -360,6 +365,18 @@ impl Registry {
             .any(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
     }
 
+    pub(super) fn visible_ai_presets(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .panels
+            .values()
+            .filter(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
+            .map(|panel| panel.display.bar_preset.clone())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
     pub(super) fn ai_usage_targets(&self, changes: ai_usage::Changes) -> Vec<(String, bool)> {
         self.panels
             .iter()
@@ -507,6 +524,8 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         narrow: false,
         widgets: Vec::new(),
         preset: super::preset::Preset::default(),
+        bar_preset: String::new(),
+        fallback: None,
         primary: false,
         window_sides: None,
     };
@@ -1004,6 +1023,8 @@ mod tests {
                 },
             ],
             preset: Preset::default(),
+            bar_preset: String::new(),
+            fallback: None,
             window_sides: None,
         };
         let mut tab = rail.clone();
@@ -1086,6 +1107,8 @@ mod tests {
                 narrow: false,
                 widgets,
                 preset: Preset::default(),
+                bar_preset: String::new(),
+                fallback: None,
                 window_sides: None,
             };
         let mut registry = Registry::default();

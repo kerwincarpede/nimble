@@ -23,6 +23,10 @@ pub struct BarSettings {
     /// Each capsule's shared settings, which presets can override.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub shared: super::capsules::Shared,
+    /// Set by a backend that can only place a bar at the top, so presets with
+    /// side bars fall back to Floating bar there.
+    #[serde(skip)]
+    pub top_only: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -83,6 +87,46 @@ pub struct Status {
     preset: String,
     presets: Vec<preset::Entry>,
     layout_notice: LayoutNoticeSettings,
+    /// The bar presets Nimble knows and the preset files it skipped.
+    bar_presets: Vec<BarPresetSummary>,
+    preset_problems: Vec<PresetProblem>,
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BarPresetSummary {
+    id: String,
+    name: String,
+    built_in: bool,
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetProblem {
+    file: String,
+    message: String,
+}
+
+fn catalogue_status(catalogue: &Catalogue) -> (Vec<BarPresetSummary>, Vec<PresetProblem>) {
+    (
+        catalogue
+            .presets
+            .iter()
+            .map(|entry| BarPresetSummary {
+                id: entry.id.clone(),
+                name: entry.preset.name.clone(),
+                built_in: entry.built_in,
+            })
+            .collect(),
+        catalogue
+            .problems
+            .iter()
+            .map(|problem| PresetProblem {
+                file: problem.file.clone(),
+                message: problem.message.clone(),
+            })
+            .collect(),
+    )
 }
 
 #[derive(Default, Deserialize)]
@@ -194,31 +238,6 @@ impl BarSettings {
             bar_presets::layout_preset(&choice.layout, kind == DisplayKind::NotchedBuiltIn);
         let chosen = choice.preset.as_deref().or(legacy);
         bar_presets::resolve(catalogue, &self.rules, chosen, kind, size)
-    }
-
-    /// The presets the bar can show: each rule's and each saved display's.
-    pub fn presets_in_use<'a>(&self, catalogue: &'a Catalogue) -> Vec<&'a Entry> {
-        let rules = [
-            &self.rules.notched,
-            &self.rules.builtin,
-            &self.rules.external,
-            &self.rules.ultrawide,
-        ];
-        let displays = self.displays.values().filter_map(|choice| {
-            choice
-                .preset
-                .as_deref()
-                .or_else(|| bar_presets::layout_preset(&choice.layout, false))
-        });
-        let mut used: Vec<&Entry> = Vec::new();
-        for id in rules.into_iter().map(String::as_str).chain(displays) {
-            if let Some(entry) = catalogue.get(id)
-                && !used.iter().any(|seen| seen.id == entry.id)
-            {
-                used.push(entry);
-            }
-        }
-        used
     }
 
     /// Today's per-display layouts and readings moved into presets.
@@ -403,6 +422,7 @@ pub(crate) async fn bar_settings(
                     }
                 })
                 .collect();
+            let (bar_presets, preset_problems) = catalogue_status(&bar_presets::current());
             Ok(Status {
                 enabled: saved.enabled,
                 #[cfg(target_os = "macos")]
@@ -414,6 +434,8 @@ pub(crate) async fn bar_settings(
                 preset: preset::active_name(&saved.preset, &saved.presets).into(),
                 presets: preset::entries(&saved.presets),
                 layout_notice: saved.layout_notice,
+                bar_presets,
+                preset_problems,
             })
         })
         .await
@@ -444,6 +466,8 @@ fn unavailable() -> Status {
         preset: preset::DEFAULT_NAME.into(),
         presets: preset::entries(&BTreeMap::new()),
         layout_notice: LayoutNoticeSettings::default(),
+        bar_presets: Vec::new(),
+        preset_problems: Vec::new(),
     }
 }
 
@@ -489,32 +513,19 @@ mod tests {
     }
 
     #[test]
-    fn presets_in_use_are_the_rules_and_each_saved_display_once() {
-        let catalogue = crate::bar::bar_presets::current();
-        let settings: BarSettings = serde_json::from_value(json!({
-            "displays": {
-                "a": { "preset": "frame" },
-                "b": { "layout": "rail-left" },
-                "c": { "preset": "notch" }
-            }
-        }))
-        .unwrap();
-        let ids = settings
-            .presets_in_use(&catalogue)
-            .iter()
-            .map(|entry| entry.id.as_str())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            ids,
-            [
-                "notch",
-                "floating-bar",
-                "outer-rail",
-                "islands",
-                "frame",
-                "left-rail"
-            ]
-        );
+    fn the_page_lists_every_preset_and_each_skipped_file() {
+        let catalogue = crate::bar::bar_presets::Catalogue {
+            presets: crate::bar::bar_presets::built_ins(),
+            problems: vec![crate::bar::bar_presets::Problem {
+                file: "notch.toml".into(),
+                message: "Reserved".into(),
+            }],
+        };
+        let (presets, problems) = super::catalogue_status(&catalogue);
+        assert_eq!(presets.len(), 12);
+        assert_eq!(presets[0].name, "Notch");
+        assert!(presets[0].built_in);
+        assert_eq!(problems[0].file, "notch.toml");
     }
 
     #[test]

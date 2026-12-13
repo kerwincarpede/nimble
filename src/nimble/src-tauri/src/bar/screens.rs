@@ -4,11 +4,15 @@
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
+use super::bar_presets::{self, Catalogue, DisplayKind, Length};
+use super::geometry::{self, Side};
 use super::layout::{self, Frame, Geometry, Layout, Reservation};
+use super::preset::Preset;
 use super::registry::has_workspace_tab;
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea};
 use super::{Display, WindowSides, Workspaces};
+use crate::tiling::Rect;
 
 /// One bar window to show, worked out from a display and the settings.
 pub(super) struct Screen {
@@ -44,9 +48,14 @@ pub(super) fn plan(
     sides: impl Fn(&str, f64, f64) -> Option<WindowSides>,
 ) -> Vec<Screen> {
     let preset = saved.active_preset();
+    let catalogue = bar_presets::current();
     let connected: Vec<_> = areas
         .iter()
         .map(|area| (area.id.clone(), area.name.clone(), false))
+        .collect();
+    let rects: Vec<(String, Rect)> = areas
+        .iter()
+        .map(|area| (area.id.clone(), rect(area.full)))
         .collect();
     let mut all: Vec<Screen> = areas
         .into_iter()
@@ -71,8 +80,21 @@ pub(super) fn plan(
                 (0.0, 0.0)
             };
             let choice = saved.choice(&id, &connected);
-            let layout = Layout::resolve(&choice.layout);
-            let Geometry { frame, reservation } = layout::geometry_with_row(
+            let others: Vec<Rect> = rects
+                .iter()
+                .filter(|(other, _)| other != &id)
+                .map(|(_, r)| *r)
+                .collect();
+            let chosen = choose(
+                saved,
+                &catalogue,
+                &choice,
+                (&name, notch_height > 0.0),
+                rect(full),
+                &others,
+            );
+            let layout = chosen.layout;
+            let geometry = layout::geometry_with_row(
                 layout,
                 full,
                 visible,
@@ -80,6 +102,12 @@ pub(super) fn plan(
                 desktop_top,
                 preset.capsule_row(notch_height > 0.0).ceil(),
             );
+            let Geometry { frame, reservation } = match chosen.side_bar {
+                Some((thickness, gap)) => {
+                    layout::fit_rail(geometry, layout, visible, thickness, gap)
+                }
+                None => geometry,
+            };
             let wing_limit = (layout == Layout::CentreWing)
                 .then(|| layout::centre_wing_limit(frame, visible, notch_offset));
             let window_sides = sides(&id, full.x, full.width);
@@ -92,7 +120,9 @@ pub(super) fn plan(
                 wing_limit: wing_limit.map(|limit| limit.width),
                 narrow: layout::is_narrow(full.width),
                 widgets: settings::with_ai_default(choice.widgets, ai_configured),
-                preset: preset.clone(),
+                preset: chosen.style.unwrap_or_else(|| preset.clone()),
+                bar_preset: chosen.id,
+                fallback: chosen.fallback,
                 primary,
                 window_sides,
             };
@@ -141,6 +171,95 @@ pub(super) fn plan(
     all
 }
 
+/// A display's preset and the bar layout that shows it.
+pub(super) struct Chosen {
+    pub id: String,
+    pub layout: Layout,
+    /// A custom preset's own glass, type and motion.
+    pub style: Option<Preset>,
+    pub fallback: Option<String>,
+    /// A side bar's thickness and gap to windows, from the preset.
+    pub side_bar: Option<(f64, f64)>,
+}
+
+fn rect(frame: Frame) -> Rect {
+    // Points to whole pixels; only used to compare display positions.
+    #[allow(clippy::cast_possible_truncation)]
+    let round = |value: f64| value.round() as i32;
+    Rect {
+        x: round(frame.x),
+        y: round(frame.y),
+        width: round(frame.width),
+        height: round(frame.height),
+    }
+}
+
+/// The layout that shows a preset's first bar on this display: a side bar is a
+/// rail on that side, a full-length top bar is the full bar, Islands is the
+/// centre wing, and the rest are capsules. A display with a layout saved
+/// before presets keeps it until it chooses a preset.
+pub(super) fn choose(
+    saved: &BarSettings,
+    catalogue: &Catalogue,
+    choice: &settings::DisplaySettings,
+    (name, notched): (&str, bool),
+    screen: Rect,
+    others: &[Rect],
+) -> Chosen {
+    let kind = if notched {
+        DisplayKind::NotchedBuiltIn
+    } else if bar_presets::is_built_in_name(name) {
+        DisplayKind::BuiltIn
+    } else {
+        DisplayKind::External
+    };
+    let size = (f64::from(screen.width), f64::from(screen.height));
+    let entry = saved.display_preset(catalogue, choice, kind, size);
+    let style = (!entry.built_in).then(|| entry.preset.style.clone());
+    let saved_layout = choice.preset.is_none() && Layout::parse(&choice.layout).is_some();
+    let layout = if saved_layout {
+        Layout::resolve(&choice.layout)
+    } else {
+        entry.preset.bars.first().map_or(Layout::Capsules, |bar| {
+            match geometry::resolve_side(bar.edge, bar.fallback, screen, others) {
+                Side::Left => Layout::RailLeft,
+                Side::Right => Layout::RailRight,
+                Side::Top if bar.length == Length::Full => Layout::Full,
+                Side::Top if bar.length == Length::Islands && !notched => Layout::CentreWing,
+                _ => Layout::Capsules,
+            }
+        })
+    };
+    let side_bar = entry
+        .preset
+        .bars
+        .first()
+        .filter(|_| layout.is_rail() && !saved_layout)
+        .map(|bar| (f64::from(bar.thickness), f64::from(bar.gap)));
+    if saved.top_only && layout.is_rail() {
+        return Chosen {
+            side_bar: None,
+            id: "floating-bar".into(),
+            layout: Layout::Capsules,
+            style,
+            fallback: geometry::fallback_reason(
+                &entry.preset.bars,
+                geometry::Desktop {
+                    any_edge: false,
+                    name: "This desktop",
+                },
+            ),
+        };
+    }
+    Chosen {
+        id: entry.id.clone(),
+        layout,
+        style,
+        fallback: None,
+        side_bar,
+    }
+}
+
 /// `screens` without a rail's Workspace tab that would show no Workspaces,
 /// so its empty strip reserves no space. macOS leaves the tab out itself.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -183,6 +302,135 @@ mod tests {
         }
     }
 
+    /// Settings whose external displays show a top bar, as before presets.
+    fn top_bars() -> BarSettings {
+        let mut saved = BarSettings::default();
+        saved.rules.external = "floating-bar".into();
+        saved
+    }
+
+    fn placed(id: &str, name: &str, x: f64, width: f64) -> DisplayArea {
+        let frame = Frame {
+            x,
+            y: 0.0,
+            width,
+            height: 1440.0,
+        };
+        DisplayArea {
+            id: id.into(),
+            name: name.into(),
+            full: frame,
+            visible: frame,
+            notch_height: 0.0,
+            notch_left: 0.0,
+            notch_right: 0.0,
+            primary: id == "left",
+            full_screen: false,
+        }
+    }
+
+    fn office() -> Vec<DisplayArea> {
+        vec![
+            placed("left", "DELL U2723QE", 0.0, 2560.0),
+            placed("right", "DELL U2723QE", 2560.0, 2560.0),
+            DisplayArea {
+                full: Frame {
+                    x: 840.0,
+                    y: -1440.0,
+                    width: 3440.0,
+                    height: 1440.0,
+                },
+                ..placed("wide", "LG 34WN80C", 0.0, 3440.0)
+            },
+        ]
+    }
+
+    #[test]
+    fn with_no_setup_two_displays_get_outer_rails_and_the_ultrawide_above_islands() {
+        let screens = plan_for(office(), &BarSettings::default());
+        let bars: Vec<_> = screens
+            .iter()
+            .filter(|screen| screen.display.layout != Layout::NotchTab.name())
+            .map(|screen| {
+                (
+                    screen.display.id.as_str(),
+                    screen.display.bar_preset.as_str(),
+                    screen.display.layout,
+                )
+            })
+            .collect();
+        assert_eq!(
+            bars,
+            [
+                ("left", "outer-rail", Layout::RailLeft.name()),
+                ("right", "outer-rail", Layout::RailRight.name()),
+                ("wide", "islands", Layout::CentreWing.name()),
+            ]
+        );
+        let left = screens.iter().find(|s| s.display.id == "left").unwrap();
+        assert_eq!(left.frame.width, 44.0, "Outer rail is 44 px");
+        assert_eq!(
+            left.reservation.left,
+            Some(52),
+            "and keeps windows 8 px away"
+        );
+    }
+
+    #[test]
+    fn a_display_preset_and_a_saved_layout_win_over_the_rules() {
+        let mut saved: BarSettings = serde_json::from_value(serde_json::json!({
+            "displays": {
+                "left": { "preset": "strip" },
+                "right": { "layout": "capsules" }
+            }
+        }))
+        .unwrap();
+        let layouts = |saved: &BarSettings| {
+            plan_for(office(), saved)
+                .iter()
+                .filter(|screen| screen.display.layout != Layout::NotchTab.name())
+                .map(|screen| screen.display.layout)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            layouts(&saved),
+            [
+                Layout::Full.name(),
+                Layout::Capsules.name(),
+                Layout::CentreWing.name()
+            ]
+        );
+        saved.top_only = true;
+        saved.displays.clear();
+        let screens = plan_for(office(), &saved);
+        assert_eq!(screens[0].display.layout, Layout::Capsules.name());
+        assert_eq!(screens[0].display.bar_preset, "floating-bar");
+        assert!(screens[0].display.fallback.is_some());
+        assert_eq!(screens[2].display.fallback, None);
+    }
+
+    #[test]
+    fn built_in_displays_are_told_apart_by_name() {
+        let saved = BarSettings::default();
+        let catalogue = bar_presets::current();
+        let screen = rect(office()[0].full);
+        let kind = |name: &str, notched| {
+            choose(
+                &saved,
+                &catalogue,
+                &Default::default(),
+                (name, notched),
+                screen,
+                &[],
+            )
+            .id
+        };
+        assert_eq!(kind("Built-in Retina Display", true), "notch");
+        assert_eq!(kind("Built-in Display", false), "floating-bar");
+        assert_eq!(kind("eDP-1", false), "floating-bar");
+        assert_eq!(kind("DELL U2723QE", false), "outer-rail");
+    }
+
     fn plan_for(areas: Vec<DisplayArea>, saved: &BarSettings) -> Vec<Screen> {
         plan(areas, 982.0, saved, false, |_, _, _| None)
     }
@@ -220,7 +468,7 @@ mod tests {
     fn each_display_gets_one_bar_in_order_and_keeps_its_full_screen_state() {
         let mut second = area("b", false, false);
         second.full_screen = true;
-        let screens = plan_for(vec![area("a", true, true), second], &BarSettings::default());
+        let screens = plan_for(vec![area("a", true, true), second], &top_bars());
         let ids: Vec<_> = screens
             .iter()
             .map(|screen| (screen.display.id.as_str(), screen.full_screen))
@@ -305,7 +553,7 @@ mod tests {
             displays: vec![area("a", true, true), area("b", false, false)],
             ..FakeWindows::default()
         };
-        let screens = bars(&mut backend, &BarSettings::default(), false, |_, _, _| None);
+        let screens = bars(&mut backend, &top_bars(), false, |_, _, _| None);
         assert_eq!(screens.len(), 2);
         assert_eq!(screens[1].display.id, "b");
         assert_eq!(backend.calls, ["displays"]);

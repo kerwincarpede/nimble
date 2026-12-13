@@ -123,6 +123,7 @@ pub(super) fn row(full: Frame, frame: Frame, height: i32) -> Frame {
 /// hand) shows as capsules here instead of reserving a whole side.
 pub(super) fn top_only(saved: &BarSettings) -> BarSettings {
     let mut saved = saved.clone();
+    saved.top_only = true;
     for display in saved.displays.values_mut() {
         if Layout::parse(&display.layout).is_some_and(Layout::is_rail) {
             display.layout = Layout::Capsules.name().into();
@@ -477,7 +478,7 @@ pub(super) fn start(app: &AppHandle) {
     let handle = app.clone();
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
         let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::runtime::touches_settings(payload["file"].as_str()) {
+        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
             apply(&handle);
         }
     });

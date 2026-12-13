@@ -275,6 +275,21 @@ export interface BarSettingsStatus {
   preset?: string;
   presets?: BarPresetEntry[];
   layoutNotice?: LayoutNoticeSettings;
+  /** Every bar preset: the built-in ones, then the files in presets/. */
+  barPresets?: BarPresetSummary[];
+  /** Files in presets/ that Nimble skipped, with why. */
+  presetProblems?: PresetProblem[];
+}
+
+export interface BarPresetSummary {
+  id: string;
+  name: string;
+  builtIn: boolean;
+}
+
+export interface PresetProblem {
+  file: string;
+  message: string;
 }
 
 export interface BarPresetEntry {

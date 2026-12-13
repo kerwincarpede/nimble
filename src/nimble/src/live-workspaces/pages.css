@@ -300,3 +300,6 @@
   .wp-flash { animation: none; box-shadow: 0 0 0 1px var(--accent); }
   .nv { transition: none; }
 }
+
+.wp-bar-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.wp-bar-presets li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); }

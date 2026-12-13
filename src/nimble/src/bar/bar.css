@@ -384,7 +384,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 48px;
+  /* The rail window is as wide as its preset's thickness, 26 to 60 px. */
+  width: min(100vw, 60px);
   height: 100%;
   gap: 8px;
   box-sizing: border-box;

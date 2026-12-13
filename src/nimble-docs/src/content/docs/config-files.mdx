@@ -191,6 +191,60 @@ layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 
 `style` is `"drop"`, `"bar"` or `"all"`, which shows all four layouts. `stayMs` is 500 to 5000.
 
+## Bar presets
+
+Add your own [bar presets](/nimble/workspace-bar/#bar-presets) as TOML files in a `presets` folder in the config folder, one file per preset. The file name without `.toml` is the preset's ID. Nimble reads every `.toml` file at the top of the folder and reloads when one changes.
+
+```toml
+# presets/studio.toml
+type = "bar"
+name = "Studio"
+basedOn = "outer-rail"
+
+[[bars]]
+edge = "outer"          # top, bottom, left, right or outer
+length = "full"         # floating, full, islands or fit
+thickness = 44          # 26 to 60
+gap = 10                # 0 to 32, space between the bar and tiled windows
+margin = 8              # 1 to 24, for floating, islands and fit
+radius = 14             # 0 to 30, for floating, islands and fit
+align = "centre"        # fit: start, centre or end
+finish = "plain"        # full: plain, segments or curved
+fallback = "left"       # outer: the side to use when it can't tell
+start = ["workspaces"]
+centre = ["frontApp"]
+end = ["cpu", "memory", "volume", "clock"]
+
+[overrides.aiUsage]
+intervalMinutes = 15
+
+[style]
+font = "mono"
+```
+
+- `type = "bar"` marks a bar preset. Nimble leaves files with another `type` alone. It skips a file with no `type`, one that doesn't parse, or one named after a built-in preset, and **Workspace bar** names the file and the reason.
+- `[style]` takes the same fields as a look you customise in Nimble; the ones you leave out keep their defaults.
+- `[overrides.<reading>]` changes a reading's settings for this preset only.
+
+Under `[settings]`, choose the preset for each display kind, or for one display:
+
+```toml
+[settings.bar.rules]
+notched = "notch"
+builtin = "floating-bar"
+external = "outer-rail"
+ultrawide = "islands"
+
+[settings.bar.displays."DELL U2723QE 1"]
+preset = "studio"
+
+[settings.bar.shared.aiUsage]
+display = "byProvider"   # or "lowest"
+intervalMinutes = 5
+```
+
+A display's `preset` wins over its saved `layout`, which wins over the rules. A display at least 21:9 uses the `ultrawide` rule. `[settings.bar.shared.<reading>]` holds settings every preset uses unless it overrides them. AI usage `display` and `intervalMinutes` set there win over the same keys under `[settings.aiUsage]`, which still holds your accounts.
+
 ## Known displays
 
 `knownDisplays` under `[settings]` keeps each display's name by ID, so Nimble can name it while it's unplugged. To remove it, open **Workspaces → Displays**, select the display's dashed outline and choose **Forget**.

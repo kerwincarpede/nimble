@@ -19,6 +19,8 @@ use crate::bar::registry as bars;
 struct Shared {
     state: Mutex<State>,
     visible: AtomicBool,
+    /// The presets of the bars showing AI usage, which choose the interval.
+    presets: Mutex<Vec<String>>,
     messages: Sender<Message>,
 }
 
@@ -51,9 +53,23 @@ fn settings(app: &AppHandle) -> AiUsageSettings {
         .setting("bar")
         .and_then(|value| serde_json::from_value(value).ok())
         .unwrap_or_default();
-    let catalogue = crate::bar::bar_presets::current();
-    let in_use = bar.presets_in_use(&catalogue);
-    crate::bar::capsules::ai_settings(saved, &bar.shared, in_use.iter().map(|entry| &entry.preset))
+    let visible = crate::bar::registry::visible_ai_presets(app);
+    settings_for(saved, &bar, &crate::bar::bar_presets::current(), &visible)
+}
+
+/// The AI usage settings the checker uses, given the presets of the bars now
+/// showing AI usage. A preset that cannot be found no longer counts.
+fn settings_for(
+    saved: AiUsageSettings,
+    bar: &crate::bar::settings::BarSettings,
+    catalogue: &crate::bar::bar_presets::Catalogue,
+    visible: &[String],
+) -> AiUsageSettings {
+    let presets = visible
+        .iter()
+        .filter_map(|id| catalogue.get(id))
+        .map(|entry| &entry.preset);
+    crate::bar::capsules::ai_settings(saved, &bar.shared, presets)
 }
 
 fn shared(app: &AppHandle) -> Arc<Shared> {
@@ -70,12 +86,13 @@ pub(in crate::bar) fn start(app: &AppHandle) {
     let shared = Arc::new(Shared {
         state: Mutex::new(State::default()),
         visible: AtomicBool::new(false),
+        presets: Mutex::new(Vec::new()),
         messages: messages.clone(),
     });
     app.manage(Arc::clone(&shared));
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
         let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::runtime::touches_settings(payload["file"].as_str()) {
+        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
             let _ = messages.send(Message::Settings);
         }
     });
@@ -150,7 +167,11 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
                 }
                 Some(Trigger::Interval)
             }
-            Ok(Message::Visible) | Err(RecvTimeoutError::Timeout) => Some(Trigger::Interval),
+            Ok(Message::Visible) => {
+                interval = Duration::from_secs(u64::from(settings(app).interval_minutes) * 60);
+                Some(Trigger::Interval)
+            }
+            Err(RecvTimeoutError::Timeout) => Some(Trigger::Interval),
             Err(RecvTimeoutError::Disconnected) => return,
         };
         let visible = shared.visible.load(Ordering::Relaxed);
@@ -313,7 +334,14 @@ pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
     let Some(shared) = app.try_state::<Arc<Shared>>() else {
         return;
     };
-    if shared.visible.swap(visible, Ordering::Relaxed) != visible {
+    let presets = crate::bar::registry::visible_ai_presets(app);
+    let presets_changed = {
+        let mut current = shared.presets.lock().unwrap_or_else(|p| p.into_inner());
+        let changed = *current != presets;
+        *current = presets;
+        changed
+    };
+    if shared.visible.swap(visible, Ordering::Relaxed) != visible || presets_changed {
         let _ = shared.messages.send(Message::Visible);
     }
 }
@@ -370,6 +398,50 @@ pub(super) fn refresh(app: &AppHandle) -> Result<(), String> {
         .messages
         .send(Message::Refresh)
         .map_err(|_| "Could not start the AI usage check.".into())
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+    use crate::bar::bar_presets::{Catalogue, built_ins};
+    use crate::bar::settings::BarSettings;
+
+    #[test]
+    fn only_bars_showing_ai_usage_choose_the_check_interval() {
+        let mut catalogue = Catalogue {
+            presets: built_ins(),
+            problems: Vec::new(),
+        };
+        for entry in &mut catalogue.presets {
+            if entry.id == "notch" {
+                entry
+                    .preset
+                    .overrides
+                    .insert("aiUsage".into(), toml::toml! { intervalMinutes = 1 });
+            }
+        }
+        let bar: BarSettings = serde_json::from_value(serde_json::json!({
+            "shared": { "aiUsage": { "intervalMinutes": 15 } }
+        }))
+        .unwrap();
+        let saved = AiUsageSettings::default();
+        let visible = |ids: &[&str]| ids.iter().map(|id| (*id).to_string()).collect::<Vec<_>>();
+        let externals_only =
+            settings_for(saved.clone(), &bar, &catalogue, &visible(&["outer-rail"]));
+        assert_eq!(
+            externals_only.interval_minutes, 15,
+            "Notch shows on no display"
+        );
+        let with_notch = settings_for(
+            saved.clone(),
+            &bar,
+            &catalogue,
+            &visible(&["outer-rail", "notch"]),
+        );
+        assert_eq!(with_notch.interval_minutes, 1);
+        let none = settings_for(saved, &bar, &catalogue, &visible(&["deleted"]));
+        assert_eq!(none.interval_minutes, 15);
+    }
 }
 
 #[cfg(test)]

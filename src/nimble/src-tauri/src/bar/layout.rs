@@ -195,6 +195,34 @@ pub(super) fn geometry_with_row(
     }
 }
 
+/// A rail `thickness` wide that keeps tiled windows `gap` further away, for a
+/// side bar from a preset. Other layouts are left as they are.
+pub(super) fn fit_rail(
+    geometry: Geometry,
+    layout: Layout,
+    visible: Frame,
+    thickness: f64,
+    gap: f64,
+) -> Geometry {
+    let Geometry {
+        mut frame,
+        mut reservation,
+    } = geometry;
+    match layout {
+        Layout::RailLeft => {
+            frame.width = thickness;
+            reservation.left = Some((frame.x + thickness + gap).ceil() as i32);
+        }
+        Layout::RailRight => {
+            frame.x = visible.x + visible.width - thickness;
+            frame.width = thickness;
+            reservation.right = Some((frame.x - gap).floor() as i32);
+        }
+        _ => {}
+    }
+    Geometry { frame, reservation }
+}
+
 pub(super) fn centre_wing_limit(row: Frame, visible: Frame, notch_offset: f64) -> Frame {
     let centre = row.x + row.width / 2.0 + notch_offset;
     let left = row.x.max(visible.x);
@@ -492,6 +520,20 @@ mod tests {
         let external = geometry(Layout::Capsules, MACBOOK, MACBOOK, 0.0, 982.0);
         assert_eq!(external.frame.height, CAPSULE_ROW + SHADOW_BELOW);
         let tall = geometry_with_row(Layout::Capsules, MACBOOK, MACBOOK, 38.0, 982.0, 48.0);
+        let left = geometry_with_row(Layout::RailLeft, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let fitted = fit_rail(left, Layout::RailLeft, MACBOOK, 44.0, 10.0);
+        assert_eq!(fitted.frame.width, 44.0);
+        assert_eq!(
+            fitted.reservation.left,
+            Some((MACBOOK.x + 54.0).ceil() as i32)
+        );
+        let right = geometry_with_row(Layout::RailRight, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let fitted = fit_rail(right, Layout::RailRight, MACBOOK, 44.0, 10.0);
+        assert_eq!(fitted.frame.x, MACBOOK.x + MACBOOK.width - 44.0);
+        assert_eq!(
+            fitted.reservation.right,
+            Some((MACBOOK.x + MACBOOK.width - 54.0).floor() as i32)
+        );
         assert_eq!(tall.frame.height, 48.0 + SHADOW_BELOW);
         assert_eq!(tall.reservation.top, Some(48));
         let full = geometry_with_row(Layout::Full, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);

@@ -99,15 +99,15 @@ pub fn ai_usage(
 }
 
 /// AI usage is checked once for the whole app, at the shortest interval among
-/// the presets in use that show it. With none, the shared interval stands.
+/// `visible`: the presets of the bars now showing AI usage. With none, the
+/// shared interval stands.
 pub fn ai_check_interval<'a>(
     legacy: &AiUsageSettings,
     shared: &Shared,
-    in_use: impl IntoIterator<Item = &'a BarPreset>,
+    visible: impl IntoIterator<Item = &'a BarPreset>,
 ) -> u8 {
-    in_use
+    visible
         .into_iter()
-        .filter(|preset| shows(preset, AI_USAGE))
         .map(|preset| ai_usage(legacy, shared, Some(preset)).interval_minutes)
         .min()
         .unwrap_or_else(|| ai_usage(legacy, shared, None).interval_minutes)
@@ -118,10 +118,10 @@ pub fn ai_check_interval<'a>(
 pub fn ai_settings<'a>(
     mut legacy: AiUsageSettings,
     shared: &Shared,
-    in_use: impl IntoIterator<Item = &'a BarPreset>,
+    visible: impl IntoIterator<Item = &'a BarPreset>,
 ) -> AiUsageSettings {
     let view = ai_usage(&legacy, shared, None);
-    legacy.interval_minutes = ai_check_interval(&legacy, shared, in_use);
+    legacy.interval_minutes = ai_check_interval(&legacy, shared, visible);
     legacy.display = view.display;
     legacy
 }
@@ -188,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn ai_usage_is_checked_at_the_shortest_interval_among_presets_that_show_it() {
+    fn ai_usage_is_checked_at_the_shortest_interval_among_visible_presets() {
         let legacy = AiUsageSettings::default();
         let moved = shared(json!({"aiUsage": {"intervalMinutes": 15}}));
         let mut notch = preset("notch");
@@ -204,9 +204,10 @@ mod tests {
         assert_eq!(ai_check_interval(&legacy, &moved, [&islands]), 15);
         assert_eq!(
             ai_check_interval(&legacy, &moved, [&islands, &notch, &strip]),
-            2
+            1
         );
-        assert_eq!(ai_check_interval(&legacy, &moved, [&strip]), 15);
+        assert_eq!(ai_check_interval(&legacy, &moved, [&islands, &notch]), 2);
+        assert_eq!(ai_check_interval(&legacy, &moved, []), 15);
         let settings = ai_settings(legacy, &moved, [&notch]);
         assert_eq!(settings.interval_minutes, 2);
     }

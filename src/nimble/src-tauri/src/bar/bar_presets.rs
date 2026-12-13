@@ -1,5 +1,6 @@
-// Bar presets: everything one display's bar needs. The bar does not read them
-// yet; later steps of #368 resolve a preset per display and place its bars.
+// Bar presets: everything one display's bar needs. `screens::plan` resolves a
+// preset per display and shows it with the closest bar layout each platform
+// draws today.
 #![cfg_attr(not(test), allow(dead_code))]
 
 use std::collections::BTreeMap;
@@ -383,19 +384,18 @@ pub fn current() -> std::sync::Arc<Catalogue> {
 }
 
 /// Whether a change under the config folder touched a preset file, so the
-/// catalogue should be read again.
+/// catalogue should be read again. The folder itself does not count: macOS
+/// can report its creation just after the watcher starts.
 pub fn touches_presets(paths: &[PathBuf], config_folder: &Path) -> bool {
     let given = folder(config_folder);
     let resolved = std::fs::canonicalize(config_folder)
         .ok()
         .map(|resolved| resolved.join(FOLDER));
     paths.iter().any(|path| {
-        path == &given
-            || resolved.as_ref() == Some(path)
-            || path.parent().is_some_and(|parent| {
-                (parent == given || resolved.as_deref() == Some(parent))
-                    && path.extension().is_some_and(|ext| ext == "toml")
-            })
+        path.parent().is_some_and(|parent| {
+            (parent == given || resolved.as_deref() == Some(parent))
+                && path.extension().is_some_and(|ext| ext == "toml")
+        })
     })
 }
 
@@ -540,6 +540,17 @@ pub fn migrate(displays: &[LegacyDisplay<'_>], style: &Preset) -> Migration {
         });
     }
     migration
+}
+
+/// Whether a config change can change the bar: settings or the presets folder.
+pub fn touches_bar(file: Option<&str>) -> bool {
+    crate::runtime::touches_settings(file) || file == Some(FOLDER)
+}
+
+/// Whether a display's name says it is the computer's own screen.
+pub fn is_built_in_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.contains("built-in") || lower.starts_with("edp") || lower.starts_with("lvds")
 }
 
 /// A display at least 21:9 counts as ultrawide.
@@ -714,7 +725,7 @@ font = "mono"
         let root = folder.path();
         let presets = super::folder(root);
         assert!(touches_presets(&[presets.join("studio.toml")], root));
-        assert!(touches_presets(std::slice::from_ref(&presets), root));
+        assert!(!touches_presets(std::slice::from_ref(&presets), root));
         assert!(!touches_presets(&[presets.join("notes.txt")], root));
         assert!(!touches_presets(&[root.join("settings.toml")], root));
         assert!(!touches_presets(
@@ -821,6 +832,14 @@ font = "mono"
         assert_eq!(left.preset.style.font, "mono");
         assert!(!left.preset.bars[0].end.contains(&"cpu".to_string()));
         assert_eq!(migration.presets[1].preset.bars[0].edge, Edge::Right);
+    }
+
+    #[test]
+    fn the_bar_follows_settings_and_preset_changes() {
+        assert!(touches_bar(Some("settings")));
+        assert!(touches_bar(Some("presets")));
+        assert!(touches_bar(None));
+        assert!(!touches_bar(Some("tiling")));
     }
 
     #[test]

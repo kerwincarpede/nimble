@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Fader, Switch } from "../app/controls";
 import { hasMenuBar, useHost } from "../app/platform";
 import { AiUsageChoices } from "../bar/AiUsageAccounts";
-import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../bar/api";
+import type { BarPresetSummary, LayoutNoticeSettings, LayoutNoticeStyle, PresetProblem } from "../bar/api";
 import BarPreview, { type BarNumbers } from "../bar/BarPreview";
 import EditLook from "../bar/EditLook";
 import { Icon } from "../app/icons";
@@ -83,6 +83,22 @@ function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onCha
   );
 }
 
+function BarPresets({ presets, problems }: { presets: BarPresetSummary[]; problems: PresetProblem[] }) {
+  return (
+    <Card id="ws-bar-presets" title="Bar presets">
+      <p className="ws-muted">Each display uses a preset. Add your own as files in the presets folder in the config folder.</p>
+      {problems.map((problem) => <p key={problem.file} className="notice warn" role="status">
+        <Icon name="info" /><span>Nimble skipped <b>presets/{problem.file}</b>: {problem.message}</span>
+      </p>)}
+      <ul className="wp-bar-presets" aria-label="Bar presets">
+        {presets.map((preset) => <li key={preset.id}>
+          {preset.name}{preset.builtIn && <span className="badge">Built-in</span>}
+        </li>)}
+      </ul>
+    </Card>
+  );
+}
+
 export default function BarPage({ bar, saveStatus, notched, readings, workspaces }: {
   bar: BarSettings;
   saveStatus: ReactNode;
@@ -124,6 +140,7 @@ export default function BarPage({ bar, saveStatus, notched, readings, workspaces
           <AiUsageChoices />
         </div>
       </div>
+      {on && status?.barPresets && <BarPresets presets={status.barPresets} problems={status.presetProblems ?? []} />}
       {editing && <EditLook look={look} presets={presets} notched={notched} readings={readings} workspaces={workspaces} save={save}
         onClose={() => setEditing(false)} />}
     </div>

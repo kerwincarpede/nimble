@@ -62,6 +62,11 @@ pub(crate) struct Display {
     narrow: bool,
     widgets: Vec<settings::WidgetSetting>,
     preset: preset::Preset,
+    /// The bar preset this display resolved to.
+    bar_preset: String,
+    /// Why this display could not show its preset as it is, if so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fallback: Option<String>,
     #[serde(skip)]
     primary: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

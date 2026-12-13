@@ -95,7 +95,7 @@ With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#key-styles), pre
 2. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead. Claude, GitHub Copilot and Antigravity use your existing Claude Code, GitHub CLI and Antigravity CLI sign-ins.
 3. Adding your first account turns the reading on. If you've already changed a display's readings, select it on **Displays** and turn on **AI usage** under **Workspace bar**.
 4. Back on **Workspace bar**, choose **By provider** for one ring per provider, or **Lowest balance** for a single ring with the lowest balance of all. A provider's ring shows its shortest limit, such as a five-hour session, unless another limit has already run out.
-5. Set **Check interval** to 1, 2, 5, 10, 15 or 30 minutes. It starts at 5. Claude is checked at most every 10 minutes.
+5. Set **Check interval** to 1, 2, 5, 10, 15 or 30 minutes. It starts at 5. Claude is checked at most every 10 minutes. A bar preset can set its own interval; Nimble checks once, at the shortest interval among the bars showing AI usage.
 
 | To track | Nimble needs |
 | --- | --- |
@@ -124,9 +124,24 @@ When you change layouts, the bar can briefly show the change at the notch or at 
 
 When the bar can show Bench progress, the notch expands to show which [Bench](/nimble/benches/) is running, its mode, which item is in progress and how many are done. It shows the result when the run finishes. If something needs attention, choose **Details** to open the Bench. Very quick runs can show a brief rim flash.
 
+## Bar presets
+
+A bar preset holds a display's bars, the readings in each, and its glass, type and motion. Nimble ships 12 read-only presets, and you can add your own as files (see [Config files](/nimble/config-files/#bar-presets)). **Workspaces → Workspace bar** lists them under **Bar presets**, along with any preset file Nimble skipped and the reason.
+
+Each display uses a preset picked by its kind, unless you've chosen a layout for it:
+
+| Display | Preset | What you see |
+| --- | --- | --- |
+| Built-in with a camera notch | **Notch** | Capsules around the notch |
+| Built-in without a notch | **Floating bar** | Capsules along the top |
+| External | **Outer rail** | A rail on the side away from your other displays, or the left side when there are displays on both sides or none |
+| 21:9 or wider | **Islands** | The centre wing |
+
+The other built-in presets are **Left rail**, **Right rail**, **Strip**, **Bottom bar**, **Centre pill**, **Floating rail**, **Frame** and **Top and bottom**. The bar shows each preset with the closest layout it can draw: a side bar as a rail, a full-length top bar as the full bar, Islands as the centre wing, and other top or bottom bars as capsules along the top. Where the bar can only sit at the top, as on GNOME, a preset with a side bar falls back to **Floating bar**.
+
 ## Set up each display
 
-Open **Workspaces → Displays** and select a display's bar on the map. Pick that display's layout beside **Workspace bar**.
+Open **Workspaces → Displays** and select a display's bar on the map. Pick that display's layout beside **Workspace bar**. A layout you pick wins over the display's preset.
 
 | Layout | Where it sits |
 | --- | --- |

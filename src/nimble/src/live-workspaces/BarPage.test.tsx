@@ -459,3 +459,18 @@ it("scrolls only the look's settings when a section is picked, so the header and
   expect(scrolled).toBe(40 + 800 - 300 - 12);
   expect(screen.getByRole("button", { name: "Glass" })).toHaveAttribute("aria-current", "true");
 });
+
+it("lists the bar presets and names each preset file Nimble skipped", async () => {
+  mockCommands({
+    bar_settings: () => ({
+      enabled: true, menuBarAutoHide: true, displays: [],
+      barPresets: [{ id: "notch", name: "Notch", builtIn: true }, { id: "studio", name: "Studio", builtIn: false }],
+      presetProblems: [{ file: "broken.toml", message: "expected a table" }],
+    }),
+  });
+  render(page());
+  const list = await screen.findByRole("list", { name: "Bar presets" });
+  const items = within(list).getAllByRole("listitem");
+  expect(items.map((item) => item.textContent)).toEqual(["NotchBuilt-in", "Studio"]);
+  expect(screen.getByText(/Nimble skipped/).closest("p")).toHaveTextContent("Nimble skipped presets/broken.toml: expected a table");
+});
