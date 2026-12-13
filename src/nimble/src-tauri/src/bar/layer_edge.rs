@@ -1,0 +1,231 @@
+//! Where a layer-shell bar sits and how much of its display it keeps clear.
+//!
+//! The shared layout reports a bar's reserved edge in desktop coordinates. A
+//! layer surface instead anchors to one edge of its display and reserves an
+//! exclusive zone measured in from that edge, so a top bar reserves its
+//! height and a side rail its width. Kept apart from the Linux backend so
+//! these rules are tested on every system.
+
+use super::layout::{Frame, Reservation};
+use crate::layer_shell::Edge;
+
+/// The edge a bar anchors to and the space it keeps clear of other windows,
+/// measured in from that edge of its own display. A display below another
+/// subtracts the height above it. Without a reservation the bar keeps its
+/// own height along the top.
+pub(super) fn exclusive_zone(
+    reservation: Reservation,
+    full: Frame,
+    desktop_top: f64,
+    frame: Frame,
+) -> (Edge, i32) {
+    // Whole logical pixels for the compositor.
+    #[allow(clippy::cast_possible_truncation)]
+    let round = |value: f64| value.round() as i32;
+    let (edge, zone) = if let Some(left) = reservation.left {
+        (Edge::Left, left - round(full.x))
+    } else if let Some(right) = reservation.right {
+        (Edge::Right, round(full.x + full.width) - right)
+    } else {
+        let display_top = round(desktop_top - (full.y + full.height));
+        #[allow(clippy::cast_possible_truncation)]
+        let own = frame.height.ceil() as i32;
+        (
+            Edge::Top,
+            reservation.top.map_or(own, |bottom| bottom - display_top),
+        )
+    };
+    (edge, zone.max(0))
+}
+
+/// The surface that holds `frames` against `edge` of `full`: the full width
+/// of a top bar's display down to the lowest frame, or the full height of a
+/// side rail's display in to the farthest frame.
+pub(super) fn surface(full: Frame, edge: Edge, frames: &[Frame]) -> Frame {
+    let top = full.y + full.height;
+    let right = full.x + full.width;
+    let reach = |measure: &dyn Fn(&Frame) -> f64| frames.iter().map(measure).fold(1.0, f64::max);
+    match edge {
+        Edge::Top | Edge::Bottom => {
+            let height = reach(&|frame| frame.height.max(top - frame.y));
+            Frame {
+                y: top - height,
+                height,
+                ..full
+            }
+        }
+        Edge::Left => Frame {
+            width: reach(&|frame| frame.x + frame.width - full.x),
+            ..full
+        },
+        Edge::Right => {
+            let width = reach(&|frame| right - frame.x);
+            Frame {
+                x: right - width,
+                width,
+                ..full
+            }
+        }
+    }
+}
+
+/// The part of the closed bar that takes clicks: the row it reserves along
+/// the top, without the shadow below it, or a side rail itself.
+pub(super) fn strip(full: Frame, frame: Frame, edge: Edge, zone: i32) -> Frame {
+    match edge {
+        Edge::Top | Edge::Bottom => {
+            let height = f64::from(zone);
+            Frame {
+                x: frame.x,
+                y: full.y + full.height - height,
+                width: frame.width,
+                height,
+            }
+        }
+        Edge::Left | Edge::Right => frame,
+    }
+}
+
+/// `frame` in pixels from the top-left of `surface`, the layer surface.
+pub(super) fn local(surface: Frame, frame: Frame) -> (i32, i32, i32, i32) {
+    let top = surface.y + surface.height;
+    #[allow(clippy::cast_possible_truncation)]
+    let round = |value: f64| value.round() as i32;
+    (
+        round(frame.x - surface.x),
+        round(top - frame.y - frame.height),
+        round(frame.width),
+        round(frame.height),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FULL: Frame = Frame {
+        x: 1920.0,
+        y: 0.0,
+        width: 1920.0,
+        height: 1080.0,
+    };
+
+    fn rail(x: f64) -> Frame {
+        Frame {
+            x,
+            y: 8.0,
+            width: 44.0,
+            height: 1064.0,
+        }
+    }
+
+    #[test]
+    fn a_left_rail_reserves_its_own_left_edge_not_the_display_height() {
+        let reservation = Reservation {
+            left: Some(1920 + 52),
+            ..Reservation::default()
+        };
+        let frame = rail(1928.0);
+        assert_eq!(
+            exclusive_zone(reservation, FULL, 1080.0, frame),
+            (Edge::Left, 52)
+        );
+        let surface = surface(FULL, Edge::Left, &[frame]);
+        assert_eq!(
+            (surface.x, surface.width, surface.height),
+            (1920.0, 52.0, 1080.0)
+        );
+        assert_eq!(local(surface, frame), (8, 8, 44, 1064));
+        assert_eq!(strip(FULL, frame, Edge::Left, 52), frame);
+    }
+
+    #[test]
+    fn a_right_rail_reserves_its_own_right_edge_and_grows_left_for_a_panel() {
+        let reservation = Reservation {
+            right: Some(3840 - 52),
+            ..Reservation::default()
+        };
+        let frame = rail(3840.0 - 8.0 - 44.0);
+        assert_eq!(
+            exclusive_zone(reservation, FULL, 1080.0, frame),
+            (Edge::Right, 52)
+        );
+        let closed = surface(FULL, Edge::Right, &[frame]);
+        assert_eq!((closed.x, closed.width), (3840.0 - 52.0, 52.0));
+        assert_eq!(local(closed, frame), (0, 8, 44, 1064));
+        let panel = Frame {
+            x: 3400.0,
+            y: 600.0,
+            width: 380.0,
+            height: 400.0,
+        };
+        let open = surface(FULL, Edge::Right, &[frame, panel]);
+        assert_eq!((open.x, open.width), (3400.0, 440.0));
+        assert_eq!(local(open, frame).0, 388);
+        assert_eq!(local(open, panel), (0, 80, 380, 400));
+    }
+
+    #[test]
+    fn a_top_bar_reserves_its_height_from_its_own_display_top() {
+        let frame = Frame {
+            x: 1920.0,
+            y: 1040.0,
+            width: 1920.0,
+            height: 40.0,
+        };
+        let below = Frame { y: 0.0, ..FULL };
+        // On a display 1080 below the desktop top, the shared layout reports
+        // the bar's bottom edge 1080 + 40 down.
+        let reservation = Reservation {
+            top: Some(1080 + 40),
+            ..Reservation::default()
+        };
+        assert_eq!(
+            exclusive_zone(reservation, below, 2160.0, Frame { y: 0.0, ..frame }),
+            (Edge::Top, 40)
+        );
+        assert_eq!(
+            exclusive_zone(
+                Reservation::default(),
+                FULL,
+                1080.0,
+                Frame {
+                    height: 31.4,
+                    ..frame
+                }
+            ),
+            (Edge::Top, 32)
+        );
+        let surface = surface(FULL, Edge::Top, &[frame]);
+        assert_eq!((surface.width, surface.height), (1920.0, 40.0));
+        assert_eq!(local(surface, frame), (0, 0, 1920, 40));
+    }
+
+    #[test]
+    fn a_top_bar_surface_grows_down_to_hold_a_panel() {
+        let frame = Frame {
+            x: 2400.0,
+            y: 1010.0,
+            width: 720.0,
+            height: 70.0,
+        };
+        let panel = Frame {
+            x: 2700.0,
+            y: 600.0,
+            width: 320.0,
+            height: 400.0,
+        };
+        let open = surface(FULL, Edge::Top, &[frame, panel]);
+        assert_eq!((open.y, open.height), (600.0, 480.0));
+        assert_eq!(local(open, panel), (780, 80, 320, 400));
+        assert_eq!(
+            strip(FULL, frame, Edge::Top, 46),
+            Frame {
+                x: 2400.0,
+                y: 1034.0,
+                width: 720.0,
+                height: 46.0
+            }
+        );
+    }
+}

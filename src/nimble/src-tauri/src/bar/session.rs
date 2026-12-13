@@ -317,6 +317,8 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
     }
     if tabs_changed && x11::available() {
         x11::redraw(app);
+    } else if tabs_changed && matches!(backend(), Some(Backend::LayerShell)) {
+        layer_shell::apply(app);
     }
 }
 

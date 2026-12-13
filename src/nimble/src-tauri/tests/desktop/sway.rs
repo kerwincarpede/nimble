@@ -10,13 +10,17 @@ use serde_json::{Value, json};
 
 use crate::{
     session::{Frame, Image, Nimble, title, wait_until, wait_within},
-    wayland::{self, BAR_ON, Seen, Shell},
+    wayland::{self, BAR_ON, RAIL_ON, Seen, Shell},
 };
 
 type Case = fn() -> Result<(), String>;
 
 pub const CASES: &[(&str, Case)] = &[
     ("Sway: the bar reserves its space", bar_reserves_space),
+    (
+        "Sway: an outer rail reserves its own side, not the top",
+        rail_reserves_its_side,
+    ),
     (
         "Sway: a fullscreen app covers the bar",
         fullscreen_covers_bar,
@@ -534,6 +538,51 @@ fn bar_reserves_space() -> Result<(), String> {
     nimble.stop()?;
     wait_until("the reserved space is given back", || {
         Ok(reserved_top()? == before)
+    })
+}
+
+/// How far the focused workspace sits in from its output's left and right.
+fn reserved_sides() -> Result<(i64, i64), String> {
+    let workspaces = swaymsg(&["-r", "-t", "get_workspaces"])?;
+    let focused = workspaces
+        .as_array()
+        .and_then(|all| all.iter().find(|w| w["focused"] == true))
+        .ok_or("Sway reported no focused workspace.")?;
+    let outputs = swaymsg(&["-r", "-t", "get_outputs"])?;
+    let output = outputs
+        .as_array()
+        .and_then(|all| all.iter().find(|o| o["name"] == focused["output"]))
+        .ok_or("Sway reported no output for the focused workspace.")?;
+    let edge = |rect: &Value, side: &str| rect[side].as_i64().unwrap_or(0);
+    let (space, screen) = (&focused["rect"], &output["rect"]);
+    let left = edge(space, "x") - edge(screen, "x");
+    let right = edge(screen, "x") + edge(screen, "width") - edge(space, "x") - edge(space, "width");
+    Ok((left, right))
+}
+
+fn rail_reserves_its_side() -> Result<(), String> {
+    let (top, sides) = (reserved_top()?, reserved_sides()?);
+    let nimble = start(RAIL_ON, &[])?;
+    wait_until(
+        "the rail reserves a side",
+        || Ok(reserved_sides()? != sides),
+    )?;
+    let (left, right) = reserved_sides()?;
+    let reserved = (left - sides.0).max(right - sides.1);
+    if !(30..=80).contains(&reserved) {
+        return Err(format!(
+            "The rail reserved {left} and {right} pixels at the sides."
+        ));
+    }
+    // At most its Workspace tab's row along the top, never the display's
+    // whole height.
+    let above = reserved_top()? - top;
+    if above > 80 {
+        return Err(format!("The rail reserved {above} pixels at the top."));
+    }
+    nimble.stop()?;
+    wait_until("the reserved side is given back", || {
+        Ok(reserved_sides()? == sides)
     })
 }
 

@@ -16,6 +16,8 @@ pub(crate) use front_app::{report as report_front_app, wanted as shows_front_app
 #[cfg(target_os = "linux")]
 pub(crate) use gnome::changed as gnome_changed;
 pub(crate) mod glass;
+#[cfg(any(test, target_os = "linux"))]
+mod layer_edge;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod layout;
 #[cfg(target_os = "linux")]

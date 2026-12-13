@@ -37,6 +37,8 @@ pub struct Anchors {
 pub enum Edge {
     Top,
     Bottom,
+    Left,
+    Right,
 }
 
 /// What a surface is for.
@@ -45,7 +47,8 @@ pub enum Edge {
 pub enum Role {
     /// The leader menu, centred on the active display.
     Menu,
-    /// The bar across one display, reserving `height` logical pixels.
+    /// The bar along one edge of a display, reserving `height` logical
+    /// pixels in from that edge: a top bar's height or a side rail's width.
     Bar { edge: Edge, height: i32 },
     /// A full-display transparent surface that closes an open bar panel.
     ClickAway,
@@ -90,11 +93,13 @@ pub const fn plan(role: Role) -> Plan {
             namespace: "nimble-bar",
             // Top, not Overlay: fullscreen apps cover the Top layer.
             layer: Layer::Top,
+            // Pinned to its own edge and both edges beside it, so a top bar
+            // spans the display's width and a side rail its height.
             anchors: Anchors {
-                left: true,
-                right: true,
-                top: matches!(edge, Edge::Top),
-                bottom: matches!(edge, Edge::Bottom),
+                left: !matches!(edge, Edge::Right),
+                right: !matches!(edge, Edge::Left),
+                top: !matches!(edge, Edge::Bottom),
+                bottom: !matches!(edge, Edge::Top),
             },
             exclusive_zone: if height > 0 { height } else { 0 },
             keyboard: Keyboard::None,
@@ -211,7 +216,7 @@ pub fn available() -> Result<(), Missing> {
 pub use native::click_away_keys;
 #[cfg(target_os = "linux")]
 pub use native::{
-    hide_click_away_everywhere, is_layer_window, map_then_settle, set_exclusive_zone,
+    hide_click_away_everywhere, is_layer_window, map_then_settle, set_anchors, set_exclusive_zone,
     set_input_region, set_keyboard, set_layer, set_monitor, set_window_input_region,
     set_window_monitor, setup, setup_window, show_click_away_everywhere,
 };
@@ -573,6 +578,30 @@ mod tests {
         });
         assert!(bottom.anchors.bottom && !bottom.anchors.top);
         assert_eq!(bottom.exclusive_zone, 0);
+    }
+
+    #[test]
+    fn a_side_rail_spans_its_display_height_and_reserves_its_own_side() {
+        let left = plan(Role::Bar {
+            edge: Edge::Left,
+            height: 52,
+        });
+        assert_eq!(
+            left.anchors,
+            Anchors {
+                left: true,
+                right: false,
+                top: true,
+                bottom: true
+            }
+        );
+        assert_eq!(left.exclusive_zone, 52);
+        let right = plan(Role::Bar {
+            edge: Edge::Right,
+            height: 52,
+        });
+        assert!(right.anchors.right && !right.anchors.left);
+        assert!(right.anchors.top && right.anchors.bottom);
     }
 
     #[test]

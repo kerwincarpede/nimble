@@ -13,7 +13,11 @@ use crate::session::{
     wait_within,
 };
 
-pub const BAR_ON: &str = "\n[bar]\nenabled = true\n";
+/// The bar on, as a top bar: external displays, such as a headless output,
+/// would otherwise get the Outer rail.
+pub const BAR_ON: &str = "\n[bar]\nenabled = true\n\n[bar.rules]\nexternal = \"floating-bar\"\n";
+/// The bar on with the default rules, so an external display gets a rail.
+pub const RAIL_ON: &str = "\n[bar]\nenabled = true\n";
 const TOLERANCE: u32 = 3;
 const DISPLAY_WIDTH: i32 = 1280;
 /// How long a screenshot may take. A compositor that never draws a display
