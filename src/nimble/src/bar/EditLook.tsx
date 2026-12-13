@@ -143,6 +143,8 @@ export default function EditLook({ look, presets, notched, readings, workspaces,
     const box = scroller.current;
     const target = document.getElementById(sectionId(title));
     if (!box || !target) return;
+    // In very short windows the dialog itself scrolls instead of the list.
+    if (getComputedStyle(box).overflowY === "visible") return target.scrollIntoView?.({ block: "start" });
     const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
     box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top - margin;
   };
