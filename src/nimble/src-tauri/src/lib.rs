@@ -48,7 +48,7 @@ pub fn app_version(package: &tauri::PackageInfo) -> String {
     package.version.to_string()
 }
 
-fn context() -> tauri::Context<tauri::Wry> {
+pub(crate) fn context() -> tauri::Context<tauri::Wry> {
     #[cfg_attr(not(feature = "simulated-keys"), allow(unused_mut))]
     let mut context = tauri::generate_context!();
     #[cfg(feature = "simulated-keys")]

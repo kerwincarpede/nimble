@@ -12,7 +12,8 @@ kerwincarpede/homebrew-tap repo as Casks/nimble.rb, so users install with
 Nimble updates itself, so the cask sets `auto_updates`: `brew upgrade`
 leaves a running copy alone. The app is not notarized, so the postflight
 clears the quarantine flag Homebrew puts on the download, and Nimble
-opens without the Gatekeeper prompt.
+opens without the Gatekeeper prompt. The `binary` stanza links the nimble
+command into Homebrew's bin folder, which is on PATH.
 """
 
 import argparse
@@ -42,6 +43,7 @@ cask "nimble" do
   depends_on arch: :arm64
 
   app "{app}"
+  binary "#{{appdir}}/{app}/Contents/MacOS/nimble"
 
   # Nimble is not notarized: clear the quarantine flag so it opens without
   # the Gatekeeper prompt.

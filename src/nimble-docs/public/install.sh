@@ -11,6 +11,10 @@
 #          unless run as root); otherwise the AppImage in ~/.local/bin with
 #          an app menu entry.
 #
+# On macOS and with the AppImage, it then runs `nimble install-cli`, which
+# links the nimble command into ~/.local/bin and adds that folder to PATH in
+# your shell's startup file. A .deb or .rpm puts it in /usr/bin already.
+#
 # Needs curl, tar, and jq or python3. The script is wrapped in main(), so a
 # download cut short runs nothing.
 
@@ -92,6 +96,15 @@ has_display() {
   [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]
 }
 
+# Puts the nimble command on PATH with the installed app's install-cli.
+install_cli() {
+  if [ "$(id -u)" -eq 0 ]; then
+    return
+  fi
+  "$1" install-cli ||
+    say "Could not set up the nimble command. Run \"$1\" install-cli to try again."
+}
+
 # Starts Nimble in the background for the desktop user, when there is one.
 launch() {
   if [ "$(id -u)" -eq 0 ] || ! has_display; then
@@ -154,6 +167,7 @@ install_macos() {
   # curl leaves no quarantine flag, but clear any so Gatekeeper never asks.
   $run xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true
 
+  install_cli "$dest/Contents/MacOS/nimble"
   say "Nimble $version is installed. Opening it..."
   open "$dest"
 }
@@ -243,6 +257,7 @@ EOF
     update-desktop-database "$apps_dir" >/dev/null 2>&1 || true
   fi
 
+  install_cli "$appimage"
   say "Nimble $version is installed at $appimage."
   launch "$appimage"
 }

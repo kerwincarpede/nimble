@@ -28,6 +28,9 @@ class Render(unittest.TestCase):
         self.assertIn('  app "Nimble.app"\n', self.rb)
         self.assertTrue(self.rb.endswith("\nend\n"))
 
+    def test_puts_the_command_on_path(self):
+        self.assertIn('  binary "#{appdir}/Nimble.app/Contents/MacOS/nimble"\n', self.rb)
+
     def test_needs_apple_silicon(self):
         self.assertIn("  depends_on arch: :arm64\n", self.rb)
 
