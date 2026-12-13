@@ -9,7 +9,7 @@ import HighlightWindow from "./HighlightWindow";
 const RECT = { x: 100, y: 50, width: 400, height: 300 };
 
 function state(changes: Partial<HighlightState> = {}): HighlightState {
-  return { visible: true, rect: RECT, settings: { ...DEFAULT_HIGHLIGHT, enabled: true }, deskColor: null, signal: null, solid: false, dim: true, serial: 1, ...changes };
+  return { visible: true, rect: RECT, settings: { ...DEFAULT_HIGHLIGHT, enabled: true }, deskColor: null, signal: null, solid: false, serial: 1, ...changes };
 }
 
 function start(initial: HighlightState) {
@@ -64,14 +64,13 @@ describe("HighlightWindow", () => {
     await waitFor(() => expect(mark()).toHaveStyle({ left: "-202px", top: "0px", width: "404px", height: "302px" }));
   });
 
-  it("fills its own window on macOS, and a display overlay there only dims", async () => {
-    start(state({ fill: 64, rect: null, dim: false }));
+  it("fills its own window on macOS and hides when the mark is disabled", async () => {
+    start(state({ fill: 64, rect: null }));
     await waitFor(() => expect(mark()).not.toBeNull());
     expect(mark()).toHaveStyle({ left: "62px", top: "62px", right: "62px", bottom: "62px" });
     expect(mark()).toHaveClass("hl-moving");
-    await act(() => emit(HIGHLIGHT_STATE_EVENT, state({ mark: false, settings: { ...DEFAULT_HIGHLIGHT, enabled: true, dimOthers: 30 } })));
+    await act(() => emit(HIGHLIGHT_STATE_EVENT, state({ mark: false })));
     await waitFor(() => expect(mark()).toBeNull());
-    expect(screen.getByTestId("highlight-dim")).toBeInTheDocument();
   });
 
   it("keeps only the states sent to its own window", async () => {
@@ -88,39 +87,26 @@ describe("HighlightWindow", () => {
     }
   });
 
-  it("draws corners in the desk's colour, solid without a compositor", async () => {
-    start(state({ settings: { ...DEFAULT_HIGHLIGHT, enabled: true, mark: "corners", color: "desk", placement: "inside" }, deskColor: "var(--c2)", solid: true }));
+  it("draws aura in the desk's colour, solid without a compositor", async () => {
+    start(state({ settings: { ...DEFAULT_HIGHLIGHT, enabled: true, mark: "aura", color: "desk", placement: "inside" }, deskColor: "var(--c2)", solid: true }));
     await waitFor(() => expect(mark()).not.toBeNull());
-    expect(mark()).toHaveClass("hl-corners", "hl-solid");
+    expect(mark()).toHaveClass("hl-aura", "hl-solid");
     expect(mark()).toHaveStyle({ left: "100px", top: "50px" });
     expect(mark()?.style.getPropertyValue("--hl-color")).toBe("var(--c2)");
     expect(mark()?.style.getPropertyValue("--hl-o")).toBe("1");
-    expect(mark()?.querySelectorAll(".hl-c")).toHaveLength(4);
   });
 
-  it("draws nothing while the highlight is off or the mark is None", async () => {
+  it("draws nothing while the highlight is off", async () => {
     start(state({ settings: { ...DEFAULT_HIGHLIGHT, enabled: false } }));
-    await act(() => emit(HIGHLIGHT_STATE_EVENT, state({ settings: { ...DEFAULT_HIGHLIGHT, enabled: true, mark: "none" } })));
-    expect(mark()).toBeNull();
-    await act(() => emit(HIGHLIGHT_STATE_EVENT, state({ settings: { ...DEFAULT_HIGHLIGHT, enabled: true, mark: "none", dimOthers: 30 } })));
-    await waitFor(() => expect(screen.getByTestId("highlight-dim")).toHaveStyle({ left: "100px", top: "50px" }));
-    expect(mark()).toBeNull();
+    await waitFor(() => expect(mark()).toBeNull());
   });
 
-  it("dims the whole display and draws no mark when the focused window is on another display", async () => {
-    const spotlight = { ...DEFAULT_HIGHLIGHT, enabled: true, dimOthers: 45 };
-    start(state({ settings: spotlight, rect: null }));
-    await waitFor(() => expect(screen.getByTestId("highlight-dim")).toHaveClass("hl-dim-all"));
-    expect(mark()).toBeNull();
-    expect(screen.getByTestId("highlight-dim").style.getPropertyValue("--hl-dim")).toBe("0.45");
-  });
-
-  it("replays Flash on each focus change", async () => {
-    const flash = { ...DEFAULT_HIGHLIGHT, enabled: true, motion: "flash" as const };
-    start(state({ settings: flash, serial: 1 }));
-    await waitFor(() => expect(mark()).toHaveClass("hl-flash"));
+  it("reuses the mark element across focus moves", async () => {
+    start(state({ serial: 1 }));
+    await waitFor(() => expect(mark()).not.toBeNull());
     const first = mark();
-    await act(() => emit(HIGHLIGHT_STATE_EVENT, state({ settings: flash, serial: 2 })));
-    await waitFor(() => expect(mark()).not.toBe(first));
+    await act(() => emit(HIGHLIGHT_STATE_EVENT, state({ rect: { x: 200, y: 120, width: 300, height: 200 }, serial: 2 })));
+    await waitFor(() => expect(mark()).toHaveStyle({ left: "198px", top: "118px", width: "304px", height: "204px" }));
+    expect(mark()).toBe(first);
   });
 });

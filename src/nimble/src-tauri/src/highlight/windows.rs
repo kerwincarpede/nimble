@@ -44,10 +44,22 @@ use super::{Focused, Rect};
 use crate::tiling::win32;
 
 const WM_REFRESH: u32 = WM_APP + 0x4e;
+pub(super) const WM_DRAW: u32 = WM_APP + 0x4f;
 const COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
 
 static THREAD: Mutex<Option<u32>> = Mutex::new(None);
 static BORDERED: AtomicIsize = AtomicIsize::new(0);
+
+pub(super) fn on_watcher_thread() -> bool {
+    let current = unsafe { GetCurrentThreadId() };
+    *lock(&THREAD) == Some(current)
+}
+
+pub(super) fn post_draw() {
+    if let Some(id) = *lock(&THREAD) {
+        let _ = unsafe { PostThreadMessageW(id, WM_DRAW, WPARAM(0), LPARAM(0)) };
+    }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
@@ -218,6 +230,8 @@ fn run<R: Runtime>(app: AppHandle<R>) {
                     }
                 });
                 refresh(GetForegroundWindow());
+            } else if msg.message == WM_DRAW && msg.hwnd.0.is_null() {
+                super::windows_overlay::drain();
             } else {
                 DispatchMessageW(&msg);
             }
@@ -228,6 +242,7 @@ fn run<R: Runtime>(app: AppHandle<R>) {
             }
         }
     }
+    super::windows_overlay::clear();
     restore_border();
     SINK.with_borrow_mut(|sink| {
         if let Some(sink) = sink.take() {
@@ -363,7 +378,11 @@ fn describe(hwnd: HWND) -> Option<Focused> {
                 && leaves_its_tile(&class, captioned),
             rect: to_logical(window, 1.0),
             app,
-            title: title(hwnd),
+            title: if pid == std::process::id() {
+                title(hwnd)
+            } else {
+                String::new()
+            },
             pid,
             window: hwnd.0 as usize as u64,
         })

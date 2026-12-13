@@ -40,15 +40,7 @@ import { PRESETS } from '../../../nimble/src/focus/highlight';
 				Object.assign(mark.style, { left: `${x - settings.width}px`, top: `${y - settings.width}px`, width: `${w + settings.width * 2}px`, height: `${h + settings.width * 2}px` });
 				const look = { color: markColor(settings, WORKSPACE), w: `${settings.width}px`, r: `${r + settings.width}px`, o: settings.opacity / 100, blend: settings.blend / 100 };
 				for (const [name, value] of Object.entries(look)) mark.style.setProperty(`--hl-${name}`, String(value));
-				if (settings.mark === "corners") mark.innerHTML = ["tl", "tr", "bl", "br"].map((corner) => `<span class="hl-c ${corner}"></span>`).join("");
-				if (settings.mark === "tag") mark.innerHTML = `<span class="hl-tab"></span>`;
 				overlay.replaceChildren(mark);
-				if (!settings.dimOthers) return;
-				const dim = document.createElement("div");
-				dim.className = "hl-dimming";
-				Object.assign(dim.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, borderRadius: `${r}px` });
-				dim.style.setProperty("--hl-dim", String(settings.dimOthers / 100));
-				overlay.prepend(dim);
 			};
 			const focus = (i: number) => { focused = i; draw(); };
 

@@ -1594,13 +1594,17 @@ impl Desktop for AxDesktop {
             if raised == API_DISABLED {
                 return Err(ACCESSIBILITY.into());
             }
-            poll_until(
+            let focused = poll_until(
                 Duration::from_millis(350),
                 Duration::from_millis(20),
                 || self.focused().ok() == Some(id),
-            )
-            .then_some(())
-            .ok_or_else(|| "The requested window did not receive focus.".into())
+            );
+            if focused {
+                crate::highlight::wake_watcher();
+                Ok(())
+            } else {
+                Err("The requested window did not receive focus.".into())
+            }
         })
     }
 

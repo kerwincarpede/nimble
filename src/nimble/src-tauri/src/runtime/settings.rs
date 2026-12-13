@@ -232,7 +232,7 @@ mod tests {
         assert!(check_settings(&json!({"knownDisplays": {"H1": 3}})).is_err());
         assert!(check_settings(&json!({"highlight": {"enabled": true, "mark": "aura"}})).is_ok());
         assert!(check_settings(&json!({"highlight": {"mark": "neon"}})).is_err());
-        assert!(check_settings(&json!({"highlight": {"dimOthers": "lots"}})).is_err());
+        assert!(check_settings(&json!({"highlight": {"width": "wide"}})).is_err());
         assert!(check_settings(&json!({"highlight": {"roundness": "auto"}})).is_ok());
         assert!(check_settings(&json!({"highlight": {"roundness": 12}})).is_ok());
         assert!(check_settings(&json!({"highlight": {"enabled": true, "width": 2}})).is_ok());

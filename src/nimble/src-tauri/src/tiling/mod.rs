@@ -3740,11 +3740,15 @@ impl Tiler {
     ) -> Option<Result<(), String>> {
         let id = self.desktop.focused().ok()?;
         let stale = self.desktop.stale();
-        let window = self.observed.iter().find(|window| window.id == id)?;
-        if self.engine.parked.contains(&id)
-            || stale.contains(&id)
-            || self.engine.is_excluded(window, config)
-        {
+        if self.engine.parked.contains(&id) || stale.contains(&id) {
+            return None;
+        }
+        if !config.exclude.is_empty() {
+            let window = self.observed.iter().find(|window| window.id == id)?;
+            if self.engine.is_excluded(window, config) {
+                return None;
+            }
+        } else if !self.observed.iter().any(|window| window.id == id) {
             return None;
         }
         let tracked = self
@@ -3752,15 +3756,17 @@ impl Tiler {
             .windows
             .get(&id)
             .filter(|tracked| tracked.settled)?;
-        let key = tracked.tree.clone()?;
-        let (_, area, gap) = *self.engine.areas.get(&*key)?;
-        let tree = self.engine.trees.get_mut(&*key)?;
-        let zoned = tree.mode == tree::Mode::Zones;
-        if tree.mode == tree::Mode::Scrolling {
+        let key = tracked.tree.as_deref()?;
+        let (_, area, gap) = *self.engine.areas.get(key)?;
+        let mode = self.engine.trees.get(key)?.mode;
+        if mode == tree::Mode::Scrolling {
+            let key = key.to_owned();
             return self.scroll_from_layout(action, &key, id, screens, config);
         }
-        let target = match action {
+        let zoned = mode == tree::Mode::Zones;
+        let (target, accordion) = match action {
             actions::Action::Focus(direction) if zoned => {
+                let tree = self.engine.trees.get(key)?;
                 let frames = tree
                     .windows()
                     .into_iter()
@@ -3776,18 +3782,20 @@ impl Tiler {
                             .flatten()
                     })
                     .collect::<Vec<_>>();
-                front_of_zone(
+                let target = front_of_zone(
                     &frames,
                     actions::neighbour(&frames, id, direction)?,
                     &*self.desktop,
-                )
+                );
+                (target, tree.has_accordion())
             }
-            _ => tree
-                .edit(action, id, area, gap, config.accordion_padding)
-                .ok()
-                .flatten()?,
+            _ => {
+                let tree = self.engine.trees.get_mut(key)?;
+                tree.focus_target(action, id, area, gap, config.accordion_padding)
+                    .ok()
+                    .flatten()?
+            }
         };
-        let accordion = tree.has_accordion();
         if self.engine.parked.contains(&target)
             || stale.contains(&target)
             || !self.observed.iter().any(|window| window.id == target)
@@ -3799,7 +3807,7 @@ impl Tiler {
         self.desktop.focus(target).ok()?;
         self.engine.focus = Some(target);
         if zoned {
-            self.engine.tree_focus.insert(key.to_string(), target);
+            self.engine.tree_focus.insert(key.to_owned(), target);
         }
         if !accordion {
             return Some(Ok(()));

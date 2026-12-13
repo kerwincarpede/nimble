@@ -386,6 +386,71 @@ impl Container {
         };
     }
 
+    pub(super) fn focus_target(
+        &mut self,
+        action: Action,
+        id: WindowId,
+        area: Rect,
+        gap: InnerGaps,
+        padding: i32,
+    ) -> Result<Option<(WindowId, bool)>, String> {
+        use Action::*;
+        if matches!(action, Focus(_) | Next | Previous)
+            && matches!(self.mode, Mode::Tiles | Mode::Accordion)
+        {
+            let mut pos = None;
+            let mut flat = true;
+            for (index, child) in self.children.iter().enumerate() {
+                match child.node {
+                    Node::Window(window) => {
+                        if window == id {
+                            pos = Some(index);
+                        }
+                    }
+                    Node::Container(_) => {
+                        flat = false;
+                        break;
+                    }
+                }
+            }
+            if flat {
+                let index = pos.ok_or("Focus a tiled window first.")?;
+                let len = self.children.len();
+                let accordion = self.mode == Mode::Accordion;
+                let target_index = match action {
+                    Next => (index + 1) % len,
+                    Previous => (index + len - 1) % len,
+                    Focus(dir) => {
+                        let axis = self
+                            .orientation
+                            .unwrap_or_else(|| Orientation::automatic(area));
+                        match (axis, dir) {
+                            (Orientation::Horizontal, Direction::Right)
+                            | (Orientation::Vertical, Direction::Down) => {
+                                if index + 1 < len {
+                                    index + 1
+                                } else {
+                                    return Err(NOTHING_THERE.into());
+                                }
+                            }
+                            (Orientation::Horizontal, Direction::Left)
+                            | (Orientation::Vertical, Direction::Up) => {
+                                index.checked_sub(1).ok_or(NOTHING_THERE)?
+                            }
+                            _ => return Err(NOTHING_THERE.into()),
+                        }
+                    }
+                    _ => unreachable!(),
+                };
+                if let Node::Window(target) = self.children[target_index].node {
+                    return Ok(Some((target, accordion)));
+                }
+            }
+        }
+        let target = self.edit(action, id, area, gap, padding)?;
+        Ok(target.map(|window| (window, self.has_accordion())))
+    }
+
     pub(super) fn edit(
         &mut self,
         action: Action,

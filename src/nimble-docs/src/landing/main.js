@@ -16,7 +16,7 @@ const scenes = [
   { ids: ['bench', 'run', ...BENCH.shop], split: .38, layout: 'tiles', steps: 3 },
   { ids: ['spaces', 'workspaces', 'editor', 'chat'], split: .36, layout: 'tiles', steps: 5 },
   { ids: ['bar', 'panels'], split: .4, layout: 'tiles', steps: 6 },
-  { ids: ['glow', 'focus', 'editor', 'notes'], split: .4, layout: 'tiles', steps: 4 },
+  { ids: ['glow', 'focus', 'editor', 'notes'], split: .4, layout: 'tiles', steps: 2 },
   { ids: ['get', 'leaders', 'calendar'], split: .6, layout: 'tiles' },
 ];
 // Every stop on the page, in scroll order: [scene, step]
@@ -86,7 +86,7 @@ function go(n) {
     $$('.copy').forEach((c, n) => { c.inert = n !== i; });
   }
   if (i === STOPS.at(-1)[0]) void linkFiles();
-  menu(false); desk.classList.remove('spot'); $('.focus').dataset.mark = 'frame';
+  menu(false); $('.focus').dataset.mark = 'frame';
   $$('.steps li', $$('.copy')[i]).forEach((li, n) => { li.classList.toggle('on', n === step); li.classList.toggle('done', n < step); });
   (SHOW[i] ?? (() => place(dir)))(step, token, dir);
 }
@@ -107,8 +107,7 @@ const SHOW = {
   },
   4(step, t, dir) { showPanel(wins.panels.el, PANELS[step]); focus = 1; place(dir); },
   5(step, t, dir) {
-    focus = [1, 2, 3, 1][step]; place(dir); $('.focus').dataset.mark = ['frame', 'aura', 'spotlight', 'corners'][step];
-    desk.classList.toggle('spot', step === 2); Object.values(wins).forEach((w) => w.el.classList.toggle('lit', w.id === scenes[5].ids[focus] || w.id === 'glow'));
+    focus = [1, 2][step]; place(dir); $('.focus').dataset.mark = ['frame', 'aura'][step];
   },
 };
 

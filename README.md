@@ -100,7 +100,7 @@ A bar above your windows switches Workspaces and changes layouts. On Linux it ru
 
 ### Focus highlight: always know where you're typing
 
-A **Frame**, **Aura**, **Spotlight** or **Corners** mark follows the window you're typing in, on Windows, macOS and Linux with X11 or a [supported Wayland desktop](#where-each-part-works).
+A **Frame** or **Aura** mark follows the window you're typing in, on Windows, macOS and Linux with X11 or a [supported Wayland desktop](#where-each-part-works).
 
 [Read about the focus highlight →](https://kerwincarpede.github.io/nimble/focus-highlight/)
 

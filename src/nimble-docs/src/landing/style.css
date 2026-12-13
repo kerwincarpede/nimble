@@ -65,10 +65,6 @@ body { background: var(--wall); }
 .focus { position: absolute; left: 0; top: 0; border: 3px solid var(--accent); border-radius: 16px; pointer-events: none; z-index: 40; }
 
 .focus[data-mark="aura"] { border-width: 1px; box-shadow: 0 0 26px 7px var(--accent), 0 0 70px 14px color-mix(in srgb, var(--accent) 60%, transparent); }
-.focus[data-mark="spotlight"] { border-color: transparent; }
-.focus[data-mark="corners"] { border-color: transparent; border-radius: 0; --c: var(--accent); background: linear-gradient(var(--c) 0 0) 0 0 / 34px 5px, linear-gradient(var(--c) 0 0) 0 0 / 5px 34px, linear-gradient(var(--c) 0 0) 100% 0 / 34px 5px, linear-gradient(var(--c) 0 0) 100% 0 / 5px 34px, linear-gradient(var(--c) 0 0) 0 100% / 34px 5px, linear-gradient(var(--c) 0 0) 0 100% / 5px 34px, linear-gradient(var(--c) 0 0) 100% 100% / 34px 5px, linear-gradient(var(--c) 0 0) 100% 100% / 5px 34px; background-repeat: no-repeat; background-origin: border-box; }
-.desk .w { transition: filter .3s; }
-.desk.spot .w:not(.lit) { filter: brightness(.38); }
 
 .copy .w-body { display: flex; flex-direction: column; justify-content: space-between; gap: 22px; padding: clamp(18px, 2.4vw, 38px); overflow-y: auto; scrollbar-width: none; container-type: inline-size; }
 .copy h1 { font-size: clamp(40px, 13.4cqi, 118px); line-height: .93; letter-spacing: -.055em; font-weight: 650; }

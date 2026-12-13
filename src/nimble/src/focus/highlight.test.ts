@@ -34,7 +34,7 @@ describe("highlight settings", () => {
 
   it("fills in what is missing and pulls values back into range", () => {
     const settings = normalise({ enabled: true, mark: "glow", color: "#ABCDEF", width: 40, opacity: 2, dimOthers: 90, blend: -4, roundness: 30, placement: "middle", motion: "bounce", ignore: [" com.apple.Finder ", 3, ""] });
-    expect(settings).toMatchObject({ enabled: true, mark: "frame", color: "#abcdef", width: 12, opacity: 10, dimOthers: 60, blend: 0, roundness: 24, placement: "outside", motion: "jump", ignore: ["com.apple.Finder"] });
+    expect(settings).toMatchObject({ enabled: true, mark: "frame", color: "#abcdef", width: 12, opacity: 10, blend: 0, roundness: 24, placement: "outside", motion: "jump", ignore: ["com.apple.Finder"] });
     expect(normalise({ color: "red", roundness: "round" })).toMatchObject({ color: "accent", roundness: 16 });
     expect(normalise({ roundness: "auto" }).roundness).toBe("auto");
     expect(normalise({ hideWhileMoving: true }).hideWhileMoving).toBe(true);
@@ -51,8 +51,7 @@ describe("highlight settings", () => {
       expect(applied.enabled).toBe(true);
       expect(applied.ignore).toEqual(["Slack"]);
     }
-    expect(applyPreset(base, "spotlight")).toMatchObject({ mark: "frame", width: 1, opacity: 60, dimOthers: 45 });
-    expect(applyPreset(base, "corners").color).toBe("desk");
+    expect(applyPreset(base, "aura")).toMatchObject({ mark: "aura", width: 4, opacity: 65 });
     expect(currentChoice({ ...base, width: 7 })).toEqual({ kind: "custom" });
   });
 
@@ -70,21 +69,21 @@ describe("highlight settings", () => {
   });
 
   it("saves, replaces and deletes presets of your own", () => {
-    const tuned = tune(DEFAULT_HIGHLIGHT, { mark: "corners", width: 6 });
-    const saved = savePreset(tuned, "  Bold corners ");
-    expect(saved.presets).toEqual([{ name: "Bold corners", ...lookOf(tuned) }]);
+    const tuned = tune(DEFAULT_HIGHLIGHT, { mark: "aura", width: 6 });
+    const saved = savePreset(tuned, "  Bold aura ");
+    expect(saved.presets).toEqual([{ name: "Bold aura", ...lookOf(tuned) }]);
     expect(saved.custom).toBeNull();
-    expect(currentChoice(saved)).toEqual({ kind: "saved", name: "Bold corners" });
+    expect(currentChoice(saved)).toEqual({ kind: "saved", name: "Bold aura" });
     expect(customLook(saved)).toBeNull();
-    const replaced = savePreset(tune(saved, { width: 8 }), "bold corners");
+    const replaced = savePreset(tune(saved, { width: 8 }), "bold aura");
     expect(replaced.presets).toHaveLength(1);
-    expect(replaced.presets[0]).toMatchObject({ name: "bold corners", width: 8 });
+    expect(replaced.presets[0]).toMatchObject({ name: "bold aura", width: 8 });
     expect(savePreset(tuned, "Frame")).toBe(tuned);
     expect(presetNameProblem("frame")).toMatch(/built-in/);
     expect(presetNameProblem("  ")).toMatch(/name/);
     expect(presetNameProblem("x".repeat(40))).toMatch(/32/);
     expect(presetNameProblem("Mine")).toBeNull();
-    const deleted = deletePreset(replaced, "bold corners");
+    const deleted = deletePreset(replaced, "bold aura");
     expect(deleted.presets).toEqual([]);
     expect(currentChoice(deleted)).toEqual({ kind: "custom" });
     expect(deleted.custom).toMatchObject({ width: 8 });
@@ -94,12 +93,14 @@ describe("highlight settings", () => {
 
   it("reads presets and the custom look from the file, skipping broken ones", () => {
     const settings = normalise({
-      presets: [{ name: "Mine", mark: "aura", width: 99 }, { name: "mine", mark: "tag" }, { name: "" }, { name: "Frame" }, "broken", { mark: "tag" }],
+      presets: [{ name: "Mine", mark: "aura", width: 99 }, { name: "mine", mark: "frame" }, { name: "" }, { name: "Frame" }, "broken", { mark: "frame" }],
       custom: { opacity: 40 },
     });
     expect(settings.presets).toEqual([{ ...lookOf(DEFAULT_HIGHLIGHT), name: "Mine", mark: "aura", width: 12 }]);
     expect(settings.custom).toEqual({ ...lookOf(DEFAULT_HIGHLIGHT), opacity: 40 });
     expect(normalise({ presets: "x", custom: [] })).toMatchObject({ presets: [], custom: null });
+    expect(normalise({ enabled: true, mark: "corners", motion: "flash" })).toMatchObject({ enabled: true, mark: "frame", motion: "jump" });
+    expect(normalise({ enabled: true, mark: "none" })).toMatchObject({ enabled: true, mark: "frame" });
   });
 
   it("colours the mark by setting, desk and signal", () => {
@@ -132,12 +133,10 @@ describe("highlight settings", () => {
   });
 
   it("writes each supported compositor's snippet from the settings", () => {
-    const s = { ...DEFAULT_HIGHLIGHT, color: "#ff8800", width: 3, opacity: 50, dimOthers: 20, roundness: 12 as const };
+    const s = { ...DEFAULT_HIGHLIGHT, color: "#ff8800", width: 3, opacity: 50, roundness: 12 as const };
     expect(waylandSnippet("hyprland", s)).toContain("col.active_border = rgba(ff880080)");
     expect(waylandSnippet("hyprland", s)).toContain("border_size = 3");
-    expect(waylandSnippet("hyprland", s)).toContain("dim_strength = 0.20");
     expect(waylandSnippet("hyprland", s)).toContain("rounding = 12");
-    expect(waylandSnippet("hyprland", DEFAULT_HIGHLIGHT)).toContain("dim_inactive = false");
     expect(waylandSnippet("sway", s)).toContain("default_border pixel 3");
     expect(waylandSnippet("sway", s)).toContain("client.focused #ff8800");
     expect(waylandSnippet("niri", s)).toContain('active-color "#ff880080"');
@@ -152,11 +151,8 @@ describe("highlight settings", () => {
   });
 
   it("shows only the controls that change what the look draws", () => {
-    expect(controlsFor(DEFAULT_HIGHLIGHT)).toEqual({ mark: true, blend: true, dimming: false });
-    expect(controlsFor({ ...DEFAULT_HIGHLIGHT, mark: "tag" }).blend).toBe(true);
-    expect(controlsFor({ ...DEFAULT_HIGHLIGHT, mark: "aura" }).blend).toBe(false);
-    expect(controlsFor({ ...DEFAULT_HIGHLIGHT, mark: "corners" }).blend).toBe(false);
-    expect(controlsFor({ ...DEFAULT_HIGHLIGHT, mark: "none", dimOthers: 20 })).toEqual({ mark: false, blend: false, dimming: true });
+    expect(controlsFor(DEFAULT_HIGHLIGHT)).toEqual({ blend: true });
+    expect(controlsFor({ ...DEFAULT_HIGHLIGHT, mark: "aura" })).toEqual({ blend: false });
   });
 
   it("keeps thumbnail marks thin enough to fit and swaps focus between the preview's windows", () => {

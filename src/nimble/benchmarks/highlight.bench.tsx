@@ -15,11 +15,10 @@ function state(serial: number): HighlightState {
   return {
     visible: true,
     rect: tiles[serial % tiles.length],
-    settings: { ...DEFAULT_HIGHLIGHT, enabled: true, dimOthers: 30 },
+    settings: { ...DEFAULT_HIGHLIGHT, enabled: true },
     deskColor: null,
     signal: null,
     solid: false,
-    dim: true,
     serial,
   };
 }
@@ -43,8 +42,10 @@ test("Focus highlight follows focus", async ({ bench }) => {
   };
   await walk();
   const last = tiles[serial % tiles.length];
-  expect(mark()).toHaveStyle({ left: `${last.x - DEFAULT_HIGHLIGHT.width}px`, top: `${last.y - DEFAULT_HIGHLIGHT.width}px` });
-  expect(screen.getByTestId("highlight-dim")).toBeInTheDocument();
+  expect(mark()).toHaveStyle({
+    left: `${Math.max(0, last.x - DEFAULT_HIGHLIGHT.width)}px`,
+    top: `${Math.max(0, last.y - DEFAULT_HIGHLIGHT.width)}px`,
+  });
 
   try {
     await bench("highlight/follow-focus", walk).run();

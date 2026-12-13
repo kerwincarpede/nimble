@@ -1,5 +1,4 @@
 use std::{
-    collections::BTreeSet,
     env, io,
     os::fd::{AsRawFd, RawFd},
     sync::{
@@ -10,7 +9,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gtk::prelude::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tauri::{AppHandle, Runtime};
 use x11rb::{
@@ -29,7 +27,9 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::{Focused, HighlightSettings, HighlightState, Mark, Placement, Rect};
+#[cfg(test)]
+use super::Mark;
+use super::{Focused, HighlightSettings, Placement, Rect};
 
 x11rb::atom_manager! {
     Atoms: AtomCookies {
@@ -51,23 +51,6 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 static SHAPE: Mutex<Option<RustConnection>> = Mutex::new(None);
 static COMPOSITE: Mutex<Composite> = Mutex::new(Composite { known: None });
-
-static OVERLAYS: Mutex<Overlays> = Mutex::new(Overlays {
-    loaded: BTreeSet::new(),
-    cut: BTreeSet::new(),
-});
-
-#[derive(Default)]
-struct Overlays {
-    loaded: BTreeSet<String>,
-    cut: BTreeSet<String>,
-}
-
-impl Overlays {
-    fn reveal(&mut self, label: &str) -> bool {
-        self.loaded.contains(label) && self.cut.remove(label)
-    }
-}
 
 const IDLE_WAIT: Duration = Duration::from_millis(50);
 const COMPOSITE_REFRESH: Duration = Duration::from_secs(2);
@@ -187,58 +170,10 @@ pub(super) fn stop() {
     }
 }
 
-pub(super) fn conceal<R: Runtime>(window: &tauri::WebviewWindow<R>) {
-    {
-        let mut overlays = lock(&OVERLAYS);
-        overlays.loaded.remove(window.label());
-        overlays.cut.insert(window.label().to_owned());
-    }
-    let overlay = window.clone();
-    let hide = move || {
-        if let Ok(gtk) = overlay.gtk_window() {
-            gtk.realize();
-            sync();
-            cut(&overlay, Some(&[]));
-        }
-    };
-    if gtk::is_initialized_main_thread() {
-        hide();
-    } else {
-        let _ = window.run_on_main_thread(hide);
-    }
-}
-
-pub(super) fn loaded<R: Runtime>(window: &tauri::WebviewWindow<R>) {
-    lock(&OVERLAYS).loaded.insert(window.label().to_owned());
-    if composited() {
-        reveal(window);
-    }
-}
-
-pub(super) fn reveal<R: Runtime>(window: &tauri::WebviewWindow<R>) {
-    if lock(&OVERLAYS).reveal(window.label()) {
-        cut(window, None);
-    }
-}
-
-/// Windows open on GTK's connection and are cut and stacked on others, which
-/// the server ignores for a window it has yet to hear of. One that misses its
-/// first cut covers the display with a blank sheet.
 pub(crate) fn sync() {
     if let Some(display) = gtk::gdk::Display::default() {
         display.sync();
     }
-}
-
-pub(super) fn shape_overlay<R: Runtime>(window: &tauri::WebviewWindow<R>, state: &HighlightState) {
-    lock(&OVERLAYS).cut.insert(window.label().to_owned());
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let rectangles = state
-        .rect
-        .filter(|_| state.visible)
-        .map(|rect| mark_rectangles(rect, &state.settings, scale))
-        .unwrap_or_default();
-    cut(window, Some(&rectangles));
 }
 
 pub(crate) fn xid<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Option<Window> {
@@ -249,13 +184,18 @@ pub(crate) fn xid<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Option<Window
     }
 }
 
-/// Lets clicks through the window and leaves only `rectangles` of it
-/// visible, or all of it.
 pub(crate) fn cut<R: Runtime>(
     window: &tauri::WebviewWindow<R>,
     rectangles: Option<&[(i32, i32, u32, u32)]>,
 ) {
-    let (Some(xid), Some(display)) = (xid(window), display()) else {
+    let Some(xid) = xid(window) else {
+        return;
+    };
+    cut_xid(xid, rectangles);
+}
+
+pub(super) fn cut_xid(xid: Window, rectangles: Option<&[(i32, i32, u32, u32)]>) {
+    let Some(display) = display() else {
         return;
     };
     let mut shared = lock(&SHAPE);
@@ -330,10 +270,6 @@ pub(crate) fn ring_rectangles(rect: Rect, thickness: f64) -> Vec<(i32, i32, u32,
     ]
 }
 
-const TAB_LEFT: f64 = 14.0;
-const TAB_WIDTH: f64 = 34.0;
-const TAB_HEIGHT: f64 = 6.0;
-
 fn offset(settings: &HighlightSettings) -> f64 {
     let width = f64::from(settings.width);
     match settings.placement {
@@ -348,9 +284,6 @@ pub(crate) fn mark_rectangles(
     settings: &HighlightSettings,
     scale: f64,
 ) -> Vec<(i32, i32, u32, u32)> {
-    if settings.mark == Mark::None {
-        return Vec::new();
-    }
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {
@@ -364,48 +297,7 @@ pub(crate) fn mark_rectangles(
         width: (rect.width + out * 2.0) * scale,
         height: (rect.height + out * 2.0) * scale,
     };
-    if settings.mark == Mark::Corners {
-        return corner_rectangles(boxed, width * scale, scale);
-    }
-    let mut rectangles = ring_rectangles(boxed, width * scale);
-    if settings.mark == Mark::Tag && !rectangles.is_empty() {
-        let x = (rect.x - out + width + TAB_LEFT) * scale;
-        let y = (rect.y - out - TAB_HEIGHT) * scale;
-        rectangles.push((
-            x.floor() as i32,
-            y.floor() as i32,
-            (TAB_WIDTH * scale).ceil() as u32,
-            (TAB_HEIGHT * scale).ceil() as u32,
-        ));
-    }
-    rectangles
-}
-
-pub(crate) fn corner_rectangles(
-    boxed: Rect,
-    thickness: f64,
-    scale: f64,
-) -> Vec<(i32, i32, u32, u32)> {
-    let arm = |side: f64| (side * 0.14).clamp(12.0 * scale, 28.0 * scale).min(side);
-    let (across, down) = (arm(boxed.width).ceil(), arm(boxed.height).ceil());
-    let band = thickness.ceil().max(0.0);
-    if boxed.width <= 0.0 || boxed.height <= 0.0 || band == 0.0 {
-        return Vec::new();
-    }
-    let (left, top) = (boxed.x.floor(), boxed.y.floor());
-    let right = (boxed.x + boxed.width).ceil();
-    let bottom = (boxed.y + boxed.height).ceil();
-    let r = |x: f64, y: f64, w: f64, h: f64| (x as i32, y as i32, w as u32, h as u32);
-    vec![
-        r(left, top, across, band),
-        r(left, top, band, down),
-        r(right - across, top, across, band),
-        r(right - band, top, band, down),
-        r(left, bottom - band, across, band),
-        r(left, bottom - down, band, down),
-        r(right - across, bottom - band, across, band),
-        r(right - band, bottom - down, band, down),
-    ]
+    ring_rectangles(boxed, width * scale)
 }
 
 #[derive(Debug, Default)]
@@ -482,6 +374,7 @@ pub(crate) fn wm_class(value: &[u8]) -> String {
     String::from_utf8_lossy(class).into_owned()
 }
 
+#[cfg(test)]
 #[derive(Debug, Default)]
 struct WindowFacts {
     state: Vec<u32>,
@@ -508,6 +401,7 @@ fn bytes(cookie: Option<Cookie<'_, RustConnection, GetPropertyReply>>) -> Vec<u8
         .map_or_else(Vec::new, |reply| reply.value)
 }
 
+#[cfg(test)]
 fn describe(client: Window, facts: WindowFacts, atoms: &Atoms) -> Option<Focused> {
     if facts.state.contains(&atoms._NET_WM_STATE_HIDDEN)
         || dialog(&facts.types, atoms._NET_WM_WINDOW_TYPE_DIALOG)
@@ -539,6 +433,46 @@ fn describe(client: Window, facts: WindowFacts, atoms: &Atoms) -> Option<Focused
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CachedWindow {
+    app: String,
+    pid: u32,
+    dialog: bool,
+    frame: Option<Window>,
+}
+
+const WINDOW_CACHE_LIMIT: usize = 32;
+
+#[derive(Debug, Default)]
+struct WindowCache {
+    entries: Vec<(Window, CachedWindow)>,
+}
+
+impl WindowCache {
+    fn get(&mut self, window: Window) -> Option<&mut CachedWindow> {
+        let index = self.entries.iter().position(|(id, _)| *id == window)?;
+        if index + 1 < self.entries.len() {
+            let entry = self.entries.remove(index);
+            self.entries.push(entry);
+        }
+        self.entries.last_mut().map(|(_, cached)| cached)
+    }
+
+    fn put(&mut self, window: Window, cached: CachedWindow) {
+        if let Some(index) = self.entries.iter().position(|(id, _)| *id == window) {
+            self.entries.remove(index);
+        }
+        self.entries.push((window, cached));
+        while self.entries.len() > WINDOW_CACHE_LIMIT {
+            self.entries.remove(0);
+        }
+    }
+
+    fn forget(&mut self, window: Window) {
+        self.entries.retain(|(id, _)| *id != window);
+    }
+}
+
 struct Tracker {
     conn: RustConnection,
     root: Window,
@@ -548,6 +482,7 @@ struct Tracker {
     active: Option<(Window, Window)>,
     last: Option<Option<Focused>>,
     drag: Drag,
+    cache: WindowCache,
 }
 
 fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Result<()> {
@@ -575,6 +510,7 @@ fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Re
         active: None,
         last: None,
         drag: Drag::default(),
+        cache: WindowCache::default(),
     };
     tracker.refresh_composite(Instant::now());
     tracker.follow_active(app)?;
@@ -608,7 +544,15 @@ fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Re
                     changed = true;
                 }
                 Event::ConfigureNotify(_) | Event::MapNotify(_) => changed = true,
-                Event::UnmapNotify(_) | Event::DestroyNotify(_) | Event::ReparentNotify(_) => {
+                Event::DestroyNotify(event) => {
+                    tracker.cache.forget(event.window);
+                    refocus = true;
+                }
+                Event::ReparentNotify(event) => {
+                    tracker.cache.forget(event.window);
+                    refocus = true;
+                }
+                Event::UnmapNotify(_) => {
                     refocus = true;
                 }
                 _ => {}
@@ -690,7 +634,25 @@ impl Tracker {
             .first()
             .copied()
             .filter(|window| *window != NONE);
-        let next = client.map(|client| (client, self.frame_of(client)));
+        let switched = self.active.map(|(active, _)| active) != client;
+        if switched && let Some(dragging) = self.drag.reset() {
+            super::report_drag(app, dragging);
+        }
+        self.send_for(app, client);
+        let next = client.map(|client| {
+            let frame = self
+                .cache
+                .get(client)
+                .and_then(|cached| cached.frame)
+                .unwrap_or_else(|| {
+                    let frame = self.frame_of(client);
+                    if let Some(cached) = self.cache.get(client) {
+                        cached.frame = Some(frame);
+                    }
+                    frame
+                });
+            (client, frame)
+        });
         if next != self.active {
             self.unwatch();
             if let Some((client, frame)) = next {
@@ -708,54 +670,88 @@ impl Tracker {
                 self.conn.flush()?;
             }
             self.active = next;
-            if let Some(dragging) = self.drag.reset() {
-                super::report_drag(app, dragging);
-            }
         }
-        self.send(app);
         Ok(())
     }
 
-    fn focused(&self) -> Option<Focused> {
-        let (client, _) = self.active?;
-        describe(client, self.facts(client), &self.atoms)
-    }
-
-    fn facts(&self, client: Window) -> WindowFacts {
+    fn focused_for(&mut self, client: Option<Window>) -> Option<Focused> {
+        let client = client?;
         let conn = &self.conn;
+        let atoms = &self.atoms;
         let property = |property: Atom, kind: Atom| {
             conn.get_property(false, client, property, kind, 0, 1024)
                 .ok()
         };
-        let atoms = &self.atoms;
-        let state = property(atoms._NET_WM_STATE, AtomEnum::ATOM.into());
-        let types = property(atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM.into());
-        let size = conn.get_geometry(client).ok();
-        let origin = conn.translate_coordinates(client, self.root, 0, 0).ok();
-        let extents = property(atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL.into());
-        let net_name = property(atoms._NET_WM_NAME, atoms.UTF8_STRING);
-        let name = property(AtomEnum::WM_NAME.into(), AtomEnum::STRING.into());
-        let class = property(AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
-        let pid = property(atoms._NET_WM_PID, AtomEnum::CARDINAL.into());
-        WindowFacts {
-            state: numbers(state),
-            types: numbers(types),
-            size: size
-                .and_then(|cookie| cookie.reply().ok())
-                .map(|reply: GetGeometryReply| (reply.width, reply.height)),
-            origin: origin
-                .and_then(|cookie| cookie.reply().ok())
-                .map(|reply: TranslateCoordinatesReply| (reply.dst_x, reply.dst_y)),
-            extents: numbers(extents),
-            net_name: bytes(net_name),
-            name: bytes(name),
-            class: bytes(class),
-            pid: numbers(pid),
+        let state_cookie = property(atoms._NET_WM_STATE, AtomEnum::ATOM.into());
+        let size_cookie = conn.get_geometry(client).ok();
+        let origin_cookie = conn.translate_coordinates(client, self.root, 0, 0).ok();
+        let extents_cookie = property(atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL.into());
+        let cached = self.cache.get(client).cloned();
+        let (app, pid, is_dialog) = if let Some(cached) = cached {
+            (cached.app, cached.pid, cached.dialog)
+        } else {
+            let types_cookie = property(atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM.into());
+            let class_cookie = property(AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
+            let pid_cookie = property(atoms._NET_WM_PID, AtomEnum::CARDINAL.into());
+            let types = numbers(types_cookie);
+            let app = wm_class(&bytes(class_cookie));
+            let pid = numbers(pid_cookie).first().copied().unwrap_or_default();
+            let is_dialog = dialog(&types, atoms._NET_WM_WINDOW_TYPE_DIALOG);
+            self.cache.put(
+                client,
+                CachedWindow {
+                    app: app.clone(),
+                    pid,
+                    dialog: is_dialog,
+                    frame: None,
+                },
+            );
+            (app, pid, is_dialog)
+        };
+        let state = numbers(state_cookie);
+        if state.contains(&atoms._NET_WM_STATE_HIDDEN) || is_dialog {
+            return None;
         }
+        let (width, height) = size_cookie
+            .and_then(|cookie| cookie.reply().ok())
+            .map(|reply: GetGeometryReply| (reply.width, reply.height))?;
+        let (x, y) = origin_cookie
+            .and_then(|cookie| cookie.reply().ok())
+            .map(|reply: TranslateCoordinatesReply| (reply.dst_x, reply.dst_y))?;
+        let [left, right, top, bottom] = <[u32; 4]>::try_from(numbers(extents_cookie))
+            .map(|values| values.map(|value| value.min(4096) as i32))
+            .unwrap_or_default();
+        let title = if pid == std::process::id() {
+            let net_name = property(atoms._NET_WM_NAME, atoms.UTF8_STRING);
+            let name = property(AtomEnum::WM_NAME.into(), AtomEnum::STRING.into());
+            let net = bytes(net_name);
+            let chosen = if net.is_empty() { bytes(name) } else { net };
+            String::from_utf8_lossy(&chosen).into_owned()
+        } else {
+            String::new()
+        };
+        Some(Focused {
+            rect: Rect {
+                x: f64::from(i32::from(x) - left),
+                y: f64::from(i32::from(y) - top),
+                width: f64::from(i32::from(width) + left + right),
+                height: f64::from(i32::from(height) + top + bottom),
+            },
+            app,
+            title,
+            full_screen: state.contains(&atoms._NET_WM_STATE_FULLSCREEN),
+            pid,
+            window: u64::from(client),
+        })
     }
 
     fn send<R: Runtime>(&mut self, app: &AppHandle<R>) {
-        let focused = self.focused();
+        let client = self.active.map(|(client, _)| client);
+        self.send_for(app, client);
+    }
+
+    fn send_for<R: Runtime>(&mut self, app: &AppHandle<R>, client: Option<Window>) {
+        let focused = self.focused_for(client);
         if let (Some(Some(before)), Some(now)) = (self.last.as_ref(), focused.as_ref())
             && before.window == now.window
             && before.rect != now.rect
@@ -784,15 +780,22 @@ mod tests {
     }
 
     #[test]
-    fn an_overlay_is_revealed_once_its_page_has_loaded() {
-        let mut overlays = Overlays::default();
-        overlays.cut.insert("highlight-0".into());
-        assert!(!overlays.reveal("highlight-0"));
-        overlays.loaded.insert("highlight-0".into());
-        assert!(overlays.reveal("highlight-0"));
-        assert!(!overlays.reveal("highlight-0"));
-        overlays.cut.insert("highlight-0".into());
-        assert!(overlays.reveal("highlight-0"));
+    fn cached_windows_stay_recent_and_forget_closed_entries() {
+        let mut cache = WindowCache::default();
+        let entry = |app: &str| CachedWindow {
+            app: app.into(),
+            pid: 1,
+            dialog: false,
+            frame: Some(99),
+        };
+        for id in 1..=(WINDOW_CACHE_LIMIT as u32 + 2) {
+            cache.put(id, entry(&format!("app-{id}")));
+        }
+        assert!(cache.get(1).is_none());
+        assert!(cache.get(2).is_none());
+        assert_eq!(cache.get(3).unwrap().app, "app-3");
+        cache.forget(3);
+        assert!(cache.get(3).is_none());
     }
 
     #[test]
@@ -851,20 +854,8 @@ mod tests {
     }
 
     #[test]
-    fn a_tag_adds_its_tab_and_none_cuts_everything() {
+    fn aura_cuts_a_ring() {
         let window = rect(100.0, 50.0, 400.0, 300.0);
-        let tag = mark_rectangles(window, &frame(Placement::Outside, Mark::Tag), 1.0);
-        assert_eq!(tag.len(), 5);
-        assert_eq!(tag[4], (114, 40, 34, 6));
-        assert!(mark_rectangles(window, &frame(Placement::Outside, Mark::None), 1.0).is_empty());
-        let corners = mark_rectangles(window, &frame(Placement::Outside, Mark::Corners), 1.0);
-        assert_eq!(corners.len(), 8);
-        let ring = mark_rectangles(window, &frame(Placement::Outside, Mark::Frame), 1.0);
-        let area = |rects: &[(i32, i32, u32, u32)]| -> u64 {
-            rects.iter().map(|r| u64::from(r.2) * u64::from(r.3)).sum()
-        };
-        assert!(area(&corners) < area(&ring) / 4);
-        assert!(corners.iter().all(|r| r.2 <= 28 && r.3 <= 28));
         assert_eq!(
             mark_rectangles(window, &frame(Placement::Outside, Mark::Aura), 1.0).len(),
             4

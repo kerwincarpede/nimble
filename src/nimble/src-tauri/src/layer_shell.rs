@@ -211,8 +211,9 @@ pub fn available() -> Result<(), Missing> {
 pub use native::click_away_keys;
 #[cfg(target_os = "linux")]
 pub use native::{
-    hide_click_away_everywhere, is_layer, map_then_settle, set_exclusive_zone, set_input_region,
-    set_keyboard, set_layer, set_monitor, setup, show_click_away_everywhere,
+    hide_click_away_everywhere, is_layer_window, map_then_settle, set_exclusive_zone,
+    set_input_region, set_keyboard, set_layer, set_monitor, set_window_input_region,
+    set_window_monitor, setup, setup_window, show_click_away_everywhere,
 };
 
 #[cfg(target_os = "linux")]
@@ -286,9 +287,11 @@ mod native {
         window.upcast_ref::<gtk::Window>().as_ptr()
     }
 
-    /// Turns a hidden GTK window into a layer surface. It must run on the main
-    /// thread before the window is first shown. Returns false when it can't.
     pub fn setup(window: &gtk::ApplicationWindow, plan: Plan, monitor: Option<usize>) -> bool {
+        setup_window(window.upcast_ref::<gtk::Window>(), plan, monitor)
+    }
+
+    pub fn setup_window(window: &gtk::Window, plan: Plan, monitor: Option<usize>) -> bool {
         if super::available().is_err() {
             return false;
         }
@@ -299,10 +302,9 @@ mod native {
             return false;
         }
         if window.is_realized() {
-            // The surface role is chosen when GTK first realizes the window.
             window.unrealize();
         }
-        let pointer = raw(window);
+        let pointer = window.as_ptr();
         let namespace = std::ffi::CString::new(plan.namespace).unwrap_or_default();
         unsafe {
             (library.init_for_window)(pointer);
@@ -317,14 +319,12 @@ mod native {
                 (library.set_anchor)(pointer, edge, c_int::from(on));
             }
             (library.set_exclusive_zone)(pointer, plan.exclusive_zone);
-            // No monitor: the compositor puts the surface on the active output.
             (library.set_monitor)(pointer, gdk_monitor(monitor));
         }
-        set_keyboard(window, plan.keyboard);
-        is_layer(window)
+        set_window_keyboard(window, plan.keyboard);
+        is_layer_window(window)
     }
 
-    /// GDK lists monitors in the order Tauri reports them.
     fn gdk_monitor(index: Option<usize>) -> *mut c_void {
         index
             .and_then(|index| i32::try_from(index).ok())
@@ -332,8 +332,8 @@ mod native {
             .map_or(std::ptr::null_mut(), |monitor| monitor.as_ptr().cast())
     }
 
-    pub fn is_layer(window: &gtk::ApplicationWindow) -> bool {
-        library().is_some_and(|library| unsafe { (library.is_layer_window)(raw(window)) } != 0)
+    pub fn is_layer_window(window: &gtk::Window) -> bool {
+        library().is_some_and(|library| unsafe { (library.is_layer_window)(window.as_ptr()) } != 0)
     }
 
     pub fn set_exclusive_zone(window: &gtk::ApplicationWindow, zone: i32) {
@@ -342,10 +342,13 @@ mod native {
         }
     }
 
-    /// Moves a surface to another display; the library remaps it.
     pub fn set_monitor(window: &gtk::ApplicationWindow, monitor: Option<usize>) {
+        set_window_monitor(window.upcast_ref::<gtk::Window>(), monitor);
+    }
+
+    pub fn set_window_monitor(window: &gtk::Window, monitor: Option<usize>) {
         if let Some(library) = library() {
-            unsafe { (library.set_monitor)(raw(window), gdk_monitor(monitor)) };
+            unsafe { (library.set_monitor)(window.as_ptr(), gdk_monitor(monitor)) };
         }
     }
 
@@ -403,9 +406,11 @@ mod native {
         }
     }
 
-    /// Limits where a surface takes clicks to `rects` (x, y, width, height in
-    /// surface pixels). Clicks anywhere else reach the windows beneath.
     pub fn set_input_region(window: &gtk::ApplicationWindow, rects: &[(i32, i32, i32, i32)]) {
+        set_window_input_region(window.upcast_ref::<gtk::Window>(), rects);
+    }
+
+    pub fn set_window_input_region(window: &gtk::Window, rects: &[(i32, i32, i32, i32)]) {
         use gtk::cairo::{RectangleInt, Region};
         let region = Region::create();
         for &(x, y, width, height) in rects {
@@ -515,10 +520,14 @@ mod native {
     }
 
     pub fn set_keyboard(window: &gtk::ApplicationWindow, keyboard: Keyboard) {
+        set_window_keyboard(window.upcast_ref::<gtk::Window>(), keyboard);
+    }
+
+    fn set_window_keyboard(window: &gtk::Window, keyboard: Keyboard) {
         let Some(library) = library() else {
             return;
         };
-        let pointer = raw(window);
+        let pointer = window.as_ptr();
         unsafe {
             if let Some(mode) = library.set_keyboard_mode {
                 mode(pointer, keyboard as c_int);
