@@ -2,11 +2,17 @@ name: Set up native build
 description: Install native and frontend dependencies and restore the Rust build cache.
 inputs:
   cache:
-    description: Rust cache to use. warm-caches.yml saves each one under the same name.
+    description: >-
+      Rust cache to use. Each one has a single writer in main.yml: linux
+      (Checks), linux-desktop (Desktop tests Linux), windows, macos, bench and
+      installers-*.
     required: true
   save-cache:
-    description: Save the Rust cache when the job ends. Pull requests only read caches.
+    description: Save the Rust cache when the job ends, even after a failure. Only main.yml's writers save.
     default: 'false'
+  components:
+    description: Extra rustup components, such as clippy.
+    default: ''
 outputs:
   cache-hit:
     description: Whether an up-to-date Rust cache was restored.
@@ -29,15 +35,18 @@ runs:
     - uses: dtolnay/rust-toolchain@stable
       with:
         targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
+        components: ${{ inputs.components }}
 
     # The key also covers CARGO_* variables set for the whole workflow, so
-    # ci.yml and warm-caches.yml must set the same ones.
+    # ci.yml and main.yml must set the same ones. Set any other CARGO_*
+    # variable on a step, never on a job, or the key no longer matches.
     - uses: Swatinem/rust-cache@v2
       id: rust-cache
       with:
         workspaces: src/nimble/src-tauri
         shared-key: ${{ inputs.cache }}
         save-if: ${{ inputs.save-cache }}
+        cache-on-failure: ${{ inputs.save-cache }}
 
     - name: Install frontend dependencies
       shell: bash

@@ -303,10 +303,16 @@ export async function measure({ only = null, quick = false, verbose = false, rou
     if (only !== 'rust') {
       benchmarks.push(...await rounds('frontend', total, async (round) => {
         const vitest = join(scratch, `vitest-${round}.json`);
-        await run('frontend', process.execPath, [
-          join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs'),
-          'bench', '--run', '--reporter=json', `--outputFile=${vitest}`,
-        ], { verbose });
+        try {
+          await run('frontend', process.execPath, [
+            join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs'),
+            'bench', '--run', '--reporter=json', `--outputFile=${vitest}`,
+          ], { verbose });
+        } catch (error) {
+          // The JSON reporter writes a failing benchmark's error to the report, not the console.
+          if (existsSync(vitest)) console.error(readFileSync(vitest, 'utf8'));
+          throw error;
+        }
         return vitestMeasurements(vitest);
       }));
     }

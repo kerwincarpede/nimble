@@ -10,7 +10,7 @@ Nimble opens what a project needs, puts each window in its place, and keeps it a
 Free for Windows, macOS and Linux.
 
 [![Latest release](https://img.shields.io/github/v/release/kerwincarpede/nimble?label=release&color=8297ff)](https://github.com/kerwincarpede/nimble/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/kerwincarpede/nimble/ci.yml?branch=main&label=CI)](https://github.com/kerwincarpede/nimble/actions/workflows/ci.yml)
+[![Build](https://img.shields.io/github/actions/workflow/status/kerwincarpede/nimble/main.yml?branch=main&label=build)](https://github.com/kerwincarpede/nimble/actions/workflows/main.yml)
 ![Windows, macOS and Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-2b2d30)
 
 [**Website**](https://kerwincarpede.github.io/nimble/) · [**Get started**](https://kerwincarpede.github.io/nimble/get-started/) · [**Install**](#install) · [**Releases**](https://github.com/kerwincarpede/nimble/releases)

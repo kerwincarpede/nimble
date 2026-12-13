@@ -1,0 +1,945 @@
+name: Main build
+
+# The one build after a merge to main. It runs what pull requests skip (the
+# desktop suites on every desktop, the GNOME Shell checks), builds signed
+# installers, publishes them as an Edge pre-release, and compares speed with
+# the last release. Installed copies offer an Edge build once promote.yml
+# makes it Stable.
+#
+# One build runs at a time. Merges that land meanwhile wait as one build of
+# the newest commit, which releases them all with one version bump.
+#
+# To force a bump: Actions → Main build → Run workflow, or
+#   gh workflow run main.yml -f bump=minor
+# To try suites on a branch before merging (publishes nothing, saves no cache):
+#   gh workflow run main.yml --ref <branch> -f suites=windows   # all, linux, windows, macos or performance
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump on main. "auto" reads each merge's conventional commit message.
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+      suites:
+        description: What to run on a branch. Main always runs everything.
+        type: choice
+        options: [all, linux, windows, macos, performance]
+        default: all
+      macos_layout_negative_control:
+        description: Prove the macOS layout check rejects overlapping tiles (with macos).
+        type: boolean
+        default: false
+
+# Main builds never cancel each other: a newer push waits, and replaces any
+# push still waiting. A newer run on a branch cancels the older one.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'main-build' || format('main-build-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Part of the Rust cache key: keep the same value in ci.yml.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Silences git's default-branch hint during checkout.
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  # Decides what this build runs from what changed since the last release:
+  # the newest v* tag behind HEAD, or where a branch left main.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.range.outputs.base }}
+      base-name: ${{ steps.range.outputs.base-name }}
+      release: ${{ steps.range.outputs.release }}
+      checks: ${{ steps.range.outputs.checks }}
+      linux: ${{ steps.range.outputs.linux }}
+      windows: ${{ steps.range.outputs.windows }}
+      macos: ${{ steps.range.outputs.macos }}
+      macos-desktop: ${{ steps.range.outputs.macos-desktop }}
+      performance: ${{ steps.range.outputs.performance }}
+      installers: ${{ steps.range.outputs.installers }}
+      gnome-shell: ${{ steps.range.outputs.gnome-shell }}
+      docs: ${{ steps.range.outputs.docs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Find what changed
+        id: range
+        env:
+          EVENT: ${{ github.event_name }}
+          SUITES: ${{ inputs.suites || 'all' }}
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            main=true
+            suites=all
+            if tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null); then
+              base=$(git rev-parse "$tag^{commit}")
+              base_name=$tag
+            else
+              base=$(git rev-parse HEAD^)
+              base_name=$(git rev-parse --short=10 HEAD^)
+            fi
+          else
+            main=false
+            suites=$SUITES
+            base=$(git merge-base HEAD origin/main)
+            if [ "$base" = "$(git rev-parse HEAD)" ]; then
+              base=$(git rev-parse HEAD^)
+            fi
+            base_name=$(git rev-parse --short=10 "$base")
+          fi
+          git diff --name-only "$base" HEAD > "$RUNNER_TEMP/changed"
+          echo "Changes since $base_name:"
+          cat "$RUNNER_TEMP/changed"
+
+          # Docs-only paths, kept in step with ci.yml and DOCS_PREFIXES in
+          # .github/scripts/release_version.py.
+          app=false
+          if grep --quiet --invert-match --extended-regexp '^(docs/|src/nimble-docs/)|\.md$' "$RUNNER_TEMP/changed"; then
+            app=true
+          fi
+          # A run started by hand always builds.
+          if [ "$EVENT" = workflow_dispatch ]; then
+            app=true
+          fi
+          gnome_shell=false
+          if grep --quiet --extended-regexp \
+            '^(src/nimble/src-tauri/gnome/|\.github/scripts/gnome_shell_(bar_)?check\.py$|\.github/workflows/main\.yml$)' \
+            "$RUNNER_TEMP/changed"; then
+            gnome_shell=true
+          fi
+          docs=false
+          if [ "$main" = true ] && { [ "$EVENT" = workflow_dispatch ] || grep --quiet --extended-regexp \
+            '^(src/nimble-docs/|package-lock\.json$|\.github/workflows/main\.yml$)' "$RUNNER_TEMP/changed"; }; then
+            docs=true
+          fi
+
+          is() { [ "$app" = true ] && case " $* " in *" $suites "*) true ;; *) false ;; esac && echo true || echo false; }
+          {
+            echo "base=$base"
+            echo "base-name=$base_name"
+            echo "release=$([ "$main" = true ] && [ "$app" = true ] && echo true || echo false)"
+            echo "checks=$(is all)"
+            echo "linux=$(is all linux)"
+            echo "windows=$(is all windows)"
+            echo "macos=$(is all macos performance)"
+            echo "macos-desktop=$(is all macos)"
+            echo "performance=$(is all performance)"
+            echo "installers=$(is all)"
+            echo "gnome-shell=$([ "$gnome_shell" = true ] && [ "$(is all linux)" = true ] && echo true || echo false)"
+            echo "docs=$docs"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  # Reserves a version with a draft release. The tag is created only once
+  # every gating job and installer passes. A failed build keeps its draft,
+  # so "Re-run failed jobs" finishes the same release; publish removes
+  # drafts that were left behind for more than a day.
+  version:
+    name: Version
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    # Only main may deploy to this environment, so a branch cannot release.
+    environment: release
+    concurrency:
+      group: release-version
+      queue: max
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      release_id: ${{ steps.draft.outputs.release_id }}
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are made from main, not $GITHUB_REF."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Choose the release version
+        id: next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump || 'auto' }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[]' | jq -s . > releases.json
+          python3 .github/scripts/release_version.py \
+            --releases releases.json --sha "$GITHUB_SHA" --bump "$BUMP" \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Open a draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+          TAG: v${{ steps.next.outputs.version }}
+        run: |
+          # promote.py drops the "Edge build" paragraph when this release
+          # becomes Stable, so keep it on one line.
+          body=$(cat <<'BODY'
+          **Edge build.** Installed copies of Nimble offer it once it is promoted to Stable. To try it now, install it from **Assets** below.
+
+          ## Install
+
+          **macOS (Apple silicon) and Linux:** install the latest Stable release and open it with one command:
+
+          ```sh
+          curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh
+          ```
+
+          **Homebrew (macOS, Apple silicon):** installs the latest Stable release:
+
+          ```sh
+          brew install --cask kerwincarpede/tap/nimble
+          ```
+
+          Or download the installer for your platform from **Assets** below:
+
+          | Platform | Installer |
+          | --- | --- |
+          | Windows | `.msi` |
+          | macOS (Apple silicon only) | `_aarch64.dmg` |
+          | Linux (x86_64) | `_amd64.AppImage`, `_amd64.deb` or `.x86_64.rpm` |
+
+          The installers are not signed with a paid certificate, so Windows SmartScreen and macOS Gatekeeper warn on first launch.
+
+          **Windows:** when SmartScreen says it protected your PC, choose **More info**, then **Run anyway**.
+
+          **macOS:** open the `.dmg`, drag Nimble to Applications and open it. When macOS says it cannot verify the app, choose **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Alternatively run `xattr -dr com.apple.quarantine /Applications/Nimble.app` once.
+
+          Every way to install, step by step: https://kerwincarpede.github.io/nimble/install/
+          BODY
+          )
+
+          # A retry keeps its reserved version and replaces its unfinished draft.
+          open_draft() {
+            drafts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+              --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id") || return 1
+            for draft in $drafts; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$draft" || return 1
+            done
+            gh api "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$GITHUB_SHA" \
+              -f name="$VERSION (building)" \
+              -f body="$body" \
+              -F draft=true \
+              -F generate_release_notes=true \
+              --jq .id
+          }
+
+          # The API now and then refuses a call it accepts moments later (a
+          # one-off HTTP 403 failed a release after it had queued for nine
+          # minutes), so a failure gets two more tries before the run fails.
+          for attempt in 1 2 3; do
+            if id=$(open_draft) && [ -n "$id" ]; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Could not open the draft release for $TAG."
+              exit 1
+            fi
+            echo "::warning::Opening the draft release failed (try $attempt of 3); trying again in 20 seconds."
+            sleep 20
+          done
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  # The pull request checks again, on the merged commit: two merges can pass
+  # alone and fail together. Saves the linux cache pull requests read.
+  checks:
+    name: Checks
+    needs: changes
+    if: needs.changes.outputs.checks == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: linux
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: ./.github/actions/checks
+
+  # Opens, places, focuses and minimises real windows with a test build of
+  # Nimble on each Linux desktop. Each suite runs even when one before it
+  # failed, and keeps its own report.
+  desktop-linux:
+    name: Desktop tests (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: X11 and Sway
+            group: runner
+          # KWin 6 and GNOME Shell 50.1 in containers, Hyprland in a virtual
+          # machine, which needs a graphics device to start.
+          - name: KDE Plasma, GNOME and Hyprland
+            group: containers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: src/nimble
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: linux-desktop
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install the virtual displays and window managers
+        if: matrix.group == 'runner'
+        working-directory: .
+        run: |
+          sudo python3 .github/scripts/install_linux_deps.py \
+            xvfb openbox dbus libgtk-3-bin picom xfwm4 sway grim foot wtype libgtk-layer-shell0
+
+      - name: Test on X11
+        if: matrix.group == 'runner'
+        run: |
+          status=0
+          npm run test:desktop || status=$?
+          mkdir -p "$RUNNER_TEMP/reports"
+          mv ../../.playwright-mcp/desktop-tests "$RUNNER_TEMP/reports/x11" || true
+          exit "$status"
+
+      # The swap and zone drag cases check colours as they look without a
+      # compositor, so only the drags that change Workspace run this way.
+      - name: Test drags with a compositor and with Xfwm
+        if: ${{ !cancelled() && matrix.group == 'runner' }}
+        env:
+          # dist/ is already built. Writing it again recompiles Nimble.
+          NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
+        run: |
+          status=0
+          mkdir -p "$RUNNER_TEMP/reports"
+          NIMBLE_DESKTOP_COMPOSITOR=1 npm run test:desktop -- 'a Workspace change during' || status=$?
+          mv ../../.playwright-mcp/desktop-tests "$RUNNER_TEMP/reports/x11-compositor" || true
+          NIMBLE_DESKTOP_WINDOW_MANAGER=xfwm4 npm run test:desktop -- 'a Workspace change during' || status=$?
+          mv ../../.playwright-mcp/desktop-tests "$RUNNER_TEMP/reports/x11-xfwm" || true
+          exit "$status"
+
+      - name: Test in a headless Sway session
+        if: ${{ !cancelled() && matrix.group == 'runner' }}
+        env:
+          NIMBLE_DESKTOP_SESSION: sway
+          NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
+        run: |
+          status=0
+          mkdir -p "$RUNNER_TEMP/reports"
+          npm run test:desktop || status=$?
+          mv ../../.playwright-mcp/desktop-tests "$RUNNER_TEMP/reports/sway" || true
+          exit "$status"
+
+      - name: Build the suite
+        id: suite
+        if: matrix.group == 'containers'
+        run: npm run test:desktop -- --build
+
+      - name: Let the virtual machine use KVM
+        if: matrix.group == 'containers'
+        run: sudo chmod 666 /dev/kvm
+
+      - name: Test on KDE Plasma, GNOME and Hyprland
+        if: ${{ !cancelled() && matrix.group == 'containers' && steps.suite.outcome == 'success' }}
+        working-directory: .
+        run: |
+          status=0
+          mkdir -p "$RUNNER_TEMP/reports"
+          for desktop in kwin gnome hyprland; do
+            echo "::group::$desktop"
+            .github/desktops/$desktop/run.sh || { status=1; echo "::error::The $desktop desktop tests failed."; }
+            mv .playwright-mcp/desktop-tests "$RUNNER_TEMP/reports/$desktop" || true
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+      - name: Upload the reports and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-tests-${{ matrix.group == 'runner' && 'x11-sway' || 'containers' }}
+          path: ${{ runner.temp }}/reports/
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  # Clippy, the Rust tests and the desktop suite on Windows. Saves the
+  # windows cache pull requests read.
+  desktop-windows:
+    name: Desktop tests (Windows)
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: windows
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          components: clippy
+      - uses: ./.github/actions/rust-tests
+
+      - name: Test on a real desktop
+        working-directory: src/nimble
+        env:
+          # dist/ is already built. Writing it again recompiles Nimble.
+          NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
+        run: npm run test:desktop
+
+      - name: Upload the report and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-tests-windows
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  # GitHub runs at most five macOS jobs at a time per account, so one job
+  # does all of macOS: Clippy, the Rust tests and the desktop suite, which
+  # gate the release, then the speed comparison with the last release and
+  # the bar and panel screenshots, which never do. Saves the macos cache.
+  macos:
+    name: macOS
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 75
+    outputs:
+      slower: ${{ steps.timing.outputs.slower }}
+    defaults:
+      run:
+        working-directory: src/nimble
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: macos
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          components: clippy
+      - uses: ./.github/actions/rust-tests
+
+      # On the runner's small display the Dock fills the width, so each test app
+      # that opens changes its height and the space left for windows.
+      - name: Keep the Dock one height
+        run: |
+          defaults write com.apple.dock tilesize -int 32
+          killall Dock
+
+      - name: Build the macOS harness and grant runner permissions
+        id: harness
+        shell: bash
+        run: |
+          harness="$(cargo build --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+            --bin nimble --example test-windows --test desktop --message-format=json | python3 -c '
+          import json, sys
+          paths = [event["executable"] for event in map(json.loads, sys.stdin)
+                   if event.get("target", {}).get("name") == "desktop" and event.get("executable")]
+          if len(paths) != 1:
+              sys.exit("Expected exactly one native desktop harness executable")
+          print(paths[0])
+          ')"
+          test -x "$harness"
+          python3 ../../.github/scripts/macos_tcc.py \
+            --client "$harness" \
+            --client "$PWD/src-tauri/target/debug/nimble"
+
+      - name: Run the macOS desktop suite
+        if: needs.changes.outputs.macos-desktop == 'true'
+        env:
+          # dist/ is already built. Writing it again recompiles Nimble.
+          NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
+          NIMBLE_MACOS_LAYOUT_NEGATIVE_CONTROL: ${{ inputs.macos_layout_negative_control && '1' || '' }}
+        run: |
+          status=0
+          if [ -n "$NIMBLE_MACOS_LAYOUT_NEGATIVE_CONTROL" ]; then
+            if npm run test:desktop -- 'layouts and workspaces'; then
+              echo 'The layout test unexpectedly passed with overlapping tiles.' >&2
+              status=1
+            elif ! grep -F '**fail**: Timed out waiting until two tiles fill the width with the configured gap.' \
+              ../../.playwright-mcp/desktop-tests/report.md; then
+              status=1
+            fi
+          else
+            npm run test:desktop || status=$?
+          fi
+          mkdir -p "$RUNNER_TEMP/reports"
+          mv ../../.playwright-mcp/desktop-tests "$RUNNER_TEMP/reports/macos" || true
+          exit "$status"
+
+      - name: Upload the desktop report and screenshots
+        if: ${{ !cancelled() && needs.changes.outputs.macos-desktop == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-tests-macos
+          path: ${{ runner.temp }}/reports/
+          include-hidden-files: true
+          if-no-files-found: warn
+
+      # From here on, a failure is reported but never fails the job: speed
+      # opens an issue, and a broken comparison must not hold up a release.
+      - name: Build the app and the last release's apps to compare
+        id: compare-builds
+        if: needs.changes.outputs.performance == 'true'
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          BASE: ${{ needs.changes.outputs.base }}
+        run: |
+          npm run tauri -- build --no-bundle --target aarch64-apple-darwin
+          mkdir -p "$RUNNER_TEMP/nimble-branch"
+          cp src-tauri/target/aarch64-apple-darwin/release/nimble "$RUNNER_TEMP/nimble-branch/nimble"
+          cd ../..
+          .github/scripts/checkout_base.sh "$RUNNER_TEMP/base" "$BASE"
+          # Both checkouts build into one folder, so the base reuses this build's dependencies.
+          CARGO_TARGET_DIR="$PWD/src/nimble/src-tauri/target" \
+            .github/scripts/build_macos_base.sh "$RUNNER_TEMP/base" "$RUNNER_TEMP/nimble-base"
+          # The base's test build replaced this commit's in the shared folder.
+          cargo build --locked --manifest-path src/nimble/src-tauri/Cargo.toml --features desktop-tests \
+            --bin nimble --example test-windows --test desktop
+          python3 .github/scripts/macos_tcc.py \
+            --client "$RUNNER_TEMP/nimble-branch/nimble" \
+            --client "$RUNNER_TEMP/nimble-base/nimble" \
+            --client "$RUNNER_TEMP/nimble-base/nimble-visual"
+
+      - name: Time interleaved Workspace switches
+        id: timing
+        if: steps.compare-builds.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        working-directory: .
+        run: |
+          report="$PWD/.playwright-mcp/desktop-tests"
+          status=0
+          python3 .github/scripts/macos_regression.py \
+            --base-bin "$RUNNER_TEMP/nimble-base/nimble" \
+            --branch-bin "$RUNNER_TEMP/nimble-branch/nimble" \
+            --test-windows "$PWD/src/nimble/src-tauri/target/debug/examples/test-windows" \
+            --output "$report" || status=$?
+          # A run that breaks fails this step, but only a slower one opens an issue.
+          if [ -f "$report/timing.json" ]; then
+            echo "slower=$(jq .regressed "$report/timing.json")" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+
+      # Runs after a slower timing too, so one run reports both.
+      - name: Capture bar, panel, zone preview and highlight on both builds
+        if: ${{ !cancelled() && steps.compare-builds.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          report="$GITHUB_WORKSPACE/.playwright-mcp/desktop-tests/compare"
+          failed=0
+          # The light and dark bar and panel gallery has its own, longer limit.
+          for capture in --capture-comparison --capture-gallery; do
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+              "$capture" "$RUNNER_TEMP/nimble-base/nimble-visual" "$report/base" || failed=1
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+              "$capture" "$PWD/src-tauri/target/debug/nimble" "$report/branch" || failed=1
+          done
+          exit "$failed"
+
+      - name: Upload the timing report and screenshots
+        if: ${{ !cancelled() && needs.changes.outputs.performance == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-performance-report
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+          if-no-files-found: warn
+
+  # Ubuntu 24.04 has GNOME 46, so the extension runs in containers of the
+  # distributions that ship the two supported GNOME versions. Ubuntu 26.04
+  # ships GNOME Shell 50.1, where an actor the extension adds to the top
+  # window group stops the shell placing windows; its snapshot keeps the
+  # check on that release. Runs only when the extension or these checks
+  # changed since the last release.
+  gnome-shell:
+    needs: changes
+    if: needs.changes.outputs.gnome-shell == 'true'
+    name: GNOME Shell ${{ matrix.name || matrix.gnome }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - gnome: 50
+            image: registry.fedoraproject.org/fedora:44
+          - gnome: 51
+            image: registry.fedoraproject.org/fedora:45
+          - gnome: 50
+            name: '50.1'
+            image: ubuntu:26.04
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install GNOME Shell
+        if: matrix.name != '50.1'
+        run: dnf install -y --setopt=install_weak_deps=False gnome-shell dbus-daemon python3-gobject python3-dbusmock gtk4 glib2 mesa-dri-drivers
+
+      - name: Install GNOME Shell 50.1
+        if: matrix.name == '50.1'
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates
+          apt-get update --snapshot 20261210T000000Z
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --snapshot 20261210T000000Z \
+            gnome-shell dbus dbus-daemon python3-gi python3-dbusmock gir1.2-gtk-4.0 libglib2.0-bin libgl1-mesa-dri
+          gnome-shell --version | grep -x 'GNOME Shell 50\.1'
+
+      # GNOME Shell needs a system bus with logind or it crashes at startup;
+      # containers have neither. The stand-in must outlive this step, so the
+      # check runs in the same step.
+      - name: Check the extension in headless GNOME Shell
+        run: |
+          # /run/systemd/seats and a GDM version are how GNOME Shell decides
+          # that the screen can be locked.
+          mkdir -p /run/dbus /run/systemd/seats
+          echo '<busconfig><policy user="root"><allow own="org.gnome.DisplayManager"/></policy><policy context="default"><allow send_destination="org.gnome.DisplayManager"/></policy></busconfig>' > /etc/dbus-1/system.d/stand-in-gdm.conf
+          dbus-daemon --system --fork
+          # A stand-in logind, so GNOME Shell does not try to start the real
+          # one, which cannot run without systemd.
+          python3 -m dbusmock --system --template logind &
+          gdbus wait --system --timeout 20 org.freedesktop.login1
+          python3 -m dbusmock --system org.gnome.DisplayManager /org/gnome/DisplayManager/Manager org.gnome.DisplayManager.Manager &
+          gdbus wait --system --timeout 20 org.gnome.DisplayManager
+          gdbus call --system --dest org.gnome.DisplayManager --object-path /org/gnome/DisplayManager/Manager \
+            --method org.freedesktop.DBus.Mock.AddProperty org.gnome.DisplayManager.Manager Version "<'${{ matrix.gnome }}'>"
+          dbus-run-session -- python3 .github/scripts/gnome_shell_check.py
+          dbus-run-session -- python3 .github/scripts/gnome_shell_bar_check.py
+
+  # Signed installers for all three platforms, uploaded into the draft. On a
+  # branch they are built unsigned and kept as run artifacts.
+  installers:
+    name: Installers
+    needs: [changes, version]
+    if: ${{ !cancelled() && needs.changes.outputs.installers == 'true' && needs.version.result != 'failure' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/installers.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      release_id: ${{ needs.version.outputs.release_id }}
+    secrets: inherit
+
+  # Compares the benchmarks with the last release on Linux. It never holds
+  # up or fails the build; a slowdown opens an issue.
+  benchmarks:
+    name: Benchmarks
+    needs: changes
+    if: needs.changes.outputs.performance == 'true'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    # A comparison runs twice when the first finds a slower benchmark.
+    timeout-minutes: 40
+    outputs:
+      slower: ${{ steps.compare.outputs.slower }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: bench
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check out the last release to compare with
+        env:
+          BASE: ${{ needs.changes.outputs.base }}
+        run: .github/scripts/checkout_base.sh "$RUNNER_TEMP/base" "$BASE"
+
+      # Produces dist/ in both, which the Rust build embeds.
+      - name: Build both frontends
+        run: |
+          npm run build --prefix src/nimble
+          npm run build --prefix "$RUNNER_TEMP/base/src/nimble"
+
+      # A shared runner can slow down halfway, so a slower result counts only
+      # when the same benchmark is slower in a second pair of runs. Both
+      # checkouts build into one folder, without link-time optimisation:
+      # the comparison stays like for like and the build takes minutes, not
+      # a quarter of an hour.
+      - name: Compare the benchmarks
+        id: compare
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/src/nimble/src-tauri/target
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          CARGO_PROFILE_BENCH_LTO: 'false'
+          CARGO_PROFILE_BENCH_CODEGEN_UNITS: '16'
+        run: |
+          python3 .github/scripts/compare_benchmarks.py \
+            --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/performance"
+
+      - name: Upload the benchmark report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-report
+          path: ${{ runner.temp }}/performance/
+          if-no-files-found: warn
+
+  performance-issue:
+    name: Open a performance issue
+    needs: [changes, benchmarks, macos]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.benchmarks.outputs.slower == 'true' || needs.macos.outputs.slower == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: reports
+
+      - name: Open an issue for the slower commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE_NAME: ${{ needs.changes.outputs.base-name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BENCHMARKS: ${{ needs.benchmarks.outputs.slower }}
+          MACOS: ${{ needs.macos.outputs.slower }}
+        run: |
+          title="Performance: Nimble got slower after $BASE_NAME"
+          # Until a release passes, later builds compare with the same one;
+          # report it once.
+          if gh issue list --state all --limit 200 --json title --jq '.[].title' | grep -qxF "$title"; then
+            echo "Already reported."
+            exit 0
+          fi
+          {
+            echo "The commits since $BASE_NAME, up to $GITHUB_SHA, made Nimble slower:"
+            echo
+            git log --oneline "$BASE_NAME..$GITHUB_SHA" 2>/dev/null || true
+            echo
+            echo "Fix it, or close this issue if the cost is worth it. Check it before promoting a release with these commits to Stable."
+            echo
+            echo "[Full reports]($RUN_URL)"
+            echo
+            if [ "$BENCHMARKS" = true ]; then cat reports/benchmark-report/report.md; echo; fi
+            if [ "$MACOS" = true ]; then cat reports/macos-performance-report/timing.md; fi
+          } > body.md
+          gh issue create --title "$title" --label bug --body-file body.md
+
+  publish:
+    name: Publish release
+    needs: [changes, version, checks, desktop-linux, desktop-windows, macos, gnome-shell, installers]
+    # Skipped jobs (such as GNOME Shell when the extension did not change)
+    # don't block it; a failed or cancelled one does.
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installed copies of Nimble read latest.json from the latest (Stable)
+      # release to find and verify the update package for their platform;
+      # promote.yml reuses this file when it makes the release Stable. Written
+      # here rather than by each build, so the builds cannot race to
+      # rewrite it.
+      - name: Prepare release notes and add the updater manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.version.outputs.release_id }}
+          TAG: v${{ needs.version.outputs.version }}
+        run: |
+          mkdir sigs
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq '.[] | select(.name | endswith(".sig")) | "\(.id) \(.name)"' |
+            while read -r id name; do
+              gh api -H "Accept: application/octet-stream" \
+                "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "sigs/$name"
+            done
+          # The release notes, this release's and recent ones', become the
+          # manifest's list of changes.
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > release.json
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > history.json
+          python3 .github/scripts/updater_manifest.py \
+            --sigs sigs --release release.json --history history.json \
+            --download-base "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" \
+            --release-notes release-notes.md \
+            > latest.json
+          cat latest.json
+          # A re-run replaces the manifest an earlier attempt uploaded.
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq '.[] | select(.name == "latest.json") | .id')
+          if [ -n "$existing" ]; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$existing"
+          fi
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @latest.json \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=latest.json" \
+            > /dev/null
+
+      # The title counts the Edge releases since Stable, such as "0.15.9-rc-3".
+      - name: Name the release
+        id: title
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[]' | jq -s . > releases.json
+          python3 .github/scripts/release_titles.py title \
+            --releases releases.json --version "$VERSION" | tee -a "$GITHUB_OUTPUT"
+
+      # Publishing the draft creates its tag on the released commit. It is a
+      # pre-release and never the latest release, so Stable copies, which
+      # read releases/latest, do not see it.
+      - name: Publish the draft as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.version.outputs.release_id }}
+          NAME: ${{ steps.title.outputs.name }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            -F draft=false -F prerelease=true -f make_latest=false -f name="$NAME" -F body=@release-notes.md \
+            --jq '"Published \(.tag_name) as \(.name): \(.html_url)"'
+
+      # Drafts of failed builds stay a day, so a re-run can still finish them.
+      - name: Delete abandoned drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 .github/scripts/release_titles.py stale-drafts \
+            --releases releases.json --version "$VERSION" |
+            while read -r id; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id" &&
+                echo "Deleted abandoned draft $id" ||
+                echo "::warning::Could not delete abandoned draft $id."
+            done
+
+  # Edge copies of Nimble read edge.json from the updates branch, which needs
+  # no GitHub API call, so the API's hourly limit cannot stop an update check.
+  # The branch holds only that file, because main takes changes only through
+  # pull requests. A separate job, so it can be re-run by itself.
+  edge:
+    name: Offer on Edge
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: release-edge
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Update edge.json on the updates branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p latest.json -D "$RUNNER_TEMP"
+          python3 .github/scripts/check_manifest.py "$RUNNER_TEMP/latest.json" "$VERSION"
+
+          # The first release creates the branch. If the fetch failed for
+          # another reason, the push below is refused, never forced.
+          updates="$RUNNER_TEMP/updates"
+          if git fetch --depth 1 origin updates; then
+            git worktree add -B updates "$updates" FETCH_HEAD
+          else
+            git worktree add --orphan -b updates "$updates"
+          fi
+          python3 .github/scripts/edge_manifest.py "$RUNNER_TEMP/latest.json" "$updates/edge.json"
+
+          cd "$updates"
+          git add edge.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "Offer $TAG on Edge"
+          git push origin HEAD:refs/heads/updates
+
+  # Builds the Starlight site in src/nimble-docs and deploys it to GitHub
+  # Pages (https://kerwincarpede.github.io/nimble/) when it changed since the
+  # last release, or on a run started by hand. Pages must use "GitHub
+  # Actions" as its source:
+  #   gh api -X POST repos/kerwincarpede/nimble/pages -f build_type=workflow
+  docs:
+    name: Docs
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # Only the docs workspace's dependencies; the app's are not needed here.
+      - name: Install dependencies
+        run: npm ci --workspace nimble-docs
+
+      - name: Build
+        working-directory: src/nimble-docs
+        run: npm run build
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: src/nimble-docs/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

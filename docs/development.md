@@ -122,6 +122,7 @@ From `src/nimble/`, run `npm run verify:frontend` before pushing. It runs lint a
 | `npm run test:coverage` | The Vitest tests, failing below 90% of lines or 83% of branches |
 | `cargo fmt --manifest-path src-tauri/Cargo.toml --check` | Rust formatting |
 | `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | Rust lints, with warnings as errors |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml --features desktop-tests --bin nimble --example test-windows --test desktop -- -D warnings` | The same lints on the desktop tests, which `--all-targets` skips |
 | `cargo test --manifest-path src-tauri/Cargo.toml` | The Rust tests |
 
 The coverage report is written to `src/nimble/coverage/`.
@@ -136,7 +137,7 @@ On Windows, Tauri embeds the Common Controls 6 manifest only in the app, so the 
 
 ### Performance checks
 
-Benchmarks cover what people do many times a minute. CI runs them [after each merge](#performance-after-a-merge), not on pull requests, so running them yourself is optional. Run them from the repository root:
+Benchmarks cover what people do many times a minute. The [main build](#main-build) runs them after a merge, not on pull requests, so running them yourself is optional. Run them from the repository root:
 
 | Area | Benchmarks |
 | --- | --- |
@@ -146,7 +147,7 @@ Benchmarks cover what people do many times a minute. CI runs them [after each me
 | Desktop map | Drawing the map with 200 windows |
 | Configuration | Loading a configuration folder with tiling rules, Workspaces and Bench recipes; reading the tiling settings from that folder, as each window shortcut does |
 
-The Rust benchmarks use [Criterion](https://bheisler.github.io/criterion.rs/book/) in `src/nimble/src-tauri/benches/performance.rs` with a fake desktop, so they time Nimble's own work and not the system's window moves. A Workspace switch there covers the new desk view and the retile; hiding and showing windows is platform code that CI times on macOS [after each merge](#performance-after-a-merge). The frontend benchmarks use Vitest in jsdom, in `src/nimble/benchmarks/`. The first run builds the optimised Rust benchmarks, which takes a few minutes.
+The Rust benchmarks use [Criterion](https://bheisler.github.io/criterion.rs/book/) in `src/nimble/src-tauri/benches/performance.rs` with a fake desktop, so they time Nimble's own work and not the system's window moves. A Workspace switch there covers the new desk view and the retile; hiding and showing windows is platform code that the [main build](#main-build) times on macOS. The frontend benchmarks use Vitest in jsdom, in `src/nimble/benchmarks/`. The first run builds the optimised Rust benchmarks, which takes a few minutes.
 
 ```sh
 ./build.sh perf                         # run, save as latest, compare with the baseline
@@ -182,7 +183,7 @@ Run just the Rust benchmarks with `cargo bench --manifest-path src-tauri/Cargo.t
 
 ### Desktop tests
 
-The desktop tests open real windows and check that a test build of Nimble manages them with simulated input. They are apart from `cargo test`, which needs no display. Pull request CI runs them on Ubuntu 24.04, Windows and macOS; release runs skip them. From `src/nimble/`, run them on Linux, Windows or an isolated macOS desktop:
+The desktop tests open real windows and check that a test build of Nimble manages them with simulated input. They are apart from `cargo test`, which needs no display. The [main build](#main-build) runs them on every desktop before it publishes; pull requests do not. Run them yourself before you push a change to window, highlight, leader or Workspace bar code, and run the Windows or macOS suite on your branch with `gh workflow run main.yml --ref <branch> -f suites=windows` (or `macos`). From `src/nimble/`, run them on Linux, Windows or an isolated macOS desktop:
 
 ```sh
 npm run test:desktop
@@ -196,7 +197,7 @@ The command builds the app, gives Nimble a throwaway home folder and closes ever
 - **KDE Plasma and Hyprland:** build the suite with `npm run test:desktop -- --build`, then run `.github/desktops/kwin/run.sh` or `.github/desktops/hyprland/run.sh` from the repository root. Both take part of a case's name and need only Docker. KWin 6 runs in a container, with its two displays as windows on a private X display so the tests can read the screen and press keys. `NIMBLE_DESKTOP_SESSION=kwin-virtual` uses KWin's own virtual displays instead and skips the cases that read the screen. Hyprland needs a graphics device, so it runs in a throwaway virtual machine with a virtual one. Without `/dev/kvm`, most Hyprland cases run out of time. None of this proves how a real graphics card or monitor behaves.
 - **GNOME:** build the suite the same way, then run `.github/desktops/gnome/run.sh` from the repository root. It needs only Docker and takes part of a case's name. GNOME Shell 50.1 runs headless in a container with two virtual displays and Nimble's extension, and the tests move the pointer and press keys through the shell's own virtual devices. The script runs the suite twice: with the extension this Nimble installs, then with the one from before the Workspace bar (`tests/desktop/gnome/older-extension`), as someone who hasn't chosen **Update** has it. That report is in `older-extension/` in the report folder. `NIMBLE_DESKTOP_SESSION=gnome` or `gnome-older-extension` runs one of them. The container has no graphics card, so the tests turn off WebKit's DMA-BUF renderer, which otherwise draws a frame every few seconds there.
 - **Windows:** run it inside a signed-in, unlocked desktop, not as a service or over SSH. Close any other copy of Nimble first, and leave the mouse and keyboard alone while it runs.
-- **macOS:** use the GitHub-hosted macOS job or an isolated macOS VM, never your own desktop. Set `NIMBLE_MACOS_DESKTOP_VM=1` only inside that VM. The CI job sets up Accessibility and Input Monitoring. On a manual CI run, select **Prove the macOS layout check rejects overlapping tiles** to check that the layout assertion fails when the test windows overlap.
+- **macOS:** use the main build's macOS job (`gh workflow run main.yml --ref <branch> -f suites=macos`) or an isolated macOS VM, never your own desktop. Set `NIMBLE_MACOS_DESKTOP_VM=1` only inside that VM. The job sets up Accessibility and Input Monitoring. On a manual run, select **Prove the macOS layout check rejects overlapping tiles** to check that the layout assertion fails when the test windows overlap.
 
 On Windows and X11 the leader cases use native text fields to check that the menu leaves focus in the current app and that text still reaches it after dismissal. The Windows case simulates the session lock notification so the desktop stays signed in. The X11 cases press keys on the virtual display's own keyboard, because Nimble replays keys on the separate XTEST keyboard.
 
@@ -238,57 +239,70 @@ Set `NIMBLE_LIVE_TEST_PAUSE` to a number of seconds to hold each change long eno
 
 ## CI
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every pull request except those that change only the docs site in `src/nimble-docs/`, `docs/` or Markdown, and never publishes anything. Release builds call it through `workflow_call` with a `version` and a draft `release_id` (see [Releases](#releases)); those builds are main's CI.
+Two workflows check code. Pull requests run three quick jobs, and the main build runs everything else once per build after a merge.
+
+### Pull requests
+
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every pull request except those that change only `src/nimble-docs/`, `docs/` or Markdown, and never publishes anything.
 
 | Job | Runs on | What it does |
 | --- | --- | --- |
-| Changes | Ubuntu 24.04 | Lists the files a pull request changed, so the GNOME Shell jobs run only when it changed the extension in `src-tauri/gnome/`, their scripts or `ci.yml`. Manual runs run them always |
-| Checks | Ubuntu 24.04 | `npm run lint`, the CI script tests and `npm run test:coverage` |
-| Rust checks | Ubuntu 24.04 | `npm run build`, `cargo fmt --check`, `cargo clippy` with warnings as errors, and the Rust tests under `cargo llvm-cov` |
-| Rust tests | Windows | `cargo clippy` with warnings as errors and `cargo test`, so code behind `#[cfg(windows)]` is linted and tested as well as built |
-| Build | Ubuntu 24.04 (x86_64), Windows, macOS (Apple silicon) | Links the native app without bundling on pull requests, and checks on Linux that release builds reject `simulated-keys`; release runs call `installers.yml` instead |
-| Desktop tests | Ubuntu 24.04, Windows | Runs `npm run test:desktop` on pull requests and manual runs, skipping releases, and uploads the report and screenshots as `desktop-tests-<platform>` even when a case fails. Windows runs the cases in two jobs, each with every second case, and uploads `desktop-tests-windows-latest-part-1` and `-part-2` |
-| Desktop tests (Sway, KDE Plasma, Hyprland, GNOME) | Ubuntu 24.04 | Runs the same suite on each real compositor: Sway headless on the runner, KWin 6 and GNOME Shell 50.1 in containers and Hyprland in a virtual machine. GNOME also runs the Workspace bar cases, then the suite again with the extension from before the bar. Uploads each report as `desktop-tests-<desktop>` |
-| macOS tests | macOS (Apple silicon) | Runs the Rust tests. On pull requests and manual runs, also runs the desktop suite and uploads its report and screenshots as `macos-regression-report` |
+| Checks | Ubuntu 24.04 | `npm run verify:frontend` (ESLint, TypeScript and the production build), the CI script tests, `cargo fmt --check`, `cargo clippy` with warnings as errors (once for every target and once for the desktop tests), and the Rust tests under `cargo llvm-cov`. `npm run test:coverage` runs beside the Rust steps, and **Finish the frontend tests** prints its output |
+| Rust tests (Windows), Rust tests (macOS) | Windows, macOS (Apple silicon) | The same two `cargo clippy` runs and `cargo test`, so code behind `#[cfg(windows)]` or `#[cfg(target_os = "macos")]` is compiled, linted and tested before it merges |
 
-Checks and Rust checks measure coverage while they run the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in `ci.yml`) prints a line summary in the job log and fails below 59% of lines (1 point below the coverage measured when the floor was set, and never above 68%; raise it as Rust code gains tests). The HTML and lcov reports are uploaded as the `coverage-frontend` and `coverage-rust` artifacts, even when a test or a floor fails.
+Checks measures coverage while it runs the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in [`.github/actions/checks`](../.github/actions/checks/action.yml)) prints a line summary in the job log and fails below 59% of lines (1 point below the coverage measured when the floor was set, and never above 68%; raise it as Rust code gains tests). The HTML and lcov reports are uploaded as the `coverage` artifact, even when a test or a floor fails.
 
-Pull requests read Rust caches but never save them, since GitHub keeps 10 GB of caches per repository and a pull request's copy is no use to any other. [`warm-caches.yml`](../.github/workflows/warm-caches.yml) runs on each push to `main` and saves the caches for the Build, Desktop tests and macOS jobs when the toolchain or dependencies change. Keep the workflow-level `CARGO_*` variables the same in `ci.yml`, `warm-caches.yml` and `performance.yml`, because they are part of the cache key.
+The desktop tests need the `desktop-tests` feature, so `cargo clippy --all-targets` skips them; the second Clippy run lints them and the code behind that feature.
+
+### Main build
+
+[`.github/workflows/main.yml`](../.github/workflows/main.yml) runs on every push to `main`. A **Changes** job compares the push with the last release, the newest `v*` tag behind it, and decides what to run: a push that changes only docs deploys the docs site and releases nothing.
+
+| Job | Runs on | What it does |
+| --- | --- | --- |
+| Version | Ubuntu 24.04 | Reserves the release version with a draft (see [Releases](#releases)) |
+| Checks | Ubuntu 24.04 | The pull request job again, on the merged commit |
+| Desktop tests (X11 and Sway) | Ubuntu 24.04 | `npm run test:desktop` on X11 with Openbox, the cases that change Workspace during a drag again with a compositor and with Xfwm, then the suite in a headless Sway session |
+| Desktop tests (KDE Plasma, GNOME and Hyprland) | Ubuntu 24.04 | Builds the suite once and runs it on KWin 6 and GNOME Shell 50.1 in containers and on Hyprland in a virtual machine. GNOME also runs the Workspace bar cases, then the suite again with the extension from before the bar. A desktop that fails does not stop the others |
+| Desktop tests (Windows) | Windows | `cargo clippy`, `cargo test` and `npm run test:desktop` |
+| macOS | macOS (Apple silicon) | `cargo clippy`, `cargo test` and the desktop suite. Then, without failing the job, it times 90 interleaved Workspace switches on normal builds of this commit and the last release, which counts as slower when the median is over 25% and over 25 ms slower, and captures the bar, Overview panel, zone preview and highlight on test builds of both. Nothing compares the screenshots automatically |
+| GNOME Shell 50, 50.1, 51 | Ubuntu 24.04 containers | Checks the extension in headless GNOME Shell when the extension or these checks changed since the last release |
+| Installers | Ubuntu 24.04, Windows, macOS | Calls [`installers.yml`](#packaging) to build signed installers into the draft |
+| Benchmarks | Ubuntu 24.04 | Runs the [benchmarks](#performance-checks) on this commit and the last release with [`compare_benchmarks.py`](../.github/scripts/compare_benchmarks.py). When one is slower, it runs both again and counts only the benchmarks that are slower both times. Never fails the build |
+| Open a performance issue | Ubuntu 24.04 | Opens an issue with the reports when the benchmarks or the macOS timing found a slowdown, once per release compared with |
+| Publish release, Offer on Edge | Ubuntu 24.04 | Publish the Edge release once Checks, the desktop tests, GNOME Shell and the installers pass |
+| Docs | Ubuntu 24.04 | Builds and deploys the [docs site](#docs-site) when it changed |
+
+Each desktop job uploads its reports and screenshots (`desktop-tests-*`, `macos-performance-report`, `benchmark-report`), even when a case fails.
+
+One build runs at a time and is never cancelled. A push that lands meanwhile waits, and a newer push replaces one still waiting, so a burst of merges is built and released once, as its newest commit. When a job fails, fix the cause, or use **Re-run failed jobs** for a flaky one: the draft stays, and the release finishes once the job passes. Publishing deletes drafts that failed builds left behind more than a day ago.
+
+To run the main build's jobs on a branch before merging, choose the suites. A branch run compares with the commit where it left `main`, publishes nothing, saves no cache and opens no issue:
+
+```sh
+gh workflow run main.yml --ref my-branch -f suites=windows      # all, linux, windows, macos or performance
+```
+
+On a manual run with `macos`, select **Prove the macOS layout check rejects overlapping tiles** to check that the layout assertion fails when the test windows overlap.
+
+### Caches
+
+GitHub keeps 10 GB of caches per repository. Pull requests read Rust caches but never save them, since a pull request's copy is no use to any other. Each cache has one writer in the main build, which saves it even when the job fails: `linux` (Checks), `linux-desktop` (the Linux desktop jobs), `windows` (Desktop tests (Windows)), `macos` (macOS), `bench` (Benchmarks) and `installers` (each Installers job). The workflow-level `CARGO_*` variables are part of the cache key, so keep them the same in `ci.yml` and `main.yml`, and set any other `CARGO_*` variable on a step, never on a job.
 
 GitHub runs at most five macOS jobs at a time per account, so a branch that repeats tests to track down a flaky one holds up every pull request. Run one such probe at a time, name its workflow `Probe` rather than `CI`, give it `timeout-minutes: 20`, and cancel it once it has answered the question.
 
 On Linux, [`.github/scripts/install_linux_deps.py`](../.github/scripts/install_linux_deps.py) installs the Tauri build dependencies with bounded downloads, falling back to a second Ubuntu mirror when the first is slow or broken. It skips translated package descriptions so an out-of-sync translation index cannot block the build.
 
-### Performance after a merge
-
-[`.github/workflows/performance.yml`](../.github/workflows/performance.yml) compares each push to `main`, except docs-only ones, with the commit before it. It runs beside the release and does not hold it up.
-
-| Job | Runs on | What it does |
-| --- | --- | --- |
-| Benchmarks | Ubuntu 24.04 | Runs the [benchmarks](#performance-checks) on both commits, one after the other, with [`compare_benchmarks.py`](../.github/scripts/compare_benchmarks.py). When one is slower, it runs both again and counts only the benchmarks that are slower both times. Uploads `benchmark-report` |
-| macOS comparison | macOS (Apple silicon) | Times 90 interleaved Workspace switches with real windows on normal builds of both commits, and fails when the median is over 25% and over 25 ms slower. Then captures the bar, Overview panel, zone preview and highlight on test builds of both. Uploads `macos-comparison-report`. Nothing compares the screenshots automatically |
-| Open an issue | Ubuntu 24.04 | Opens an issue with the reports when either job found a slowdown. A run that breaks for another reason fails without one |
-
-To check a branch before merging, run it by hand. It compares the branch with the commit where it left `main`, and opens no issue:
-
-```sh
-gh workflow run performance.yml --ref my-branch
-```
-
 ### Packaging
 
-Pull requests run `ci.yml`, which links the native app with `tauri build --no-bundle` and produces no installers. That CI step disables link-time optimisation and uses 16 Cargo codegen units.
+[`.github/workflows/installers.yml`](../.github/workflows/installers.yml) (**Build installers**) builds installers with the shipping profile in `Cargo.toml` and uploads them as one artifact per runner (`nimble-<runner>`): `.deb`, `.rpm` and `.AppImage` for x86_64 Linux, `.msi` for Windows, and an Apple silicon `_aarch64.dmg` for macOS. macOS builds target `aarch64-apple-darwin` only, so Rust compiles once rather than building both Apple silicon and Intel binaries. On Linux it then checks that release builds reject `simulated-keys`. On Windows, [`check_msi.ps1`](../.github/scripts/check_msi.ps1) fails the run unless the `.msi` installs `nimble.exe` and `nimble.com`, and not `nimble-cli.exe`.
 
-[`.github/workflows/installers.yml`](../.github/workflows/installers.yml) (**Build installers**) is an independent workflow that builds installers with the shipping profile in `Cargo.toml` and uploads them as one artifact per runner (`nimble-<runner>`): `.deb`, `.rpm` and `.AppImage` for x86_64 Linux, `.msi` for Windows, and an Apple silicon `_aarch64.dmg` for macOS. macOS builds target `aarch64-apple-darwin` only, so Rust compiles once rather than building both Apple silicon and Intel binaries. On Windows, [`check_msi.ps1`](../.github/scripts/check_msi.ps1) then fails the run unless the `.msi` installs `nimble.exe` and `nimble.com`, and not `nimble-cli.exe`.
-
-Run **Build installers** on demand whenever a branch changes packaging inputs (`src/nimble/src-tauri/` outside `src/`, `tests/` and `benches/`, a binary in `src/bin/`, `.github/scripts/`, `.github/actions/`, workflows, `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`) or needs downloadable installers. Open **Actions → Build installers → Run workflow** on GitHub and choose a platform (`all`, `linux`, `windows` or `macos`), or from a terminal:
+The main build calls it with `version` and `release_id` to build and upload signed installers for all three platforms before publishing. Run it on a branch only when the branch changes bundling (the `bundle` or updater settings in `tauri*.conf.json`, icons, installer templates, a binary in `src/bin/`, `check_msi.ps1`, `installers.yml` or `.github/actions/setup-native-build/`) or needs downloadable installers. Open **Actions → Build installers → Run workflow** on GitHub and choose a platform (`all`, `linux`, `windows` or `macos`), or from a terminal:
 
 ```sh
 gh workflow run installers.yml --ref my-branch
 gh workflow run installers.yml --ref my-branch -f platform=windows
 ```
-
-Release runs (`release.yml`) call `ci.yml` with `version` and `release_id`, which calls `installers.yml` to build and upload signed installers for all three platforms before publishing.
 
 ## Docs site
 
@@ -300,7 +314,7 @@ cd src/nimble-docs
 npm run dev     # or: npm run build, into dist/
 ```
 
-[`.github/workflows/docs.yml`](../.github/workflows/docs.yml) builds the site on pull requests that change it or the lockfile, and deploys it to GitHub Pages when such a change reaches `main`. Pages uses **GitHub Actions** as its source (`gh api -X POST repos/kerwincarpede/nimble/pages -f build_type=workflow`). `ci.yml` and `release.yml` skip changes that touch only the site, so a docs change is never released.
+[`.github/workflows/docs.yml`](../.github/workflows/docs.yml) builds the site on pull requests that change it or the lockfile, and the [main build](#main-build) deploys it to GitHub Pages when such a change reaches `main`. Pages uses **GitHub Actions** as its source (`gh api -X POST repos/kerwincarpede/nimble/pages -f build_type=workflow`). `ci.yml` and the main build's release skip changes that touch only docs, so a docs change is never released.
 
 ### One-line installer
 
@@ -319,29 +333,31 @@ It then opens Nimble. It needs `curl`, `tar`, and `jq` or `python3`. [`.github/w
 
 Each non-docs push to `main`, such as a merged code pull request, is released as an Edge build: a [GitHub release](https://github.com/kerwincarpede/nimble/releases) of that commit, marked as a pre-release and never as the latest release, with the installers attached (`.msi` for Windows, an Apple silicon `_aarch64.dmg` for macOS, and `.AppImage`, `.deb` and `.rpm` for x86_64 Linux). Copies on the Edge channel update to them. A Stable release is an Edge release promoted later, with the same installers (see [Promoting to Stable](#promoting-to-stable)), and installed copies offer only those.
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) has four main jobs:
+The [main build](#main-build) releases. Its release jobs:
 
 | Job | What it does |
 | --- | --- |
 | Version | Reserves the next version and opens a draft release for it |
-| CI | Runs `ci.yml` with that `version` and `release_id`: every check, and installers for all three platforms uploaded into the draft |
-| Publish release | Writes `latest.json`, attaches it, and publishes the draft as an Edge pre-release, which creates its tag |
+| Installers | Builds installers for all three platforms with that version and uploads them into the draft |
+| Publish release | Once Checks, the desktop tests, GNOME Shell and the installers pass, writes `latest.json`, attaches it, and publishes the draft as an Edge pre-release, which creates its tag |
 | Offer on Edge | Copies the release's `latest.json` to `edge.json` on the `updates` branch, which copies on the Edge channel read. If only this job fails, re-run it by itself |
 
-Only the short Version job runs one at a time (`queue: max`); two installer pipelines can run together. Every code merge keeps its release, even if a later one finishes first.
+One build runs at a time, so merges that land during a build are released together by the next one.
 
-To force a bump the commits would not give, or to retry a failed release, open **Actions → Release → Run workflow**, or from a terminal:
+To force a bump the commits would not give, open **Actions → Main build → Run workflow**, or from a terminal:
 
 ```sh
-gh workflow run release.yml -f bump=minor  # force patch, minor or major
-gh run watch                               # follow it
+gh workflow run main.yml -f bump=minor  # force patch, minor or major
+gh run watch                            # follow it
 ```
+
+A run started by hand waits for the build in progress, and a push that lands while it waits replaces it, so run it again then.
 
 A release runs only from `main`, and refuses a commit that is already released. The **Protect release tags** ruleset lets publishing a draft create a `v*` tag, but no one can update or delete one afterwards.
 
 ### Versions
 
-Versions come from published `v*` tags and from drafts that reserve versions for builds still running. [`.github/scripts/release_version.py`](../.github/scripts/release_version.py) walks main's first-parent history from the nearest reservation, skipping docs-only commits (the site in `src/nimble-docs/`, `docs/` or Markdown, as `release.yml` skips), so each code merge takes its own version in commit order. The default `auto` bump takes the highest [Conventional Commits](https://www.conventionalcommits.org/) bump from the commit message and any commits it merges, including the subjects GitHub lists in a squash message:
+Versions come from published `v*` tags and from drafts that reserve versions for builds still running. [`.github/scripts/release_version.py`](../.github/scripts/release_version.py) walks main's first-parent history from the nearest reservation and releases the code commits since then together, skipping docs-only commits (the site in `src/nimble-docs/`, `docs/` or Markdown, as the main build skips). The default `auto` bump is the highest [Conventional Commits](https://www.conventionalcommits.org/) bump any of those commits asks for, from its message and any commits it merges, including the subjects GitHub lists in a squash message, applied once:
 
 | Conventional Commit marker | Bump |
 | --- | --- |
@@ -351,7 +367,7 @@ Versions come from published `v*` tags and from drafts that reserve versions for
 
 The first release, made while main has no `v*` tag or draft, takes the version in `src/nimble/src-tauri/tauri.conf.json` (0.1.0), however many commits came before it. CI stamps the reserved version into `tauri.conf.json` before building, so no version field is bumped by hand.
 
-A failed or cancelled run removes its own unfinished draft and records the commit and version under a `release-reservations/v*` tag. Choose **Re-run all jobs** to recreate the draft and rebuild its assets with the same version. If cleanup could not run, publishing a later version removes older drafts after a day. The notes of each release open with a one-line **Edge build** paragraph.
+A failed or cancelled build keeps its draft, so **Re-run failed jobs** finishes the same release with the same version. A later build releases after it, and its publishing removes drafts more than a day old. Older failed releases recorded their commit and version under a `release-reservations/v*` tag, which still counts as a reservation. The notes of each release open with a one-line **Edge build** paragraph.
 
 Release titles say which channel a release is on; tags and installers keep the plain version. An Edge release is titled with its version and how many Edge releases it is since the current Stable one, for example `0.15.9-rc-3` for the tag `v0.15.9`; a draft still building is titled `0.15.9 (building)`. Lower versions still building count, so overlapping releases get different numbers. [`.github/scripts/release_titles.py`](../.github/scripts/release_titles.py) picks the title and finds the abandoned drafts. Promotion renames the release to its plain version, `0.15.9`.
 
@@ -366,7 +382,7 @@ gh workflow run promote.yml                  # the newest Edge release
 gh workflow run promote.yml -f version=0.2.1 # a chosen one
 ```
 
-Check first that the [performance run](#performance-after-a-merge) for that commit passed and that no slowdown issue is open. The workflow does not check this.
+Check first that no slowdown issue is open for the commits it brings (see [Main build](#main-build)). The workflow does not check this.
 
 It runs in the `stable` environment, which only `main` may deploy to, and waits there until the owner approves it. [`.github/scripts/promote.py`](../.github/scripts/promote.py) picks the newest `v*` pre-release when no version is given, and refuses a draft or any version not newer than the current Stable release. [`.github/scripts/check_manifest.py`](../.github/scripts/check_manifest.py) checks that the release's `latest.json` has the right version and a signed HTTPS package for every platform. The workflow then drops the **Edge build** line from the notes, renames the release to its plain version, and marks the release as the latest and no longer a pre-release.
 
@@ -388,7 +404,7 @@ python3 .github/scripts/homebrew_cask.py --version 0.2.1 \
 Installed copies update themselves with Tauri's [updater plugin](https://v2.tauri.app/plugin/updater/), driven from Rust (`src/nimble/src-tauri/src/update.rs`). Each copy has an update channel, saved as `updateChannel` in `settings.toml`, and changed with **Update channel** in **Settings → Updates** (`update_channel` and `set_update_channel`). `check_update` reads the chosen channel's manifest and keeps the update it finds:
 
 - **Stable** reads the latest release's manifest, `https://github.com/kerwincarpede/nimble/releases/latest/download/latest.json`, the same address as `plugins.updater.endpoints` in `tauri.conf.json`.
-- **Edge** reads `https://raw.githubusercontent.com/kerwincarpede/nimble/updates/edge.json`, a copy of the newest Edge release's `latest.json`. The **Offer on Edge** job in `release.yml` keeps it on the `updates` branch, which holds only that file, because `main` takes changes only through pull requests. [`.github/scripts/edge_manifest.py`](../.github/scripts/edge_manifest.py) never replaces a newer version with an older one, since releases can finish out of order. GitHub caches the file for about five minutes, so a new release can take that long to appear. Never delete the branch: Edge copies cannot check for updates without it. The next release creates it again.
+- **Edge** reads `https://raw.githubusercontent.com/kerwincarpede/nimble/updates/edge.json`, a copy of the newest Edge release's `latest.json`. The **Offer on Edge** job in the main build keeps it on the `updates` branch, which holds only that file, because `main` takes changes only through pull requests. [`.github/scripts/edge_manifest.py`](../.github/scripts/edge_manifest.py) never replaces a newer version with an older one, since releases can finish out of order. GitHub caches the file for about five minutes, so a new release can take that long to appear. Never delete the branch: Edge copies cannot check for updates without it. The next release creates it again.
 
 The updater only offers a version newer than the running one, so moving from Edge back to Stable keeps the Edge version until Stable passes it. Switching channel forgets the pending update, and a check that started before the switch keeps nothing. `check_update` returns the update's version, its date and the `changes` its `latest.json` lists for each version since the running one (falling back to its notes). `install_update` downloads and installs the package for the platform and installer type, reporting the download's progress over a Tauri `Channel` at most every 100 ms.
 

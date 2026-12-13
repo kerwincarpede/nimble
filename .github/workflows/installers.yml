@@ -1,7 +1,7 @@
 name: Build installers
 
 # Builds installers on demand for a branch (all platforms or one) and when
-# release.yml calls it through ci.yml. Releases always build all three platforms.
+# main.yml calls it. Releases always build all three platforms.
 on:
   workflow_dispatch:
     inputs:
@@ -21,11 +21,11 @@ on:
         type: string
         default: ''
 
-# Releases are never cancelled; a newer dispatch for the same ref and platform
-# cancels the older run.
+# Releases are never cancelled; a newer run for the same ref and platform
+# cancels the older one. Called by main.yml, github.workflow is the caller's.
 concurrency:
-  group: ${{ github.workflow == 'Release' && format('release-installers-{0}', github.run_id) || format('{0}-{1}-{2}', github.workflow, github.ref, inputs.platform || 'all') }}
-  cancel-in-progress: ${{ github.workflow != 'Release' }}
+  group: ${{ inputs.release_id != '' && format('release-installers-{0}', github.run_id) || format('installers-{0}-{1}-{2}', github.workflow, github.ref, inputs.platform || 'all') }}
+  cancel-in-progress: ${{ inputs.release_id == '' }}
 
 permissions:
   contents: read
@@ -40,7 +40,7 @@ env:
 jobs:
   installers:
     name: Installers (${{ matrix.platform }})
-    # A release build (release.yml, main only) runs in the release
+    # A release build (main.yml, main only) runs in the release
     # environment, which holds the updater and macOS signing secrets. Other
     # builds use no environment and get neither.
     environment: ${{ inputs.release_id != '' && 'release' || '' }}
@@ -51,6 +51,8 @@ jobs:
       matrix:
         platform: ${{ fromJSON((inputs.release_id != '' && '["ubuntu-24.04","windows-latest","macos-latest"]') || (inputs.platform == 'linux' && '["ubuntu-24.04"]') || (inputs.platform == 'windows' && '["windows-latest"]') || (inputs.platform == 'macos' && '["macos-latest"]') || '["ubuntu-24.04","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.platform }}
+    # A hung bundler would otherwise hold up the release for six hours.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -125,10 +127,10 @@ jobs:
       # MACOS_CERTIFICATE one, and ad-hoc ("-") otherwise. Without any
       # signature, Apple silicon reports a downloaded app as "damaged" and
       # refuses to open it.
-      # With a release id (release.yml only) the installers, and the update
+      # With a release id (main.yml only) the installers, and the update
       # packages with their .sig files, are also uploaded to the draft
       # release; without one, tauri-action only builds. latest.json is left
-      # to release.yml, which writes it once every platform is in.
+      # to main.yml, which writes it once every platform is in.
       # The macOS build lands under target/aarch64-apple-darwin/.
       # Bundling downloads its tools (WiX, the GStreamer plugin,
       # linuxdeploy) from GitHub releases, which now and then answer with a
@@ -177,6 +179,26 @@ jobs:
           echo "Designated requirement: $requirement"
           if [[ "$requirement" != *certificate* || "$requirement" == *cdhash* ]]; then
             echo "::error::The app's designated requirement is not tied to the certificate"
+            exit 1
+          fi
+
+      # build.rs makes this check, so one platform is enough. The profile and
+      # Tauri feature match the build above, so no dependency compiles again
+      # and the build script fails at once.
+      - name: Check that release builds reject simulated-keys
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: src/nimble
+        run: |
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          if cargo build --manifest-path src-tauri/Cargo.toml --release --bin nimble \
+            --features simulated-keys,tauri/custom-protocol > "$log" 2>&1; then
+            echo "Release build unexpectedly accepted simulated-keys." >&2
+            exit 1
+          fi
+          if ! grep -F 'The simulated-keys feature is for test builds. Remove it from this release build.' "$log"; then
+            cat "$log"
             exit 1
           fi
 

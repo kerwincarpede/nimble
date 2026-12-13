@@ -1,0 +1,33 @@
+name: Rust tests
+description: >-
+  Builds the frontend, then runs Clippy (with and without the desktop tests)
+  and the Rust tests, so code behind #[cfg(windows)] or
+  #[cfg(target_os = "macos")] is compiled, linted and tested. Run
+  setup-native-build first with the clippy component.
+runs:
+  using: composite
+  steps:
+    # Produces dist/, which the Rust build embeds.
+    - name: Build the frontend
+      shell: bash
+      working-directory: src/nimble
+      run: npm run build
+
+    - name: Lint the Rust code
+      shell: bash
+      working-directory: src/nimble
+      run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+    # The desktop tests need the desktop-tests feature, so --all-targets
+    # skips them and the code behind that feature.
+    - name: Lint the desktop tests
+      shell: bash
+      working-directory: src/nimble
+      run: |
+        cargo clippy --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+          --bin nimble --example test-windows --test desktop -- -D warnings
+
+    - name: Test Rust
+      shell: bash
+      working-directory: src/nimble
+      run: cargo test --manifest-path src-tauri/Cargo.toml
