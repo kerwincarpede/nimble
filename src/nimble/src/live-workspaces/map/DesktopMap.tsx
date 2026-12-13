@@ -30,6 +30,7 @@ export interface DesktopMapProps {
   labels?: Record<string, { text: string; tag?: string }>;
   shelf?: boolean;
   bareWhenOff?: boolean;
+  fitPage?: boolean;
 }
 
 const DEFAULT_ROOM = { board: 900, page: 700, limit: Infinity };
@@ -117,7 +118,7 @@ function Bar({ display, on, bare, bars, magnify, onOpen }: {
 }
 
 export default function DesktopMap({
-  status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove, labels, shelf = true, bareWhenOff = false,
+  status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove, labels, shelf = true, bareWhenOff = false, fitPage = true,
 }: DesktopMapProps) {
   const away = showAway ? remembered : [];
   const board = useRef<HTMLElement>(null);
@@ -132,7 +133,7 @@ export default function DesktopMap({
     if (!element || !page || typeof ResizeObserver === "undefined") return;
     const measure = () => {
       const content = element.closest<HTMLElement>(".wp-page");
-      const limit = content && drawn.current ? Math.floor(drawn.current + page.clientHeight - content.offsetHeight) : Infinity;
+      const limit = fitPage && content && drawn.current ? Math.floor(drawn.current + page.clientHeight - content.offsetHeight) : Infinity;
       const next = { board: element.clientWidth, page: page.clientHeight, limit };
       if (next.board && next.page) setRoom((current) => (current.board === next.board && current.page === next.page
         && (current.limit === next.limit || Math.abs(current.limit - next.limit) < 2) ? current : next));
@@ -146,7 +147,7 @@ export default function DesktopMap({
       observer.disconnect();
       watching.current = null;
     };
-  }, []);
+  }, [fitPage]);
 
   const displays = inOrder(status.displays);
   const sizes = [...displays.map(displaySize), ...away.map(() => AWAY_SIZE)];

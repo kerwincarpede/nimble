@@ -24,7 +24,7 @@ function Tile({ preset, display, checked, focusable, isDefault, many, onChoose }
       <button type="button" role="radio" aria-checked={checked} aria-disabled={blocked ? true : undefined} tabIndex={focusable ? 0 : -1}
         aria-label={preset.name} aria-describedby={`${id}-line${isDefault ? ` ${id}-badge` : ""}`} title={blocked ?? undefined}
         onClick={blocked ? undefined : onChoose}>
-        <span className="bp-thumb"><BarMiniature size={display.size} bars={display.previews[preset.id] ?? []} crop /></span>
+        <span className="bp-thumb"><BarMiniature size={display.size} bars={blocked ? [] : display.previews[preset.id] ?? []} crop /></span>
         <span className="bp-name">
           <span>{preset.name}</span>
           {isDefault && <span id={`${id}-badge`} className="badge">Default</span>}
@@ -101,7 +101,7 @@ export default function PresetCard({ display, presets, problems, many, onChoose,
       {using.explicit && <p className="bp-own">
         <Icon name="info" />
         <span>{display.name} has its own preset. Other {kind.many} use {presetName(presets, defaultChoice.preset)}.</span>
-        {!sameAsDefault && <button type="button" className="link-btn" onClick={onEveryDisplay}>
+        {!sameAsDefault && !(current && unplaceable(current, many)) && <button type="button" className="link-btn" onClick={onEveryDisplay}>
           Use {presetName(presets, using.preset)} on every {kind.one}
         </button>}
       </p>}

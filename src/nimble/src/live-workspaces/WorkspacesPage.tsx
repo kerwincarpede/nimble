@@ -431,7 +431,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       } : undefined} {...options} />
   );
   const barMap = (selected: string | null, { onSelect, labels, off }: BarMapOptions) => map(selected, undefined, {
-    away: [], onShowAway: undefined, onMove: undefined, shelf: false, labels, bareWhenOff: off,
+    away: [], onShowAway: undefined, onMove: undefined, shelf: false, labels, bareWhenOff: off, fitPage: false,
     onOpen: (next) => next.kind === "displays" && next.display ? onSelect(next.display) : openFromMap(next),
   });
   const displaysPage = (selected: string | null) => {

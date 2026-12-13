@@ -206,7 +206,7 @@ export function AiUsageChoices() {
           options={AI_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
       </RowSplit>
       <h3>Accounts</h3>
-      <ul className="ai-accounts" aria-label="Tracked accounts">
+      {accounts.length > 0 && <ul className="ai-accounts" aria-label="Tracked accounts">
         {accounts.map((account) => {
           const name = accountName(account);
           const expired = attention.has(account.id);
@@ -220,7 +220,7 @@ export function AiUsageChoices() {
             </RowSplit>
           );
         })}
-      </ul>
+      </ul>}
       <div className="wp-row-split">
         <span className="ws-muted">{accounts.length === 0 ? "Add the accounts you want Nimble to check." : "Add another subscription, including more than one Codex account."}</span>
         <button ref={addButton} type="button" className="btn sm" onClick={(event) => openFrom(event, { kind: "add" })}>Add account</button>
