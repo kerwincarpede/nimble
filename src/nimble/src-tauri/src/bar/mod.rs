@@ -254,6 +254,21 @@ pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)>
     session::connected(app)
 }
 
+#[cfg(target_os = "macos")]
+fn current_desk(app: &AppHandle) -> Option<registry::Desk> {
+    macos::desk(app)
+}
+
+#[cfg(target_os = "windows")]
+fn current_desk(app: &AppHandle) -> Option<registry::Desk> {
+    windows::desk(app)
+}
+
+#[cfg(target_os = "linux")]
+fn current_desk(app: &AppHandle) -> Option<registry::Desk> {
+    session::desk(app)
+}
+
 pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
     registry::prepare(app);
     device::prepare(app);

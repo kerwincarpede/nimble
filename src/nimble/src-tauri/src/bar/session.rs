@@ -76,6 +76,16 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     }
 }
 
+pub(super) fn desk(app: &AppHandle) -> Option<registry::Desk> {
+    if x11::available() {
+        x11::desk(app)
+    } else if gnome::available() {
+        gnome::desk(app)
+    } else {
+        layer_shell::desk(app)
+    }
+}
+
 pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
     let state = app.state::<registry::State>();
     let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());

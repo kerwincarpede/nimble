@@ -350,7 +350,7 @@ fn observe(app: &AppHandle, worker: &mut Worker) -> bool {
     ready
 }
 
-fn plan(displays: &[model::Display], saved: &BarSettings, ai_configured: bool) -> Vec<Plan> {
+fn areas(displays: &[model::Display]) -> (Vec<DisplayArea>, f64) {
     let clear = |display: &model::Display| -> Rect {
         display.clear_area.unwrap_or(display.work_area).into()
     };
@@ -375,8 +375,28 @@ fn plan(displays: &[model::Display], saved: &BarSettings, ai_configured: bool) -
             built_in: super::bar_presets::is_built_in_connector(&display.id),
         })
         .collect();
+    (areas, f64::from(desktop_height))
+}
+
+pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
+    let extension = x11::lock(&EXTENSION).clone();
+    let (areas, desktop_top) = match extension {
+        Some(Extension::Ready(displays)) => areas(&displays),
+        _ => {
+            let fallback = layer_shell::desk(app)?;
+            (fallback.areas, fallback.desktop_top)
+        }
+    };
+    Some(super::registry::Desk {
+        areas,
+        desktop_top,
+        top_only: true,
+    })
+}
+
+fn plan(displays: &[model::Display], saved: &BarSettings, ai_configured: bool) -> Vec<Plan> {
+    let (areas, top) = areas(displays);
     let saved = layer_shell::top_only(saved);
-    let top = f64::from(desktop_height);
     screens::plan(areas, top, &saved, ai_configured, |_, _, _| None)
         .into_iter()
         .filter(|screen| display_label_is_bar(&label_for(&screen.display)))

@@ -603,6 +603,24 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
         .unwrap_or_default()
 }
 
+pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        if let Some(mtm) = MainThreadMarker::new() {
+            let _ = sender.send(display_areas(mtm));
+        }
+    })
+    .ok()?;
+    let (areas, desktop_top) = receiver
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .ok()?;
+    Some(super::registry::Desk {
+        areas,
+        desktop_top,
+        top_only: false,
+    })
+}
+
 pub(super) fn redraw(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {

@@ -446,6 +446,25 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     .collect()
 }
 
+pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
+    let measured = monitors();
+    let mut backend = Win32 {
+        app,
+        measured: &measured,
+        own: desktop()
+            .bars
+            .values()
+            .filter_map(|bar| bar.strip)
+            .collect(),
+    };
+    let (areas, desktop_top) = super::window::BarWindows::displays(&mut backend);
+    Some(super::registry::Desk {
+        areas,
+        desktop_top,
+        top_only: false,
+    })
+}
+
 pub(super) fn close(app: &AppHandle, label: &str) {
     let bar = desktop().bars.remove(label);
     if let Some(bar) = bar {

@@ -1266,6 +1266,24 @@ pub(crate) fn publish_bench(app: &AppHandle, progress: super::bench::BenchProgre
     });
 }
 
+pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
+    if !available() {
+        return None;
+    }
+    let view = watch::view()?;
+    let mut backend = X11 {
+        app,
+        scale: scale(app),
+        view,
+    };
+    let (areas, desktop_top) = BarWindows::displays(&mut backend);
+    Some(super::registry::Desk {
+        areas,
+        desktop_top,
+        top_only: false,
+    })
+}
+
 pub(super) fn connected() -> Vec<(String, String, bool)> {
     if !available() {
         return Vec::new();

@@ -609,6 +609,98 @@ pub(super) fn place_of(
     }
 }
 
+pub(super) struct Inputs<'a> {
+    pub id: &'a str,
+    pub connected: &'a [(String, String, bool)],
+    pub place: Place,
+    pub saved: &'a BarSettings,
+    pub catalogue: &'a Catalogue,
+    pub desk: Option<&'a super::registry::Desk>,
+    pub windows: &'a [super::Display],
+    pub workspaces: &'a super::Workspaces,
+    pub summaries: &'a [PresetSummary],
+    pub ai_configured: bool,
+}
+
+pub(super) struct DisplayParts {
+    pub built_in: bool,
+    pub size: [f64; 2],
+    pub described: Described,
+    pub bars: Vec<BarPreview>,
+    pub previews: BTreeMap<String, Vec<BarPreview>>,
+}
+
+pub(super) fn display_parts(inputs: &Inputs<'_>) -> DisplayParts {
+    let Inputs {
+        id,
+        connected,
+        saved,
+        catalogue,
+        desk,
+        windows,
+        workspaces,
+        summaries,
+        ai_configured,
+        ..
+    } = *inputs;
+    let place = &inputs.place;
+    let choice = saved.choice(id, connected);
+    let described = describe(&choice, &saved.rules, catalogue, place, ai_configured);
+    let desk = desk.filter(|desk| desk.areas.iter().any(|area| area.id == id));
+    let live: Vec<BarPreview> = windows
+        .iter()
+        .filter(|display| display.id == id)
+        .cloned()
+        .map(BarPreview::of)
+        .collect();
+    let planned = |saved: &BarSettings| -> Vec<BarPreview> {
+        desk.map(|desk| {
+            super::screens::as_shown(desk, saved, catalogue, ai_configured, workspaces)
+                .into_iter()
+                .filter(|screen| screen.display.id == id)
+                .map(|screen| BarPreview::of(screen.display))
+                .collect()
+        })
+        .unwrap_or_default()
+    };
+    let bars = if saved.enabled && !live.is_empty() {
+        live
+    } else {
+        planned(saved)
+    };
+    let previews = desk
+        .map(|desk| {
+            summaries
+                .iter()
+                .map(|summary| {
+                    let bars = super::screens::preview(
+                        desk,
+                        saved,
+                        catalogue,
+                        ai_configured,
+                        workspaces,
+                        id,
+                        &summary.id,
+                    );
+                    (
+                        summary.id.clone(),
+                        bars.into_iter()
+                            .map(|screen| BarPreview::of(screen.display))
+                            .collect(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    DisplayParts {
+        built_in: place.built_in,
+        size: [place.size.0, place.size.1],
+        described,
+        bars,
+        previews,
+    }
+}
+
 pub(super) fn drawn_capsules() -> Vec<&'static str> {
     styles::CAPSULES
         .into_iter()
@@ -1069,7 +1161,9 @@ pub(crate) async fn bar_settings(
             }
             let connected = super::connected_displays(&app);
             let showing = super::registry::showing(&app);
-            let desk = super::registry::last_desk();
+            let desk = super::current_desk(&app)
+                .filter(|desk| !desk.areas.is_empty())
+                .or_else(super::registry::last_desk);
             let catalogue = bar_presets::current();
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             let ai_configured = super::ai_usage::configured(&app);
@@ -1184,35 +1278,18 @@ pub(crate) async fn bar_settings(
                 .map(|(id, name, notched)| {
                     let choice = saved.choice(id, &connected);
                     let shown = showing.iter().find(|shown| &shown.id == id);
-                    let place = place(id);
-                    let described =
-                        describe(&choice, &saved.rules, &catalogue, &place, ai_configured);
-                    let previews = desk
-                        .as_ref()
-                        .filter(|desk| desk.areas.iter().any(|area| &area.id == id))
-                        .map(|desk| {
-                            summaries
-                                .iter()
-                                .map(|summary| {
-                                    let bars = super::screens::preview(
-                                        desk,
-                                        &saved,
-                                        &catalogue,
-                                        ai_configured,
-                                        &workspaces,
-                                        id,
-                                        &summary.id,
-                                    );
-                                    (
-                                        summary.id.clone(),
-                                        bars.into_iter()
-                                            .map(|screen| BarPreview::of(screen.display))
-                                            .collect(),
-                                    )
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                    let parts = display_parts(&Inputs {
+                        id,
+                        connected: &connected,
+                        place: place(id),
+                        saved: &saved,
+                        catalogue: &catalogue,
+                        desk: desk.as_ref(),
+                        windows: &windows,
+                        workspaces: &workspaces,
+                        summaries: &summaries,
+                        ai_configured,
+                    });
                     DisplayStatus {
                         id: id.clone(),
                         name: name.clone(),
@@ -1231,21 +1308,16 @@ pub(crate) async fn bar_settings(
                             || desk.as_ref().is_some_and(|desk| {
                                 desk.areas.iter().any(|area| &area.id == id && area.primary)
                             }),
-                        built_in: place.built_in,
-                        size: [place.size.0, place.size.1],
-                        kind: described.kind,
-                        own: described.own,
-                        using: described.using,
-                        default_choice: described.default_choice,
-                        what_shows: described.what_shows,
-                        what_shows_differs: described.differs,
-                        bars: windows
-                            .iter()
-                            .filter(|display| &display.id == id)
-                            .cloned()
-                            .map(BarPreview::of)
-                            .collect(),
-                        previews,
+                        built_in: parts.built_in,
+                        size: parts.size,
+                        kind: parts.described.kind,
+                        own: parts.described.own,
+                        using: parts.described.using,
+                        default_choice: parts.described.default_choice,
+                        what_shows: parts.described.what_shows,
+                        what_shows_differs: parts.described.differs,
+                        bars: parts.bars,
+                        previews: parts.previews,
                         sides: showing
                             .iter()
                             .filter(|shown| &shown.id == id)
@@ -1890,6 +1962,83 @@ mod tests {
         assert!(gnome[0].placeable["top"].ok);
         assert!(!gnome[2].placeable["left"].ok);
         assert!(gnome[2].placeable["left"].reason.is_some());
+    }
+
+    fn parts_for(
+        bar: &BarSettings,
+        id: &str,
+        desk: &crate::bar::registry::Desk,
+        windows: &[crate::bar::Display],
+    ) -> super::DisplayParts {
+        let connected: Vec<_> = desk
+            .areas
+            .iter()
+            .map(|area| (area.id.clone(), area.name.clone(), area.notch_height > 0.0))
+            .collect();
+        let catalogue = Catalogue::default();
+        let summaries = preset_summaries(&catalogue, desk.top_only);
+        super::display_parts(&super::Inputs {
+            id,
+            connected: &connected,
+            place: place_of(id, false, Some(desk), &[]),
+            saved: bar,
+            catalogue: &catalogue,
+            desk: Some(desk),
+            windows,
+            workspaces: &crate::bar::Workspaces::default(),
+            summaries: &summaries,
+            ai_configured: true,
+        })
+    }
+
+    #[test]
+    fn with_the_bar_off_the_page_still_gets_each_display_s_bar_and_previews() {
+        let mut bar = owner_bar();
+        bar.enabled = false;
+        let desk = owner_desk();
+        for id in [MACBOOK, HISENSE] {
+            let parts = parts_for(&bar, id, &desk, &[]);
+            assert!(!parts.bars.is_empty(), "{id}");
+            assert_eq!(parts.bars[0].display.layout, "capsules");
+            assert_eq!(parts.bars[0].display.bar_preset, "nimble");
+            let ids: Vec<_> = parts.previews.keys().map(String::as_str).collect();
+            assert_eq!(ids, ["nimble", "rail", "strip"], "{id}");
+            assert!(parts.previews.values().all(|bars| !bars.is_empty()), "{id}");
+            assert!(parts.size[0] > 0.0 && parts.size[1] > 0.0);
+        }
+        let rail = &parts_for(&bar, HISENSE, &desk, &[]).previews["rail"][0];
+        assert_eq!(rail.display.shape.as_ref().unwrap().side, "right");
+        assert_eq!(rail.frame[0] + rail.frame[2], 3840.0, "on the outer edge");
+    }
+
+    #[test]
+    fn the_status_before_any_bar_is_drawn_matches_the_status_once_it_is() {
+        let mut off = owner_bar();
+        off.enabled = false;
+        let on = owner_bar();
+        let desk = owner_desk();
+        let drawn: Vec<crate::bar::Display> = crate::bar::screens::as_shown(
+            &desk,
+            &on,
+            &Catalogue::default(),
+            true,
+            &crate::bar::Workspaces::default(),
+        )
+        .into_iter()
+        .map(|screen| screen.display)
+        .collect();
+        for id in [MACBOOK, HISENSE] {
+            let before = parts_for(&off, id, &desk, &[]);
+            let after = parts_for(&on, id, &desk, &drawn);
+            assert_eq!(before.bars, after.bars, "{id}");
+            assert_eq!(before.previews, after.previews, "{id}");
+            assert_eq!(before.size, after.size);
+            assert_eq!(before.built_in, after.built_in);
+            assert_eq!(before.described.using, after.described.using);
+            assert_eq!(before.described.kind, after.described.kind);
+        }
+        assert!(parts_for(&off, MACBOOK, &desk, &[]).built_in);
+        assert!(!parts_for(&off, HISENSE, &desk, &[]).built_in);
     }
 
     #[test]

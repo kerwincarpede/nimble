@@ -231,6 +231,15 @@ fn screens(
 }
 
 /// The connected displays for Settings: id, name and whether it has a notch.
+pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
+    let (areas, desktop_top) = display_areas(&monitors(app));
+    Some(super::registry::Desk {
+        areas,
+        desktop_top,
+        top_only: false,
+    })
+}
+
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     labelled(&monitors(app))
 }
