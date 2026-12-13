@@ -346,10 +346,19 @@ impl LayoutTransition {
 
 pub struct LayoutChange {
     on_end: Option<Box<dyn FnOnce() + Send>>,
+    #[cfg(test)]
+    local: bool,
 }
 
 impl Drop for LayoutChange {
     fn drop(&mut self) {
+        #[cfg(test)]
+        if self.local {
+            if let Some(on_end) = self.on_end.take() {
+                on_end();
+            }
+            return;
+        }
         if lock().layout.end()
             && let Some(on_end) = self.on_end.take()
         {
@@ -360,15 +369,9 @@ impl Drop for LayoutChange {
 
 #[cfg(test)]
 pub(crate) fn test_layout_change(on_end: impl FnOnce() + Send + 'static) -> LayoutChange {
-    lock().layout.begin();
     LayoutChange {
-        on_end: Some(Box::new(move || {
-            on_end();
-            let mut inner = lock();
-            if inner.layout.ready().is_some() {
-                inner.layout.hidden = false;
-            }
-        })),
+        on_end: Some(Box::new(on_end)),
+        local: true,
     }
 }
 
@@ -386,6 +389,8 @@ pub(crate) fn begin_layout_change<R: Runtime>(app: &AppHandle<R>) -> LayoutChang
     let handle = app.clone();
     LayoutChange {
         on_end: Some(Box::new(move || finish_layout_change(&handle))),
+        #[cfg(test)]
+        local: false,
     }
 }
 
@@ -1545,9 +1550,11 @@ mod tests {
         };
         let first = LayoutChange {
             on_end: Some(Box::new(macos::wake)),
+            local: false,
         };
         let last = LayoutChange {
             on_end: Some(Box::new(macos::wake)),
+            local: false,
         };
         drop(first);
         assert!(lock().layout.ready().is_none());

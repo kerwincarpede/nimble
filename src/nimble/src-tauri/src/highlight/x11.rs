@@ -740,7 +740,7 @@ impl Tracker {
                 self.conn.flush()?;
             }
             self.active = next;
-            if next.is_some() && layout.is_none() {
+            if next.is_some() {
                 self.send_for(app, client);
             }
         }

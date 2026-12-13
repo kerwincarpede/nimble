@@ -677,8 +677,8 @@ impl Isolation {
 
     pub(crate) fn is_parked_native(&self, window: u64) -> bool {
         self.parked
-            .iter()
-            .any(|(&id, entry)| id == window || u64::from(entry.identity.number) == window)
+            .values()
+            .any(|entry| u64::from(entry.identity.number) == window)
     }
 
     pub(crate) fn forget_closed(
@@ -3060,7 +3060,7 @@ mod tests {
     }
 
     #[test]
-    fn parked_native_lookup_matches_window_id_and_native_window_number() {
+    fn parked_native_lookup_matches_native_window_number() {
         let (mut fake, windows, screens, desks) = two_occupied_desks_on_display_a();
         let dir = tempfile::tempdir().unwrap();
         let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
