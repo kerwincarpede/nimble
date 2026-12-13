@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { choose } from "../test/choose";
 import { replaceText } from "../test/replaceText";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { resetSettings } from "../runtime/settingStore";
 import { mockCommands } from "../test/mockCommands";
 import BarPage from "./BarPage";
@@ -432,4 +432,30 @@ it("shows the current look on the preview and picks another in Customise", async
   await editLook(user);
   await choose(user, screen.getByRole("combobox", { name: "Preset" }), /^Night/);
   await waitFor(() => expect(preset).toBe("Night"));
+});
+
+it("scrolls only the look's settings when a section is picked, so the header and preview stay in place", async () => {
+  const user = userEvent.setup();
+  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
+  const values = storedPreset(DEFAULT_PRESET);
+  mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], preset: "Default", presets: [{ name: "Default", readOnly: true, values }] }) });
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  onTestFinished(() => { Reflect.deleteProperty(Element.prototype, "scrollIntoView"); });
+  render(page());
+  await editLook(user);
+  const section = screen.getByRole("region", { name: "Glass" });
+  const scroller = section.parentElement!;
+  let scrolled = 40;
+  Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => scrolled, set: (top: number) => { scrolled = top; } });
+  scroller.getBoundingClientRect = () => ({ top: 300 }) as DOMRect;
+  section.getBoundingClientRect = () => ({ top: 800 }) as DOMRect;
+  scroller.style.overflowY = "auto";
+  section.style.scrollMarginTop = "12px";
+
+  await user.click(within(screen.getByRole("navigation", { name: "Look sections" })).getByRole("button", { name: "Glass" }));
+
+  expect(scrollIntoView).not.toHaveBeenCalled();
+  expect(scrolled).toBe(40 + 800 - 300 - 12);
+  expect(screen.getByRole("button", { name: "Glass" })).toHaveAttribute("aria-current", "true");
 });
