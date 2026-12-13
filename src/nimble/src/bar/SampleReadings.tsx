@@ -1,0 +1,50 @@
+import { useState, type ReactNode } from "react";
+import type { AiUsage } from "./ai-usage/api";
+import { AiUsageReadings } from "./ai-usage/AiUsageWidget";
+import type { DeviceReading } from "./device/api";
+import { DeviceReadings } from "./device/deviceReadings";
+import { DeviceReadingsContext } from "./device/useDeviceReading";
+import type { SystemReading } from "./system/api";
+import { SystemReadings } from "./system/SystemWidget";
+
+const SAMPLE_DEVICE: DeviceReading = {
+  revision: 1,
+  clock: { time: "9:41", minuteMs: Date.UTC(2026, 5, 9, 9, 41), offsetSeconds: 0, firstWeekday: 1 },
+  battery: { percent: 82, power: { kind: "discharging", minutes: 320 } },
+  audio: { outputId: 1, name: "Speakers", volume: 60, volumeSettable: true, muted: false, muteSettable: true },
+  displayAwake: null,
+};
+
+const SAMPLE_SYSTEM: SystemReading = {
+  revision: 1,
+  cpuPercent: 18,
+  cpuHistory: [],
+  memory: { usedBytes: 20 * 1024 ** 3, totalBytes: 32 * 1024 ** 3, usedPercent: 62 },
+  detail: null,
+};
+
+const SAMPLE_AI: AiUsage = {
+  revision: 1,
+  summary: {
+    percent: 64, tone: "ok", stale: false, ageMinutes: 0, provider: "Claude", limit: "Weekly",
+    balances: [{ id: "claude", provider: "claude", name: "Claude", percent: 64, tone: "ok", stale: false, ageMinutes: 0, limit: "Weekly" }],
+  },
+  providers: null,
+  refresh: { configured: true, running: false },
+  display: "byProvider",
+};
+
+export function SampleReadings({ children }: { children: ReactNode }) {
+  const [device] = useState(() => {
+    const readings = new DeviceReadings();
+    readings.observe(SAMPLE_DEVICE);
+    return readings;
+  });
+  return (
+    <DeviceReadingsContext.Provider value={device}>
+      <SystemReadings value={SAMPLE_SYSTEM}>
+        <AiUsageReadings value={SAMPLE_AI}>{children}</AiUsageReadings>
+      </SystemReadings>
+    </DeviceReadingsContext.Provider>
+  );
+}

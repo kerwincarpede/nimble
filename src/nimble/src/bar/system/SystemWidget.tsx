@@ -1,4 +1,5 @@
 import { createContext, memo, useContext, type MouseEventHandler, type ReactNode } from "react";
+import type { SystemReading } from "./api";
 import { SystemPanelReading, useSystemReading } from "./useSystemReading";
 import "./system.css";
 
@@ -30,8 +31,9 @@ function PercentGlyphs({ percent }: { percent: number | null }) {
   );
 }
 
-export function SystemReadings({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
-  const reading = useSystemReading(enabled);
+export function SystemReadings({ enabled = true, value, children }: { enabled?: boolean; value?: SystemReading; children: ReactNode }) {
+  const live = useSystemReading(enabled && !value);
+  const reading = value ?? live;
   return (
     <CpuPercent value={reading?.cpuPercent ?? null}>
       <MemoryPercent value={reading?.memory?.usedPercent ?? null}>

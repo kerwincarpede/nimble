@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { mockCommands } from "../test/mockCommands";
 import { usage } from "./ai-usage/fixtures";
 import type { BarState } from "./api";
+import { BarFace } from "./BarFace";
 import BarWindow from "./BarWindow";
+import { SampleReadings } from "./SampleReadings";
 
 const OWNER_WIDGETS = ["cpu", "workspaces", "frontApp", "memory", "ai", "battery", "volume", "clock"];
 
@@ -74,5 +76,15 @@ describe("Bar face", () => {
       ["Let the display sleep", "Battery", "Volume"],
       ["Clock"],
     ]);
+  });
+
+  it("draws sample readings without asking the backend for anything", () => {
+    const calls = mockCommands({});
+    render(<SampleReadings><BarFace state={ownerState()} /></SampleReadings>);
+    expect(screen.getByRole("button", { name: /^CPU: \d+%$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Clock: 9:41/ })).toHaveTextContent("9:41");
+    expect(screen.getByRole("button", { name: /^Battery: \d+%/ })).toHaveTextContent(/\d+%/);
+    expect(screen.getByRole("button", { name: /^AI usage: / })).toBeInTheDocument();
+    expect(calls).toEqual([]);
   });
 });
