@@ -133,6 +133,13 @@ function PresetsPage({ status, presets, sample, save, onOpen, onDuplicate, onUse
   const selected = displays.find((display) => display.id === chosen) ?? main;
   const [trial, setTrial] = useState<string | null>(null);
   const [every, setEvery] = useState(false);
+  // Escape ends a tried preset, as Cancel does.
+  useEffect(() => {
+    if (!trial) return;
+    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") setTrial(null); };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [trial]);
   const shownPreset = (display: BarDisplayStatus) => trial && (every || display.id === selected?.id) ? trial : display.showing ?? display.preset;
   return <>
     <DisplaysOverview displays={displays} presets={presets} kept={(status.keptDisplays ?? []).filter((display) => display.builtIn).map((display) => display.name)} selected={selected?.id ?? null}
@@ -142,7 +149,7 @@ function PresetsPage({ status, presets, sample, save, onOpen, onDuplicate, onUse
     </p>)}
     <div className="wp-split">
       {selected && <DisplayDetails display={selected} presets={presets} rules={status.rules} trial={trial} every={every}
-        onTry={setTrial} onEvery={setEvery} onCancel={() => setTrial(null)} onOpen={(id) => onOpen(id, selected.id)}
+        onTry={(id) => setTrial((current) => current === id ? null : id)} onEvery={setEvery} onCancel={() => setTrial(null)} onOpen={(id) => onOpen(id, selected.id)}
         onDuplicate={(id) => onDuplicate(id, selected.id)}
         onFollow={() => save({ display: { id: selected.id, preset: "" } })}
         onChoose={(preset) => { onUse(selected, preset, "only"); setTrial(null); }}
@@ -371,6 +378,11 @@ function PresetBars({ preset, changeFile, selected, onSelect, onAddCapsule }: {
   const change = (index: number, update: Partial<PresetBar>) => setBars(bars.map((bar, at) => at === index ? { ...bar, ...update } : bar));
   return (
     <fieldset className="wp-studio-bars" disabled={preset.builtIn}>
+      <div className="wp-bar-try">
+        <p className="ws-muted wp-studio-hint">Drag a capsule to a position or use <b>Move to…</b></p>
+        <button type="button" className="btn sm" disabled={!freeEdge}
+          onClick={() => freeEdge && setBars([...bars, { edge: freeEdge, length: "floating" }])}><Icon name="plus" />Bar</button>
+      </div>
       <div className="wp-bar-editor" role="group" aria-label={`Bars in ${preset.name}`}>
         {bars.map((bar, index) => <section key={`${bar.edge}-${index}`} className="wp-bar-editor-bar" data-edge={bar.edge} aria-label={`${edgeName(bar.edge)} bar`}>
           <div className="wp-bar-editor-head">
@@ -397,10 +409,6 @@ function PresetBars({ preset, changeFile, selected, onSelect, onAddCapsule }: {
             </ul>)}
           </div>
         </section>)}
-      </div>
-      <div className="wp-bar-try">
-        <button type="button" className="btn sm" disabled={!freeEdge}
-          onClick={() => freeEdge && setBars([...bars, { edge: freeEdge, length: "floating" }])}><Icon name="plus" />Bar</button>
       </div>
     </fieldset>
   );
@@ -520,7 +528,8 @@ function PresetStudio({ preset, presets, status, display, save, onDone, onDuplic
   const [previewOn, setPreviewOn] = useState(display?.id);
   const previewDisplay = status.displays.find((entry) => entry.id === previewOn) ?? display;
   const [tab, setTab] = useState<(typeof STUDIO_TABS)[number]["value"]>("bars");
-  const [selected, setSelected] = useState<string | null>(null);
+  // The inspector opens on the preset's first capsule, as in the design, rather than an empty prompt.
+  const [selected, setSelected] = useState<string | null>(() => preset.bars?.flatMap((bar) => [...(bar.start ?? []), ...(bar.centre ?? []), ...(bar.end ?? [])])[0] ?? null);
   const [catalogue, setCatalogue] = useState<number | null>(null);
   const changeFile = (presetFile: NonNullable<BarSettingsRequest["presetFile"]>) => save({ presetFile });
   return (
@@ -547,7 +556,7 @@ function PresetStudio({ preset, presets, status, display, save, onDone, onDuplic
         </div>
         <button type="button" className="btn sm" onClick={onDuplicate}>
           {preset.builtIn ? "Duplicate to edit" : "Duplicate"}</button>
-        {display && <button type="button" className="btn sm primary" onClick={() => setAsking(true)}>Use preset</button>}
+        {display && <button type="button" className="btn sm ink" onClick={() => setAsking(true)}>Use preset</button>}
         <button type="button" className="btn sm" onClick={onDone}>Done</button>
       </header>
       {asking && display && <ScopeDialog name={preset.name} display={display} onCancel={() => setAsking(false)}
@@ -562,7 +571,6 @@ function PresetStudio({ preset, presets, status, display, save, onDone, onDuplic
         <div className="wp-studio-middle">
           <PresetPreview preset={preset} displays={status.displays} display={previewDisplay} onDisplay={setPreviewOn}
             selected={selected} onSelect={setSelected} nameOf={capsuleName} />
-          <p className="ws-muted wp-studio-hint">Drag a capsule to a position or use Move to…</p>
           <PresetBars preset={preset} changeFile={changeFile} selected={selected} onSelect={setSelected} onAddCapsule={setCatalogue} />
         </div>
         <CapsuleInspector preset={preset} presets={presets} capsule={selected} changeFile={changeFile} shared={status.shared ?? {}} save={save} />
@@ -659,7 +667,7 @@ function CatalogueDialog({ presets, preset, changeFile, selected, onSelect, bar,
         {bars.length > 1 && <Dropdown label="Add to" className="fit" value={String(addTo)} onChange={(next) => setAddTo(Number(next))}
           options={bars.map((entry, index) => ({ value: String(index), label: `${edgeName(entry.edge)} bar` }))} />}
         <CapsuleCatalogue presets={presets} preset={preset} changeFile={changeFile} selected={selected} onSelect={onSelect} addTo={addTo} autoFocus />
-        <button type="button" className="btn sm primary" onClick={onClose}>Done</button>
+        <button type="button" className="btn sm ink" onClick={onClose}>Done</button>
       </div>
     </div>
   );
@@ -677,7 +685,7 @@ function NewPresetDialog({ onCreate, onClose }: { onCreate: (name: string) => vo
         <input aria-label="Preset name" value={name} autoFocus onChange={(event) => setName(event.currentTarget.value)} />
         <div className="wp-detail-actions">
           <button type="button" className="btn sm" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn sm primary" disabled={!name.trim()}>Create</button>
+          <button type="submit" className="btn sm ink" disabled={!name.trim()}>Create</button>
         </div>
       </form>
     </div>
@@ -702,8 +710,15 @@ export default function BarPage({ bar, saveStatus, workspaces, app }: {
   const open = on ? status?.barPresets?.find((preset) => preset.id === editing) : undefined;
   const openPreset = (id: string, display?: string) => { setEditing(id); if (display !== undefined) setEditingFor(display); };
   // Duplicate to edit and New preset open the copy in the editor.
-  const duplicate = (id: string, name?: string, display?: string) => void save({ presetFile: { action: "duplicate", id, ...(name ? { name } : {}) } })
-    .then((next) => { if (next?.created) openPreset(next.created, display); });
+  // One copy per click: a second click while the first copy is being written does nothing.
+  const duplicating = useRef(false);
+  const duplicate = (id: string, name?: string, display?: string) => {
+    if (duplicating.current) return;
+    duplicating.current = true;
+    void save({ presetFile: { action: "duplicate", id, ...(name ? { name } : {}) } })
+      .then((next) => { if (next?.created) openPreset(next.created, display); })
+      .finally(() => { duplicating.current = false; });
+  };
   const applyPreset = (display: BarDisplayStatus, preset: string, scope: Scope) => {
     if (scope === "only") { void save({ display: { id: display.id, preset } }); return; }
     const kind = display.kind ?? (display.notched ? "notched" : "external");

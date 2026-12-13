@@ -427,7 +427,7 @@
 .wp-studio-scrim { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / 45%); }
 .wp-studio-dialog { display: grid; gap: 10px; width: min(560px, calc(100vw - 48px)); max-height: calc(100vh - 80px); overflow: auto; padding: 18px; border-radius: 16px; background: var(--surface-1, var(--surface-2)); box-shadow: 0 24px 60px -20px rgb(0 0 0 / 60%); }
 .wp-studio-dialog h2 { margin: 0; font-size: 17px; }
-.wp-studio-dialog > .btn.primary { justify-self: end; }
+.wp-studio-dialog > .btn.ink { justify-self: end; }
 
 /* The editor's live preview, zone rows of capsule chips and the inspector. */
 .wp-preview { display: grid; gap: 8px; margin-block-end: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
@@ -574,3 +574,54 @@
 .wp-used-before { align-items: center; gap: 16px; margin-block: 4px 12px; }
 .wp-used-before ul { flex-wrap: wrap; align-items: center; gap: 20px; }
 .wp-used-before li { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; }
+
+/* The editor's preview: a contained screen at scale with the bars drawn as the real bar, its side
+   bars beside it and top and bottom bars below at actual size; capsules in the close-ups select. */
+.wp-preview { display: grid; gap: 12px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.wp-preview-body { min-width: 0; overflow: hidden; }
+.wp-preview-body .wp-preview-screen { flex: 0 1 auto; max-width: 100%; position: relative; }
+.wp-preview-screen .wp-screen-wall { position: absolute; inset: 0; width: auto; height: auto; }
+.wp-preview .wp-closeups[data-side="across"] { margin: 0; min-width: 0; }
+.wp-preview .wp-closeup[data-orient="vertical"] .wp-closeup-strip { height: 280px; }
+.wb[data-select] { pointer-events: auto; }
+.wb-select { display: inline-flex; align-items: center; gap: inherit; padding: 0 calc(var(--u) * 3); border: 0; border-radius: calc(var(--u) * 7); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.wb[data-side="left"] .wb-select, .wb[data-side="right"] .wb-select { flex-direction: column; padding: calc(var(--u) * 3) 0; }
+.wb-select:hover { background: rgb(255 255 255 / .1); }
+.wb-select[aria-pressed="true"] { box-shadow: 0 0 0 2px #8f9cf7; }
+.wb-select:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.wp-studio-hint { white-space: normal; min-width: 0; }
+
+/* Each capsule's content sits in one row, and the notch hugs the Workspace numbers with a dot for the camera. */
+.wb-item, .wb-select { display: inline-flex; align-items: center; gap: calc(var(--u) * 8); flex-wrap: nowrap; }
+.wb-strip, .wb-pill, .wb-zone { min-width: 0; overflow: hidden; }
+.wb-cam { position: relative; width: calc(var(--u) * 90); height: calc(var(--u) * 10); }
+.wb-cam::after { content: ""; position: absolute; inset: 0; margin: auto; width: calc(var(--u) * 6); height: calc(var(--u) * 6); border-radius: 50%; background: rgb(255 255 255 / .35); }
+.wb[data-length="notch"] { justify-content: space-between; }
+.wb-notch { flex: none; padding-inline: calc(var(--u) * 14); }
+
+/* Try a preset tiles: a legible screen outline with the bar drawn solid, in both themes. */
+.wp-try-tile .wp-try-mini { width: 52px; border: 2px solid var(--ink-2); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.wp-try-mini .wp-scr-bar[data-side="top"], .wp-try-mini .wp-scr-bar[data-side="bottom"], .wp-try-mini .wp-scr-islands i { height: 4px; }
+.wp-try-mini .wp-scr-bar[data-side="left"], .wp-try-mini .wp-scr-bar[data-side="right"] { width: 4px; }
+.wp-try-tile[aria-pressed="true"] .wp-try-mini { border-color: var(--accent, #4b62e3); }
+.wp-try-note { margin: 0; }
+
+/* A narrow window: the map and close-ups scale down and the cards stack without a sideways scroll. */
+.wp-displays, .wp-split > *, .wp-arrange, .wp-closeups, .wp-closeup { min-width: 0; }
+.wp-detail-foot { flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .wp-split { grid-template-columns: minmax(0, 1fr); }
+  .wp-arrange { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; }
+  .wp-try-tiles { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+  .wp-detail-head { flex-wrap: wrap; }
+}
+.wp-displays-head { flex-wrap: wrap; row-gap: 4px; }
+.wp-displays-head > * { white-space: nowrap; }
+.wp-detail-readonly .ws-muted { white-space: nowrap; }
+
+.wp-closeup[data-orient="horizontal"] .wp-closeup-strip { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.wp-closeup-track { position: relative; display: block; height: 100%; }
+
+/* The editor's hint and + Bar share one row above the bar cards, as in the design. */
+.wp-studio-bars > .wp-bar-try { justify-content: space-between; margin: 0 0 10px; }
+.wp-studio-bars > .wp-bar-try .wp-studio-hint { margin: 0; }

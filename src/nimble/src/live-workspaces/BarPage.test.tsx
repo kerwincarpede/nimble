@@ -581,7 +581,7 @@ const OFFICE = [
 ];
 const OFFICE_PRESETS: BarPresetSummary[] = [
   { id: "outer-rail", name: "Outer rail", builtIn: true, bars: [{ edge: "outer", length: "full" }] },
-  { id: "islands", name: "Islands", builtIn: true, bars: [{ edge: "top", length: "islands" }] },
+  { id: "islands", name: "Islands", builtIn: true, bars: [{ edge: "top", length: "islands", start: ["workspaces"], centre: ["clock"], end: ["cpu"] }] },
   { id: "left-rail", name: "Left rail", builtIn: true, bars: [{ edge: "left", length: "full" }] },
   { id: "floating-bar", name: "Floating bar", builtIn: true, bars: [{ edge: "top", length: "floating" }] },
 ];
@@ -594,7 +594,7 @@ it("draws the displays where they sit, selects the main one, and says why each s
   const overview = await screen.findByRole("region", { name: "Displays" });
   expect(overview).toHaveTextContent("MacBook Pro · Closed");
   const usedBefore = screen.getByRole("region", { name: "Used before" });
-  expect(within(usedBefore).getAllByRole("listitem").map((item) => item.querySelector("b")?.textContent)).toEqual(["MacBook Pro", "Dell U2720Q"]);
+  expect(within(usedBefore).getAllByRole("listitem").map((item) => item.querySelector(".ws-muted")?.textContent)).toEqual(["MacBook Pro", "Dell U2720Q"]);
   expect(within(usedBefore).getByText("MacBook Pro").parentElement).toHaveTextContent("Closed");
   expect(within(usedBefore).getAllByText("Closed")).toHaveLength(1);
   const wide = within(overview).getByRole("button", { name: "Ultrawide 34″, main: Islands" });
@@ -603,8 +603,8 @@ it("draws the displays where they sit, selects the main one, and says why each s
   expect(wide.style.top).toBe("0%");
   const left = within(overview).getByRole("button", { name: "Left 27″: Outer rail" });
   expect(left).toHaveTextContent("Outer side · left here");
-  expect(left.querySelector(".wp-scr-bar")).toHaveAttribute("data-side", "left");
-  expect(wide.querySelectorAll(".wp-scr-islands i")).toHaveLength(3);
+  expect(left.querySelector(".wb")).toHaveAttribute("data-side", "left");
+  expect(wide.querySelectorAll(".wb[data-length=\"islands\"] .wb-pill")).toHaveLength(3);
   expect(screen.getByRole("heading", { name: "Ultrawide 34″" })).toBeInTheDocument();
   expect(screen.getByText("21:9")).toBeInTheDocument();
   await user.click(left);
@@ -703,6 +703,43 @@ it("opens the selected display's preset as its own page, read-only when built in
   await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { presetFile: { action: "duplicate", id: "islands" } } }));
   await user.click(screen.getByRole("button", { name: "Done" }));
   expect(await screen.findByRole("button", { name: "Duplicate to edit" })).toBeInTheDocument();
+});
+
+it("ends a tried preset with Escape, a second click or another display", async () => {
+  const user = userEvent.setup();
+  mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: OFFICE, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES }) });
+  render(page());
+  const overview = await screen.findByRole("region", { name: "Displays" });
+  const tile = () => within(screen.getByRole("group", { name: "Try a preset" })).getByRole("button", { name: /Floating bar/ });
+  await user.click(tile());
+  expect(within(overview).getAllByText("Preview only").length).toBeGreaterThan(0);
+  await user.keyboard("{Escape}");
+  expect(within(overview).queryByText("Preview only")).toBeNull();
+  await user.click(tile());
+  await user.click(tile());
+  expect(within(overview).queryByText("Preview only")).toBeNull();
+  await user.click(tile());
+  await user.click(within(overview).getByRole("button", { name: /^Left 27″/ }));
+  expect(within(overview).queryByText("Preview only")).toBeNull();
+});
+
+it("makes one copy when Duplicate to edit is clicked twice", async () => {
+  const user = userEvent.setup();
+  let finish = () => {};
+  const copies: unknown[] = [];
+  mockCommands({ bar_settings: async (request) => {
+    if (request.presetFile) {
+      copies.push(request.presetFile);
+      await new Promise<void>((resolve) => { finish = resolve; });
+    }
+    return { enabled: true, menuBarAutoHide: true, displays: OFFICE, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES };
+  } });
+  render(page());
+  const button = await screen.findByRole("button", { name: "Duplicate to edit" });
+  await user.dblClick(button);
+  await waitFor(() => expect(copies).toHaveLength(1));
+  await act(async () => finish());
+  expect(copies).toHaveLength(1);
 });
 
 it("changes a bar's thickness, gap and margin in its bar settings", async () => {
@@ -834,7 +871,8 @@ it("previews the open preset on a chosen display and renames it from the header"
   await openPreset(user, "Desk");
   const preview = screen.getByRole("region", { name: "Preview of Desk" });
   expect(within(preview).getByRole("combobox", { name: "Preview on" })).toHaveTextContent("Ultrawide 34″");
-  expect(preview.querySelector(".wp-scr-bar")).toHaveAttribute("data-side", "left");
+  expect(preview.querySelector(".wp-preview-screen .wb")).toHaveAttribute("data-side", "left");
+  expect(within(screen.getByRole("complementary", { name: "Capsule settings" })).getByRole("heading", { name: "Workspaces" })).toBeInTheDocument();
   await user.click(within(preview).getByRole("button", { name: "Select Workspaces" }));
   expect(within(screen.getByRole("complementary", { name: "Capsule settings" })).getByRole("heading", { name: "Workspaces" })).toBeInTheDocument();
   expect(within(preview).getByRole("button", { name: "Select Workspaces" })).toHaveAttribute("aria-pressed", "true");
@@ -857,11 +895,11 @@ it("draws each bar at actual size beside the map and hides the tiled windows on 
   render(page());
   const overview = await screen.findByRole("region", { name: "Displays" });
   const left = within(overview).getByRole("group", { name: "Left bars at actual size" });
-  expect(within(left).getByText("Left 27″")).toBeInTheDocument();
-  expect((left.querySelector(".wp-closeup-bar") as HTMLElement).style.width).toBe("40px");
-  expect(within(within(overview).getByRole("group", { name: "Right bars at actual size" })).getByText("Right 27″")).toBeInTheDocument();
-  expect(within(within(overview).getByRole("group", { name: "Top and bottom bars at actual size" })).getByText("Ultrawide 34″")).toBeInTheDocument();
-  expect(overview.querySelectorAll(".wp-preview-tiles")).toHaveLength(3);
+  expect(within(left).getByText("Left 27″ · Left")).toBeInTheDocument();
+  expect((left.querySelector(".wp-closeup-strip") as HTMLElement).style.width).toBe("40px");
+  expect(within(within(overview).getByRole("group", { name: "Right bars at actual size" })).getByText("Right 27″ · Right")).toBeInTheDocument();
+  expect(within(within(overview).getByRole("group", { name: "Top and bottom bars at actual size" })).getByText("Ultrawide 34″ · Top")).toBeInTheDocument();
+  expect(overview.querySelectorAll(".wp-screen-tiles")).toHaveLength(3);
   await user.click(within(overview).getByRole("switch", { name: "Show tiled windows" }));
-  expect(overview.querySelectorAll(".wp-preview-tiles")).toHaveLength(0);
+  expect(overview.querySelectorAll(".wp-screen-tiles")).toHaveLength(0);
 });

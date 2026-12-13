@@ -49,6 +49,10 @@ pub struct DisplaySettings {
     /// closed laptop is Closed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub built_in: bool,
+    /// The display rule this display used when Nimble last saw it: notched,
+    /// builtin, external or ultrawide, so Used before can name its rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -128,6 +132,9 @@ pub struct DisplayStatus {
     /// Where each of its bars sits, in order: Outer side resolves to left or right.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sides: Vec<&'static str>,
+    /// The camera notch's width in points, when the display has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notch_width: Option<f64>,
 }
 
 /// A display that isn't connected, as Used before lists it.
@@ -140,6 +147,8 @@ pub struct KeptDisplay {
     preset: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     built_in: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -351,6 +360,31 @@ impl BarSettings {
         }
     }
 
+    /// Sets the display rules. A display of a kind whose rule changed drops
+    /// the layout it saved before presets, so the new rule takes effect.
+    fn change_rules(&mut self, rules: bar_presets::Rules) {
+        let changed = |kind: &str| match kind {
+            "notched" => rules.notched != self.rules.notched,
+            "builtin" => rules.builtin != self.rules.builtin,
+            "external" => rules.external != self.rules.external,
+            "ultrawide" => rules.ultrawide != self.rules.ultrawide,
+            _ => false,
+        };
+        let stale: Vec<String> = self
+            .displays
+            .iter()
+            .filter(|(_, choice)| choice.preset.is_none())
+            .filter(|(_, choice)| choice.kind.as_deref().is_some_and(changed))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stale {
+            if let Some(choice) = self.displays.get_mut(&id) {
+                choice.layout.clear();
+            }
+        }
+        self.rules = rules;
+    }
+
     /// Deletes what the bar kept for one display: its layout and readings.
     fn forget(&mut self, id: &str) {
         self.displays.remove(id);
@@ -377,24 +411,37 @@ impl BarSettings {
     fn remember(
         &mut self,
         connected: &[(String, String, bool)],
-        built_in: impl Fn(&str) -> bool,
+        kind: impl Fn(&str) -> Option<&'static str>,
     ) -> bool {
-        let new: Vec<(String, String)> = connected
-            .iter()
-            .filter(|(id, _, _)| self.saved_key(id, connected).is_none())
-            .map(|(id, name, _)| (id.clone(), name.clone()))
-            .collect();
-        for (id, name) in &new {
-            self.displays.insert(
-                id.clone(),
-                DisplaySettings {
-                    name: Some(name.clone()),
-                    built_in: built_in(id),
-                    ..DisplaySettings::default()
-                },
-            );
+        let mut changed = false;
+        for (id, name, _) in connected {
+            let seen = kind(id);
+            match self.saved_key(id, connected).map(str::to_string) {
+                None => {
+                    self.displays.insert(
+                        id.clone(),
+                        DisplaySettings {
+                            name: Some(name.clone()),
+                            built_in: matches!(seen, Some("notched" | "builtin")),
+                            kind: seen.map(str::to_string),
+                            ..DisplaySettings::default()
+                        },
+                    );
+                    changed = true;
+                }
+                Some(key) => {
+                    let saved = self.displays.get_mut(&key);
+                    if let (Some(saved), Some(seen)) = (saved, seen)
+                        && saved.kind.as_deref() != Some(seen)
+                    {
+                        saved.kind = Some(seen.to_string());
+                        saved.built_in = matches!(seen, "notched" | "builtin");
+                        changed = true;
+                    }
+                }
+            }
         }
-        !new.is_empty()
+        changed
     }
 
     /// Merges `change` into one capsule's shared settings, or clears them.
@@ -559,12 +606,14 @@ pub(crate) async fn bar_settings(
             let showing = super::registry::showing(&app);
             {
                 let mut settings = load(&app);
-                let built_in = |id: &str| {
+                let kind = |id: &str| {
                     showing
                         .iter()
-                        .any(|shown| shown.id == id && matches!(shown.kind, "notched" | "builtin"))
+                        .find(|shown| shown.id == id)
+                        .map(|shown| shown.kind)
+                        .filter(|kind| !kind.is_empty())
                 };
-                if settings.remember(&connected, built_in) {
+                if settings.remember(&connected, kind) {
                     let runtime = app.state::<crate::runtime::RuntimeState>();
                     let revision = runtime.set_setting(
                         "bar",
@@ -603,7 +652,7 @@ pub(crate) async fn bar_settings(
                     settings.layout_notice = layout_notice;
                 }
                 if let Some(rules) = rules {
-                    settings.rules = rules;
+                    settings.change_rules(rules);
                 }
                 if let Some(change) = shared {
                     settings.change_shared(change);
@@ -665,6 +714,9 @@ pub(crate) async fn bar_settings(
                             .filter(|shown| &shown.id == id)
                             .filter_map(|shown| shown.side)
                             .collect(),
+                        notch_width: shown
+                            .map(|shown| shown.notch_width)
+                            .filter(|width| *width > 0.0),
                     }
                 })
                 .collect();
@@ -684,6 +736,7 @@ pub(crate) async fn bar_settings(
                             name: choice.name.clone().unwrap_or_else(|| id.clone()),
                             preset: choice.preset.clone(),
                             built_in: choice.built_in,
+                            kind: choice.kind.clone(),
                         })
                     })
                     .collect(),
@@ -1098,6 +1151,39 @@ mod tests {
     }
 
     #[test]
+    fn changing_a_rule_takes_effect_over_a_layout_saved_before_presets() {
+        let mut bar: BarSettings = serde_json::from_value(serde_json::json!({
+            "displays": {
+                "built-in": { "layout": "capsules", "kind": "notched" },
+                "dell": { "layout": "rail-left", "kind": "external" }
+            }
+        }))
+        .unwrap();
+        let catalogue = bar_presets::current();
+        let shown = |bar: &BarSettings, id: &str, kind| {
+            bar.display_preset(&catalogue, &bar.displays[id], kind, (1512.0, 982.0))
+                .id
+                .clone()
+        };
+        assert_eq!(
+            shown(&bar, "built-in", DisplayKind::NotchedBuiltIn),
+            "notch"
+        );
+        bar.change_rules(bar_presets::Rules {
+            notched: "left-rail".into(),
+            ..bar_presets::Rules::default()
+        });
+        assert_eq!(
+            shown(&bar, "built-in", DisplayKind::NotchedBuiltIn),
+            "left-rail"
+        );
+        assert_eq!(
+            bar.displays["dell"].layout, "rail-left",
+            "other kinds keep theirs"
+        );
+    }
+
+    #[test]
     fn forgetting_a_display_deletes_its_bar_settings() {
         let mut bar = BarSettings::default();
         for id in ["external", "built-in", "plain"] {
@@ -1124,8 +1210,16 @@ mod tests {
                 .collect()
         };
         let office = connected(&["macbook", "left", "right"]);
-        assert!(bar.remember(&office, |id| id == "macbook"));
-        assert!(!bar.remember(&office, |_| false), "only once");
+        let kind = |id: &str| {
+            Some(if id == "macbook" {
+                "notched"
+            } else {
+                "external"
+            })
+        };
+        assert!(bar.remember(&office, kind));
+        assert!(!bar.remember(&office, kind), "only once");
+        assert_eq!(bar.displays["macbook"].kind.as_deref(), Some("notched"));
         assert!(bar.displays["macbook"].built_in);
         assert!(!bar.displays["left"].built_in);
         assert!(bar.kept(&["macbook", "left", "right"]).is_empty());

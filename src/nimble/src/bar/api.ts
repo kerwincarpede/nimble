@@ -288,7 +288,7 @@ export interface BarSettingsStatus {
   /** Displays that aren't connected but still have saved bar settings. */
   kept?: string[];
   /** Those displays with their names and chosen presets, for Used before. */
-  keptDisplays?: { id: string; name: string; preset?: string; builtIn?: boolean }[];
+  keptDisplays?: { id: string; name: string; preset?: string; builtIn?: boolean; kind?: string }[];
   preset?: string;
   presets?: BarPresetEntry[];
   layoutNotice?: LayoutNoticeSettings;
@@ -378,6 +378,8 @@ export interface BarDisplayStatus {
   used?: string[];
   /** Where the display sits on the desktop, in points with y growing downwards. */
   area?: { x: number; y: number; width: number; height: number };
+  /** The camera notch's width in points, when the display has one. */
+  notchWidth?: number;
   /** Why the bar shows another preset than the one chosen, if so. */
   fallback?: string;
   /** The main display, where readings show when a preset keeps them there. */

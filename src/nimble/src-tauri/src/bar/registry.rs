@@ -89,6 +89,8 @@ pub(super) struct Showing {
     pub kind: &'static str,
     /// The edge this bar sits on, once resolved: Outer side is left or right.
     pub side: Option<&'static str>,
+    /// The camera notch's width in points, or 0 without one.
+    pub notch_width: f64,
 }
 
 /// The preset each display's bar shows now, and why it fell back, if so.
@@ -410,6 +412,7 @@ impl Registry {
                 main: panel.display.primary,
                 kind: panel.display.kind,
                 side: panel.display.shape.as_ref().map(|shape| shape.side),
+                notch_width: panel.display.notch_width,
             })
             .collect()
     }
@@ -651,6 +654,7 @@ mod tests {
                 main: false,
                 kind: "external",
                 side: None,
+                notch_width: 0.0,
             }]
         );
     }

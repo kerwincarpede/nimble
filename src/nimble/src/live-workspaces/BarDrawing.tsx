@@ -40,12 +40,24 @@ function Capsule({ id, sample, vertical }: { id: string; sample: BarSample; vert
  * Every size is a multiple of `--u`, one screen pixel, so the same drawing serves the overview's screens
  * and the close-ups at actual size.
  */
-export function BarDrawing({ bar, side, notched, sample }: { bar: PresetBar; side: string; notched?: boolean; sample: BarSample }) {
+/** In the editor, capsules in a drawing select their settings. */
+export interface BarSelect {
+  selected: string | null;
+  onSelect: (capsule: string) => void;
+  nameOf: (capsule: string) => string;
+}
+
+export function BarDrawing({ bar, side, notched, sample, select }: { bar: PresetBar; side: string; notched?: boolean; sample: BarSample; select?: BarSelect }) {
   const vertical = side === "left" || side === "right";
   const thickness = bar.thickness ?? (vertical ? 44 : 36);
   const margin = bar.length === "full" ? 0 : bar.margin ?? 8;
   const style = { "--t": thickness, "--m": margin, "--r": bar.length === "full" ? 0 : bar.radius ?? 12 } as CSSProperties;
-  const zone = (ids: string[] = []) => ids.map((id) => <Capsule key={id} id={id} sample={sample} vertical={vertical} />);
+  const capsule = (id: string, content: ReactNode) => select
+    ? <button key={id} type="button" className="wb-select" aria-pressed={select.selected === id}
+      aria-label={`Select ${select.nameOf(id)}`} onClick={() => select.onSelect(id)}>{content}</button>
+    : <span key={id} className="wb-item">{content}</span>;
+  const zone = (ids: string[] = []) => ids.map((id) => capsule(id, <Capsule id={id} sample={sample} vertical={vertical} />));
+  const hidden = select ? undefined : true;
   const atNotch = notched && side === "top";
   if (atNotch) {
     const all = [...(bar.start ?? []), ...(bar.centre ?? []), ...(bar.end ?? [])];
@@ -53,45 +65,35 @@ export function BarDrawing({ bar, side, notched, sample }: { bar: PresetBar; sid
     const half = Math.ceil(numbers.length / 2);
     const left = (bar.start ?? []).filter((id) => id !== "workspaces");
     const right = [...(bar.centre ?? []), ...(bar.end ?? [])].filter((id) => id !== "workspaces");
-    return <span className="wb" data-side={side} data-length="notch" style={style} aria-hidden="true">
+    return <span className="wb" data-side={side} data-length="notch" style={style} aria-hidden={hidden} data-select={select ? "" : undefined}>
       {left.length > 0 && <span className="wb-pill wb-start">{zone(left)}</span>}
       <span className="wb-notch">
-        {all.includes("workspaces") && <Numbers numbers={numbers.slice(0, half)} current={sample.current} />}
-        <i className="wb-cam" />
-        {all.includes("workspaces") && <Numbers numbers={numbers.slice(half)} current={sample.current} />}
+        {all.includes("workspaces") && capsule("workspaces", <>
+          <Numbers numbers={numbers.slice(0, half)} current={sample.current} />
+          <i className="wb-cam" />
+          <Numbers numbers={numbers.slice(half)} current={sample.current} />
+        </>)}
+        {!all.includes("workspaces") && <i className="wb-cam" />}
       </span>
       {right.length > 0 && <span className="wb-pill wb-end">{zone(right)}</span>}
     </span>;
   }
   if (bar.length === "islands") {
-    return <span className="wb" data-side={side} data-length="islands" style={style} aria-hidden="true">
+    return <span className="wb" data-side={side} data-length="islands" style={style} aria-hidden={hidden} data-select={select ? "" : undefined}>
       {(["start", "centre", "end"] as const).map((key) => (bar[key]?.length ?? 0) > 0
         ? <span key={key} className={`wb-pill wb-${key}`}>{zone(bar[key])}</span> : <span key={key} />)}
     </span>;
   }
   if (bar.length === "fit") {
-    return <span className="wb" data-side={side} data-length="fit" style={style} aria-hidden="true">
+    return <span className="wb" data-side={side} data-length="fit" style={style} aria-hidden={hidden} data-select={select ? "" : undefined}>
       <span className="wb-pill wb-centre">{zone([...(bar.start ?? []), ...(bar.centre ?? []), ...(bar.end ?? [])])}</span>
     </span>;
   }
-  return <span className="wb" data-side={side} data-length={bar.length} style={style} aria-hidden="true">
+  return <span className="wb" data-side={side} data-length={bar.length} style={style} aria-hidden={hidden} data-select={select ? "" : undefined}>
     <span className="wb-strip">
       <span className="wb-zone wb-start">{zone(bar.start)}</span>
       <span className="wb-zone wb-centre">{zone(bar.centre)}</span>
       <span className="wb-zone wb-end">{zone(bar.end)}</span>
     </span>
   </span>;
-}
-
-/** How far tiled windows stay from each edge, in screen pixels, for the bars on a display. */
-export function roomFor(bars: { bar: PresetBar; side: string }[], gap = 8): Record<"top" | "bottom" | "left" | "right", number> {
-  const room = { top: gap, bottom: gap, left: gap, right: gap };
-  for (const { bar, side } of bars) {
-    if (!(side in room)) continue;
-    const vertical = side === "left" || side === "right";
-    const thickness = bar.thickness ?? (vertical ? 44 : 36);
-    const margin = bar.length === "full" ? 0 : bar.margin ?? 8;
-    room[side as keyof typeof room] = thickness + margin * 2 + gap;
-  }
-  return room;
 }
