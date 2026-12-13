@@ -9,7 +9,7 @@ import { DisplayBarCard } from "./DisplayCards";
 import { SaveStatus } from "./PageParts";
 import { useBarSettings } from "./useBarSettings";
 import type { Page } from "./page";
-import type { BarPresetSummary, PresetBar } from "../bar/api";
+import type { BarPresetSummary, BarSettingsRequest, BarSettingsStatus, PresetBar } from "../bar/api";
 import { ToastProvider } from "../app/toasts";
 import { HostContext } from "../app/platform";
 
@@ -589,10 +589,14 @@ const OFFICE_RULES = { notched: "notch", builtin: "floating-bar", external: "out
 
 it("draws the displays where they sit, selects the main one, and says why each shows its preset", async () => {
   const user = userEvent.setup();
-  const calls = mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: OFFICE, kept: ["macbook"], keptDisplays: [{ id: "macbook", name: "MacBook Pro" }], barPresets: OFFICE_PRESETS, rules: OFFICE_RULES }) });
+  const calls = mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: OFFICE, kept: ["macbook"], keptDisplays: [{ id: "macbook", name: "MacBook Pro", builtIn: true }, { id: "dell", name: "Dell U2720Q" }], barPresets: OFFICE_PRESETS, rules: OFFICE_RULES }) });
   render(page());
   const overview = await screen.findByRole("region", { name: "Displays" });
   expect(overview).toHaveTextContent("MacBook Pro · Closed");
+  const usedBefore = screen.getByRole("region", { name: "Used before" });
+  expect(within(usedBefore).getAllByRole("listitem").map((item) => item.querySelector("b")?.textContent)).toEqual(["MacBook Pro", "Dell U2720Q"]);
+  expect(within(usedBefore).getByText("MacBook Pro").parentElement).toHaveTextContent("Closed");
+  expect(within(usedBefore).getAllByText("Closed")).toHaveLength(1);
   const wide = within(overview).getByRole("button", { name: "Ultrawide 34″, main: Islands" });
   expect(wide).toHaveAttribute("aria-pressed", "true");
   expect(wide).toHaveTextContent("Ultrawide rule");
@@ -661,7 +665,11 @@ it("sets an override for only this display and follows the rule again", async ()
       displays: [{ ...OFFICE[2], preset, showing: preset ?? "islands" }] };
   } });
   render(page());
-  await choose(user, await screen.findByRole("combobox", { name: "Choose preset for Ultrawide 34″" }), "Left rail");
+  await user.click(await screen.findByRole("button", { name: "Choose preset for Ultrawide 34″" }));
+  const picker = screen.getByRole("dialog", { name: "Choose a preset" });
+  expect(within(picker).getByRole("button", { name: "Islands" })).toHaveAttribute("aria-pressed", "true");
+  expect(within(picker).getByRole("button", { name: "Left rail" })).toHaveTextContent("Full-length bar on the left");
+  await user.click(within(picker).getByRole("button", { name: "Left rail" }));
   await user.click(within(screen.getByRole("dialog", { name: "Use Left rail on…" })).getByRole("button", { name: /Only this display/ }));
   await waitFor(() => expect(screen.getByText("Override")).toBeInTheDocument());
   expect(screen.getByText("Only this display · Rule uses Islands")).toBeInTheDocument();
@@ -712,4 +720,148 @@ it("changes a bar's thickness, gap and margin in its bar settings", async () => 
   expect(screen.getByText("Use the fallback on a middle display, which has no outer side.")).toBeInTheDocument();
   fireEvent.change(screen.getByRole("slider", { name: "Thickness of bar 1" }), { target: { value: "50" } });
   await waitFor(() => expect(requests).toEqual([{ action: "setBars", id: "studio", bars: [{ edge: "outer", length: "floating", thickness: 50 }] }]));
+});
+
+/** A bar_settings fake whose Duplicate makes "<name> copy" and reports it as created. */
+function duplicatingBackend(requests: unknown[] = []) {
+  let presets: BarPresetSummary[] = [...OFFICE_PRESETS];
+  return (request: BarSettingsRequest): BarSettingsStatus => {
+    const file = request.presetFile as { action: string; id: string; name?: string } | undefined;
+    let created: string | undefined;
+    if (request.display || request.rules) requests.push(request);
+    if (file?.action === "duplicate") {
+      const from = presets.find((preset) => preset.id === file.id)!;
+      const name = file.name ?? `${from.name} copy`;
+      created = name.toLowerCase().replace(/ /g, "-");
+      presets = [...presets, { ...from, id: created, name, builtIn: false }];
+    }
+    return { enabled: true, menuBarAutoHide: true, displays: OFFICE, barPresets: presets, rules: OFFICE_RULES, ...(created ? { created } : {}) };
+  };
+}
+
+it("opens the copy in the editor after Duplicate to edit", async () => {
+  const user = userEvent.setup();
+  mockCommands({ bar_settings: duplicatingBackend() });
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "View preset" }));
+  await user.click(screen.getByRole("button", { name: "Duplicate to edit" }));
+  expect(await screen.findByRole("heading", { name: "Islands copy" })).toBeInTheDocument();
+  expect(screen.queryByText("Read-only")).not.toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Edge of bar 1" })).toBeEnabled();
+});
+
+it("opens a new preset in the editor once it is named", async () => {
+  const user = userEvent.setup();
+  mockCommands({ bar_settings: duplicatingBackend() });
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "New preset" }));
+  await user.type(within(screen.getByRole("dialog", { name: "New preset" })).getByRole("textbox", { name: "Preset name" }), "Studio desk{Enter}");
+  expect(await screen.findByRole("heading", { name: "Studio desk" })).toBeInTheDocument();
+});
+
+it("uses the open preset for every display of a kind or only the display it was opened for", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  mockCommands({ bar_settings: duplicatingBackend(requests) });
+  render(page());
+  const overview = await screen.findByRole("region", { name: "Displays" });
+  await user.click(within(overview).getByRole("button", { name: "Left 27″: Outer rail" }));
+  await user.click(screen.getByRole("button", { name: "View preset" }));
+  await user.click(screen.getByRole("button", { name: "Use preset" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Use Outer rail on…" })).getByRole("button", { name: /Only this display/ }));
+  await user.click(screen.getByRole("button", { name: "Use preset" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Use Outer rail on…" })).getByRole("button", { name: /Every external display/ }));
+  await waitFor(() => expect(requests).toEqual([
+    { display: { id: "left", preset: "outer-rail" } },
+    { rules: OFFICE_RULES },
+  ]));
+});
+
+it("switches the selected capsule on and off, reorders it and names the presets that use it", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  let bars: PresetBar[] = [{ edge: "top", length: "floating", start: ["workspaces", "clock"], end: [] }];
+  mockCommands({
+    bar_settings: (request) => {
+      const file = request.presetFile as { action: string; bars: PresetBar[] } | undefined;
+      if (file) { requests.push(file); if (file.action === "setBars") bars = file.bars; }
+      return { enabled: true, menuBarAutoHide: true, displays: [], barPresets: [
+        { id: "notch", name: "Notch", builtIn: true, capsules: ["clock"] },
+        { id: "desk", name: "Desk", builtIn: false, capsules: ["clock"], overridden: ["clock"], overrides: { clock: { seconds: true } } },
+        { id: "studio", name: "Studio", builtIn: false, bars, capsules: ["workspaces", "clock"] },
+      ] };
+    },
+  });
+  render(page());
+  await openPreset(user, "Studio");
+  const editor = await screen.findByRole("group", { name: "Bars in Studio" });
+  await user.click(within(editor).getByRole("button", { name: "Clock" }));
+  const inspector = screen.getByRole("complementary", { name: "Capsule settings" });
+  const uses = within(inspector).getByRole("region", { name: "Presets using Clock" });
+  expect(within(uses).getByRole("heading", { name: "In 3 presets" })).toBeInTheDocument();
+  expect(within(uses).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["NotchShared", "DeskOverrides · true", "StudioShared"]);
+  expect(within(inspector).getByRole("button", { name: "Move Clock down" })).toBeDisabled();
+  await user.click(within(inspector).getByRole("button", { name: "Move Clock up" }));
+  await waitFor(() => expect(bars[0].start).toEqual(["clock", "workspaces"]));
+  await user.click(within(inspector).getByRole("switch", { name: "Show Clock in Studio" }));
+  await waitFor(() => expect(bars[0].start).toEqual(["workspaces"]));
+  await user.click(within(inspector).getByRole("switch", { name: "Show Clock in Studio" }));
+  await waitFor(() => expect(bars[0].end).toEqual(["clock"]));
+  expect(requests).toHaveLength(3);
+});
+
+it("keeps the margin slider within the 1 to 24 pixels a preset saves", async () => {
+  const user = userEvent.setup();
+  mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "studio", name: "Studio", builtIn: false, bars: [{ edge: "top", length: "floating", margin: 30 }] }] }) });
+  render(page());
+  await openPreset(user, "Studio");
+  await user.click(screen.getByText(/^Bar settings/));
+  const margin = screen.getByRole("slider", { name: "Margin of bar 1" });
+  expect(margin).toHaveAttribute("min", "1");
+  expect(margin).toHaveAttribute("max", "24");
+  expect(margin).toHaveValue("24");
+});
+
+it("previews the open preset on a chosen display and renames it from the header", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  mockCommands({ bar_settings: (request) => {
+    if (request.presetFile) requests.push(request.presetFile);
+    return { enabled: true, menuBarAutoHide: true, displays: OFFICE, rules: OFFICE_RULES,
+      barPresets: [...OFFICE_PRESETS, { id: "desk", name: "Desk", builtIn: false, bars: [{ edge: "left", length: "full", start: ["workspaces"] }] }] };
+  } });
+  render(page());
+  await openPreset(user, "Desk");
+  const preview = screen.getByRole("region", { name: "Preview of Desk" });
+  expect(within(preview).getByRole("combobox", { name: "Preview on" })).toHaveTextContent("Ultrawide 34″");
+  expect(preview.querySelector(".wp-scr-bar")).toHaveAttribute("data-side", "left");
+  await user.click(within(preview).getByRole("button", { name: "Select Workspaces" }));
+  expect(within(screen.getByRole("complementary", { name: "Capsule settings" })).getByRole("heading", { name: "Workspaces" })).toBeInTheDocument();
+  expect(within(preview).getByRole("button", { name: "Select Workspaces" })).toHaveAttribute("aria-pressed", "true");
+  await choose(user, within(preview).getByRole("combobox", { name: "Preview on" }), "Left 27″");
+  expect(within(preview).getByText("16:9")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Rename Desk" }));
+  const name = screen.getByRole("textbox", { name: "New name for Desk" });
+  await user.clear(name);
+  await user.type(name, "Office{Enter}");
+  await waitFor(() => expect(requests).toEqual([{ action: "rename", id: "desk", name: "Office" }]));
+});
+
+it("draws each bar at actual size beside the map and hides the tiled windows on request", async () => {
+  const user = userEvent.setup();
+  const presets: BarPresetSummary[] = [
+    { id: "outer-rail", name: "Outer rail", builtIn: true, bars: [{ edge: "outer", length: "full", thickness: 40, start: ["workspaces"], end: ["clock"] }] },
+    { id: "islands", name: "Islands", builtIn: true, bars: [{ edge: "top", length: "islands", start: ["frontApp"] }] },
+  ];
+  mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: OFFICE, barPresets: presets, rules: OFFICE_RULES }) });
+  render(page());
+  const overview = await screen.findByRole("region", { name: "Displays" });
+  const left = within(overview).getByRole("group", { name: "Left bars at actual size" });
+  expect(within(left).getByText("Left 27″")).toBeInTheDocument();
+  expect((left.querySelector(".wp-closeup-bar") as HTMLElement).style.width).toBe("40px");
+  expect(within(within(overview).getByRole("group", { name: "Right bars at actual size" })).getByText("Right 27″")).toBeInTheDocument();
+  expect(within(within(overview).getByRole("group", { name: "Top and bottom bars at actual size" })).getByText("Ultrawide 34″")).toBeInTheDocument();
+  expect(overview.querySelectorAll(".wp-preview-tiles")).toHaveLength(3);
+  await user.click(within(overview).getByRole("switch", { name: "Show tiled windows" }));
+  expect(overview.querySelectorAll(".wp-preview-tiles")).toHaveLength(0);
 });

@@ -847,6 +847,31 @@ mod tests {
     }
 
     #[test]
+    fn an_east_rail_off_the_main_display_reserves_its_outer_edge() {
+        let areas = vec![
+            placed("WEST", "WEST", 0.0, 1280.0),
+            DisplayArea {
+                primary: false,
+                ..placed("EAST", "EAST", 1280.0, 1280.0)
+            },
+        ];
+        let screens = plan_for(areas, &BarSettings::default());
+        let east: Vec<_> = screens.iter().filter(|s| s.display.id == "EAST").collect();
+        let rail = east
+            .iter()
+            .find(|s| s.display.layout == Layout::RailRight.name())
+            .expect("a right rail");
+        assert_eq!(rail.reservation.right, Some(2508));
+        for other in east
+            .iter()
+            .filter(|s| s.display.layout != Layout::RailRight.name())
+        {
+            use crate::bar::registry::label_for;
+            assert_ne!(label_for(&other.display), label_for(&rail.display));
+        }
+    }
+
+    #[test]
     fn a_full_length_top_bar_is_as_thick_as_its_preset_says() {
         let saved: BarSettings = serde_json::from_value(serde_json::json!({
             "displays": { "left": { "preset": "strip" }, "right": { "preset": "frame" } }

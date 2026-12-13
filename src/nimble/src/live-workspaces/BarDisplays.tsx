@@ -1,6 +1,8 @@
 import { useState } from "react";
 import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
+import { CAPSULE_ICON } from "./capsuleIcons";
+import { Switch } from "../app/controls";
 import type { BarDisplayStatus, BarPresetRules, BarPresetSummary, PresetBar } from "../bar/api";
 import { Card } from "./PageParts";
 
@@ -68,6 +70,87 @@ function ScreenBars({ bars, display }: { bars: PresetBar[]; display: BarDisplayS
   })}</>;
 }
 
+/**
+ * The editor's live preview: the preset's bars drawn on one display at its shape, with tiled
+ * windows in the room the bars leave, and a picker for which display to preview on.
+ */
+export function PresetPreview({ preset, displays, display, onDisplay, selected, onSelect, nameOf }: {
+  preset: BarPresetSummary;
+  displays: BarDisplayStatus[];
+  display: BarDisplayStatus | undefined;
+  onDisplay: (id: string) => void;
+  selected: string | null;
+  onSelect: (capsule: string) => void;
+  nameOf: (capsule: string) => string;
+}) {
+  if (!display) return null;
+  const bars = preset.bars ?? [];
+  const closeups = (across: boolean) => bars.map((bar, index) => ({ bar, side: sideOf(bar, index, display), index }))
+    .filter(({ side }) => (side === "top" || side === "bottom") === across)
+    .map(({ bar, side, index }) => <Closeup key={index} bar={bar} side={side} label={`${side[0].toUpperCase()}${side.slice(1)} · ${bar.thickness ?? (across ? 36 : 44)} px`}
+      selected={selected} onSelect={onSelect} nameOf={nameOf} />);
+  const area = display.area;
+  return (
+    <section className="wp-preview" aria-label={`Preview of ${preset.name}`}>
+      <header className="wp-preview-head">
+        {displays.length > 1
+          ? <Dropdown label="Preview on" className="fit" value={display.id} onChange={onDisplay}
+            options={displays.map((entry) => ({ value: entry.id, label: entry.name }))} />
+          : <b>{display.name}</b>}
+        {spec(display) && <span className="ws-muted">{spec(display)}</span>}
+        <span className="badge">Preview only</span>
+      </header>
+      <div className="wp-preview-body">
+        <div className="wp-preview-screen" style={{ aspectRatio: area && area.height > 0 ? `${area.width} / ${area.height}` : "16 / 10" }}>
+          <span className="wp-screen-wall">
+            <Tiles bars={bars} display={display} />
+            <ScreenBars bars={bars} display={display} />
+          </span>
+        </div>
+        <div className="wp-closeups" aria-label="Side bars at actual size" role="group">{closeups(false)}</div>
+      </div>
+      {closeups(true).length > 0 && <div className="wp-closeups" data-side="across" aria-label="Top and bottom bars at actual size" role="group">{closeups(true)}</div>}
+    </section>
+  );
+}
+
+
+/** Tiled windows in the room a display's bars leave. */
+function Tiles({ bars, display }: { bars: PresetBar[]; display: BarDisplayStatus }) {
+  const sides = new Set(bars.map((bar, index) => sideOf(bar, index, display)));
+  const inset = (side: string, room: number) => `${sides.has(side) ? room : 2}%`;
+  return <span className="wp-preview-tiles" aria-hidden="true"
+    style={{ top: inset("top", 10), bottom: inset("bottom", 10), left: inset("left", 7), right: inset("right", 7) }}>
+    <i /><i /><i />
+  </span>;
+}
+
+/** One bar at actual size: its thickness in pixels with each zone's capsule icons. */
+function Closeup({ bar, side, label, selected, onSelect, nameOf }: {
+  bar: PresetBar;
+  side: string;
+  label: string;
+  /** In the editor, capsules in the close-up select their settings. */
+  selected?: string | null;
+  onSelect?: (capsule: string) => void;
+  nameOf?: (capsule: string) => string;
+}) {
+  const vertical = side === "left" || side === "right";
+  const thickness = bar.thickness ?? (vertical ? 44 : 36);
+  return <figure className="wp-closeup" data-orient={vertical ? "vertical" : "horizontal"}>
+    <div className={`wp-closeup-bar ${bar.length}`} style={vertical ? { width: thickness } : { height: thickness }}>
+      {(["start", "centre", "end"] as const).map((zone) => <span key={zone} className="wp-closeup-zone">
+        {(bar[zone] ?? []).map((capsule) => onSelect
+          ? <button key={capsule} type="button" className="wp-closeup-capsule" aria-pressed={selected === capsule}
+            aria-label={`Select ${nameOf?.(capsule) ?? capsule}`} onClick={() => onSelect(capsule)}>
+            <Icon name={CAPSULE_ICON[capsule] ?? "blank"} /></button>
+          : <Icon key={capsule} name={CAPSULE_ICON[capsule] ?? "blank"} />)}
+      </span>)}
+    </div>
+    <figcaption>{label}</figcaption>
+  </figure>;
+}
+
 /** Why a display shows the preset it does, for the caption under it. */
 function reason(display: BarDisplayStatus, preset: BarPresetSummary | undefined, trial: boolean): string {
   if (trial) return "Preview only";
@@ -92,6 +175,13 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
   const width = Math.max(...placed.map((display) => display.area!.x + display.area!.width)) - left;
   const height = Math.max(...placed.map((display) => display.area!.y + display.area!.height)) - top;
   const percent = (value: number, of: number) => `${(value / of) * 100}%`;
+  const [tiles, setTiles] = useState(true);
+  const closeups = placed.flatMap((display) => {
+    const bars = presets.find((entry) => entry.id === shownPreset(display))?.bars ?? [];
+    return bars.map((bar, index) => ({ bar, side: sideOf(bar, index, display), label: display.name, key: `${display.id}-${index}` }));
+  });
+  const rails = (side: string) => closeups.filter((closeup) => closeup.side === side)
+    .map((closeup) => <Closeup key={closeup.key} bar={closeup.bar} side={closeup.side} label={closeup.label} />);
   const head = trial ? `Preview only · ${presets.find((preset) => preset.id === trial)?.name ?? trial}`
     : kept.length > 0 ? `${kept.join(", ")} · Closed` : displays.length === 1 ? displays[0].name : `${displays.length} displays`;
   return (
@@ -99,8 +189,15 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
       <header className="wp-displays-head">
         <h2>Displays</h2>
         <span className="ws-muted">{head}</span>
+        <span className="ws-muted wp-displays-note">Bar close-ups at actual size</span>
+        <label className="ws-toggle wp-displays-tiles">
+          <span>Tiled windows</span>
+          <Switch label="Show tiled windows" checked={tiles} onChange={setTiles} />
+        </label>
       </header>
-      {placed.length > 0 && <div className="wp-displays-map" style={{ aspectRatio: `${width} / ${height}` }}>
+      {placed.length > 0 && <div className="wp-arrange">
+      <div className="wp-closeups" data-side="left" aria-label="Left bars at actual size" role="group">{rails("left")}</div>
+      <div className="wp-displays-map" style={{ aspectRatio: `${width} / ${height}` }}>
         {placed.map((display) => {
           const area = display.area!;
           const id = shownPreset(display);
@@ -111,6 +208,7 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
             style={{ left: percent(area.x - left, width), top: percent(area.y - top, height), width: percent(area.width, width), height: percent(area.height, height) }}
             onClick={() => onSelect(display.id)}>
             <span className="wp-screen-wall">
+              {tiles && <Tiles bars={preset?.bars ?? []} display={display} />}
               <ScreenBars bars={preset?.bars ?? []} display={display} />
               <span className="wp-screen-caption">
                 <b>{display.name}{display.main && " · Main"}</b>
@@ -120,7 +218,13 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
             </span>
           </button>;
         })}
+      </div>
+      <div className="wp-closeups" data-side="right" aria-label="Right bars at actual size" role="group">{rails("right")}</div>
       </div>}
+      {closeups.some((closeup) => closeup.side === "top" || closeup.side === "bottom") &&
+        <div className="wp-closeups" data-side="across" aria-label="Top and bottom bars at actual size" role="group">
+          {[...rails("top"), ...rails("bottom")]}
+        </div>}
     </section>
   );
 }
@@ -141,6 +245,7 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
   onChoose: (id: string) => void;
 }) {
   const [asking, setAsking] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const kind = kindOf(display);
   const rulePreset = rules?.[kind];
   const name = (id: string | undefined) => presets.find((preset) => preset.id === id)?.name ?? id ?? "";
@@ -162,14 +267,12 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
       <p className="ws-muted">{source}</p>
       {preset && <div className="wp-detail-actions">
         <button type="button" className="btn sm" onClick={() => onOpen(preset.id)}>{preset.builtIn ? "View preset" : "Edit preset"}</button>
-        {preset.builtIn && <button type="button" className="btn sm" onClick={() => onDuplicate(preset.id)}>Duplicate to edit</button>}
+        {preset.builtIn && <button type="button" className="btn sm primary" onClick={() => onDuplicate(preset.id)}><Icon name="copy" />Duplicate to edit</button>}
       </div>}
       {display.fallback && <p className="notice warn" role="status"><Icon name="info" /><span>{display.fallback}</span></p>}
       <div className="wp-detail-actions">
         {display.preset && !trial && <button type="button" className="btn sm" onClick={onFollow}>Follow rule</button>}
-        <Dropdown label={`Choose preset for ${display.name}`} className="fit"
-          options={[{ value: "", label: "Choose preset…" }, ...presets.map((entry) => ({ value: entry.id, label: entry.name }))]}
-          value={display.preset ?? ""} onChange={(id) => { if (id) setAsking(id); }} />
+        <button type="button" className="btn sm" aria-label={`Choose preset for ${display.name}`} onClick={() => setPicking(true)}>Choose preset…</button>
       </div>
       <div className="wp-try-head">
         <h4>Try a preset</h4>
@@ -186,18 +289,64 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
         <button type="button" className="btn sm" onClick={onCancel}>Cancel</button>
         <button type="button" className="btn sm primary" onClick={() => setAsking(trial)}>Use preset</button>
       </div>}
-      {asking && <div className="wp-scope" role="dialog" aria-label={`Use ${name(asking)} on…`}>
-        <h4>Use {name(asking)} on…</h4>
-        <button type="button" className="btn" onClick={() => { onUse(asking, "every"); setAsking(null); }}>
-          <b>{EVERY[kind]}</b><span className="ws-muted">Updates the rule and clears this display’s override.</span>
-        </button>
-        <button type="button" className="btn" onClick={() => { onChoose(asking); setAsking(null); }}>
-          <b>Only this display</b><span className="ws-muted">Keeps the rule for the others.</span>
-        </button>
-        <button type="button" className="btn sm" onClick={() => setAsking(null)}>Cancel</button>
-      </div>}
+      {picking && <PresetPicker presets={presets} display={display} current={display.showing ?? display.preset ?? rulePreset}
+        onPick={(id) => { setPicking(false); setAsking(id); }} onClose={() => setPicking(false)} />}
+      {asking && <ScopeDialog name={name(asking)} display={display} onEvery={() => { onUse(asking, "every"); setAsking(null); }}
+        onOnly={() => { onChoose(asking); setAsking(null); }} onCancel={() => setAsking(null)} />}
     </Card>
   );
+}
+
+const LENGTH_TEXT: Record<PresetBar["length"], string> = { floating: "Floating bar", full: "Full-length bar", islands: "Islands", fit: "Fit-to-content pill" };
+const EDGE_TEXT: Record<PresetBar["edge"], string> = { top: "at the top", bottom: "at the bottom", left: "on the left", right: "on the right", outer: "on the outer side" };
+
+/** A preset's bars in words: "Full-length bar on the outer side". */
+function describe(bars: PresetBar[]) {
+  return bars.map((bar) => `${LENGTH_TEXT[bar.length]} ${EDGE_TEXT[bar.edge]}`).join(" · ") || "No bars";
+}
+
+/** Choose a preset: every preset with its diagram on this display, its bars in words, and whether it can be edited. */
+function PresetPicker({ presets, display, current, onPick, onClose }: {
+  presets: BarPresetSummary[];
+  display: BarDisplayStatus;
+  current?: string;
+  onPick: (id: string) => void;
+  onClose: () => void;
+}) {
+  return <div className="wp-studio-scrim" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+    <div className="wp-studio-dialog wp-picker" role="dialog" aria-modal="true" aria-label="Choose a preset">
+      <h2>Choose a preset</h2>
+      <div className="wp-picker-grid">
+        {presets.map((preset, index) => <button key={preset.id} type="button" className="wp-picker-card" aria-pressed={preset.id === current}
+          aria-label={preset.name} autoFocus={index === 0} onClick={() => onPick(preset.id)}>
+          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={preset.bars ?? []} display={display} /></span>
+          <span className="wp-picker-text"><b>{preset.name}</b><span className="ws-muted">{describe(preset.bars ?? [])}</span></span>
+          <Icon name={preset.builtIn ? "lock" : "edit"} />
+        </button>)}
+      </div>
+      <button type="button" className="btn sm" onClick={onClose}>Cancel</button>
+    </div>
+  </div>;
+}
+
+/** Asks where a preset applies: every display of this one's kind, which updates the rule, or only this display. */
+export function ScopeDialog({ name, display, onEvery, onOnly, onCancel }: {
+  name: string;
+  display: BarDisplayStatus;
+  onEvery: () => void;
+  onOnly: () => void;
+  onCancel: () => void;
+}) {
+  return <div className="wp-scope" role="dialog" aria-label={`Use ${name} on…`}>
+    <h4>Use {name} on…</h4>
+    <button type="button" className="btn" onClick={onEvery}>
+      <b>{EVERY[kindOf(display)]}</b><span className="ws-muted">Updates the rule and clears this display’s override.</span>
+    </button>
+    <button type="button" className="btn" onClick={onOnly}>
+      <b>Only this display</b><span className="ws-muted">Keeps the rule for the others.</span>
+    </button>
+    <button type="button" className="btn sm" onClick={onCancel}>Cancel</button>
+  </div>;
 }
 
 export function DisplayRules({ rules, presets, change }: {
@@ -221,7 +370,7 @@ export function DisplayRules({ rules, presets, change }: {
 }
 
 export function UsedBefore({ kept, presets, choose }: {
-  kept: { id: string; name: string; preset?: string }[];
+  kept: { id: string; name: string; preset?: string; builtIn?: boolean }[];
   presets: BarPresetSummary[];
   choose: (id: string, preset: string) => void;
 }) {
@@ -231,7 +380,7 @@ export function UsedBefore({ kept, presets, choose }: {
       <h3>Used before</h3>
       <ul>
         {kept.map((display) => <li key={display.id}>
-          <b>{display.name}</b>
+          <b>{display.name}</b>{display.builtIn && <span className="badge">Closed</span>}
           <Dropdown label={`Preset for ${display.name}`} className="fit" value={display.preset ?? ""}
             options={[{ value: "", label: "Follow rule" },
               ...presets.map((preset) => ({ value: preset.id, label: preset.name }))]}

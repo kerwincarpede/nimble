@@ -165,6 +165,35 @@ mod tests {
     use super::super::super::placement::detail_frame;
     use super::*;
 
+    #[test]
+    fn an_east_rail_reserves_the_desktop_s_right_edge() {
+        let east = Rect {
+            x: 1280,
+            y: 0,
+            width: 1280,
+            height: 800,
+        };
+        let west = Rect {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 800,
+        };
+        let strut = strut_for(
+            east,
+            &[west],
+            (2560, 800),
+            Reservation {
+                right: Some(2508),
+                ..Reservation::default()
+            },
+        )
+        .expect("the east rail reserves its edge");
+        assert_eq!(strut[1], 52);
+        assert_eq!((strut[6], strut[7]), (0, 799));
+        assert_eq!(strut[0], 0, "and not the side facing the west display");
+    }
+
     const LEFT: Rect = Rect {
         x: 0,
         y: 0,

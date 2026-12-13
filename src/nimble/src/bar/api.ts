@@ -288,7 +288,7 @@ export interface BarSettingsStatus {
   /** Displays that aren't connected but still have saved bar settings. */
   kept?: string[];
   /** Those displays with their names and chosen presets, for Used before. */
-  keptDisplays?: { id: string; name: string; preset?: string }[];
+  keptDisplays?: { id: string; name: string; preset?: string; builtIn?: boolean }[];
   preset?: string;
   presets?: BarPresetEntry[];
   layoutNotice?: LayoutNoticeSettings;
@@ -300,6 +300,8 @@ export interface BarSettingsStatus {
   rules?: BarPresetRules;
   /** Each capsule's shared settings, which presets can override. */
   shared?: Record<string, Record<string, unknown>>;
+  /** The preset a Duplicate or New preset request just made. */
+  created?: string;
 }
 
 export interface BarPresetRules {

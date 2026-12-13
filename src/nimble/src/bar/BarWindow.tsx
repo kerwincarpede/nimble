@@ -641,6 +641,7 @@ function Bar() {
           data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish}
           data-keyboard={keyboard || undefined} {...look.data}
           data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          {!rail && layoutChange}
           {shape.length === "islands"
             ? zones.map((group, index) => <div key={index} className="bar-preset-island">{group}</div>)
             : <div className="bar-preset-surface">{zones}</div>}

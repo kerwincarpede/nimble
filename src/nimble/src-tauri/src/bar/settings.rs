@@ -45,6 +45,10 @@ pub struct DisplaySettings {
     /// Presets this display used before, most recent first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub used: Vec<String>,
+    /// Whether this is a computer's own display, so Used before can say a
+    /// closed laptop is Closed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub built_in: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -134,6 +138,8 @@ pub struct KeptDisplay {
     name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     preset: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    built_in: bool,
 }
 
 #[derive(Serialize)]
@@ -156,6 +162,9 @@ pub struct Status {
     rules: Rules,
     /// Each capsule's shared settings.
     shared: super::capsules::Shared,
+    /// The preset a Duplicate or New preset request just made, so Settings opens it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    created: Option<String>,
 }
 
 /// New shared settings for one capsule; `None` clears them.
@@ -355,10 +364,37 @@ impl BarSettings {
                 !connected.contains(&id.as_str())
                     && (!choice.layout.is_empty()
                         || !choice.widgets.is_empty()
-                        || choice.preset.is_some())
+                        || choice.preset.is_some()
+                        || choice.name.is_some())
             })
             .map(|(id, _)| id.clone())
             .collect()
+    }
+
+    /// Remembers each connected display Nimble has no settings for, by name
+    /// and whether it is built in, so Used before lists it once it is
+    /// unplugged or closed. Returns whether anything was added.
+    fn remember(
+        &mut self,
+        connected: &[(String, String, bool)],
+        built_in: impl Fn(&str) -> bool,
+    ) -> bool {
+        let new: Vec<(String, String)> = connected
+            .iter()
+            .filter(|(id, _, _)| self.saved_key(id, connected).is_none())
+            .map(|(id, name, _)| (id.clone(), name.clone()))
+            .collect();
+        for (id, name) in &new {
+            self.displays.insert(
+                id.clone(),
+                DisplaySettings {
+                    name: Some(name.clone()),
+                    built_in: built_in(id),
+                    ..DisplaySettings::default()
+                },
+            );
+        }
+        !new.is_empty()
     }
 
     /// Merges `change` into one capsule's shared settings, or clears them.
@@ -520,6 +556,23 @@ pub(crate) async fn bar_settings(
                 SystemLauncher.spawn_detached("open", &[pane.into()])?;
             }
             let connected = super::connected_displays(&app);
+            let showing = super::registry::showing(&app);
+            {
+                let mut settings = load(&app);
+                let built_in = |id: &str| {
+                    showing
+                        .iter()
+                        .any(|shown| shown.id == id && matches!(shown.kind, "notched" | "builtin"))
+                };
+                if settings.remember(&connected, built_in) {
+                    let runtime = app.state::<crate::runtime::RuntimeState>();
+                    let revision = runtime.set_setting(
+                        "bar",
+                        serde_json::to_value(settings).map_err(|e| e.to_string())?,
+                    )?;
+                    crate::runtime::announce_change(&app, &revision);
+                }
+            }
             if enabled.is_some()
                 || display.is_some()
                 || preset.is_some()
@@ -561,14 +614,19 @@ pub(crate) async fn bar_settings(
                 )?;
                 crate::runtime::announce_change(&app, &revision);
             }
+            let mut created = None;
             if let Some(change) = preset_file {
+                let duplicate = matches!(change, bar_presets::FileChange::Duplicate { .. });
                 let folder = app
                     .state::<crate::runtime::RuntimeState>()
                     .store()
                     .folder()
                     .to_path_buf();
-                bar_presets::change_file(&folder, &bar_presets::current(), change)?;
+                let id = bar_presets::change_file(&folder, &bar_presets::current(), change)?;
                 bar_presets::reload(&folder);
+                if duplicate {
+                    created = Some(id);
+                }
             }
             let saved = load(&app);
             #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -580,7 +638,6 @@ pub(crate) async fn bar_settings(
                 .filter_map(|(id, _, _)| saved.saved_key(id, &connected))
                 .collect();
             let kept = saved.kept(&ids);
-            let showing = super::registry::showing(&app);
             let displays = connected
                 .iter()
                 .map(|(id, name, notched)| {
@@ -626,6 +683,7 @@ pub(crate) async fn bar_settings(
                             id: id.clone(),
                             name: choice.name.clone().unwrap_or_else(|| id.clone()),
                             preset: choice.preset.clone(),
+                            built_in: choice.built_in,
                         })
                     })
                     .collect(),
@@ -637,6 +695,7 @@ pub(crate) async fn bar_settings(
                 preset_problems,
                 rules: saved.rules,
                 shared: saved.shared,
+                created,
             })
         })
         .await
@@ -675,6 +734,7 @@ fn unavailable() -> Status {
         preset_problems: Vec::new(),
         rules: Rules::default(),
         shared: super::capsules::Shared::new(),
+        created: None,
     }
 }
 
@@ -1021,6 +1081,28 @@ mod tests {
         assert!(!bar.displays.contains_key("external"));
         assert!(bar.kept(&["built-in"]).is_empty());
         assert!(bar.displays.contains_key("built-in"));
+    }
+
+    #[test]
+    fn every_display_seen_is_listed_once_it_is_gone_and_a_built_in_one_is_marked() {
+        let mut bar = BarSettings::default();
+        let connected = |ids: &[&str]| -> Vec<(String, String, bool)> {
+            ids.iter()
+                .map(|id| ((*id).to_owned(), format!("{id} display"), false))
+                .collect()
+        };
+        let office = connected(&["macbook", "left", "right"]);
+        assert!(bar.remember(&office, |id| id == "macbook"));
+        assert!(!bar.remember(&office, |_| false), "only once");
+        assert!(bar.displays["macbook"].built_in);
+        assert!(!bar.displays["left"].built_in);
+        assert!(bar.kept(&["macbook", "left", "right"]).is_empty());
+        assert_eq!(bar.kept(&["left", "right"]), ["macbook"], "closed");
+        assert_eq!(
+            bar.choice("left", &office).preset,
+            None,
+            "still follows its rule"
+        );
     }
 
     #[test]

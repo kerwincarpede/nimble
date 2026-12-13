@@ -13,8 +13,9 @@ import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
 import { PRESET_SECTIONS, presetValues, storedPreset, type PresetValues } from "../bar/preset";
 import { WIDGETS } from "../bar/widgets";
 import { Card, PageHead } from "./PageParts";
-import { DisplayDetails, DisplayRules, DisplaysOverview, UsedBefore } from "./BarDisplays";
+import { DisplayDetails, DisplayRules, DisplaysOverview, PresetPreview, ScopeDialog, UsedBefore } from "./BarDisplays";
 import type { BarSettings } from "./useBarSettings";
+import { CAPSULE_ICON } from "./capsuleIcons";
 
 const NOTICE_STYLES: { value: LayoutNoticeStyle; label: string; text: string }[] = [
   { value: "drop", label: "Drop", text: "A small tab drops from the notch with the new layout’s name." },
@@ -88,7 +89,7 @@ function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onCha
   );
 }
 
-function PresetChip({ preset, change, onOpen }: { preset: BarPresetSummary; change: (request: NonNullable<BarSettingsRequest["presetFile"]>) => void; onOpen: () => void }) {
+function PresetChip({ preset, change, onOpen, onDuplicate }: { preset: BarPresetSummary; change: (request: NonNullable<BarSettingsRequest["presetFile"]>) => void; onOpen: () => void; onDuplicate: () => void }) {
   const [name, setName] = useState<string | null>(null);
   if (name !== null) {
     return <li>
@@ -102,7 +103,7 @@ function PresetChip({ preset, change, onOpen }: { preset: BarPresetSummary; chan
   return <li>
     {preset.name}{preset.builtIn && <span className="badge">Built-in</span>}
     <button type="button" className="btn sm" aria-label={`${preset.builtIn ? "View" : "Edit"} ${preset.name}`} onClick={onOpen}>{preset.builtIn ? "View" : "Edit"}</button>
-    <button type="button" className="btn sm" aria-label={`Duplicate ${preset.name}`} onClick={() => change({ action: "duplicate", id: preset.id })}>Duplicate</button>
+    <button type="button" className="btn sm" aria-label={`Duplicate ${preset.name}`} onClick={onDuplicate}>Duplicate</button>
     {!preset.builtIn && <>
       <button type="button" className="btn sm" aria-label={`Rename ${preset.name}`} onClick={() => setName(preset.name)}>Rename</button>
       <button type="button" className="btn sm" aria-label={`Delete ${preset.name}`} onClick={() => change({ action: "delete", id: preset.id })}>Delete</button>
@@ -112,13 +113,17 @@ function PresetChip({ preset, change, onOpen }: { preset: BarPresetSummary; chan
   </li>;
 }
 
+type Scope = "every" | "only";
+
 /** The Displays overview, the selected display's details beside the display
     rules, and the displays used before. */
-function PresetsPage({ status, presets, save, onOpen }: {
+function PresetsPage({ status, presets, save, onOpen, onDuplicate, onUse }: {
   status: NonNullable<BarSettings["status"]>;
   presets: BarPresetSummary[];
   save: (request: BarSettingsRequest) => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, display?: string) => void;
+  onDuplicate: (id: string, display?: string) => void;
+  onUse: (display: BarDisplayStatus, preset: string, scope: Scope) => void;
 }) {
   const displays = status.displays;
   const main = displays.find((display) => display.main) ?? displays[0];
@@ -128,29 +133,25 @@ function PresetsPage({ status, presets, save, onOpen }: {
   const [every, setEvery] = useState(false);
   const shownPreset = (display: BarDisplayStatus) => trial && (every || display.id === selected?.id) ? trial : display.showing ?? display.preset;
   return <>
-    <DisplaysOverview displays={displays} presets={presets} kept={(status.keptDisplays ?? []).map((display) => display.name)} selected={selected?.id ?? null}
+    <DisplaysOverview displays={displays} presets={presets} kept={(status.keptDisplays ?? []).filter((display) => display.builtIn).map((display) => display.name)} selected={selected?.id ?? null}
       onSelect={(id) => { setChosen(id); setTrial(null); }} shownPreset={shownPreset} trial={trial} />
     {status.presetProblems?.map((problem) => <p key={problem.file} className="notice warn" role="status">
       <Icon name="info" /><span>Nimble skipped <b>presets/{problem.file}</b>: {problem.message}</span>
     </p>)}
     <div className="wp-split">
       {selected && <DisplayDetails display={selected} presets={presets} rules={status.rules} trial={trial} every={every}
-        onTry={setTrial} onEvery={setEvery} onCancel={() => setTrial(null)} onOpen={onOpen}
-        onDuplicate={(id) => save({ presetFile: { action: "duplicate", id } })}
+        onTry={setTrial} onEvery={setEvery} onCancel={() => setTrial(null)} onOpen={(id) => onOpen(id, selected.id)}
+        onDuplicate={(id) => onDuplicate(id, selected.id)}
         onFollow={() => save({ display: { id: selected.id, preset: "" } })}
-        onChoose={(preset) => { save({ display: { id: selected.id, preset } }); setTrial(null); }}
-        onUse={(preset) => {
-          const kind = selected.kind ?? (selected.notched ? "notched" : "external");
-          if (status.rules) save({ rules: { ...status.rules, [kind]: preset } });
-          if (selected.preset) save({ display: { id: selected.id, preset: "" } });
-          setTrial(null);
-        }} />}
+        onChoose={(preset) => { onUse(selected, preset, "only"); setTrial(null); }}
+        onUse={(preset) => { onUse(selected, preset, "every"); setTrial(null); }} />}
       {status.rules && <DisplayRules rules={status.rules} presets={presets} change={(rules) => save({ rules })} />}
     </div>
     <UsedBefore kept={status.keptDisplays ?? []} presets={presets}
       choose={(id, preset) => save({ display: { id, preset } })} />
     <ul className="wp-bar-presets" aria-label="Bar presets">
-      {presets.map((preset) => <PresetChip key={preset.id} preset={preset} change={(presetFile) => save({ presetFile })} onOpen={() => onOpen(preset.id)} />)}
+      {presets.map((preset) => <PresetChip key={preset.id} preset={preset} change={(presetFile) => save({ presetFile })}
+        onOpen={() => onOpen(preset.id, selected?.id)} onDuplicate={() => onDuplicate(preset.id, selected?.id)} />)}
     </ul>
   </>;
 }
@@ -276,6 +277,11 @@ function clashes(edge: BarEdge, other: BarEdge) {
 }
 
 const capsuleName = (id: string) => CAPSULES.find((capsule) => capsule.id === id)?.label ?? id;
+
+/** A capsule's icon and name, as chips and list rows show it. */
+function CapsuleLabel({ id }: { id: string }) {
+  return <><Icon name={CAPSULE_ICON[id] ?? "blank"} />{capsuleName(id)}</>;
+}
 const edgeName = (edge: BarEdge) => EDGES.find((option) => option.value === edge)?.label ?? edge;
 
 const STYLE_SECTIONS = {
@@ -330,7 +336,7 @@ function BarSettingsFields({ bar, index, change }: { bar: PresetBar; index: numb
       ? <Dropdown label={`Style of bar ${index + 1}`} className="fit" options={FINISHES} value={bar.finish ?? "plain"}
         onChange={(finish) => change({ finish: finish as PresetBar["finish"] })} />
       : <>
-        {slider("Margin", "margin", bar.margin ?? 8, 0, 32)}
+        {slider("Margin", "margin", Math.min(24, Math.max(1, bar.margin ?? 8)), 1, 24)}
         {slider("Corner radius", "radius", bar.radius ?? 12, 0, 30)}
       </>}
     {bar.edge === "outer" && <>
@@ -383,7 +389,7 @@ function PresetBars({ preset, changeFile, selected, onSelect, onAddCapsule }: {
               <li className="ws-muted">{zoneName(bar.edge, zone)}</li>
               {(bar[zone] ?? []).map((capsule) => <li key={capsule} draggable={!preset.builtIn} data-selected={selected === capsule || undefined}
                 onDragStart={(event) => { event.dataTransfer.setData(CAPSULE_DRAG, capsule); event.dataTransfer.effectAllowed = "move"; }}>
-                <button type="button" className="wp-studio-chip" aria-pressed={selected === capsule} onClick={() => onSelect(capsule)}>{capsuleName(capsule)}</button>
+                <button type="button" className="wp-studio-chip" aria-pressed={selected === capsule} onClick={() => onSelect(capsule)}><CapsuleLabel id={capsule} /></button>
               </li>)}
               {(bar[zone] ?? []).length === 0 && <li className="ws-muted wp-studio-drop">Drop here</li>}
             </ul>)}
@@ -410,9 +416,35 @@ function movedTo(bars: PresetBar[], capsule: string, target: string): PresetBar[
   return next;
 }
 
-/** The selected capsule: where it sits, Move to, and its settings. */
-function CapsuleInspector({ preset, capsule, changeFile, shared, save }: {
+/** `bars` with `capsule` moved one place earlier (`-1`) or later (`1`) within its zone. */
+function reordered(bars: PresetBar[], capsule: string, by: -1 | 1): PresetBar[] {
+  return bars.map((bar) => {
+    const next = { ...bar };
+    for (const zone of ZONES) {
+      const list = [...(bar[zone] ?? [])];
+      const at = list.indexOf(capsule);
+      if (at < 0 || at + by < 0 || at + by >= list.length) continue;
+      [list[at], list[at + by]] = [list[at + by], list[at]];
+      next[zone] = list;
+    }
+    return next;
+  });
+}
+
+/** A preset's override of one capsule, in a few words: "Lowest balance · 2 min". */
+function overrideText(values: Record<string, unknown>) {
+  return Object.entries(values).map(([field, value]) => {
+    if (field === "display") return AI_DISPLAYS.find((option) => option.value === value)?.label ?? String(value);
+    if (field === "intervalMinutes") return `${String(value)} min`;
+    if (Array.isArray(value)) return `${value.length} ${value.length === 1 ? "account" : "accounts"}`;
+    return String(value);
+  }).join(" · ");
+}
+
+/** The selected capsule: On, where it sits, Move to and reorder, the presets that use it, and its settings. */
+function CapsuleInspector({ preset, presets, capsule, changeFile, shared, save }: {
   preset: BarPresetSummary;
+  presets: BarPresetSummary[];
   capsule: string | null;
   changeFile: (request: NonNullable<BarSettingsRequest["presetFile"]>) => void;
   shared: Record<string, Record<string, unknown>>;
@@ -423,16 +455,42 @@ function CapsuleInspector({ preset, capsule, changeFile, shared, save }: {
       <p className="ws-muted">Select a capsule to change where it sits and how it shows.</p>
     </aside>;
   }
+  const name = capsuleName(capsule);
   const bars = preset.bars ?? [];
   const at = bars.flatMap((bar, index) => ZONES.filter((zone) => bar[zone]?.includes(capsule)).map((zone) => `${index}:${zone}`))[0] ?? "";
+  const zoneList = at ? bars[Number(at.split(":")[0])]?.[at.split(":")[1] as Zone] ?? [] : [];
+  const position = zoneList.indexOf(capsule);
   const places = bars.flatMap((bar, index) => ZONES.map((zone) => ({ value: `${index}:${zone}`, label: `${edgeName(bar.edge)} bar · ${zoneName(bar.edge, zone)}` })));
+  const setBars = (next: PresetBar[]) => changeFile({ action: "setBars", id: preset.id, bars: next });
+  const users = presets.filter((entry) => entry.id === preset.id ? Boolean(at) : entry.capsules?.includes(capsule));
   return <aside className="wp-studio-inspector" aria-label="Capsule settings">
-    <h3>{capsuleName(capsule)}</h3>
+    <div className="wp-inspector-head">
+      <h3><Icon name={CAPSULE_ICON[capsule] ?? "blank"} />{name}</h3>
+      <Switch label={`Show ${name} in ${preset.name}`} checked={Boolean(at)} disabled={preset.builtIn || bars.length === 0}
+        onChange={(on) => setBars(movedTo(bars, capsule, on ? "0:end" : ""))} />
+    </div>
     {preset.builtIn
       ? <p className="ws-muted">Duplicate this preset to change its settings.</p>
-      : <Dropdown label={`Move ${capsuleName(capsule)} to`} className="fit" value={at}
-        options={[...places, { value: "", label: "Remove from preset" }]}
-        onChange={(target) => changeFile({ action: "setBars", id: preset.id, bars: movedTo(bars, capsule, target) })} />}
+      : <div className="wp-inspector-move">
+        <Dropdown label={`Move ${name} to`} className="fit" value={at}
+          options={[...(at ? [] : [{ value: "", label: "Not in this preset" }]), ...places, ...(at ? [{ value: "", label: "Remove from preset" }] : [])]}
+          onChange={(target) => setBars(movedTo(bars, capsule, target))} />
+        <button type="button" className="btn sm" aria-label={`Move ${name} up`} disabled={position <= 0}
+          onClick={() => setBars(reordered(bars, capsule, -1))}><Icon name="up" /></button>
+        <button type="button" className="btn sm" aria-label={`Move ${name} down`} disabled={position < 0 || position >= zoneList.length - 1}
+          onClick={() => setBars(reordered(bars, capsule, 1))}><Icon name="down" /></button>
+      </div>}
+    <section className="wp-inspector-uses" aria-label={`Presets using ${name}`}>
+      <h4>In {users.length} {users.length === 1 ? "preset" : "presets"}</h4>
+      <ul>
+        {users.map((entry) => {
+          const own = entry.overrides?.[capsule];
+          return <li key={entry.id}><span>{entry.name}</span>
+            <span className="ws-muted">{own && Object.keys(own).length > 0 ? `Overrides · ${overrideText(own)}` : "Shared"}</span></li>;
+        })}
+      </ul>
+      <p className="ws-muted">A shared change reaches every preset marked Shared.</p>
+    </section>
     {capsule === "aiUsage" && <AiUsageCapsule key={preset.id} preset={preset} shared={shared.aiUsage ?? {}} save={save} />}
   </aside>;
 }
@@ -444,13 +502,21 @@ const STUDIO_TABS = [
 ] as const;
 
 /** One preset as its own page: the capsule list, its bars and the selected capsule's settings, or its glass, type and motion. */
-function PresetStudio({ preset, presets, status, save, onDone }: {
+function PresetStudio({ preset, presets, status, display, save, onDone, onDuplicate, onUse }: {
   preset: BarPresetSummary;
   presets: BarPresetSummary[];
   status: NonNullable<BarSettings["status"]>;
+  /** The display the editor was opened for, which Use preset asks about. */
+  display?: BarDisplayStatus;
   save: (request: BarSettingsRequest) => void;
   onDone: () => void;
+  onDuplicate: () => void;
+  onUse: (display: BarDisplayStatus, scope: Scope) => void;
 }) {
+  const [asking, setAsking] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [previewOn, setPreviewOn] = useState(display?.id);
+  const previewDisplay = status.displays.find((entry) => entry.id === previewOn) ?? display;
   const [tab, setTab] = useState<(typeof STUDIO_TABS)[number]["value"]>("bars");
   const [selected, setSelected] = useState<string | null>(null);
   const [catalogue, setCatalogue] = useState<number | null>(null);
@@ -459,16 +525,31 @@ function PresetStudio({ preset, presets, status, save, onDone }: {
     <section className="wp-studio" aria-label={`Preset ${preset.name}`}>
       <header className="wp-studio-head">
         <button type="button" className="btn sm" aria-label="Back to displays" onClick={onDone}><Icon name="back" /></button>
-        <h1>{preset.name}</h1>
+        {renaming !== null
+          ? <form className="wp-studio-rename" onSubmit={(event) => {
+            event.preventDefault();
+            if (renaming.trim()) changeFile({ action: "rename", id: preset.id, name: renaming.trim() });
+            setRenaming(null);
+          }}>
+            <input aria-label={`New name for ${preset.name}`} value={renaming} autoFocus onChange={(event) => setRenaming(event.currentTarget.value)}
+              onKeyDown={(event) => { if (event.key === "Escape") setRenaming(null); }} />
+            <button type="submit" className="btn sm" disabled={!renaming.trim()}>Save</button>
+          </form>
+          : <h1>{preset.name}</h1>}
+        {!preset.builtIn && renaming === null && <button type="button" className="btn sm" aria-label={`Rename ${preset.name}`}
+          onClick={() => setRenaming(preset.name)}><Icon name="edit" /></button>}
         {preset.builtIn && <span className="badge">Read-only</span>}
         <div className="wp-studio-tabs" role="group" aria-label="Preset sections">
           {STUDIO_TABS.map((option) => <button key={option.value} type="button" className="btn sm" aria-pressed={tab === option.value}
             onClick={() => setTab(option.value)}>{option.label}</button>)}
         </div>
-        <button type="button" className="btn sm" onClick={() => changeFile({ action: "duplicate", id: preset.id })}>
+        <button type="button" className="btn sm" onClick={onDuplicate}>
           {preset.builtIn ? "Duplicate to edit" : "Duplicate"}</button>
-        <button type="button" className="btn sm primary" onClick={onDone}>Done</button>
+        {display && <button type="button" className="btn sm primary" onClick={() => setAsking(true)}>Use preset</button>}
+        <button type="button" className="btn sm" onClick={onDone}>Done</button>
       </header>
+      {asking && display && <ScopeDialog name={preset.name} display={display} onCancel={() => setAsking(false)}
+        onEvery={() => { onUse(display, "every"); setAsking(false); }} onOnly={() => { onUse(display, "only"); setAsking(false); }} />}
       {preset.builtIn && <p className="ws-muted">Built-in presets are read-only. Duplicate this preset to change its settings.</p>}
       {tab === "bars" && <div className="wp-studio-columns">
         <div className="wp-studio-left">
@@ -476,8 +557,13 @@ function PresetStudio({ preset, presets, status, save, onDone }: {
             <button type="button" className="btn sm link" onClick={() => setCatalogue(0)}>Catalogue</button></div>
           <CapsuleCatalogue presets={presets} preset={preset} changeFile={changeFile} selected={selected} onSelect={setSelected} />
         </div>
-        <PresetBars preset={preset} changeFile={changeFile} selected={selected} onSelect={setSelected} onAddCapsule={setCatalogue} />
-        <CapsuleInspector preset={preset} capsule={selected} changeFile={changeFile} shared={status.shared ?? {}} save={save} />
+        <div className="wp-studio-middle">
+          <PresetPreview preset={preset} displays={status.displays} display={previewDisplay} onDisplay={setPreviewOn}
+            selected={selected} onSelect={setSelected} nameOf={capsuleName} />
+          <p className="ws-muted wp-studio-hint">Drag a capsule to a position or use Move to…</p>
+          <PresetBars preset={preset} changeFile={changeFile} selected={selected} onSelect={setSelected} onAddCapsule={setCatalogue} />
+        </div>
+        <CapsuleInspector preset={preset} presets={presets} capsule={selected} changeFile={changeFile} shared={status.shared ?? {}} save={save} />
       </div>}
       {catalogue !== null && <CatalogueDialog presets={presets} preset={preset} changeFile={changeFile} selected={selected}
         onSelect={setSelected} bar={catalogue} onClose={() => setCatalogue(null)} />}
@@ -532,8 +618,8 @@ function CapsuleCatalogue({ presets, preset, changeFile, selected, onSelect, add
           return [
             eyebrow && <li key={`${capsule.category}-eyebrow`} role="presentation" className="wp-capsule-eyebrow">{capsule.category}</li>,
             <li key={capsule.id} data-selected={selected === capsule.id || undefined}>
-              <span><button type="button" className="wp-studio-chip" aria-pressed={selected === capsule.id} onClick={() => onSelect(capsule.id)}>{capsule.label}</button>
-                {capsule.network && <span className="badge">Uses the network</span>}
+              <span><button type="button" className="wp-studio-chip" aria-pressed={selected === capsule.id} onClick={() => onSelect(capsule.id)}><CapsuleLabel id={capsule.id} /></button>
+                {capsule.network && <span className="wp-capsule-network">Uses the network</span>}
                 {preset.overridden?.includes(capsule.id) && <span className="wp-override-dot" title="Overridden in this preset" />}</span>
               <span className="ws-muted">In {count} {count === 1 ? "preset" : "presets"}
                 {overrides(capsule.id).length > 0 && <> · Overridden in {overrides(capsule.id).map((entry) => entry.name).join(", ")}</>}
@@ -607,13 +693,27 @@ export default function BarPage({ bar, saveStatus }: {
   const { status, save } = bar;
   const on = status?.enabled ?? false;
   const [editing, setEditing] = useState<string | null>(null);
+  const [editingFor, setEditingFor] = useState<string | undefined>(undefined);
   const [naming, setNaming] = useState(false);
   const open = on ? status?.barPresets?.find((preset) => preset.id === editing) : undefined;
+  const openPreset = (id: string, display?: string) => { setEditing(id); if (display !== undefined) setEditingFor(display); };
+  // Duplicate to edit and New preset open the copy in the editor.
+  const duplicate = (id: string, name?: string, display?: string) => void save({ presetFile: { action: "duplicate", id, ...(name ? { name } : {}) } })
+    .then((next) => { if (next?.created) openPreset(next.created, display); });
+  const applyPreset = (display: BarDisplayStatus, preset: string, scope: Scope) => {
+    if (scope === "only") { void save({ display: { id: display.id, preset } }); return; }
+    const kind = display.kind ?? (display.notched ? "notched" : "external");
+    if (status?.rules) void save({ rules: { ...status.rules, [kind]: preset } });
+    if (display.preset) void save({ display: { id: display.id, preset: "" } });
+  };
   if (open && status) {
+    const displays = status.displays;
+    const display = displays.find((entry) => entry.id === editingFor) ?? displays.find((entry) => entry.main) ?? displays[0];
     return (
       <div className="wp-page">
-        <PresetStudio key={open.id} preset={open} presets={status.barPresets ?? []} status={status}
-          save={(request) => void save(request)} onDone={() => setEditing(null)} />
+        <PresetStudio key={open.id} preset={open} presets={status.barPresets ?? []} status={status} display={display}
+          save={(request) => void save(request)} onDone={() => setEditing(null)}
+          onDuplicate={() => duplicate(open.id, undefined, display?.id)} onUse={(target, scope) => applyPreset(target, open.id, scope)} />
       </div>
     );
   }
@@ -635,8 +735,9 @@ export default function BarPage({ bar, saveStatus }: {
         <button type="button" className="btn sm" onClick={() => void save({ openMenuBarSettings: true })}>Open System Settings</button>
       </p>}
       {naming && <NewPresetDialog onClose={() => setNaming(false)}
-        onCreate={(name) => { void save({ presetFile: { action: "duplicate", id: "floating-bar", name } }); setNaming(false); }} />}
-      {on && status?.barPresets && <PresetsPage status={status} presets={status.barPresets} save={(request) => void save(request)} onOpen={setEditing} />}
+        onCreate={(name) => { duplicate("floating-bar", name); setNaming(false); }} />}
+      {on && status?.barPresets && <PresetsPage status={status} presets={status.barPresets} save={(request) => void save(request)}
+        onOpen={openPreset} onDuplicate={(id, display) => duplicate(id, undefined, display)} onUse={applyPreset} />}
     </div>
   );
 }

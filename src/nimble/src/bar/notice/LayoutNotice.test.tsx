@@ -56,6 +56,22 @@ describe("layout notice", () => {
     expect(bar.expansions()).toEqual([{ expanded: true }, { expanded: false }]);
   });
 
+  it("shows the new layout on a preset bar and asks for room for it", async () => {
+    const calls = mockCommands({
+      bar_state: () => ({ ...state("capsules"), display: { ...state("capsules").display, shape: {
+        side: "top", length: "floating", thickness: 36, margin: 8, radius: 12, align: "centre", finish: "plain",
+        start: ["workspaces"], centre: [], end: [],
+      } } }),
+      bar_notice_expand: () => null,
+    });
+    render(<BarWindow />);
+    await pass(0);
+    await change();
+    expect(notice()).toHaveAccessibleName("Layout: Accordion");
+    expect(notice()).toHaveAttribute("data-open");
+    expect(calls.filter(({ cmd }) => cmd === "bar_notice_expand").map(({ payload }) => payload)).toEqual([{ expanded: true }]);
+  });
+
   it("announces the new layout through a live region that is already on the bar", async () => {
     await openBar();
     const live = screen.getByRole("status");
