@@ -252,6 +252,7 @@ pub struct Focused {
 pub struct Context {
     pub paused: bool,
     pub desk_color: Option<String>,
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -310,16 +311,12 @@ struct Inner {
     sent: Vec<(String, HighlightState)>,
     #[cfg(any(not(target_os = "windows"), test))]
     mark_frame: Option<(Option<Rect>, u64)>,
-    #[cfg(target_os = "windows")]
     publish_seq: u64,
     native_window: Option<u64>,
-    /// Where the window manager really put each overlay, in desktop units.
     landed: Vec<(String, (f64, f64))>,
-    #[cfg(target_os = "macos")]
     layout: LayoutTransition,
 }
 
-#[cfg(target_os = "macos")]
 #[derive(Default)]
 struct LayoutTransition {
     active: usize,
@@ -327,7 +324,6 @@ struct LayoutTransition {
     hidden: bool,
 }
 
-#[cfg(target_os = "macos")]
 impl LayoutTransition {
     fn begin(&mut self) -> bool {
         self.active += 1;
@@ -348,36 +344,136 @@ impl LayoutTransition {
     }
 }
 
-#[cfg(target_os = "macos")]
 pub struct LayoutChange {
-    _private: (),
+    on_end: Option<Box<dyn FnOnce() + Send>>,
+    #[cfg(test)]
+    local: bool,
 }
 
-#[cfg(target_os = "macos")]
 impl Drop for LayoutChange {
     fn drop(&mut self) {
-        if lock().layout.end() {
-            macos::wake();
+        #[cfg(test)]
+        if self.local {
+            if let Some(on_end) = self.on_end.take() {
+                on_end();
+            }
+            return;
+        }
+        if lock().layout.end()
+            && let Some(on_end) = self.on_end.take()
+        {
+            on_end();
         }
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(test)]
+pub(crate) fn test_layout_change(on_end: impl FnOnce() + Send + 'static) -> LayoutChange {
+    LayoutChange {
+        on_end: Some(Box::new(on_end)),
+        local: true,
+    }
+}
+
 pub(crate) fn begin_layout_change<R: Runtime>(app: &AppHandle<R>) -> LayoutChange {
     let first = lock().layout.begin();
     if first {
         publish(app);
+        #[cfg(target_os = "windows")]
+        windows::clear_border();
+        #[cfg(target_os = "linux")]
+        if extension_draws() {
+            gnome::changed();
+        }
     }
-    LayoutChange { _private: () }
+    let handle = app.clone();
+    LayoutChange {
+        on_end: Some(Box::new(move || finish_layout_change(&handle))),
+        #[cfg(test)]
+        local: false,
+    }
 }
 
-#[cfg(target_os = "macos")]
-fn layout_refresh() -> Option<u64> {
+fn finish_layout_change<R: Runtime>(app: &AppHandle<R>) {
+    {
+        let mut inner = lock();
+        if !inner.running {
+            if inner.layout.ready().is_some() {
+                inner.layout.hidden = false;
+                inner.moving = false;
+            }
+            return;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        macos::wake();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = app;
+        windows::wake();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if extension_draws() {
+            let mut inner = lock();
+            if inner.layout.ready().is_some() {
+                inner.layout.hidden = false;
+                inner.moving = false;
+            }
+            drop(inner);
+            gnome::changed();
+        } else if x11::supported() {
+            x11::wake();
+        } else {
+            let resumed = {
+                let mut inner = lock();
+                if inner.layout.ready().is_some() {
+                    inner.layout.hidden = false;
+                    inner.moving = false;
+                    refresh_context(&mut inner, crate::manager::highlight_context);
+                    true
+                } else {
+                    false
+                }
+            };
+            if resumed {
+                publish(app);
+            }
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let resumed = {
+            let mut inner = lock();
+            if inner.layout.ready().is_some() {
+                inner.layout.hidden = false;
+                inner.moving = false;
+                true
+            } else {
+                false
+            }
+        };
+        if resumed {
+            publish(app);
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(super) fn layout_refresh() -> Option<u64> {
     lock().layout.ready()
 }
 
-#[cfg(target_os = "macos")]
-fn resume_layout<R: Runtime>(
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(super) fn layout_hidden() -> bool {
+    lock().layout.hidden
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(super) fn resume_layout<R: Runtime>(
     app: &AppHandle<R>,
     generation: u64,
     focused: Option<Focused>,
@@ -394,7 +490,21 @@ fn resume_layout<R: Runtime>(
     true
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(target_os = "windows")]
+pub(super) fn take_layout(generation: u64, focused: Option<Focused>) -> bool {
+    take_after_layout(
+        &mut lock(),
+        generation,
+        focused,
+        crate::manager::highlight_context,
+    )
+}
+
+#[cfg(target_os = "windows")]
+pub(super) fn publish_now<R: Runtime>(app: &AppHandle<R>) {
+    publish(app);
+}
+
 fn take_after_layout(
     inner: &mut Inner,
     generation: u64,
@@ -407,6 +517,7 @@ fn take_after_layout(
     let native = inner.native_window.take();
     take(inner, focused, context);
     inner.native_window = native;
+    inner.moving = false;
     inner.layout.hidden = false;
     true
 }
@@ -496,8 +607,7 @@ fn overlay_display(inner: &Inner, label: &str, display: Display) -> Display {
 }
 
 fn marked(inner: &Inner) -> bool {
-    #[cfg(target_os = "macos")]
-    if inner.layout.hidden {
+    if inner.layout.hidden || inner.context.hidden {
         return false;
     }
     let signal = signal(&inner.settings, inner.leader, inner.context.paused);
@@ -566,20 +676,42 @@ fn around(rect: Rect) -> Rect {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn apply_native_move(inner: &mut Inner, window: u64, rect: Rect) -> bool {
+    if inner.layout.hidden {
+        return false;
+    }
+    let Some(focused) = inner.focused.as_mut().filter(|f| f.window == window) else {
+        return false;
+    };
+    if focused.rect == rect {
+        return false;
+    }
+    focused.rect = rect;
+    inner.moving = true;
+    true
+}
+
 #[cfg(target_os = "macos")]
 fn moved_natively<R: Runtime>(app: &AppHandle<R>, window: u64, rect: Rect) {
-    {
-        let mut inner = lock();
-        let Some(focused) = inner.focused.as_mut().filter(|f| f.window == window) else {
-            return;
-        };
-        if focused.rect == rect {
-            return;
-        }
-        focused.rect = rect;
-        inner.moving = true;
+    if !apply_native_move(&mut lock(), window, rect) {
+        return;
     }
     publish(app);
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn should_apply_mark(
+    frame: Option<Rect>,
+    seq: u64,
+    current_frame: Option<(Option<Rect>, u64)>,
+    current_seq: u64,
+) -> bool {
+    if frame.is_none() {
+        current_frame.is_none_or(|(now, _)| now.is_none())
+    } else {
+        current_seq == seq
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -698,7 +830,7 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
     }
 
     #[cfg(not(target_os = "windows"))]
-    let (states, placement, current_mark, dark) = {
+    let (states, placement, current_mark, dark, seq) = {
         let mut inner = lock();
         let dark = is_dark();
         let mut states: Vec<(String, HighlightState)> = inner
@@ -744,18 +876,25 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
             inner.mark_frame = Some((frame, inner.serial));
             (frame, glide, inner.serial)
         });
-        (states, placement, current_mark, dark)
+        if placement.is_some() || !states.is_empty() {
+            inner.publish_seq += 1;
+        }
+        (states, placement, current_mark, dark, inner.publish_seq)
     };
     #[cfg(target_os = "macos")]
     {
         let mark_changed = states.iter().any(|(label, _)| label == MARK_LABEL);
         if placement.is_some() || mark_changed {
-            let (frame, glide, expected) = match placement {
-                Some((frame, glide, serial)) => (frame, glide, Some((frame, serial))),
-                None => (lock().mark_frame.and_then(|(frame, _)| frame), false, None),
+            let (frame, glide) = match placement {
+                Some((frame, glide, _)) => (frame, glide),
+                None => (lock().mark_frame.and_then(|(frame, _)| frame), false),
             };
             let render = move || {
-                if expected.is_none_or(|pair| lock().mark_frame == Some(pair)) {
+                let apply = {
+                    let current = lock();
+                    should_apply_mark(frame, seq, current.mark_frame, current.publish_seq)
+                };
+                if apply {
                     macos_overlay::place_and_render(frame, glide, current_mark.as_ref(), dark);
                 }
             };
@@ -768,7 +907,7 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
     }
     #[cfg(target_os = "linux")]
     {
-        let _ = (placement, current_mark);
+        let _ = (placement, current_mark, seq);
         if !states.is_empty() {
             let draw = move || linux_overlay::render(states, dark);
             if gtk::is_initialized_main_thread() {
@@ -780,7 +919,7 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
-        let _ = (states, placement, current_mark, dark);
+        let _ = (states, placement, current_mark, dark, seq);
     }
 }
 
@@ -820,10 +959,16 @@ fn take(
     match focused.as_ref() {
         Some(f) => match context(f.window) {
             Some(found) => inner.context = found,
-            None if changed => inner.context.desk_color = None,
+            None if changed => {
+                inner.context.desk_color = None;
+                inner.context.hidden = false;
+            }
             None => {}
         },
-        None => inner.context.desk_color = None,
+        None => {
+            inner.context.desk_color = None;
+            inner.context.hidden = false;
+        }
     }
     inner.focused = focused;
     true
@@ -886,6 +1031,9 @@ pub fn native_border<R: Runtime>(_app: &AppHandle<R>, focused: &Focused) -> Opti
 }
 
 fn native_for(inner: &Inner, focused: &Focused) -> Option<u32> {
+    if inner.layout.hidden || inner.context.hidden {
+        return None;
+    }
     let quiet = signal(&inner.settings, inner.leader, inner.context.paused).is_none();
     if quiet && shows(&inner.settings, Some(focused)) {
         native_color(&inner.settings)
@@ -1265,7 +1413,6 @@ mod tests {
         assert_eq!(value["hideWhileMoving"], json!(false));
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn the_mark_waits_for_the_last_layout_change_and_a_fresh_frame() {
         let mut inner = Inner {
@@ -1301,17 +1448,18 @@ mod tests {
 
         let latest = inner.layout.ready().unwrap();
         let settled = window(200.0);
+        inner.moving = true;
         assert!(take_after_layout(
             &mut inner,
             latest,
             Some(settled.clone()),
             context
         ));
+        assert!(!inner.moving);
         assert_eq!(mark_frame(&inner), Some(around(settled.rect)));
         assert_eq!(inner.native_window, Some(settled.window));
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn only_the_last_layout_change_to_finish_settles_the_mark() {
         let mut layout = LayoutTransition::default();
@@ -1322,22 +1470,102 @@ mod tests {
         assert!(!layout.end());
     }
 
+    #[test]
+    fn parked_window_and_active_layout_change_suppress_overlay_and_native_border() {
+        let focused = window(100.0);
+        let mut inner = Inner {
+            settings: HighlightSettings {
+                enabled: true,
+                width: 1,
+                color: "#336699".into(),
+                ..HighlightSettings::default()
+            },
+            ..Inner::default()
+        };
+        assert!(take(&mut inner, Some(focused.clone()), |_| {
+            Some(Context {
+                hidden: true,
+                ..Context::default()
+            })
+        }));
+        assert!(!marked(&inner));
+        assert_eq!(mark_frame(&inner), None);
+        assert_eq!(native_for(&inner, &focused), None);
+
+        assert!(take(&mut inner, Some(focused.clone()), |_| {
+            Some(Context::default())
+        }));
+        assert!(marked(&inner));
+        assert!(native_for(&inner, &focused).is_some());
+
+        inner.layout.begin();
+        assert!(!marked(&inner));
+        assert_eq!(native_for(&inner, &focused), None);
+    }
+
+    #[test]
+    fn native_moves_during_a_layout_change_do_not_mutate_focus_or_start_a_drag() {
+        let mut inner = Inner {
+            settings: on(),
+            focused: Some(window(100.0)),
+            ..Inner::default()
+        };
+        inner.layout.begin();
+        let parked = Rect {
+            x: 1439.0,
+            y: 899.0,
+            width: 800.0,
+            height: 600.0,
+        };
+        assert!(!apply_native_move(&mut inner, 7, parked));
+        assert!(!inner.moving);
+        assert_eq!(inner.focused.as_ref().unwrap().rect.x, 100.0);
+    }
+
+    #[test]
+    fn stale_mark_shows_are_skipped_while_hides_apply_when_hidden() {
+        let rect = Rect {
+            x: 10.0,
+            y: 20.0,
+            width: 500.0,
+            height: 400.0,
+        };
+        assert!(!should_apply_mark(Some(rect), 2, Some((None, 2)), 3));
+        assert!(should_apply_mark(Some(rect), 3, Some((Some(rect), 2)), 3));
+        assert!(should_apply_mark(None, 2, Some((None, 5)), 6));
+        assert!(!should_apply_mark(None, 2, Some((Some(rect), 3)), 4));
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn the_last_layout_change_to_finish_wakes_the_highlight_at_once() {
         let _wake = macos::WAKE.attach().expect("a run loop source");
-        lock().layout.begin();
-        lock().layout.begin();
-        let first = LayoutChange { _private: () };
-        let last = LayoutChange { _private: () };
+        let was_running = {
+            let mut inner = lock();
+            let was = inner.running;
+            inner.running = true;
+            inner.layout.begin();
+            inner.layout.begin();
+            was
+        };
+        let first = LayoutChange {
+            on_end: Some(Box::new(macos::wake)),
+            local: false,
+        };
+        let last = LayoutChange {
+            on_end: Some(Box::new(macos::wake)),
+            local: false,
+        };
         drop(first);
         assert!(lock().layout.ready().is_none());
         drop(last);
         let started = std::time::Instant::now();
         assert!(wake::run_until_woken(std::time::Duration::from_secs(5)));
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
-        assert!(lock().layout.ready().is_some());
-        lock().layout.hidden = false;
+        let mut inner = lock();
+        assert!(inner.layout.ready().is_some());
+        inner.layout.hidden = false;
+        inner.running = was_running;
     }
 
     #[test]
@@ -1689,6 +1917,7 @@ mod tests {
             Some(Context {
                 paused: false,
                 desk_color: Some("var(--c2)".into()),
+                hidden: false,
             })
         };
         let busy = |_| None;
@@ -1709,6 +1938,7 @@ mod tests {
             Some(Context {
                 paused: true,
                 desk_color: Some("var(--c2)".into()),
+                hidden: false,
             })
         };
         assert!(refresh_context(&mut inner, paused));

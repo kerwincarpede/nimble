@@ -2209,7 +2209,6 @@ pub trait Desktop: Send {
         Vec::new()
     }
     fn apply(&mut self, moves: &[Move]);
-    #[cfg(target_os = "macos")]
     fn layout_change(&self) -> Option<crate::highlight::LayoutChange> {
         None
     }
@@ -2232,26 +2231,29 @@ impl Desktop for Unsupported {
     fn apply(&mut self, _: &[Move]) {}
 }
 
-pub fn system_desktop(_app: &tauri::AppHandle) -> Box<dyn Desktop> {
+pub fn system_desktop(app: &tauri::AppHandle) -> Box<dyn Desktop> {
     #[cfg(target_os = "macos")]
     {
-        Box::new(macos::AxDesktop::new(_app.clone()))
+        Box::new(macos::AxDesktop::new(app.clone()))
     }
     #[cfg(windows)]
     {
-        Box::new(win32_desktop::Win32Desktop::new())
+        Box::new(win32_desktop::Win32Desktop::with_app(app.clone()))
     }
     #[cfg(target_os = "linux")]
     if x11_desktop::x11_session() {
-        x11_glide::follow_reduced_motion(_app);
-        return Box::new(x11_desktop::X11Desktop::new());
+        x11_glide::follow_reduced_motion(app);
+        return Box::new(x11_desktop::X11Desktop::with_app(app.clone()));
     }
     #[cfg(target_os = "linux")]
     if crate::wayland::manages() {
-        return Box::new(crate::wayland::desktop::WaylandDesktop::default());
+        return Box::new(crate::wayland::desktop::WaylandDesktop::with_app(
+            app.clone(),
+        ));
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
+        let _ = app;
         Box::new(Unsupported)
     }
 }
@@ -3533,7 +3535,6 @@ impl Tiler {
         }
         let focused_window = self.settled_focus(&mut observed, screens, config)?;
         let id = focused_window.id;
-        #[cfg(target_os = "macos")]
         let _accordion_focus_change;
         if action == CloseOthers {
             let Some(own) = self.engine.windows.get(&id).and_then(|w| w.tree.clone()) else {
@@ -3640,10 +3641,7 @@ impl Tiler {
             }
             if action != Fullscreen && self.engine.scrolls(&key) {
                 if let Some(target) = self.engine.edit_strip(action, &key, id, screens, config)? {
-                    #[cfg(target_os = "macos")]
-                    {
-                        _accordion_focus_change = self.desktop.layout_change();
-                    }
+                    _accordion_focus_change = self.desktop.layout_change();
                     self.desktop.focus(target)?;
                     self.engine.focus = Some(target);
                     self.engine.centre(&key, target);
@@ -3697,7 +3695,6 @@ impl Tiler {
                         tree.edit(action, id, area, gap, config.accordion_padding)?
                     {
                         let accordion = tree.has_accordion();
-                        #[cfg(target_os = "macos")]
                         if accordion {
                             _accordion_focus_change = self.desktop.layout_change();
                         }
@@ -3802,7 +3799,6 @@ impl Tiler {
         {
             return None;
         }
-        #[cfg(target_os = "macos")]
         let _accordion_focus_change = accordion.then(|| self.desktop.layout_change());
         self.desktop.focus(target).ok()?;
         self.engine.focus = Some(target);

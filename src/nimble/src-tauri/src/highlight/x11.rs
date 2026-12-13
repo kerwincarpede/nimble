@@ -49,8 +49,54 @@ x11rb::atom_manager! {
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+static WAKE_WRITE: Mutex<Option<RawFd>> = Mutex::new(None);
 static SHAPE: Mutex<Option<RustConnection>> = Mutex::new(None);
 static COMPOSITE: Mutex<Composite> = Mutex::new(Composite { known: None });
+
+struct WakePipe {
+    read: RawFd,
+    write: RawFd,
+}
+
+impl WakePipe {
+    fn open() -> Option<Self> {
+        let mut fds = [0; 2];
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC) } != 0 {
+            return None;
+        }
+        *lock(&WAKE_WRITE) = Some(fds[1]);
+        Some(Self {
+            read: fds[0],
+            write: fds[1],
+        })
+    }
+
+    fn drain(&self) {
+        let mut buf = [0u8; 64];
+        while unsafe { libc::read(self.read, buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
+    }
+}
+
+impl Drop for WakePipe {
+    fn drop(&mut self) {
+        let mut slot = lock(&WAKE_WRITE);
+        if *slot == Some(self.write) {
+            *slot = None;
+        }
+        drop(slot);
+        unsafe {
+            libc::close(self.read);
+            libc::close(self.write);
+        }
+    }
+}
+
+pub(super) fn wake() {
+    if let Some(fd) = *lock(&WAKE_WRITE) {
+        let byte = 1u8;
+        let _ = unsafe { libc::write(fd, (&raw const byte).cast(), 1) };
+    }
+}
 
 const IDLE_WAIT: Duration = Duration::from_millis(50);
 const COMPOSITE_REFRESH: Duration = Duration::from_secs(2);
@@ -167,6 +213,7 @@ pub(super) fn start<R: Runtime>(app: AppHandle<R>) {
 pub(super) fn stop() {
     if let Some(flag) = lock(&RUNNING).take() {
         flag.store(true, Ordering::SeqCst);
+        wake();
     }
 }
 
@@ -345,18 +392,31 @@ fn poll_millis(wait: Duration) -> i32 {
     micros.div_ceil(1000).min(i32::MAX as u128) as i32
 }
 
-fn wait_readable(fd: RawFd, wait: Duration) -> Result<()> {
-    let mut target = libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    let polled = unsafe { libc::poll(&raw mut target, 1, poll_millis(wait)) };
+fn wait_readable(fd: RawFd, wake_pipe: Option<&WakePipe>, wait: Duration) -> Result<()> {
+    let mut targets = [
+        libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: wake_pipe.map_or(-1, |pipe| pipe.read),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+    ];
+    let count = if wake_pipe.is_some() { 2 } else { 1 };
+    let polled = unsafe { libc::poll(targets.as_mut_ptr(), count, poll_millis(wait)) };
     if polled < 0 {
         let error = io::Error::last_os_error();
         if error.kind() != io::ErrorKind::Interrupted {
             return Err(error.into());
         }
+    }
+    if let Some(pipe) = wake_pipe
+        && targets[1].revents & libc::POLLIN != 0
+    {
+        pipe.drain();
     }
     Ok(())
 }
@@ -502,8 +562,9 @@ fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Re
         drag: Drag::default(),
         frames: FrameCache::default(),
     };
+    let wake_pipe = WakePipe::open();
     tracker.refresh_composite(Instant::now());
-    tracker.follow_active(app)?;
+    tracker.follow_active(app, super::layout_refresh())?;
     let fd = tracker.conn.stream().as_raw_fd();
     while !stop.load(Ordering::SeqCst) {
         let now = Instant::now();
@@ -548,19 +609,24 @@ fn track<R: Runtime>(app: &AppHandle<R>, display: &str, stop: &AtomicBool) -> Re
                 _ => {}
             }
         }
-        if refocus {
-            tracker.follow_active(app)?;
+        let layout = super::layout_refresh();
+        if refocus || layout.is_some() {
+            tracker.follow_active(app, layout)?;
         } else if changed {
             tracker.send(app);
         }
-        if heard {
+        if heard || layout.is_some() {
             continue;
         }
         tracker.conn.flush()?;
         let now = Instant::now();
         let composite = COMPOSITE_REFRESH
             .saturating_sub(now.saturating_duration_since(tracker.composite_checked));
-        wait_readable(fd, wait_time(tracker.drag.due_in(now), composite))?;
+        wait_readable(
+            fd,
+            wake_pipe.as_ref(),
+            wait_time(tracker.drag.due_in(now), composite),
+        )?;
     }
     if tracker.drag.reset().is_some() {
         super::report_drag(app, false);
@@ -618,17 +684,27 @@ impl Tracker {
         }
     }
 
-    fn follow_active<R: Runtime>(&mut self, app: &AppHandle<R>) -> Result<()> {
+    fn follow_active<R: Runtime>(&mut self, app: &AppHandle<R>, layout: Option<u64>) -> Result<()> {
         let client = self
             .values(self.root, self.atoms._NET_ACTIVE_WINDOW, AtomEnum::WINDOW)
             .first()
             .copied()
             .filter(|window| *window != NONE);
         let switched = self.active.map(|(active, _)| active) != client;
-        if switched && let Some(dragging) = self.drag.reset() {
+        if (switched || layout.is_some())
+            && let Some(dragging) = self.drag.reset()
+        {
             super::report_drag(app, dragging);
         }
-        self.send_for(app, client);
+        if let Some(generation) = layout {
+            let focused = self.focused_for(client);
+            if !super::resume_layout(app, generation, focused.clone()) {
+                return Ok(());
+            }
+            self.last = Some(focused);
+        } else {
+            self.send_for(app, client);
+        }
         let pid = self
             .last
             .as_ref()
@@ -718,6 +794,9 @@ impl Tracker {
     }
 
     fn send_for<R: Runtime>(&mut self, app: &AppHandle<R>, client: Option<Window>) {
+        if super::layout_hidden() {
+            return;
+        }
         let focused = self.focused_for(client);
         if let (Some(Some(before)), Some(now)) = (self.last.as_ref(), focused.as_ref())
             && before.window == now.window

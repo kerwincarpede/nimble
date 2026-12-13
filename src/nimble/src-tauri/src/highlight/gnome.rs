@@ -114,15 +114,22 @@ pub(super) fn start() {
         let mut shown: Option<Border> = None;
         let mut seen = u64::MAX;
         while !stop.load(Ordering::SeqCst) {
-            let settings = super::lock().settings.clone();
-            let focused = shell.focused().ok().filter(|id| *id != 0).and_then(|id| {
-                shell
-                    .windows()
-                    .ok()?
-                    .into_iter()
-                    .find(|window| window.id == id)
-            });
-            let next = border(&settings, focused.as_ref());
+            let (settings, hidden) = {
+                let inner = super::lock();
+                (inner.settings.clone(), inner.layout.hidden)
+            };
+            let next = if hidden {
+                None
+            } else {
+                let focused = shell.focused().ok().filter(|id| *id != 0).and_then(|id| {
+                    shell
+                        .windows()
+                        .ok()?
+                        .into_iter()
+                        .find(|window| window.id == id)
+                });
+                border(&settings, focused.as_ref())
+            };
             if next != shown {
                 let _ = match &next {
                     Some(b) => shell.highlight(Some(b.frame), b.width, b.radius, &b.colour),

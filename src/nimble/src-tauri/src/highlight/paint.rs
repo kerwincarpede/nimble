@@ -141,7 +141,7 @@ pub(crate) fn framed(rect: Rect, out: f64, within: Option<(f64, f64)>) -> Rect {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 pub(crate) fn lerp_rect(from: Rect, to: Rect, t: f64) -> Rect {
     let t = t.clamp(0.0, 1.0);
     let eased = 1.0 - (1.0 - t).powi(3);

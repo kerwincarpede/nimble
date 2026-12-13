@@ -61,6 +61,16 @@ pub(super) fn post_draw() {
     }
 }
 
+pub(super) fn wake() {
+    if let Some(id) = *lock(&THREAD) {
+        let _ = unsafe { PostThreadMessageW(id, WM_REFRESH, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+pub(super) fn clear_border() {
+    restore_border();
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
@@ -73,6 +83,7 @@ struct Sink {
     report: Box<dyn Fn(Option<Focused>)>,
     drag: Box<dyn Fn(bool)>,
     border: Box<BorderColor>,
+    publish: Box<dyn Fn()>,
     foreground: isize,
     last: Option<Option<Focused>>,
     identity: Identity,
@@ -170,11 +181,13 @@ fn run<R: Runtime>(app: AppHandle<R>) {
     let report_app = app.clone();
     let drag_app = app.clone();
     let border_app = app.clone();
+    let publish_app = app.clone();
     SINK.with_borrow_mut(|sink| {
         *sink = Some(Sink {
             report: Box::new(move |focused| super::report(&report_app, focused)),
             drag: Box::new(move |dragging| super::report_drag(&drag_app, dragging)),
             border: Box::new(move |focused| super::native_border(&border_app, focused)),
+            publish: Box::new(move || super::publish_now(&publish_app)),
             foreground: 0,
             last: None,
             identity: Identity::default(),
@@ -297,11 +310,22 @@ unsafe extern "system" fn on_event(
 }
 
 fn refresh(hwnd: HWND) {
+    let layout = super::layout_refresh();
+    if layout.is_none() && super::layout_hidden() {
+        restore_border();
+        super::report_native(false);
+        return;
+    }
     let focused = if hwnd.0.is_null() {
         None
     } else {
         describe(hwnd)
     };
+    if let Some(generation) = layout
+        && !super::take_layout(generation, focused.clone())
+    {
+        return;
+    }
     let border = focused.as_ref().and_then(|focused| {
         SINK.with_borrow(|sink| sink.as_ref().and_then(|sink| (sink.border)(focused)))
     });
@@ -314,15 +338,31 @@ fn refresh(hwnd: HWND) {
         BORDERED.store(hwnd.0 as isize, Ordering::SeqCst);
     }
     super::report_native(native);
+    let mut report_focus = None;
     SINK.with_borrow_mut(|sink| {
         if let Some(sink) = sink {
             sink.foreground = hwnd.0 as isize;
-            if sink.last.as_ref() != Some(&focused) {
+            if layout.is_some() {
+                sink.last = Some(focused);
+            } else if sink.last.as_ref() != Some(&focused) {
                 sink.last = Some(focused.clone());
-                (sink.report)(focused);
+                report_focus = Some(focused);
             }
         }
     });
+    if layout.is_some() {
+        SINK.with_borrow(|sink| {
+            if let Some(sink) = sink {
+                (sink.publish)();
+            }
+        });
+    } else if let Some(focused) = report_focus {
+        SINK.with_borrow(|sink| {
+            if let Some(sink) = sink {
+                (sink.report)(focused);
+            }
+        });
+    }
 }
 
 fn set_border(hwnd: HWND, color: u32) -> bool {

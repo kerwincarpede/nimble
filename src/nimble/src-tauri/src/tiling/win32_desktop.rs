@@ -106,8 +106,8 @@ pub(crate) struct Win32Desktop {
     /// Windows the last scan found filling their monitor without a frame.
     covering: BTreeSet<WindowId>,
     glides: Glides<Win32Glider>,
-    /// The tile each window was last seen on right after Nimble put it there.
     placed: BTreeMap<WindowId, Rect>,
+    app: Option<tauri::AppHandle>,
 }
 
 /// The documented virtual desktop manager, opened for one scan on the calling
@@ -154,6 +154,14 @@ impl Win32Desktop {
             glides: Glides::new(Win32Glider),
             placed: BTreeMap::new(),
             elevated_self: process_elevated(unsafe { GetCurrentProcess() }).unwrap_or(false),
+            app: None,
+        }
+    }
+
+    pub(crate) fn with_app(app: tauri::AppHandle) -> Self {
+        Self {
+            app: Some(app),
+            ..Self::new()
         }
     }
 
@@ -704,6 +712,10 @@ impl Desktop for Win32Desktop {
             self.apply(&instant);
         }
         self.glides.run(Landed);
+    }
+
+    fn layout_change(&self) -> Option<crate::highlight::LayoutChange> {
+        self.app.as_ref().map(crate::highlight::begin_layout_change)
     }
 
     fn apply(&mut self, moves: &[Move]) {

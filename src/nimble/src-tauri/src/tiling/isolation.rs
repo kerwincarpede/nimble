@@ -675,6 +675,12 @@ impl Isolation {
         self.parked.keys().copied().collect()
     }
 
+    pub(crate) fn is_parked_native(&self, window: u64) -> bool {
+        self.parked
+            .values()
+            .any(|entry| u64::from(entry.identity.number) == window)
+    }
+
     pub(crate) fn forget_closed(
         &mut self,
         desktop: &mut dyn Desktop,
@@ -931,7 +937,7 @@ impl Isolation {
         let hiding = desktop.hiding();
         let parks = hiding == Hiding::Park;
         let mut next = self.parked.clone();
-        let mut changes = Vec::new();
+        let mut reveals = Vec::new();
         for (&id, entry) in &self.parked {
             let Some(desk) = view.members.get(&id) else {
                 continue;
@@ -944,7 +950,7 @@ impl Isolation {
             }
             if let Some((_, before)) = desktop.resolve_isolation(&entry.identity)? {
                 if !parks || hidden(before, &topology) {
-                    changes.push(Transition {
+                    reveals.push(Transition {
                         identity: entry.identity.clone(),
                         before,
                         after: entry.activation,
@@ -969,6 +975,7 @@ impl Isolation {
         let stale = desktop.stale();
         let mut new_entries = Vec::new();
         let mut skipped = BTreeMap::new();
+        let mut hides = Vec::new();
         for (window, unparked) in windows
             .iter()
             .map(|window| (window, false))
@@ -1058,7 +1065,7 @@ impl Isolation {
             if !visible {
                 next.insert(window.id, entry);
             }
-            changes.push(Transition {
+            let transition = Transition {
                 identity,
                 before,
                 after,
@@ -1067,8 +1074,15 @@ impl Isolation {
                 } else {
                     Visibility::Minimise
                 },
-            });
+            };
+            if visible {
+                reveals.push(transition);
+            } else {
+                hides.push(transition);
+            }
         }
+        let mut changes = hides;
+        changes.extend(reveals);
         let now = desktop.isolation_topology()?;
         if now != topology {
             return Err(
@@ -1665,6 +1679,25 @@ mod tests {
         minimised: Option<BTreeSet<WindowId>>,
         refuse_minimise: Option<WindowId>,
         lookups: BTreeMap<WindowId, usize>,
+        visible_snapshots: Vec<BTreeSet<WindowId>>,
+    }
+
+    impl Fake {
+        fn record_visible(&mut self) {
+            let visible = self
+                .frames
+                .iter()
+                .filter(|&(id, frame)| {
+                    !self
+                        .minimised
+                        .as_ref()
+                        .is_some_and(|windows| windows.contains(id))
+                        && !hidden(*frame, &self.topology)
+                })
+                .map(|(&id, _)| id)
+                .collect();
+            self.visible_snapshots.push(visible);
+        }
     }
 
     impl Desktop for Fake {
@@ -1693,6 +1726,7 @@ mod tests {
             } else {
                 windows.remove(&id);
             }
+            self.record_visible();
             Ok(())
         }
 
@@ -1740,6 +1774,7 @@ mod tests {
                 if !parking && let Some(topology) = self.change_topology_after_undo.take() {
                     self.topology = topology;
                 }
+                self.record_visible();
             }
         }
 
@@ -2937,5 +2972,116 @@ mod tests {
         let hidden = parking_frame(rect(0, 0, 400, 300), topology[0], &topology).unwrap();
         assert_eq!(hidden.y, 599);
         assert!(blocked_area(hidden, 1, &topology) > 0);
+    }
+
+    fn two_occupied_desks_on_display_a() -> (Fake, Vec<Observed>, Vec<Screen>, DeskView) {
+        let screens = vec![
+            screen("A", rect(0, 20, 1000, 600), true),
+            screen("B", rect(-300, 50, 300, 500), false),
+        ];
+        let windows = vec![
+            window(1, 0, 25),
+            window(2, 500, 25),
+            window(3, 0, 25),
+            window(4, 500, 25),
+        ];
+        let fake = Fake {
+            frames: windows.iter().map(|w| (w.id, w.frame)).collect(),
+            topology: vec![(1, rect(0, 0, 1000, 640)), (2, rect(-300, 0, 300, 550))],
+            ..Fake::default()
+        };
+        let desks = DeskView {
+            members: [
+                (1, "1".into()),
+                (2, "1".into()),
+                (3, "2".into()),
+                (4, "2".into()),
+            ]
+            .into(),
+            displays: [("1".into(), "A".into()), ("2".into(), "A".into())].into(),
+            selected: [("A".into(), "2".into())].into(),
+            ..DeskView::default()
+        };
+        (fake, windows, screens, desks)
+    }
+
+    fn assert_no_overlap(snapshots: &[BTreeSet<WindowId>]) {
+        for visible in snapshots {
+            let from_one = visible.contains(&1) || visible.contains(&2);
+            let from_two = visible.contains(&3) || visible.contains(&4);
+            assert!(
+                !(from_one && from_two),
+                "both workspaces were visible at once: {visible:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn switching_workspaces_hides_outgoing_windows_before_revealing_incoming_parked_windows() {
+        let (mut fake, windows, screens, mut desks) = two_occupied_desks_on_display_a();
+        let dir = tempfile::tempdir().unwrap();
+        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        assert_eq!(isolation.parked_ids(), [1, 2].into());
+
+        fake.visible_snapshots.clear();
+        desks.selected.insert("A".into(), "1".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        assert_no_overlap(&fake.visible_snapshots);
+        assert_eq!(isolation.parked_ids(), [3, 4].into());
+
+        fake.visible_snapshots.clear();
+        desks.selected.insert("A".into(), "2".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        assert_no_overlap(&fake.visible_snapshots);
+        assert_eq!(isolation.parked_ids(), [1, 2].into());
+    }
+
+    #[test]
+    fn switching_workspaces_hides_outgoing_windows_before_revealing_incoming_minimised_windows() {
+        let (mut fake, windows, screens, mut desks) = two_occupied_desks_on_display_a();
+        fake.minimised = Some(BTreeSet::new());
+        let dir = tempfile::tempdir().unwrap();
+        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        assert_eq!(fake.minimised, Some([1, 2].into()));
+
+        fake.visible_snapshots.clear();
+        desks.selected.insert("A".into(), "1".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        assert_no_overlap(&fake.visible_snapshots);
+        assert_eq!(fake.minimised, Some([3, 4].into()));
+
+        fake.visible_snapshots.clear();
+        desks.selected.insert("A".into(), "2".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        assert_no_overlap(&fake.visible_snapshots);
+        assert_eq!(fake.minimised, Some([1, 2].into()));
+    }
+
+    #[test]
+    fn parked_native_lookup_matches_native_window_number() {
+        let (mut fake, windows, screens, desks) = two_occupied_desks_on_display_a();
+        let dir = tempfile::tempdir().unwrap();
+        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        assert!(isolation.is_parked_native(1));
+        assert!(isolation.is_parked_native(2));
+        assert!(!isolation.is_parked_native(3));
+        assert!(!isolation.is_parked_native(4));
+    }
+
+    #[test]
+    fn rolling_back_a_failed_switch_re_hides_incoming_windows_before_restoring_outgoing_ones() {
+        let (mut fake, windows, screens, mut desks) = two_occupied_desks_on_display_a();
+        let dir = tempfile::tempdir().unwrap();
+        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+
+        fake.visible_snapshots.clear();
+        fake.reject_undo = Some(2);
+        desks.selected.insert("A".into(), "1".into());
+        assert!(switch(&mut isolation, &mut fake, &windows, &screens, &desks).is_err());
+        assert_no_overlap(&fake.visible_snapshots);
     }
 }
