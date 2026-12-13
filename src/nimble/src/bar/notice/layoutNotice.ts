@@ -3,7 +3,6 @@ import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../api";
 import type { NotchOutline } from "../notchPath";
 
 export const DEFAULT_LAYOUT_NOTICE: LayoutNoticeSettings = { enabled: true, style: "drop", stayMs: 1200 };
-export const NOTICE_STAYS = [800, 1200, 1800] as const;
 
 const OPEN_MS = 187;
 const CLOSE_MS = 140;

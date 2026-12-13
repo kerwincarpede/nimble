@@ -1,12 +1,12 @@
-import { useId, useState, type ReactNode } from "react";
-import { Segmented, Switch } from "../app/controls";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fader, Switch } from "../app/controls";
 import { hasMenuBar, useHost } from "../app/platform";
 import { AiUsageChoices } from "../bar/AiUsageAccounts";
 import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../bar/api";
 import BarPreview, { type BarNumbers } from "../bar/BarPreview";
 import EditLook from "../bar/EditLook";
 import { Icon } from "../app/icons";
-import { DEFAULT_LAYOUT_NOTICE, NOTICE_STAYS } from "../bar/notice/layoutNotice";
+import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
 import { DEFAULT_PRESET, storedPreset } from "../bar/preset";
 import { Card, PageHead } from "./PageParts";
 import type { BarSettings } from "./useBarSettings";
@@ -30,13 +30,42 @@ function NoticePicture({ style }: { style: LayoutNoticeStyle }) {
   </span>;
 }
 
+const STAY = { min: 500, max: 5000, step: 100 };
+const STAY_SAVE_DELAY = 300;
+
+function StaysFor({ value, onChange }: { value: number; onChange: (stayMs: number) => void }) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const pending = useRef<number | null>(null);
+  const commit = useRef(onChange);
+  useEffect(() => { commit.current = onChange; });
+  useEffect(() => () => {
+    window.clearTimeout(timer.current);
+    if (pending.current !== null) commit.current(pending.current);
+  }, []);
+  const change = (stayMs: number) => {
+    setDraft(stayMs);
+    pending.current = stayMs;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      pending.current = null;
+      setDraft(null);
+      commit.current(stayMs);
+    }, STAY_SAVE_DELAY);
+  };
+  return <div className="wp-field ln-stays"><span>Stays for</span>
+    <Fader label="Stays for" min={STAY.min} max={STAY.max} step={STAY.step} tick={500} major={1000}
+      value={Math.min(STAY.max, Math.max(STAY.min, draft ?? value))} onChange={change} />
+  </div>;
+}
+
 function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onChange: (next: LayoutNoticeSettings) => void }) {
   const group = useId();
   return (
     <Card id="ws-bar-notice" title="Layout changes"
       tools={<Switch label="Show layout changes" checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />}>
       <p className="ws-muted">Show the new layout at the notch when a Workspace changes layout.</p>
-      {value.enabled && <div className="wp-two">
+      {value.enabled && <>
         <fieldset className="wp-field ln-styles" role="radiogroup" aria-label="Style">
           <legend>Style</legend>
           <div className="ln-choices">
@@ -48,11 +77,8 @@ function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onCha
           </div>
           <small className="ws-muted">{NOTICE_STYLES.find((style) => style.value === value.style)?.text}</small>
         </fieldset>
-        <div className="wp-field"><span>Stays for</span>
-          <Segmented label="Stays for" size="sm" value={String(value.stayMs)} options={NOTICE_STAYS.map((ms) => ({ value: String(ms), label: `${ms / 1000} s` }))}
-            onChange={(stayMs) => onChange({ ...value, stayMs: Number(stayMs) })} />
-        </div>
-      </div>}
+        <StaysFor value={value.stayMs} onChange={(stayMs) => onChange({ ...value, stayMs })} />
+      </>}
     </Card>
   );
 }
