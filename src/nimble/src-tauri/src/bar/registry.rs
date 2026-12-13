@@ -503,6 +503,7 @@ pub(super) fn tab_label(id: &str) -> String {
 
 pub(super) fn has_workspace_tab(display: &Display) -> bool {
     display.bar == 0
+        && display.shape.is_none()
         && Layout::parse(display.layout).is_some_and(Layout::is_rail)
         && super::shows_workspaces(&display.widgets)
 }
@@ -598,6 +599,7 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         window_sides: None,
         bar: 0,
         area: [0.0; 4],
+        shape: None,
     };
     (
         label(id),
@@ -1121,6 +1123,7 @@ mod tests {
             window_sides: None,
             bar: 0,
             area: [0.0; 4],
+            shape: None,
         };
         let mut tab = rail.clone();
         tab.layout = Layout::NotchTab.name();
@@ -1224,6 +1227,7 @@ mod tests {
                 window_sides: None,
                 bar: 0,
                 area: [0.0; 4],
+                shape: None,
             };
         let mut registry = Registry::default();
         registry.panels.insert(

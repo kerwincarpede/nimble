@@ -1,11 +1,7 @@
-import { useRef, useState } from "react";
 import { Switch } from "../app/controls";
-import Dropdown from "../app/Dropdown";
-import { Grip, Icon } from "../app/icons";
+import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
-import type { BarDisplayStatus } from "../bar/api";
-import BarPreview, { type BarNumbers } from "../bar/BarPreview";
-import { arrangeWidgets, barLayouts, canMoveWidget, groupChoices, moveWidget, placeWidget, setWidgetEnabled, shownLayout } from "../bar/widgets";
+import type { BarNumbers } from "../bar/BarPreview";
 import type { ManagementStatus, NamedWorkspace, WorkspaceLayout } from "./api";
 import GapDiagram from "./GapDiagram";
 import LayoutPicker from "./LayoutPicker";
@@ -105,23 +101,21 @@ export function DisplayGapsCard({ display, known, tiling, save }: {
   );
 }
 
-export function DisplayBarCard({ display, bar, workspaces, flash, onOpen }: {
+export function DisplayBarCard({ display, bar, flash, onOpen }: {
   display: { id: string; name: string };
   bar: BarSettings;
-  workspaces: BarNumbers;
+  workspaces?: BarNumbers;
   flash: number;
   onOpen: (page: Page) => void;
 }) {
-  const { platform, wayland } = useHost();
-  const drag = useRef<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
   const settings = bar.status?.displays.find((entry) => entry.id === display.id);
   const glow = flash > 0 && <i key={flash} className="wp-flash" aria-hidden="true" />;
+  const open = <div><button type="button" className="btn" onClick={() => onOpen({ kind: "bar" })}>Open Workspace bar</button></div>;
   if (bar.status && !bar.status.enabled) return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3}>
       {glow}
       <p className="ws-muted">Off on every display.</p>
-      <div><button type="button" className="btn" onClick={() => onOpen({ kind: "bar" })}>Open Workspace bar</button></div>
+      {open}
     </Card>
   );
   if (!settings) return (
@@ -130,52 +124,15 @@ export function DisplayBarCard({ display, bar, workspaces, flash, onOpen }: {
       <p className="ws-muted">{bar.status ? "This display hasn’t reported its bar yet." : "Loading…"}</p>
     </Card>
   );
-  const choices = arrangeWidgets(settings.widgets);
-  const save = (change: Partial<Pick<BarDisplayStatus, "layout" | "widgets">>) => void bar.save({ display: { id: display.id, ...change } });
+  // The display's bar comes from its preset; the Workspace bar page sets
+  // which preset each display uses and what each one shows.
+  const id = settings.preset ?? settings.showing;
+  const preset = bar.status?.barPresets?.find((entry) => entry.id === id);
   return (
-    <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3} className="wp-display-bar"
-      tools={<Dropdown label={`Bar layout on ${display.name}`} className="fit" value={shownLayout(settings.layout)} options={barLayouts(platform, wayland)}
-        onChange={(value) => {
-          const layout = barLayouts(platform, wayland).find((entry) => entry.value === value)?.value;
-          if (layout) save({ layout });
-        }} />}>
+    <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3} className="wp-display-bar">
       {glow}
-      <div className="wp-look-pv">
-        <BarPreview values={bar.look.values} notched={settings.notched} layout={settings.layout} size="strip" workspaces={workspaces}
-          readings={choices.filter((choice) => choice.enabled).map((choice) => choice.id)} />
-      </div>
-      <ul className="wp-rds" aria-label={`Readings on ${display.name}`}>
-        {groupChoices(choices).flatMap(({ choices: side }) => side.map(({ id, label, enabled }) => (
-          <li key={id} className={`wp-rd${enabled ? "" : " off"}${over === id ? " drop" : ""}`} draggable={side.length > 1}
-            onDragStart={(event) => {
-              drag.current = id;
-              event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("text/plain", id);
-            }}
-            onDragOver={(event) => {
-              if (!drag.current || !side.some((choice) => choice.id === drag.current)) return;
-              event.preventDefault();
-              setOver(id);
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              const from = drag.current;
-              if (from && from !== id && side.some((choice) => choice.id === from)) save({ widgets: placeWidget(choices, from, id) });
-              drag.current = null;
-              setOver(null);
-            }}
-            onDragEnd={() => { drag.current = null; setOver(null); }}>
-            <span className="ws-act-grip" aria-hidden="true">{side.length > 1 && <Grip />}</span>
-            <span>{label}</span>
-            <button type="button" className="icon-btn" disabled={!canMoveWidget(choices, id, -1)} aria-label={`Move ${label} earlier on ${display.name}`} title="Move earlier"
-              onClick={() => save({ widgets: moveWidget(choices, id, -1) })}><Icon name="up" /></button>
-            <button type="button" className="icon-btn" disabled={!canMoveWidget(choices, id, 1)} aria-label={`Move ${label} later on ${display.name}`} title="Move later"
-              onClick={() => save({ widgets: moveWidget(choices, id, 1) })}><Icon name="down" /></button>
-            <Switch label={`Show ${label} on ${display.name}`} checked={enabled}
-              onChange={(next) => save({ widgets: setWidgetEnabled(choices, id, next) })} />
-          </li>
-        )))}
-      </ul>
+      <p>{preset ? <>Uses <b>{preset.name}</b>{settings.preset ? " on this display." : ", from its display rule."}</> : "Uses its display rule."}</p>
+      {open}
     </Card>
   );
 }

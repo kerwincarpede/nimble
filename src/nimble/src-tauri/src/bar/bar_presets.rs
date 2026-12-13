@@ -172,7 +172,7 @@ fn bar(edge: Edge, length: Length, thickness: u32) -> Bar {
         length,
         thickness,
         start: names(&["workspaces", "frontApp"]),
-        end: names(&["battery", "volume", "clock"]),
+        end: names(&["cpu", "memory", "aiUsage", "volume", "clock"]),
         ..Bar::default()
     }
 }
@@ -181,7 +181,7 @@ fn side(edge: Edge, length: Length) -> Bar {
     Bar {
         start: names(&["workspaces"]),
         centre: names(&["frontApp"]),
-        end: names(&["cpu", "memory", "volume", "clock"]),
+        end: names(&["cpu", "aiUsage", "volume", "clock"]),
         fallback: Fallback::Left,
         ..bar(edge, length, 44)
     }

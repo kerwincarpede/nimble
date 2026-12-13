@@ -81,6 +81,10 @@ pub(crate) struct Display {
     /// carries the display's Workspace tab.
     #[serde(skip)]
     bar: usize,
+    /// How the bar window draws this bar from its preset: its edge, length,
+    /// size and zones. `None` keeps the bar's own layout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shape: Option<screens::Shape>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

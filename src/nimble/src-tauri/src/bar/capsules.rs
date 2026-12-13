@@ -195,7 +195,7 @@ mod tests {
         notch
             .overrides
             .insert(AI_USAGE.into(), toml::toml! { intervalMinutes = 2 });
-        let mut strip = preset("strip");
+        let mut strip = preset("centre-pill");
         strip
             .overrides
             .insert(AI_USAGE.into(), toml::toml! { intervalMinutes = 1 });

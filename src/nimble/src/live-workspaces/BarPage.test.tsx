@@ -55,55 +55,30 @@ it("reads the macOS preference and persists the Workspace bar switch", async () 
   expect(calls).toContainEqual({ cmd: "bar_settings", payload: { enabled: true } });
 });
 
-it("saves each display's layout, readings and their order on its own", async () => {
+it("shows each display's bar preset and leaves its capsules to the preset", async () => {
   const user = userEvent.setup();
   const onOpen = vi.fn();
-  const widgets = [{ id: "frontApp", enabled: true }, { id: "workspaces", enabled: true }, { id: "cpu", enabled: true }, { id: "memory", enabled: true },
-    { id: "ai", enabled: false }, { id: "battery", enabled: true }, { id: "volume", enabled: true }, { id: "clock", enabled: true }];
   const displays = [
-    { id: "built-in", name: "Built-in Display", notched: true, layout: "auto" as const, widgets },
-    { id: "external", name: "Studio Display", notched: false, layout: "rail-left" as const, widgets },
+    { id: "built-in", name: "Built-in Display", notched: true, layout: "auto" as const, widgets: [], showing: "notch" },
+    { id: "external", name: "Studio Display", notched: false, layout: "auto" as const, widgets: [], preset: "left-rail", showing: "left-rail" },
   ];
-  const calls = mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays }) });
+  const barPresets = [
+    { id: "notch", name: "Notch", builtIn: true },
+    { id: "left-rail", name: "Left rail", builtIn: true },
+  ];
+  mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays, barPresets }) });
   render(page(onOpen));
-  const layout = await screen.findByRole("combobox", { name: "Bar layout on Studio Display" });
-  expect(layout).toHaveTextContent("Left rail");
-  expect(screen.getByRole("combobox", { name: "Bar layout on Built-in Display" })).toHaveTextContent("Capsules");
-  await choose(user, layout, "Centre wing");
-  const sent = (display: object) => ({ cmd: "bar_settings", payload: { display: { id: "external", ...display } } });
-  await waitFor(() => expect(calls).toContainEqual(sent({ layout: "centre-wing" })));
-
-  await user.click(screen.getByRole("switch", { name: "Show Workspaces on Studio Display" }));
-  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: widgets.map((widget) => widget.id === "workspaces" ? { ...widget, enabled: false } : widget) })));
-  expect(screen.getByRole("button", { name: "Move Front app earlier on Studio Display" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Move Workspaces later on Studio Display" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Move Memory later on Studio Display" })).toBeEnabled();
-  const [frontApp, workspaces, cpu, memory, ai, battery, volume, clock] = widgets;
-  await user.click(screen.getByRole("button", { name: "Move Front app later on Studio Display" }));
-  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [ai, frontApp, workspaces, cpu, memory, battery, volume, clock] })));
-  await user.click(screen.getByRole("button", { name: "Move Memory earlier on Studio Display" }));
-  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [frontApp, ai, workspaces, memory, cpu, battery, volume, clock] })));
-
-  const rows = within(screen.getByRole("list", { name: "Readings on Studio Display" })).getAllByRole("listitem");
-  expect(rows.map((item) => item.textContent)).toEqual(["Front app", "AI usage", "Workspaces", "CPU", "Memory", "Battery", "Volume", "Clock"]);
-  const dataTransfer = { effectAllowed: "", setData: vi.fn() };
-  fireEvent.dragStart(rows[3], { dataTransfer });
-  fireEvent.dragOver(rows[5], { dataTransfer });
-  fireEvent.drop(rows[5], { dataTransfer });
-  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [frontApp, ai, workspaces, memory, battery, cpu, volume, clock] })));
-  const before = calls.length;
-  fireEvent.dragStart(rows[0], { dataTransfer });
-  fireEvent.dragOver(rows[4], { dataTransfer });
-  fireEvent.drop(rows[4], { dataTransfer });
-  await user.click(screen.getByRole("switch", { name: "Show Clock on Studio Display" }));
-  await waitFor(() => expect(calls.slice(before).filter((call) => call.cmd === "bar_settings" && JSON.stringify(call.payload).includes("widgets"))).toHaveLength(1));
-
-  expect(screen.queryByRole("region", { name: "Layout and readings" })).toBeNull();
+  expect(await screen.findByText(/on this display/)).toHaveTextContent("Uses Left rail on this display.");
+  expect(screen.getByText(/from its display rule/)).toHaveTextContent("Uses Notch, from its display rule.");
+  expect(screen.queryByRole("combobox", { name: /Bar layout on/ })).toBeNull();
+  expect(screen.queryByRole("list", { name: /Readings on/ })).toBeNull();
+  await user.click(screen.getAllByRole("button", { name: "Open Workspace bar" })[0]);
+  expect(onOpen).toHaveBeenCalledWith({ kind: "bar" });
 });
 
 it("keeps quick changes made before the first one is saved, and writes them one at a time", async () => {
   const user = userEvent.setup();
-  let displays = [{ id: "built-in", name: "Built-in Display", notched: true, layout: "auto" as const, widgets: [] as { id: string; enabled: boolean }[] }];
+  const displays = [{ id: "built-in", name: "Built-in Display", notched: true, layout: "auto" as const, widgets: [] as { id: string; enabled: boolean }[] }];
   let layoutNotice = { enabled: true, style: "drop" as "drop" | "bar" | "all", stayMs: 1200 };
   const open: (() => void)[] = [];
   let writing = 0;
@@ -115,25 +90,18 @@ it("keeps quick changes made before the first one is saved, and writes them one 
       await new Promise<void>((resolve) => open.push(resolve));
       writing -= 1;
     }
-    const { widgets } = request.display ?? {};
-    if (widgets) displays = displays.map((display) => ({ ...display, widgets }));
     layoutNotice = request.layoutNotice ?? layoutNotice;
     return { enabled: true, menuBarAutoHide: true, displays, layoutNotice };
   } });
   render(page());
-  await user.click(await screen.findByRole("switch", { name: "Show CPU on Built-in Display" }));
-  await user.click(screen.getByRole("switch", { name: "Show Memory on Built-in Display" }));
-  await user.click(screen.getByRole("radio", { name: "All layouts" }));
+  await user.click(await screen.findByRole("radio", { name: "All layouts" }));
   fireEvent.change(screen.getByRole("slider", { name: "Stays for" }), { target: { value: "1800" } });
-  expect(screen.getByRole("switch", { name: "Show CPU on Built-in Display" })).not.toBeChecked();
-  for (let write = 0; write < 4; write += 1) {
+  for (let write = 0; write < 2; write += 1) {
     await waitFor(() => expect(open).toHaveLength(write + 1));
     await act(async () => open[write]());
   }
   expect(most).toBe(1);
-  expect(displays[0].widgets.filter((widget) => !widget.enabled).map((widget) => widget.id)).toEqual(["cpu", "memory", "ai"]);
   expect(layoutNotice).toEqual({ enabled: true, style: "all", stayMs: 1800 });
-  expect(screen.getByRole("switch", { name: "Show Memory on Built-in Display" })).not.toBeChecked();
 });
 
 it("turns layout changes off and on, and picks their style and how long they stay", async () => {
@@ -350,7 +318,7 @@ it("shows Default without re-rendering forever when the status lists no presets"
   errors.mockRestore();
 });
 
-it("offers rails on X11, where the bar can sit on any edge, and leaves out the macOS menu bar", async () => {
+it("leaves out the macOS menu bar on X11", async () => {
   const displays = [{ id: "DP-1", name: "DP-1", notched: false, layout: "auto" as const, widgets: [] }];
   mockCommands({
     bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays }),
@@ -360,15 +328,11 @@ it("offers rails on X11, where the bar can sit on any edge, and leaves out the m
       {page()}
     </HostContext.Provider>,
   );
-  const user = userEvent.setup();
-  await user.click(await screen.findByRole("combobox", { name: "Bar layout on DP-1" }));
-  const layouts = within(screen.getByRole("listbox", { name: "Bar layout on DP-1" }));
-  expect(layouts.getByRole("option", { name: "Left rail" })).toBeVisible();
-  expect(layouts.getByRole("option", { name: "Right rail" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Open Workspace bar" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
 });
 
-it("offers only top-edge layouts on Wayland and leaves out the macOS menu bar", async () => {
+it("leaves out the macOS menu bar on Wayland", async () => {
   const displays = [{ id: "DP-1", name: "DP-1", notched: false, layout: "auto" as const, widgets: [] }];
   mockCommands({
     bar_settings: () => ({ enabled: true, menuBarAutoHide: false, displays }),
@@ -378,11 +342,7 @@ it("offers only top-edge layouts on Wayland and leaves out the macOS menu bar", 
       {page()}
     </HostContext.Provider>,
   );
-  const user = userEvent.setup();
-  await user.click(await screen.findByRole("combobox", { name: "Bar layout on DP-1" }));
-  const layouts = within(screen.getByRole("listbox", { name: "Bar layout on DP-1" }));
-  expect(layouts.getByRole("option", { name: "Full bar" })).toBeVisible();
-  expect(layouts.queryByRole("option", { name: "Left rail" })).toBeNull();
+  expect(await screen.findByRole("button", { name: "Open Workspace bar" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
 });
 

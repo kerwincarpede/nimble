@@ -770,7 +770,8 @@ mod tests {
                 "frontApp",
                 "aiUsage",
                 "workspaces",
-                "battery",
+                "cpu",
+                "memory",
                 "volume",
                 "clock"
             ],

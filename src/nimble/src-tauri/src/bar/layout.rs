@@ -231,7 +231,15 @@ pub(super) fn fit_rail(geometry: Geometry, layout: Layout, visible: Frame, rail:
         thickness,
         gap,
         margin,
+        above,
+        below,
     } = rail;
+    if layout.is_rail() && (above > 0.0 || below > 0.0) {
+        // Frames grow upwards from the desktop's bottom edge.
+        let height = (frame.height - above - below).max(thickness);
+        frame.y += below;
+        frame.height = height;
+    }
     if layout.is_rail() && margin > 0.0 {
         let height = (frame.height - 2.0 * margin).max(thickness);
         frame.y += (frame.height - height) / 2.0;
@@ -299,6 +307,10 @@ pub(super) struct Rail {
     pub gap: f64,
     /// How far a floating rail stands off its edges; 0 for full length.
     pub margin: f64,
+    /// Room a top bar and a bottom bar of the same preset keep, so the rail
+    /// starts below the one and ends above the other.
+    pub above: f64,
+    pub below: f64,
 }
 
 pub(super) fn centre_wing_limit(row: Frame, visible: Frame, notch_offset: f64) -> Frame {
@@ -618,6 +630,8 @@ mod tests {
             thickness: 44.0,
             gap: 10.0,
             margin: 0.0,
+            above: 0.0,
+            below: 0.0,
         };
         let fitted = fit_rail(left, Layout::RailLeft, MACBOOK, rail);
         assert_eq!(fitted.frame.width, 44.0);
@@ -722,6 +736,8 @@ mod tests {
             thickness: 44.0,
             gap: 8.0,
             margin: 8.0,
+            above: 0.0,
+            below: 0.0,
         };
         let left = geometry_with_row(Layout::RailLeft, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
         let floating = fit_rail(left, Layout::RailLeft, MACBOOK, rail);
@@ -736,5 +752,20 @@ mod tests {
             floating.reservation.right,
             Some((MACBOOK.x + MACBOOK.width - 60.0) as i32)
         );
+    }
+
+    #[test]
+    fn a_rail_starts_below_a_top_bar_and_ends_above_a_bottom_bar() {
+        let rail = Rail {
+            thickness: 44.0,
+            gap: 8.0,
+            margin: 0.0,
+            above: 40.0,
+            below: 60.0,
+        };
+        let left = geometry_with_row(Layout::RailLeft, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let stacked = fit_rail(left, Layout::RailLeft, MACBOOK, rail);
+        assert_eq!(stacked.frame.y, left.frame.y + 60.0);
+        assert_eq!(stacked.frame.height, left.frame.height - 100.0);
     }
 }

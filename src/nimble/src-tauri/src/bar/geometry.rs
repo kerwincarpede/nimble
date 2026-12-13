@@ -240,28 +240,15 @@ pub fn fallback_reason(bars: &[Bar], desktop: Desktop) -> Option<String> {
     })
 }
 
-/// Why a display cannot draw one of `bars` as planned: a fit-to-content bar
-/// it cannot size, or a second bar on an edge another bar already holds.
+/// Why a display cannot draw one of `bars` as planned: a second bar on an
+/// edge another bar already holds.
 /// `sides` is where each bar resolved on this display.
 pub fn unplaced_reason(bars: &[Bar], sides: &[Side]) -> Option<String> {
-    for (index, (bar, side)) in bars.iter().zip(sides).enumerate() {
+    for (index, side) in sides.iter().enumerate().take(bars.len()) {
         if sides[..index].contains(side) {
             return Some(
                 "Two of this preset's bars land on the same edge here, so this display shows only the first.".into(),
             );
-        }
-        if bar.length == Length::Fit && side.is_vertical() {
-            return Some(
-                "Nimble runs a fit-to-content side bar along its whole edge for now.".into(),
-            );
-        }
-        if bar.length == Length::Fit && *side == Side::Bottom {
-            return Some(
-                "Nimble runs a fit-to-content bottom bar along its whole edge for now.".into(),
-            );
-        }
-        if bar.length == Length::Fit && bar.align != Align::Centre {
-            return Some("Nimble centres a fit-to-content bar at the top for now.".into());
         }
     }
     None
@@ -495,8 +482,16 @@ mod tests {
             align: Align::Start,
             ..bar(Edge::Top, Length::Fit)
         };
-        assert!(unplaced_reason(&[start], &[Side::Top]).is_some());
-        assert!(unplaced_reason(&[bar(Edge::Left, Length::Fit)], &[Side::Left]).is_some());
+        assert_eq!(
+            unplaced_reason(&[start], &[Side::Top]),
+            None,
+            "a fit-to-content bar sits at its own alignment"
+        );
+        assert_eq!(
+            unplaced_reason(&[bar(Edge::Left, Length::Fit)], &[Side::Left]),
+            None,
+            "and so does a fit-to-content side bar"
+        );
         assert_eq!(
             unplaced_reason(&[top.clone(), bottom], &[Side::Top, Side::Bottom]),
             None,

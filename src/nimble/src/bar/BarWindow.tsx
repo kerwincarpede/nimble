@@ -617,7 +617,39 @@ function Bar() {
       <span key={benchNotch.fastFlash} className="bar-bench-fast-rim bar-bench-fast-bar" aria-hidden="true" />
     ) : null;
 
-    if (centreWing) {
+    if (display.shape) {
+      const shape = display.shape;
+      const zone = (ids: string[], name: string) => (
+        <div className={`bar-preset-zone bar-preset-${name}`} data-panel-owner>
+          {ids.map((id) => id === "workspaces" ? presetWorkspaces(id) : widget(id))}
+        </div>
+      );
+      const presetWorkspaces = (id: string) => workspaceContent && (
+        <nav key={id} data-panel-owner aria-label="Workspaces" className="bar-preset-workspaces">
+          {workspaces.managing ? [...left, ...right] : <ManagementOff />}
+        </nav>
+      );
+      const zones = [zone(shape.start, "start"), zone(shape.centre, "centre"), zone(shape.end, "end")];
+      const shapeStyle = {
+        ...geometry,
+        "--preset-thickness": `${shape.thickness}px`,
+        "--preset-margin": `${shape.margin}px`,
+        "--preset-radius": `${shape.radius}px`,
+      } as CSSProperties;
+      content = (
+        <main ref={bar} className="workspace-bar bar-preset" style={shapeStyle}
+          data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish}
+          data-keyboard={keyboard || undefined} {...look.data}
+          data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
+          {shape.length === "islands"
+            ? zones.map((group, index) => <div key={index} className="bar-preset-island">{group}</div>)
+            : <div className="bar-preset-surface">{zones}</div>}
+          {problem}
+          {floatingBench}
+          {detail}
+        </main>
+      );
+    } else if (centreWing) {
       content = (
         <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
           data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>

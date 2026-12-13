@@ -118,7 +118,7 @@ export const PRESET_SECTIONS: { title: string; fields: PresetField[] }[] = [
   { title: "Glass", fields: [
     choice("ink", "Text", [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]]),
     slider("blur", "Blur", 0, 60, 1, "px"),
-    slider("tint", "Tint", 0, 0.95, 0.01),
+    slider("tint", "Tint", 0, 1, 0.01),
     slider("sat", "Saturation", 1, 2.6, 0.05, "×"),
     slider("rim", "Rim light", 0, 1, 0.05),
     slider("spec", "Highlight", 0, 1, 0.05),

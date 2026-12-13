@@ -446,3 +446,103 @@
   --bar-ink-muted: var(--ink-3);
   color: var(--bar-ink);
 }
+
+/* A bar drawn from its preset: one surface (Floating, Full length, Fit to
+   content) or three glass groups (Islands), on its own edge. */
+.workspace-bar.bar-preset {
+  display: block;
+  height: 100%;
+  background: transparent;
+  --preset-glass: linear-gradient(180deg, rgb(var(--glass-rgb, 15 17 31) / calc(var(--glass-tint, 0.6) * .9)), rgb(var(--glass-rgb, 15 17 31) / var(--glass-tint, 0.6)));
+}
+
+.bar-preset-surface,
+.bar-preset-island {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  border-radius: var(--preset-radius);
+  background: var(--preset-glass);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / calc(var(--glass-rim, 0.55) * .5)),
+    0 0 0 .5px rgb(255 255 255 / var(--glass-edge, 0.22)),
+    0 10px 24px -10px rgb(0 0 0 / calc(var(--glass-shadow, 0.7) * .6));
+}
+
+.bar-preset[data-side="top"] .bar-preset-surface,
+.bar-preset[data-side="top"] .bar-preset-island { top: var(--preset-margin); height: var(--preset-thickness); }
+.bar-preset[data-side="bottom"] .bar-preset-surface,
+.bar-preset[data-side="bottom"] .bar-preset-island { bottom: var(--preset-margin); height: var(--preset-thickness); }
+
+.bar-preset[data-side="top"] .bar-preset-surface,
+.bar-preset[data-side="bottom"] .bar-preset-surface {
+  inset-inline: var(--preset-margin);
+  justify-content: space-between;
+}
+
+.bar-preset-zone { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.bar-preset-zone:empty { display: none; }
+.bar-preset-surface > .bar-preset-centre {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* Fit to content: one pill as wide as its capsules, at its alignment. */
+.bar-preset[data-length="fit"] .bar-preset-surface { inset-inline: auto; justify-content: center; }
+.bar-preset[data-length="fit"] .bar-preset-surface > .bar-preset-centre { position: static; transform: none; }
+.bar-preset[data-length="fit"][data-align="start"] .bar-preset-surface { left: var(--preset-margin); }
+.bar-preset[data-length="fit"][data-align="end"] .bar-preset-surface { right: var(--preset-margin); }
+.bar-preset[data-length="fit"][data-align="centre"] .bar-preset-surface { left: 50%; transform: translateX(-50%); }
+
+/* Islands: no bar surface, each zone floats as its own group. */
+.bar-preset[data-length="islands"] .bar-preset-island:has(> .bar-preset-zone:empty) { display: none; }
+.bar-preset[data-length="islands"] .bar-preset-island:nth-child(1) { left: var(--preset-margin); }
+.bar-preset[data-length="islands"] .bar-preset-island:nth-child(2) { left: 50%; transform: translateX(-50%); }
+.bar-preset[data-length="islands"] .bar-preset-island:nth-child(3) { right: var(--preset-margin); }
+
+/* Side bars: the window is the rail; Workspaces run down the top zone. */
+.bar-preset[data-side="left"] .bar-preset-surface,
+.bar-preset[data-side="right"] .bar-preset-surface {
+  inset: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px 0;
+}
+.bar-preset[data-side="left"] .bar-preset-zone,
+.bar-preset[data-side="right"] .bar-preset-zone { flex-direction: column; }
+.bar-preset[data-side="left"] .bar-preset-surface > .bar-preset-centre,
+.bar-preset[data-side="right"] .bar-preset-surface > .bar-preset-centre { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+
+.bar-preset-workspaces { display: flex; align-items: center; gap: 4px; }
+.bar-preset[data-side="left"] .bar-preset-workspaces,
+.bar-preset[data-side="right"] .bar-preset-workspaces { flex-direction: column; }
+.bar-preset[data-side="left"] .bar-preset-workspaces [aria-current="true"],
+.bar-preset[data-side="right"] .bar-preset-workspaces [aria-current="true"] { min-height: 26px; background: #94a6ff; color: #0b0d1a; }
+
+/* A fit-to-content side bar: one pill as tall as its capsules. */
+.bar-preset[data-length="fit"][data-side="left"] .bar-preset-surface,
+.bar-preset[data-length="fit"][data-side="right"] .bar-preset-surface { inset-block: auto; justify-content: center; transform: none; left: 0; right: 0; }
+.bar-preset[data-length="fit"][data-side="left"][data-align="start"] .bar-preset-surface,
+.bar-preset[data-length="fit"][data-side="right"][data-align="start"] .bar-preset-surface { top: 0; }
+.bar-preset[data-length="fit"][data-side="left"][data-align="end"] .bar-preset-surface,
+.bar-preset[data-length="fit"][data-side="right"][data-align="end"] .bar-preset-surface { bottom: 0; }
+.bar-preset[data-length="fit"][data-side="left"][data-align="centre"] .bar-preset-surface,
+.bar-preset[data-length="fit"][data-side="right"][data-align="centre"] .bar-preset-surface { top: 50%; transform: translateY(-50%); }
+.bar-preset[data-length="fit"][data-side="left"] .bar-preset-surface > .bar-preset-centre,
+.bar-preset[data-length="fit"][data-side="right"] .bar-preset-surface > .bar-preset-centre { position: static; transform: none; }
+
+/* Segments: powerline chevrons that alternate two shades along the bar. */
+.bar-preset[data-finish="segments"] .bar-preset-zone { gap: 0; }
+.bar-preset[data-finish="segments"] .bar-preset-zone > * {
+  padding-inline: 12px;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  background: #485887;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%);
+}
+.bar-preset[data-finish="segments"] .bar-preset-zone > :nth-child(even) { background: #363e62; }
+.bar-preset[data-finish="segments"] .bar-preset-surface { padding-inline: 0; }

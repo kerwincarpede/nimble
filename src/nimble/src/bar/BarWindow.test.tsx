@@ -449,6 +449,31 @@ describe("Workspace bar system readings", () => {
     expect(cpu.nextElementSibling).toBe(memory);
   });
 
+  it("draws a preset's Islands as separate groups with each zone's capsules in order", async () => {
+    const base = displayState(3, false, "capsules");
+    const state = {
+      ...base,
+      display: {
+        ...base.display,
+        widgets: ["workspaces", "frontApp", "clock", "cpu", "memory"].map((id) => ({ id, enabled: true })),
+        shape: {
+          side: "top", length: "islands", thickness: 34, margin: 8, radius: 17, align: "centre", finish: "plain",
+          start: ["workspaces"], centre: ["clock"], end: ["memory", "cpu"],
+        },
+      },
+    } as typeof base;
+    mockCommands({ bar_state: () => state, system_reading: () => systemReading });
+    const { container } = render(<BarWindow />);
+    const cpu = await screen.findByRole("button", { name: "CPU: 18%" });
+    const memory = screen.getByRole("button", { name: "Memory: 61%" });
+    const islands = container.querySelectorAll(".bar-preset-island");
+    expect(islands).toHaveLength(3);
+    expect(islands[0]).toContainElement(screen.getByRole("navigation", { name: "Workspaces" }));
+    expect(islands[2]).toContainElement(cpu);
+    expect(memory.compareDocumentPosition(cpu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector(".bar-sleeve, .bar-centre")).toBeNull();
+  });
+
   it("uses the newest pushed readings even when the initial response arrives later", async () => {
     let deliverInitial: (reading: SystemReading) => void = () => {};
     const initial = new Promise<SystemReading>((resolve) => { deliverInitial = resolve; });

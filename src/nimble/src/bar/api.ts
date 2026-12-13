@@ -21,6 +21,21 @@ export interface BarDisplay {
   widgets: BarWidgetSetting[];
   preset?: StoredPreset;
   windowSides?: BarWindowSides;
+  /** How this bar draws its preset; missing for the notch sleeve and old layouts. */
+  shape?: BarShape;
+}
+
+export interface BarShape {
+  side: "top" | "bottom" | "left" | "right";
+  length: "floating" | "full" | "islands" | "fit";
+  thickness: number;
+  margin: number;
+  radius: number;
+  align: "start" | "centre" | "end";
+  finish: "plain" | "segments" | "curved";
+  start: string[];
+  centre: string[];
+  end: string[];
 }
 
 export interface BarWindowSides {

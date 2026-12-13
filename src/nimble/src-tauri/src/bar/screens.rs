@@ -94,6 +94,11 @@ pub(super) fn plan(
                 rect(full),
                 &others,
             );
+            let chosen = if primary {
+                chosen
+            } else {
+                chosen.away_from_main()
+            };
             let capsule_row = preset.capsule_row(notch_height > 0.0).ceil();
             let frame_for = |placed: Placed| {
                 let geometry = layout::geometry_with_row(
@@ -102,7 +107,7 @@ pub(super) fn plan(
                     visible,
                     notch_height,
                     desktop_top,
-                    capsule_row,
+                    placed.capsule_row.unwrap_or(capsule_row),
                 );
                 let Geometry { frame, reservation } = match (placed.side_bar, placed.row) {
                     (Some(rail), _) => layout::fit_rail(geometry, placed.layout, visible, rail),
@@ -116,10 +121,12 @@ pub(super) fn plan(
                 (frame, reservation, wing_limit)
             };
             let layout = chosen.layout;
+            let own_capsules = chosen.shape.is_some();
             let (frame, reservation, wing_limit) = frame_for(Placed {
                 layout,
                 side_bar: chosen.side_bar,
                 row: chosen.row,
+                capsule_row: chosen.capsule_row,
             });
             let window_sides = sides(&id, full.x, full.width);
             let display = Display {
@@ -132,7 +139,9 @@ pub(super) fn plan(
                 narrow: layout::is_narrow(full.width),
                 widgets: settings::with_ai_default(
                     match chosen.first_capsules {
-                        Some(own) if choice.widgets.is_empty() => own,
+                        // A preset bar shows its own capsules; a layout saved
+                        // before presets keeps the display's own list.
+                        Some(own) if choice.widgets.is_empty() || own_capsules => own,
                         _ => choice.widgets,
                     },
                     ai_configured,
@@ -144,6 +153,7 @@ pub(super) fn plan(
                 window_sides,
                 area: [full.x, full.y, full.width, full.height],
                 bar: 0,
+                shape: chosen.shape,
             };
             let extras: Vec<Screen> = chosen
                 .extras
@@ -156,6 +166,7 @@ pub(super) fn plan(
                             wing_limit: wing_limit.map(|limit| limit.width),
                             widgets: extra.capsules,
                             bar: extra.index,
+                            shape: extra.shape,
                             ..display.clone()
                         },
                         name: name.clone(),
@@ -226,11 +237,136 @@ pub(super) struct Chosen {
     pub side_bar: Option<layout::Rail>,
     /// A full-length top bar's thickness from the preset, in points.
     pub row: Option<f64>,
+    /// A floating, islands or fit bar's row: margin, thickness and gap.
+    pub capsule_row: Option<f64>,
+    /// How the bar window draws the first bar from the preset.
+    pub shape: Option<Shape>,
     /// The first bar's own capsules, when the preset has more than one bar
     /// so each shows only its own.
     pub first_capsules: Option<Vec<settings::WidgetSetting>>,
     /// The preset's other bars this display shows.
     pub extras: Vec<Extra>,
+    /// Readings show only on the main display.
+    pub main_display_readings: bool,
+}
+
+/// Capsules that show a reading, which "Readings on main display only"
+/// leaves out of bars on other displays.
+const READINGS: [&str; 7] = [
+    "cpu", "memory", "battery", "volume", "network", "ai", "aiUsage",
+];
+
+impl Chosen {
+    /// This choice on a display that is not the main one: a preset that keeps
+    /// readings to the main display drops them from every bar here.
+    pub fn away_from_main(mut self) -> Self {
+        if !self.main_display_readings {
+            return self;
+        }
+        let reading = |id: &String| READINGS.contains(&id.as_str());
+        let hide = |widgets: &mut Vec<settings::WidgetSetting>| {
+            for widget in widgets.iter_mut().filter(|widget| reading(&widget.id)) {
+                widget.enabled = false;
+            }
+        };
+        if let Some(widgets) = self.first_capsules.as_mut() {
+            hide(widgets);
+        }
+        if let Some(shape) = self.shape.as_mut() {
+            shape.drop_readings(reading);
+        }
+        for extra in &mut self.extras {
+            hide(&mut extra.capsules);
+            if let Some(shape) = extra.shape.as_mut() {
+                shape.drop_readings(reading);
+            }
+        }
+        self
+    }
+}
+
+/// How the bar window draws one bar of a preset: the edge it sits on, its
+/// length mode, size and the capsules in each zone, in order.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Shape {
+    pub side: &'static str,
+    pub length: Length,
+    pub thickness: u32,
+    pub margin: u32,
+    pub radius: u32,
+    pub align: bar_presets::Align,
+    pub finish: bar_presets::Finish,
+    pub start: Vec<String>,
+    pub centre: Vec<String>,
+    pub end: Vec<String>,
+}
+
+impl Shape {
+    /// The shape of `bar` on `side`, or `None` when the bar keeps a layout
+    /// of its own: the notch sleeve on a notched display.
+    fn of(bar: &bar_presets::Bar, side: Side, notched: bool) -> Option<Self> {
+        if notched && side == Side::Top {
+            // A notched display keeps its notch sleeve at the top.
+            return None;
+        }
+        let ids = |zone: &[String]| zone.iter().map(|id| window_id(id).to_owned()).collect();
+        Some(Self {
+            side: match side {
+                Side::Top => "top",
+                Side::Bottom => "bottom",
+                Side::Left => "left",
+                Side::Right => "right",
+            },
+            length: bar.length,
+            thickness: bar.thickness,
+            margin: if bar.length == Length::Full {
+                0
+            } else {
+                bar.margin
+            },
+            radius: if bar.length == Length::Full {
+                0
+            } else {
+                bar.radius
+            },
+            align: bar.align,
+            finish: if bar.length == Length::Full {
+                bar.finish
+            } else {
+                bar_presets::Finish::Plain
+            },
+            start: ids(&bar.start),
+            centre: ids(&bar.centre),
+            end: ids(&bar.end),
+        })
+    }
+
+    fn drop_readings(&mut self, reading: impl Fn(&String) -> bool) {
+        for zone in [&mut self.start, &mut self.centre, &mut self.end] {
+            zone.retain(|id| !reading(id));
+        }
+    }
+}
+
+/// A built-in preset's look: the shared glass with the tint the design gives
+/// it. The rails are near-opaque, and Strip and Frame are solid.
+fn built_in_look(id: &str, mut look: Preset) -> Preset {
+    let tint = match id {
+        "outer-rail" | "left-rail" | "right-rail" | "floating-rail" => 96,
+        "strip" | "frame" => 100,
+        _ => return look,
+    };
+    look.tint = look.tint.max(tint);
+    look
+}
+
+/// A preset capsule's ID as the bar window knows it.
+fn window_id(id: &str) -> &str {
+    match id {
+        "aiUsage" => "ai",
+        other => other,
+    }
 }
 
 fn rect(frame: Frame) -> Rect {
@@ -265,7 +401,11 @@ pub(super) fn choose(
     };
     let size = (f64::from(screen.width), f64::from(screen.height));
     let entry = saved.display_preset(catalogue, choice, kind, size);
-    let style = (!entry.built_in).then(|| entry.preset.style.clone());
+    let style = Some(if entry.built_in {
+        built_in_look(&entry.id, saved.active_preset())
+    } else {
+        entry.preset.style.clone()
+    });
     let saved_layout = choice.preset.is_none() && Layout::parse(&choice.layout).is_some();
     let sides: Vec<Side> = entry
         .preset
@@ -276,24 +416,26 @@ pub(super) fn choose(
     let unplaced = (!saved_layout)
         .then(|| geometry::unplaced_reason(&entry.preset.bars, &sides))
         .flatten();
+    let beside = across(&entry.preset.bars, &sides, screen);
     let first = if saved_layout {
         Placed {
             layout: Layout::resolve(&choice.layout),
             side_bar: None,
             row: None,
+            capsule_row: None,
         }
     } else {
-        entry
-            .preset
-            .bars
-            .first()
-            .map_or(Placed::capsules(), |bar| place(bar, sides[0], notched))
+        entry.preset.bars.first().map_or(Placed::capsules(), |bar| {
+            place_beside(bar, sides[0], notched, beside)
+        })
     };
     let layout = first.layout;
     if saved.top_only && (layout.is_rail() || layout == Layout::Bottom) {
         return Chosen {
             side_bar: None,
             row: None,
+            capsule_row: None,
+            shape: None,
             id: "floating-bar".into(),
             layout: Layout::Capsules,
             style,
@@ -306,6 +448,7 @@ pub(super) fn choose(
             ),
             first_capsules: None,
             extras: Vec::new(),
+            main_display_readings: false,
         };
     }
     // Every bar after the first gets its own window, unless it lands on an
@@ -321,16 +464,18 @@ pub(super) fn choose(
             .enumerate()
             .skip(1)
             .filter(|(index, (_, side))| !sides[..*index].contains(side))
-            .map(|(index, (bar, side))| Extra {
-                index,
-                placed: place(bar, *side, notched),
-                capsules: capsules(bar),
+            .map(|(index, (bar, side))| {
+                let placed = place_beside(bar, *side, notched, beside);
+                Extra {
+                    index,
+                    placed,
+                    capsules: capsules(bar),
+                    shape: Shape::of(bar, *side, notched),
+                }
             })
             .collect()
     };
-    let first_capsules = (!extras.is_empty())
-        .then(|| entry.preset.bars.first().map(capsules))
-        .flatten();
+    let first_bar = (!saved_layout).then(|| entry.preset.bars.first()).flatten();
     Chosen {
         id: entry.id.clone(),
         layout,
@@ -338,7 +483,10 @@ pub(super) fn choose(
         fallback: unplaced,
         side_bar: first.side_bar,
         row: first.row,
-        first_capsules,
+        capsule_row: first.capsule_row,
+        shape: first_bar.and_then(|bar| Shape::of(bar, sides[0], notched)),
+        first_capsules: first_bar.map(capsules),
+        main_display_readings: first_bar.is_some_and(|bar| bar.main_display_readings),
         extras,
     }
 }
@@ -350,6 +498,9 @@ pub(super) struct Placed {
     pub layout: Layout,
     pub side_bar: Option<layout::Rail>,
     pub row: Option<f64>,
+    /// A floating, islands or fit bar's row from the preset: its margin,
+    /// thickness and gap to windows.
+    pub capsule_row: Option<f64>,
 }
 
 impl Placed {
@@ -358,6 +509,7 @@ impl Placed {
             layout: Layout::Capsules,
             side_bar: None,
             row: None,
+            capsule_row: None,
         }
     }
 }
@@ -369,6 +521,7 @@ pub(super) struct Extra {
     pub index: usize,
     pub placed: Placed,
     pub capsules: Vec<settings::WidgetSetting>,
+    pub shape: Option<Shape>,
 }
 
 /// Every capsule the bar windows draw, so a bar shows exactly its own.
@@ -387,10 +540,16 @@ const CAPSULES: [&str; 8] = [
 /// every other capsule listed as hidden so the window adds none by default.
 fn capsules(bar: &bar_presets::Bar) -> Vec<settings::WidgetSetting> {
     let mut shown: Vec<settings::WidgetSetting> = Vec::new();
-    for id in bar.start.iter().chain(&bar.centre).chain(&bar.end) {
-        if !shown.iter().any(|widget| &widget.id == id) {
+    for id in bar
+        .start
+        .iter()
+        .chain(&bar.centre)
+        .chain(&bar.end)
+        .map(|id| window_id(id))
+    {
+        if !shown.iter().any(|widget| widget.id == id) {
             shown.push(settings::WidgetSetting {
-                id: id.clone(),
+                id: id.to_owned(),
                 enabled: true,
             });
         }
@@ -406,19 +565,37 @@ fn capsules(bar: &bar_presets::Bar) -> Vec<settings::WidgetSetting> {
     shown
 }
 
-/// The layout that shows `bar` on `side`: a side bar is a rail on that side,
-/// a full-length top bar is the full bar, Islands is the centre wing, and the
-/// rest are capsules.
-fn place(bar: &bar_presets::Bar, side: Side, notched: bool) -> Placed {
+/// The room a preset's top and bottom bars keep on a display, from where
+/// `geometry::place` puts them, so its side bars stop short of them.
+fn across(bars: &[bar_presets::Bar], sides: &[Side], screen: Rect) -> (f64, f64) {
+    let room = |edge: Side| {
+        bars.iter()
+            .zip(sides)
+            .find(|(_, side)| **side == edge)
+            .map_or(0.0, |(bar, side)| {
+                f64::from(geometry::place(bar, *side, screen, 0, 0).reserve)
+            })
+    };
+    (room(Side::Top), room(Side::Bottom))
+}
+
+/// The layout that shows `bar` on `side`: a side bar is a rail on that side
+/// that starts `above` points down and ends `below` points up when the preset
+/// also has a top or bottom bar, a full-length top bar is the full bar, and
+/// the rest draw their own surfaces in a capsule row.
+fn place_beside(
+    bar: &bar_presets::Bar,
+    side: Side,
+    notched: bool,
+    (above, below): (f64, f64),
+) -> Placed {
     let layout = match side {
         Side::Left => Layout::RailLeft,
         Side::Right => Layout::RailRight,
         Side::Bottom => Layout::Bottom,
         Side::Top if bar.length == Length::Full => Layout::Full,
-        Side::Top if bar.length == Length::Islands && !notched => Layout::CentreWing,
-        // One pill as wide as its capsules: the centre wing measures its
-        // content and fits the window to it.
-        Side::Top if bar.length == Length::Fit && !notched => Layout::CentreWing,
+        // Floating, Islands and Fit draw their own surfaces in a row as wide
+        // as the display; a notched display keeps its notch sleeve.
         Side::Top => Layout::Capsules,
     };
     let side_bar = layout.is_rail().then(|| layout::Rail {
@@ -429,13 +606,19 @@ fn place(bar: &bar_presets::Bar, side: Side, notched: bool) -> Placed {
         } else {
             f64::from(bar.margin)
         },
+        above,
+        below,
     });
     let row = (layout == Layout::Full || (layout == Layout::Bottom && bar.length == Length::Full))
         .then(|| f64::from(bar.thickness));
+    let own_row =
+        (layout == Layout::Bottom || (layout == Layout::Capsules && !notched)) && row.is_none();
+    let capsule_row = own_row.then(|| f64::from(bar.margin + bar.thickness + bar.gap));
     Placed {
         layout,
         side_bar,
         row,
+        capsule_row,
     }
 }
 
@@ -545,8 +728,53 @@ mod tests {
             [
                 ("left", "outer-rail", Layout::RailLeft.name()),
                 ("right", "outer-rail", Layout::RailRight.name()),
-                ("wide", "islands", Layout::CentreWing.name()),
+                ("wide", "islands", Layout::Capsules.name()),
             ]
+        );
+        assert!(
+            screens
+                .iter()
+                .all(|screen| screen.display.layout != Layout::NotchTab.name()),
+            "a preset rail holds its own Workspace column, so no tab shows"
+        );
+        let shape = |id: &str| {
+            screens
+                .iter()
+                .find(|s| s.display.id == id)
+                .and_then(|s| s.display.shape.clone())
+                .unwrap()
+        };
+        let wide = shape("wide");
+        assert_eq!(wide.length, Length::Islands);
+        assert_eq!(wide.start, ["workspaces", "frontApp"]);
+        assert_eq!(wide.centre, ["clock"]);
+        assert_eq!(wide.end, ["cpu", "memory", "ai", "volume"]);
+        let right = shape("right");
+        assert_eq!(right.side, "right");
+        assert_eq!(
+            (right.start.as_slice(), right.end.as_slice()),
+            (&["workspaces".to_string()][..], &["clock".to_string()][..]),
+            "Outer rail keeps readings to the main display"
+        );
+        assert_eq!(
+            shape("left").end,
+            ["cpu", "ai", "volume", "clock"],
+            "the main display shows them"
+        );
+        assert_eq!(
+            screens[0].display.preset.tint, 96,
+            "a rail is near-opaque glass"
+        );
+        assert_eq!(
+            screens
+                .iter()
+                .find(|s| s.display.id == "wide")
+                .unwrap()
+                .display
+                .preset
+                .tint,
+            Preset::default().tint,
+            "Islands keeps the shared glass"
         );
         let left = screens.iter().find(|s| s.display.id == "left").unwrap();
         assert_eq!(left.frame.width, 44.0, "Outer rail is 44 px");
@@ -604,7 +832,7 @@ mod tests {
             [
                 Layout::Full.name(),
                 Layout::Capsules.name(),
-                Layout::CentreWing.name()
+                Layout::Capsules.name()
             ]
         );
         saved.top_only = true;
@@ -640,11 +868,10 @@ mod tests {
             None,
             "a bottom bar sits on the bottom"
         );
-        assert!(
-            reason("top-and-bottom")
-                .unwrap()
-                .contains("fit-to-content bottom bar"),
-            "both bars show; only the dock's fit to content is not drawn yet"
+        assert_eq!(
+            reason("top-and-bottom"),
+            None,
+            "both bars show, the dock as a pill as wide as its capsules"
         );
         assert_eq!(reason("strip"), None);
         assert_eq!(reason("islands"), None);
