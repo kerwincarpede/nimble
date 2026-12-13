@@ -23,8 +23,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
-    ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
-    SHAppBarMessage,
+    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+    APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
@@ -1553,6 +1553,7 @@ fn register(
         uCallbackMessage: APPBAR_CALLBACK,
         uEdge: match edge {
             Edge::Top => ABE_TOP,
+            Edge::Bottom => ABE_BOTTOM,
             Edge::Left => ABE_LEFT,
             Edge::Right => ABE_RIGHT,
         },

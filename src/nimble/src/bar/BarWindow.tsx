@@ -457,7 +457,7 @@ function Bar() {
     const { wsPlace } = preset;
     const group = rail && preset.group === "tabs" ? "grouped" : preset.group;
     const notchTab = display.layout === "notch-tab";
-    const capsuleLayout = display.layout === "capsules" || notchTab;
+    const capsuleLayout = display.layout === "capsules" || display.layout === "bottom" || notchTab;
     const workspacesLeft = display.layout === "capsules" && (wsPlace === "left" || (wsPlace === "auto" && !notched));
     const split = (notched || (capsuleLayout && preset.extCam)) && !workspacesLeft;
     const slots = workspaceSlots(workspaces.rows, display.id);
@@ -567,7 +567,7 @@ function Bar() {
     const problem = failure && (
       <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> {rail ? <span className="visually-hidden">{failure}</span> : failure}</span>
     );
-    const className = `workspace-bar bar-${display.layout}${notchTab ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
+    const className = `workspace-bar bar-${display.layout}${notchTab || display.layout === "bottom" ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
 
     const detail = panel && (panel.id !== "overview" || workspaces.managing) && (
       <Suspense fallback={null}>
@@ -669,7 +669,7 @@ function Bar() {
           {detail}
         </main>
       );
-    } else if (display.layout === "capsules") {
+    } else if (display.layout === "capsules" || display.layout === "bottom") {
       content = (
         <main ref={bar} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
           data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>

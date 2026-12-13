@@ -432,6 +432,7 @@ describe("Workspace bar system readings", () => {
 
   it.each([
     { layout: "capsules", slot: ".bar-trailing" },
+    { layout: "bottom", slot: ".bar-bottom .bar-trailing" },
     { layout: "rail-left", slot: ".bar-rail-bottom" },
   ] as const)("shows CPU and memory in the right group on $layout, then memory as an icon when narrow", async ({ layout, slot }) => {
     const state = displayState(3, layout === "capsules", layout);

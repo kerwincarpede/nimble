@@ -837,6 +837,29 @@ it("moves a capsule to another bar, adds a bar and keeps built-in presets read-o
   expect(within(editor).getByRole("combobox", { name: "Edge of bar 2" })).toHaveTextContent("Top");
 });
 
+it("keeps Outer side away from Left and Right bars, which it could land on", async () => {
+  const user = userEvent.setup();
+  let bars: PresetBar[] = [{ edge: "outer", length: "full", start: ["workspaces"] }];
+  mockCommands({
+    bar_settings: (request) => {
+      const file = request.presetFile as { action: string; bars: typeof bars } | undefined;
+      if (file?.action === "setBars") bars = file.bars;
+      return { enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "studio", name: "Studio", builtIn: false, bars }] };
+    },
+  });
+  render(page());
+  const editor = await screen.findByRole("group", { name: "Bars in Studio" });
+  await user.click(screen.getByRole("button", { name: "Bar" }));
+  await user.click(screen.getByRole("button", { name: "Bar" }));
+  await waitFor(() => expect(within(editor).getByRole("region", { name: "Bottom bar" })).toBeInTheDocument());
+  expect(screen.getByRole("button", { name: "Bar" })).toBeDisabled();
+  const edge = within(editor).getByRole("combobox", { name: "Edge of bar 2" });
+  await user.click(edge);
+  const list = document.getElementById(edge.getAttribute("aria-controls") ?? "");
+  if (!list) throw new Error("The dropdown did not open its list");
+  expect(within(list).getAllByRole("option").map((option) => option.textContent)).toEqual(["Top"]);
+});
+
 it("asks to duplicate a built-in preset before editing it", async () => {
   mockCommands({
     bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], barPresets: [{ id: "notch", name: "Notch", builtIn: true }] }),

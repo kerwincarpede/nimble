@@ -107,6 +107,11 @@ pub(super) fn visible_ai_presets(app: &AppHandle) -> Vec<String> {
     read(app, Vec::new(), Registry::visible_ai_presets)
 }
 
+/// The bars now showing the AI usage widget, each with its bar preset.
+pub(super) fn visible_ai_bars(app: &AppHandle) -> Vec<(String, String)> {
+    read(app, Vec::new(), Registry::visible_ai_bars)
+}
+
 pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
     read(app, false, |registry| registry.shows_detail(label, id))
 }
@@ -414,6 +419,14 @@ impl Registry {
         ids
     }
 
+    pub(super) fn visible_ai_bars(&self) -> Vec<(String, String)> {
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown && ai_usage::shows_widget(&panel.display))
+            .map(|(label, panel)| (label.clone(), panel.display.bar_preset.clone()))
+            .collect()
+    }
+
     pub(super) fn ai_usage_targets(&self, changes: ai_usage::Changes) -> Vec<(String, bool)> {
         self.panels
             .iter()
@@ -546,6 +559,10 @@ pub(super) fn combine(first: Reservation, second: Reservation) -> Reservation {
         top: first.top.max(second.top),
         left: first.left.or(second.left),
         right: first.right.or(second.right),
+        bottom: match (first.bottom, second.bottom) {
+            (Some(one), Some(other)) => Some(one.min(other)),
+            (one, other) => one.or(other),
+        },
     }
 }
 
@@ -1035,7 +1052,8 @@ mod tests {
             Reservation {
                 top: Some(44),
                 left: Some(48),
-                right: None
+                right: None,
+                bottom: None,
             }
         );
         assert_eq!(combine(Reservation::default(), rail), rail);
@@ -1121,6 +1139,23 @@ mod tests {
             detail: false,
         });
         assert_eq!(ai_targets, vec![("bar-d1".into(), false)]);
+        assert_eq!(
+            registry.ai_usage_targets(ai_usage::Changes::resend()),
+            vec![("bar-d1".into(), false)],
+            "a preset change resends to every bar showing AI usage"
+        );
+        let before = registry.visible_ai_bars();
+        registry
+            .panels
+            .get_mut("bar-d1")
+            .unwrap()
+            .display
+            .bar_preset = "studio".into();
+        assert_ne!(
+            registry.visible_ai_bars(),
+            before,
+            "a display switching preset counts as a change, so its bar is sent again"
+        );
 
         assert_eq!(
             registry.device_reading_targets(&device::Changes::battery_only()),

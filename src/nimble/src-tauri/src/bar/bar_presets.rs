@@ -517,6 +517,13 @@ pub enum FileChange {
 
 /// `bars` as the editor may save them: at least one, at most one per edge,
 /// sizes in range, and each capsule shown once.
+/// Whether two edges can land on the same side of some display: Outer side
+/// is the left or the right, depending on where the other displays sit.
+fn shares_a_side(one: Edge, other: Edge) -> bool {
+    let side = |edge| matches!(edge, Edge::Left | Edge::Right);
+    (one == Edge::Outer && side(other)) || (other == Edge::Outer && side(one))
+}
+
 fn checked_bars(bars: Vec<Bar>) -> Result<Vec<Bar>, String> {
     if bars.is_empty() {
         return Err("A preset needs at least one bar.".into());
@@ -527,6 +534,12 @@ fn checked_bars(bars: Vec<Bar>) -> Result<Vec<Bar>, String> {
     for mut bar in bars {
         if edges.contains(&bar.edge) {
             return Err("Each edge can hold one bar.".into());
+        }
+        if edges.iter().any(|edge| shares_a_side(*edge, bar.edge)) {
+            return Err(
+                "Outer side lands on the left or right of a display, so it can't sit beside a Left or Right bar."
+                    .into(),
+            );
         }
         edges.push(bar.edge);
         for zone in [&mut bar.start, &mut bar.centre, &mut bar.end] {
@@ -858,6 +871,16 @@ mod tests {
         let mut twice = bars.clone();
         twice[1].edge = twice[0].edge;
         assert!(set(twice).is_err());
+        let mut outer_beside_left = bars.clone();
+        outer_beside_left[0].edge = Edge::Outer;
+        outer_beside_left[1].edge = Edge::Left;
+        assert!(
+            set(outer_beside_left).is_err(),
+            "Outer side and a Left bar could land on the same side"
+        );
+        let mut outer_over_bottom = bars.clone();
+        outer_over_bottom[0].edge = Edge::Outer;
+        assert!(set(outer_over_bottom).is_ok());
         assert!(set(Vec::new()).is_err());
         let style = Preset {
             blur: 12,

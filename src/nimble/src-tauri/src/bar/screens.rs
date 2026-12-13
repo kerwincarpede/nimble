@@ -230,20 +230,23 @@ pub(super) fn choose(
     let unplaced = first
         .filter(|_| !saved_layout)
         .and_then(|side| geometry::unplaced_reason(&entry.preset.bars, side));
-    let layout =
-        if saved_layout {
-            Layout::resolve(&choice.layout)
-        } else {
-            entry.preset.bars.first().map_or(Layout::Capsules, |bar| {
-                match first.unwrap_or(Side::Top) {
-                    Side::Left => Layout::RailLeft,
-                    Side::Right => Layout::RailRight,
-                    Side::Top if bar.length == Length::Full => Layout::Full,
-                    Side::Top if bar.length == Length::Islands && !notched => Layout::CentreWing,
-                    _ => Layout::Capsules,
-                }
-            })
-        };
+    let layout = if saved_layout {
+        Layout::resolve(&choice.layout)
+    } else {
+        entry.preset.bars.first().map_or(Layout::Capsules, |bar| {
+            match first.unwrap_or(Side::Top) {
+                Side::Left => Layout::RailLeft,
+                Side::Right => Layout::RailRight,
+                Side::Bottom => Layout::Bottom,
+                Side::Top if bar.length == Length::Full => Layout::Full,
+                Side::Top if bar.length == Length::Islands && !notched => Layout::CentreWing,
+                // One pill as wide as its capsules: the centre wing
+                // measures its content and fits the window to it.
+                Side::Top if bar.length == Length::Fit && !notched => Layout::CentreWing,
+                _ => Layout::Capsules,
+            }
+        })
+    };
     let side_bar = entry
         .preset
         .bars
@@ -262,9 +265,13 @@ pub(super) fn choose(
         .preset
         .bars
         .first()
-        .filter(|_| layout == Layout::Full && !saved_layout)
+        .filter(|bar| {
+            !saved_layout
+                && (layout == Layout::Full
+                    || (layout == Layout::Bottom && bar.length == Length::Full))
+        })
         .map(|bar| f64::from(bar.thickness));
-    if saved.top_only && layout.is_rail() {
+    if saved.top_only && (layout.is_rail() || layout == Layout::Bottom) {
         return Chosen {
             side_bar: None,
             row: None,
@@ -468,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn a_display_says_when_it_shows_a_bottom_or_second_bar_as_a_top_bar() {
+    fn a_display_says_when_it_shows_a_second_bar_as_one_bar() {
         let catalogue = bar_presets::current();
         let screen = rect(office()[1].full);
         let reason = |preset: &str| {
@@ -486,10 +493,52 @@ mod tests {
             )
             .fallback
         };
-        assert!(reason("bottom-bar").unwrap().contains("bottom"));
+        assert_eq!(
+            reason("bottom-bar"),
+            None,
+            "a bottom bar sits on the bottom"
+        );
         assert!(reason("top-and-bottom").unwrap().contains("first bar"));
         assert_eq!(reason("strip"), None);
         assert_eq!(reason("islands"), None);
+    }
+
+    #[test]
+    fn a_bottom_bar_sits_on_the_bottom_edge_and_keeps_tiles_above_it() {
+        let catalogue = bar_presets::current();
+        let screen = rect(office()[1].full);
+        let choice = settings::DisplaySettings {
+            preset: Some("bottom-bar".into()),
+            ..Default::default()
+        };
+        let chosen = choose(
+            &BarSettings::default(),
+            &catalogue,
+            &choice,
+            (false, false),
+            screen,
+            &[],
+        );
+        assert_eq!(chosen.layout, Layout::Bottom);
+        let full = Frame {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let geometry = layout::geometry_with_row(Layout::Bottom, full, full, 0.0, 1080.0, 44.0);
+        assert_eq!(geometry.frame.y, 0.0);
+        assert_eq!(geometry.reservation.bottom, Some(1036));
+        let area = layout::reserve(
+            Rect {
+                x: 0,
+                y: 0,
+                width: 1920,
+                height: 1080,
+            },
+            &geometry.reservation,
+        );
+        assert_eq!((area.y, area.height), (0, 1036));
     }
 
     #[test]

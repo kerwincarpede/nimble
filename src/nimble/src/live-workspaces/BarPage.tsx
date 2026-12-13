@@ -313,6 +313,12 @@ function zoneName(edge: BarEdge, zone: Zone) {
   return { start: side ? "Top" : "Left", centre: side ? "Middle" : "Centre", end: side ? "Bottom" : "Right" }[zone];
 }
 
+/** Whether a bar on `edge` would clash with `other`: the same edge, or Outer side beside Left or Right, which it lands on. */
+function clashes(edge: BarEdge, other: BarEdge) {
+  const side = (value: BarEdge) => value === "left" || value === "right";
+  return edge === other || (edge === "outer" && side(other)) || (other === "outer" && side(edge));
+}
+
 const capsuleName = (id: string) => CAPSULES.find((capsule) => capsule.id === id)?.label ?? id;
 const edgeName = (edge: BarEdge) => EDGES.find((option) => option.value === edge)?.label ?? edge;
 
@@ -376,7 +382,7 @@ function PresetEditor({ presets, changeFile }: {
   const places = bars.flatMap((bar, index) => ZONES.map((zone) => ({ value: `${index}:${zone}`, label: `${edgeName(bar.edge)} bar · ${zoneName(bar.edge, zone)}` })));
   const used = bars.flatMap((bar) => [...(bar.start ?? []), ...(bar.centre ?? []), ...(bar.end ?? [])]);
   const unused = CAPSULES.filter((capsule) => !used.includes(capsule.id));
-  const freeEdge = (["top", "bottom", "left", "right"] as const).find((edge) => !bars.some((bar) => bar.edge === edge));
+  const freeEdge = (["top", "bottom", "left", "right"] as const).find((edge) => !bars.some((bar) => clashes(edge, bar.edge)));
   const change = (index: number, update: Partial<PresetBar>) => setBars(bars.map((bar, at) => at === index ? { ...bar, ...update } : bar));
   return (
     <Card id="ws-bar-editor" title="Edit a preset">
@@ -386,7 +392,7 @@ function PresetEditor({ presets, changeFile }: {
         {bars.map((bar, index) => <section key={`${bar.edge}-${index}`} className="wp-bar-editor-bar" data-edge={bar.edge} aria-label={`${edgeName(bar.edge)} bar`}>
           <div className="wp-bar-editor-head">
             <Dropdown label={`Edge of bar ${index + 1}`} className="fit" value={bar.edge}
-              options={EDGES.filter((option) => option.value === bar.edge || !bars.some((other) => other.edge === option.value))}
+              options={EDGES.filter((option) => option.value === bar.edge || !bars.some((other, at) => at !== index && clashes(option.value, other.edge)))}
               onChange={(edge) => change(index, { edge: edge as BarEdge })} />
             <Dropdown label={`Length of bar ${index + 1}`} className="fit" value={bar.length} options={LENGTHS}
               onChange={(length) => change(index, { length: length as BarLength })} />

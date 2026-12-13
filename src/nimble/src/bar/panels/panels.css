@@ -93,6 +93,16 @@
   from { transform: translateY(-4px); opacity: 0; }
 }
 
+.bar-bottom .bar-panel {
+  inset-block: auto calc(100% + var(--panel-gap));
+  transform-origin: var(--panel-pivot, 50%) bottom;
+  animation-name: bar-bottom-panel-grow;
+}
+
+@keyframes bar-bottom-panel-grow {
+  from { transform: translateY(4px); opacity: 0; }
+}
+
 .bar-rail .bar-panel {
   inset-block-start: var(--panel-start, 0px);
   inset-inline-start: calc(100% + var(--panel-gap));

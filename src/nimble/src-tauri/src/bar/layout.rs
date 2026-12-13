@@ -28,6 +28,9 @@ pub(super) enum Layout {
     RailLeft,
     RailRight,
     NotchTab,
+    /// A capsule row along the bottom of the display, with its shadow room
+    /// above it.
+    Bottom,
 }
 
 impl Layout {
@@ -38,6 +41,7 @@ impl Layout {
             "full" => Some(Self::Full),
             "rail-left" => Some(Self::RailLeft),
             "rail-right" => Some(Self::RailRight),
+            "bottom" => Some(Self::Bottom),
             _ => None,
         }
     }
@@ -54,6 +58,7 @@ impl Layout {
             Self::RailLeft => "rail-left",
             Self::RailRight => "rail-right",
             Self::NotchTab => "notch-tab",
+            Self::Bottom => "bottom",
         }
     }
 
@@ -90,6 +95,8 @@ pub(crate) struct Reservation {
     pub top: Option<i32>,
     pub left: Option<i32>,
     pub right: Option<i32>,
+    /// Where a bottom bar's reserved row starts, from the desktop's top.
+    pub bottom: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,6 +158,7 @@ pub(super) fn geometry_with_row(
                 top: (notch_height > 0.0).then(|| below(CAMERA_ROW.max(notch_height))),
                 left: (layout == Layout::RailLeft).then(|| (x + RAIL_WIDTH).ceil() as i32),
                 right: (layout == Layout::RailRight).then(|| x.floor() as i32),
+                bottom: None,
             },
         };
     }
@@ -166,6 +174,21 @@ pub(super) fn geometry_with_row(
             },
             reservation: Reservation {
                 top: (notch_height <= 0.0).then(|| below(height)),
+                ..Reservation::default()
+            },
+        };
+    }
+    if layout == Layout::Bottom {
+        let row = capsule_row.max(1.0);
+        return Geometry {
+            frame: Frame {
+                x: full.x,
+                y: visible.y,
+                width: full.width,
+                height: row + SHADOW_BELOW,
+            },
+            reservation: Reservation {
+                bottom: Some((desktop_top - visible.y - row).floor() as i32),
                 ..Reservation::default()
             },
         };
@@ -240,6 +263,21 @@ pub(super) fn fit_full(
     thickness: f64,
 ) -> Geometry {
     let top = full.y + full.height;
+    if geometry.reservation.bottom.is_some() {
+        // A full-length bottom bar: its row sits on the bottom edge.
+        let height = thickness.max(1.0);
+        let bottom = geometry.frame.y;
+        return Geometry {
+            frame: Frame {
+                height: height + SHADOW_BELOW,
+                ..geometry.frame
+            },
+            reservation: Reservation {
+                bottom: Some((desktop_top - bottom - height).floor() as i32),
+                ..geometry.reservation
+            },
+        };
+    }
     let height = thickness.max(1.0).max(notch_height);
     Geometry {
         frame: Frame {
@@ -290,6 +328,13 @@ pub(super) fn bench_frame(closed: Frame, layout: Layout, wing_limit: Option<Fram
     if layout.is_rail() {
         return closed;
     }
+    if layout == Layout::Bottom {
+        // A bottom bar grows up from its edge.
+        return Frame {
+            height: closed.height.max(BENCH_HEIGHT),
+            ..closed
+        };
+    }
     let top = closed.y + closed.height;
     let height = closed.height.max(BENCH_HEIGHT);
     let y = top - height;
@@ -323,6 +368,11 @@ pub(super) fn reserve(visible: Rect, reservation: &Reservation) -> Rect {
         let end = area.x.saturating_add(area.width);
         let inset = end.saturating_sub(edge).clamp(0, area.width.max(0));
         area.width -= inset;
+    }
+    if let Some(edge) = reservation.bottom {
+        let end = area.y.saturating_add(area.height);
+        let inset = end.saturating_sub(edge).clamp(0, area.height.max(0));
+        area.height -= inset;
     }
     area
 }
@@ -412,6 +462,7 @@ mod tests {
             top: Some(32),
             left: Some(48),
             right: None,
+            bottom: None,
         };
         assert_eq!(
             reserve(AREA, &left),
@@ -425,6 +476,7 @@ mod tests {
             top: Some(70),
             left: None,
             right: Some(1392),
+            bottom: None,
         };
         assert_eq!(
             reserve(AREA, &right),
@@ -464,7 +516,8 @@ mod tests {
             Reservation {
                 top: None,
                 left: Some(118),
-                right: None
+                right: None,
+                bottom: None,
             }
         );
         let right = geometry(Layout::RailRight, MACBOOK, visible, 0.0, 982.0);
@@ -590,7 +643,8 @@ mod tests {
             Reservation {
                 top: Some(32),
                 left: None,
-                right: None
+                right: None,
+                bottom: None,
             }
         );
     }

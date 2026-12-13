@@ -53,6 +53,10 @@
 
 .bar-capsules { align-items: start; }
 
+/* A bottom bar's window grows upward for a panel, so its row stays on the
+   window's bottom edge and the shadow room sits above it. */
+.bar-bottom { position: fixed; inset-inline: 0; inset-block-end: 0; align-items: end; }
+
 .bar-capsules :is(.bar-leading, .bar-trailing) {
   gap: var(--cap-gap, 6px);
   padding-inline: 0;

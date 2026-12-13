@@ -41,6 +41,7 @@ impl ScreenRect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Edge {
     Top,
+    Bottom,
     Left,
     Right,
 }
@@ -61,6 +62,12 @@ pub(super) fn strip_for(
         Layout::NotchTab => Some((Edge::Top, window.bottom - monitor.top)),
         Layout::RailLeft => Some((Edge::Left, window.width())),
         Layout::RailRight => Some((Edge::Right, window.width())),
+        // A bottom bar keeps its shadow room above its row.
+        Layout::Bottom => {
+            #[allow(clippy::cast_possible_truncation)]
+            let room = ((SHADOW_BELOW * scale).round() as i32).min(window.height());
+            Some((Edge::Bottom, monitor.bottom - window.top - room))
+        }
         _ => {
             let room = if layout == Layout::Capsules {
                 // A shadow is a few dozen pixels, far inside i32.
@@ -123,6 +130,10 @@ pub(super) const fn bar_style(style: u32) -> u32 {
 pub(super) const fn request_edge(monitor: ScreenRect, edge: Edge, thickness: i32) -> ScreenRect {
     match edge {
         Edge::Top => request(monitor, thickness),
+        Edge::Bottom => ScreenRect {
+            top: monitor.bottom - thickness,
+            ..monitor
+        },
         Edge::Left => ScreenRect {
             right: monitor.left + thickness,
             ..monitor
@@ -146,6 +157,16 @@ pub(super) fn settle_edge(
     let bottom = answer.bottom.clamp(top, monitor.bottom);
     match edge {
         Edge::Top => settle(monitor, answer, thickness),
+        // Above the taskbar when the shell moved the strip up for it.
+        Edge::Bottom => {
+            let bottom = answer.bottom.clamp(monitor.top, monitor.bottom);
+            ScreenRect {
+                left: monitor.left,
+                top: (bottom - thickness).max(monitor.top),
+                right: monitor.right,
+                bottom,
+            }
+        }
         Edge::Left => {
             let left = answer.left.clamp(monitor.left, monitor.right);
             ScreenRect {
@@ -173,6 +194,7 @@ pub(super) fn settle_edge(
 pub(super) const fn shift(window: ScreenRect, edge: Edge, strip: ScreenRect) -> (i32, i32) {
     match edge {
         Edge::Top => (0, strip.top - window.top),
+        Edge::Bottom => (0, strip.bottom - window.bottom),
         Edge::Left => (strip.left - window.left, 0),
         Edge::Right => (strip.right - window.right, 0),
     }
@@ -223,6 +245,26 @@ pub(super) fn hit_rects(
                 rect(0, top, width - rail, bottom),
             ]
         });
+    }
+    if layout == Layout::Bottom {
+        // The row sits on the window's bottom edge and a panel opens above it.
+        let row = (closed.height() - px(SHADOW_BELOW).min(closed.height())).clamp(0, height);
+        let above = height - row;
+        let mut rects = vec![rect(0, above, width, height)];
+        if let Some(panel) = panel {
+            let (first, last) = span(panel);
+            rects.push(rect(
+                px(first) - px(SHADOW_MARGIN),
+                0,
+                px(last + panel.width) + px(SHADOW_MARGIN),
+                above,
+            ));
+        } else if bench {
+            let band = px(BENCH_MIN_WIDTH + 2.0 * SHADOW_MARGIN).min(width);
+            let left = (width - band) / 2;
+            rects.push(rect(left, 0, left + band, above));
+        }
+        return Some(rects);
     }
     let room = if layout == Layout::Capsules {
         px(SHADOW_BELOW).min(closed.height())
@@ -485,6 +527,29 @@ mod tests {
             strip_for(Layout::NotchTab, window(0, 48), MONITOR, 1.0),
             Some((Edge::Top, 48))
         );
+        let bottom = ScreenRect {
+            top: MONITOR.bottom - 102,
+            bottom: MONITOR.bottom,
+            ..MONITOR
+        };
+        assert_eq!(
+            strip_for(Layout::Bottom, bottom, MONITOR, 1.5),
+            Some((Edge::Bottom, 66))
+        );
+        let asked = request_edge(MONITOR, Edge::Bottom, 66);
+        assert_eq!(asked.top, MONITOR.bottom - 66);
+        // The shell moves the strip above a 48-pixel taskbar.
+        let answer = ScreenRect {
+            top: asked.top - 48,
+            bottom: MONITOR.bottom - 48,
+            ..asked
+        };
+        let strip = settle_edge(MONITOR, Edge::Bottom, answer, 66);
+        assert_eq!(
+            (strip.top, strip.bottom),
+            (MONITOR.bottom - 114, MONITOR.bottom - 48)
+        );
+        assert_eq!(shift(bottom, Edge::Bottom, strip), (0, -48));
     }
 
     #[test]

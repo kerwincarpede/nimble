@@ -36,7 +36,7 @@ pub(in crate::bar) fn area_for_bar(display: Rect, clear: Rect) -> Rect {
 pub(super) fn strut_for(
     display: Rect,
     others: &[Rect],
-    desktop_width: i32,
+    (desktop_width, desktop_height): (i32, i32),
     reservation: Reservation,
 ) -> Option<Strut> {
     let across = |other: &Rect| other.x < display.right() && other.right() > display.x;
@@ -44,6 +44,7 @@ pub(super) fn strut_for(
     let above = |other: &Rect| across(other) && other.bottom() <= display.y;
     let left_of = |other: &Rect| down(other) && other.right() <= display.x;
     let right_of = |other: &Rect| down(other) && other.x >= display.right();
+    let below = |other: &Rect| across(other) && other.y >= display.bottom();
     let clamp = |value: i32| value.max(0) as u32;
     let rows = (clamp(display.y), clamp(display.bottom() - 1));
     let columns = (clamp(display.x), clamp(display.right() - 1));
@@ -60,6 +61,10 @@ pub(super) fn strut_for(
         strut[1] = clamp(desktop_width - edge);
         (strut[6], strut[7]) = rows;
     }
+    if let Some(edge) = reservation.bottom.filter(|_| !others.iter().any(below)) {
+        strut[3] = clamp(desktop_height - edge);
+        (strut[10], strut[11]) = columns;
+    }
     strut[..4].iter().any(|side| *side > 0).then_some(strut)
 }
 
@@ -69,6 +74,7 @@ pub(super) fn scale_reservation(reservation: Reservation, scale: f64) -> Reserva
         top: reservation.top.map(px),
         left: reservation.left.map(px),
         right: reservation.right.map(px),
+        bottom: reservation.bottom.map(px),
     }
 }
 
@@ -221,14 +227,25 @@ mod tests {
 
     #[test]
     fn a_bar_on_the_top_edge_of_the_desktop_sets_a_strut_for_its_own_display() {
-        let strut = strut_for(RIGHT, &[LEFT], 3200, top(38)).expect("a top edge strut");
+        let strut = strut_for(RIGHT, &[LEFT], (3200, 1080), top(38)).expect("a top edge strut");
         assert_eq!(strut[2], 38);
         assert_eq!((strut[8], strut[9]), (1920, 3199));
     }
 
     #[test]
     fn a_bar_under_another_display_leaves_the_space_to_tiling() {
-        assert_eq!(strut_for(BELOW, &[LEFT], 1920, top(1118)), None);
+        assert_eq!(strut_for(BELOW, &[LEFT], (1920, 2160), top(1118)), None);
+    }
+
+    #[test]
+    fn a_bottom_bar_sets_a_bottom_strut_for_its_own_display() {
+        let bottom = Reservation {
+            bottom: Some(1080 - 44),
+            ..Reservation::default()
+        };
+        let strut = strut_for(LEFT, &[RIGHT], (3200, 1080), bottom).expect("a bottom strut");
+        assert_eq!(strut[3], 44);
+        assert_eq!((strut[10], strut[11]), (0, 1919));
     }
 
     #[test]
@@ -237,12 +254,12 @@ mod tests {
             left: Some(1920 + 48),
             ..Reservation::default()
         };
-        assert_eq!(strut_for(RIGHT, &[LEFT], 3200, left), None);
+        assert_eq!(strut_for(RIGHT, &[LEFT], (3200, 1080), left), None);
         let right = Reservation {
             right: Some(3200 - 48),
             ..Reservation::default()
         };
-        let strut = strut_for(RIGHT, &[LEFT], 3200, right).expect("a right edge strut");
+        let strut = strut_for(RIGHT, &[LEFT], (3200, 1080), right).expect("a right edge strut");
         assert_eq!(strut[1], 48);
         assert_eq!((strut[6], strut[7]), (0, 1023));
     }

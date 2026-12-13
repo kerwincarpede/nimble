@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { StoredPreset } from "./preset";
 import type { Platform } from "../runtime/types";
 
-export type BarLayout = "capsules" | "centre-wing" | "full" | "rail-left" | "rail-right" | "notch-tab";
+export type BarLayout = "capsules" | "centre-wing" | "full" | "rail-left" | "rail-right" | "notch-tab" | "bottom";
 
 export interface BarWidgetSetting {
   id: string;

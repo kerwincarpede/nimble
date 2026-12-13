@@ -999,6 +999,21 @@ impl Nimble {
         Self::start_home(home, env)
     }
 
+    /// Starts Nimble with the bar on and `more` settings after `[bar]`, such
+    /// as a `[bar.rules]` table choosing each kind of display's preset.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn start_with_bar_settings(more: &str, env: &[(&str, &str)]) -> Result<Self, String> {
+        let home = new_home()?;
+        let settings = home.join(".config").join("nimble").join("settings.toml");
+        let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+        fs::write(
+            &settings,
+            format!("[bar]\nenabled = true\n\n{more}\n{current}"),
+        )
+        .map_err(|error| error.to_string())?;
+        Self::start_home(home, env)
+    }
+
     /// The settings file this Nimble reads.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn settings_path(&self) -> PathBuf {

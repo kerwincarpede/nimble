@@ -242,14 +242,18 @@ pub fn fallback_reason(bars: &[Bar], desktop: Desktop) -> Option<String> {
 
 /// Why a display shows `bars` as one floating top bar, when the bar windows
 /// can draw only one bar per display along the top or a side: several bars,
-/// a bottom bar or a fit-to-content pill. `first` is where the first bar
+/// or a fit-to-content bar it cannot size. `first` is where the first bar
 /// resolved on this display.
 pub fn unplaced_reason(bars: &[Bar], first: Side) -> Option<String> {
     let bar = bars.first()?;
     if bars.len() > 1 {
         Some("Nimble shows one bar per display for now, so this display shows only the preset's first bar.".into())
-    } else if first == Side::Bottom || bar.length == Length::Fit {
-        Some("Nimble can't place bottom or fit-to-content bars yet, so this display uses a floating bar at the top.".into())
+    } else if bar.length == Length::Fit && first.is_vertical() {
+        Some("Nimble runs a fit-to-content side bar along its whole edge for now.".into())
+    } else if bar.length == Length::Fit && first == Side::Bottom {
+        Some("Nimble runs a fit-to-content bottom bar along its whole edge for now.".into())
+    } else if bar.length == Length::Fit && bar.align != Align::Centre {
+        Some("Nimble centres a fit-to-content bar at the top for now.".into())
     } else {
         None
     }
@@ -466,12 +470,22 @@ mod tests {
             unplaced_reason(&[bar(Edge::Left, Length::Full)], Side::Left),
             None
         );
-        assert!(
-            unplaced_reason(std::slice::from_ref(&bottom), Side::Bottom)
-                .unwrap()
-                .contains("bottom")
+        assert_eq!(
+            unplaced_reason(std::slice::from_ref(&bottom), Side::Bottom),
+            None,
+            "a bottom bar is placed on the bottom edge"
         );
-        assert!(unplaced_reason(&[bar(Edge::Top, Length::Fit)], Side::Top).is_some());
+        assert_eq!(
+            unplaced_reason(&[bar(Edge::Top, Length::Fit)], Side::Top),
+            None,
+            "a centred fit-to-content top bar is the content-sized pill"
+        );
+        let start = Bar {
+            align: Align::Start,
+            ..bar(Edge::Top, Length::Fit)
+        };
+        assert!(unplaced_reason(&[start], Side::Top).is_some());
+        assert!(unplaced_reason(&[bar(Edge::Left, Length::Fit)], Side::Left).is_some());
         assert!(
             unplaced_reason(&[top, bottom], Side::Top)
                 .unwrap()

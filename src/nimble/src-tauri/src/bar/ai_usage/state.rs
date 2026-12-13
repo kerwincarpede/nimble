@@ -49,6 +49,14 @@ pub(crate) struct Changes {
 }
 
 impl Changes {
+    /// Everything changed: every bar showing AI usage gets it again.
+    pub(crate) const fn resend() -> Self {
+        Self {
+            summary: true,
+            detail: true,
+        }
+    }
+
     pub(crate) fn any(self) -> bool {
         self.summary || self.detail
     }

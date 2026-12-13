@@ -26,6 +26,8 @@ pub(super) fn exclusive_zone(
         (Edge::Left, left - round(full.x))
     } else if let Some(right) = reservation.right {
         (Edge::Right, round(full.x + full.width) - right)
+    } else if let Some(start) = reservation.bottom {
+        (Edge::Bottom, round(desktop_top - full.y) - start)
     } else {
         let display_top = round(desktop_top - (full.y + full.height));
         #[allow(clippy::cast_possible_truncation)]
@@ -207,6 +209,28 @@ mod tests {
         let surface = surface(FULL, Edge::Top, &[frame]);
         assert_eq!((surface.width, surface.height), (1920.0, 40.0));
         assert_eq!(local(surface, frame), (0, 0, 1920, 40));
+    }
+
+    #[test]
+    fn a_bottom_bar_reserves_its_row_from_its_own_display_bottom() {
+        let reservation = Reservation {
+            bottom: Some(1080 - 44),
+            ..Reservation::default()
+        };
+        let full = Frame {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let frame = Frame {
+            height: 68.0,
+            ..full
+        };
+        assert_eq!(
+            exclusive_zone(reservation, full, 1080.0, frame),
+            (Edge::Bottom, 44)
+        );
     }
 
     #[test]

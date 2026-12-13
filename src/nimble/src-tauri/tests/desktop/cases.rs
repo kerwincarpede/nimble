@@ -187,6 +187,11 @@ pub const CASES: &[(&str, Case)] = &[
         "Workspace bar keeps focus, reserves its space, hides for fullscreen and leaves no space after a crash",
         bar_reserves_space,
     ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar on Outer rail reserves a side of the display, not the top",
+        outer_rail_reserves_a_side,
+    ),
     #[cfg(target_os = "linux")]
     (
         "bringing windows back leaves other virtual desktops alone",
@@ -320,6 +325,11 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "X11 bar under another display leaves the inner edge to tiling",
         x11_bar_inner_edge,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 outer rails on side-by-side displays reserve their outer sides",
+        x11_outer_rails,
     ),
     #[cfg(target_os = "linux")]
     (
@@ -1919,6 +1929,34 @@ fn bar_with_managed_workspaces() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+fn outer_rail_reserves_a_side() -> Result<(), String> {
+    let mut nimble = Nimble::start_with_bar_settings(OUTER_RAILS, &[])?;
+    let state = shown_bars(&mut nimble)?;
+    if state["leftover"] != false {
+        return Err(format!("Space is reserved that no bar holds: {state}"));
+    }
+    let panels = state["panels"].as_array().cloned().unwrap_or_default();
+    for panel in &panels {
+        let layout = panel["layout"].as_str().unwrap_or_default();
+        if !matches!(layout, "rail-left" | "rail-right") {
+            return Err(format!("Outer rail showed as {layout}: {panel}"));
+        }
+        let strip = &panel["strip"];
+        let side = |index: usize| strip[index].as_i64().unwrap_or_default();
+        let (width, height) = (side(2) - side(0), side(3) - side(1));
+        // The appbar holds a side: a rail's width, most of the display's
+        // height. A top bar's strip would be wide and short.
+        if !(width > 0 && height > width * 4) {
+            return Err(format!(
+                "The rail's appbar is {width} by {height} pixels: {panel}"
+            ));
+        }
+    }
+    nimble.stop()?;
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
 fn bar_reserves_space() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_with_bar()?;
@@ -3082,6 +3120,84 @@ fn x11_bar_inner_edge() -> Result<(), String> {
         } else {
             Err(format!("The bar windows have these struts: {struts:?}"))
         }
+    })
+}
+
+/// Every kind of display gets Outer rail, whatever the platform reports it as.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const OUTER_RAILS: &str = "[bar.rules]\nnotched = \"outer-rail\"\nbuiltin = \"outer-rail\"\nexternal = \"outer-rail\"\nultrawide = \"outer-rail\"\n";
+
+/// The struts `_NET_WM_STRUT_PARTIAL` holds: left, right, top, bottom, then
+/// the start and end of each along its edge.
+#[cfg(target_os = "linux")]
+fn strut_side(strut: &Value, side: usize) -> (u64, u64, u64) {
+    let at = |index: usize| strut[index].as_u64().unwrap_or(0);
+    (at(side), at(4 + 2 * side), at(5 + 2 * side))
+}
+
+#[cfg(target_os = "linux")]
+fn x11_outer_rails() -> Result<(), String> {
+    const LEFT: usize = 0;
+    const RIGHT: usize = 1;
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar_settings(
+        OUTER_RAILS,
+        &[(
+            "NIMBLE_TEST_X11_DISPLAYS",
+            "WEST=1280x800+0+0 EAST=1280x800+1280+0",
+        )],
+    )?;
+    wait_until("both displays show a rail", || {
+        let panels = bar_panels(&mut nimble)?;
+        Ok(panels.len() == 2 && panels.iter().all(|panel| panel["shown"] == json!(true)))
+    })?;
+    wait_until(
+        "each rail reserves the side away from the other display",
+        || {
+            let panels = bar_panels(&mut nimble)?;
+            let find = |id: &str| {
+                panels
+                    .iter()
+                    .find(|panel| panel["displayId"] == json!(id))
+                    .cloned()
+                    .ok_or_else(|| format!("No bar on {id}: {panels:?}"))
+            };
+            let (west, east) = (find("WEST")?, find("EAST")?);
+            let (west_left, west_from, west_to) = strut_side(&west["strut"], LEFT);
+            let (east_right, east_from, east_to) = strut_side(&east["strut"], RIGHT);
+            let sides_only =
+                strut_side(&west["strut"], RIGHT).0 == 0 && strut_side(&east["strut"], LEFT).0 == 0;
+            // A rail runs the display's height and is a rail's width, not a
+            // display's.
+            let rail =
+                |width: u64, from: u64, to: u64| (20..=120).contains(&width) && to > from + 400;
+            if west["layout"] == json!("rail-left")
+                && east["layout"] == json!("rail-right")
+                && rail(west_left, west_from, west_to)
+                && east_right > 0
+                && rail(east_right, east_from, east_to)
+                && sides_only
+            {
+                Ok(true)
+            } else {
+                Err(format!(
+                    "The west rail must reserve the left edge and the east rail the right edge: {west} {east}"
+                ))
+            }
+        },
+    )?;
+    wait_until("the desktop holds a strut for each rail", || {
+        let struts = system.struts(BAR);
+        let sides = |side: usize| struts.iter().filter(|strut| strut[side] > 0).count();
+        if sides(LEFT) == 1 && sides(RIGHT) == 1 {
+            Ok(true)
+        } else {
+            Err(format!("The bar windows have these struts: {struts:?}"))
+        }
+    })?;
+    nimble.stop()?;
+    wait_until("stopping Nimble gives both sides back", || {
+        Ok(system.struts(BAR).is_empty())
     })
 }
 

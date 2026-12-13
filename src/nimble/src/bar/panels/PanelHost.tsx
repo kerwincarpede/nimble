@@ -41,7 +41,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     const bounds = bar.getBoundingClientRect();
     const owner = trigger?.closest("[data-panel-owner]") ?? bar.querySelector(".centre-wing") ?? bar;
     const capsule = trigger?.closest(".bar-cap");
-    const anchor = (layout === "capsules" ? capsule ?? owner : trigger ?? owner).getBoundingClientRect();
+    const anchor = (layout === "capsules" || layout === "bottom" ? capsule ?? owner : trigger ?? owner).getBoundingClientRect();
     const rail = layout === "rail-left" || layout === "rail-right";
     const half = layout === "centre-wing" ? trigger?.closest(".centre-wing-half") : null;
     const transform = half ? getComputedStyle(half).transform : "";

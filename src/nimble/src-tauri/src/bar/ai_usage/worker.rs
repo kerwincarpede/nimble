@@ -19,8 +19,9 @@ use crate::bar::registry as bars;
 struct Shared {
     state: Mutex<State>,
     visible: AtomicBool,
-    /// The presets of the bars showing AI usage, which choose the interval.
-    presets: Mutex<Vec<String>>,
+    /// The bars showing AI usage and the preset each shows, so a bar that
+    /// switches preset gets that preset's view.
+    presets: Mutex<Vec<(String, String)>>,
     messages: Sender<Message>,
 }
 
@@ -129,6 +130,10 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
                     (&mut accounts, &mut interval),
                     (now, unix),
                 ));
+                // A preset's display mode or accounts, or the preset a display
+                // uses, may have changed without the readings changing, so
+                // every bar showing AI usage gets it again.
+                changes.include(Changes::resend());
                 Some(Trigger::Interval)
             }
             Ok(Message::Panel) => Some(Trigger::Panel),
@@ -169,6 +174,8 @@ fn run(app: &AppHandle, shared: &Shared, inbox: &Receiver<Message>) {
             }
             Ok(Message::Visible) => {
                 interval = Duration::from_secs(u64::from(settings(app).interval_minutes) * 60);
+                // A bar now shows another preset, so it gets that preset's view.
+                changes.include(Changes::resend());
                 Some(Trigger::Interval)
             }
             Err(RecvTimeoutError::Timeout) => Some(Trigger::Interval),
@@ -333,6 +340,9 @@ fn send(app: &AppHandle, label: &str, usage: &Usage) {
 /// `usage` as the bar window `label` shows it: its preset's display mode and
 /// accounts.
 pub(super) fn for_bar(app: &AppHandle, label: &str, usage: Usage) -> Usage {
+    if !filters_by_preset(label) {
+        return usage;
+    }
     let runtime = app.state::<crate::runtime::RuntimeState>();
     let saved: AiUsageSettings = runtime
         .setting("aiUsage")
@@ -350,11 +360,18 @@ pub(super) fn for_bar(app: &AppHandle, label: &str, usage: Usage) -> Usage {
     usage.shown(view.display, view.accounts.as_deref())
 }
 
+/// Whether the window `label` shows AI usage through a bar preset. The
+/// Settings window's accounts manager shows every account, so an account left
+/// out of the shared defaults still shows that it needs signing in again.
+fn filters_by_preset(label: &str) -> bool {
+    label.starts_with("bar-")
+}
+
 pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
     let Some(shared) = app.try_state::<Arc<Shared>>() else {
         return;
     };
-    let presets = crate::bar::registry::visible_ai_presets(app);
+    let presets = crate::bar::registry::visible_ai_bars(app);
     let presets_changed = {
         let mut current = shared.presets.lock().unwrap_or_else(|p| p.into_inner());
         let changed = *current != presets;
@@ -426,6 +443,12 @@ mod settings_tests {
     use super::*;
     use crate::bar::bar_presets::{Catalogue, built_ins};
     use crate::bar::settings::BarSettings;
+
+    #[test]
+    fn the_settings_window_shows_every_account_and_bars_follow_their_preset() {
+        assert!(!filters_by_preset("main"));
+        assert!(filters_by_preset("bar-d1"));
+    }
 
     #[test]
     fn only_bars_showing_ai_usage_choose_the_check_interval() {

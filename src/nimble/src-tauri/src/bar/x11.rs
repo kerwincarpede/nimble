@@ -464,7 +464,12 @@ fn reconcile(app: &AppHandle) {
                 .partition(|area| area.id == display.id);
             let others: Vec<Rect> = others.into_iter().map(|area| area.bounds).collect();
             let strut = own.first().and_then(|area| {
-                strut_for(area.bounds, &others, backend.view.width, reservation_px)
+                strut_for(
+                    area.bounds,
+                    &others,
+                    (backend.view.width, backend.view.height),
+                    reservation_px,
+                )
             });
             let entry: &mut Reservation = reserved.entry(display.id.clone()).or_default();
             *entry = combine(*entry, reservation_px);
