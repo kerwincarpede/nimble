@@ -1194,6 +1194,140 @@ mod tests {
         plan(areas, 982.0, saved, false, |_, _, _| None)
     }
 
+    const MACBOOK: &str = "37D8832A-2D66-02CA-B9F7-8F30A301B230";
+    const HISENSE: &str = "151BBE7A-68EF-486A-B31D-04D4DAAE1B2E";
+    const ULTRAWIDE: &str = "A983F3FB-20DD-4BE8-AC0B-7D174FAE31EC";
+
+    fn owner_settings() -> BarSettings {
+        let text = r#"
+enabled = true
+preset = ""
+
+[displays]
+
+[displays.37D8832A-2D66-02CA-B9F7-8F30A301B230]
+layout = "capsules"
+widgets = [{ enabled = true, id = "cpu" }, { enabled = true, id = "workspaces" }, { enabled = true, id = "frontApp" }, { enabled = true, id = "memory" }, { enabled = true, id = "ai" }, { enabled = true, id = "battery" }, { enabled = true, id = "volume" }, { enabled = true, id = "clock" }]
+name = "Built-in Retina Display"
+builtIn = true
+kind = "notched"
+
+[displays.151BBE7A-68EF-486A-B31D-04D4DAAE1B2E]
+layout = "auto"
+widgets = []
+name = "HISENSE"
+
+[presets]
+
+[layoutNotice]
+enabled = true
+stayMs = 800
+style = "all"
+"#;
+        let value: toml::Value = toml::from_str(text).unwrap();
+        serde_json::from_value(serde_json::to_value(value).unwrap()).unwrap()
+    }
+
+    fn owner_desk() -> Vec<DisplayArea> {
+        let frame = |x: f64, width: f64, height: f64| Frame {
+            x,
+            y: 0.0,
+            width,
+            height,
+        };
+        vec![
+            DisplayArea {
+                id: MACBOOK.into(),
+                name: "Built-in Retina Display".into(),
+                primary: true,
+                built_in: true,
+                ..area(MACBOOK, true, true)
+            },
+            DisplayArea {
+                id: HISENSE.into(),
+                name: "HISENSE".into(),
+                full: frame(1512.0, 3840.0, 2160.0),
+                visible: frame(1512.0, 3840.0, 2135.0),
+                ..placed(HISENSE, "HISENSE", 1512.0, 3840.0)
+            },
+            DisplayArea {
+                id: ULTRAWIDE.into(),
+                name: "AG493UG7R4".into(),
+                full: frame(-5120.0, 5120.0, 1440.0),
+                visible: frame(-5120.0, 5120.0, 1415.0),
+                ..placed(ULTRAWIDE, "AG493UG7R4", -5120.0, 5120.0)
+            },
+        ]
+    }
+
+    fn enabled(widgets: &[settings::WidgetSetting]) -> Vec<(&str, bool)> {
+        widgets
+            .iter()
+            .map(|widget| (widget.id.as_str(), widget.enabled))
+            .collect()
+    }
+
+    #[test]
+    fn the_owner_s_displays_draw_exactly_main_s_bar_after_the_upgrade() {
+        let saved = owner_settings();
+        assert!(saved.enabled, "the owner's file still turns the bar on");
+        let areas = owner_desk();
+        let screens = plan(areas.clone(), 982.0, &saved, true, |_, _, _| None);
+        assert_eq!(
+            screens.len(),
+            3,
+            "one window per display: no extras and no tabs"
+        );
+        for area in &areas {
+            let screen = screens
+                .iter()
+                .find(|screen| screen.display.id == area.id)
+                .unwrap();
+            let display = &screen.display;
+            assert_eq!(display.layout, Layout::Capsules.name(), "{}", area.name);
+            assert_eq!(display.shape, None, "{}", area.name);
+            assert_eq!(display.preset, Preset::default(), "{}", area.name);
+            assert_eq!(display.fallback, None, "{}", area.name);
+            assert_eq!(display.wing_limit, None, "{}", area.name);
+            let main = layout::geometry_with_row(
+                Layout::Capsules,
+                area.full,
+                area.visible,
+                area.notch_height,
+                982.0,
+                Preset::default()
+                    .capsule_row(area.notch_height > 0.0)
+                    .ceil(),
+            );
+            assert_eq!(screen.frame, main.frame, "{}", area.name);
+            assert_eq!(screen.reservation, main.reservation, "{}", area.name);
+        }
+        let widgets = |id: &str| {
+            screens
+                .iter()
+                .find(|screen| screen.display.id == id)
+                .unwrap()
+                .display
+                .widgets
+                .clone()
+        };
+        assert_eq!(
+            enabled(&widgets(MACBOOK)),
+            [
+                ("cpu", true),
+                ("workspaces", true),
+                ("frontApp", true),
+                ("memory", true),
+                ("ai", true),
+                ("battery", true),
+                ("volume", true),
+                ("clock", true)
+            ]
+        );
+        assert_eq!(enabled(&widgets(HISENSE)), [("ai", true)]);
+        assert_eq!(enabled(&widgets(ULTRAWIDE)), [("ai", true)]);
+    }
+
     #[test]
     fn a_notch_is_measured_from_the_menu_bar_areas_beside_it() {
         let screens = plan_for(vec![area("built-in", true, true)], &BarSettings::default());
