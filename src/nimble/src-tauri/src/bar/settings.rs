@@ -1066,6 +1066,38 @@ mod tests {
     }
 
     #[test]
+    fn a_macbook_with_capsules_saved_before_presets_gets_notch() {
+        // The settings a notched MacBook saved before presets: the built-in
+        // display kept the capsule layout, which drew capsules either side of
+        // the camera.
+        let bar: BarSettings = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "preset": "",
+            "displays": {
+                "built-in": {
+                    "layout": "capsules",
+                    "name": "Built-in Retina Display",
+                    "widgets": [{ "id": "cpu", "enabled": true }]
+                },
+                "hisense": { "layout": "auto", "widgets": [], "name": "HISENSE" }
+            }
+        }))
+        .unwrap();
+        let catalogue = bar_presets::current();
+        let shown = bar.display_preset(
+            &catalogue,
+            &bar.displays["built-in"],
+            DisplayKind::NotchedBuiltIn,
+            (1512.0, 982.0),
+        );
+        assert_eq!(shown.id, "notch");
+        let migration = bar.migration(|key| key == "built-in");
+        let own = &migration.overrides["built-in"];
+        let preset = migration.presets.iter().find(|entry| &entry.id == own);
+        assert_eq!(preset.unwrap().preset.based_on.as_deref(), Some("notch"));
+    }
+
+    #[test]
     fn forgetting_a_display_deletes_its_bar_settings() {
         let mut bar = BarSettings::default();
         for id in ["external", "built-in", "plain"] {

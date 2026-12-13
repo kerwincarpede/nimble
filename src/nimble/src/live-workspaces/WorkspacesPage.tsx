@@ -345,6 +345,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const barPreview = {
     ...readingsOn(drawnBar ?? mapBar(null), firstDisplay?.id ?? ""),
     workspaces: numbersOn(firstDisplay?.id),
+    // The focused Workspace's first app stands in for the front app in the bar drawings.
+    app: status.workspaces?.find((workspace) => workspace.focused)?.apps?.[0],
   };
 
   const forgetDisplay = async (display: NotConnected) => {
@@ -387,7 +389,12 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length : 0;
   const blockedReleases = (status.pendingExclusionReleases ?? rules.rules?.pendingReleases ?? []).filter((release) => release.state === "blocked").length;
   const emptyRules = rules.rules?.problems.length ?? 0;
-  const ownLayouts = tiling?.displays?.filter((rule) => rule.layout).length ?? 0;
+  // Count connected displays whose own layout differs from the shared one, not every saved rule.
+  const layoutRules = tiling?.displays ?? [];
+  const ownLayouts = status.displays.filter((display) => {
+    const own = layoutRules[ruleFor(layoutRules, display, everyDisplay)]?.layout;
+    return Boolean(own) && own !== (tiling?.layout ?? "tiles");
+  }).length;
   const displaysEntry: MenuEntry = {
     page: "displays", icon: "display", title: "Displays",
     summary: [plural(status.displays.length, "display"), managed && status.tiledWindows !== undefined && plural(status.tiledWindows, "window")].filter(Boolean).join(" · "),

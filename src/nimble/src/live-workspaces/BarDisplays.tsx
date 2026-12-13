@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import Dropdown from "../app/Dropdown";
 import { Icon } from "../app/icons";
 import { CAPSULE_ICON } from "./capsuleIcons";
 import { Switch } from "../app/controls";
 import type { BarDisplayStatus, BarPresetRules, BarPresetSummary, PresetBar } from "../bar/api";
 import { Card } from "./PageParts";
+import { BarDrawing, roomFor, type BarSample } from "./BarDrawing";
+
+/** The Workspace numbers and front app the drawings show when the page has none of its own. */
+const SAMPLE: BarSample = { numbers: [1, 2, 3, 4, 5, 6], current: 1, app: "Editor" };
 
 type Kind = keyof BarPresetRules;
 
@@ -55,7 +59,7 @@ function spec(display: BarDisplayStatus): string | null {
 
 function sideOf(bar: PresetBar, index: number, display: BarDisplayStatus): string {
   if (bar.edge !== "outer") return bar.edge;
-  return display.sides?.[index] ?? "left";
+  return display.sides?.[index] ?? bar.fallback ?? "left";
 }
 
 /** One bar drawn on a screen in the overview: rails down a side, top and
@@ -115,6 +119,16 @@ export function PresetPreview({ preset, displays, display, onDisplay, selected, 
 }
 
 
+/** Tiled windows drawn to scale in the room a display's bars leave, each with its title dots. */
+function ScreenTiles({ bars, display }: { bars: PresetBar[]; display: BarDisplayStatus }) {
+  const room = roomFor(bars.map((bar, index) => ({ bar, side: sideOf(bar, index, display) })));
+  const at = (pixels: number) => `calc(var(--u) * ${pixels})`;
+  return <span className="wp-screen-tiles" aria-hidden="true"
+    style={{ top: at(room.top), bottom: at(room.bottom), left: at(room.left), right: at(room.right), gap: at(8) }}>
+    <i /><i />
+  </span>;
+}
+
 /** Tiled windows in the room a display's bars leave. */
 function Tiles({ bars, display }: { bars: PresetBar[]; display: BarDisplayStatus }) {
   const sides = new Set(bars.map((bar, index) => sideOf(bar, index, display)));
@@ -160,7 +174,22 @@ function reason(display: BarDisplayStatus, preset: BarPresetSummary | undefined,
   return CAPTION[kindOf(display)];
 }
 
-export function DisplaysOverview({ displays, presets, kept, selected, onSelect, shownPreset, trial }: {
+/** One display's bars at actual size on a strip of its wallpaper, with which display and edge above it. */
+function BarCloseup({ bar, side, label, notched, sample }: { bar: PresetBar; side: string; label: string; notched: boolean; sample: BarSample }) {
+  const vertical = side === "left" || side === "right";
+  const thickness = bar.thickness ?? (vertical ? 44 : 36);
+  const margin = bar.length === "full" ? 0 : bar.margin ?? 8;
+  const room = thickness + margin * 2;
+  return <figure className="wp-closeup" data-orient={vertical ? "vertical" : "horizontal"}>
+    <figcaption>{label}</figcaption>
+    <span className="wp-closeup-strip" style={vertical ? { width: room } : { height: room }}>
+      <BarDrawing bar={bar} side={side} notched={notched} sample={sample} />
+    </span>
+  </figure>;
+}
+
+export function DisplaysOverview({ displays, presets, kept, selected, onSelect, shownPreset, trial, sample = SAMPLE }: {
+  sample?: BarSample;
   displays: BarDisplayStatus[];
   presets: BarPresetSummary[];
   kept: string[];
@@ -178,10 +207,15 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
   const [tiles, setTiles] = useState(true);
   const closeups = placed.flatMap((display) => {
     const bars = presets.find((entry) => entry.id === shownPreset(display))?.bars ?? [];
-    return bars.map((bar, index) => ({ bar, side: sideOf(bar, index, display), label: display.name, key: `${display.id}-${index}` }));
+    const many = placed.length > 1;
+    return bars.map((bar, index) => {
+      const side = sideOf(bar, index, display);
+      const edge = `${side[0].toUpperCase()}${side.slice(1)}`;
+      return { bar, side, notched: display.notched, label: many ? `${display.name} · ${edge}` : edge, key: `${display.id}-${index}` };
+    });
   });
   const rails = (side: string) => closeups.filter((closeup) => closeup.side === side)
-    .map((closeup) => <Closeup key={closeup.key} bar={closeup.bar} side={closeup.side} label={closeup.label} />);
+    .map((closeup) => <BarCloseup key={closeup.key} bar={closeup.bar} side={closeup.side} label={closeup.label} notched={closeup.notched} sample={sample} />);
   const head = trial ? `Preview only · ${presets.find((preset) => preset.id === trial)?.name ?? trial}`
     : kept.length > 0 ? `${kept.join(", ")} · Closed` : displays.length === 1 ? displays[0].name : `${displays.length} displays`;
   return (
@@ -207,9 +241,10 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
             aria-label={`${display.name}${display.main ? ", main" : ""}: ${preset?.name ?? "no preset"}`}
             style={{ left: percent(area.x - left, width), top: percent(area.y - top, height), width: percent(area.width, width), height: percent(area.height, height) }}
             onClick={() => onSelect(display.id)}>
-            <span className="wp-screen-wall">
-              {tiles && <Tiles bars={preset?.bars ?? []} display={display} />}
-              <ScreenBars bars={preset?.bars ?? []} display={display} />
+            <span className="wp-screen-wall" style={{ "--u": `calc(100cqw / ${area.width})` } as CSSProperties}>
+              {tiles && <ScreenTiles bars={preset?.bars ?? []} display={display} />}
+              {(preset?.bars ?? []).map((bar, index) =>
+                <BarDrawing key={index} bar={bar} side={sideOf(bar, index, display)} notched={display.notched} sample={sample} />)}
               <span className="wp-screen-caption">
                 <b>{display.name}{display.main && " · Main"}</b>
                 <span>{preset?.name ?? "No preset"}</span>
@@ -251,29 +286,28 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
   const name = (id: string | undefined) => presets.find((preset) => preset.id === id)?.name ?? id ?? "";
   const shown = trial ?? display.showing ?? display.preset ?? rulePreset;
   const preset = presets.find((entry) => entry.id === shown);
+  // Before presets are saved, a display's old bar layout can choose its preset instead of its rule.
+  const legacy = !display.preset && Boolean(display.showing) && display.showing !== rulePreset
+    && Boolean(display.layout) && display.layout !== "auto";
   const source = trial ? "Preview only"
     : display.preset ? `Only this display · Rule uses ${name(rulePreset)}`
-      : `${RULES.find((rule) => rule.kind === kind)?.label} rule`;
+      : legacy ? `Bar layout saved before presets · Rule uses ${name(rulePreset)}`
+        : `${RULES.find((rule) => rule.kind === kind)?.label} rule`;
+  // The display's sides belong to the preset it shows now, so other presets' Outer side bars use their own fallback.
+  const unplaced = { ...display, sides: undefined };
   const tiles = TRY.map((id) => presets.find((entry) => entry.id === id)).filter((entry): entry is BarPresetSummary => Boolean(entry));
   return (
     <Card id="ws-bar-display" title={display.name} className="wp-display-details"
-      tools={<span className="badge">{display.preset ? "Override" : "Follows rule"}</span>}>
+      tools={<span className="badge">{display.preset ? "Override" : legacy ? "Saved layout" : "Follows rule"}</span>}>
       {spec(display) && <p className="ws-muted wp-detail-spec">{spec(display)}</p>}
-      <p className="wp-detail-preset">
-        <Icon name={preset?.builtIn ? "lock" : "edit"} />
-        <b>{preset?.name ?? "No preset"}</b>
-        {preset?.builtIn && <span className="ws-muted">{trial ? "Preview only" : "Read-only"}</span>}
-      </p>
-      <p className="ws-muted">{source}</p>
-      {preset && <div className="wp-detail-actions">
-        <button type="button" className="btn sm" onClick={() => onOpen(preset.id)}>{preset.builtIn ? "View preset" : "Edit preset"}</button>
-        {preset.builtIn && <button type="button" className="btn sm primary" onClick={() => onDuplicate(preset.id)}><Icon name="copy" />Duplicate to edit</button>}
-      </div>}
-      {display.fallback && <p className="notice warn" role="status"><Icon name="info" /><span>{display.fallback}</span></p>}
-      <div className="wp-detail-actions">
-        {display.preset && !trial && <button type="button" className="btn sm" onClick={onFollow}>Follow rule</button>}
-        <button type="button" className="btn sm" aria-label={`Choose preset for ${display.name}`} onClick={() => setPicking(true)}>Choose preset…</button>
+      <div className="wp-detail-head">
+        <p className="wp-detail-preset"><b>{preset?.name ?? "No preset"}</b><span className="ws-muted">{source}</span></p>
+        <div className="wp-detail-actions">
+          {display.preset && !trial && <button type="button" className="btn sm" onClick={onFollow}>Follow rule</button>}
+          <button type="button" className="btn sm" aria-label={`Choose preset for ${display.name}`} onClick={() => setPicking(true)}>Choose preset…</button>
+        </div>
       </div>
+      {display.fallback && <p className="notice warn" role="status"><Icon name="info" /><span>{display.fallback}</span></p>}
       <div className="wp-try-head">
         <h4>Try a preset</h4>
         <button type="button" className="btn sm link" onClick={() => onEvery(!every)}>{every ? "Try on this display" : "Try on every display"}</button>
@@ -281,13 +315,23 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
       <div className="wp-try-tiles" role="group" aria-label="Try a preset">
         {tiles.map((tile) => <button key={tile.id} type="button" className="wp-try-tile" aria-pressed={trial === tile.id}
           onClick={() => onTry(tile.id)}>
-          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={tile.bars ?? []} display={display} /></span>
+          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={tile.bars ?? []} display={unplaced} /></span>
           {tile.name}
         </button>)}
       </div>
-      {trial && <div className="wp-try-foot">
-        <button type="button" className="btn sm" onClick={onCancel}>Cancel</button>
-        <button type="button" className="btn sm primary" onClick={() => setAsking(trial)}>Use preset</button>
+      {preset && <div className="wp-detail-foot">
+        <p className="wp-detail-readonly">
+          <span><Icon name={preset.builtIn ? "lock" : "edit"} /><b>{preset.name}</b>
+            {preset.builtIn && <span className="ws-muted">{trial ? "Preview only" : "Read-only"}</span>}</span>
+          <span className="ws-muted">{describe(preset.bars ?? [])}</span>
+        </p>
+        <div className="wp-detail-actions">
+          <button type="button" className="btn sm" onClick={() => onOpen(preset.id)}><Icon name="edit" />{preset.builtIn ? "View preset" : "Edit preset"}</button>
+          {trial ? <>
+            <button type="button" className="btn sm" onClick={onCancel}>Cancel</button>
+            <button type="button" className="btn sm primary" onClick={() => setAsking(trial)}>Use preset</button>
+          </> : preset.builtIn && <button type="button" className="btn sm primary" onClick={() => onDuplicate(preset.id)}><Icon name="copy" />Duplicate to edit</button>}
+        </div>
       </div>}
       {picking && <PresetPicker presets={presets} display={display} current={display.showing ?? display.preset ?? rulePreset}
         onPick={(id) => { setPicking(false); setAsking(id); }} onClose={() => setPicking(false)} />}
@@ -319,7 +363,7 @@ function PresetPicker({ presets, display, current, onPick, onClose }: {
       <div className="wp-picker-grid">
         {presets.map((preset, index) => <button key={preset.id} type="button" className="wp-picker-card" aria-pressed={preset.id === current}
           aria-label={preset.name} autoFocus={index === 0} onClick={() => onPick(preset.id)}>
-          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={preset.bars ?? []} display={display} /></span>
+          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={preset.bars ?? []} display={{ ...display, sides: undefined }} /></span>
           <span className="wp-picker-text"><b>{preset.name}</b><span className="ws-muted">{describe(preset.bars ?? [])}</span></span>
           <Icon name={preset.builtIn ? "lock" : "edit"} />
         </button>)}
@@ -369,20 +413,27 @@ export function DisplayRules({ rules, presets, change }: {
   );
 }
 
-export function UsedBefore({ kept, presets, choose }: {
+export function UsedBefore({ kept, presets, rules, choose }: {
   kept: { id: string; name: string; preset?: string; builtIn?: boolean }[];
   presets: BarPresetSummary[];
+  rules?: BarPresetRules;
   choose: (id: string, preset: string) => void;
 }) {
   if (kept.length === 0) return null;
+  const nameOf = (id: string | undefined) => presets.find((preset) => preset.id === id)?.name ?? id;
+  // A display that is away keeps no shape, so Follow rule names its kind's rule.
+  const follow = (display: { builtIn?: boolean }) => {
+    const rule = nameOf(display.builtIn ? rules?.notched : rules?.external);
+    return rule ? `Follow rule · ${rule}` : "Follow rule";
+  };
   return (
     <section className="wp-used-before" aria-label="Used before">
       <h3>Used before</h3>
       <ul>
         {kept.map((display) => <li key={display.id}>
-          <b>{display.name}</b>{display.builtIn && <span className="badge">Closed</span>}
+          <span className="ws-muted">{display.name}</span>
           <Dropdown label={`Preset for ${display.name}`} className="fit" value={display.preset ?? ""}
-            options={[{ value: "", label: "Follow rule" },
+            options={[{ value: "", label: follow(display) },
               ...presets.map((preset) => ({ value: preset.id, label: preset.name }))]}
             onChange={(preset) => choose(display.id, preset)} />
         </li>)}

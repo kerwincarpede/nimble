@@ -16,6 +16,7 @@ import { Card, PageHead } from "./PageParts";
 import { DisplayDetails, DisplayRules, DisplaysOverview, PresetPreview, ScopeDialog, UsedBefore } from "./BarDisplays";
 import type { BarSettings } from "./useBarSettings";
 import { CAPSULE_ICON } from "./capsuleIcons";
+import type { BarSample } from "./BarDrawing";
 
 const NOTICE_STYLES: { value: LayoutNoticeStyle; label: string; text: string }[] = [
   { value: "drop", label: "Drop", text: "A small tab drops from the notch with the new layout’s name." },
@@ -117,7 +118,8 @@ type Scope = "every" | "only";
 
 /** The Displays overview, the selected display's details beside the display
     rules, and the displays used before. */
-function PresetsPage({ status, presets, save, onOpen, onDuplicate, onUse }: {
+function PresetsPage({ status, presets, sample, save, onOpen, onDuplicate, onUse }: {
+  sample: BarSample;
   status: NonNullable<BarSettings["status"]>;
   presets: BarPresetSummary[];
   save: (request: BarSettingsRequest) => void;
@@ -134,7 +136,7 @@ function PresetsPage({ status, presets, save, onOpen, onDuplicate, onUse }: {
   const shownPreset = (display: BarDisplayStatus) => trial && (every || display.id === selected?.id) ? trial : display.showing ?? display.preset;
   return <>
     <DisplaysOverview displays={displays} presets={presets} kept={(status.keptDisplays ?? []).filter((display) => display.builtIn).map((display) => display.name)} selected={selected?.id ?? null}
-      onSelect={(id) => { setChosen(id); setTrial(null); }} shownPreset={shownPreset} trial={trial} />
+      onSelect={(id) => { setChosen(id); setTrial(null); }} shownPreset={shownPreset} trial={trial} sample={sample} />
     {status.presetProblems?.map((problem) => <p key={problem.file} className="notice warn" role="status">
       <Icon name="info" /><span>Nimble skipped <b>presets/{problem.file}</b>: {problem.message}</span>
     </p>)}
@@ -147,7 +149,7 @@ function PresetsPage({ status, presets, save, onOpen, onDuplicate, onUse }: {
         onUse={(preset) => { onUse(selected, preset, "every"); setTrial(null); }} />}
       {status.rules && <DisplayRules rules={status.rules} presets={presets} change={(rules) => save({ rules })} />}
     </div>
-    <UsedBefore kept={status.keptDisplays ?? []} presets={presets}
+    <UsedBefore kept={status.keptDisplays ?? []} presets={presets} rules={status.rules}
       choose={(id, preset) => save({ display: { id, preset } })} />
     <ul className="wp-bar-presets" aria-label="Bar presets">
       {presets.map((preset) => <PresetChip key={preset.id} preset={preset} change={(presetFile) => save({ presetFile })}
@@ -682,7 +684,8 @@ function NewPresetDialog({ onCreate, onClose }: { onCreate: (name: string) => vo
   );
 }
 
-export default function BarPage({ bar, saveStatus }: {
+export default function BarPage({ bar, saveStatus, workspaces, app }: {
+  app?: string;
   bar: BarSettings;
   saveStatus: ReactNode;
   notched: boolean;
@@ -691,6 +694,7 @@ export default function BarPage({ bar, saveStatus }: {
 }) {
   const menuBar = hasMenuBar(useHost());
   const { status, save } = bar;
+  const sample: BarSample = { numbers: workspaces.numbers.length ? workspaces.numbers : [1, 2, 3, 4, 5, 6], current: workspaces.current, app };
   const on = status?.enabled ?? false;
   const [editing, setEditing] = useState<string | null>(null);
   const [editingFor, setEditingFor] = useState<string | undefined>(undefined);
@@ -736,7 +740,7 @@ export default function BarPage({ bar, saveStatus }: {
       </p>}
       {naming && <NewPresetDialog onClose={() => setNaming(false)}
         onCreate={(name) => { duplicate("floating-bar", name); setNaming(false); }} />}
-      {on && status?.barPresets && <PresetsPage status={status} presets={status.barPresets} save={(request) => void save(request)}
+      {on && status?.barPresets && <PresetsPage status={status} presets={status.barPresets} sample={sample} save={(request) => void save(request)}
         onOpen={openPreset} onDuplicate={(id, display) => duplicate(id, undefined, display)} onUse={applyPreset} />}
     </div>
   );

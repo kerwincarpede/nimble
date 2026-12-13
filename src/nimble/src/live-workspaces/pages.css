@@ -496,3 +496,81 @@
 .wp-closeups[data-side="across"] .wp-closeup { padding: 10px 0; }
 .wp-try-mini { box-sizing: border-box; background: var(--surface); border: 1px solid var(--line); }
 .wp-try-mini .wp-scr-bar, .wp-try-mini .wp-scr-islands i { background: var(--ink); }
+
+/* The bar drawn as the real bar (BarDrawing): every size is a multiple of --u, one screen
+   pixel, so screens in the overview draw it to scale and close-ups draw it at actual size. */
+.wp-screen-wall { container-type: size; background: linear-gradient(135deg, #8f6f8e 0%, #5d5b8e 45%, #39467f 75%, #26305f 100%); }
+.wp-closeup-strip { --u: 1px; position: relative; display: block; overflow: hidden; border-radius: 10px; background: linear-gradient(100deg, #b98aa8 0%, #8f7fb3 40%, #5a68a6 75%, #3f5296 100%); }
+.wp-closeup[data-orient="vertical"] .wp-closeup-strip { height: 360px; }
+.wp-closeup[data-orient="horizontal"] { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; row-gap: 6px; }
+.wp-closeup[data-orient="horizontal"] figcaption { grid-row: auto; grid-column: auto; }
+.wp-closeup figcaption { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.wb {
+  position: absolute; display: flex; align-items: center; justify-content: space-between; box-sizing: border-box;
+  gap: calc(var(--u) * 8); color: rgb(255 255 255 / .92); font: 600 calc(var(--u) * 12) / 1 "Geist Variable", system-ui, sans-serif;
+  letter-spacing: -0.01em; white-space: nowrap; pointer-events: none;
+}
+.wb[data-side="top"], .wb[data-side="bottom"] { left: calc(var(--u) * var(--m)); right: calc(var(--u) * var(--m)); height: calc(var(--u) * var(--t)); }
+.wb[data-side="top"] { top: calc(var(--u) * var(--m)); }
+.wb[data-side="bottom"] { bottom: calc(var(--u) * var(--m)); }
+.wb[data-side="left"], .wb[data-side="right"] { flex-direction: column; top: calc(var(--u) * var(--m)); bottom: calc(var(--u) * var(--m)); width: calc(var(--u) * var(--t)); }
+.wb[data-side="left"] { left: calc(var(--u) * var(--m)); }
+.wb[data-side="right"] { right: calc(var(--u) * var(--m)); }
+.wb[data-length="notch"] { top: 0; left: calc(var(--u) * 8); right: calc(var(--u) * 8); }
+.wb-strip, .wb-pill, .wb-notch {
+  display: flex; align-items: center; box-sizing: border-box; gap: calc(var(--u) * 12); padding-inline: calc(var(--u) * 10);
+  border-radius: calc(var(--u) * var(--r)); background: rgb(17 18 30 / .78); box-shadow: inset 0 0 0 calc(var(--u) * 1) rgb(255 255 255 / .1), 0 calc(var(--u) * 6) calc(var(--u) * 18) calc(var(--u) * -8) rgb(0 0 0 / .6);
+}
+.wb-strip, .wb-pill { height: 100%; }
+.wb-strip { flex: 1; justify-content: space-between; }
+.wb-zone { display: flex; align-items: center; gap: calc(var(--u) * 12); }
+.wb-zone:empty { display: none; }
+.wb[data-length="full"] .wb-strip { border-radius: 0; box-shadow: none; background: rgb(17 18 30 / .9); }
+.wb[data-length="fit"] { justify-content: center; }
+.wb[data-length="notch"] .wb-pill { height: calc(var(--u) * (var(--t) - 6)); margin-block-start: calc(var(--u) * 3); }
+.wb-notch { height: 100%; gap: calc(var(--u) * 10); padding-inline: calc(var(--u) * 12); border-radius: 0 0 calc(var(--u) * 14) calc(var(--u) * 14); background: #000; box-shadow: none; }
+.wb-cam { display: block; width: calc(var(--u) * 150); height: calc(var(--u) * 6); }
+.wb[data-side="left"] .wb-strip, .wb[data-side="right"] .wb-strip, .wb[data-side="left"] .wb-pill, .wb[data-side="right"] .wb-pill,
+.wb[data-side="left"] .wb-zone, .wb[data-side="right"] .wb-zone { flex-direction: column; padding: calc(var(--u) * 10) 0; height: auto; width: 100%; }
+.wb[data-side="left"] .wb-strip, .wb[data-side="right"] .wb-strip { height: 100%; }
+.wb-nums { display: flex; align-items: center; gap: calc(var(--u) * 4); }
+.wb[data-side="left"] .wb-nums, .wb[data-side="right"] .wb-nums { flex-direction: column; }
+.wb-nums i { display: grid; place-items: center; min-width: calc(var(--u) * 22); height: calc(var(--u) * 22); border-radius: calc(var(--u) * 7); font-style: normal; }
+.wb-nums i.on { background: #fff; color: #11121e; }
+.wb[data-side="left"] .wb-nums i.on, .wb[data-side="right"] .wb-nums i.on { border-radius: 50%; background: #8f9cf7; color: #fff; }
+.wb-cap { display: inline-flex; align-items: center; gap: calc(var(--u) * 5); }
+.wb[data-side="left"] .wb-cap, .wb[data-side="right"] .wb-cap { flex-direction: column; gap: calc(var(--u) * 2); font-size: calc(var(--u) * 11); }
+.wb-cap .i { width: calc(var(--u) * 14); height: calc(var(--u) * 14); }
+.wb-stack { display: grid; justify-items: center; line-height: 1.1; }
+
+/* Tiled windows on the overview's screens: translucent, with title dots, as in the design. */
+.wp-screen-tiles { position: absolute; display: grid; grid-template-columns: 1fr 1fr; }
+.wp-screen-tiles i { position: relative; border-radius: calc(var(--u) * 10); background: rgb(255 255 255 / .08); box-shadow: inset 0 0 0 max(1px, calc(var(--u) * 1.5)) rgb(255 255 255 / .22); }
+.wp-screen-tiles i::before { content: ""; position: absolute; top: calc(var(--u) * 10); left: calc(var(--u) * 12); width: calc(var(--u) * 8); height: calc(var(--u) * 8); border-radius: 50%; background: rgb(255 255 255 / .5); box-shadow: calc(var(--u) * 14) 0 rgb(255 255 255 / .5), calc(var(--u) * 28) 0 rgb(255 255 255 / .5); }
+.wp-screen-caption { z-index: 1; gap: 3px; font-size: 13px; font-weight: 600; text-shadow: 0 1px 3px rgb(0 0 0 / .7), 0 0 12px rgb(0 0 0 / .35); }
+.wp-screen-caption b { font-size: 15px; }
+.wp-screen-caption small { opacity: 1; font-size: 12px; }
+
+/* Try a preset: a small screen outline with the bar in place, centred above the name. */
+.wp-try-tile { gap: 8px; padding: 12px 6px 10px; color: var(--ink); font-size: 13px; font-weight: 600; }
+.wp-try-tile .wp-try-mini { width: 46px; aspect-ratio: 16 / 9; border: 1.5px solid var(--ink-3); border-radius: 4px; background: transparent; }
+.wp-try-mini .wp-scr-bar, .wp-try-mini .wp-scr-islands i { background: var(--ink); border-radius: 2px; }
+.wp-try-mini .wp-scr-bar[data-side="top"], .wp-try-mini .wp-scr-bar[data-side="bottom"], .wp-try-mini .wp-scr-islands i { height: 3px; }
+.wp-try-mini .wp-scr-bar[data-side="left"], .wp-try-mini .wp-scr-bar[data-side="right"] { width: 3px; }
+.wp-try-mini .wp-scr-bar.floating[data-side="top"], .wp-try-mini .wp-scr-islands i { margin-block: 0; top: 3px; }
+.wp-try-tile[aria-pressed="true"] { color: var(--accent, #4b62e3); }
+
+/* The details card: preset and source with Choose preset… on one row, the tiles, then the
+   read-only line with View preset and Duplicate to edit. */
+.wp-display-details .wp-detail-spec { margin: -4px 0 0; }
+.wp-detail-head, .wp-detail-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wp-detail-preset { display: grid; gap: 2px; align-items: start; }
+.wp-detail-readonly { display: grid; gap: 2px; margin: 0; font-size: 13px; }
+.wp-detail-readonly > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.wp-detail-readonly .i { width: 13px; height: 13px; }
+.wp-detail-foot .wp-detail-actions { flex-wrap: nowrap; }
+
+/* Used before: each display that is away with its preset choice, in one row. */
+.wp-used-before { align-items: center; gap: 16px; margin-block: 4px 12px; }
+.wp-used-before ul { flex-wrap: wrap; align-items: center; gap: 20px; }
+.wp-used-before li { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; }

@@ -433,14 +433,16 @@ impl Rules {
 }
 
 /// The built-in preset that matches a display layout saved before presets.
+/// On a notched display the old capsule and notch tab layouts both drew the
+/// bar either side of the camera, which is the Notch preset.
 pub fn layout_preset(layout: &str, notched: bool) -> Option<&'static str> {
     match layout {
+        "capsules" | "wings" | "notch-tab" if notched => Some("notch"),
         "capsules" | "wings" => Some("floating-bar"),
         "full" => Some("strip"),
         "centre-wing" => Some("islands"),
         "rail-left" => Some("left-rail"),
         "rail-right" => Some("right-rail"),
-        "notch-tab" if notched => Some("notch"),
         "notch-tab" => Some("floating-bar"),
         _ => None,
     }
@@ -1252,6 +1254,9 @@ font = "mono"
         assert_eq!(layout_preset("rail-right", false), Some("right-rail"));
         assert_eq!(layout_preset("notch-tab", true), Some("notch"));
         assert_eq!(layout_preset("notch-tab", false), Some("floating-bar"));
+        assert_eq!(layout_preset("capsules", true), Some("notch"));
+        assert_eq!(layout_preset("wings", true), Some("notch"));
+        assert_eq!(layout_preset("full", true), Some("strip"));
         assert_eq!(layout_preset("", false), None);
     }
 
