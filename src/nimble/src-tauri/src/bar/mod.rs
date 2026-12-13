@@ -85,6 +85,10 @@ pub(crate) struct Display {
     /// size and zones. `None` keeps the bar's own layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     shape: Option<screens::Shape>,
+    /// Which display rule applies here: notched, builtin, external or
+    /// ultrawide, for the page.
+    #[serde(skip)]
+    kind: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

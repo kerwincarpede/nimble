@@ -39,7 +39,7 @@ import type { SetupProps } from "./SetupControls";
 import SetupChecklist from "./SetupChecklist";
 import { allDisplays, clearDisplayGaps, restoreRule, ruleFor, setDisplayLayout } from "./tiling";
 import { useAppRules } from "./useAppRules";
-import { useBarSettings } from "./useBarSettings";
+import { useBarSettings, type BarSettings } from "./useBarSettings";
 import { useWorkspaceSnapshot } from "./useWorkspaceSnapshot";
 import WorkspaceDialog, { type WorkspaceDialogue } from "./WorkspaceDialog";
 import { WorkspaceCards, WorkspaceHead } from "./WorkspaceDetail";
@@ -398,7 +398,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       summary: !managed ? "Available with window management"
         : `${layoutTitle(tiling?.layout ?? "tiles")}${ownLayouts ? ` · ${plural(ownLayouts, "display differs", "displays differ")}` : (macos || status.capabilities?.animation) && tiling?.animation?.retile ? " · Animated" : ""}`,
     },
-    ...(barShown ? [{ page: "bar" as const, icon: "menu" as const, title: "Workspace bar", summary: bar.status?.enabled === false ? "Off" : `On · ${bar.look.name}` }] : []),
+    ...(barShown ? [{ page: "bar" as const, icon: "menu" as const, title: "Workspace bar", summary: bar.status?.enabled === false ? "Off" : `On · ${barSummary(bar.status)}` }] : []),
     { page: "focus", icon: "capture", title: "Focus highlight", summary: highlight.enabled ? choiceName(currentChoice(highlight)) : "Off" },
     { page: "keys", icon: "key", title: "Keys", problem: !!status.shortcutError,
       summary: refused ? `${plural(refused, "key")} held by another app` : status.shortcutError ? "Keys are off" : keyCount ? `${keyCount} set` : "None set" },
@@ -564,4 +564,12 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         onReload={() => { setDialogue(null); setFailure(null); void reload(); }} onRecover={() => void manage("recover")} />}
     </div>
   );
+}
+
+/** "By display", or the one preset's name when every display shows it. */
+function barSummary(status: BarSettings["status"]): string {
+  const shown = new Set((status?.displays ?? []).map((display) => display.showing).filter(Boolean));
+  if (shown.size !== 1) return "By display";
+  const [id] = shown;
+  return status?.barPresets?.find((preset) => preset.id === id)?.name ?? "By display";
 }

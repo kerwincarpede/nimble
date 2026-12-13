@@ -287,6 +287,8 @@ export interface BarSettingsStatus {
   displays: BarDisplayStatus[];
   /** Displays that aren't connected but still have saved bar settings. */
   kept?: string[];
+  /** Those displays with their names and chosen presets, for Used before. */
+  keptDisplays?: { id: string; name: string; preset?: string }[];
   preset?: string;
   presets?: BarPresetEntry[];
   layoutNotice?: LayoutNoticeSettings;
@@ -376,6 +378,12 @@ export interface BarDisplayStatus {
   area?: { x: number; y: number; width: number; height: number };
   /** Why the bar shows another preset than the one chosen, if so. */
   fallback?: string;
+  /** The main display, where readings show when a preset keeps them there. */
+  main?: boolean;
+  /** The display rule that applies here. */
+  kind?: "notched" | "builtin" | "external" | "ultrawide";
+  /** Where each of its bars sits, in order: Outer side resolves to left or right. */
+  sides?: string[];
 }
 
 export interface BarSettingsRequest {

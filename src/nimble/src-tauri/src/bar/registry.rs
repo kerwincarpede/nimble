@@ -85,6 +85,10 @@ pub(super) struct Showing {
     pub preset: String,
     pub fallback: Option<String>,
     pub area: [f64; 4],
+    pub main: bool,
+    pub kind: &'static str,
+    /// The edge this bar sits on, once resolved: Outer side is left or right.
+    pub side: Option<&'static str>,
 }
 
 /// The preset each display's bar shows now, and why it fell back, if so.
@@ -403,6 +407,9 @@ impl Registry {
                 preset: panel.display.bar_preset.clone(),
                 fallback: panel.display.fallback.clone(),
                 area: panel.display.area,
+                main: panel.display.primary,
+                kind: panel.display.kind,
+                side: panel.display.shape.as_ref().map(|shape| shape.side),
             })
             .collect()
     }
@@ -600,6 +607,7 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         bar: 0,
         area: [0.0; 4],
         shape: None,
+        kind: "external",
     };
     (
         label(id),
@@ -640,6 +648,9 @@ mod tests {
                 preset: "floating-bar".into(),
                 fallback: Some("GNOME can only show a floating bar".into()),
                 area: [0.0; 4],
+                main: false,
+                kind: "external",
+                side: None,
             }]
         );
     }
@@ -1124,6 +1135,7 @@ mod tests {
             bar: 0,
             area: [0.0; 4],
             shape: None,
+            kind: "external",
         };
         let mut tab = rail.clone();
         tab.layout = Layout::NotchTab.name();
@@ -1228,6 +1240,7 @@ mod tests {
                 bar: 0,
                 area: [0.0; 4],
                 shape: None,
+                kind: "external",
             };
         let mut registry = Registry::default();
         registry.panels.insert(

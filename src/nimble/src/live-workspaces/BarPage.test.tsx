@@ -1,8 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent, { type UserEvent } from "@testing-library/user-event";
+import userEvent from "@testing-library/user-event";
 import { choose } from "../test/choose";
-import { replaceText } from "../test/replaceText";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { resetSettings } from "../runtime/settingStore";
 import { mockCommands } from "../test/mockCommands";
 import BarPage from "./BarPage";
@@ -10,7 +9,7 @@ import { DisplayBarCard } from "./DisplayCards";
 import { SaveStatus } from "./PageParts";
 import { useBarSettings } from "./useBarSettings";
 import type { Page } from "./page";
-import type { PresetBar } from "../bar/api";
+import type { BarPresetSummary, PresetBar } from "../bar/api";
 import { ToastProvider } from "../app/toasts";
 import { HostContext } from "../app/platform";
 
@@ -25,7 +24,6 @@ function Harness({ onOpen }: { onOpen: (page: Page) => void }) {
 }
 
 const page = (onOpen: (page: Page) => void = () => {}) => <ToastProvider><Harness onOpen={onOpen} /></ToastProvider>;
-const editLook = async (user: UserEvent) => user.click(await screen.findByRole("button", { name: "Customise…" }));
 
 it("reads the macOS preference and persists the Workspace bar switch", async () => {
   const user = userEvent.setup();
@@ -187,137 +185,6 @@ it("offers By provider by default and keeps old provider selections as accounts"
   }));
 });
 
-it("keeps Default read-only and edits a user preset live", async () => {
-  const user = userEvent.setup();
-  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
-  const values = storedPreset(DEFAULT_PRESET);
-  let active = "Default";
-  let presets = [{ name: "Default", readOnly: true, values }];
-  const calls = mockCommands({
-    bar_settings: (request) => {
-      const change = request.preset;
-      const saved = change?.save;
-      if (saved) presets = [...presets.filter((entry) => entry.name !== saved.name), { name: saved.name, readOnly: false, values: saved.values }];
-      if (change?.select) active = change.select;
-      return { enabled: true, menuBarAutoHide: true, displays: [], preset: active, presets };
-    },
-  });
-  render(page());
-  await editLook(user);
-  const height = await screen.findByRole("slider", { name: "Height" });
-  expect(height).toBeDisabled();
-  expect(within(screen.getByRole("radiogroup", { name: "Workspaces" })).getAllByRole("radio").map((radio) => radio.textContent))
-    .toEqual(["At the notch", "Left if no notch", "Left"]);
-  expect(within(screen.getByRole("radiogroup", { name: "Rail sits" })).getByRole("radio", { name: "Under the notch" })).toBeInTheDocument();
-  const deleteButton = screen.getByRole("button", { name: "Delete" });
-  expect(deleteButton).toHaveAttribute("aria-disabled", "true");
-  expect(deleteButton).toHaveAccessibleDescription("Duplicate Default to change it.");
-  await user.click(deleteButton);
-  await user.click(screen.getByRole("button", { name: "Rename" }));
-  expect(screen.queryByRole("textbox", { name: "Preset name" })).not.toBeInTheDocument();
-  expect(calls.filter(({ cmd, payload }) => cmd === "bar_settings" && payload && "preset" in payload)).toEqual([]);
-
-  await user.click(screen.getByRole("button", { name: "Duplicate" }));
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default copy$/));
-  expect(calls).toContainEqual({ cmd: "bar_settings", payload: { preset: { save: { name: "Default copy", values }, select: "Default copy" } } });
-
-  const editable = screen.getByRole("slider", { name: "Height" });
-  expect(editable).not.toBeDisabled();
-  fireEvent.change(editable, { target: { value: "28" } });
-  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { preset: { save: { name: "Default copy", values: { ...values, capH: 2800 } } } } }));
-  expect(screen.getByRole("slider", { name: "Height" }).nextElementSibling).toHaveTextContent("28 pt");
-});
-
-it("duplicates a look with a long name under a copy name that still fits", async () => {
-  const user = userEvent.setup();
-  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
-  const values = storedPreset(DEFAULT_PRESET);
-  const long = "Studio display with the notch tab at 9";
-  expect(long.length).toBeLessThanOrEqual(40);
-  let active = long;
-  let presets = [{ name: "Default", readOnly: true, values }, { name: long, readOnly: false, values }];
-  mockCommands({
-    bar_settings: (request) => {
-      const saved = request.preset?.save;
-      if (saved) {
-        if ([...saved.name].length > 40) throw "Use 40 characters or fewer.";
-        presets = [...presets.filter((entry) => entry.name !== saved.name), { name: saved.name, readOnly: false, values: saved.values }];
-      }
-      if (request.preset?.select) active = request.preset.select;
-      return { enabled: true, menuBarAutoHide: true, displays: [], preset: active, presets };
-    },
-  });
-  render(page());
-  await editLook(user);
-  await screen.findByRole("slider", { name: "Height" });
-
-  await user.click(screen.getByRole("button", { name: "Duplicate" }));
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/ copy$/));
-  expect(presets.map((entry) => entry.name)).toHaveLength(3);
-  expect(active).not.toBe(long);
-  expect([...active].length).toBeLessThanOrEqual(40);
-  expect(screen.queryByText("Use 40 characters or fewer.")).not.toBeInTheDocument();
-});
-
-it("renames a user preset once, cancels with Escape and deletes back to Default", async () => {
-  const user = userEvent.setup();
-  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
-  const values = storedPreset(DEFAULT_PRESET);
-  let active = "Night";
-  let presets = [{ name: "Default", readOnly: true, values }, { name: "Night", readOnly: false, values }];
-  const calls = mockCommands({
-    bar_settings: (request) => {
-      const change = request.preset;
-      if (change?.rename) {
-        const { from, to } = change.rename;
-        presets = presets.map((entry) => entry.name === from ? { ...entry, name: to } : entry);
-        if (active === from) active = to;
-      }
-      if (change?.delete) {
-        presets = presets.filter((entry) => entry.name !== change.delete);
-        if (active === change.delete) active = "Default";
-      }
-      return { enabled: true, menuBarAutoHide: true, displays: [], preset: active, presets };
-    },
-  });
-  const presetCalls = () => calls.filter(({ cmd, payload }) => cmd === "bar_settings" && (payload as { preset?: unknown }).preset);
-  render(page());
-  await editLook(user);
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Night$/));
-
-  await user.click(screen.getByRole("button", { name: "Rename" }));
-  await replaceText(user, screen.getByRole("textbox", { name: "Preset name" }), "Late");
-  await user.keyboard("{Escape}");
-  expect(screen.queryByRole("textbox", { name: "Preset name" })).not.toBeInTheDocument();
-  expect(presetCalls()).toHaveLength(0);
-
-  await user.click(screen.getByRole("button", { name: "Rename" }));
-  const name = screen.getByRole("textbox", { name: "Preset name" });
-  await replaceText(user, name, " Dusk ");
-  await user.keyboard("{Enter}");
-  await user.tab();
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Dusk$/));
-  expect(presetCalls()).toEqual([{ cmd: "bar_settings", payload: { preset: { rename: { from: "Night", to: "Dusk" } } } }]);
-
-  await user.click(screen.getByRole("button", { name: "Delete" }));
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default(Read-only)?$/));
-  expect(presetCalls()).toContainEqual({ cmd: "bar_settings", payload: { preset: { delete: "Dusk" } } });
-  expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute("aria-disabled", "true");
-  expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
-});
-
-it("shows Default without re-rendering forever when the status lists no presets", async () => {
-  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-  mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [] }) });
-  render(page());
-  await editLook(userEvent.setup());
-  expect(await screen.findByRole("combobox", { name: "Preset" })).toHaveTextContent(/^Default(Read-only)?$/);
-  expect(screen.getByRole("slider", { name: "Height" })).toHaveValue("32");
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-  expect(errors.mock.calls.flat().join(" ")).not.toMatch(/Maximum update depth/);
-  errors.mockRestore();
-});
-
 it("leaves out the macOS menu bar on X11", async () => {
   const displays = [{ id: "DP-1", name: "DP-1", notched: false, layout: "auto" as const, widgets: [] }];
   mockCommands({
@@ -346,81 +213,6 @@ it("leaves out the macOS menu bar on Wayland", async () => {
   expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
 });
 
-it("saves the last change when Edit look closes straight away, and brings back a deleted look", async () => {
-  const user = userEvent.setup();
-  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
-  const values = storedPreset(DEFAULT_PRESET);
-  let presets = [{ name: "Default", readOnly: true, values }, { name: "Night", readOnly: false, values }];
-  let preset = "Night";
-  mockCommands({ bar_settings: ({ preset: change }) => {
-    const saved = change?.save;
-    if (saved) presets = [...presets.filter(({ name }) => name !== saved.name), { ...saved, readOnly: false }];
-    if (change?.delete) {
-      presets = presets.filter(({ name }) => name !== change.delete);
-      preset = "Default";
-    }
-    if (change?.select) preset = change.select;
-    return { enabled: true, menuBarAutoHide: true, displays: [], preset, presets };
-  } });
-  render(page());
-  await editLook(user);
-  fireEvent.change(screen.getByRole("slider", { name: "Height" }), { target: { value: "24" } });
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  await waitFor(() => expect(presets.find(({ name }) => name === "Night")?.values.capH).toBe(2400));
-
-  await editLook(user);
-  await user.click(screen.getByRole("button", { name: "Delete" }));
-  await waitFor(() => expect(screen.getByText("Deleted Night")).toBeVisible());
-  await user.click(screen.getByRole("button", { name: "Undo" }));
-  await waitFor(() => expect(preset).toBe("Night"));
-  expect(presets.find(({ name }) => name === "Night")?.values.capH).toBe(2400);
-});
-
-it("shows the current look on the preview and picks another in Customise", async () => {
-  const user = userEvent.setup();
-  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
-  const values = storedPreset(DEFAULT_PRESET);
-  const presets = [{ name: "Default", readOnly: true, values }, { name: "Night", readOnly: false, values }];
-  let preset = "Default";
-  mockCommands({ bar_settings: ({ preset: change }) => {
-    if (change?.select) preset = change.select;
-    return { enabled: true, menuBarAutoHide: true, displays: [], preset, presets };
-  } });
-  render(page());
-  const preview = within(await screen.findByRole("region", { name: "Preview" }));
-  expect(await preview.findByText("Default")).toBeVisible();
-  expect(screen.queryByRole("radiogroup", { name: "Look" })).toBeNull();
-  await editLook(user);
-  await choose(user, screen.getByRole("combobox", { name: "Preset" }), /^Night/);
-  await waitFor(() => expect(preset).toBe("Night"));
-});
-
-it("scrolls only the look's settings when a section is picked, so the header and preview stay in place", async () => {
-  const user = userEvent.setup();
-  const { storedPreset, DEFAULT_PRESET } = await import("../bar/preset");
-  const values = storedPreset(DEFAULT_PRESET);
-  mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: [], preset: "Default", presets: [{ name: "Default", readOnly: true, values }] }) });
-  const scrollIntoView = vi.fn();
-  Element.prototype.scrollIntoView = scrollIntoView;
-  onTestFinished(() => { Reflect.deleteProperty(Element.prototype, "scrollIntoView"); });
-  render(page());
-  await editLook(user);
-  const section = screen.getByRole("region", { name: "Glass" });
-  const scroller = section.parentElement!;
-  let scrolled = 40;
-  Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => scrolled, set: (top: number) => { scrolled = top; } });
-  scroller.getBoundingClientRect = () => ({ top: 300 }) as DOMRect;
-  section.getBoundingClientRect = () => ({ top: 800 }) as DOMRect;
-  scroller.style.overflowY = "auto";
-  section.style.scrollMarginTop = "12px";
-
-  await user.click(within(screen.getByRole("navigation", { name: "Look sections" })).getByRole("button", { name: "Glass" }));
-
-  expect(scrollIntoView).not.toHaveBeenCalled();
-  expect(scrolled).toBe(40 + 800 - 300 - 12);
-  expect(screen.getByRole("button", { name: "Glass" })).toHaveAttribute("aria-current", "true");
-});
-
 it("lists the bar presets and names each preset file Nimble skipped", async () => {
   mockCommands({
     bar_settings: () => ({
@@ -434,33 +226,6 @@ it("lists the bar presets and names each preset file Nimble skipped", async () =
   const items = within(list).getAllByRole("listitem");
   expect(items.map((item) => item.textContent)).toEqual(["NotchBuilt-inDuplicate", "StudioDuplicateRenameDelete"]);
   expect(screen.getByText(/Nimble skipped/).closest("p")).toHaveTextContent("Nimble skipped presets/broken.toml: expected a table");
-});
-
-it("chooses a bar preset for one display and lets it follow its rule again", async () => {
-  const user = userEvent.setup();
-  const requests: unknown[] = [];
-  let preset: string | undefined;
-  mockCommands({
-    bar_settings: (request) => {
-      const display = request.display as { id: string; preset?: string } | undefined;
-      if (display) {
-        requests.push(display);
-        preset = display.preset || undefined;
-      }
-      return {
-        enabled: true, menuBarAutoHide: true,
-        displays: [{ id: "dell", name: "DELL U2723QE", notched: false, layout: "auto", widgets: [], preset }],
-        barPresets: [{ id: "outer-rail", name: "Outer rail", builtIn: true }, { id: "islands", name: "Islands", builtIn: true }],
-      };
-    },
-  });
-  render(page());
-  const dropdown = await screen.findByRole("combobox", { name: "Bar preset on DELL U2723QE" });
-  expect(dropdown).toHaveTextContent("Follow rule");
-  await choose(user, dropdown, "Islands");
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Bar preset on DELL U2723QE" })).toHaveTextContent("Islands"));
-  await choose(user, screen.getByRole("combobox", { name: "Bar preset on DELL U2723QE" }), "Follow rule");
-  await waitFor(() => expect(requests).toEqual([{ id: "dell", preset: "islands" }, { id: "dell", preset: "" }]));
 });
 
 it("changes the preset a kind of display uses", async () => {
@@ -506,52 +271,6 @@ it("searches the capsules and says how many presets use each and which reach the
   expect(within(list).getAllByRole("listitem").map((item) => item.firstChild?.textContent)).toEqual(["Clock"]);
 });
 
-it("applies a preset to every display when asked, and tries one preset on them all", async () => {
-  const user = userEvent.setup();
-  const requests: unknown[] = [];
-  const presets: Record<string, string | undefined> = {};
-  mockCommands({
-    bar_settings: (request) => {
-      const display = request.display as { id: string; preset?: string } | undefined;
-      if (display) {
-        requests.push(display);
-        presets[display.id] = display.preset || undefined;
-      }
-      return {
-        enabled: true, menuBarAutoHide: true,
-        displays: [
-          { id: "left", name: "Left", notched: false, layout: "auto", widgets: [], preset: presets.left, showing: presets.left ?? "outer-rail",
-            area: { x: 0, y: 0, width: 2560, height: 1440 } },
-          { id: "right", name: "Right", notched: false, layout: "auto", widgets: [], preset: presets.right, showing: presets.right ?? "outer-rail",
-            area: { x: 2560, y: 0, width: 2560, height: 1440 } },
-        ],
-        barPresets: [{ id: "outer-rail", name: "Outer rail", builtIn: true }, { id: "islands", name: "Islands", builtIn: true }],
-      };
-    },
-  });
-  render(page());
-  const scope = await screen.findByRole("radiogroup", { name: "Apply a preset to" });
-  expect(within(scope).getByRole("radio", { name: "Only this display" })).toBeChecked();
-  await choose(user, screen.getByRole("combobox", { name: "Bar preset on Left" }), "Islands");
-  await waitFor(() => expect(requests).toEqual([{ id: "left", preset: "islands" }]));
-  await user.click(within(scope).getByRole("radio", { name: "Every display" }));
-  await choose(user, screen.getByRole("combobox", { name: "Bar preset on Right" }), "Outer rail");
-  await waitFor(() => expect(requests.slice(1)).toEqual([{ id: "left", preset: "outer-rail" }, { id: "right", preset: "outer-rail" }]));
-  await choose(user, screen.getByRole("combobox", { name: "Preset to try" }), "Islands");
-  await user.click(screen.getByRole("button", { name: "Try on every display" }));
-  const arrangement = screen.getByRole("list", { name: "Arrangement" });
-  expect(within(arrangement).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["LeftIslands", "RightIslands"]);
-  expect(screen.getByText(/Previewing/)).toHaveTextContent("Previewing Islands on every display");
-  expect(requests).toHaveLength(3);
-  await user.click(screen.getByRole("button", { name: "Undo" }));
-  expect(within(arrangement).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["LeftOuter rail", "RightOuter rail"]);
-  expect(requests).toHaveLength(3);
-  await user.click(screen.getByRole("button", { name: "Try on every display" }));
-  await user.click(screen.getByRole("button", { name: "Keep" }));
-  await waitFor(() => expect(requests.slice(3)).toEqual([{ id: "left", preset: "islands" }, { id: "right", preset: "islands" }]));
-  expect(screen.getByRole("button", { name: "Try on every display" })).toBeInTheDocument();
-});
-
 it("filters the capsules to those in a preset or those that use the network", async () => {
   const user = userEvent.setup();
   mockCommands({
@@ -569,68 +288,6 @@ it("filters the capsules to those in a preset or those that use the network", as
   expect(names()).toHaveLength(2);
   await user.click(screen.getByRole("button", { name: "Uses the network" }));
   expect(names()).toEqual(["AI usage"]);
-});
-
-it("says which preset each display shows and why it fell back", async () => {
-  mockCommands({
-    bar_settings: () => ({
-      enabled: true, menuBarAutoHide: true,
-      displays: [{ id: "dp", name: "DP-1", notched: false, layout: "auto", widgets: [], showing: "floating-bar",
-        fallback: "This desktop can only show a floating bar at the top, so this display uses Floating bar." }],
-      barPresets: [{ id: "floating-bar", name: "Floating bar", builtIn: true }],
-    }),
-  });
-  render(page());
-  const list = await screen.findByRole("list", { name: "Displays" });
-  expect(within(list).getByText("Showing Floating bar")).toBeInTheDocument();
-  expect(within(list).getByRole("status")).toHaveTextContent("can only show a floating bar at the top");
-});
-
-it("puts a preset a display used before back with one click", async () => {
-  const user = userEvent.setup();
-  const requests: unknown[] = [];
-  mockCommands({
-    bar_settings: (request) => {
-      if (request.display) requests.push(request.display);
-      return {
-        enabled: true, menuBarAutoHide: true,
-        displays: [{ id: "dell", name: "DELL", notched: false, layout: "auto", widgets: [], used: ["islands", "gone"] }],
-        barPresets: [{ id: "outer-rail", name: "Outer rail", builtIn: true }, { id: "islands", name: "Islands", builtIn: true }],
-      };
-    },
-  });
-  render(page());
-  const used = await screen.findByRole("group", { name: "Used before on DELL" });
-  expect(within(used).getAllByRole("button").map((button) => button.textContent)).toEqual(["Islands"]);
-  await user.click(within(used).getByRole("button", { name: "Islands" }));
-  await waitFor(() => expect(requests).toEqual([{ id: "dell", preset: "islands" }]));
-});
-
-it("draws the displays where they sit, each with the preset it shows", async () => {
-  mockCommands({
-    bar_settings: () => ({
-      enabled: true, menuBarAutoHide: true,
-      displays: [
-        { id: "left", name: "Left", notched: false, layout: "auto", widgets: [], showing: "outer-rail", area: { x: 0, y: 0, width: 2560, height: 1440 } },
-        { id: "right", name: "Right", notched: false, layout: "auto", widgets: [], showing: "outer-rail", area: { x: 2560, y: 0, width: 2560, height: 1440 } },
-        { id: "wide", name: "Wide", notched: false, layout: "auto", widgets: [], showing: "islands", area: { x: 840, y: -1440, width: 3440, height: 1440 } },
-      ],
-      barPresets: [
-        { id: "outer-rail", name: "Outer rail", builtIn: true, bars: [{ edge: "outer", length: "full" }] },
-        { id: "islands", name: "Islands", builtIn: true, bars: [{ edge: "top", length: "islands" }] },
-      ],
-    }),
-  });
-  render(page());
-  const map = await screen.findByRole("list", { name: "Arrangement" });
-  const mark = (name: string) => within(map).getByText(name).closest("li")!.querySelector(".wp-bar-mark");
-  expect(mark("Left")).toHaveAttribute("data-edge", "left");
-  expect(mark("Right")).toHaveAttribute("data-edge", "right");
-  expect(mark("Wide")).toHaveAttribute("data-edge", "top");
-  const tile = (name: string) => within(map).getByText(name).closest("li")!;
-  expect(tile("Wide")).toHaveTextContent("Islands");
-  expect(tile("Wide").style.top).toBe("0%");
-  expect(tile("Right")).toHaveStyle({ left: "50%", top: "50%", width: "50%" });
 });
 
 it("shows only the capsules a preset overrides, and names those presets", async () => {
@@ -869,4 +526,111 @@ it("drags a capsule into another zone", async () => {
   fireEvent.dragOver(right, { dataTransfer });
   fireEvent.drop(right, { dataTransfer });
   await waitFor(() => expect(requests).toEqual([{ action: "setBars", id: "studio", bars: [{ edge: "top", length: "floating", start: [], centre: [], end: ["clock"] }] }]));
+});
+
+const OFFICE = [
+  { id: "left", name: "Left 27″", notched: false, layout: "auto" as const, widgets: [], showing: "outer-rail", kind: "external" as const, sides: ["left"],
+    area: { x: 0, y: 1440, width: 2560, height: 1440 } },
+  { id: "right", name: "Right 27″", notched: false, layout: "auto" as const, widgets: [], showing: "outer-rail", kind: "external" as const, sides: ["right"],
+    area: { x: 2560, y: 1440, width: 2560, height: 1440 } },
+  { id: "wide", name: "Ultrawide 34″", notched: false, layout: "auto" as const, widgets: [], showing: "islands", kind: "ultrawide" as const, main: true, sides: ["top"],
+    area: { x: 840, y: 0, width: 3440, height: 1440 } },
+];
+const OFFICE_PRESETS: BarPresetSummary[] = [
+  { id: "outer-rail", name: "Outer rail", builtIn: true, bars: [{ edge: "outer", length: "full" }] },
+  { id: "islands", name: "Islands", builtIn: true, bars: [{ edge: "top", length: "islands" }] },
+  { id: "left-rail", name: "Left rail", builtIn: true, bars: [{ edge: "left", length: "full" }] },
+  { id: "floating-bar", name: "Floating bar", builtIn: true, bars: [{ edge: "top", length: "floating" }] },
+];
+const OFFICE_RULES = { notched: "notch", builtin: "floating-bar", external: "outer-rail", ultrawide: "islands" };
+
+it("draws the displays where they sit, selects the main one, and says why each shows its preset", async () => {
+  const user = userEvent.setup();
+  const calls = mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: OFFICE, kept: ["macbook"], keptDisplays: [{ id: "macbook", name: "MacBook Pro" }], barPresets: OFFICE_PRESETS, rules: OFFICE_RULES }) });
+  render(page());
+  const overview = await screen.findByRole("region", { name: "Displays" });
+  expect(overview).toHaveTextContent("MacBook Pro · Closed");
+  const wide = within(overview).getByRole("button", { name: "Ultrawide 34″, main: Islands" });
+  expect(wide).toHaveAttribute("aria-pressed", "true");
+  expect(wide).toHaveTextContent("Ultrawide rule");
+  expect(wide.style.top).toBe("0%");
+  const left = within(overview).getByRole("button", { name: "Left 27″: Outer rail" });
+  expect(left).toHaveTextContent("Outer side · left here");
+  expect(left.querySelector(".wp-scr-bar")).toHaveAttribute("data-side", "left");
+  expect(wide.querySelectorAll(".wp-scr-islands i")).toHaveLength(3);
+  expect(screen.getByRole("heading", { name: "Ultrawide 34″" })).toBeInTheDocument();
+  expect(screen.getByText("21:9")).toBeInTheDocument();
+  await user.click(left);
+  expect(left).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("heading", { name: "Left 27″" })).toBeInTheDocument();
+  expect(screen.getByText("Follows rule")).toBeInTheDocument();
+  expect(screen.getByText("16:9")).toBeInTheDocument();
+  const used = screen.getByRole("region", { name: "Used before" });
+  const macbook = within(used).getByRole("combobox", { name: "Preset for MacBook Pro" });
+  expect(macbook).toHaveTextContent("Follow rule");
+  await choose(user, macbook, "Islands");
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { display: { id: "macbook", preset: "islands" } } }));
+});
+
+it("starts a new preset from the page header", async () => {
+  const user = userEvent.setup();
+  const calls = mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: OFFICE, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES }) });
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "New preset" }));
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_settings", payload: { presetFile: { action: "duplicate", id: "floating-bar" } } }));
+});
+
+it("tries a preset on one display or every display, then uses it for every display of that kind", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  mockCommands({ bar_settings: (request) => {
+    if (request.display || request.rules) requests.push(request);
+    return { enabled: true, menuBarAutoHide: true, displays: OFFICE, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES };
+  } });
+  render(page());
+  const overview = await screen.findByRole("region", { name: "Displays" });
+  await user.click(within(overview).getByRole("button", { name: "Left 27″: Outer rail" }));
+  await user.click(within(screen.getByRole("group", { name: "Try a preset" })).getByRole("button", { name: /Floating bar/ }));
+  expect(overview).toHaveTextContent("Preview only · Floating bar");
+  expect(within(overview).getByRole("button", { name: "Left 27″: Floating bar" })).toHaveTextContent("Preview only");
+  expect(within(overview).getByRole("button", { name: "Right 27″: Outer rail" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Try on every display" }));
+  expect(within(overview).getByRole("button", { name: "Right 27″: Floating bar" })).toBeInTheDocument();
+  expect(requests).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Use preset" }));
+  const scope = screen.getByRole("dialog", { name: "Use Floating bar on…" });
+  await user.click(within(scope).getByRole("button", { name: /Every external display/ }));
+  await waitFor(() => expect(requests).toEqual([{ rules: { ...OFFICE_RULES, external: "floating-bar" } }]));
+});
+
+it("sets an override for only this display and follows the rule again", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  let preset: string | undefined;
+  mockCommands({ bar_settings: (request) => {
+    const display = request.display as { id: string; preset?: string } | undefined;
+    if (display) { requests.push(display); preset = display.preset || undefined; }
+    return { enabled: true, menuBarAutoHide: true, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES,
+      displays: [{ ...OFFICE[2], preset, showing: preset ?? "islands" }] };
+  } });
+  render(page());
+  await choose(user, await screen.findByRole("combobox", { name: "Choose preset for Ultrawide 34″" }), "Left rail");
+  await user.click(within(screen.getByRole("dialog", { name: "Use Left rail on…" })).getByRole("button", { name: /Only this display/ }));
+  await waitFor(() => expect(screen.getByText("Override")).toBeInTheDocument());
+  expect(screen.getByText("Only this display · Rule uses Islands")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Follow rule" }));
+  await waitFor(() => expect(requests).toEqual([{ id: "wide", preset: "left-rail" }, { id: "wide", preset: "" }]));
+});
+
+it("says why a display falls back to another preset", async () => {
+  mockCommands({
+    bar_settings: () => ({
+      enabled: true, menuBarAutoHide: true,
+      displays: [{ id: "dp", name: "DP-1", notched: false, layout: "auto", widgets: [], showing: "floating-bar",
+        fallback: "This desktop can only show a floating bar at the top, so this display uses Floating bar." }],
+      barPresets: [{ id: "floating-bar", name: "Floating bar", builtIn: true }],
+    }),
+  });
+  render(page());
+  expect((await screen.findByText(/can only show a floating bar/)).closest("p")).toHaveAttribute("role", "status");
 });

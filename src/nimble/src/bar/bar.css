@@ -449,9 +449,11 @@
 
 /* A bar drawn from its preset: one surface (Floating, Full length, Fit to
    content) or three glass groups (Islands), on its own edge. */
+/* The bar's row is its margin and thickness, so a panel opens past it inside
+   the window: below a top bar, above a bottom bar, beside a rail. */
 .workspace-bar.bar-preset {
   display: block;
-  height: 100%;
+  height: calc(var(--preset-margin) + var(--preset-thickness));
   background: transparent;
   --preset-glass: linear-gradient(180deg, rgb(var(--glass-rgb, 15 17 31) / calc(var(--glass-tint, 0.6) * .9)), rgb(var(--glass-rgb, 15 17 31) / var(--glass-tint, 0.6)));
 }
@@ -546,3 +548,12 @@
 }
 .bar-preset[data-finish="segments"] .bar-preset-zone > :nth-child(even) { background: #363e62; }
 .bar-preset[data-finish="segments"] .bar-preset-surface { padding-inline: 0; }
+
+.workspace-bar.bar-preset.bar-rail {
+  display: block;
+  width: var(--preset-thickness);
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}

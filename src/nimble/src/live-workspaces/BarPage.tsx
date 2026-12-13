@@ -5,14 +5,15 @@ import { AiUsageChoices } from "../bar/AiUsageAccounts";
 import { accountName, aiUsageSettings } from "../bar/aiAccounts";
 import { setting, subscribeSettings } from "../runtime/settingStore";
 import Dropdown from "../app/Dropdown";
-import type { BarDisplayStatus, BarEdge, BarLength, BarPresetRules, BarSettingsRequest, BarPresetSummary, LayoutNoticeSettings, LayoutNoticeStyle, PresetBar, PresetProblem } from "../bar/api";
-import BarPreview, { type BarNumbers } from "../bar/BarPreview";
-import EditLook, { Field } from "../bar/EditLook";
+import type { BarDisplayStatus, BarEdge, BarLength, BarSettingsRequest, BarPresetSummary, LayoutNoticeSettings, LayoutNoticeStyle, PresetBar } from "../bar/api";
+import type { BarNumbers } from "../bar/BarPreview";
+import { Field } from "../bar/EditLook";
 import { Icon } from "../app/icons";
 import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
-import { DEFAULT_PRESET, PRESET_SECTIONS, presetValues, storedPreset, type PresetValues } from "../bar/preset";
+import { PRESET_SECTIONS, presetValues, storedPreset, type PresetValues } from "../bar/preset";
 import { WIDGETS } from "../bar/widgets";
 import { Card, PageHead } from "./PageParts";
+import { DisplayDetails, DisplayRules, DisplaysOverview, UsedBefore } from "./BarDisplays";
 import type { BarSettings } from "./useBarSettings";
 
 const NOTICE_STYLES: { value: LayoutNoticeStyle; label: string; text: string }[] = [
@@ -87,49 +88,6 @@ function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onCha
   );
 }
 
-const RULES: { kind: keyof BarPresetRules; label: string }[] = [
-  { kind: "notched", label: "Built-in with a notch" },
-  { kind: "builtin", label: "Built-in" },
-  { kind: "external", label: "External" },
-  { kind: "ultrawide", label: "Ultrawide (21:9 or wider)" },
-];
-
-/** The side an Outer side bar takes: away from the displays beside this one. */
-function outerSide(display: BarDisplayStatus, all: BarDisplayStatus[]): "left" | "right" {
-  const area = display.area!;
-  const centre = area.x + area.width / 2;
-  const beside = all.filter((other) => other.id !== display.id && other.area
-    && Math.min(other.area.y + other.area.height, area.y + area.height) > Math.max(other.area.y, area.y));
-  const toLeft = beside.some((other) => other.area!.x + other.area!.width / 2 < centre);
-  const toRight = beside.some((other) => other.area!.x + other.area!.width / 2 > centre);
-  return toLeft && !toRight ? "right" : "left";
-}
-
-/** The displays as they are arranged, each named with the preset it shows and its bars drawn. */
-function Arrangement({ displays, presets }: { displays: BarDisplayStatus[]; presets: BarPresetSummary[] }) {
-  const placed = displays.filter((display) => display.area);
-  if (placed.length === 0) return null;
-  const left = Math.min(...placed.map((display) => display.area!.x));
-  const top = Math.min(...placed.map((display) => display.area!.y));
-  const width = Math.max(...placed.map((display) => display.area!.x + display.area!.width)) - left;
-  const height = Math.max(...placed.map((display) => display.area!.y + display.area!.height)) - top;
-  const percent = (value: number, of: number) => `${(value / of) * 100}%`;
-  return (
-    <ul className="wp-bar-arrangement" aria-label="Arrangement" style={{ aspectRatio: `${width} / ${height}` }}>
-      {placed.map((display) => {
-        const area = display.area!;
-        const shown = presets.find((preset) => preset.id === display.showing);
-        return <li key={display.id} style={{ left: percent(area.x - left, width), top: percent(area.y - top, height),
-          width: percent(area.width, width), height: percent(area.height, height) }}>
-          {shown?.bars?.map((bar, index) => <i key={index} className={`wp-bar-mark ${bar.length}`}
-            data-edge={bar.edge === "outer" ? outerSide(display, placed) : bar.edge} aria-hidden="true" />)}
-          <b>{display.name}</b>{shown && <span>{shown.name}</span>}
-        </li>;
-      })}
-    </ul>
-  );
-}
-
 function PresetChip({ preset, change }: { preset: BarPresetSummary; change: (request: NonNullable<BarSettingsRequest["presetFile"]>) => void }) {
   const [name, setName] = useState<string | null>(null);
   if (name !== null) {
@@ -153,82 +111,45 @@ function PresetChip({ preset, change }: { preset: BarPresetSummary; change: (req
   </li>;
 }
 
-function BarPresets({ presets, problems, displays, rules, choose, changeRules, changeFile }: {
+/** The Displays overview, the selected display's details beside the display
+    rules, and the displays used before. */
+function PresetsPage({ status, presets, save }: {
+  status: NonNullable<BarSettings["status"]>;
   presets: BarPresetSummary[];
-  problems: PresetProblem[];
-  displays: BarDisplayStatus[];
-  rules?: BarPresetRules;
-  choose: (display: string, preset: string) => void;
-  changeRules: (rules: BarPresetRules) => void;
-  changeFile: (request: NonNullable<BarSettingsRequest["presetFile"]>) => void;
+  save: (request: BarSettingsRequest) => void;
 }) {
-  const options = [{ value: "", label: "Follow rule" }, ...presets.map((preset) => ({ value: preset.id, label: preset.name }))];
-  const [every, setEvery] = useState(false);
-  const [trying, setTrying] = useState(presets[0]?.id ?? "");
-  // A preset previewed on every display; Keep assigns it, Undo drops it.
+  const displays = status.displays;
+  const main = displays.find((display) => display.main) ?? displays[0];
+  const [chosen, setChosen] = useState<string | null>(null);
+  const selected = displays.find((display) => display.id === chosen) ?? main;
   const [trial, setTrial] = useState<string | null>(null);
-  // With Every display, a preset chosen for one display goes to them all.
-  const pick = (id: string, preset: string) => {
-    for (const display of every ? displays : displays.filter((display) => display.id === id)) choose(display.id, preset);
-  };
-  return (
-    <Card id="ws-bar-presets" title="Bar presets">
-      <p className="ws-muted">Each display uses a preset. Add your own as files in the presets folder in the config folder.</p>
-      {displays.length > 0 && <>
-        <Arrangement displays={trial ? displays.map((display) => ({ ...display, showing: trial })) : displays} presets={presets} />
-        {displays.length > 1 && <fieldset className="wp-field ln-styles" role="radiogroup" aria-label="Apply a preset to">
-          {[{ value: false, label: "Only this display" }, { value: true, label: "Every display" }].map((option) =>
-            <label key={option.label} className="ln-style">
-              <input type="radio" name="wp-bar-scope" checked={every === option.value} onChange={() => setEvery(option.value)} />
-              <span>{option.label}</span>
-            </label>)}
-        </fieldset>}
-        <ul className="wp-bar-displays" aria-label="Displays">
-          {displays.map((display) => <li key={display.id}>
-            <span className="wp-bar-display-name">{display.name}
-              {display.showing && <span className="ws-muted">Showing {presets.find((preset) => preset.id === display.showing)?.name ?? display.showing}</span>}
-              {display.fallback && <span className="notice warn" role="status"><Icon name="info" /><span>{display.fallback}</span></span>}
-              {(display.used ?? []).some((id) => presets.some((preset) => preset.id === id)) && <span className="wp-bar-used" role="group" aria-label={`Used before on ${display.name}`}>
-                <span className="ws-muted">Used before</span>
-                {(display.used ?? []).flatMap((id) => presets.filter((preset) => preset.id === id)).map((preset) =>
-                  <button key={preset.id} type="button" className="btn sm" onClick={() => pick(display.id, preset.id)}>{preset.name}</button>)}
-              </span>}
-            </span>
-            <Dropdown label={`Bar preset on ${display.name}`} className="fit" options={options}
-              value={display.preset && presets.some((preset) => preset.id === display.preset) ? display.preset : ""}
-              onChange={(preset) => pick(display.id, preset)} />
-          </li>)}
-        </ul>
-        {displays.length > 1 && presets.length > 0 && (trial
-          ? <p className="notice info wp-bar-try" role="status">
-            <Icon name="info" />
-            <span>Previewing <b>{presets.find((preset) => preset.id === trial)?.name ?? trial}</b> on every display. Nothing changes until you keep it.</span>
-            <button type="button" className="btn sm primary" onClick={() => { for (const display of displays) choose(display.id, trial); setTrial(null); }}>Keep</button>
-            <button type="button" className="btn sm" onClick={() => setTrial(null)}>Undo</button>
-          </p>
-          : <div className="wp-bar-try">
-            <Dropdown label="Preset to try" className="fit" options={options.slice(1)} value={trying} onChange={setTrying} />
-            <button type="button" className="btn sm" disabled={!trying} onClick={() => setTrial(trying)}>Try on every display</button>
-          </div>)}
-      </>}
-      {rules && <>
-        <h4 className="wp-bar-rules-title">Rules</h4>
-        <ul className="wp-bar-displays" aria-label="Rules">
-          {RULES.map(({ kind, label }) => <li key={kind}>
-            <span>{label}</span>
-            <Dropdown label={`Preset for ${label}`} className="fit" options={options.slice(1)} value={rules[kind]}
-              onChange={(preset) => changeRules({ ...rules, [kind]: preset })} />
-          </li>)}
-        </ul>
-      </>}
-      {problems.map((problem) => <p key={problem.file} className="notice warn" role="status">
-        <Icon name="info" /><span>Nimble skipped <b>presets/{problem.file}</b>: {problem.message}</span>
-      </p>)}
-      <ul className="wp-bar-presets" aria-label="Bar presets">
-        {presets.map((preset) => <PresetChip key={preset.id} preset={preset} change={changeFile} />)}
-      </ul>
-    </Card>
-  );
+  const [every, setEvery] = useState(false);
+  const shownPreset = (display: BarDisplayStatus) => trial && (every || display.id === selected?.id) ? trial : display.showing ?? display.preset;
+  return <>
+    <DisplaysOverview displays={displays} presets={presets} kept={(status.keptDisplays ?? []).map((display) => display.name)} selected={selected?.id ?? null}
+      onSelect={(id) => { setChosen(id); setTrial(null); }} shownPreset={shownPreset} trial={trial} />
+    {status.presetProblems?.map((problem) => <p key={problem.file} className="notice warn" role="status">
+      <Icon name="info" /><span>Nimble skipped <b>presets/{problem.file}</b>: {problem.message}</span>
+    </p>)}
+    <div className="wp-split">
+      {selected && <DisplayDetails display={selected} presets={presets} rules={status.rules} trial={trial} every={every}
+        onTry={setTrial} onEvery={setEvery} onCancel={() => setTrial(null)}
+        onFollow={() => save({ display: { id: selected.id, preset: "" } })}
+        onChoose={(preset) => { save({ display: { id: selected.id, preset } }); setTrial(null); }}
+        onUse={(preset) => {
+          const kind = selected.kind ?? (selected.notched ? "notched" : "external");
+          if (status.rules) save({ rules: { ...status.rules, [kind]: preset } });
+          if (selected.preset) save({ display: { id: selected.id, preset: "" } });
+          setTrial(null);
+        }} />}
+      {status.rules && <DisplayRules rules={status.rules} presets={presets} change={(rules) => save({ rules })} />}
+    </div>
+    <UsedBefore kept={status.keptDisplays ?? []} presets={presets}
+      choose={(id, preset) => save({ display: { id, preset } })} />
+    <ul className="wp-bar-presets" aria-label="Bar presets">
+      {presets.map((preset) => <PresetChip key={preset.id} preset={preset} change={(presetFile) => save({ presetFile })} />)}
+    </ul>
+  </>;
 }
 
 /** Today's capsules under the IDs presets use. Only AI usage reaches the network. */
@@ -472,7 +393,7 @@ function CapsuleCatalogue({ presets, changeFile, shared, save }: {
   );
 }
 
-export default function BarPage({ bar, saveStatus, notched, readings, workspaces }: {
+export default function BarPage({ bar, saveStatus }: {
   bar: BarSettings;
   saveStatus: ReactNode;
   notched: boolean;
@@ -480,47 +401,31 @@ export default function BarPage({ bar, saveStatus, notched, readings, workspaces
   workspaces: BarNumbers;
 }) {
   const menuBar = hasMenuBar(useHost());
-  const [editing, setEditing] = useState(false);
-  const { status, look, save } = bar;
+  const { status, save } = bar;
   const on = status?.enabled ?? false;
-  const presets = status?.presets?.length ? status.presets : [{ name: look.name, readOnly: look.readOnly, values: storedPreset(DEFAULT_PRESET) }];
   return (
     <div className="wp-page">
-      <PageHead title="Workspace bar" scope="Every display" saveStatus={saveStatus}
-        sub={!status ? "Loading…" : on ? "On every display. Tiled windows leave room for it." : "Off. Windows use the full height of each display."}
-        tools={<label className="ws-toggle wp-head-switch">
-          <span aria-hidden="true">{on ? "On" : "Off"}</span>
-          <Switch label="Show the Workspace bar" checked={on} disabled={!status} onChange={(enabled) => void save({ enabled })} />
-        </label>} />
-      <section className={`wp-bar-hero${status && !on ? " off" : ""}`} aria-label="Preview">
-        <BarPreview values={look.values} notched={notched} readings={readings} workspaces={workspaces} />
-        {status && !on && <span className="wp-bar-off">The Workspace bar is off</span>}
-        {on && <div className="wp-bar-hero-tools">
-          <span className="wp-bar-look-name">{look.name}{look.readOnly && <span className="badge">Read-only</span>}</span>
-          <button type="button" className="btn sm" onClick={() => setEditing(true)}><Icon name="edit" />Customise…</button>
-        </div>}
-      </section>
+      <PageHead title="Workspace bar" saveStatus={saveStatus}
+        sub={!status ? "Loading…" : on ? "Select a display to choose its preset. Tiled windows leave room for the bar." : "Off. Windows use the full height of each display."}
+        tools={<>
+          {on && status?.barPresets && <button type="button" className="btn sm"
+            onClick={() => void save({ presetFile: { action: "duplicate", id: "floating-bar" } })}><Icon name="plus" />New preset</button>}
+          <label className="ws-toggle wp-head-switch">
+            <span aria-hidden="true">{on ? "On" : "Off"}</span>
+            <Switch label="Show the Workspace bar" checked={on} disabled={!status} onChange={(enabled) => void save({ enabled })} />
+          </label>
+        </>} />
       {menuBar && status && !status.menuBarAutoHide && <p className="notice info wp-bar-menu">
         <Icon name="info" />
         <span>To make room for the Workspace bar, set <b>Automatically hide and show the menu bar</b> to <b>Always</b> in System Settings.</span>
         <button type="button" className="btn sm" onClick={() => void save({ openMenuBarSettings: true })}>Open System Settings</button>
       </p>}
-      <div className="wp-columns">
-        <div className="wp-col">
-          {on && status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => void save({ layoutNotice })} />}
-        </div>
-        <div className="wp-col">
-          <AiUsageChoices />
-        </div>
-      </div>
-      {on && status?.barPresets && <BarPresets presets={status.barPresets} problems={status.presetProblems ?? []}
-        displays={status.displays} rules={status.rules} choose={(id, preset) => void save({ display: { id, preset } })}
-        changeRules={(rules) => void save({ rules })} changeFile={(presetFile) => void save({ presetFile })} />}
+      {on && status?.barPresets && <PresetsPage status={status} presets={status.barPresets} save={(request) => void save(request)} />}
       {on && status?.barPresets && <PresetEditor presets={status.barPresets} changeFile={(presetFile) => void save({ presetFile })} />}
       {on && status?.barPresets && <CapsuleCatalogue presets={status.barPresets} changeFile={(presetFile) => void save({ presetFile })}
         shared={status.shared ?? {}} save={(request) => void save(request)} />}
-      {editing && <EditLook look={look} presets={presets} notched={notched} readings={readings} workspaces={workspaces} save={save}
-        onClose={() => setEditing(false)} />}
+      {on && status && <AiUsageChoices />}
+      {on && status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => void save({ layoutNotice })} />}
     </div>
   );
 }

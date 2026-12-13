@@ -98,7 +98,8 @@ pub(super) fn plan(
                 chosen
             } else {
                 chosen.away_from_main()
-            };
+            }
+            .keeping(&choice);
             let capsule_row = preset.capsule_row(notch_height > 0.0).ceil();
             let frame_for = |placed: Placed| {
                 let geometry = layout::geometry_with_row(
@@ -154,6 +155,7 @@ pub(super) fn plan(
                 area: [full.x, full.y, full.width, full.height],
                 bar: 0,
                 shape: chosen.shape,
+                kind: chosen.kind,
             };
             let extras: Vec<Screen> = chosen
                 .extras
@@ -248,6 +250,8 @@ pub(super) struct Chosen {
     pub extras: Vec<Extra>,
     /// Readings show only on the main display.
     pub main_display_readings: bool,
+    /// The display rule that applies here, as the page names it.
+    pub kind: &'static str,
 }
 
 /// Capsules that show a reading, which "Readings on main display only"
@@ -259,11 +263,32 @@ const READINGS: [&str; 7] = [
 impl Chosen {
     /// This choice on a display that is not the main one: a preset that keeps
     /// readings to the main display drops them from every bar here.
-    pub fn away_from_main(mut self) -> Self {
+    pub fn away_from_main(self) -> Self {
         if !self.main_display_readings {
             return self;
         }
-        let reading = |id: &String| READINGS.contains(&id.as_str());
+        self.without(|id| READINGS.contains(&id.as_str()))
+    }
+
+    /// This choice for a display that has not saved a preset yet: the
+    /// readings it hid before presets stay hidden on its preset bars.
+    pub fn keeping(self, choice: &settings::DisplaySettings) -> Self {
+        if choice.preset.is_some() || choice.widgets.is_empty() {
+            return self;
+        }
+        let hidden: Vec<String> = choice
+            .widgets
+            .iter()
+            .filter(|widget| !widget.enabled)
+            .map(|widget| window_id(&widget.id).to_owned())
+            .collect();
+        if hidden.is_empty() {
+            return self;
+        }
+        self.without(|id| hidden.contains(id))
+    }
+
+    fn without(mut self, reading: impl Fn(&String) -> bool + Copy) -> Self {
         let hide = |widgets: &mut Vec<settings::WidgetSetting>| {
             for widget in widgets.iter_mut().filter(|widget| reading(&widget.id)) {
                 widget.enabled = false;
@@ -400,6 +425,16 @@ pub(super) fn choose(
         DisplayKind::External
     };
     let size = (f64::from(screen.width), f64::from(screen.height));
+    let rule_kind =
+        if kind != DisplayKind::NotchedBuiltIn && bar_presets::is_ultrawide(size.0, size.1) {
+            "ultrawide"
+        } else {
+            match kind {
+                DisplayKind::NotchedBuiltIn => "notched",
+                DisplayKind::BuiltIn => "builtin",
+                DisplayKind::External => "external",
+            }
+        };
     let entry = saved.display_preset(catalogue, choice, kind, size);
     let style = Some(if entry.built_in {
         built_in_look(&entry.id, saved.active_preset())
@@ -449,6 +484,7 @@ pub(super) fn choose(
             first_capsules: None,
             extras: Vec::new(),
             main_display_readings: false,
+            kind: rule_kind,
         };
     }
     // Every bar after the first gets its own window, unless it lands on an
@@ -488,6 +524,7 @@ pub(super) fn choose(
         first_capsules: first_bar.map(capsules),
         main_display_readings: first_bar.is_some_and(|bar| bar.main_display_readings),
         extras,
+        kind: rule_kind,
     }
 }
 
@@ -758,7 +795,7 @@ mod tests {
         );
         assert_eq!(
             shape("left").end,
-            ["cpu", "ai", "volume", "clock"],
+            ["cpu", "memory", "volume", "clock"],
             "the main display shows them"
         );
         assert_eq!(
@@ -842,6 +879,34 @@ mod tests {
         assert_eq!(screens[0].display.bar_preset, "floating-bar");
         assert!(screens[0].display.fallback.is_some());
         assert_eq!(screens[2].display.fallback, None);
+    }
+
+    #[test]
+    fn a_display_keeps_the_readings_it_hid_until_it_saves_a_preset() {
+        let mut saved: BarSettings = serde_json::from_value(serde_json::json!({
+            "displays": {
+                "left": { "widgets": [
+                    { "id": "cpu", "enabled": false },
+                    { "id": "clock", "enabled": true }
+                ] }
+            }
+        }))
+        .unwrap();
+        let end = |saved: &BarSettings| {
+            plan_for(office(), saved)
+                .into_iter()
+                .find(|s| s.display.id == "left")
+                .and_then(|s| s.display.shape)
+                .unwrap()
+                .end
+        };
+        assert_eq!(end(&saved), ["memory", "volume", "clock"]);
+        saved.displays.get_mut("left").unwrap().preset = Some("outer-rail".into());
+        assert_eq!(
+            end(&saved),
+            ["cpu", "memory", "volume", "clock"],
+            "once the display saves a preset, the preset decides"
+        );
     }
 
     #[test]

@@ -341,3 +341,52 @@
 .wp-bar-capsule-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; }
 .wp-bar-displays li:has(.wp-bar-capsule-settings) { flex-wrap: wrap; }
 .wp-bar-accounts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; }
+
+/* Workspace bar: the Displays overview. Screens keep their wallpaper and dark
+   bezels in both themes, and bars stay dark glass, as in the design. */
+.wp-displays { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 14px 16px 18px; }
+.wp-displays-head { display: flex; align-items: baseline; gap: 10px; margin-block-end: 12px; }
+.wp-displays-head h2 { margin: 0; font-size: 15px; }
+.wp-displays-map { position: relative; max-width: 532px; min-height: 160px; margin-inline: auto; }
+.wp-screen {
+  position: absolute; box-sizing: border-box; padding: 6.5px; border: 0; background: transparent; cursor: pointer;
+}
+.wp-screen-wall {
+  position: relative; display: block; width: 100%; height: 100%; overflow: hidden; border: 3px solid #0b0c12; border-radius: 6px;
+  background: linear-gradient(135deg, #d3a7ae 0%, #a29ac6 42%, #6378bd 75%, #3f5296 100%);
+}
+.wp-screen[aria-pressed="true"] .wp-screen-wall { outline: 2px solid var(--accent, #4b62e3); outline-offset: 2px; }
+.wp-screen-caption {
+  position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1px; color: #fff; font-size: 11px;
+  text-shadow: 0 1px 2px rgb(0 0 0 / .45);
+}
+.wp-screen-caption small { opacity: .8; font-size: 10px; }
+.wp-scr-bar, .wp-scr-islands i { position: absolute; background: rgb(15 17 31 / .9); }
+.wp-scr-bar[data-side="top"] { inset-inline: 0; top: 0; height: 7%; }
+.wp-scr-bar[data-side="bottom"] { inset-inline: 0; bottom: 0; height: 7%; }
+.wp-scr-bar[data-side="left"] { inset-block: 0; left: 0; width: max(4%, 5px); }
+.wp-scr-bar[data-side="right"] { inset-block: 0; right: 0; width: max(4%, 5px); }
+.wp-scr-bar.floating[data-side="top"], .wp-scr-bar.floating[data-side="bottom"] { inset-inline: 2%; margin-block: 2%; border-radius: 4px; }
+.wp-scr-bar.floating[data-side="left"], .wp-scr-bar.floating[data-side="right"] { inset-block: 3%; margin-inline: 1.5%; border-radius: 4px; }
+.wp-scr-bar.fit[data-side="top"], .wp-scr-bar.fit[data-side="bottom"] { inset-inline: 38%; margin-block: 2%; border-radius: 4px; }
+.wp-scr-bar.fit[data-side="left"], .wp-scr-bar.fit[data-side="right"] { inset-block: 35%; margin-inline: 1.5%; border-radius: 4px; }
+.wp-scr-islands i { top: 2%; height: 7%; border-radius: 4px; }
+.wp-scr-islands i:nth-child(1) { left: 2%; width: 22%; }
+.wp-scr-islands i:nth-child(2) { left: 43%; width: 14%; }
+.wp-scr-islands i:nth-child(3) { right: 2%; width: 26%; }
+.wp-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1050px) { .wp-split { grid-template-columns: 1fr; } }
+.wp-detail-preset { display: flex; align-items: center; gap: 8px; margin: 0; }
+.wp-detail-actions, .wp-try-foot { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.wp-try-head { display: flex; justify-content: space-between; align-items: center; }
+.wp-try-head h4 { margin: 0; }
+.wp-try-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.wp-try-tile { display: grid; gap: 6px; justify-items: center; padding: 8px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 11px; cursor: pointer; }
+.wp-try-tile[aria-pressed="true"] { border-color: var(--accent, #4b62e3); background: color-mix(in srgb, var(--accent, #4b62e3) 14%, transparent); }
+.wp-try-mini { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 4px; background: linear-gradient(135deg, #d3a7ae, #6378bd); }
+.wp-scope { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.wp-scope h4 { margin: 0; }
+.wp-scope > .btn:not(.sm) { display: grid; justify-items: start; text-align: start; height: auto; padding: 8px 12px; }
+.wp-used-before { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.wp-used-before h3 { margin: 0; font-size: 13px; }
+.wp-used-before ul { display: flex; gap: 16px; margin: 0; padding: 0; list-style: none; }

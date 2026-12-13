@@ -633,6 +633,39 @@ describe("Panel shape", () => {
   });
 });
 
+describe("Panel shape on a preset bar", () => {
+  beforeEach(() => mockWindows("bar-local"));
+
+  it.each([
+    { layout: "rail-left", side: "left", offset: "inset-inline-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "rail-right", side: "right", offset: "inset-inline", value: "calc(100% + var(--panel-gap))" },
+    { layout: "bottom", side: "bottom", offset: "inset-block", value: "calc(100% + var(--panel-gap))" },
+  ] as const)("opens a panel beside or above a preset's $side bar, inside its window", async ({ layout, side, offset, value }) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/panels/panels.css");
+    try {
+      const base = displayState(3, false, layout, [{ id: "cpu", enabled: true }]);
+      const state: BarState = {
+        ...base,
+        panel: systemPanel,
+        display: {
+          ...base.display,
+          shape: { side, length: "floating", thickness: 44, margin: 8, radius: 14, align: "centre", finish: "plain", start: ["workspaces"], centre: [], end: ["cpu"] },
+        },
+      };
+      mockCommands({ bar_state: () => state, system_reading: () => systemReading });
+      render(<BarWindow />);
+      const dialog = await screen.findByRole("dialog", { name: "CPU" });
+      expect(dialog.closest("main")).toHaveClass("bar-preset", `bar-${layout}`);
+      expect(getComputedStyle(dialog).getPropertyValue(offset)).toContain(value);
+      const bar = getComputedStyle(dialog.closest("main")!);
+      if (side === "bottom") expect(bar.height).toBe("calc(var(--preset-margin) + var(--preset-thickness))");
+      else expect(bar.width).toBe("var(--preset-thickness)");
+    } finally {
+      removeCss();
+    }
+  });
+});
+
 describe("System panel", () => {
   beforeEach(() => mockWindows("bar-local"));
 

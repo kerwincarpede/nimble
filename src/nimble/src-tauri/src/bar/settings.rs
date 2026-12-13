@@ -116,6 +116,24 @@ pub struct DisplayStatus {
     /// Why the bar shows another preset than the one chosen, if so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback: Option<String>,
+    /// The main display, where readings show when a preset keeps them there.
+    pub main: bool,
+    /// The display rule that applies: notched, builtin, external or ultrawide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<&'static str>,
+    /// Where each of its bars sits, in order: Outer side resolves to left or right.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sides: Vec<&'static str>,
+}
+
+/// A display that isn't connected, as Used before lists it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptDisplay {
+    id: String,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preset: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -126,6 +144,8 @@ pub struct Status {
     displays: Vec<DisplayStatus>,
     /// Displays that aren't connected but still have saved bar settings.
     kept: Vec<String>,
+    /// Those displays with their names and chosen presets, for Used before.
+    kept_displays: Vec<KeptDisplay>,
     preset: String,
     presets: Vec<preset::Entry>,
     layout_notice: LayoutNoticeSettings,
@@ -278,10 +298,15 @@ impl BarSettings {
         change: DisplayChange,
         connected: &[(String, String, bool)],
     ) -> Result<(), String> {
-        let (_, name, _) = connected
-            .iter()
-            .find(|(id, _, _)| id == &change.id)
-            .ok_or("This display is no longer connected.")?;
+        let Some((_, name, _)) = connected.iter().find(|(id, _, _)| id == &change.id) else {
+            // A display that is not connected keeps its saved settings, and
+            // Used before can still change its preset.
+            if !self.displays.contains_key(&change.id) {
+                return Err("This display is no longer connected.".into());
+            }
+            self.change(change);
+            return Ok(());
+        };
         let previous = self.saved_key(&change.id, connected).map(str::to_owned);
         let mut choice = previous
             .and_then(|id| self.displays.remove(&id))
@@ -576,6 +601,13 @@ pub(crate) async fn bar_settings(
                             Area::from_frame(shown.area, cfg!(target_os = "macos"))
                         }),
                         fallback: shown.and_then(|shown| shown.fallback.clone()),
+                        main: shown.is_some_and(|shown| shown.main),
+                        kind: shown.map(|shown| shown.kind),
+                        sides: showing
+                            .iter()
+                            .filter(|shown| &shown.id == id)
+                            .filter_map(|shown| shown.side)
+                            .collect(),
                     }
                 })
                 .collect();
@@ -587,6 +619,16 @@ pub(crate) async fn bar_settings(
                 #[cfg(not(target_os = "macos"))]
                 menu_bar_auto_hide: false,
                 displays,
+                kept_displays: kept
+                    .iter()
+                    .filter_map(|id| {
+                        saved.displays.get(id).map(|choice| KeptDisplay {
+                            id: id.clone(),
+                            name: choice.name.clone().unwrap_or_else(|| id.clone()),
+                            preset: choice.preset.clone(),
+                        })
+                    })
+                    .collect(),
                 kept,
                 preset: preset::active_name(&saved.preset, &saved.presets).into(),
                 presets: preset::entries(&saved.presets),
@@ -625,6 +667,7 @@ fn unavailable() -> Status {
         menu_bar_auto_hide: false,
         displays: Vec::new(),
         kept: Vec::new(),
+        kept_displays: Vec::new(),
         preset: preset::DEFAULT_NAME.into(),
         presets: preset::entries(&BTreeMap::new()),
         layout_notice: LayoutNoticeSettings::default(),
@@ -770,8 +813,7 @@ mod tests {
                 "frontApp",
                 "aiUsage",
                 "workspaces",
-                "cpu",
-                "memory",
+                "battery",
                 "volume",
                 "clock"
             ],
@@ -902,6 +944,31 @@ mod tests {
             bar.change_connected(change("old", "rail-left"), &screens)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn used_before_changes_the_preset_of_a_display_that_is_not_connected() {
+        let mut bar = BarSettings::default();
+        let pick = |id: &str| DisplayChange {
+            id: id.into(),
+            preset: Some("islands".into()),
+            ..DisplayChange::default()
+        };
+        bar.change_connected(
+            pick("macbook"),
+            &[("macbook".into(), "MacBook Pro".into(), true)],
+        )
+        .unwrap();
+        bar.change_connected(
+            DisplayChange {
+                preset: Some("notch".into()),
+                ..pick("macbook")
+            },
+            &[],
+        )
+        .unwrap();
+        assert_eq!(bar.displays["macbook"].preset.as_deref(), Some("notch"));
+        assert!(bar.change_connected(pick("never-seen"), &[]).is_err());
     }
 
     #[test]

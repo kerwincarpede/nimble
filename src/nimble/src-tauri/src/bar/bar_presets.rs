@@ -172,7 +172,7 @@ fn bar(edge: Edge, length: Length, thickness: u32) -> Bar {
         length,
         thickness,
         start: names(&["workspaces", "frontApp"]),
-        end: names(&["cpu", "memory", "aiUsage", "volume", "clock"]),
+        end: names(&["battery", "volume", "clock"]),
         ..Bar::default()
     }
 }
@@ -181,7 +181,7 @@ fn side(edge: Edge, length: Length) -> Bar {
     Bar {
         start: names(&["workspaces"]),
         centre: names(&["frontApp"]),
-        end: names(&["cpu", "aiUsage", "volume", "clock"]),
+        end: names(&["cpu", "memory", "volume", "clock"]),
         fallback: Fallback::Left,
         ..bar(edge, length, 44)
     }
@@ -767,6 +767,21 @@ pub fn resolve<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_in_zones_follow_the_design_table() {
+        let all = built_ins();
+        let bar = |id: &str| all.iter().find(|e| e.id == id).unwrap().preset.bars[0].clone();
+        let notch = bar("notch");
+        assert_eq!(notch.start, ["frontApp", "aiUsage"]);
+        assert_eq!(notch.centre, ["workspaces"]);
+        assert_eq!(notch.end, ["battery", "volume", "clock"]);
+        let islands = bar("islands");
+        assert_eq!(islands.start, ["workspaces", "frontApp"]);
+        assert_eq!(islands.centre, ["clock"]);
+        assert_eq!(islands.end, ["cpu", "memory", "aiUsage", "volume"]);
+        assert!(bar("floating-bar").end.contains(&"battery".to_string()));
+    }
 
     #[test]
     fn a_custom_preset_resets_one_capsule_or_all_to_the_shared_settings() {

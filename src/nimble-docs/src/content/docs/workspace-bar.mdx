@@ -18,11 +18,11 @@ Choose **2** to switch to Writing and see its windows. Choose **2** again to ope
 
 1. Open **Workspaces → Workspace bar**.
 2. Turn on the switch at the top right of the page. Nimble leaves room for the bar when arranging tiled windows.
-3. On macOS, to let Nimble use the top edge, choose **Open System Settings** in the note under the preview. Set **Automatically hide and show the menu bar** to **Always** in macOS System Settings. You can still reveal the macOS menu bar at the top edge.
+3. On macOS, to let Nimble use the top edge, choose **Open System Settings** in the note under the page title. Set **Automatically hide and show the menu bar** to **Always** in macOS System Settings. You can still reveal the macOS menu bar at the top edge.
 
 If you see an icon where the Workspace numbers usually sit, window management is off. Use **Turn on** in [Workspaces](/nimble/workspaces/) to bring the numbers back.
 
-The bar shows on every display. [Set up each display](#set-up-each-display) to give each its own layout and readings.
+The bar shows on every display, each with its own [bar preset](#bar-presets).
 
 On Windows the bar sits beside the taskbar, and Windows keeps other windows out of its space. The bar steps aside while a fullscreen app, game or video fills that display. Every reading except **AI usage** works on Windows.
 
@@ -33,7 +33,7 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 - Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it, and other maximised windows can reach under the bar.
 - The bar hides on a display while an app there is fullscreen.
 - The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
-- Capsules, the full bar, the centre wing and both rails all work. With a rail, Workspaces sit in a tab at the top of the display.
+- Every preset works, including rails and bottom bars. A rail shows the Workspaces at its top.
 - The rounded shadows around the bar need a compositor. Without one, the space around them is black.
 - The notch and the menu bar options are macOS only.
 
@@ -41,7 +41,7 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 
 On these Wayland desktops the bar runs along the top of each display, or down its left or right side as a rail. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to the app you were using. The bar can't take the keyboard any other way, so **Focus the Workspace bar** and **Choose Workspace layout** say so instead.
 
-The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell, the Workspaces page says why the bar isn't showing. With a rail, Workspaces sit in a tab at the top of the display. It doesn't show Bench progress or layout changes.
+The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell, the Workspaces page says why the bar isn't showing. A rail shows the Workspaces at its top. It doesn't show Bench progress or layout changes.
 
 ### On GNOME
 
@@ -128,43 +128,34 @@ When the bar can show Bench progress, the notch expands to show which [Bench](/n
 
 A bar preset holds a display's bars, the readings in each, and its glass, type and motion. Nimble ships 12 read-only presets, and you can add your own as files (see [Config files](/nimble/config-files/#bar-presets)). **Workspaces → Workspace bar** lists them under **Bar presets**, along with any preset file Nimble skipped and the reason.
 
-Each display uses a preset picked by its kind, unless you've chosen a layout for it:
+Each display uses a preset picked by its kind:
 
 | Display | Preset | What you see |
 | --- | --- | --- |
-| Built-in with a camera notch | **Notch** | Capsules around the notch |
-| Built-in without a notch | **Floating bar** | Capsules along the top |
+| Built-in with a camera notch | **Notch** | The bar around the notch |
+| Built-in without a notch | **Floating bar** | One bar inset across the top |
 | External | **Outer rail** | A rail on the side away from your other displays, or the left side when there are displays on both sides or none |
-| 21:9 or wider | **Islands** | The centre wing |
+| 21:9 or wider | **Islands** | Three groups across the top: Workspaces and the front app, the clock, and readings |
 
-To give one display another preset, open **Workspaces → Workspace bar** and pick it beside the display's name under **Bar presets**. **Follow rule** goes back to the preset for its kind. Nimble keeps a display's choice while it's unplugged. Picking a preset replaces a layout chosen for that display. To change the preset for every display of one kind, pick it under **Rules**.
+Open **Workspaces → Workspace bar** to see your displays where they sit. Each screen shows its bars, the preset it uses and why: its rule, **Outer side · left here**, **Only this display** or **Preview only**. The main display is selected first; select another to see its details beside **Display rules**.
 
-Above the list, a map shows your displays where they sit, each with the preset it shows, and why it fell back if it couldn't show its own. With two or more displays, choose **Every display** to give all of them the preset you pick, or choose a preset beside **Try on every display**. Under each display, **Used before** lists the last three presets it had; choose one to put it back.
+The details say whether the display **Follows rule** or has an **Override**. Choose a preset under **Try a preset** to see it on that display, or **Try on every display** to see it on them all. Nothing changes until you choose **Use preset**, then **Every external display** (or the display's own kind), which changes the rule and clears this display's override, or **Only this display**, which keeps the rule for the others. **Choose preset…** asks the same question, and **Follow rule** drops the override. Nimble keeps a display's choice while it's unplugged, and **Used before** lists those displays with a preset choice for each.
 
-Choose **Duplicate** beside any preset to copy it into a file you can change. Your own presets also have **Rename** and **Delete**, and **Reset all** when they override a capsule's shared settings.
+**Display rules** sets the preset for each kind of display. Ultrawide takes priority over External, and a display's own choice stays in place.
+
+Until you save a preset, a display keeps hiding the readings you turned off before presets.
+
+Choose **New preset** at the top of the page, or **Duplicate** beside any preset, to copy one into a file you can change. Your own presets also have **Rename** and **Delete**, and **Reset all** when they override a capsule's shared settings.
 
 **Capsules** lists every capsule the bar can show, with a search field and filters for **In a preset**, **Overridden only** and **Uses the network**. Each says how many presets use it and which presets override its shared settings; **Reset to shared** drops one of your presets' overrides. **Uses the network** marks AI usage.
 
-A floating side bar, such as **Floating rail**, stands off the edge and the top and bottom of the display by its margin. A full-length top bar, such as **Strip** or **Frame**, is as thick as its preset says. On a side bar, the clock shows hours over minutes and each reading shows its icon over its value.
+The bar draws each preset as it is designed. **Floating** is one bar inset by its margin with round corners, **Full length** runs edge to edge, **Islands** floats each group on its own, and **Fit to content** is one pill as long as its capsules at its alignment. A rail shows the Workspaces down its top, the front app in the middle and readings with the clock, hours over minutes, at the bottom. With **Readings on main display only**, as in **Outer rail**, other displays' rails leave the readings out. A rail stops short of a top or bottom bar in the same preset. Every bar keeps tiled windows its margin, thickness and gap away. A bottom bar opens its panels upward, and a rail opens them beside it.
 
-The other built-in presets are **Left rail**, **Right rail**, **Strip**, **Bottom bar**, **Centre pill**, **Floating rail**, **Frame** and **Top and bottom**. The bar shows each preset with the closest layout it can draw: a side bar as a rail, a full-length top bar as the full bar, Islands as the centre wing, a centred **Fit to content** top bar as one pill as wide as its capsules, a bottom bar as capsules along the bottom with panels that open upward, and other top bars as capsules along the top. A bottom bar keeps tiled windows above it and sits above a taskbar or dock at the bottom. A preset with several bars, such as **Top and bottom**, shows each of them on its own edge with its own capsules, and tiled windows keep clear of every one. If two bars land on the same edge, as when **Outer side** faces the edge another bar holds, the display shows the first and the page says so. Where the bar can only sit at the top, as on GNOME, a preset with a side or bottom bar falls back to **Floating bar** and shows one bar.
+A preset with several bars, such as **Top and bottom**, shows each on its own edge with its own capsules. If two bars land on the same edge, as when **Outer side** faces the edge another bar holds, the display shows the first and the page says so. Where the bar can only sit at the top, as on GNOME, a preset with a side or bottom bar falls back to **Floating bar** and shows one bar.
 
-## Set up each display
+### Change a preset's look
 
-Open **Workspaces → Displays** and select a display's bar on the map. Pick that display's layout beside **Workspace bar**. A layout you pick wins over the display's preset.
-
-| Layout | Where it sits |
-| --- | --- |
-| **Capsules** | Puts readings in small groups along the top. The default. |
-| **Centre wing** | Groups the bar around the top centre. |
-| **Full bar** | Runs across the top edge. |
-| **Left rail** or **Right rail** | Puts readings down the side and keeps Workspaces in a tab at the top. |
-
-Switch each reading on or off below, and drag it or use its arrows to change the order. The small preview shows the result. Each display has its own choices, so you can keep the laptop bar small and give your external monitor more to say.
-
-### Make a look your own
-
-The active **Look** applies across displays. Choose **Customise…** on the preview at the top of **Workspace bar** to pick another look under **Preset** or change it with the bar drawn above its settings. Default is read-only, so choose **Duplicate** first. You can rename or delete your own looks, and **Undo** brings a deleted one back.
+Your own presets have their own glass, type and motion under **Glass and type** and **Motion** in **Edit a preset**. Built-in presets are read-only, so choose **Duplicate** first.
 
 - **Layout** sets the Glass or Black theme, capsule grouping and alignment, rail position and dividers.
 - **Notch and Workspaces** places the Workspace numbers, changes the current Workspace marker and adjusts the notch shape, camera gap and slots.

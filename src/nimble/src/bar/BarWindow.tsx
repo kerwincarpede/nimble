@@ -637,7 +637,7 @@ function Bar() {
         "--preset-radius": `${shape.radius}px`,
       } as CSSProperties;
       content = (
-        <main ref={bar} className="workspace-bar bar-preset" style={shapeStyle}
+        <main ref={bar} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle}
           data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish}
           data-keyboard={keyboard || undefined} {...look.data}
           data-hover={hovering || undefined} onPointerMove={pointerMoved} onPointerLeave={pointerLeft}>
