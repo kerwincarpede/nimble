@@ -67,7 +67,7 @@ it("saves each display's layout, readings and their order on its own", async () 
   render(page(onOpen));
   const layout = await screen.findByRole("combobox", { name: "Bar layout on Studio Display" });
   expect(layout).toHaveTextContent("Left rail");
-  expect(screen.getByRole("combobox", { name: "Bar layout on Built-in Display" })).toHaveTextContent("Default");
+  expect(screen.getByRole("combobox", { name: "Bar layout on Built-in Display" })).toHaveTextContent("Capsules");
   await choose(user, layout, "Centre wing");
   const sent = (display: object) => ({ cmd: "bar_settings", payload: { display: { id: "external", ...display } } });
   await waitFor(() => expect(calls).toContainEqual(sent({ layout: "centre-wing" })));
@@ -75,15 +75,27 @@ it("saves each display's layout, readings and their order on its own", async () 
   await user.click(screen.getByRole("switch", { name: "Show Workspaces on Studio Display" }));
   await waitFor(() => expect(calls).toContainEqual(sent({ widgets: widgets.map((widget) => widget.id === "workspaces" ? { ...widget, enabled: false } : widget) })));
   expect(screen.getByRole("button", { name: "Move Front app earlier on Studio Display" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Move Workspaces later on Studio Display" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Move Memory later on Studio Display" })).toBeEnabled();
+  const [frontApp, workspaces, cpu, memory, ai, battery, volume, clock] = widgets;
   await user.click(screen.getByRole("button", { name: "Move Front app later on Studio Display" }));
-  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [widgets[1], widgets[0], ...widgets.slice(2)] })));
+  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [ai, frontApp, workspaces, cpu, memory, battery, volume, clock] })));
+  await user.click(screen.getByRole("button", { name: "Move Memory earlier on Studio Display" }));
+  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [frontApp, ai, workspaces, memory, cpu, battery, volume, clock] })));
 
   const rows = within(screen.getByRole("list", { name: "Readings on Studio Display" })).getAllByRole("listitem");
+  expect(rows.map((item) => item.textContent)).toEqual(["Front app", "AI usage", "Workspaces", "CPU", "Memory", "Battery", "Volume", "Clock"]);
   const dataTransfer = { effectAllowed: "", setData: vi.fn() };
+  fireEvent.dragStart(rows[3], { dataTransfer });
+  fireEvent.dragOver(rows[5], { dataTransfer });
+  fireEvent.drop(rows[5], { dataTransfer });
+  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [frontApp, ai, workspaces, memory, battery, cpu, volume, clock] })));
+  const before = calls.length;
   fireEvent.dragStart(rows[0], { dataTransfer });
-  fireEvent.dragOver(rows[2], { dataTransfer });
-  fireEvent.drop(rows[2], { dataTransfer });
-  await waitFor(() => expect(calls).toContainEqual(sent({ widgets: [widgets[1], widgets[2], widgets[0], ...widgets.slice(3)] })));
+  fireEvent.dragOver(rows[4], { dataTransfer });
+  fireEvent.drop(rows[4], { dataTransfer });
+  await user.click(screen.getByRole("switch", { name: "Show Clock on Studio Display" }));
+  await waitFor(() => expect(calls.slice(before).filter((call) => call.cmd === "bar_settings" && JSON.stringify(call.payload).includes("widgets"))).toHaveLength(1));
 
   await user.click(screen.getByRole("button", { name: /^Studio Display/ }));
   expect(onOpen).toHaveBeenCalledWith({ kind: "displays", display: "external", part: "bar" });

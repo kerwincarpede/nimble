@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { Switch } from "../../app/controls";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { compositorSilent, gnomeExtensionOff } from "../managementState";
 import type { Page } from "../page";
@@ -20,6 +21,8 @@ export interface DesktopMapProps {
   workspace?: string | null;
   bar: MapBar | null;
   away?: NotConnected[];
+  showAway?: boolean;
+  onShowAway?: (show: boolean) => void;
   onOpen: (page: Page) => void;
   onMove?: (workspace: string, display: string) => void;
 }
@@ -107,7 +110,8 @@ function Bar({ display, bar, shelf, showing, onOpen }: {
   );
 }
 
-export default function DesktopMap({ status, rows, tiling, selected, workspace = null, bar, away = [], onOpen, onMove }: DesktopMapProps) {
+export default function DesktopMap({ status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove }: DesktopMapProps) {
+  const away = showAway ? remembered : [];
   const board = useRef<HTMLElement>(null);
   const dragging = useRef<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -177,7 +181,11 @@ export default function DesktopMap({ status, rows, tiling, selected, workspace =
   const mark = (id: string) => `${many ? (id === selected ? " on" : " dim") : ""}${over === id ? " drop" : ""}`;
 
   return (
-    <section ref={board} className="dk-board" aria-label="Your displays">
+    <section ref={board} className={`dk-board${remembered.length > 0 && onShowAway ? " has-tools" : ""}`} aria-label="Your displays">
+      {remembered.length > 0 && onShowAway && <label className="dk-tools">
+        <span>Show disconnected{showAway ? "" : ` (${remembered.length})`}</span>
+        <Switch label="Show disconnected displays" checked={showAway} onChange={onShowAway} />
+      </label>}
       {!sizes.length && <p className="ws-muted dk-none">{gnomeExtensionOff(status) ? "Turn on Nimble’s GNOME extension to see your displays." : compositorSilent(status) ? "Your displays appear here once your desktop answers Nimble." : "No connected displays were reported."}</p>}
       <div className="dk-row" style={{ gap }}>
         {displays.map((display, index) => {

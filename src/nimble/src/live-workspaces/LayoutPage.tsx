@@ -1,60 +1,22 @@
-import { useId, useState } from "react";
-import { Segmented, Switch } from "../app/controls";
-import Dropdown from "../app/Dropdown";
+import { useState } from "react";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import EditScrolling from "./EditScrolling";
+import AccordionDialog from "./AccordionDialog";
+import TilesDialog from "./TilesDialog";
 import { chordsFor, DEFAULT_CYCLE_LAYOUT, defaultCycleActive } from "./keyBindings";
 import type { NotConnected } from "./map/remembered";
 import type { Page } from "./page";
 import { Card, PageHead, Pointer } from "./PageParts";
 import { plateStyle } from "./presentation";
 import LayoutPicker from "./LayoutPicker";
-import { layoutsInCycle, ownPeek, saveScrolling, scrollingFor, scrollingSettings, setInCycle, type ScrollingSettings } from "./scrolling";
-import { MAIN_AREAS, peekText, SIDE_PLACEMENTS } from "./scrollingText";
-import { NumberField, type SetupProps } from "./SetupControls";
+import { layoutsInCycle, ownPeek, scrollingFor, setInCycle } from "./scrolling";
+import type { SetupProps } from "./SetupControls";
 import SpacingCard from "./SpacingCard";
-import { allDisplays, DEFAULT_ANIMATION_MS, hasOwnGaps, LAYOUT_CHOICES, MAX_ANIMATION_MS, ruleFor, type Easing, type TilingSettings } from "./tiling";
-import { savedLayoutUsages } from "./zones/commit";
+import { allDisplays, hasOwnGaps, LAYOUT_CHOICES, ruleFor, type TilingSettings } from "./tiling";
 import { isPortrait } from "./zones/geometry";
-import { HALVES, PRESETS, type ZoneLayout } from "./zones/presets";
 import { layoutTitle } from "./zones/settings";
-import ZoneThumbnail from "./zones/ZoneThumbnail";
-
-const EVERY_WORKSPACE = "\u0000every";
-
-const MAC_MODIFIERS = [{ value: "command", label: "Command" }, { value: "shift", label: "Shift" }, { value: "control", label: "Control" }, { value: "off", label: "Off" }] as const;
-const DESKTOP_MODIFIERS = [{ value: "control", label: "Ctrl" }, { value: "shift", label: "Shift" }, { value: "off", label: "Off" }] as const;
-const SAVED_ALT = { value: "alt", label: "Alt" } as const;
-
-const STILL_WHEN = {
-  macos: "while macOS is set to Reduce motion",
-  windows: "while Animation effects is off in Windows",
-  linux: "while animations are off in your desktop’s settings",
-};
-
-function DragKey({ tiling, macos, disabled, save }: { tiling: TilingSettings; macos: boolean; disabled: boolean; save: SetupProps["save"] }) {
-  const desktopModifiers = tiling.desktopZoneDragModifier === "alt" ? [...DESKTOP_MODIFIERS, SAVED_ALT] : DESKTOP_MODIFIERS;
-  const options = macos ? MAC_MODIFIERS : desktopModifiers;
-  return (
-    <div className="wp-row-field">
-      <span>Hold while dragging</span>
-      <Dropdown label="Hold while dragging" className="fit" disabled={disabled} options={[...options]}
-        value={macos ? tiling.zoneDragModifier ?? "command" : tiling.desktopZoneDragModifier ?? "control"}
-        onChange={(value) => {
-          if (macos) {
-            const modifier = MAC_MODIFIERS.find((option) => option.value === value)?.value;
-            if (modifier) void save((current) => ({ ...current, zoneDragModifier: modifier }));
-          } else {
-            const modifier = desktopModifiers.find((option) => option.value === value)?.value;
-            if (modifier) void save((current) => ({ ...current, desktopZoneDragModifier: modifier }));
-          }
-        }} />
-      <small className="ws-muted">Drop a window on a highlighted zone to place it there.{macos ? "" : " Windows and Linux share this key; your Mac keeps its own."}</small>
-    </div>
-  );
-}
 
 function CycleChoices({ tiling, disabled, save }: { tiling: TilingSettings; disabled: boolean; save: SetupProps["save"] }) {
   const { platform } = useHost();
@@ -79,16 +41,13 @@ function CycleChoices({ tiling, disabled, save }: { tiling: TilingSettings; disa
   );
 }
 
-export default function LayoutPage({ snapshot, disabled, save, saveStatus, away, onOpen, openZones, applyZoneLayout, deleteZoneLayout }: SetupProps & {
+export default function LayoutPage({ snapshot, disabled, save, saveStatus, away, onOpen, openZones }: SetupProps & {
   away: NotConnected[];
   onOpen: (page: Page) => void;
   openZones: () => void;
-  applyZoneLayout: (layout: ZoneLayout, workspace: string | null) => void;
-  deleteZoneLayout: (layout: ZoneLayout) => void;
 }) {
   const { platform } = useHost();
-  const [editingScrolling, setEditingScrolling] = useState(false);
-  const usageId = useId();
+  const [configuring, setConfiguring] = useState<"tiles" | "accordion" | "scrolling" | null>(null);
   const { status, workspaces } = snapshot;
   if (status.ownership === "unsupported") return (
     <div className="wp-page">
@@ -103,14 +62,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
   const animates = macos || !!status.capabilities?.animation;
   const tiling = snapshot.tiling ?? {};
   const layout = tiling.layout ?? "tiles";
-  const defaultZones = [...PRESETS, ...(tiling.zoneLayouts ?? [])].find(({ id }) => id === tiling.zoneLayout) ?? HALVES;
   const displays = allDisplays(status.displays, status.knownDisplays);
-  const animation = tiling.animation ?? {};
-  const animate = animation.retile ?? false;
-  const setAnimation = (change: NonNullable<TilingSettings["animation"]>) =>
-    void save((current) => ({ ...current, animation: { ...current.animation, ...change } }));
-  const scrolling = scrollingSettings(tiling);
-  const setScrolling = (change: Partial<ScrollingSettings>) => void save((current) => saveScrolling(current, change));
   const mainDisplay = status.displays.find((display) => display.primary) ?? status.displays[0];
   const ownAmounts = [...status.displays, ...away.filter((display) => display.scrolling)].flatMap((display) => {
     const known = displays.some(({ id }) => id === display.id) ? displays : [...displays, display];
@@ -148,73 +100,31 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
         <div className="wp-col">
           <Card id="ws-default-layout" title="Default layout">
             <LayoutPicker label="Default layout" value={layout} disabled={disabled} onZones={openZones}
+              configure={{
+                ...(animates ? { tiles: () => setConfiguring("tiles") } : {}),
+                accordion: () => setConfiguring("accordion"),
+                ...(mainDisplay ? { scrolling: () => setConfiguring("scrolling") } : {}),
+                zones: openZones,
+              }}
               onChange={(next) => void save((current) => ({ ...current, layout: next }))} />
             <CycleChoices tiling={tiling} disabled={disabled} save={save} />
           </Card>
-          <Card id="ws-default-scrolling" title="Scrolling">
-            <div className="wp-zone-line">
-              <span className="ws-layout-preview scrolling sc-thumb" aria-hidden="true"><i /><i /><i /></span>
-              <span><strong>{peekText(scrolling.peek, isPortrait(mainDisplay))}</strong><small>{SIDE_PLACEMENTS.find(({ value }) => value === scrolling.sides)?.label} · {MAIN_AREAS.find(({ value }) => value === scrolling.zones)?.label}</small></span>
-              <button type="button" className="btn sm" disabled={disabled || !mainDisplay} onClick={() => setEditingScrolling(true)}>Edit scrolling…</button>
-            </div>
-          </Card>
-          <Card id="ws-default-zones" title="Zones">
-            <div className="wp-zone-line">
-              <ZoneThumbnail zones={defaultZones.zones} />
-              <span><strong>{defaultZones.name}</strong><small>{layout === "zones" ? "Used by every display without its own zones" : "Used when a display or Workspace switches to Zones"}</small></span>
-              <button type="button" className="btn sm" disabled={disabled} onClick={openZones}>Edit zones…</button>
-            </div>
-            {!!tiling.zoneLayouts?.length && <div className="zone-layout-saved">
-              <h3>Your layouts</h3>
-              <ul>{tiling.zoneLayouts.map((saved) => {
-                const levels = savedLayoutUsages(saved.id, snapshot, displays);
-                return <li key={saved.id}>
-                  <ZoneThumbnail zones={saved.zones} />
-                  <div><strong>{saved.name}</strong><small id={`${usageId}-${saved.id}`}>{levels.length ? `In use by ${levels.join(", ")}` : "Unused"}</small></div>
-                  <Dropdown label={`Use ${saved.name} for`} className="sm" value="" placeholder="Use for…" disabled={disabled}
-                    onChange={(choice) => applyZoneLayout(saved, choice === EVERY_WORKSPACE ? null : choice)}
-                    options={[{ value: EVERY_WORKSPACE, label: "Every Workspace" }, ...workspaces.map(({ name }) => ({ value: name, label: name }))]} />
-                  <button type="button" className="icon-btn" aria-label={`Delete ${saved.name}`} aria-describedby={levels.length ? `${usageId}-${saved.id}` : undefined}
-                    title={levels.length ? undefined : "Delete"} disabled={disabled || levels.length > 0}
-                    onClick={() => deleteZoneLayout(saved)}><Icon name="trash" /></button>
-                </li>;
-              })}</ul>
-            </div>}
-            {drags && <DragKey tiling={tiling} macos={macos} disabled={disabled} save={save} />}
-          </Card>
-        </div>
-        <div className="wp-col">
-          <SpacingCard snapshot={snapshot} disabled={disabled} save={save} />
-          {animates ? <Card id="ws-animation" title="Animation">
-            <div className="ws-toggle"><Switch label="Animate retiling" checked={animate} disabled={disabled}
-              onChange={(on) => setAnimation({ retile: on })} /><span aria-hidden="true">Animate retiling</span></div>
-            {animate && <div className="wp-field"><span aria-hidden="true">Duration</span>
-              <NumberField label="Duration" hideLabel unit="ms" max={MAX_ANIMATION_MS} value={animation.duration ?? DEFAULT_ANIMATION_MS} disabled={disabled}
-                onCommit={(value) => value !== null && setAnimation({ duration: value })} /></div>}
-            <div className="ws-toggle"><Switch label="Animate scrolling" checked={scrolling.animate} disabled={disabled}
-              onChange={(on) => setScrolling({ animate: on })} /><span aria-hidden="true">Animate scrolling</span></div>
-            {scrolling.animate && <div className="wp-field"><span aria-hidden="true">Duration</span>
-              <NumberField label="Scrolling duration" hideLabel unit="ms" max={MAX_ANIMATION_MS} value={scrolling.duration} disabled={disabled}
-                onCommit={(value) => value !== null && setScrolling({ duration: value })} /></div>}
-            {(animate || scrolling.animate) && <>
-              <div className="wp-field"><span>Easing</span>
-                <Segmented<Easing> label="Easing" size="sm" value={animation.easing ?? "ease-out"} onChange={(easing) => setAnimation({ easing })}
-                  options={([["ease-out", "Ease out"], ["ease-in-out", "Ease in-out"], ["linear", "Linear"]] as const).map(([value, label]) => ({
-                    value, label, disabled: disabled ? "Fix the configuration first." : undefined,
-                  }))} /></div>
-              <p className="ws-muted">Workspace switches don’t animate, and nothing animates {STILL_WHEN[platform]}.</p>
-            </>}
-          </Card> : !drags && <Card id="ws-drag-animation" title="Dragging and animation">
-            <p className="ws-muted">Dragging tiled windows, dropping into zones and animation don’t work on this desktop. Layout settings are kept for computers where they do.</p>
-          </Card>}
           <Card id="ws-differing" title="Displays and Workspaces with their own">
             {differing.length ? <ul className="wp-ptrs">{differing}</ul> : <p className="ws-muted">Every display and Workspace uses these defaults.</p>}
           </Card>
         </div>
+        <div className="wp-col">
+          <SpacingCard snapshot={snapshot} disabled={disabled} save={save} />
+          {!animates && !drags && <Card id="ws-drag-animation" title="Dragging and animation">
+            <p className="ws-muted">Dragging tiled windows, dropping into zones and animation don’t work on this desktop. Layout settings are kept for computers where they do.</p>
+          </Card>}
+        </div>
       </div>
-      {editingScrolling && mainDisplay && <EditScrolling tiling={tiling} displays={status.displays} known={displays} own={ownAmounts}
-        animated={animates} disabled={disabled} save={save} onClose={() => setEditingScrolling(false)}
-        onOpenDisplay={(display) => { setEditingScrolling(false); onOpen({ kind: "displays", display }); }} />}
+      {configuring === "tiles" && <TilesDialog snapshot={snapshot} disabled={disabled} save={save} onClose={() => setConfiguring(null)} />}
+      {configuring === "accordion" && <AccordionDialog snapshot={snapshot} disabled={disabled} save={save} animates={animates} onClose={() => setConfiguring(null)} />}
+      {configuring === "scrolling" && mainDisplay && <EditScrolling tiling={tiling} displays={status.displays} known={displays} own={ownAmounts}
+        animated={animates} disabled={disabled} save={save} onClose={() => setConfiguring(null)}
+        onOpenDisplay={(display) => { setConfiguring(null); onOpen({ kind: "displays", display }); }} />}
     </div>
   );
 }

@@ -193,7 +193,7 @@ leave = [{ url = "https://example.com/timer/stop" }]
 
 ```toml
 [tiling.hooks]
-workspaceChanged = "sketchybar --trigger workspace"
+workspaceChanged = "echo $NIMBLE_FOCUSED_WORKSPACE > /tmp/nimble-workspace"
 focusChanged = "echo $NIMBLE_FOCUSED_APP"
 ```
 

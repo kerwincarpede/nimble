@@ -54,20 +54,44 @@ export function widgetGroups(saved: BarWidgetSetting[], available: WidgetDefinit
   return groups;
 }
 
-export function moveWidget(choices: WidgetChoice[], id: string, by: -1 | 1): BarWidgetSetting[] {
-  const next = choices.map(({ id, enabled }) => ({ id, enabled }));
-  const from = next.findIndex((widget) => widget.id === id);
-  const to = from + by;
-  if (from < 0 || to < 0 || to >= next.length) return next;
-  [next[from], next[to]] = [next[to], next[from]];
-  return next;
+export const WIDGET_GROUPS: { group: WidgetGroup; label: string }[] = [
+  { group: "left", label: "Left" },
+  { group: "centre", label: "Centre" },
+  { group: "right", label: "Right" },
+];
+
+export function groupChoices(choices: WidgetChoice[]): { group: WidgetGroup; label: string; choices: WidgetChoice[] }[] {
+  return WIDGET_GROUPS.map(({ group, label }) => ({ group, label, choices: choices.filter((choice) => choice.group === group) }))
+    .filter((entry) => entry.choices.length > 0);
 }
 
-export function placeWidget(choices: WidgetChoice[], from: number, to: number): BarWidgetSetting[] {
-  const next = choices.map(({ id, enabled }) => ({ id, enabled }));
-  if (!next[from] || !next[to]) return next;
-  next.splice(to, 0, next.splice(from, 1)[0]);
-  return next;
+function settings(groups: WidgetChoice[][]): BarWidgetSetting[] {
+  return groups.flat().map(({ id, enabled }) => ({ id, enabled }));
+}
+
+function neighbour(choices: WidgetChoice[], id: string, by: -1 | 1): WidgetChoice | undefined {
+  const group = choices.find((choice) => choice.id === id)?.group;
+  const list = choices.filter((choice) => choice.group === group);
+  return list[list.findIndex((choice) => choice.id === id) + by];
+}
+
+export function moveWidget(choices: WidgetChoice[], id: string, by: -1 | 1): BarWidgetSetting[] {
+  const target = neighbour(choices, id, by);
+  if (!target) return settings(groupChoices(choices).map((entry) => entry.choices));
+  return placeWidget(choices, id, target.id);
+}
+
+export function placeWidget(choices: WidgetChoice[], id: string, before: string): BarWidgetSetting[] {
+  const groups = groupChoices(choices).map((entry) => [...entry.choices]);
+  const group = groups.find((list) => list.some((choice) => choice.id === id));
+  const from = group?.findIndex((choice) => choice.id === id) ?? -1;
+  const to = group?.findIndex((choice) => choice.id === before) ?? -1;
+  if (group && from >= 0 && to >= 0) group.splice(to, 0, group.splice(from, 1)[0]);
+  return settings(groups);
+}
+
+export function canMoveWidget(choices: WidgetChoice[], id: string, by: -1 | 1): boolean {
+  return !!neighbour(choices, id, by);
 }
 
 export function setWidgetEnabled(choices: WidgetChoice[], id: string, enabled: boolean): BarWidgetSetting[] {
@@ -75,13 +99,16 @@ export function setWidgetEnabled(choices: WidgetChoice[], id: string, enabled: b
 }
 
 export const BAR_LAYOUTS: { value: BarDisplayStatus["layout"]; label: string }[] = [
-  { value: "auto", label: "Default" },
   { value: "capsules", label: "Capsules" },
   { value: "centre-wing", label: "Centre wing" },
   { value: "full", label: "Full bar" },
   { value: "rail-left", label: "Left rail" },
   { value: "rail-right", label: "Right rail" },
 ];
+
+export function shownLayout(layout: BarDisplayStatus["layout"]): BarDisplayStatus["layout"] {
+  return layout === "auto" ? "capsules" : layout;
+}
 
 export function barLayouts(platform: Platform, wayland: boolean): typeof BAR_LAYOUTS {
   return platform === "linux" && wayland ? BAR_LAYOUTS.filter((layout) => !layout.value.startsWith("rail-")) : BAR_LAYOUTS;

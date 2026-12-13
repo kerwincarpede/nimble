@@ -55,7 +55,7 @@ Nimble saves only what you switch off, as group and entry IDs. See [Config files
 
 ## Events
 
-Under **Workspaces → Events**, add a command for **When the focused Workspace changes** or **When another window takes focus**. For example, you can tell SketchyBar to refresh when you switch Workspaces.
+Under **Workspaces → Events**, add a command for **When the focused Workspace changes** or **When another window takes focus**. For example, you can write the focused Workspace to a file your status bar reads.
 
 Event commands run with `sh -c`, or `cmd /C` on Windows, and stop after 60 seconds. Each event runs one command at a time. If more changes arrive while it runs, Nimble keeps only the newest, so make the command read the current state instead of counting changes. They run on any system where Nimble manages windows, including while paused. Saving a hook runs it once if management is on. Use **Run now** to test it and check the last result below the command. Choose a variable button to insert its name. Type the two that end in `_ID` yourself:
 

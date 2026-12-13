@@ -208,7 +208,7 @@ describe("Workspaces", () => {
     expect(screen.getByText("Resume window management to switch.")).toBeVisible();
   });
 
-  it("says where a Workspace waits, offers a fix and sets its display", async () => {
+  it("keeps the menu quiet about a waiting Workspace, says where it waits on its page and sets its display", async () => {
     const user = userEvent.setup();
     let finishEdit = () => {};
     const pendingEdit = new Promise<void>((resolve) => { finishEdit = resolve; });
@@ -219,7 +219,7 @@ describe("Workspaces", () => {
       ],
     } }, pendingEdit);
     render(<WorkspacesPage />);
-    expect(await entry("Code")).toHaveAccessibleName("Code, Workspace 1 of 2, Waiting for HISENSE");
+    expect(await entry("Code")).toHaveAccessibleName("Code, Workspace 1 of 2, Built-in");
     await openWorkspace(user, "Code");
     expect(screen.getByRole("note")).toHaveTextContent("HISENSE isn’t connected. Code shows on Built-in until it’s back.");
     expect(button("Move to Built-in")).toBeEnabled();
@@ -281,7 +281,7 @@ describe("Workspaces", () => {
     render(<WorkspacesPage />);
     const current = async () => (await menu()).getAllByRole("button").filter((item) => item.getAttribute("aria-current") === "page").map((item) => item.getAttribute("aria-label"));
     await openWorkspace(user, "Code");
-    expect(await current()).toEqual(["Code, Workspace 1 of 2, Waiting for HISENSE"]);
+    expect(await current()).toEqual(["Code, Workspace 1 of 2, Built-in"]);
     await user.click((await menu()).getByRole("button", { name: /^Layout and spacing/ }));
     expect(await current()).toEqual(["Layout and spacing, Tiles"]);
     expect(screen.queryByRole("region", { name: "Your displays" })).toBeNull();

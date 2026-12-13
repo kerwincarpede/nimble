@@ -16,7 +16,8 @@ import StartFrom from "./StartFrom";
 import ZoneSelection from "./ZoneSelection";
 import { useHistory } from "./history";
 import { useZoneEdits } from "./useZoneEdits";
-import { hasDraftChanges, prepareCommit, scopeKey, sharingQuestions, type Sharing, type ZoneCommit } from "./commit";
+import { hasDraftChanges, prepareCommit, savedLayoutUsages, scopeKey, sharingQuestions, type Sharing, type ZoneCommit } from "./commit";
+import { DragKey, SavedLayouts, type DragKeys } from "./SavedLayouts";
 import { cancelZoneOverlay, openZoneOverlay } from "./api";
 import { PRESETS, type Zone, type ZoneLayout } from "./presets";
 import GapDiagram from "../GapDiagram";
@@ -40,11 +41,12 @@ function whose(level: ZoneLevel | null, displays: DisplayInfo[]) {
   return !level || (!level.workspace && !level.display) ? "the default" : `${levelName(level, displays)}’s`;
 }
 
-export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
+export default function ZoneEditor({ target, snapshot, onClose, onApply, onSaveDragKeys }: {
   target: ZoneEditorTarget;
   snapshot: WorkspaceSnapshot;
   onClose: () => void;
-  onApply: (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string) => Promise<void>;
+  onApply: (base: WorkspaceSnapshot, update: ZoneCommit, undo: ZoneCommit, place: string, done?: string) => Promise<void>;
+  onSaveDragKeys?: (keys: DragKeys) => Promise<boolean>;
 }) {
   const [base] = useState(snapshot);
   const { status } = snapshot;
@@ -60,6 +62,9 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
   const [choices, setChoices] = useState<Record<string, Sharing> | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [removed, setRemoved] = useState<string[]>([]);
+  const savedKeys: DragKeys = { zoneDragModifier: tiling?.zoneDragModifier, desktopZoneDragModifier: tiling?.desktopZoneDragModifier };
+  const [dragKeys, setDragKeys] = useState<DragKeys>(savedKeys);
   const draft = history.value;
   const { platform, wayland } = useHost();
   const [overlay, setOverlay] = useState<string | null>(null);
@@ -91,7 +96,11 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
     : own.zoneLayout || own.geometry ? `${name} has its own zones.`
       : `${name} uses ${whose(resolved.zoneSource, displays)} zones. Change them to give it its own.`;
 
-  const canApply = hasDraftChanges(draft, base, displays);
+  const zonesChanged = hasDraftChanges(draft, base, displays);
+  const keysChanged = dragKeys.zoneDragModifier !== savedKeys.zoneDragModifier || dragKeys.desktopZoneDragModifier !== savedKeys.desktopZoneDragModifier;
+  const savedLayouts = tiling?.zoneLayouts ?? [];
+  const deleting = savedLayouts.filter(({ id }) => removed.includes(id));
+  const canApply = zonesChanged || deleting.length > 0 || keysChanged;
   const question = choices && sharingQuestions(draft, base, displays, choices)[0];
   const apply = async (answers: Record<string, Sharing>) => {
     if (saving || overlay) return;
@@ -107,8 +116,18 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
     setSaving(true);
     setError("");
     try {
-      const { update, undo } = prepareCommit(draft, answers, base, displays);
-      await onApply(base, update, undo, name);
+      if (zonesChanged || deleting.length) {
+        const { update, undo } = zonesChanged ? prepareCommit(draft, answers, base, displays) : { update: { layouts: [], levels: [] }, undo: { layouts: [], levels: [] } };
+        await onApply(base, {
+          ...update, layouts: [...update.layouts, ...deleting.map(({ id }) => ({ id, value: null }))],
+        }, {
+          ...undo, layouts: [...undo.layouts, ...deleting.map((layout) => ({ id: layout.id, value: layout }))],
+        }, name, zonesChanged ? undefined : `Deleted ${joinNames(deleting.map((layout) => layout.name))}`);
+      }
+      if (keysChanged && onSaveDragKeys && !await onSaveDragKeys(dragKeys)) {
+        setSaving(false);
+        return;
+      }
       onClose();
     } catch (failure) {
       setError(String(failure));
@@ -291,6 +310,10 @@ export default function ZoneEditor({ target, snapshot, onClose, onApply }: {
         <ZoneSelection layout={resolved.zones} zones={zones} selected={edits.selected} edited={!!own.geometry}
           geometry={geometry} onRename={(name) => editLayout({ name })} onSaveAs={saveAsNew} onSplit={edits.split} onMerge={edits.merge} onRemove={edits.remove}
           onSize={edits.size} onOrder={edits.order} macos={platform === "macos"} />
+        <SavedLayouts layouts={savedLayouts} current={resolved.zones.id} removed={removed} usages={(id) => savedLayoutUsages(id, base, displays)}
+          onUse={choose} onRemove={(layout) => setRemoved((list) => [...list, layout.id])}
+          onRestore={(id) => setRemoved((list) => list.filter((entry) => entry !== id))} />
+        {onSaveDragKeys && <DragKey keys={dragKeys} macos={platform === "macos"} onChange={setDragKeys} />}
       </aside>
     </div>
   </Dialog>;

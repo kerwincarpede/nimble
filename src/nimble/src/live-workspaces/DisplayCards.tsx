@@ -5,7 +5,7 @@ import { Grip, Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import type { BarDisplayStatus } from "../bar/api";
 import BarPreview, { type BarNumbers } from "../bar/BarPreview";
-import { arrangeWidgets, barLayouts, moveWidget, placeWidget, setWidgetEnabled } from "../bar/widgets";
+import { arrangeWidgets, barLayouts, canMoveWidget, groupChoices, moveWidget, placeWidget, setWidgetEnabled, shownLayout } from "../bar/widgets";
 import type { ManagementStatus, NamedWorkspace, WorkspaceLayout } from "./api";
 import GapDiagram from "./GapDiagram";
 import LayoutPicker from "./LayoutPicker";
@@ -44,7 +44,7 @@ export function DisplayLayoutCard({ display, known, rows, status, tiling, save, 
   const overriding = rows.map((row, index) => ({ row, index })).filter(({ row }) =>
     displayState(row, status).display?.id === display.id && (row.layout || row.displayLayouts?.[display.id]?.layout));
   return (
-    <Card id="ws-display-layout" title="Layout" level={3}>
+    <Card id="ws-display-layout" title="Layout" level={3} className="wp-display-layout">
       <LayoutPicker label={`Layout on ${display.name}`} compact disabled={!save} onZones={() => openZones()}
         value={resolved.own ? resolved.layout : null} inherited={{ title: "Use the default", layout: tiling?.layout ?? "tiles" }}
         onChange={(layout: WorkspaceLayout | null) => save?.((settings) => setDisplayLayout(settings, display, known, layout))} />
@@ -113,8 +113,8 @@ export function DisplayBarCard({ display, bar, workspaces, flash, onOpen }: {
   onOpen: (page: Page) => void;
 }) {
   const { platform, wayland } = useHost();
-  const drag = useRef<number | null>(null);
-  const [over, setOver] = useState<number | null>(null);
+  const drag = useRef<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   const settings = bar.status?.displays.find((entry) => entry.id === display.id);
   const glow = flash > 0 && <i key={flash} className="wp-flash" aria-hidden="true" />;
   if (bar.status && !bar.status.enabled) return (
@@ -134,7 +134,7 @@ export function DisplayBarCard({ display, bar, workspaces, flash, onOpen }: {
   const save = (change: Partial<Pick<BarDisplayStatus, "layout" | "widgets">>) => void bar.save({ display: { id: display.id, ...change } });
   return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3} className="wp-display-bar"
-      tools={<Dropdown label={`Bar layout on ${display.name}`} className="fit" value={settings.layout} options={barLayouts(platform, wayland)}
+      tools={<Dropdown label={`Bar layout on ${display.name}`} className="fit" value={shownLayout(settings.layout)} options={barLayouts(platform, wayland)}
         onChange={(value) => {
           const layout = barLayouts(platform, wayland).find((entry) => entry.value === value)?.value;
           if (layout) save({ layout });
@@ -145,35 +145,36 @@ export function DisplayBarCard({ display, bar, workspaces, flash, onOpen }: {
           readings={choices.filter((choice) => choice.enabled).map((choice) => choice.id)} />
       </div>
       <ul className="wp-rds" aria-label={`Readings on ${display.name}`}>
-        {choices.map(({ id, label, enabled }, index) => (
-          <li key={id} className={`wp-rd${enabled ? "" : " off"}${over === index ? " drop" : ""}`} draggable
+        {groupChoices(choices).flatMap(({ choices: side }) => side.map(({ id, label, enabled }) => (
+          <li key={id} className={`wp-rd${enabled ? "" : " off"}${over === id ? " drop" : ""}`} draggable={side.length > 1}
             onDragStart={(event) => {
-              drag.current = index;
+              drag.current = id;
               event.dataTransfer.effectAllowed = "move";
               event.dataTransfer.setData("text/plain", id);
             }}
             onDragOver={(event) => {
-              if (drag.current === null) return;
+              if (!drag.current || !side.some((choice) => choice.id === drag.current)) return;
               event.preventDefault();
-              setOver(index);
+              setOver(id);
             }}
             onDrop={(event) => {
               event.preventDefault();
-              if (drag.current !== null && drag.current !== index) save({ widgets: placeWidget(choices, drag.current, index) });
+              const from = drag.current;
+              if (from && from !== id && side.some((choice) => choice.id === from)) save({ widgets: placeWidget(choices, from, id) });
               drag.current = null;
               setOver(null);
             }}
             onDragEnd={() => { drag.current = null; setOver(null); }}>
-            <span className="ws-act-grip" aria-hidden="true"><Grip /></span>
+            <span className="ws-act-grip" aria-hidden="true">{side.length > 1 && <Grip />}</span>
             <span>{label}</span>
-            <button type="button" className="icon-btn" disabled={index === 0} aria-label={`Move ${label} earlier on ${display.name}`} title="Move earlier"
+            <button type="button" className="icon-btn" disabled={!canMoveWidget(choices, id, -1)} aria-label={`Move ${label} earlier on ${display.name}`} title="Move earlier"
               onClick={() => save({ widgets: moveWidget(choices, id, -1) })}><Icon name="up" /></button>
-            <button type="button" className="icon-btn" disabled={index === choices.length - 1} aria-label={`Move ${label} later on ${display.name}`} title="Move later"
+            <button type="button" className="icon-btn" disabled={!canMoveWidget(choices, id, 1)} aria-label={`Move ${label} later on ${display.name}`} title="Move later"
               onClick={() => save({ widgets: moveWidget(choices, id, 1) })}><Icon name="down" /></button>
             <Switch label={`Show ${label} on ${display.name}`} checked={enabled}
               onChange={(next) => save({ widgets: setWidgetEnabled(choices, id, next) })} />
           </li>
-        ))}
+        )))}
       </ul>
     </Card>
   );

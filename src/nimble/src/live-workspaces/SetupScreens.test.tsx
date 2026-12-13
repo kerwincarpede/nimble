@@ -39,7 +39,7 @@ function backend({ tiling = null, status = {}, problem = null, saveError = null,
   const hypers: HyperConfig[] = [];
   let hyper: HyperConfig = { enabled: false, key: "rightOption", quickPress: "escape", includeShift: false, secureInput: true };
   const manages: string[] = [];
-  const hookRuns = vi.fn((): HookResult => ({ at: Date.now(), ok: false, code: 127, message: "sh: sketchybr: command not found" }));
+  const hookRuns = vi.fn((): HookResult => ({ at: Date.now(), ok: false, code: 127, message: "sh: statusbr: command not found" }));
   const calls = mockCommands({
     live_workspace_request: async ({ request }) => {
       switch (request.kind) {
@@ -520,24 +520,26 @@ describe("Keys", () => {
 });
 
 describe("Spacing", () => {
-  it("links and splits gaps and previews a display", async () => {
+  it("edits one default gap at a time with the same diagram as a display's gaps", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { inner: 8, outer: 10 } });
     page();
     await open(user, /^Layout and spacing/);
-    const preview = screen.getByRole("img", { name: /HISENSE with gaps: 8 side by side, 8 stacked, 10 top/ });
-    for (const edge of ["top", "bottom", "left", "right"]) {
-      expect(within(preview).getByText(`10 ${edge}`)).toBeVisible();
-    }
+    const spacing = within(screen.getByRole("region", { name: "Spacing" }));
+    expect(spacing.getByRole("group", { name: "Default gaps, in points" })).toBeVisible();
     expect(screen.getByText("Every display and Workspace uses these defaults.")).toBeVisible();
-    await user.click(screen.getByRole("switch", { name: "Same both ways" }));
-    await waitFor(() => expect(saves).toHaveLength(1));
-    expect(saves[0].inner).toEqual({ horizontal: 8, vertical: 8 });
-    const stacked = await screen.findByLabelText("Stacked");
+    const stacked = spacing.getByRole("spinbutton", { name: "Default Stacked" });
+    expect(stacked).toHaveValue(8);
     await replaceText(user, stacked, "12");
     await user.keyboard("{Enter}");
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].inner).toEqual({ horizontal: 8, vertical: 12 });
+    const top = spacing.getByRole("spinbutton", { name: "Default Top" });
+    await replaceText(user, top, "");
+    await user.tab();
     await waitFor(() => expect(saves).toHaveLength(2));
-    expect(saves[1].inner).toEqual({ horizontal: 8, vertical: 12 });
+    expect(saves[1].outer).toBeUndefined();
+    expect(top).toHaveAttribute("placeholder", "10");
   });
 
   it("gives a display its own gaps and takes them away without touching its layout", async () => {
@@ -567,41 +569,24 @@ describe("Spacing", () => {
     expect(saves[3].displays).toEqual([{ id: hisense.id, layout: "accordion" }]);
   });
 
-  it("shows the bar reservation on the chosen display without adding it to the gaps", async () => {
+  it("previews the bar reservation and macOS bottom space in Accordion, apart from the gaps", async () => {
     const user = userEvent.setup();
-    backend({
-      tiling: { outer: 10 },
-      status: { displays: [hisense, { ...builtIn,
+    const { saves } = backend({
+      tiling: { outer: { top: 10, bottom: 8, left: 10, right: 10 } },
+      status: { displays: [{ ...hisense, primary: false }, { ...builtIn, primary: true, systemBottomInset: 63,
         workArea: { x: -1512, y: 24, width: 1512, height: 945 },
         availableArea: { x: -1464, y: 32, width: 1464, height: 937 },
       }] },
     });
     page();
     await open(user, /^Layout and spacing/);
-    expect(screen.queryByRole("img", { name: /Workspace bar space reserved/ })).not.toBeInTheDocument();
-    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "Built-in");
-    const preview = screen.getByRole("img", { name: /Built-in with gaps:.*Workspace bar space reserved/ });
+    expect(screen.getByText(/macOS reserves 63 pt below the usable area on Built-in/)).toBeVisible();
+    expect(screen.getByText("Automatically hide and show the Dock")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Configure Accordion" }));
+    const preview = within(screen.getByRole("dialog", { name: "Accordion" })).getByRole("img", { name: /Built-in with gaps: Accordion.*Workspace bar space reserved\. macOS reserves 63 pt at the bottom/ });
     expect(within(preview).getByText("10 left")).toBeVisible();
-    expect(within(preview).getByText("10 top")).toBeVisible();
-    const firstTile = preview.querySelector(".ws-preview-tile");
-    expect(firstTile).toHaveAttribute("x", "58");
-    expect(firstTile).toHaveAttribute("y", "18");
-  });
-
-  it("shows macOS bottom space separately from the configured gap", async () => {
-    const user = userEvent.setup();
-    const { saves } = backend({
-      tiling: { outer: { bottom: 8 } },
-      status: { displays: [hisense, { ...builtIn, systemBottomInset: 63 }] },
-    });
-    page();
-    await open(user, /^Layout and spacing/);
-    expect(screen.queryByText(/macOS reserves 63 pt below the usable area/)).not.toBeInTheDocument();
-    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "Built-in");
-    const preview = screen.getByRole("img", { name: /Built-in with gaps:.*macOS reserves 63 pt at the bottom/ });
     expect(within(preview).getByText("8 bottom")).toBeVisible();
     expect(preview.querySelector("svg")).toHaveAttribute("viewBox", "0 0 1512 1008");
-    expect(screen.getByText("Automatically hide and show the Dock")).toBeVisible();
     expect(saves).toHaveLength(0);
   });
 
@@ -627,26 +612,20 @@ describe("Spacing", () => {
     expect(saves).toHaveLength(1);
   });
 
-  it("previews a display override and lets you compare layouts and bring sample windows forward without saving", async () => {
+  it("brings Accordion's sample windows forward without saving", async () => {
     const user = userEvent.setup();
-    const { saves } = backend({ tiling: { layout: "tiles", displays: [{ id: builtIn.id, layout: "accordion" }], accordionPadding: 30, outer: 16 } });
+    const { saves } = backend({ tiling: { accordionPadding: 30, outer: 16 } });
     page();
     await open(user, /^Layout and spacing/);
-    expect(screen.getByRole("img", { name: /HISENSE with gaps: .*side by side/ })).toBeVisible();
-    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "Built-in");
-    expect(screen.getByRole("img", { name: /Built-in with gaps: Accordion, 30 offset, 16 top.*Window 2 in front/ })).toBeVisible();
-    const samples = within(screen.getByRole("radiogroup", { name: "Front sample window" }));
+    await user.click(screen.getByRole("button", { name: "Configure Accordion" }));
+    const accordion = within(screen.getByRole("dialog", { name: "Accordion" }));
+    expect(accordion.getByRole("img", { name: /Accordion, 30 offset, 16 top.*Window 2 in front/ })).toBeVisible();
+    const samples = within(accordion.getByRole("radiogroup", { name: "Front sample window" }));
     await user.click(samples.getByRole("radio", { name: "Window 3" }));
     expect(samples.getByRole("radio", { name: "Window 3" })).toBeChecked();
-    expect(screen.getByRole("img", { name: /Window 3 in front/ })).toBeVisible();
-    await choose(user, screen.getByRole("combobox", { name: "Preview layout" }), "Tiles");
-    expect(screen.queryByRole("radiogroup", { name: "Front sample window" })).not.toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /Built-in with gaps: .*side by side/ })).toBeVisible();
-    await choose(user, screen.getByRole("combobox", { name: "Preview layout" }), "Scrolling");
-    expect(screen.getByRole("img", { name: /Built-in with gaps: Scrolling, 12% on each side, 8 side by side/ }).querySelectorAll(".ws-preview-tile")).toHaveLength(3);
-    await choose(user, screen.getByRole("combobox", { name: "Preview layout" }), "Accordion");
-    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "HISENSE, Main");
-    expect(screen.getByRole("img", { name: /HISENSE with gaps: Accordion/ })).toBeVisible();
+    expect(accordion.getByRole("img", { name: /Window 3 in front/ })).toBeVisible();
+    await user.click(accordion.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(saves).toHaveLength(0);
   });
 
@@ -655,6 +634,7 @@ describe("Spacing", () => {
     const { saves } = backend();
     page();
     await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Accordion" }));
     const offset = screen.getByRole("spinbutton", { name: "Accordion offset" });
     await replaceText(user, offset, "12.5");
     await user.keyboard("{Enter}");
@@ -679,7 +659,7 @@ describe("Spacing", () => {
     const { saves } = backend({ tiling: { outer: { top: 50, bottom: 10, left: 10, right: 10 } } });
     const { unmount } = page();
     await open(user, /^Layout and spacing/);
-    const left = screen.getByLabelText("Left");
+    const left = screen.getByRole("spinbutton", { name: "Default Left" });
     await replaceText(user, left, "4");
     await user.keyboard("{Enter}");
     await waitFor(() => expect(saves).toHaveLength(1));
@@ -689,7 +669,7 @@ describe("Spacing", () => {
     backend({ problem: "tiling.toml line 3 isn't valid." });
     page();
     await open(user, /^Layout and spacing/);
-    expect(screen.getByRole("spinbutton", { name: "Around the edge" })).toBeDisabled();
+    expect(screen.getByRole("spinbutton", { name: "Default Top" })).toBeDisabled();
   });
 });
 
@@ -701,51 +681,51 @@ describe("Events", () => {
     await open(user, /^Events/);
     const workspace = within(screen.getByRole("region", { name: "When the focused Workspace changes" }));
     const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
-    expect(workspace.getByRole("textbox", { name: "Command" })).toHaveAttribute("placeholder", "sketchybar --trigger nimble_workspace_change");
-    expect(focus.getByRole("textbox", { name: "Command" })).toHaveAttribute("placeholder", "sketchybar --trigger nimble_front_app_change");
+    expect(workspace.getByRole("textbox", { name: "Command" })).toHaveAttribute("placeholder", "echo \"$NIMBLE_FOCUSED_WORKSPACE\" > /tmp/nimble-workspace");
+    expect(focus.getByRole("textbox", { name: "Command" })).toHaveAttribute("placeholder", "echo \"$NIMBLE_FOCUSED_APP\" > /tmp/nimble-app");
   });
 
   it("saves a hook on Enter, inserts variables, runs it now and shows a failure", async () => {
     const user = userEvent.setup();
     const { saves, hookRuns, calls } = backend({
-      tiling: { hooks: { focusChanged: "sketchybr --trigger front_app_switched" } },
-      status: { hooks: { focusChanged: { at: Date.now() - 2000, ok: false, code: 127, message: "sh: sketchybr: command not found" } } },
+      tiling: { hooks: { focusChanged: "statusbr --trigger front_app_switched" } },
+      status: { hooks: { focusChanged: { at: Date.now() - 2000, ok: false, code: 127, message: "sh: statusbr: command not found" } } },
     });
     page();
     await open(user, /^Events/);
     const focus = within(screen.getByRole("region", { name: "When another window takes focus" }));
     expect(focus.getByText(/Failed · exit 127/, { selector: ".ws-warn" })).toBeVisible();
-    const output = focus.getByText("sh: sketchybr: command not found");
+    const output = focus.getByText("sh: statusbr: command not found");
     expect(output).toBeVisible();
     expect(output.closest(".notice")).toHaveClass("bad");
 
     const workspace = within(screen.getByRole("region", { name: "When the focused Workspace changes" }));
     expect(workspace.getByText("Not run yet")).toBeVisible();
     const command = workspace.getByRole("textbox", { name: "Command" });
-    await replaceText(user, command, "sketchybar --trigger nimble FOCUSED=");
+    await replaceText(user, command, "statusbar --trigger nimble FOCUSED=");
     await user.click(workspace.getByRole("button", { name: "Insert $NIMBLE_FOCUSED_WORKSPACE" }));
     await act(() => new Promise<void>((resolve) => { requestAnimationFrame(() => resolve()); }));
-    expect(command).toHaveValue("sketchybar --trigger nimble FOCUSED=\"$NIMBLE_FOCUSED_WORKSPACE\"");
+    expect(command).toHaveValue("statusbar --trigger nimble FOCUSED=\"$NIMBLE_FOCUSED_WORKSPACE\"");
     command.focus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].hooks).toEqual({
-      focusChanged: "sketchybr --trigger front_app_switched",
-      deskChanged: "sketchybar --trigger nimble FOCUSED=\"$NIMBLE_FOCUSED_WORKSPACE\"",
+      focusChanged: "statusbr --trigger front_app_switched",
+      deskChanged: "statusbar --trigger nimble FOCUSED=\"$NIMBLE_FOCUSED_WORKSPACE\"",
     });
 
     const focused = within(screen.getByRole("region", { name: "When another window takes focus" }));
     const fix = focused.getByRole("textbox", { name: "Command" });
-    await replaceText(user, fix, "sketchybar --trigger front_app_switched");
+    await replaceText(user, fix, "statusbar --trigger front_app_switched");
     await user.click(focused.getByRole("button", { name: "Run now" }));
     await waitFor(() => expect(hookRuns).toHaveBeenCalledTimes(1));
     expect(saves).toHaveLength(2);
     expect(calls.find((call) => JSON.stringify(call.payload).includes("runHook"))?.payload).toMatchObject({ request: { hook: "focusChanged", saved: true } });
-    expect(saves[1].hooks?.focusChanged).toBe("sketchybar --trigger front_app_switched");
+    expect(saves[1].hooks?.focusChanged).toBe("statusbar --trigger front_app_switched");
 
     await user.click(workspace.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(saves).toHaveLength(3));
-    expect(saves[2].hooks).toEqual({ focusChanged: "sketchybar --trigger front_app_switched" });
+    expect(saves[2].hooks).toEqual({ focusChanged: "statusbar --trigger front_app_switched" });
 
     expect(within(screen.getByRole("region", { name: "Workspace actions" })).getByText(/No Workspace runs actions yet/)).toBeVisible();
   });
@@ -777,13 +757,11 @@ describe("Events", () => {
     await open(user, /^Events/);
     expect(screen.getByText(/Run your own command when something changes/)).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Run now" })[1]).toBeEnabled();
-    expect(screen.queryByText(/SketchyBar/)).toBeNull();
-    const shell = platform === "windows" ? "cmd /C" : "sh -c";
+        const shell = platform === "windows" ? "cmd /C" : "sh -c";
     expect(screen.getByText(shell, { selector: "code" })).toBeVisible();
     expect(screen.getByText(platform === "windows" ? /the executable or AUMID of the focused app/ : /the desktop ID of the focused app/)).toBeVisible();
     const workspace = within(screen.getByRole("region", { name: "When the focused Workspace changes" }));
     const command = workspace.getByRole("textbox", { name: "Command" });
-    expect(command.getAttribute("placeholder")).not.toContain("sketchybar");
     await replaceText(user, command, "echo ");
     const variable = platform === "windows" ? "%NIMBLE_FOCUSED_WORKSPACE%" : "$NIMBLE_FOCUSED_WORKSPACE";
     await user.click(workspace.getByRole("button", { name: `Insert ${variable}` }));
@@ -824,6 +802,7 @@ describe("Layout", () => {
     await user.click(screen.getByRole("radio", { name: "Scrolling" }));
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1].layout).toBe("scrolling");
+    await user.click(screen.getByRole("button", { name: "Configure Accordion" }));
     const offset = screen.getByRole("spinbutton", { name: "Accordion offset" });
     await replaceText(user, offset, "40");
     await user.tab();
@@ -850,74 +829,86 @@ describe("Layout", () => {
     expect(calls).toContainEqual({ cmd: "runtime_request", payload: { request: { kind: "saveNamespace", namespace: "tiling", value: saves[0], basedOn: "r1", checkLeaderRevision: true } } });
   });
 
-  it("uses a saved zone layout for every Workspace or one, and deletes it only when unused", async () => {
+  it("uses and deletes saved zone layouts in the zone editor, applying them only with Apply", async () => {
     const user = userEvent.setup();
     const halves = [{ id: "a", x: 0, y: 0, width: 5000, height: 10000 }, { id: "b", x: 5000, y: 0, width: 5000, height: 10000 }];
     const desk = { id: "desk", name: "Desk", zones: halves };
     const focus = { id: "focus", name: "Focus", zones: halves.slice(0, 1).map((zone) => ({ ...zone, width: 10000 })) };
-    const { calls } = backend({ tiling: { zoneLayout: "desk", zoneLayouts: [desk, focus] } });
+    const spare = { id: "spare", name: "Spare", zones: halves };
+    const { calls } = backend({ tiling: { zoneLayout: "desk", zoneLayouts: [desk, focus, spare] } });
     page();
     await open(user, /^Layout and spacing/);
     const zoneEdits = () => calls.flatMap((call) => {
       const request = (call.payload as { request?: { kind: string; edit?: { kind: string; update?: unknown } } }).request;
       return request?.kind === "edit" && request.edit?.kind === "zones" ? [request.edit.update] : [];
     });
-    expect(screen.getByRole("button", { name: "Delete Desk" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Delete Desk" })).toHaveAccessibleDescription("In use by Default");
-    expect(screen.getByText("In use by Default")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Delete Focus" })).not.toHaveAccessibleDescription(/In use/);
-    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
+    await user.click(screen.getByRole("button", { name: "Configure Zones" }));
+    const editor = within(screen.getByRole("dialog"));
+    expect(editor.getByRole("heading", { name: "Your layouts" })).toBeVisible();
+    expect(editor.getByRole("button", { name: "Delete Desk" })).toBeDisabled();
+    expect(editor.getByRole("button", { name: "Delete Desk" })).toHaveAccessibleDescription("Shown here");
+    expect(editor.getByRole("button", { name: "Use Desk here" })).toBeDisabled();
+    await user.click(editor.getByRole("button", { name: "Delete Spare" }));
+    expect(editor.getByText("Deleted when you apply")).toBeVisible();
+    await user.click(editor.getByRole("button", { name: "Keep Spare" }));
+    expect(editor.getByRole("button", { name: "Delete Spare" })).toBeEnabled();
+    await user.click(editor.getByRole("button", { name: "Delete Spare" }));
+    await user.click(editor.getByRole("button", { name: "Use Focus here" }));
+    expect(editor.getByRole("button", { name: "Delete Focus" })).toHaveAccessibleDescription("Shown here");
+    expect(zoneEdits()).toEqual([]);
+    await user.click(editor.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(zoneEdits()).toHaveLength(1));
-    expect(zoneEdits()[0]).toEqual({ layouts: [], levels: [{ workspace: "Web", display: null, settings: { layout: "zones", zoneLayout: "focus" } }] });
-    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Every Workspace");
-    await waitFor(() => expect(zoneEdits()).toHaveLength(2));
-    expect(zoneEdits()[1]).toEqual({ layouts: [], levels: [{ workspace: null, display: null, settings: { layout: "zones", zoneLayout: "focus" } }] });
-    await user.click(screen.getByRole("button", { name: "Delete Focus" }));
-    await waitFor(() => expect(zoneEdits()).toHaveLength(3));
-    expect(zoneEdits()[2]).toEqual({ layouts: [{ id: "focus", value: null }], levels: [] });
+    expect(zoneEdits()[0]).toMatchObject({
+      layouts: [{ id: "spare", value: null }],
+      levels: [{ workspace: null, display: null, settings: { zoneLayout: "focus" } }],
+    });
   });
 
-  it("confirms saved zone layout changes the way other toasts read", async () => {
-    const user = userEvent.setup();
-    const focus = { id: "focus", name: "Focus", zones: [{ id: "a", x: 0, y: 0, width: 10000, height: 10000 }] };
-    backend({ tiling: { zoneLayouts: [focus] } });
-    render(<ToastProvider><WorkspacesPage /></ToastProvider>);
-    await open(user, /^Layout and spacing/);
-    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
-    expect(await screen.findByText("Applied zones for Web")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Delete Focus" }));
-    expect(await screen.findByText("Deleted Focus")).toBeVisible();
-    await user.click(screen.getAllByRole("button", { name: "Undo" }).slice(-1)[0]);
-    expect(await screen.findByText("Zone changes undone")).toBeVisible();
-  });
-
-  it("undoes an earlier zone change after a later save", async () => {
+  it("deletes a saved zone layout with a toast that can undo it", async () => {
     const user = userEvent.setup();
     const focus = { id: "focus", name: "Focus", zones: [{ id: "a", x: 0, y: 0, width: 10000, height: 10000 }] };
     const { calls } = backend({ tiling: { zoneLayouts: [focus] } });
     render(<ToastProvider><WorkspacesPage /></ToastProvider>);
     await open(user, /^Layout and spacing/);
-    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Web");
-    expect(await screen.findByText("Applied zones for Web")).toBeVisible();
-    await choose(user, screen.getByRole("combobox", { name: "Use Focus for" }), "Mail");
-    expect(await screen.findByText("Applied zones for Mail")).toBeVisible();
-    await user.click(within(screen.getByText("Applied zones for Web").closest<HTMLElement>(".toast")!).getByRole("button", { name: "Undo" }));
+    await user.click(screen.getByRole("button", { name: "Configure Zones" }));
+    await user.click(screen.getByRole("button", { name: "Delete Focus" }));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText("Deleted Focus")).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getAllByRole("button", { name: "Undo" }).slice(-1)[0]);
     expect(await screen.findByText("Zone changes undone")).toBeVisible();
     const zoneEdits = calls.filter((call) => JSON.stringify(call.payload).includes('"kind":"zones"'));
-    expect(zoneEdits).toHaveLength(3);
+    expect(zoneEdits).toHaveLength(2);
   });
 
-  it("saves the retile animation", async () => {
+  it("discards zone editor changes on Cancel", async () => {
+    const user = userEvent.setup();
+    const focus = { id: "focus", name: "Focus", zones: [{ id: "a", x: 0, y: 0, width: 10000, height: 10000 }] };
+    const { calls, saves } = backend({ tiling: { zoneLayouts: [focus] } });
+    page();
+    await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Zones" }));
+    await user.click(screen.getByRole("button", { name: "Delete Focus" }));
+    await choose(user, screen.getByRole("combobox", { name: "Hold while dragging" }), "Shift");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(calls.filter((call) => JSON.stringify(call.payload).includes('"kind":"zones"'))).toEqual([]);
+    expect(saves).toEqual([]);
+  });
+
+  it("saves the retile animation from Configure on Tiles", async () => {
     const user = userEvent.setup();
     const { saves } = backend({});
     page();
     await open(user, /^Layout and spacing/);
-    expect(screen.getByRole("heading", { name: "Layout and spacing" })).toBeVisible();
-    expect(screen.queryByRole("spinbutton", { name: "Duration" })).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Animate retiling" }));
+    expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Configure Tiles" }));
+    const tiles = within(screen.getByRole("dialog", { name: "Tiles" }));
+    expect(tiles.queryByRole("spinbutton", { name: "Duration" })).toBeNull();
+    await user.click(tiles.getByRole("switch", { name: "Animate retiling" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].animation).toEqual({ retile: true });
-    const duration = await screen.findByRole("spinbutton", { name: "Duration" });
+    const duration = await tiles.findByRole("spinbutton", { name: "Duration" });
     expect(duration).toHaveValue(180);
     await replaceText(user, duration, "300");
     await user.tab();
@@ -925,33 +916,36 @@ describe("Layout", () => {
     expect(saves[1].animation).toEqual({ retile: true, duration: 300 });
     await replaceText(user, duration, "501");
     await user.tab();
-    expect(await screen.findByText("Enter a whole number from 0 to 500.")).toBeVisible();
-    await user.click(screen.getByRole("radio", { name: /Linear/ }));
+    expect(await tiles.findByText("Enter a whole number from 0 to 500.")).toBeVisible();
+    await user.click(tiles.getByRole("radio", { name: /Linear/ }));
     await waitFor(() => expect(saves).toHaveLength(3));
     expect(saves[2].animation).toEqual({ retile: true, duration: 300, easing: "linear" });
-    expect(screen.getByLabelText("Hold while dragging")).toBeVisible();
-    expect(screen.getByText(/while macOS is set to Reduce motion/)).toBeVisible();
+    expect(tiles.getByText(/while macOS is set to Reduce motion/)).toBeVisible();
+    await user.click(tiles.getByRole("button", { name: "Done" }));
+    await user.click(screen.getByRole("button", { name: "Configure Accordion" }));
+    expect(within(screen.getByRole("dialog", { name: "Accordion" })).getByRole("switch", { name: "Animate retiling" })).toBeChecked();
   });
 
-  it("animates scrolling with its own duration and shows Easing while either animation is on", async () => {
+  it("animates scrolling with its own duration from Configure on Scrolling", async () => {
     const user = userEvent.setup();
     const { saves } = backend({});
     page();
     await open(user, /^Layout and spacing/);
-    const scrolling = screen.getByRole("switch", { name: "Animate scrolling" });
+    expect(screen.queryByRole("switch", { name: "Animate scrolling" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Configure Scrolling" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Edit scrolling" }));
+    const scrolling = dialog.getByRole("switch", { name: "Animate scrolling" });
     expect(scrolling).toBeChecked();
-    expect(screen.getByRole("radiogroup", { name: "Easing" })).toBeVisible();
-    const duration = screen.getByRole("spinbutton", { name: "Scrolling duration" });
+    expect(dialog.getByRole("radiogroup", { name: "Easing" })).toBeVisible();
+    const duration = dialog.getByRole("spinbutton", { name: "Scrolling duration" });
     expect(duration).toHaveValue(220);
     await replaceText(user, duration, "350");
     await user.tab();
     await waitFor(() => expect(saves).toEqual([{ scrolling: { duration: 350 } }]));
     await user.click(scrolling);
     await waitFor(() => expect(saves[1].scrolling).toEqual({ duration: 350, animate: false }));
-    expect(screen.queryByRole("spinbutton", { name: "Scrolling duration" })).toBeNull();
-    expect(screen.queryByRole("radiogroup", { name: "Easing" })).toBeNull();
-    await user.click(screen.getByRole("switch", { name: "Animate retiling" }));
-    expect(await screen.findByRole("radiogroup", { name: "Easing" })).toBeVisible();
+    expect(dialog.queryByRole("spinbutton", { name: "Scrolling duration" })).toBeNull();
+    expect(dialog.queryByRole("radiogroup", { name: "Easing" })).toBeNull();
   });
 
   it("leaves layouts out of the cycle and always keeps the last one", async () => {
@@ -1016,19 +1010,21 @@ describe("Layout", () => {
     expect(entry).not.toHaveTextContent("Animated");
     await user.click(entry);
     expect(screen.getByRole("heading", { name: "Default layout" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Zones" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Spacing" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Dragging and animation" })).toBeVisible();
     expect(screen.getByText(/Dragging tiled windows, dropping into zones and animation don’t work on this desktop\. Layout settings are kept for computers where they do\./)).toBeVisible();
     expect(screen.queryByLabelText("Hold while dragging")).toBeNull();
     expect(screen.queryByRole("switch", { name: "Animate retiling" })).toBeNull();
     expect(screen.queryByText(/Reduce motion/)).toBeNull();
-    await choose(user, screen.getByRole("combobox", { name: "Preview display" }), "Built-in");
+    expect(screen.queryByRole("button", { name: "Configure Tiles" })).toBeNull();
     expect(screen.queryByText(/macOS reserves/)).toBeNull();
     expect(screen.queryByText(/Automatically hide and show the Dock/)).toBeNull();
     await user.click(screen.getByRole("radio", { name: /Accordion/ }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].layout).toBe("accordion");
+    await user.click(screen.getByRole("button", { name: "Configure Zones" }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Hold while dragging" })).toBeNull();
   });
 
   it.each<{ name: string; platform: Platform; still: RegExp }>([
@@ -1043,28 +1039,35 @@ describe("Layout", () => {
     page(platform);
     expect((await menu()).getByRole("button", { name: /^Layout and spacing/ })).toHaveTextContent("Animated");
     await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Tiles" }));
+    expect(screen.getByText(still)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    await user.click(screen.getByRole("button", { name: "Configure Zones" }));
     const key = screen.getByRole("combobox", { name: "Hold while dragging" });
     expect(key).toHaveTextContent("Ctrl");
-    expect(screen.getByText(still)).toBeVisible();
     expect(screen.queryByText(/Reduce motion/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Dragging and animation" })).toBeNull();
     await user.click(key);
     const keys = within(screen.getByRole("listbox", { name: "Hold while dragging" }));
     expect(keys.getAllByRole("option").map((option) => option.textContent)).toEqual(["Ctrl", "Shift", "Off"]);
     await user.click(screen.getByRole("option", { name: "Shift" }));
-    await waitFor(() => expect(saves).toHaveLength(1));
-    expect(saves[0]).toMatchObject({ zoneDragModifier: "command", desktopZoneDragModifier: "shift" });
     await choose(user, key, "Off");
-    await waitFor(() => expect(saves).toHaveLength(2));
-    expect(saves[1]).toMatchObject({ zoneDragModifier: "command", desktopZoneDragModifier: "off" });
+    expect(saves).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toMatchObject({ zoneDragModifier: "command", desktopZoneDragModifier: "off" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Configure Tiles" }));
     await user.click(screen.getByRole("switch", { name: "Animate retiling" }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].animation).toEqual({ retile: false });
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    await user.click(screen.getByRole("button", { name: "Configure Scrolling" }));
+    const scrolling = within(await screen.findByRole("dialog"));
+    expect(scrolling.getByText("Gaps are on Layout and spacing.")).toBeVisible();
+    await user.click(scrolling.getByRole("switch", { name: "Animate scrolling" }));
     await waitFor(() => expect(saves).toHaveLength(3));
-    expect(saves[2].animation).toEqual({ retile: false });
-    await user.click(screen.getByRole("switch", { name: "Animate scrolling" }));
-    await waitFor(() => expect(saves).toHaveLength(4));
-    expect(saves[3].scrolling).toEqual({ animate: false });
-    await user.click(screen.getByRole("button", { name: "Edit scrolling…" }));
-    expect(within(await screen.findByRole("dialog")).getByText("Gaps and animation are on Layout and spacing.")).toBeVisible();
+    expect(saves[2].scrolling).toEqual({ animate: false });
   });
 
   it("keeps Alt as the zone key where a saved file already uses it", async () => {
@@ -1075,9 +1078,11 @@ describe("Layout", () => {
     });
     page("linux");
     await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Zones" }));
     const key = screen.getByRole("combobox", { name: "Hold while dragging" });
     expect(key).toHaveTextContent("Alt");
     await choose(user, key, "Ctrl");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]).toMatchObject({ desktopZoneDragModifier: "control" });
   });
@@ -1087,9 +1092,11 @@ describe("Layout", () => {
     const { saves } = backend({ tiling: { desktopZoneDragModifier: "control" } });
     page();
     await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Zones" }));
     const key = screen.getByRole("combobox", { name: "Hold while dragging" });
     expect(key).toHaveTextContent("Command");
     await choose(user, key, "Shift");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0]).toMatchObject({ zoneDragModifier: "shift", desktopZoneDragModifier: "control" });
   });

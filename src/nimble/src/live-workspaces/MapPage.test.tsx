@@ -99,9 +99,10 @@ describe("the Workspaces map", () => {
     expect(await screen.findByRole("list", { name: "Workspaces on HISENSE" })).toBeInTheDocument();
     plug([builtIn, dell], ["H"]);
     await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     expect(within(await screen.findByRole("region", { name: "Kept until you plug it in" })).getByText("Its bar layout and readings")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Displays, 1 display not connected" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Displays, / })).not.toHaveAccessibleName(/not connected/);
     plug([builtIn, dell, hisense], []);
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull();
@@ -130,6 +131,7 @@ describe("the Workspaces map", () => {
     const user = userEvent.setup();
     const { edits, saves } = backend();
     page();
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Remove the layout for HISENSE" }));
     await waitFor(() => expect(saves[saves.length - 1]).toEqual({}));
@@ -148,6 +150,7 @@ describe("the Workspaces map", () => {
     const { saves } = backend({ displays: [{ id: "H", layout: "accordion", inner: 4 }] });
     const latest = () => saves[saves.length - 1];
     page();
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Remove the layout for HISENSE" }));
     await waitFor(() => expect(latest()).toEqual({ displays: [{ id: "H", inner: 4 }] }));
@@ -164,6 +167,7 @@ describe("the Workspaces map", () => {
     const user = userEvent.setup();
     const { edits, saves, bars } = backend();
     page();
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Forget HISENSE…" }));
     const dialog = screen.getByRole("dialog", { name: "Forget HISENSE?" });
@@ -181,6 +185,7 @@ describe("the Workspaces map", () => {
     const user = userEvent.setup();
     const { edits } = backend(undefined, "settings.toml is read-only");
     page();
+    await user.click(await screen.findByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Forget HISENSE…" }));
     await user.click(within(screen.getByRole("dialog", { name: "Forget HISENSE?" })).getByRole("button", { name: "Forget" }));

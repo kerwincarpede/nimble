@@ -8,7 +8,7 @@ import BarPreview, { type BarNumbers } from "../bar/BarPreview";
 import EditLook from "../bar/EditLook";
 import { DEFAULT_LAYOUT_NOTICE, NOTICE_STAYS } from "../bar/notice/layoutNotice";
 import { DEFAULT_PRESET, presetValues, storedPreset } from "../bar/preset";
-import { arrangeWidgets, BAR_LAYOUTS } from "../bar/widgets";
+import { arrangeWidgets, BAR_LAYOUTS, shownLayout } from "../bar/widgets";
 import { Icon } from "../app/icons";
 import type { NotConnected } from "./map/remembered";
 import { plural, type Page } from "./page";
@@ -100,7 +100,7 @@ export default function BarPage({ bar, saveStatus, notched, readings, workspaces
             <ul className="wp-ptrs">
               {status.displays.map(({ id, name, layout, widgets }) => (
                 <Pointer key={id} lead={display} name={name} onOpen={() => onOpen({ kind: "displays", display: id, part: "bar" })}
-                  detail={`${BAR_LAYOUTS.find((entry) => entry.value === layout)?.label ?? "Notch tab"} · ${plural(arrangeWidgets(widgets).filter((widget) => widget.enabled).length, "reading")}`} />
+                  detail={`${BAR_LAYOUTS.find((entry) => entry.value === shownLayout(layout))?.label ?? "Notch tab"} · ${plural(arrangeWidgets(widgets).filter((widget) => widget.enabled).length, "reading")}`} />
               ))}
               {away.filter((entry) => entry.bar).map(({ id, name }) => (
                 <Pointer key={id} lead={display} name={name} detail="Not connected · own layout and readings" onOpen={() => onOpen({ kind: "displays", display: id })} />
