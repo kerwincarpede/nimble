@@ -247,7 +247,7 @@ Two workflows check code. Pull requests run three quick jobs, and the main build
 
 | Job | Runs on | What it does |
 | --- | --- | --- |
-| Checks | Ubuntu 24.04 | `npm run verify:frontend` (ESLint, TypeScript and the production build), the CI script tests, `cargo fmt --check`, `cargo clippy` with warnings as errors (once for every target and once for the desktop tests), and the Rust tests under `cargo llvm-cov`. `npm run test:coverage` runs beside the Rust steps, and **Finish the frontend tests** prints its output |
+| Checks | Ubuntu 24.04 | `npm run verify:frontend` (ESLint, TypeScript and the production build), the CI script tests and `npm run test:coverage`, then `cargo fmt --check`, `cargo clippy` with warnings as errors (once for every target and once for the desktop tests) and the Rust tests under `cargo llvm-cov`. The Rust steps run even after an earlier step fails, so one run reports every check |
 | Rust tests (Windows), Rust tests (macOS) | Windows, macOS (Apple silicon) | The same two `cargo clippy` runs and `cargo test`, so code behind `#[cfg(windows)]` or `#[cfg(target_os = "macos")]` is compiled, linted and tested before it merges |
 
 Checks measures coverage while it runs the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in [`.github/actions/checks`](../.github/actions/checks/action.yml)) prints a line summary in the job log and fails below 59% of lines (1 point below the coverage measured when the floor was set, and never above 68%; raise it as Rust code gains tests). The HTML and lcov reports are uploaded as the `coverage` artifact, even when a test or a floor fails.

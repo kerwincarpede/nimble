@@ -1,8 +1,8 @@
 name: Checks
 description: >-
-  The frontend, script and Rust checks on Linux, with coverage. The frontend
-  tests run while Rust builds. Run setup-native-build first with the rustfmt,
-  clippy and llvm-tools-preview components.
+  The frontend, script and Rust checks on Linux, with coverage. Run
+  setup-native-build first with the rustfmt, clippy and llvm-tools-preview
+  components.
 runs:
   using: composite
   steps:
@@ -21,21 +21,23 @@ runs:
       shell: bash
       run: python3 -m unittest discover .github/scripts
 
-    # Fails below the floors in vitest.config.ts. It runs beside the Rust
-    # steps; Finish the frontend tests prints its output and result.
-    - name: Start the frontend tests
+    # Fails below the floors in vitest.config.ts. It runs before the Rust
+    # steps, not beside them: sharing the runner with a Rust build pushes UI
+    # tests past their time limits.
+    - name: Test the frontend with coverage
       shell: bash
       working-directory: src/nimble
-      run: |
-        (npm run test:coverage > "$RUNNER_TEMP/frontend-tests.log" 2>&1; echo $? > "$RUNNER_TEMP/frontend-tests.status") &
-        echo "FRONTEND_TESTS_PID=$!" >> "$GITHUB_ENV"
+      run: npm run test:coverage
 
     - name: Check the Rust formatting
+      # Runs after a failure above too, so one run reports every check.
+      if: ${{ !cancelled() }}
       shell: bash
       working-directory: src/nimble
       run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
     - name: Lint the Rust code
+      if: ${{ !cancelled() }}
       shell: bash
       working-directory: src/nimble
       run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
@@ -43,6 +45,7 @@ runs:
     # The desktop tests need the desktop-tests feature, so --all-targets
     # skips them and the code behind that feature.
     - name: Lint the desktop tests
+      if: ${{ !cancelled() }}
       shell: bash
       working-directory: src/nimble
       run: |
@@ -54,6 +57,7 @@ runs:
     # The line floor sits 1 point below the 60.98% measured when it was set,
     # and never above 68%.
     - name: Test Rust with coverage
+      if: ${{ !cancelled() }}
       shell: bash
       working-directory: src/nimble
       run: cargo llvm-cov --manifest-path src-tauri/Cargo.toml --no-report
@@ -65,14 +69,6 @@ runs:
         cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --html
         cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --lcov --output-path src-tauri/target/llvm-cov/lcov.info
         cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --summary-only --fail-under-lines 59
-
-    - name: Finish the frontend tests
-      if: ${{ !cancelled() && env.FRONTEND_TESTS_PID != '' }}
-      shell: bash
-      run: |
-        tail --pid="$FRONTEND_TESTS_PID" -f /dev/null
-        cat "$RUNNER_TEMP/frontend-tests.log"
-        exit "$(cat "$RUNNER_TEMP/frontend-tests.status")"
 
     # Uploaded even when a test or a floor fails, to show what dropped.
     - name: Upload the coverage reports
