@@ -6,24 +6,29 @@ fn cli(binary: &Path, home: &Path, command: &str) -> std::process::Output {
     Command::new(binary)
         .arg(command)
         .env("HOME", home)
+        .env("SHELL", "/bin/zsh")
         .env_remove("APPIMAGE")
         .output()
         .unwrap()
 }
 
 #[test]
-fn installed_command_can_reinstall_and_remove_its_own_link() {
+fn installed_command_can_reinstall_and_remove_its_own_link_and_path_line() {
     let home = tempfile::tempdir().unwrap();
     let binary = Path::new(env!("CARGO_BIN_EXE_nimble"));
     let installed = cli(binary, home.path(), "install-cli");
     assert!(installed.status.success(), "{installed:?}");
     let link = home.path().join(".local/bin/nimble");
     assert_eq!(link.canonicalize().unwrap(), binary.canonicalize().unwrap());
+    let zshenv = home.path().join(".zshenv");
+    let profile = fs::read_to_string(&zshenv).unwrap();
+    assert!(profile.contains(r#"export PATH="$HOME/.local/bin:$PATH""#));
     let reinstalled = cli(&link, home.path(), "install-cli");
     assert!(reinstalled.status.success(), "{reinstalled:?}");
     let removed = cli(&link, home.path(), "uninstall-cli");
     assert!(removed.status.success(), "{removed:?}");
     assert!(fs::symlink_metadata(&link).is_err());
+    assert!(!fs::read_to_string(&zshenv).unwrap().contains(".local/bin"));
     assert!(binary.is_file());
 }
 
@@ -264,4 +269,30 @@ fn subscribe_stops_quietly_when_its_reader_closes() {
     host.join().unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
+fn help_and_version_print_and_exit_without_opening_the_app() {
+    let home = tempfile::tempdir().unwrap();
+    let binary = Path::new(env!("CARGO_BIN_EXE_nimble"));
+    for (args, expected) in [
+        (&["--help"][..], "Usage: nimble <command>"),
+        (&["help", "snap"], "Usage: nimble snap <position>"),
+        (&["workspace-next", "--help"], "[--no-wrap]"),
+        (&["--version"], "Nimble "),
+    ] {
+        let output = Command::new(binary)
+            .args(args)
+            .env("HOME", home.path())
+            .env_remove("APPIMAGE")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains(expected),
+            "{args:?}"
+        );
+    }
 }

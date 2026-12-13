@@ -15,7 +15,7 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-use super::user_path;
+use super::{cli_choice, user_path};
 
 const PATH: PCWSTR = w!("Path");
 
@@ -113,7 +113,15 @@ fn announce() {
     };
 }
 
-pub(super) fn change(install: bool) -> Result<(), String> {
+fn home() -> Option<std::path::PathBuf> {
+    env::var_os("USERPROFILE")
+        .filter(|home| !home.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// Adds or removes Nimble's folder in the user PATH, and returns the folder
+/// and whether it changed the PATH.
+fn change_path(install: bool) -> Result<(String, bool), String> {
     let exe = env::current_exe().map_err(|error| error.to_string())?;
     let folder = exe
         .parent()
@@ -127,13 +135,34 @@ pub(super) fn change(install: bool) -> Result<(), String> {
     } else {
         user_path::remove(&path, folder)
     };
-    let added = install && changed.is_some();
+    let was_changed = changed.is_some();
     if let Some(path) = changed {
         environment.set_path(&path, kind)?;
         announce();
     }
+    Ok((folder.to_owned(), was_changed))
+}
+
+pub(super) fn change(install: bool) -> Result<(), String> {
+    let (folder, changed) = change_path(install)?;
+    if let Some(home) = home() {
+        cli_choice::remember(&home, install);
+    }
     if install {
-        println!("{}", user_path::installed(folder, added));
+        println!("{}", user_path::installed(&folder, changed));
     }
     Ok(())
+}
+
+/// Adds Nimble's folder to the user PATH when an installed Nimble starts,
+/// unless `nimble uninstall-cli` was run.
+pub(super) fn set_up_at_startup() {
+    if cfg!(any(debug_assertions, feature = "desktop-tests"))
+        || home().is_none_or(|home| cli_choice::removed(&home))
+    {
+        return;
+    }
+    if let Err(message) = change_path(true) {
+        eprintln!("Couldn't set up the nimble command: {message}");
+    }
 }

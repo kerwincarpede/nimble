@@ -30,7 +30,7 @@ pub enum Snap {
     NextDisplay,
 }
 
-const NAMES: [(&str, Snap); 20] = [
+pub(crate) const NAMES: [(&str, Snap); 20] = [
     ("left", Snap::LeftHalf),
     ("right", Snap::RightHalf),
     ("top", Snap::TopHalf),

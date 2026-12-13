@@ -117,6 +117,9 @@ pub(crate) fn desk_colors(
 }
 
 mod actions;
+mod cli;
+mod cli_choice;
+pub use cli::dispatch;
 #[cfg(windows)]
 mod console;
 mod endpoint;
@@ -3044,6 +3047,7 @@ static EARLY_RECIPES: Mutex<usize> = Mutex::new(0);
 
 pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
     let marked_for_login = crate::background::has_login_item_marker(args);
+    std::thread::spawn(install::set_up_at_startup);
     std::thread::spawn(move || {
         #[cfg(target_os = "macos")]
         let login_launch = marked_for_login && crate::background::is_login_item_process(&app);
@@ -4375,114 +4379,6 @@ pub(crate) fn recover_before_exit(
             app.exit(code.unwrap_or(0));
         });
     }
-}
-
-pub fn dispatch() -> Option<i32> {
-    let mut args = std::env::args_os().skip(1);
-    let first = args.next()?;
-    let command = first.to_str()?;
-    if crate::tiling::actions::WINDOW_VERBS.contains(&command) || Action::parse(command).is_some() {
-        #[cfg(windows)]
-        console::attach();
-        let mut words = vec![command.to_owned()];
-        words.extend(args.map(|arg| arg.to_string_lossy().into_owned()));
-        let text = words.join(" ");
-        if Action::parse(&text).is_none() {
-            eprintln!("Unknown window command: {text}");
-            return Some(2);
-        }
-        return Some(match endpoint::client(&text, None, false) {
-            Ok(()) => 0,
-            Err(error) => {
-                eprintln!("{error}");
-                1
-            }
-        });
-    }
-    use crate::tiling::actions::{DeskCommand, desk_verb};
-    if desk_verb(command).is_some() {
-        #[cfg(windows)]
-        console::attach();
-        let raw: Vec<_> = args.collect();
-        let Some(rest) = raw
-            .iter()
-            .map(|arg| arg.to_str())
-            .collect::<Option<Vec<_>>>()
-        else {
-            eprintln!("Invalid arguments for nimble {command}.");
-            return Some(2);
-        };
-        let Some(desk) = DeskCommand::from_args(command, &rest) else {
-            eprintln!("Invalid arguments for nimble {command}.");
-            return Some(2);
-        };
-        let result = endpoint::client(desk.command, desk.desk.as_deref(), desk.no_wrap);
-        return Some(match result {
-            Ok(()) => 0,
-            Err(message) => {
-                eprintln!("{message}");
-                1
-            }
-        });
-    }
-    if !matches!(
-        command,
-        "status"
-            | "snapshot"
-            | "subscribe"
-            | "enable"
-            | "disable"
-            | "pause"
-            | "resume"
-            | "restore"
-            | "bring-all-back"
-            | "bench-switch"
-            | "bench-back"
-            | "bench-reapply"
-            | "install-cli"
-            | "uninstall-cli"
-            | "quit"
-    ) {
-        // Launch flags, paths and links still open the app; a word that only
-        // looks like a command is a mistyped one.
-        let command_word = command.starts_with(|c: char| c.is_ascii_lowercase())
-            && command
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if !command_word {
-            return None;
-        }
-        #[cfg(windows)]
-        console::attach();
-        eprintln!(
-            "Unknown command: {command}. Run a command listed in Nimble's Command line docs."
-        );
-        return Some(2);
-    }
-    #[cfg(windows)]
-    console::attach();
-    let needs_target = command == "bench-switch";
-    let argument = args.next();
-    let target = argument.as_deref().and_then(|s| s.to_str());
-    if needs_target != argument.is_some()
-        || (argument.is_some() && target.is_none())
-        || args.next().is_some()
-    {
-        eprintln!("Invalid arguments for nimble {command}.");
-        return Some(2);
-    }
-    let result = match command {
-        "install-cli" => install::change(true),
-        "uninstall-cli" => install::change(false),
-        _ => endpoint::client(command, target, false),
-    };
-    Some(match result {
-        Ok(()) => 0,
-        Err(message) => {
-            eprintln!("{message}");
-            1
-        }
-    })
 }
 
 #[cfg(test)]
