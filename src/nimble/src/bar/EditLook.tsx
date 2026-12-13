@@ -139,7 +139,12 @@ export default function EditLook({ look, presets, notched, readings, workspaces,
   };
   const jump = (title: string) => {
     setSection(title);
-    document.getElementById(sectionId(title))?.scrollIntoView?.({ block: "start" });
+    // scrollIntoView would also scroll the dialog, pushing its header and preview out of view.
+    const box = scroller.current;
+    const target = document.getElementById(sectionId(title));
+    if (!box || !target) return;
+    const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+    box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top - margin;
   };
   const follow = () => {
     const box = scroller.current;
