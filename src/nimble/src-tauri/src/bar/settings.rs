@@ -361,20 +361,34 @@ impl BarSettings {
     }
 
     /// Sets the display rules. A display of a kind whose rule changed drops
-    /// the layout it saved before presets, so the new rule takes effect.
+    /// the layout it saved before presets when that layout gave the old
+    /// rule's preset, so it keeps following the rule. A layout that gave
+    /// another preset is a choice the user made and stays.
     fn change_rules(&mut self, rules: bar_presets::Rules) {
-        let changed = |kind: &str| match kind {
-            "notched" => rules.notched != self.rules.notched,
-            "builtin" => rules.builtin != self.rules.builtin,
-            "external" => rules.external != self.rules.external,
-            "ultrawide" => rules.ultrawide != self.rules.ultrawide,
-            _ => false,
+        let rule = |rules: &bar_presets::Rules, kind: &str| -> Option<String> {
+            match kind {
+                "notched" => Some(rules.notched.clone()),
+                "builtin" => Some(rules.builtin.clone()),
+                "external" => Some(rules.external.clone()),
+                "ultrawide" => Some(rules.ultrawide.clone()),
+                _ => None,
+            }
         };
         let stale: Vec<String> = self
             .displays
             .iter()
-            .filter(|(_, choice)| choice.preset.is_none())
-            .filter(|(_, choice)| choice.kind.as_deref().is_some_and(changed))
+            .filter(|(_, choice)| choice.preset.is_none() && !choice.layout.is_empty())
+            .filter(|(_, choice)| {
+                let Some(kind) = choice.kind.as_deref() else {
+                    return false;
+                };
+                let (Some(old), Some(new)) = (rule(&self.rules, kind), rule(&rules, kind)) else {
+                    return false;
+                };
+                old != new
+                    && bar_presets::layout_preset(&choice.layout, kind == "notched")
+                        == Some(old.as_str())
+            })
             .map(|(id, _)| id.clone())
             .collect();
         for id in stale {
@@ -1155,7 +1169,9 @@ mod tests {
         let mut bar: BarSettings = serde_json::from_value(serde_json::json!({
             "displays": {
                 "built-in": { "layout": "capsules", "kind": "notched" },
-                "dell": { "layout": "rail-left", "kind": "external" }
+                "dell": { "layout": "rail-left", "kind": "external" },
+                "air": { "layout": "rail-right", "kind": "notched" },
+                "studio": { "layout": "rail-left", "kind": "external" }
             }
         }))
         .unwrap();
@@ -1181,6 +1197,24 @@ mod tests {
             bar.displays["dell"].layout, "rail-left",
             "other kinds keep theirs"
         );
+        assert_eq!(
+            bar.displays["air"].layout, "rail-right",
+            "a same-kind layout that gave another preset than the old rule stays"
+        );
+        assert_eq!(
+            shown(&bar, "air", DisplayKind::NotchedBuiltIn),
+            "right-rail"
+        );
+        bar.change_rules(bar_presets::Rules {
+            notched: "left-rail".into(),
+            external: "islands".into(),
+            ..bar_presets::Rules::default()
+        });
+        assert_eq!(
+            bar.displays["studio"].layout, "rail-left",
+            "a layout that gave another preset than the old rule stays"
+        );
+        assert_eq!(shown(&bar, "studio", DisplayKind::External), "left-rail");
     }
 
     #[test]

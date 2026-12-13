@@ -133,10 +133,12 @@ function PresetsPage({ status, presets, sample, save, onOpen, onDuplicate, onUse
   const selected = displays.find((display) => display.id === chosen) ?? main;
   const [trial, setTrial] = useState<string | null>(null);
   const [every, setEvery] = useState(false);
-  // Escape ends a tried preset, as Cancel does.
+  // Escape ends a tried preset, as Cancel does, once no dialog is open: an open dialog closes first.
   useEffect(() => {
     if (!trial) return;
-    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") setTrial(null); };
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector('[role="dialog"]')) setTrial(null);
+    };
     window.addEventListener("keydown", cancel);
     return () => window.removeEventListener("keydown", cancel);
   }, [trial]);
@@ -200,6 +202,57 @@ function FieldSource({ overridden, shared, reset }: { overridden: boolean; share
     <b>Overridden</b> · Shared: {shared}
     {reset && <button type="button" className="btn sm link" onClick={reset}>Reset to shared</button>}
   </p>;
+}
+
+/** Each capsule's Display options, as in the design: Workspaces as numbers, names or dots, the clock with or without the day, readings standard or compact. */
+function capsuleFormats(capsule: string): { value: string; label: string }[] {
+  if (capsule === "workspaces") return [{ value: "numbers", label: "Numbers" }, { value: "names", label: "Names" }, { value: "dots", label: "Dots" }];
+  if (capsule === "clock") return [{ value: "dayAndTime", label: "Day and time" }, { value: "timeOnly", label: "Time only" }];
+  return [{ value: "standard", label: "Standard" }, { value: "compact", label: "Compact" }];
+}
+
+/** The Display option a capsule uses in a preset: the preset's own, else the shared one, else the first. */
+function formatOf(capsule: string, shared: Record<string, Record<string, unknown>>, preset?: BarPresetSummary): string {
+  const options = capsuleFormats(capsule);
+  const value = preset?.overrides?.[capsule]?.format ?? shared[capsule]?.format;
+  return typeof value === "string" && options.some((option) => option.value === value) ? value : options[0].value;
+}
+
+/** A capsule's own settings in the inspector: This preset or Shared defaults, its Display option and where the value comes from. */
+function CapsuleFormat({ preset, capsule, name, shared, save }: {
+  preset: BarPresetSummary;
+  capsule: string;
+  name: string;
+  shared: Record<string, Record<string, unknown>>;
+  save: (request: BarSettingsRequest) => void;
+}) {
+  const [scope, setScope] = useState<"preset" | "shared">(preset.builtIn ? "shared" : "preset");
+  const options = capsuleFormats(capsule);
+  const own = scope === "preset" ? preset.overrides?.[capsule] ?? {} : {};
+  const value = formatOf(capsule, shared, scope === "preset" ? preset : undefined);
+  const sharedValue = formatOf(capsule, shared);
+  const locked = scope === "preset" && preset.builtIn;
+  const set = (format: string) => void save(scope === "preset"
+    ? { presetFile: { action: "setCapsule", id: preset.id, capsule, settings: { format } } }
+    : { shared: { capsule, settings: { format } } });
+  return (
+    <div className="wp-bar-capsule-settings" role="group" aria-label={`${name} settings`}>
+      <div className="wp-studio-tabs" role="group" aria-label="Change settings for">
+        <button type="button" className="btn sm" aria-pressed={scope === "preset"} onClick={() => setScope("preset")}>This preset</button>
+        <button type="button" className="btn sm" aria-pressed={scope === "shared"} onClick={() => setScope("shared")}>Shared defaults</button>
+      </div>
+      {scope === "preset" && Object.keys(own).length > 0 && !preset.builtIn && <button type="button" className="btn sm"
+        aria-label={`Reset all ${name} settings in ${preset.name}`}
+        onClick={() => void save({ presetFile: { action: "resetCapsule", id: preset.id, capsule } })}>Reset all</button>}
+      <p className="ws-muted">{locked ? "Duplicate this preset to change its settings."
+        : scope === "preset" ? "Changes here apply to this preset only." : "Changes apply to every preset that uses these defaults."}</p>
+      <fieldset className="wp-studio-style" disabled={locked}>
+        <Dropdown label={`${name} display`} className="fit" options={options} value={value} onChange={set} />
+        {scope === "preset" && <FieldSource overridden={"format" in own} shared={options.find((option) => option.value === sharedValue)?.label ?? sharedValue}
+          reset={preset.builtIn ? undefined : () => void save({ presetFile: { action: "resetCapsule", id: preset.id, capsule, field: "format" } })} />}
+      </fieldset>
+    </div>
+  );
 }
 
 /**
@@ -446,6 +499,8 @@ function overrideText(values: Record<string, unknown>) {
   return Object.entries(values).map(([field, value]) => {
     if (field === "display") return AI_DISPLAYS.find((option) => option.value === value)?.label ?? String(value);
     if (field === "intervalMinutes") return `${String(value)} min`;
+    if (field === "format") return [...capsuleFormats("workspaces"), ...capsuleFormats("clock"), ...capsuleFormats("cpu")]
+      .find((option) => option.value === value)?.label ?? String(value);
     if (Array.isArray(value)) return `${value.length} ${value.length === 1 ? "account" : "accounts"}`;
     return String(value);
   }).join(" · ");
@@ -490,6 +545,9 @@ function CapsuleInspector({ preset, presets, capsule, changeFile, shared, save }
         <button type="button" className="btn sm" aria-label={`Move ${name} down`} disabled={position < 0 || position >= zoneList.length - 1}
           onClick={() => setBars(reordered(bars, capsule, 1))}><Icon name="down" /></button>
       </div>}
+    {capsule === "aiUsage"
+      ? <AiUsageCapsule key={preset.id} preset={preset} shared={shared.aiUsage ?? {}} save={save} />
+      : <CapsuleFormat key={`${preset.id}-${capsule}`} preset={preset} capsule={capsule} name={name} shared={shared} save={save} />}
     <section className="wp-inspector-uses" aria-label={`Presets using ${name}`}>
       <h4>In {users.length} {users.length === 1 ? "preset" : "presets"}</h4>
       <ul>
@@ -499,9 +557,8 @@ function CapsuleInspector({ preset, presets, capsule, changeFile, shared, save }
             <span className="ws-muted">{own && Object.keys(own).length > 0 ? `Overrides · ${overrideText(own)}` : "Shared"}</span></li>;
         })}
       </ul>
-      <p className="ws-muted">A shared change reaches every preset marked Shared.</p>
+      <p className="ws-muted wp-footnote">A shared change reaches every preset marked Shared.</p>
     </section>
-    {capsule === "aiUsage" && <AiUsageCapsule key={preset.id} preset={preset} shared={shared.aiUsage ?? {}} save={save} />}
   </aside>;
 }
 
@@ -512,8 +569,10 @@ const STUDIO_TABS = [
 ] as const;
 
 /** One preset as its own page: the capsule list, its bars and the selected capsule's settings, or its glass, type and motion. */
-function PresetStudio({ preset, presets, status, display, save, onDone, onDuplicate, onUse }: {
+function PresetStudio({ preset, presets, status, display, save, onDone, onDuplicate, onUse, sample }: {
   preset: BarPresetSummary;
+  /** This computer's Workspace numbers and front app for the preview. */
+  sample?: BarSample;
   presets: BarPresetSummary[];
   status: NonNullable<BarSettings["status"]>;
   /** The display the editor was opened for, which Use preset asks about. */
@@ -570,7 +629,9 @@ function PresetStudio({ preset, presets, status, display, save, onDone, onDuplic
         </div>
         <div className="wp-studio-middle">
           <PresetPreview preset={preset} displays={status.displays} display={previewDisplay} onDisplay={setPreviewOn}
-            selected={selected} onSelect={setSelected} nameOf={capsuleName} />
+            selected={selected} onSelect={setSelected} nameOf={capsuleName}
+            sample={{ numbers: [1, 2, 3, 4, 5, 6], current: 1, app: "Editor", ...sample,
+              formats: Object.fromEntries((preset.capsules ?? []).map((capsule) => [capsule, formatOf(capsule, status.shared ?? {}, preset)])) }} />
           <PresetBars preset={preset} changeFile={changeFile} selected={selected} onSelect={setSelected} onAddCapsule={setCatalogue} />
         </div>
         <CapsuleInspector preset={preset} presets={presets} capsule={selected} changeFile={changeFile} shared={status.shared ?? {}} save={save} />
@@ -660,7 +721,7 @@ function CatalogueDialog({ presets, preset, changeFile, selected, onSelect, bar,
   const [addTo, setAddTo] = useState(bar);
   const bars = preset.bars ?? [];
   return (
-    <div className="wp-studio-scrim" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+    <div className="wp-studio-scrim" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
       <div className="wp-studio-dialog" role="dialog" aria-modal="true" aria-label="Capsules">
         <h2>Capsules</h2>
         <p className="ws-muted">Select a name to configure it. Switch on a capsule to add it.</p>
@@ -677,7 +738,7 @@ function CatalogueDialog({ presets, preset, changeFile, selected, onSelect, bar,
 function NewPresetDialog({ onCreate, onClose }: { onCreate: (name: string) => void; onClose: () => void }) {
   const [name, setName] = useState("");
   return (
-    <div className="wp-studio-scrim" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+    <div className="wp-studio-scrim" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
       <form className="wp-studio-dialog" role="dialog" aria-modal="true" aria-label="New preset"
         onSubmit={(event) => { event.preventDefault(); if (name.trim()) onCreate(name.trim()); }}>
         <h2>New preset</h2>
@@ -723,14 +784,16 @@ export default function BarPage({ bar, saveStatus, workspaces, app }: {
     if (scope === "only") { void save({ display: { id: display.id, preset } }); return; }
     const kind = display.kind ?? (display.notched ? "notched" : "external");
     if (status?.rules) void save({ rules: { ...status.rules, [kind]: preset } });
-    if (display.preset) void save({ display: { id: display.id, preset: "" } });
+    // Every clears this display's own choice, including a bar layout saved before presets.
+    const legacy = Boolean(display.layout) && display.layout !== "auto";
+    if (display.preset || legacy) void save({ display: { id: display.id, preset: "" } });
   };
   if (open && status) {
     const displays = status.displays;
     const display = displays.find((entry) => entry.id === editingFor) ?? displays.find((entry) => entry.main) ?? displays[0];
     return (
       <div className="wp-page">
-        <PresetStudio key={open.id} preset={open} presets={status.barPresets ?? []} status={status} display={display}
+        <PresetStudio key={open.id} sample={sample} preset={open} presets={status.barPresets ?? []} status={status} display={display}
           save={(request) => void save(request)} onDone={() => setEditing(null)}
           onDuplicate={() => duplicate(open.id, undefined, display?.id)} onUse={(target, scope) => applyPreset(target, open.id, scope)} />
       </div>

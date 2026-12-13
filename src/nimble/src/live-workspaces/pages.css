@@ -619,9 +619,27 @@
 .wp-displays-head > * { white-space: nowrap; }
 .wp-detail-readonly .ws-muted { white-space: nowrap; }
 
-.wp-closeup[data-orient="horizontal"] .wp-closeup-strip { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-.wp-closeup-track { position: relative; display: block; height: 100%; }
+/* A close-up narrower than its bar scales the whole bar down rather than cutting capsules off. */
+.wp-closeup[data-orient="horizontal"] .wp-closeup-strip { overflow: hidden; }
+.wp-closeup-track { position: absolute; inset-block-start: 0; inset-inline-start: 0; display: block; transform-origin: 0 0; }
+/* On one display the side rails sit against the screen's edge, as in the design. */
+.wp-arrange:has(.wp-closeup .visually-hidden) { gap: 6px; }
 
 /* The editor's hint and + Bar share one row above the bar cards, as in the design. */
 .wp-studio-bars > .wp-bar-try { justify-content: space-between; margin: 0 0 10px; }
 .wp-studio-bars > .wp-bar-try .wp-studio-hint { margin: 0; }
+
+/* The Notch preset's tile: a black tab with the camera at the top centre and a group either side. */
+.wp-scr-notch { position: absolute; inset: 0; }
+.wp-scr-notch > i { position: absolute; top: 6%; height: 4px; width: 22%; border-radius: 2px; background: var(--ink); }
+.wp-scr-notch > i:first-child { left: 6%; }
+.wp-scr-notch > i:last-child { right: 6%; }
+.wp-scr-notch > b { position: absolute; top: 0; left: 50%; translate: -50% 0; width: 34%; height: 22%; border-radius: 0 0 5px 5px; background: #000; display: grid; place-items: center; }
+.wp-scr-notch > b > em { width: 3px; height: 3px; border-radius: 50%; background: rgb(255 255 255 / .55); }
+
+/* A footnote under a list keeps its own space below the last row. */
+.wp-footnote { margin: 10px 0 0; padding-block-start: 8px; border-block-start: 1px solid var(--line); font-size: 12px; clear: both; }
+
+/* Workspaces drawn as dots: a small round mark per Workspace. */
+.wb-nums[data-format="dots"] i { min-width: 0; width: calc(var(--u) * 8); height: calc(var(--u) * 8); padding: 0; border-radius: 50%; background: rgb(255 255 255 / .35); }
+.wb-nums[data-format="dots"] i.on { background: #fff; }

@@ -65,7 +65,9 @@ function sideOf(bar: PresetBar, index: number, display: BarDisplayStatus): strin
 
 /** One bar drawn on a screen in the overview: rails down a side, top and
     bottom bars across, Islands as three pills, Fit as one short pill. */
-function ScreenBars({ bars, display }: { bars: PresetBar[]; display: BarDisplayStatus }) {
+function ScreenBars({ bars, display, notch }: { bars: PresetBar[]; display: BarDisplayStatus; notch?: boolean }) {
+  // The Notch preset draws as a black tab with the camera at the top, with its groups either side.
+  if (notch) return <span className="wp-scr-notch" aria-hidden="true"><i /><b><em /></b><i /></span>;
   return <>{bars.map((bar, index) => {
     const side = sideOf(bar, index, display);
     if (bar.length === "islands") {
@@ -94,7 +96,7 @@ export function PresetPreview({ preset, displays, display, onDisplay, selected, 
   const bars = preset.bars ?? [];
   const closeups = (across: boolean) => bars.map((bar, index) => ({ bar, side: sideOf(bar, index, display), index }))
     .filter(({ side }) => (side === "top" || side === "bottom") === across)
-    .map(({ bar, side, index }) => <BarCloseup key={index} bar={bar} side={side} notched={display.notched} sample={sample} span={area?.width}
+    .map(({ bar, side, index }) => <BarCloseup key={index} bar={bar} side={side} notched={display.notched} notchWidth={display.notchWidth} sample={sample} span={area?.width}
       label={`${side[0].toUpperCase()}${side.slice(1)} · ${bar.thickness ?? (across ? 36 : 44)} px`}
       select={{ selected, onSelect, nameOf }} />);
   const area = display.area;
@@ -116,7 +118,7 @@ export function PresetPreview({ preset, displays, display, onDisplay, selected, 
           ...(screenWidth > 0 && { height: screenWidth * height / width }) }}>
           <span className="wp-screen-wall" style={{ "--u": `${Math.max(screenWidth - 6, 0) / width}px` } as CSSProperties}>
             <ScreenTiles bars={bars} display={display} />
-            {bars.map((bar, index) => <BarDrawing key={index} bar={bar} side={sideOf(bar, index, display)} notched={display.notched} sample={sample} />)}
+            {bars.map((bar, index) => <BarDrawing key={index} bar={bar} side={sideOf(bar, index, display)} notched={display.notched} notchWidth={display.notchWidth} sample={sample} />)}
           </span>
         </div>
         <div className="wp-closeups" aria-label="Side bars at actual size" role="group">{closeups(false)}</div>
@@ -146,33 +148,43 @@ function reason(display: BarDisplayStatus, preset: BarPresetSummary | undefined,
   return CAPTION[kindOf(display)];
 }
 
-/** The narrowest a top or bottom close-up draws before it scrolls, so its capsules keep their size. */
-const NARROWEST = 760;
+/** The width a top or bottom close-up needs for its capsules at actual size. Narrower strips scale the bar down to fit. */
+const ACTUAL = 1180;
 
-/** One display's bars at actual size on a strip of its wallpaper, with which display and edge above it. */
-function BarCloseup({ bar, side, label, notched, sample, select, span }: {
-  bar: PresetBar; side: string; label: string; notched: boolean; sample: BarSample; select?: BarSelect;
+/** The height a side bar's close-up needs for its capsules at actual size. */
+const RAIL = 440;
+
+/** One display's bars at actual size on a strip of its wallpaper, with which display and edge above it.
+    Where the strip is narrower than the bar needs, the bar is scaled down to fit, never cut off. */
+function BarCloseup({ bar, side, label, notched, notchWidth, sample, select, span, length, hideLabel, onScale }: {
+  bar: PresetBar; side: string; label: string; notched: boolean; notchWidth?: number; sample: BarSample; select?: BarSelect;
   /** The display's width in pixels: a close-up never draws wider than its display. */
   span?: number;
+  /** How tall a side bar's strip draws, such as the height of the screen beside it. */
+  length?: number;
+  hideLabel?: boolean;
+  onScale?: (scaled: boolean) => void;
 }) {
   const vertical = side === "left" || side === "right";
   const thickness = bar.thickness ?? (vertical ? 44 : 36);
   const margin = bar.length === "full" ? 0 : bar.margin ?? 8;
   const room = thickness + margin * 2;
-  const [stripRef, stripWidth, strip] = useWidth<HTMLSpanElement>();
-  // A top or bottom bar keeps its actual size. Where the page is narrower than its capsules need,
-  // the strip scrolls sideways, starting at the middle where the notch sits.
-  const track = !vertical && stripWidth > 0 && stripWidth < Math.min(span ?? NARROWEST, NARROWEST) ? Math.min(span ?? NARROWEST, NARROWEST) : undefined;
-  useEffect(() => {
-    if (strip && track) strip.scrollTo({ left: (track - strip.clientWidth) / 2 });
-  }, [strip, track]);
+  const [stripRef, stripWidth] = useWidth<HTMLSpanElement>();
+  const needs = vertical ? RAIL : Math.min(span ?? ACTUAL, ACTUAL);
+  // A rail beside a shorter screen scales down to the screen's height; a top or bottom bar to the strip's width.
+  const scale = vertical ? (length && length < RAIL ? length / RAIL : 1)
+    : stripWidth > 0 && stripWidth < needs ? stripWidth / needs : 1;
+  const scaled = scale < 1;
+  useEffect(() => { onScale?.(scaled); }, [onScale, scaled]);
+  const drawing = <BarDrawing bar={bar} side={side} notched={notched} notchWidth={notchWidth} sample={sample} select={select} />;
   return <figure className="wp-closeup" data-orient={vertical ? "vertical" : "horizontal"}>
-    <figcaption>{label}</figcaption>
+    <figcaption className={hideLabel ? "visually-hidden" : undefined}>{label}{scaled && ` · ${Math.round(scale * 100)}%`}</figcaption>
     <span ref={stripRef} className="wp-closeup-strip"
-      style={vertical ? { width: room } : { height: room }}>
-      {track
-        ? <span className="wp-closeup-track" style={{ width: track }}><BarDrawing bar={bar} side={side} notched={notched} sample={sample} select={select} /></span>
-        : <BarDrawing bar={bar} side={side} notched={notched} sample={sample} select={select} />}
+      style={vertical ? { width: Math.round(room * scale), height: Math.round(RAIL * scale) } : { height: Math.round(room * scale) }}>
+      {scaled
+        ? <span className="wp-closeup-track" style={vertical ? { width: room, height: RAIL, transform: `scale(${scale})` }
+          : { width: needs, height: room, transform: `scale(${scale})` }}>{drawing}</span>
+        : drawing}
     </span>
   </figure>;
 }
@@ -195,17 +207,23 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
   const percent = (value: number, of: number) => `${(value / of) * 100}%`;
   const [tiles, setTiles] = useState(true);
   const [mapRef, mapWidth] = useWidth<HTMLDivElement>();
+  const [scaledKeys, setScaledKeys] = useState<Record<string, boolean>>({});
+  const scaled = Object.values(scaledKeys).some(Boolean);
   const closeups = placed.flatMap((display) => {
     const bars = presets.find((entry) => entry.id === shownPreset(display))?.bars ?? [];
     const many = placed.length > 1;
     return bars.map((bar, index) => {
       const side = sideOf(bar, index, display);
       const edge = `${side[0].toUpperCase()}${side.slice(1)}`;
-      return { bar, side, notched: display.notched, span: display.area?.width, label: many ? `${display.name} · ${edge}` : edge, key: `${display.id}-${index}` };
+      return { bar, side, notched: display.notched, notchWidth: display.notchWidth, span: display.area?.width, label: many ? `${display.name} · ${edge}` : edge, key: `${display.id}-${index}` };
     });
   });
+  const mapHeight = mapWidth > 0 ? mapWidth * height / width : undefined;
+  const single = placed.length === 1;
   const rails = (side: string) => closeups.filter((closeup) => closeup.side === side)
-    .map((closeup) => <BarCloseup key={closeup.key} bar={closeup.bar} side={closeup.side} label={closeup.label} notched={closeup.notched} sample={sample} span={closeup.span} />);
+    .map((closeup) => <BarCloseup key={closeup.key} bar={closeup.bar} side={closeup.side} label={closeup.label} notched={closeup.notched} notchWidth={closeup.notchWidth} sample={sample} span={closeup.span}
+      length={single ? mapHeight : undefined} hideLabel={single && (side === "left" || side === "right")}
+      onScale={(value) => setScaledKeys((now) => now[closeup.key] === value ? now : { ...now, [closeup.key]: value })} />);
   const head = trial ? `Preview only · ${presets.find((preset) => preset.id === trial)?.name ?? trial}`
     : kept.length > 0 ? `${kept.join(", ")} · Closed` : displays.length === 1 ? spec(displays[0]) ?? displays[0].name : `${displays.length} displays`;
   return (
@@ -213,7 +231,7 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
       <header className="wp-displays-head">
         <h2>Displays</h2>
         <span className="ws-muted">{head}</span>
-        <span className="ws-muted wp-displays-note">Bar close-ups at actual size</span>
+        <span className="ws-muted wp-displays-note">{scaled ? "Bar close-ups scaled to fit" : "Bar close-ups at actual size"}</span>
         <label className="ws-toggle wp-displays-tiles">
           <span>Tiled windows</span>
           <Switch label="Show tiled windows" checked={tiles} onChange={setTiles} />
@@ -234,7 +252,7 @@ export function DisplaysOverview({ displays, presets, kept, selected, onSelect, 
             <span className="wp-screen-wall" style={{ "--u": `${Math.max(mapWidth * area.width / width - 19, 0) / area.width}px` } as CSSProperties}>
               {tiles && <ScreenTiles bars={preset?.bars ?? []} display={display} />}
               {(preset?.bars ?? []).map((bar, index) =>
-                <BarDrawing key={index} bar={bar} side={sideOf(bar, index, display)} notched={display.notched} sample={sample} />)}
+                <BarDrawing key={index} bar={bar} side={sideOf(bar, index, display)} notched={display.notched} notchWidth={display.notchWidth} sample={sample} />)}
               <span className="wp-screen-caption">
                 <b>{display.name}{display.main && " · Main"}</b>
                 <span>{preset?.name ?? "No preset"}</span>
@@ -277,14 +295,16 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
   const shown = trial ?? display.showing ?? display.preset ?? rulePreset;
   const preset = presets.find((entry) => entry.id === shown);
   // Before presets are saved, a display's old bar layout can choose its preset instead of its rule.
-  const legacy = !display.preset && Boolean(display.layout) && display.layout !== "auto";
+  // An old layout that gives the rule's preset changes nothing, so the display reads as following the rule.
+  const legacy = !display.preset && Boolean(display.layout) && display.layout !== "auto"
+    && !(display.showing && display.showing === rulePreset);
   const source = trial ? "Preview only"
     : display.preset ? `Only this display · Rule uses ${name(rulePreset)}`
       : legacy ? `Your bar layout from before presets · Rule uses ${name(rulePreset)}`
         : `${RULES.find((rule) => rule.kind === kind)?.label} rule`;
   // The display's sides belong to the preset it shows now, so other presets' Outer side bars use their own fallback.
   const unplaced = { ...display, sides: undefined };
-  const tiles = TRY.map((id) => presets.find((entry) => entry.id === id)).filter((entry): entry is BarPresetSummary => Boolean(entry));
+  const tiles = (display.notched ? ["notch", ...TRY.slice(0, 4)] : TRY).map((id) => presets.find((entry) => entry.id === id)).filter((entry): entry is BarPresetSummary => Boolean(entry));
   return (
     <Card id="ws-bar-display" title={display.name} className="wp-display-details"
       tools={<span className="badge">{display.preset ? "Override" : legacy ? "Saved layout" : "Follows rule"}</span>}>
@@ -304,7 +324,7 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
       <div className="wp-try-tiles" role="group" aria-label="Try a preset">
         {tiles.map((tile) => <button key={tile.id} type="button" className="wp-try-tile" aria-pressed={trial === tile.id}
           onClick={() => onTry(tile.id)}>
-          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={tile.bars ?? []} display={unplaced} /></span>
+          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={tile.bars ?? []} display={unplaced} notch={tile.id === "notch"} /></span>
           {tile.name}
         </button>)}
       </div>
@@ -314,7 +334,7 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
         <p className="wp-detail-readonly">
           <span><Icon name={preset.builtIn ? "lock" : "edit"} /><b>{preset.name}</b>
             {preset.builtIn && <span className="ws-muted">{trial ? "Preview only" : "Read-only"}</span>}</span>
-          <span className="ws-muted">{describe(preset.bars ?? [])}</span>
+          <span className="ws-muted">{about(preset)}</span>
         </p>
         <div className="wp-detail-actions">
           <button type="button" className="btn sm" onClick={() => onOpen(preset.id)}><Icon name="edit" />{preset.builtIn ? "View preset" : "Edit preset"}</button>
@@ -335,6 +355,27 @@ export function DisplayDetails({ display, presets, rules, trial, every, onTry, o
 const LENGTH_TEXT: Record<PresetBar["length"], string> = { floating: "Floating bar", full: "Full-length bar", islands: "Islands", fit: "Fit-to-content pill" };
 const EDGE_TEXT: Record<PresetBar["edge"], string> = { top: "at the top", bottom: "at the bottom", left: "on the left", right: "on the right", outer: "on the outer side" };
 
+/** Each built-in preset's purpose, from the design's built-in table. */
+const PURPOSE: Record<string, string> = {
+  notch: "Keep Workspaces either side of the camera.",
+  "floating-bar": "Inset a single bar across the top.",
+  "outer-rail": "Keep the space between displays clear.",
+  islands: "Spread three groups across a wide display.",
+  "left-rail": "Stack Workspaces down the left edge.",
+  "right-rail": "Stack Workspaces down the right edge.",
+  strip: "Fit status and Workspaces in 28 px.",
+  "bottom-bar": "Keep the top clear for the menu bar.",
+  "centre-pill": "Keep Workspaces and time within sight on wide screens.",
+  "floating-rail": "Inset the rail on the outer edge.",
+  frame: "Curve the top panel into the corners.",
+  "top-and-bottom": "Separate status above from Workspaces below.",
+};
+
+/** A built-in preset's purpose, or a custom preset's bars in words. */
+function about(preset: BarPresetSummary) {
+  return (preset.builtIn && PURPOSE[preset.id]) || describe(preset.bars ?? []);
+}
+
 /** A preset's bars in words: "Full-length bar on the outer side". */
 function describe(bars: PresetBar[]) {
   return bars.map((bar) => `${LENGTH_TEXT[bar.length]} ${EDGE_TEXT[bar.edge]}`).join(" · ") || "No bars";
@@ -348,14 +389,14 @@ function PresetPicker({ presets, display, current, onPick, onClose }: {
   onPick: (id: string) => void;
   onClose: () => void;
 }) {
-  return <div className="wp-studio-scrim" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+  return <div className="wp-studio-scrim" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
     <div className="wp-studio-dialog wp-picker" role="dialog" aria-modal="true" aria-label="Choose a preset">
       <h2>Choose a preset</h2>
       <div className="wp-picker-grid">
         {presets.map((preset, index) => <button key={preset.id} type="button" className="wp-picker-card" aria-pressed={preset.id === current}
           aria-label={preset.name} autoFocus={index === 0} onClick={() => onPick(preset.id)}>
-          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={preset.bars ?? []} display={{ ...display, sides: undefined }} /></span>
-          <span className="wp-picker-text"><b>{preset.name}</b><span className="ws-muted">{describe(preset.bars ?? [])}</span></span>
+          <span className="wp-try-mini" aria-hidden="true"><ScreenBars bars={preset.bars ?? []} display={{ ...display, sides: undefined }} notch={preset.id === "notch"} /></span>
+          <span className="wp-picker-text"><b>{preset.name}</b><span className="ws-muted">{about(preset)}</span></span>
           <Icon name={preset.builtIn ? "lock" : "edit"} />
         </button>)}
       </div>
@@ -372,6 +413,17 @@ export function ScopeDialog({ name, display, onEvery, onOnly, onCancel }: {
   onOnly: () => void;
   onCancel: () => void;
 }) {
+  // Escape closes this question before it can end a tried preset.
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCancel();
+    };
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [onCancel]);
   return <div className="wp-scope" role="dialog" aria-label={`Use ${name} on…`}>
     <h4>Use {name} on…</h4>
     <button type="button" className="btn" onClick={onEvery}>

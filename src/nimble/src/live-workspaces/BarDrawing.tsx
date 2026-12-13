@@ -9,29 +9,34 @@ export interface BarSample {
   current: number;
   app?: string;
   now?: Date;
+  /** Each capsule's Display option, such as Dots for Workspaces or Time only for the clock. */
+  formats?: Record<string, string>;
 }
 
 /** Readings the drawings show beside their icons, as in the design. */
 const READING: Record<string, string> = { cpu: "12%", memory: "48%", battery: "86%", volume: "60", aiUsage: "62%", network: "2 MB/s" };
 
-function clock(now: Date, vertical: boolean): ReactNode {
+function clock(now: Date, vertical: boolean, timeOnly = false): ReactNode {
   const hours = String(now.getHours()).padStart(2, "0");
   const minutes = String(now.getMinutes()).padStart(2, "0");
   if (vertical) return <span className="wb-stack"><b>{hours}</b><b>{minutes}</b></span>;
+  if (timeOnly) return <b>{hours}:{minutes}</b>;
   const day = now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
   return <b>{day.replace(",", "")}  {hours}:{minutes}</b>;
 }
 
-function Numbers({ numbers, current }: { numbers: number[]; current: number }) {
-  return <span className="wb-nums">{numbers.map((number) => <i key={number} className={number === current ? "on" : undefined}>{number}</i>)}</span>;
+function Numbers({ numbers, current, format }: { numbers: number[]; current: number; format?: string }) {
+  const label = (number: number) => format === "dots" ? "" : format === "names" && number === 1 ? "Main" : format === "names" && number === 2 ? "Dev" : number;
+  return <span className="wb-nums" data-format={format}>{numbers.map((number) => <i key={number} className={number === current ? "on" : undefined}>{label(number)}</i>)}</span>;
 }
 
 /** One capsule's content: Workspace numbers, the front app's name, the time, or a reading with its icon. */
 function Capsule({ id, sample, vertical }: { id: string; sample: BarSample; vertical: boolean }) {
-  if (id === "workspaces") return <Numbers numbers={sample.numbers} current={sample.current} />;
-  if (id === "clock") return <span className="wb-cap k-clock">{clock(sample.now ?? new Date(), vertical)}</span>;
+  const format = sample.formats?.[id];
+  if (id === "workspaces") return <Numbers numbers={sample.numbers} current={sample.current} format={vertical && format === "names" ? undefined : format} />;
+  if (id === "clock") return <span className="wb-cap k-clock">{clock(sample.now ?? new Date(), vertical, format === "timeOnly")}</span>;
   if (id === "frontApp") return <span className="wb-cap k-frontApp"><Icon name="app" />{!vertical && <b>{sample.app ?? "Editor"}</b>}</span>;
-  return <span className={`wb-cap k-${id}`}><Icon name={CAPSULE_ICON[id] ?? "blank"} />{READING[id] && <b>{READING[id]}</b>}</span>;
+  return <span className={`wb-cap k-${id}`}><Icon name={CAPSULE_ICON[id] ?? "blank"} />{READING[id] && format !== "compact" && <b>{READING[id]}</b>}</span>;
 }
 
 /**
@@ -47,7 +52,12 @@ export interface BarSelect {
   nameOf: (capsule: string) => string;
 }
 
-export function BarDrawing({ bar, side, notched, sample, select }: { bar: PresetBar; side: string; notched?: boolean; sample: BarSample; select?: BarSelect }) {
+export function BarDrawing({ bar, side, notched, notchWidth, sample, select }: {
+  bar: PresetBar; side: string; notched?: boolean;
+  /** The camera notch's width the display reports, in pixels: the gap the Workspaces sit either side of. */
+  notchWidth?: number;
+  sample: BarSample; select?: BarSelect;
+}) {
   const vertical = side === "left" || side === "right";
   const thickness = bar.thickness ?? (vertical ? 44 : 36);
   const margin = bar.length === "full" ? 0 : bar.margin ?? 8;
@@ -59,6 +69,7 @@ export function BarDrawing({ bar, side, notched, sample, select }: { bar: Preset
   const zone = (ids: string[] = []) => ids.map((id) => capsule(id, <Capsule id={id} sample={sample} vertical={vertical} />));
   const hidden = select ? undefined : true;
   const atNotch = notched && side === "top";
+  const camera = notchWidth && notchWidth > 0 ? { width: `calc(var(--u) * ${Math.round(notchWidth)})` } : undefined;
   if (atNotch) {
     const all = [...(bar.start ?? []), ...(bar.centre ?? []), ...(bar.end ?? [])];
     const numbers = sample.numbers;
@@ -69,11 +80,11 @@ export function BarDrawing({ bar, side, notched, sample, select }: { bar: Preset
       {left.length > 0 && <span className="wb-pill wb-start">{zone(left)}</span>}
       <span className="wb-notch">
         {all.includes("workspaces") && capsule("workspaces", <>
-          <Numbers numbers={numbers.slice(0, half)} current={sample.current} />
-          <i className="wb-cam" />
-          <Numbers numbers={numbers.slice(half)} current={sample.current} />
+          <Numbers numbers={numbers.slice(0, half)} current={sample.current} format={sample.formats?.workspaces} />
+          <i className="wb-cam" style={camera} />
+          <Numbers numbers={numbers.slice(half)} current={sample.current} format={sample.formats?.workspaces} />
         </>)}
-        {!all.includes("workspaces") && <i className="wb-cam" />}
+        {!all.includes("workspaces") && <i className="wb-cam" style={camera} />}
       </span>
       {right.length > 0 && <span className="wb-pill wb-end">{zone(right)}</span>}
     </span>;

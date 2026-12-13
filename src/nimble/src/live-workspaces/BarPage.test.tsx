@@ -404,6 +404,35 @@ it("changes AI usage settings for every preset or over them for the open custom 
   ]));
 });
 
+it("gives each capsule its own Display option for the preset or for every preset", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  mockCommands({
+    bar_settings: (request) => {
+      if (request.shared || request.presetFile) requests.push(request.shared ?? request.presetFile);
+      return {
+        enabled: true, menuBarAutoHide: true, displays: [], shared: { clock: { format: "timeOnly" } },
+        barPresets: [{ id: "notch", name: "Notch", builtIn: true }, { id: "studio", name: "Studio", builtIn: false }],
+      };
+    },
+  });
+  render(page());
+  await openPreset(user, "Studio");
+  await user.click(screen.getByRole("button", { name: "Clock" }));
+  const settings = await screen.findByRole("group", { name: "Clock settings" });
+  expect(within(settings).getByRole("combobox", { name: "Clock display" })).toHaveTextContent("Time only");
+  expect(within(settings).getByText("Using shared")).toBeInTheDocument();
+  await choose(user, within(settings).getByRole("combobox", { name: "Clock display" }), "Day and time");
+  await user.click(screen.getByRole("button", { name: "Workspaces" }));
+  const workspaces = await screen.findByRole("group", { name: "Workspaces settings" });
+  await user.click(within(workspaces).getByRole("button", { name: "Shared defaults" }));
+  await choose(user, within(workspaces).getByRole("combobox", { name: "Workspaces display" }), "Dots");
+  await waitFor(() => expect(requests).toEqual([
+    { action: "setCapsule", id: "studio", capsule: "clock", settings: { format: "dayAndTime" } },
+    { capsule: "workspaces", settings: { format: "dots" } },
+  ]));
+});
+
 it("marks the AI usage fields a preset overrides, resets one to shared and changes the accounts it shows", async () => {
   const user = userEvent.setup();
   const requests: unknown[] = [];
@@ -668,7 +697,7 @@ it("sets an override for only this display and follows the rule again", async ()
   await user.click(await screen.findByRole("button", { name: "Choose preset for Ultrawide 34″" }));
   const picker = screen.getByRole("dialog", { name: "Choose a preset" });
   expect(within(picker).getByRole("button", { name: "Islands" })).toHaveAttribute("aria-pressed", "true");
-  expect(within(picker).getByRole("button", { name: "Left rail" })).toHaveTextContent("Full-length bar on the left");
+  expect(within(picker).getByRole("button", { name: "Left rail" })).toHaveTextContent("Stack Workspaces down the left edge.");
   await user.click(within(picker).getByRole("button", { name: "Left rail" }));
   await user.click(within(screen.getByRole("dialog", { name: "Use Left rail on…" })).getByRole("button", { name: /Only this display/ }));
   await waitFor(() => expect(screen.getByText("Override")).toBeInTheDocument());
@@ -705,6 +734,30 @@ it("opens the selected display's preset as its own page, read-only when built in
   expect(await screen.findByRole("button", { name: "Duplicate to edit" })).toBeInTheDocument();
 });
 
+it("treats an old layout that gives the rule's preset as following the rule", async () => {
+  mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES,
+    displays: [{ ...OFFICE[2], layout: "centre-wing", showing: "islands" }] }) });
+  render(page());
+  const details = await screen.findByRole("region", { name: "Ultrawide 34″" });
+  expect(within(details).getByText("Follows rule")).toBeInTheDocument();
+  expect(within(details).queryByRole("button", { name: "Follow rule" })).toBeNull();
+});
+
+it("clears a display's old layout when a preset becomes the rule for every display of its kind", async () => {
+  const user = userEvent.setup();
+  const requests: unknown[] = [];
+  mockCommands({ bar_settings: (request) => {
+    if (request.display || request.rules) requests.push(request.display ?? request.rules);
+    return { enabled: true, menuBarAutoHide: true, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES,
+      displays: [{ ...OFFICE[2], layout: "rail-left", showing: "left-rail" }] };
+  } });
+  render(page());
+  await user.click(await screen.findByRole("button", { name: "Choose preset for Ultrawide 34″" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Choose a preset" })).getByRole("button", { name: "Islands" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Use Islands on…" })).getByRole("button", { name: /Every ultrawide display/ }));
+  expect(requests).toContainEqual({ id: OFFICE[2].id, preset: "" });
+});
+
 it("ends a tried preset with Escape, a second click or another display", async () => {
   const user = userEvent.setup();
   mockCommands({ bar_settings: () => ({ enabled: true, menuBarAutoHide: true, displays: OFFICE, barPresets: OFFICE_PRESETS, rules: OFFICE_RULES }) });
@@ -712,6 +765,10 @@ it("ends a tried preset with Escape, a second click or another display", async (
   const overview = await screen.findByRole("region", { name: "Displays" });
   const tile = () => within(screen.getByRole("group", { name: "Try a preset" })).getByRole("button", { name: /Floating bar/ });
   await user.click(tile());
+  expect(within(overview).getAllByText("Preview only").length).toBeGreaterThan(0);
+  await user.click(screen.getByRole("button", { name: "Use preset" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: /Use Floating bar on/ })).toBeNull();
   expect(within(overview).getAllByText("Preview only").length).toBeGreaterThan(0);
   await user.keyboard("{Escape}");
   expect(within(overview).queryByText("Preview only")).toBeNull();
