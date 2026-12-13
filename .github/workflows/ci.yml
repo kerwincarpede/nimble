@@ -1,36 +1,26 @@
 name: CI
 
-# PRs link the native apps. Releases call the installer workflow.
+# The pull request checks: three jobs, one per platform. The desktop suites,
+# installers and performance run once per build in main.yml after a merge.
+# To run a suite on a branch before merging:
+#   gh workflow run main.yml --ref <branch> -f suites=windows   # all, linux, windows, macos or performance
 on:
   pull_request:
+    # Kept in step with the docs-only paths in main.yml's changes job and
+    # DOCS_PREFIXES in .github/scripts/release_version.py.
     paths:
       - '**'
       - '!src/nimble-docs/**'
       - '!docs/**'
       - '!**/*.md'
-      # Native resources include licenses and other shipped Markdown.
+      # Native resources include licences and other shipped Markdown.
       - 'src/nimble/src-tauri/**/*.md'
   workflow_dispatch:
-    inputs:
-      macos_layout_negative_control:
-        description: Prove the macOS layout check rejects overlapping tiles.
-        type: boolean
-        default: false
-  workflow_call:
-    inputs:
-      version:
-        description: Version stamped into tauri.conf.json before building.
-        type: string
-        default: ''
-      release_id:
-        description: Draft release the installers are uploaded to.
-        type: string
-        default: ''
 
-# Releases are never cancelled; a newer push to a PR cancels the older run.
+# A newer push to a pull request cancels the older run.
 concurrency:
-  group: ${{ github.workflow == 'Release' && format('release-{0}', github.run_id) || format('{0}-{1}', github.workflow, github.ref) }}
-  cancel-in-progress: ${{ github.workflow != 'Release' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -38,7 +28,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   # Keeps line numbers in backtraces with much less to compile, link and cache.
-  # Part of the Rust cache key: keep the same value in warm-caches.yml.
+  # Part of the Rust cache key: keep the same value in main.yml.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
   # Silences git's default-branch hint during checkout.
   GIT_CONFIG_COUNT: 1
@@ -46,484 +36,40 @@ env:
   GIT_CONFIG_VALUE_0: main
 
 jobs:
-  # Finds the jobs a pull request cannot affect, so they are skipped. Manual
-  # runs have no base to compare with and run everything.
-  changes:
-    if: inputs.release_id == ''
-    name: Changes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      gnome-shell: ${{ steps.paths.outputs.gnome-shell }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # A pull request is checked out merged into its base branch, so the
-          # merge's first parent is the base.
-          fetch-depth: 2
-
-      - name: Find what the pull request changed
-        id: paths
-        env:
-          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
-        run: |
-          gnome_shell=true
-          if [ "$PULL_REQUEST" = true ] && git rev-parse --quiet --verify 'HEAD^2' > /dev/null; then
-            git diff --name-only 'HEAD^1' HEAD > "$RUNNER_TEMP/changed"
-            cat "$RUNNER_TEMP/changed"
-            # The GNOME Shell jobs read only the extension and their own scripts.
-            grep --quiet --extended-regexp \
-              '^(src/nimble/src-tauri/gnome/|\.github/scripts/gnome_shell_(bar_)?check\.py$|\.github/workflows/ci\.yml$)' \
-              "$RUNNER_TEMP/changed" || gnome_shell=false
-          fi
-          echo "gnome-shell=$gnome_shell" >> "$GITHUB_OUTPUT"
-
-  # The frontend and script checks. Rust checks runs beside it.
+  # Lint, the CI script tests, the frontend tests with coverage, rustfmt,
+  # Clippy and the Rust tests with coverage, on Linux.
   checks:
     name: Checks
     runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: src/nimble
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup-native-build
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies
-        working-directory: .
-        run: npm ci
-      - run: npm run lint
-      - name: Test the release scripts
-        working-directory: .
-        run: python3 -m unittest discover .github/scripts
-      # Fails below the floors in vitest.config.ts.
-      - run: npm run test:coverage
-
-      # Uploaded even when a test or a floor fails, to show what dropped.
-      - name: Upload the frontend coverage report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-frontend
-          path: src/nimble/coverage/
-
-  # Formats, lints and tests the Rust code on Linux, with coverage.
-  rust-checks:
-    name: Rust checks
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: src/nimble
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install Linux build dependencies
-        working-directory: .
-        run: sudo python3 .github/scripts/install_linux_deps.py
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
+          cache: linux
           components: rustfmt, clippy, llvm-tools-preview
+      - uses: ./.github/actions/checks
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src/nimble/src-tauri
-          # The key these steps had as part of Checks, so main's cache still fits.
-          shared-key: checks
-          # A pull request's copy would push main's caches out of the 10 GB limit.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-llvm-cov@0.9.1
-
-      - name: Install dependencies
-        working-directory: .
-        run: npm ci
-      # Produces dist/, which the Rust build embeds.
-      - run: npm run build
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      # Runs the Rust tests once, instrumented, then writes the reports from
-      # that run. Branch coverage needs nightly Rust, so only lines count.
-      # The line floor sits 1 point below the 60.98% measured when it was set,
-      # and never above 68%.
-      - name: Test Rust with coverage
-        run: cargo llvm-cov --manifest-path src-tauri/Cargo.toml --no-report
-      - name: Write the Rust coverage reports
-        run: |
-          cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --html
-          cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --lcov --output-path src-tauri/target/llvm-cov/lcov.info
-          cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --summary-only --fail-under-lines 59
-
-      # Uploaded even when a test or the floor fails, to show what dropped.
-      - name: Upload the Rust coverage reports
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-rust
-          path: |
-            src/nimble/src-tauri/target/llvm-cov/html/
-            src/nimble/src-tauri/target/llvm-cov/lcov.info
-
-  # Runs Clippy and the Rust tests on Windows, so code behind #[cfg(windows)]
-  # is linted and tested as well as built. Rust checks runs them on Linux, and
-  # the macos job runs the tests on macOS.
+  # Clippy and the Rust tests on Windows and macOS, so platform code is
+  # compiled, linted and tested before it merges.
   rust-tests:
-    name: Rust tests (${{ matrix.platform }})
+    name: Rust tests (${{ matrix.name }})
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows-latest]
+        include:
+          - name: Windows
+            platform: windows-latest
+            cache: windows
+          - name: macOS
+            platform: macos-latest
+            cache: macos
     runs-on: ${{ matrix.platform }}
-    defaults:
-      run:
-        working-directory: src/nimble
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup-native-build
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
+          cache: ${{ matrix.cache }}
           components: clippy
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src/nimble/src-tauri
-          # A pull request's copy would push main's caches out of the 10 GB limit.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Install dependencies
-        working-directory: .
-        run: npm ci
-      # Produces dist/, which the Rust build embeds.
-      - run: npm run build
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
-
-  build:
-    if: inputs.release_id == ''
-    name: Build (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [ubuntu-24.04, windows-latest, macos-latest]
-    runs-on: ${{ matrix.platform }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-native-build
-        with:
-          cache: ${{ runner.os == 'macOS' && 'macos' || 'build' }}
-
-      - name: Link native app without bundling
-        working-directory: src/nimble
-        env:
-          CARGO_PROFILE_RELEASE_LTO: 'false'
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-        run: npm run tauri -- build --no-bundle ${{ runner.os == 'macOS' && '--target aarch64-apple-darwin' || '' }}
-
-      # build.rs makes this check, so one platform is enough. The profile and
-      # Tauri feature match the build above, so no dependency compiles again.
-      - name: Verify release build rejects simulated-keys
-        if: runner.os == 'Linux'
-        working-directory: src/nimble
-        env:
-          CARGO_PROFILE_RELEASE_LTO: 'false'
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-        run: |
-          log="$(mktemp)"
-          trap 'rm -f "$log"' EXIT
-          if cargo build --manifest-path src-tauri/Cargo.toml --release --bin nimble \
-            --features simulated-keys,tauri/custom-protocol > "$log" 2>&1; then
-            echo "Release build unexpectedly accepted simulated-keys." >&2
-            exit 1
-          fi
-          if ! grep -F 'The simulated-keys feature is for test builds. Remove it from this release build.' "$log"; then
-            cat "$log"
-            exit 1
-          fi
-
-  # Opens, places, focuses and minimises real windows with a test build of
-  # Nimble. Releases skip it, so a slow runner can't hold one up. Windows runs
-  # the cases slowest, so two jobs each run every second one.
-  desktop-tests:
-    if: inputs.release_id == ''
-    name: Desktop tests (${{ matrix.platform }}${{ matrix.part && format(', part {0} of 2', matrix.part) || '' }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: ubuntu-24.04
-          - platform: windows-latest
-            part: 1
-          - platform: windows-latest
-            part: 2
-    runs-on: ${{ matrix.platform }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-native-build
-        with:
-          cache: desktop-tests
-
-      - name: Install a virtual display and window manager
-        if: runner.os == 'Linux'
-        run: sudo python3 .github/scripts/install_linux_deps.py xvfb openbox dbus libgtk-3-bin picom xfwm4
-
-      - name: Test on a real desktop
-        working-directory: src/nimble
-        env:
-          NIMBLE_DESKTOP_SHARD: ${{ matrix.part && format('{0}/2', matrix.part) || '' }}
-        run: npm run test:desktop
-
-      - name: Upload the report and screenshots
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-tests-${{ matrix.platform }}${{ matrix.part && format('-part-{0}', matrix.part) || '' }}
-          path: .playwright-mcp/desktop-tests/
-          include-hidden-files: true
-
-      - name: Test drags with a compositor and with Xfwm
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        working-directory: src/nimble
-        env:
-          # dist/ is already built. Writing it again recompiles Nimble.
-          NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
-        run: |
-          NIMBLE_DESKTOP_COMPOSITOR=1 npm run test:desktop -- 'a Workspace change during'
-          NIMBLE_DESKTOP_WINDOW_MANAGER=xfwm4 npm run test:desktop -- 'a Workspace change during'
-
-  # Shows the layer-shell bar, focus highlight and fallback in a headless
-  # Sway session. Sway can't prove Hyprland or KDE; their sub-issues do.
-  sway-tests:
-    if: inputs.release_id == ''
-    name: Desktop tests (Sway)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-native-build
-        with:
-          cache: desktop-tests
-
-      - name: Install Sway, layer-shell and screen capture
-        run: sudo python3 .github/scripts/install_linux_deps.py sway grim foot wtype dbus libgtk-layer-shell0 libgtk-3-bin
-
-      - name: Test in a headless Sway session
-        working-directory: src/nimble
-        env:
-          NIMBLE_DESKTOP_SESSION: sway
-        run: npm run test:desktop
-
-      - name: Upload the report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-tests-sway
-          path: .playwright-mcp/desktop-tests/
-          include-hidden-files: true
-
-  # Ubuntu 24.04 has KWin 5, so the suite built here runs on KWin 6 in a
-  # container, and on Hyprland in a virtual machine, which needs a graphics
-  # device to start.
-  wayland-tests:
-    if: inputs.release_id == ''
-    name: Desktop tests (${{ matrix.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: KDE Plasma
-            desktop: kwin
-          - name: Hyprland
-            desktop: hyprland
-          - name: GNOME
-            desktop: gnome
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-native-build
-        with:
-          cache: desktop-tests
-
-      - name: Build the suite
-        working-directory: src/nimble
-        run: npm run test:desktop -- --build
-
-      - name: Let the virtual machine use KVM
-        if: matrix.desktop == 'hyprland'
-        run: sudo chmod 666 /dev/kvm
-
-      - name: Test on ${{ matrix.name }}
-        run: .github/desktops/${{ matrix.desktop }}/run.sh
-
-      - name: Upload the report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: desktop-tests-${{ matrix.desktop }}
-          path: .playwright-mcp/desktop-tests/
-          include-hidden-files: true
-
-  # Ubuntu 24.04 has GNOME 46, so the extension runs in containers of the
-  # distributions that ship the two supported GNOME versions. Ubuntu 26.04
-  # ships GNOME Shell 50.1, where an actor the extension adds to the top
-  # window group stops the shell placing windows; its snapshot keeps the
-  # check on that release. Pull requests that change neither the extension nor
-  # these checks skip it.
-  gnome-shell:
-    needs: changes
-    if: inputs.release_id == '' && needs.changes.outputs.gnome-shell == 'true'
-    name: GNOME Shell ${{ matrix.name || matrix.gnome }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - gnome: 50
-            image: registry.fedoraproject.org/fedora:44
-          - gnome: 51
-            image: registry.fedoraproject.org/fedora:45
-          - gnome: 50
-            name: '50.1'
-            image: ubuntu:26.04
-    runs-on: ubuntu-24.04
-    container: ${{ matrix.image }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install GNOME Shell
-        if: matrix.name != '50.1'
-        run: dnf install -y --setopt=install_weak_deps=False gnome-shell dbus-daemon python3-gobject python3-dbusmock gtk4 glib2 mesa-dri-drivers
-
-      - name: Install GNOME Shell 50.1
-        if: matrix.name == '50.1'
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates
-          apt-get update --snapshot 20261210T000000Z
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --snapshot 20261210T000000Z \
-            gnome-shell dbus dbus-daemon python3-gi python3-dbusmock gir1.2-gtk-4.0 libglib2.0-bin libgl1-mesa-dri
-          gnome-shell --version | grep -x 'GNOME Shell 50\.1'
-
-      # GNOME Shell needs a system bus with logind or it crashes at startup;
-      # containers have neither. The stand-in must outlive this step, so the
-      # check runs in the same step.
-      - name: Check the extension in headless GNOME Shell
-        run: |
-          # /run/systemd/seats and a GDM version are how GNOME Shell decides
-          # that the screen can be locked.
-          mkdir -p /run/dbus /run/systemd/seats
-          echo '<busconfig><policy user="root"><allow own="org.gnome.DisplayManager"/></policy><policy context="default"><allow send_destination="org.gnome.DisplayManager"/></policy></busconfig>' > /etc/dbus-1/system.d/stand-in-gdm.conf
-          dbus-daemon --system --fork
-          # A stand-in logind, so GNOME Shell does not try to start the real
-          # one, which cannot run without systemd.
-          python3 -m dbusmock --system --template logind &
-          gdbus wait --system --timeout 20 org.freedesktop.login1
-          python3 -m dbusmock --system org.gnome.DisplayManager /org/gnome/DisplayManager/Manager org.gnome.DisplayManager.Manager &
-          gdbus wait --system --timeout 20 org.gnome.DisplayManager
-          gdbus call --system --dest org.gnome.DisplayManager --object-path /org/gnome/DisplayManager/Manager \
-            --method org.freedesktop.DBus.Mock.AddProperty org.gnome.DisplayManager.Manager Version "<'${{ matrix.gnome }}'>"
-          dbus-run-session -- python3 .github/scripts/gnome_shell_check.py
-          dbus-run-session -- python3 .github/scripts/gnome_shell_bar_check.py
-
-  # GitHub runs at most five macOS jobs at a time per account. performance.yml
-  # compares speed and screenshots after a merge, so pull requests don't wait.
-  macos:
-    name: macOS tests
-    runs-on: macos-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: src/nimble
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-native-build
-        with:
-          cache: macos
-
-      # Produces dist/, which the Rust build embeds.
-      - run: npm run build
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
-
-      # On the runner's small display the Dock fills the width, so each test app
-      # that opens changes its height and the space left for windows.
-      - name: Keep the Dock one height
-        if: ${{ inputs.release_id == '' }}
-        run: |
-          defaults write com.apple.dock tilesize -int 32
-          killall Dock
-
-      - name: Build the macOS harness and grant runner permissions
-        if: ${{ inputs.release_id == '' }}
-        shell: bash
-        run: |
-          harness="$(cargo build --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
-            --bin nimble --example test-windows --test desktop --message-format=json | python3 -c '
-          import json, sys
-          paths = [event["executable"] for event in map(json.loads, sys.stdin)
-                   if event.get("target", {}).get("name") == "desktop" and event.get("executable")]
-          if len(paths) != 1:
-              sys.exit("Expected exactly one native desktop harness executable")
-          print(paths[0])
-          ')"
-          test -x "$harness"
-          python3 ../../.github/scripts/macos_tcc.py \
-            --client "$harness" \
-            --client "$PWD/src-tauri/target/debug/nimble"
-
-      - name: Run macOS regression suite
-        if: ${{ inputs.release_id == '' && !inputs.macos_layout_negative_control }}
-        env:
-          # dist/ is already built. Writing it again recompiles Nimble.
-          NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
-        run: npm run test:desktop
-
-      - name: Verify the macOS layout check catches a deliberately broken layout
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_layout_negative_control }}
-        env:
-          NIMBLE_MACOS_LAYOUT_NEGATIVE_CONTROL: '1'
-        run: |
-          if npm run test:desktop -- 'layouts and workspaces'; then
-            echo 'The layout test unexpectedly passed with overlapping tiles.' >&2
-            exit 1
-          fi
-          grep -F '**fail**: Timed out waiting until two tiles fill the width with the configured gap.' \
-            ../../.playwright-mcp/desktop-tests/report.md
-
-      - name: Upload macOS regression report and screenshots
-        if: ${{ !cancelled() && inputs.release_id == '' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-regression-report
-          path: .playwright-mcp/desktop-tests/
-          include-hidden-files: true
-          if-no-files-found: warn
-
-  installers:
-    if: inputs.release_id != ''
-    permissions:
-      contents: write
-    uses: ./.github/workflows/installers.yml
-    with:
-      version: ${{ inputs.version }}
-      release_id: ${{ inputs.release_id }}
-    secrets: inherit
+      - uses: ./.github/actions/rust-tests

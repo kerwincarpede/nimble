@@ -1,6 +1,6 @@
 name: Promote to Stable
 
-# Makes an Edge pre-release, as release.yml published it, the latest
+# Makes an Edge pre-release, as main.yml published it, the latest
 # release, which Stable copies of Nimble update to. Nothing is rebuilt: the
 # Edge build's installers are the Stable ones. Run it from main:
 #   Actions → Promote to Stable → Run workflow, or

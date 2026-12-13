@@ -1,4 +1,4 @@
-"""Version reservations must survive retries and builds finishing out of order."""
+"""A main build releases every commit since the last anchor with one bump, and retries keep their version."""
 
 import json
 import os
@@ -16,16 +16,18 @@ def commit(sha, message="fix: something", paths=None):
 
 
 class Versions(unittest.TestCase):
-    def test_later_run_can_reserve_before_earlier_run(self):
-        commits = [commit("base"), commit("one"), commit("two")]
-        anchors = {"base": (0, 7, 57)}
-        self.assertEqual(choose(commits, anchors, (0, 2, 0)), (0, 7, 59))
-        anchors["two"] = (0, 7, 59)
-        self.assertEqual(choose(commits[:2], anchors, (0, 2, 0)), (0, 7, 58))
+    def test_a_burst_of_merges_takes_one_bump(self):
+        commits = [commit("base"), commit("one"), commit("two"), commit("three")]
+        self.assertEqual(choose(commits, {"base": (0, 7, 57)}, (0, 2, 0)), (0, 7, 58))
 
-    def test_publishing_or_reserving_an_earlier_commit_changes_nothing(self):
+    def test_the_highest_bump_in_the_burst_wins(self):
         commits = [commit("base"), commit("one", "feat(editor): one"), commit("two")]
-        self.assertEqual(choose(commits, {"base": (0, 7, 57)}, (0, 2, 0)), (0, 8, 1))
+        self.assertEqual(choose(commits, {"base": (0, 7, 57)}, (0, 2, 0)), (0, 8, 0))
+        commits.append(commit("three", "fix!: three"))
+        self.assertEqual(choose(commits, {"base": (0, 7, 57)}, (0, 2, 0)), (1, 0, 0))
+
+    def test_only_commits_after_the_newest_anchor_count(self):
+        commits = [commit("base"), commit("one", "feat(editor): one"), commit("two")]
         self.assertEqual(choose(commits, {"base": (0, 7, 57), "one": (0, 8, 0)}, (0, 2, 0)), (0, 8, 1))
 
     def test_failed_draft_keeps_its_version_on_retry(self):
@@ -40,7 +42,7 @@ class Versions(unittest.TestCase):
         self.assertTrue(code_change(["README.md", ".github/workflows/ci.yml"]))
         self.assertFalse(code_change(["docs/standards/rust.md", "docs/screenshot.png"]))
         self.assertTrue(code_change(["src/nimble/package.json", "package-lock.json"]))
-        # release.yml ignores every **/*.md path, so this must too.
+        # main.yml treats every **/*.md path as docs, so this must too.
         self.assertFalse(code_change(["src/nimble/src-tauri/icons/source/README.md"]))
 
     def test_docs_site_merges_do_not_consume_a_version(self):
@@ -77,7 +79,7 @@ class Versions(unittest.TestCase):
 
 
 class GitHistory(unittest.TestCase):
-    def test_cli_replays_real_history_and_reuses_an_out_of_order_reservation(self):
+    def test_cli_replays_real_history_and_keeps_a_reservation(self):
         script = Path(__file__).with_name("release_version.py").resolve()
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -115,9 +117,11 @@ class GitHistory(unittest.TestCase):
                 ], cwd=root, text=True).strip()
 
             self.assertEqual(version(merged), "version=1.3.0")
-            self.assertEqual(version(two), "version=1.3.1")
+            # The feat and the fix after the tag are released together.
+            self.assertEqual(version(two), "version=1.3.0")
+            # An unfinished draft for the merge keeps its version; the fix gets the next.
             releases.write_text(json.dumps([{
-                "draft": True, "tag_name": "v1.3.1", "target_commitish": two,
+                "draft": True, "tag_name": "v1.3.0", "target_commitish": merged,
             }]))
             self.assertEqual(version(merged), "version=1.3.0")
             self.assertEqual(version(two), "version=1.3.1")

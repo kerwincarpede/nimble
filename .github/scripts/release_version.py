@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Reserve versions in commit order, even when release builds overlap.
+"""Choose the version a main build releases.
 
 Published tags, failed-build reservation tags and draft releases are anchors.
-Replay first-parent commits after the nearest anchor, skipping docs-only changes.
-The version job is serialised; builds need not be. Failed builds keep their
-reservation so a retry gets the same version and later versions never move.
+main.yml builds one commit at a time and folds a burst of merges into one
+build, so the commits since the newest anchor share one release: it takes the
+highest bump any of them asks for, once. Docs-only commits ask for none. An
+unfinished draft keeps its version, so a retry gets the same one and later
+versions never move.
 """
 
 import argparse
@@ -24,16 +26,23 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+BUMPS = ("patch", "minor", "major")
+
+
+def kind_of(message):
+    """The bump a conventional commit message asks for."""
+    headers = CONVENTIONAL_HEADER.findall(message)
+    if any(bang for _, bang in headers) or BREAKING_FOOTER.search(message):
+        return "major"
+    if any(commit_type.lower() == "feat" for commit_type, _ in headers):
+        return "minor"
+    return "patch"
+
+
 def bump(version, kind, message=""):
     major, minor, patch = version
     if kind == "auto":
-        headers = CONVENTIONAL_HEADER.findall(message)
-        if any(bang for _, bang in headers) or BREAKING_FOOTER.search(message):
-            kind = "major"
-        elif any(commit_type.lower() == "feat" for commit_type, _ in headers):
-            kind = "minor"
-        else:
-            kind = "patch"
+        kind = kind_of(message)
     return {
         "major": (major + 1, 0, 0),
         "minor": (major, minor + 1, 0),
@@ -41,7 +50,7 @@ def bump(version, kind, message=""):
     }[kind]
 
 
-# Kept in step with release.yml's paths-ignore.
+# Kept in step with the docs-only paths in main.yml's changes job and ci.yml's paths.
 DOCS_PREFIXES = ("docs/", "src/nimble-docs/")
 
 
@@ -53,7 +62,11 @@ def code_change(paths):
 
 
 def choose(commits, anchors, initial, kind="auto"):
-    """commits is oldest first, with sha/message/paths; anchors maps sha to version."""
+    """commits is oldest first, with sha/message/paths; anchors maps sha to version.
+
+    The commits after the newest anchor are released together with the
+    highest bump they ask for; an explicit kind replaces it.
+    """
     target = commits[-1]["sha"]
     if target in anchors:
         if kind != "auto":
@@ -64,15 +77,16 @@ def choose(commits, anchors, initial, kind="auto"):
     if not any(commit["sha"] in anchors for commit in commits):
         return initial
     version = None
+    asked = []
     for commit in commits:
         sha = commit["sha"]
         if sha in anchors:
-            version = anchors[sha]
+            version, asked = anchors[sha], []
         elif code_change(commit["paths"]) or sha == target:
-            version = initial if version is None else bump(
-                version, kind if sha == target else "auto", commit["message"]
-            )
-    return version
+            asked.append(kind_of(commit["message"]))
+    if kind == "auto":
+        kind = max(asked, key=BUMPS.index)
+    return bump(version, kind)
 
 
 def main():
