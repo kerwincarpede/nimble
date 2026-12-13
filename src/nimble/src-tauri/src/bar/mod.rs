@@ -37,6 +37,7 @@ mod session;
 pub(crate) mod settings;
 #[cfg(target_os = "macos")]
 mod spaces;
+pub(crate) mod styles;
 pub(crate) mod system;
 pub(crate) mod tooltip;
 pub(crate) mod window;

@@ -1,0 +1,381 @@
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
+use serde::Serialize;
+
+use super::bar_presets::{Bar, Edge, Fallback, Length};
+use super::preset::Preset;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Renderer {
+    Nimble,
+    Surface,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Zone {
+    Start,
+    Centre,
+    End,
+}
+
+pub const CAPSULES: [&str; 8] = [
+    "frontApp",
+    "workspaces",
+    "cpu",
+    "memory",
+    "ai",
+    "battery",
+    "volume",
+    "clock",
+];
+
+pub const NIMBLE: &str = "nimble";
+
+pub struct Style {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub blurb: &'static str,
+    pub renderer: Renderer,
+    pub positions: &'static [Edge],
+    pub default_position: Edge,
+    pub default_capsules: &'static [&'static str],
+    look: fn(&Preset) -> Preset,
+    template: fn(Edge) -> Bar,
+    zone: fn(&str) -> Zone,
+}
+
+impl Style {
+    pub fn look(&self, active: &Preset) -> Preset {
+        (self.look)(active)
+    }
+
+    pub fn offers(&self, position: Edge) -> bool {
+        self.positions.contains(&position)
+    }
+
+    pub fn position(&self, wanted: Option<Edge>) -> Edge {
+        wanted
+            .filter(|position| self.offers(*position))
+            .unwrap_or(self.default_position)
+    }
+
+    pub fn zone(&self, capsule: &str) -> Zone {
+        (self.zone)(capsule)
+    }
+
+    pub fn shows_by_default(&self, capsule: &str) -> bool {
+        self.default_capsules.contains(&capsule)
+    }
+
+    pub fn bar(&self, position: Edge, shown: &[String]) -> Bar {
+        let mut bar = (self.template)(position);
+        for id in shown {
+            match self.zone(id) {
+                Zone::Start => bar.start.push(id.clone()),
+                Zone::Centre => bar.centre.push(id.clone()),
+                Zone::End => bar.end.push(id.clone()),
+            }
+        }
+        bar
+    }
+}
+
+fn active_look(active: &Preset) -> Preset {
+    active.clone()
+}
+
+fn strip_look(_: &Preset) -> Preset {
+    Preset {
+        tint: 100,
+        ptint: 100,
+        cap_r: 400,
+        slot_r: 300,
+        size: 1200,
+        weight: 50000,
+        ..Preset::default()
+    }
+}
+
+fn rail_look(_: &Preset) -> Preset {
+    Preset {
+        tint: 96,
+        ptint: 100,
+        size: 1200,
+        ..Preset::default()
+    }
+}
+
+fn nimble_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        ..Bar::default()
+    }
+}
+
+fn strip_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Full,
+        thickness: 28,
+        ..Bar::default()
+    }
+}
+
+fn rail_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Full,
+        thickness: 44,
+        fallback: if position == Edge::Right {
+            Fallback::Right
+        } else {
+            Fallback::Left
+        },
+        ..Bar::default()
+    }
+}
+
+fn nimble_zone(capsule: &str) -> Zone {
+    match capsule {
+        "frontApp" | "ai" => Zone::Start,
+        "workspaces" => Zone::Centre,
+        _ => Zone::End,
+    }
+}
+
+fn strip_zone(capsule: &str) -> Zone {
+    match capsule {
+        "workspaces" | "frontApp" => Zone::Start,
+        _ => Zone::End,
+    }
+}
+
+fn rail_zone(capsule: &str) -> Zone {
+    match capsule {
+        "workspaces" => Zone::Start,
+        "frontApp" => Zone::Centre,
+        _ => Zone::End,
+    }
+}
+
+static SHIPPED: [Style; 3] = [
+    Style {
+        id: NIMBLE,
+        name: "Nimble",
+        blurb: "Glass capsules with Workspaces round the notch, or a column down one side.",
+        renderer: Renderer::Nimble,
+        positions: &[Edge::Top, Edge::Left, Edge::Right, Edge::Outer],
+        default_position: Edge::Top,
+        default_capsules: &[
+            "frontApp",
+            "workspaces",
+            "cpu",
+            "memory",
+            "battery",
+            "volume",
+            "clock",
+        ],
+        look: active_look,
+        template: nimble_template,
+        zone: nimble_zone,
+    },
+    Style {
+        id: "strip",
+        name: "Strip",
+        blurb: "A solid panel along the whole edge, dense and calm.",
+        renderer: Renderer::Surface,
+        positions: &[Edge::Top, Edge::Bottom],
+        default_position: Edge::Top,
+        default_capsules: &["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
+        look: strip_look,
+        template: strip_template,
+        zone: strip_zone,
+    },
+    Style {
+        id: "rail",
+        name: "Rail",
+        blurb: "A solid column down one side that frees the top.",
+        renderer: Renderer::Surface,
+        positions: &[Edge::Left, Edge::Right, Edge::Outer],
+        default_position: Edge::Outer,
+        default_capsules: &["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
+        look: rail_look,
+        template: rail_template,
+        zone: rail_zone,
+    },
+];
+
+pub fn shipped() -> &'static [Style] {
+    &SHIPPED
+}
+
+pub fn get(id: &str) -> Option<&'static Style> {
+    SHIPPED.iter().find(|style| style.id == id)
+}
+
+pub fn nimble() -> &'static Style {
+    &SHIPPED[0]
+}
+
+const OLD_IDS: [(&str, &str, Edge); 12] = [
+    ("notch", NIMBLE, Edge::Top),
+    ("strip", "strip", Edge::Top),
+    ("left-rail", "rail", Edge::Left),
+    ("right-rail", "rail", Edge::Right),
+    ("outer-rail", "rail", Edge::Outer),
+    ("floating-rail", "rail", Edge::Outer),
+    ("floating-bar", "card", Edge::Top),
+    ("bottom-bar", "card", Edge::Bottom),
+    ("islands", "islands", Edge::Top),
+    ("centre-pill", "pill", Edge::Top),
+    ("frame", "strip", Edge::Top),
+    ("top-and-bottom", "strip", Edge::Top),
+];
+
+pub fn alias(old: &str) -> Option<(&'static Style, Edge)> {
+    OLD_IDS
+        .iter()
+        .find(|(id, _, _)| *id == old)
+        .and_then(|(_, style, position)| get(style).map(|style| (style, *position)))
+}
+
+pub fn is_reserved(id: &str) -> bool {
+    get(id).is_some() || OLD_IDS.iter().any(|(old, _, _)| *old == id)
+}
+
+pub fn parse_position(name: &str) -> Option<Edge> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "top" => Some(Edge::Top),
+        "bottom" => Some(Edge::Bottom),
+        "left" => Some(Edge::Left),
+        "right" => Some(Edge::Right),
+        "outer" => Some(Edge::Outer),
+        _ => None,
+    }
+}
+
+pub fn position_name(position: Edge) -> &'static str {
+    match position {
+        Edge::Top => "top",
+        Edge::Bottom => "bottom",
+        Edge::Left => "left",
+        Edge::Right => "right",
+        Edge::Outer => "outer",
+    }
+}
+
+pub fn split_rule(rule: &str) -> (&str, Option<Edge>) {
+    match rule.rsplit_once(':') {
+        Some((id, position)) if parse_position(position).is_some() => {
+            (id, parse_position(position))
+        }
+        _ => (rule, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all() -> Vec<String> {
+        CAPSULES.iter().map(|id| (*id).to_string()).collect()
+    }
+
+    #[test]
+    fn shipped_presets_have_unique_ids_and_offer_their_default_position() {
+        let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
+        assert_eq!(ids, ["nimble", "strip", "rail"]);
+        for style in shipped() {
+            assert!(style.offers(style.default_position), "{}", style.id);
+            assert!(!style.blurb.is_empty());
+            for capsule in style.default_capsules {
+                assert!(CAPSULES.contains(capsule), "{} {capsule}", style.id);
+            }
+        }
+        assert_eq!(nimble().renderer, Renderer::Nimble);
+        assert_eq!(get("strip").unwrap().positions, [Edge::Top, Edge::Bottom]);
+        assert_eq!(
+            get("rail").unwrap().positions,
+            [Edge::Left, Edge::Right, Edge::Outer]
+        );
+        assert!(
+            !nimble().offers(Edge::Bottom),
+            "Nimble at the bottom is not offered"
+        );
+    }
+
+    #[test]
+    fn every_known_capsule_lands_once_in_a_zone_at_every_position() {
+        for style in shipped() {
+            for position in style.positions {
+                let bar = style.bar(*position, &all());
+                assert_eq!(bar.edge, *position, "{}", style.id);
+                let mut placed: Vec<_> = bar
+                    .start
+                    .iter()
+                    .chain(&bar.centre)
+                    .chain(&bar.end)
+                    .cloned()
+                    .collect();
+                placed.sort();
+                let mut every = all();
+                every.sort();
+                assert_eq!(placed, every, "{} at {position:?}", style.id);
+            }
+        }
+    }
+
+    #[test]
+    fn nimble_groups_capsules_as_main_did() {
+        let bar = nimble().bar(Edge::Top, &all());
+        assert_eq!(bar.start, ["frontApp", "ai"]);
+        assert_eq!(bar.centre, ["workspaces"]);
+        assert_eq!(bar.end, ["cpu", "memory", "battery", "volume", "clock"]);
+        assert!(!nimble().shows_by_default("ai"), "AI usage is opt-in");
+        let active = Preset {
+            theme: "black".into(),
+            ..Preset::default()
+        };
+        assert_eq!(
+            nimble().look(&active),
+            active,
+            "Nimble keeps the saved look"
+        );
+        assert_eq!(get("strip").unwrap().look(&active).tint, 100);
+        assert_eq!(get("rail").unwrap().look(&active).tint, 96);
+    }
+
+    #[test]
+    fn every_old_preset_id_is_an_alias_of_a_shipped_preset_or_none() {
+        for (old, _, _) in OLD_IDS {
+            assert!(is_reserved(old));
+            if let Some((style, position)) = alias(old) {
+                assert!(style.offers(position), "{old}");
+            }
+        }
+        assert_eq!(
+            alias("notch").map(|(s, p)| (s.id, p)),
+            Some(("nimble", Edge::Top))
+        );
+        assert_eq!(
+            alias("outer-rail").map(|(s, p)| (s.id, p)),
+            Some(("rail", Edge::Outer))
+        );
+        assert_eq!(alias("frame").map(|(s, _)| s.id), Some("strip"));
+        assert!(alias("islands").is_none(), "Islands has not shipped yet");
+        assert!(alias("studio").is_none());
+        assert!(!is_reserved("studio"));
+    }
+
+    #[test]
+    fn positions_and_rules_parse_leniently() {
+        assert_eq!(parse_position("Right"), Some(Edge::Right));
+        assert_eq!(parse_position("sideways"), None);
+        assert_eq!(position_name(Edge::Outer), "outer");
+        assert_eq!(split_rule("rail:left"), ("rail", Some(Edge::Left)));
+        assert_eq!(split_rule("rail"), ("rail", None));
+        assert_eq!(split_rule("my:file"), ("my:file", None));
+    }
+}
