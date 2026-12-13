@@ -10,6 +10,12 @@
   pointer-events: none;
 }
 
+.bar-mini-bare {
+  position: absolute;
+  inset: 0;
+  background: none;
+}
+
 .bar-mini-screen {
   position: absolute;
   inset: 0 auto auto 0;

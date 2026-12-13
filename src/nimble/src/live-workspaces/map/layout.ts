@@ -1,3 +1,4 @@
+import type { BarPreview } from "../../bar/api";
 import type { WorkspaceLayout } from "../api";
 import type { Displays } from "../presentation";
 import { groupsFor, stripWindows, WINDOWS_IN_MAIN, type Scrolling } from "../scrolling";
@@ -12,9 +13,9 @@ export interface Size { width: number; height: number }
 
 export const MAX_DRAWN = 6;
 export const BAR_POINTS = 34;
-export const NOTCHED_BAR_POINTS = 38;
 export const AWAY_SIZE: Size = { width: 1920 * 0.6, height: 1080 * 0.6 };
 
+const SHADOW_BELOW = 24;
 const BOARD_PADDING = 40;
 const MIN_HEIGHT = 96;
 const MAX_HEIGHT = 280;
@@ -24,11 +25,55 @@ export function displaySize({ workArea, systemBottomInset = 0 }: Displays[number
   return { width: Math.max(1, workArea.width), height: Math.max(1, workArea.height + systemBottomInset) };
 }
 
-export function freeArea(display: Displays[number], barOn: boolean): Rect {
+/** The strip of its display a bar keeps tiled windows out of, in points from the display's top-left. */
+export function barRoom({ frame: [x, y, width, height], display }: BarPreview, size: Size): Rect {
+  switch (display.layout) {
+    case "rail-left":
+    case "rail-right":
+      return { x, y: 0, width, height: size.height };
+    case "bottom": {
+      const row = Math.max(0, height - SHADOW_BELOW);
+      return { x: 0, y: size.height - row, width: size.width, height: row };
+    }
+    case "notch-tab":
+      return display.notchHeight > 0 ? { x, y, width, height: 0 } : { x, y: 0, width, height };
+    case "full":
+      return { x: 0, y: 0, width: size.width, height: y + height };
+    default:
+      return { x: 0, y: 0, width: size.width, height: y + Math.max(0, height - SHADOW_BELOW) };
+  }
+}
+
+const MIN_BAR_PIXELS = 6;
+const MAX_MAGNIFY = 3;
+
+function thickness(bar: BarPreview, size: Size): number {
+  const room = barRoom(bar, size);
+  return bar.display.layout === "rail-left" || bar.display.layout === "rail-right" ? room.width : room.height;
+}
+
+/** How much thicker to draw a display's bars so the thinnest is still `MIN_BAR_PIXELS` tall at `scale`. */
+export function barMagnify(bars: BarPreview[], size: Size, scale: number): number {
+  const thinnest = Math.min(...bars.map((bar) => thickness(bar, size)).filter((value) => value > 0));
+  if (!Number.isFinite(thinnest) || scale <= 0) return 1;
+  return Math.min(MAX_MAGNIFY, Math.max(1, MIN_BAR_PIXELS / (thinnest * scale)));
+}
+
+/** The part of a display left for tiled windows: what the tiler reports, or else what the display's bars leave, `magnify` times as thick. */
+export function freeArea(display: Displays[number], bars: BarPreview[] | null, magnify = 1): Rect {
   const { workArea, availableArea } = display;
   if (availableArea) return { x: availableArea.x - workArea.x, y: availableArea.y - workArea.y, width: availableArea.width, height: availableArea.height };
-  const top = barOn ? BAR_POINTS : 0;
-  return { x: 0, y: top, width: workArea.width, height: Math.max(1, workArea.height - top) };
+  const size = { width: workArea.width, height: workArea.height };
+  let [left, top, right, bottom] = [0, 0, 0, 0];
+  for (const bar of bars ?? []) {
+    const room = barRoom(bar, size);
+    if (!room.width || !room.height) continue;
+    if (bar.display.layout === "rail-left") left = Math.max(left, (room.x + room.width) * magnify);
+    else if (bar.display.layout === "rail-right") right = Math.max(right, (size.width - room.x) * magnify);
+    else if (bar.display.layout === "bottom") bottom = Math.max(bottom, room.height * magnify);
+    else top = Math.max(top, (room.y + room.height) * magnify);
+  }
+  return { x: left, y: top, width: Math.max(1, size.width - left - right), height: Math.max(1, size.height - top - bottom) };
 }
 
 export function inOrder(displays: Displays): Displays {

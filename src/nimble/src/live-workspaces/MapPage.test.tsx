@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ToastProvider } from "../app/toasts";
 import type { BarSettingsRequest } from "../bar/api";
 import { choose } from "../test/choose";
-import { barStatus, ownerSetup } from "../test/mockBarSettings";
+import { applyBarRequest, barStatus, HISENSE, MACBOOK, mapDisplays, mockBarSettings, ownerSetup } from "../test/mockBarSettings";
 import { mockCommands } from "../test/mockCommands";
 import { replaceText } from "../test/replaceText";
 import WorkspacesPage from "./WorkspacesPage";
@@ -13,7 +13,11 @@ import type { TilingSettings } from "./tiling";
 
 const builtIn = { id: "B", name: "Built-in", primary: true, builtIn: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } };
 const dell = { id: "D", name: "DELL", primary: false, workArea: { x: 1512, y: 0, width: 1920, height: 1080 } };
-const noBars = { ...barStatus(ownerSetup()), menuBarAutoHide: false, displays: [], kept: [] };
+const twoBars = barStatus({
+  ...ownerSetup(),
+  menuBarAutoHide: false,
+  displays: [{ ...MACBOOK, id: "B", name: "Built-in", size: [1512, 945] }, { ...HISENSE, id: "D", name: "DELL", size: [1920, 1080], origin: [1512, 0] }],
+});
 const row = (name: string, display: string): NamedWorkspace =>
   ({ name, color: null, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
 
@@ -53,7 +57,7 @@ function backend(tiling: TilingSettings = { displays: [{ id: "H", layout: "accor
     bar_settings: (request) => {
       bars.push(request);
       if (request.forget) kept = kept.filter((id) => id !== request.forget);
-      return { ...noBars, kept };
+      return { ...twoBars, kept };
     },
   });
   return {
@@ -293,7 +297,7 @@ describe("the Workspaces map", () => {
     };
     mockCommands({
       live_workspace_request: ({ request }) => request.kind === "status" ? snapshot.status : snapshot,
-      bar_settings: () => noBars,
+      bar_settings: () => twoBars,
     });
     page();
     await user.click(await screen.findByRole("button", { name: "Docs, Workspace 1" }));
@@ -318,7 +322,7 @@ describe("the Workspaces map", () => {
         }
         return request.kind === "status" ? snapshot.status : snapshot;
       },
-      bar_settings: () => noBars,
+      bar_settings: () => twoBars,
     });
     page();
     await user.click(await screen.findByRole("button", { name: "Docs, Workspace 1" }));
@@ -333,5 +337,35 @@ describe("the Workspaces map", () => {
       update: { layouts: [], levels: [{ workspace: "Docs", display: null, settings: { layout: "zones" } }] },
     }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("draws each display's real bar, and keeps tiled windows clear of a rail", async () => {
+    const setup = applyBarRequest(ownerSetup(), { display: { id: HISENSE.id, preset: "rail", position: "left" } });
+    const bar = mockBarSettings(setup);
+    const snapshot: WorkspaceSnapshot = {
+      folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
+      workspaces: [row("Code", MACBOOK.id), row("Mail", HISENSE.id)], tiling: { layout: "tiles" }, leaderKeys: [],
+      status: { ownership: "manager", enabled: true, permission: true, displays: mapDisplays(setup) },
+    };
+    mockCommands({
+      live_workspace_request: ({ request }) => request.kind === "status" ? snapshot.status : snapshot,
+      bar_settings: bar.handler,
+    });
+    page();
+    const screenOf = async (name: string) => (await screen.findByRole("button", { name: new RegExp(`^${name}`) })).closest(".dd")!;
+    const hisense = await screenOf("HISENSE");
+    await waitFor(() => expect(hisense.querySelector("main.workspace-bar")).toHaveAttribute("data-side", "left"));
+    const percent = (element: Element | null, side: "left" | "top" | "width" | "height") => parseFloat((element as HTMLElement).style[side]);
+    const hisenseArea = hisense.querySelector(".dd-area");
+    const rail = screen.getByRole("button", { name: "Workspace bar on HISENSE" });
+    expect(percent(hisenseArea, "top")).toBe(0);
+    expect(percent(hisenseArea, "left")).toBeCloseTo(percent(rail, "left") + percent(rail, "width"));
+    expect(percent(hisenseArea, "left")).toBeGreaterThanOrEqual(44 * 100 / 3840);
+    const macbook = await screenOf("Built-in Retina Display");
+    expect(macbook.querySelector("main.workspace-bar")).toHaveClass("bar-capsules");
+    const macbookArea = macbook.querySelector(".dd-area");
+    expect(percent(macbookArea, "left")).toBe(0);
+    expect(percent(macbookArea, "top")).toBeCloseTo(percent(screen.getByRole("button", { name: "Workspace bar on Built-in Retina Display" }), "height"));
+    expect(percent(macbookArea, "top")).toBeGreaterThanOrEqual(46 * 100 / 982);
   });
 });

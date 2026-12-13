@@ -9,23 +9,37 @@ import "../../bar/bar.css";
 import { edgeOf, fitCanvas, placeIn, TILE_ASPECT } from "./miniature";
 import "./bar-page.css";
 
-const BarWindowPicture = memo(function BarWindowPicture({ bar }: { bar: BarPreview }) {
-  const [x, y, width, height] = bar.frame;
-  const style = { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px`, "--mini-window-width": `${width}px` } as CSSProperties;
+const ORIGINS = { top: "50% 0", bottom: "50% 100%", left: "0 50%", right: "100% 50%" } as const;
+
+const BarWindowPicture = memo(function BarWindowPicture({ bar, magnify }: { bar: BarPreview; magnify: number }) {
+  const [x, y, frameWidth, frameHeight] = bar.frame;
+  const edge = edgeOf(bar.display);
+  const across = edge === "top" || edge === "bottom";
+  const width = across ? frameWidth / magnify : frameWidth;
+  const height = across ? frameHeight : frameHeight / magnify;
+  const style = {
+    left: `${x + (frameWidth - width) / 2}px`, top: `${y + (frameHeight - height) / 2}px`, width: `${width}px`, height: `${height}px`,
+    "--mini-window-width": `${width}px`,
+    ...(magnify !== 1 && { transform: `scale(${magnify})`, transformOrigin: ORIGINS[edge] }),
+  } as CSSProperties;
   return (
     <div className="bar-mini-window" style={style}>
-      <BarFace state={sampleBarState(bar.display)} />
+      <BarFace state={sampleBarState(across && magnify > 1 ? { ...bar.display, narrow: true } : bar.display)} />
     </div>
   );
 });
 
-export function BarMiniature({ size, bars, crop = false }: {
+export function BarMiniature({ size, bars, crop = false, wallpaper = true, magnify = 1 }: {
   /** The display's width and height in points. */
   size: [number, number];
   /** The bar windows to draw: a display's `bars`, or one preset's `previews`. */
   bars: BarPreview[];
   /** Fills a 16:10 tile, keeping the bar's edge in view, and draws a wide display on a 2560 by 1600 point canvas. */
   crop?: boolean;
+  /** Draws the sample wallpaper behind the bars; without it the miniature fills its parent, as on the display map. */
+  wallpaper?: boolean;
+  /** Draws each bar this many times thicker from its own edge, keeping its length, so a small map still shows it. */
+  magnify?: number;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
@@ -51,14 +65,14 @@ export function BarMiniature({ size, bars, crop = false }: {
     transform: `translate(${x}px, ${y}px) scale(${scale})`,
   } as CSSProperties;
   return (
-    <div ref={box} className="bar-mini" aria-hidden="true" inert data-edge={edge ?? undefined}
-      style={{ aspectRatio: crop ? `${TILE_ASPECT[0]} / ${TILE_ASPECT[1]}` : `${width} / ${height}` }}>
+    <div ref={box} className={wallpaper ? "bar-mini" : "bar-mini bar-mini-bare"} aria-hidden="true" inert data-edge={edge ?? undefined}
+      style={wallpaper ? { aspectRatio: crop ? `${TILE_ASPECT[0]} / ${TILE_ASPECT[1]}` : `${width} / ${height}` } : undefined}>
       <div className="bar-mini-screen" style={screen}>
         {notch && <span className="bar-mini-notch" style={{
           width: `${notch.notchWidth}px`, height: `${notch.notchHeight}px`, left: `${(width - notch.notchWidth) / 2 + notch.notchOffset}px`,
         }} />}
         <SampleReadings>
-          {canvas.bars.map((bar, index) => <BarWindowPicture key={`${index}:${bar.display.layout}`} bar={bar} />)}
+          {canvas.bars.map((bar, index) => <BarWindowPicture key={`${index}:${bar.display.layout}`} bar={bar} magnify={magnify} />)}
         </SampleReadings>
       </div>
     </div>

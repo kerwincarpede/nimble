@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scrollingSettings } from "../scrolling";
-import { besideDisplay, fitDisplays, freeArea, inOrder, MAX_DRAWN, scrollingFrames, windowFrames } from "./layout";
+import type { BarLayout, BarPreview } from "../../bar/api";
+import { barMagnify, besideDisplay, fitDisplays, freeArea, inOrder, MAX_DRAWN, scrollingFrames, windowFrames } from "./layout";
 
 const screen = (id: string, x: number, width: number, height: number) => ({ id, name: id, primary: false, workArea: { x, y: 0, width, height } });
 const gaps = { horizontal: 10, vertical: 10, top: 10, bottom: 10, left: 10, right: 10 };
@@ -84,10 +85,26 @@ describe("Scrolling on the map", () => {
 });
 
 describe("freeArea", () => {
-  it("uses the space the bar leaves, or makes room for one", () => {
+  it("uses the space the tiler reports, or the space the display's bars leave", () => {
     const display = screen("A", 100, 1000, 800);
-    expect(freeArea({ ...display, availableArea: { x: 148, y: 32, width: 952, height: 768 } }, true)).toEqual({ x: 48, y: 32, width: 952, height: 768 });
-    expect(freeArea(display, true)).toEqual({ x: 0, y: 34, width: 1000, height: 766 });
-    expect(freeArea(display, false)).toEqual({ x: 0, y: 0, width: 1000, height: 800 });
+    const bar = (layout: BarLayout, frame: BarPreview["frame"], notchHeight = 0): BarPreview =>
+      ({ frame, display: { id: "A", layout, notchWidth: 0, notchHeight, notchOffset: 0, narrow: false, widgets: [] } });
+    expect(freeArea({ ...display, availableArea: { x: 148, y: 32, width: 952, height: 768 } }, [])).toEqual({ x: 48, y: 32, width: 952, height: 768 });
+    expect(freeArea(display, null)).toEqual({ x: 0, y: 0, width: 1000, height: 800 });
+    expect(freeArea(display, [bar("capsules", [0, 0, 1000, 70])])).toEqual({ x: 0, y: 46, width: 1000, height: 754 });
+    expect(freeArea(display, [bar("full", [0, 0, 1000, 32])])).toEqual({ x: 0, y: 32, width: 1000, height: 768 });
+    expect(freeArea(display, [bar("bottom", [0, 748, 1000, 52])])).toEqual({ x: 0, y: 0, width: 1000, height: 772 });
+    expect(freeArea(display, [bar("rail-right", [956, 0, 44, 800])])).toEqual({ x: 0, y: 0, width: 956, height: 800 });
+    expect(freeArea(display, [bar("rail-left", [0, 0, 48, 800]), bar("notch-tab", [230, 0, 540, 46])])).toEqual({ x: 48, y: 46, width: 952, height: 754 });
+    expect(freeArea(display, [bar("rail-left", [0, 0, 48, 800]), bar("notch-tab", [230, 0, 540, 46], 38)])).toEqual({ x: 48, y: 0, width: 952, height: 800 });
+    expect(freeArea(display, [bar("rail-right", [956, 0, 44, 800])], 2)).toEqual({ x: 0, y: 0, width: 912, height: 800 });
+  });
+
+  it("draws bars thicker only where they would be too thin to see", () => {
+    const rail: BarPreview = { frame: [0, 0, 44, 2160], display: { id: "A", layout: "rail-left", notchWidth: 0, notchHeight: 0, notchOffset: 0, narrow: false, widgets: [] } };
+    expect(barMagnify([rail], { width: 3840, height: 2160 }, 0.2)).toBe(1);
+    expect(barMagnify([rail], { width: 3840, height: 2160 }, 0.1)).toBeCloseTo(6 / 4.4);
+    expect(barMagnify([rail], { width: 3840, height: 2160 }, 0.01)).toBe(3);
+    expect(barMagnify([], { width: 3840, height: 2160 }, 0.01)).toBe(1);
   });
 });

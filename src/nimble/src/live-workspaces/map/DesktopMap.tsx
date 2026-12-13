@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { Switch } from "../../app/controls";
+import type { BarPreview, BarSettingsStatus } from "../../bar/api";
+import { BarMiniature } from "../bar-page/BarMiniature";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { compositorSilent, gnomeExtensionOff } from "../managementState";
 import type { Page } from "../page";
@@ -8,9 +10,8 @@ import { scrollingFor, WINDOWS_IN_MAIN } from "../scrolling";
 import { allDisplays, effectiveGaps, type TilingSettings } from "../tiling";
 import { layoutTitle, resolveZones } from "../zones/settings";
 import {
-  accordionOffset, AWAY_SIZE, BAR_POINTS, besideDisplay, displaySize, fitDisplays, freeArea, inOrder, mapZones, MAX_DRAWN, NOTCHED_BAR_POINTS, scrollingFrames, windowFrames, type Rect, type Size,
+  accordionOffset, AWAY_SIZE, BAR_POINTS, barMagnify, barRoom, besideDisplay, displaySize, fitDisplays, freeArea, inOrder, mapZones, MAX_DRAWN, scrollingFrames, windowFrames, type Rect, type Size,
 } from "./layout";
-import { readingsOn, type MapBar } from "./readings";
 import type { NotConnected } from "./remembered";
 
 export interface DesktopMapProps {
@@ -19,7 +20,8 @@ export interface DesktopMapProps {
   tiling: TilingSettings | null;
   selected: string | null;
   workspace?: string | null;
-  bar: MapBar | null;
+  /** The bar settings, or null where the map draws no bar. */
+  bar: BarSettingsStatus | null;
   away?: NotConnected[];
   showAway?: boolean;
   onShowAway?: (show: boolean) => void;
@@ -29,10 +31,9 @@ export interface DesktopMapProps {
 
 const DEFAULT_ROOM = { board: 900, page: 700, limit: Infinity };
 
-const LEFT_READINGS: Record<string, string> = { frontApp: "App", ai: "AI" };
-const RIGHT_READINGS: Record<string, string> = { cpu: "CPU", memory: "MEM", battery: "100%", volume: "VOL", clock: "09:41" };
-
 const place = ({ x, y, width, height }: Rect): CSSProperties => ({ left: `${x}%`, top: `${y}%`, width: `${width}%`, height: `${height}%` });
+const percent = ({ x, y, width, height }: Rect, size: Size): Rect =>
+  ({ x: x * 100 / size.width, y: y * 100 / size.height, width: width * 100 / size.width, height: height * 100 / size.height });
 
 type Display = ManagementStatus["displays"][number];
 type Shown = { row: NamedWorkspace; index: number; at: ReturnType<typeof displayState> };
@@ -82,32 +83,32 @@ function Windows({ display, area, showing, live, focused, paused, status, rows, 
   return frames.map((frame, index) => drawn(String(index), frame, apps?.[index], index === frames.length - 1 ? Math.max(0, count - MAX_DRAWN) : 0, index === 0)).reverse();
 }
 
-function Bar({ display, bar, shelf, showing, onOpen }: {
+function thicker(room: Rect, bar: BarPreview, size: Size, magnify: number): Rect {
+  switch (bar.display.layout) {
+    case "rail-left": return { ...room, width: room.width * magnify };
+    case "rail-right": return { ...room, x: size.width - (size.width - room.x) * magnify, width: room.width * magnify };
+    case "bottom": return { ...room, y: size.height - room.height * magnify, height: room.height * magnify };
+    default: return { ...room, height: room.height * magnify };
+  }
+}
+
+function Bar({ display, on, bars, magnify, onOpen }: {
   display: Display;
-  bar: MapBar;
-  shelf: Shown[];
-  showing: Shown | undefined;
+  on: boolean;
+  bars: BarPreview[];
+  magnify: number;
   onOpen: DesktopMapProps["onOpen"];
 }) {
-  const { notched, readings } = readingsOn(bar, display.id);
-  const height = `${(notched ? NOTCHED_BAR_POINTS : BAR_POINTS) * 100 / displaySize(display).height}%`;
-  const label = bar.on ? `Workspace bar on ${display.name}` : `Workspace bar is off on ${display.name}`;
-  const button = <button type="button" className="map-part dd-bar-body" aria-label={label} title={label}
+  const size = displaySize(display);
+  const label = on ? `Workspace bar on ${display.name}` : `Workspace bar is off on ${display.name}`;
+  const button = (style?: CSSProperties) => <button type="button" className="map-part dd-bar-body" aria-label={label} title={label} style={style}
     onClick={() => onOpen({ kind: "displays", display: display.id, part: "bar" })} />;
-  if (!bar.on) return <div className="dd-bar off" style={{ height }}>{button}</div>;
-  const side = (names: Record<string, string>) => readings.filter((id) => id in names).map((id) => <span key={id} className="dd-read">{names[id]}</span>);
-  const numbers = shelf.slice(0, 9).map(({ row, index }) => <i key={row.name} className={row === showing?.row ? "on" : undefined}>{index + 1}</i>);
-  const half = Math.ceil(numbers.length / 2);
-  return (
-    <div className="dd-bar" style={{ height }}>
-      {button}
-      <span className="dd-side" aria-hidden="true">{side(LEFT_READINGS)}</span>
-      {readings.includes("workspaces") && numbers.length > 0 && <span className="dd-nums" aria-hidden="true">
-        {notched ? <>{numbers.slice(0, half)}<b className="dd-cam" />{numbers.slice(half)}</> : numbers}
-      </span>}
-      <span className="dd-side r" aria-hidden="true">{side(RIGHT_READINGS)}</span>
-    </div>
-  );
+  if (!on) return <div className="dd-bar off" style={{ height: `${BAR_POINTS * 100 / size.height}%` }}>{button()}</div>;
+  if (!bars.length) return null;
+  return <>
+    <div className="dd-bars"><BarMiniature size={[size.width, size.height]} bars={bars} wallpaper={false} magnify={magnify} /></div>
+    {button(place(percent(thicker(barRoom(bars[0], size), bars[0], size, magnify), size)))}
+  </>;
 }
 
 export default function DesktopMap({ status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove }: DesktopMapProps) {
@@ -212,7 +213,10 @@ export default function DesktopMap({ status, rows, tiling, selected, workspace =
           const active = shelf.find(({ at }) => at.state?.focused) ?? shelf.find(({ at }) => at.state?.active);
           const chosen = workspace ? shelf.find(({ row }) => row.name === workspace) : undefined;
           const showing = chosen ?? active;
-          const free = freeArea(display, !!bar?.on);
+          const barHere = bar?.displays.find(({ id }) => id === display.id);
+          const bars = bar?.enabled ? barHere?.bars ?? [] : [];
+          const magnify = barMagnify(bars, size, widths[index] / size.width);
+          const free = freeArea(display, bar?.enabled ? bars : null, magnify);
           const { layout } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, allDisplays(status.displays, status.knownDisplays));
           const label = `${display.name}${display.primary ? ", main display" : ""}`;
           return (
@@ -222,8 +226,8 @@ export default function DesktopMap({ status, rows, tiling, selected, workspace =
                   <button type="button" className="map-part dd-bezel" aria-label={label} title={display.name}
                     aria-pressed={display.id === selected && !workspace} onClick={() => onOpen({ kind: "displays", display: display.id })} />
                   <div className="dd-screen">
-                    {bar && readingsOn(bar, display.id).notched && <span className="dd-notch" />}
-                    {bar && <Bar display={display} bar={bar} shelf={shelf} showing={showing} onOpen={onOpen} />}
+                    {barHere?.notched && !bars.length && <span className="dd-notch" />}
+                    {bar && <Bar display={display} on={bar.enabled} bars={bars} magnify={magnify} onOpen={onOpen} />}
                     <div className="dd-area" style={place({
                       x: free.x * 100 / size.width, y: free.y * 100 / size.height, width: free.width * 100 / size.width, height: free.height * 100 / size.height,
                     })}>

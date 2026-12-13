@@ -3,7 +3,8 @@ import { Icon } from "../app/icons";
 import { showsBar, useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import { useNarrowerThan } from "../app/useNarrowerThan";
-import type { BarNumbers } from "../bar/api";
+import type { BarNumbers, BarSettingsStatus } from "../bar/api";
+import { arrangeWidgets } from "../bar/widgets";
 import FocusSettings from "../focus/FocusSettings";
 import { choiceName, currentChoice } from "../focus/highlight";
 import { useHighlight } from "../focus/useHighlight";
@@ -27,7 +28,6 @@ import { tileLater } from "../onboarding/dismissed";
 import ManagementStrip from "./ManagementStrip";
 import DesktopMap from "./map/DesktopMap";
 import { displayLayout } from "./map/layout";
-import { mapBar, readingsOn } from "./map/readings";
 import { awayDisplays, forgetRule, noteDisplays, type NotConnected } from "./map/remembered";
 import { DISPLAY_BAR_ID, DISPLAYS, focusOn, GUIDE_ID, pageKey, plural, TITLE_ID, type Page } from "./page";
 import { usePageFit } from "./pageFit";
@@ -320,7 +320,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const known = noteDisplays(status);
   const everyDisplay = allDisplays(status.displays, status.knownDisplays);
   const away = awayDisplays(known, status, tiling, rows, bar.status?.kept);
-  const drawnBar = barShown ? mapBar(bar.status) : null;
+  const drawnBar = barShown ? bar.status : null;
   const mainDisplay = status.displays.find((display) => display.primary) ?? status.displays[0];
   const focusedId = status.workspaces?.find((workspace) => workspace.focused)?.displayId;
   const firstDisplay = status.displays.find((display) => display.id === focusedId) ?? mainDisplay;
@@ -343,7 +343,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     return { numbers: here.slice(0, 9).map(({ index }) => index + 1), current: (current?.index ?? 0) + 1 };
   };
   const barPreview = {
-    ...readingsOn(drawnBar ?? mapBar(null), firstDisplay?.id ?? ""),
+    ...oldBarReadings(drawnBar, firstDisplay?.id),
     workspaces: numbersOn(firstDisplay?.id),
     // The focused Workspace's first app stands in for the front app in the bar drawings.
     app: status.workspaces?.find((workspace) => workspace.focused)?.apps?.[0],
@@ -579,4 +579,11 @@ function barSummary(status: BarSettings["status"]): string {
   if (shown.size !== 1) return "By display";
   const [id] = shown;
   return status?.barPresets?.find((preset) => preset.id === id)?.name ?? "By display";
+}
+
+/** What the old Workspace bar page draws for one display: whether it has a notch, and the readings it shows. */
+function oldBarReadings(status: BarSettingsStatus | null, id: string | undefined): { notched: boolean; readings: string[] } {
+  const display = status?.displays.find((entry) => entry.id === id);
+  const widgets = display?.widgets ?? display?.whatShows ?? [];
+  return { notched: !!display?.notched, readings: arrangeWidgets(widgets).filter(({ enabled }) => enabled).map(({ id: widget }) => widget) };
 }

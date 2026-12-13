@@ -25,7 +25,7 @@ export default function ScrollingPreview({ display, gaps, scrolling, animates, e
   const previous = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const size = displaySize(display);
-  const area = freeArea(display, false);
+  const area = freeArea(display, null);
   const portrait = size.height > size.width;
   const one = scene === "one";
   const centre = one ? 0 : stop;
