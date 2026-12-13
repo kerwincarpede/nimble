@@ -96,7 +96,6 @@ has_display() {
   [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]
 }
 
-# Starts Nimble in the background for the desktop user, when there is one.
 # Puts the nimble command on PATH with the installed app's install-cli.
 install_cli() {
   if [ "$(id -u)" -eq 0 ]; then
@@ -106,6 +105,7 @@ install_cli() {
     say "Could not set up the nimble command. Run \"$1\" install-cli to try again."
 }
 
+# Starts Nimble in the background for the desktop user, when there is one.
 launch() {
   if [ "$(id -u)" -eq 0 ] || ! has_display; then
     say "Open Nimble from your app menu."

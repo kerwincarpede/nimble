@@ -50,12 +50,19 @@ fn set_link(link: &Path, target: &Path, install: bool) -> io::Result<()> {
 
 /// The startup files to change for a login shell, relative to the home
 /// folder.
-fn profiles(shell: &str) -> Vec<&'static str> {
+fn profiles(home: &Path, shell: &str) -> Vec<&'static str> {
     let name = shell.rsplit('/').next().unwrap_or_default();
     match name {
         "zsh" => vec![".zshenv"],
-        // macOS opens login shells, which read .bash_profile, not .bashrc.
-        "bash" if cfg!(target_os = "macos") => vec![".bash_profile", ".bashrc"],
+        // macOS opens login shells, which read only the first of these that
+        // exists, and not .bashrc.
+        "bash" if cfg!(target_os = "macos") => {
+            let login = [".bash_profile", ".bash_login", ".profile"]
+                .into_iter()
+                .find(|file| home.join(file).exists())
+                .unwrap_or(".bash_profile");
+            vec![login, ".bashrc"]
+        }
         "bash" => vec![".bashrc"],
         "fish" => vec![FISH_FILE],
         _ => vec![".profile"],
@@ -149,9 +156,16 @@ fn change_profiles(home: &Path, shell: &str, install: bool) -> io::Result<Vec<Pa
     let mut changed = Vec::new();
     // Remove from every shell's files, in case the login shell has changed.
     let files = if install {
-        profiles(shell)
+        profiles(home, shell)
     } else {
-        vec![".zshenv", ".bash_profile", ".bashrc", ".profile", FISH_FILE]
+        vec![
+            ".zshenv",
+            ".bash_profile",
+            ".bash_login",
+            ".bashrc",
+            ".profile",
+            FISH_FILE,
+        ]
     };
     for relative in files {
         if change_profile(home, relative, install)? {
@@ -220,10 +234,9 @@ pub(super) fn change(install: bool) -> Result<(), String> {
 /// command no package manager put on PATH.
 fn sets_up_by_itself(target: &Path, appimage: bool) -> bool {
     let placed = if cfg!(target_os = "macos") {
-        let text = target.to_string_lossy();
-        // A copy opened from the download folder runs from a random,
-        // temporary path until it is moved.
-        text.contains("/Applications/") && !text.contains("/AppTranslocation/")
+        // A copy opened from the download folder or the disk image runs from
+        // elsewhere until it is moved.
+        target.to_string_lossy().contains("/Applications/")
     } else {
         appimage
     };
@@ -251,8 +264,9 @@ fn set_up_once(home: &Path, target: &Path, shell: &str) -> io::Result<bool> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
         Err(err) => return Err(err),
     }
-    set_link(&link, target, true)?;
+    // The PATH line goes first: once the link exists, Nimble won't try again.
     change_profiles(home, shell, true)?;
+    set_link(&link, target, true)?;
     Ok(true)
 }
 
@@ -330,10 +344,19 @@ mod tests {
 
     #[test]
     fn each_login_shell_gets_its_own_startup_file() {
-        assert_eq!(profiles("/bin/zsh"), [".zshenv"]);
-        assert!(profiles("/usr/local/bin/bash").contains(&".bashrc"));
-        assert_eq!(profiles("/usr/bin/fish"), [FISH_FILE]);
-        assert_eq!(profiles("/bin/dash"), [".profile"]);
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        assert_eq!(profiles(home, "/bin/zsh"), [".zshenv"]);
+        assert_eq!(profiles(home, "/usr/bin/fish"), [FISH_FILE]);
+        assert_eq!(profiles(home, "/bin/dash"), [".profile"]);
+        if cfg!(target_os = "macos") {
+            assert_eq!(profiles(home, "/bin/bash"), [".bash_profile", ".bashrc"]);
+            // bash would skip ~/.profile once a .bash_profile exists.
+            fs::write(home.join(".profile"), "").unwrap();
+            assert_eq!(profiles(home, "/bin/bash"), [".profile", ".bashrc"]);
+        } else {
+            assert_eq!(profiles(home, "/bin/bash"), [".bashrc"]);
+        }
     }
 
     #[test]
