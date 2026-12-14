@@ -1,0 +1,178 @@
+{
+  "round": 2,
+  "designer": "codex",
+  "designs": [
+    {
+      "id": "codex-nimble-minimal",
+      "layout": "Nimble",
+      "style": "Minimal",
+      "name": "Eclipse",
+      "scores": { "visualAppeal": 9, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9,
+      "verdict": "Every round 1 fix landed and the sleeve, disc and panel now speak one language, but it is still the design closest to today's bar and the hover wash does not fit its capsules.",
+      "fixes": [
+        "Visual appeal: give the disc the eclipse its name promises. On `.Eclipse .shape` add a corona, `box-shadow:0 0 0 1px #ffffff40,0 0 10px #ffffff55`, and drop the occupied dots to 70% ink (`.Eclipse .slots button[aria-pressed=false]::after{opacity:.7}`) so the disc is the only pure white in the sleeve. Give the capsules a 2-stop fill (`linear-gradient(#1a1d23,#121419)` at the same 88% tint) instead of a flat one.",
+        "Polish: the hover wash, the pressed wash and the focus outline on App, CPU, Memory, Battery, Volume and Clock are 8 px-radius rectangles (`--curve:8px`) inside a 16 px-radius capsule, so a crescent of unwashed capsule shows at each end. Set `.Eclipse .cap button{border-radius:14px}` (16 minus the 2 px inset); in the two-reading capsules round only the outer ends (`:first-child{border-radius:14px 6px 6px 14px}`, `:last-child{border-radius:6px 14px 14px 6px}`)."
+      ]
+    },
+    {
+      "id": "codex-nimble-riced",
+      "layout": "Nimble",
+      "style": "Riced",
+      "name": "Firefly",
+      "scores": { "visualAppeal": 9, "polish": 9.5, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9,
+      "verdict": "Clean, aligned and consistently coloured now, with the key staying inside the sleeve, but as a Riced design it has the thinnest idea of the six.",
+      "fixes": [
+        "Visual appeal: the gradient border and lip glow help, but nothing in the bar says firefly except one key. Make the occupied marks fireflies: `.Firefly .slots button[aria-pressed=false]::after{background:var(--accent);box-shadow:0 0 6px #8297ffaa}` (keep the empty ring a plain 1 px outline), and leave a short glow behind the key as it travels (a `::before` on `.Firefly .shape`, `inset:0 100% 0 -18px` on the trailing side, `background:linear-gradient(90deg,transparent,#a9afff55)`, opacity 1 to 0 over the same 250 ms).",
+        "Nit, polish: the keyboard focus outline on a Workspace is 32 x 40 px round a 28 x 26 px key, so the gaps are 2 px at the sides and 7 px above and below, and its top edge sits on y=0 of the screen. Draw it at key size: `.Firefly .slots button:focus-visible{outline:none}` and `.Firefly .slots button:focus-visible::before{inset:7px 2px;opacity:1;background:none;box-shadow:0 0 0 2px var(--ink)}`.",
+        "Nit, cohesiveness: the CPU, Memory, Battery and Volume panels have no icon in the heading while Clock and Front app do. Use one rule for all six."
+      ]
+    },
+    {
+      "id": "codex-strip-minimal",
+      "layout": "Strip",
+      "style": "Minimal",
+      "name": "Folio",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9,
+      "verdict": "The best Workspace labelling in the set and a convincing pair of paper and ink palettes; the label in the current tab sits off centre.",
+      "fixes": [
+        "Polish: the label in the current tab is 4.5 px right of centre. `.Folio .slots button[aria-pressed=true]::after{visibility:hidden}` hides the dot but keeps its 4 px plus the 5 px gap, so \"1 Code\" has 24.5 px on its left and 15.5 px on its right (\"5 Music\": 22.5 and 13.5). Keep the mark visible inside the tab instead (`visibility:visible`; it inherits the tab's ink through `currentColor`, with the ring for an empty current Workspace). The label is then centred, nothing shifts on a switch, and the current Workspace shows whether it has windows.",
+        "Nit, polish: at 390 px `.Folio .crop .slots{--slot:72px}` makes five tabs 360 px wide in a 362 px slice, so a 2 px sliver of strip shows right of the tab on Workspace 5. Make the slice 360 px wide (`.Folio .crop .left{width:360px}`)."
+      ]
+    },
+    {
+      "id": "codex-strip-riced",
+      "layout": "Strip",
+      "style": "Riced",
+      "name": "Overdrive",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9,
+      "verdict": "The slant now runs through the wedge, meters, divider, clock, hover and panel, and it has the strongest character here; a blue numeral flashes on every switch and one meter is coral for no stated reason.",
+      "fixes": [
+        "Polish: on every switch the numeral under the wedge turns saturated blue. `.moving button{color:white;mix-blend-mode:difference}` over the amber wedge (#ffb242) renders #004dbd, and `.moving` is cleared only when the transition ends: the wedge lands at about 140 ms and the blue stays until 193 ms. Take Overdrive out of that rule and set `.Overdrive .slots button{transition:color 80ms var(--ease)}` so the target numeral goes straight to `--active` (#1d1919) and the old one back to ink.",
+        "Cleanliness: the Memory meter is coral (`[data-panel=Memory] .meter{--accent:var(--detail)}`) while CPU and Volume are amber. With the wedge and the clock that makes three accents, and the coral means nothing. Make all three meters amber, or make coral a state (a reading at or above 80%) and name it in the spec, for example `meterWarn = 80`.",
+        "Nit, polish: in the 1232 px close-up the front app button (210 px) ends 6 px before the slanted divider. Narrow it to 190 px there, as the 1221 to 1345 px rule already does for the readings."
+      ]
+    },
+    {
+      "id": "codex-card-minimal",
+      "layout": "Card",
+      "style": "Minimal",
+      "name": "Porcelain",
+      "scores": { "visualAppeal": 9.5, "polish": 9.5, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9.5,
+      "verdict": "Calm and expensive on both wallpapers: the 1 px ring with a 5% fill now clearly outranks the 6% hover, and the panel carries the same etched line.",
+      "fixes": [
+        "Nit, polish: the smoked dark variant keeps the light variant's edge, `inset 0 1px 0 #ffffff66`, which is a bright line across a dark card with no edge on the other three sides. On the dark palette use `inset 0 1px 0 #ffffff29,inset 0 0 0 1px #ffffff14`.",
+        "Nit, usability: the empty ring after the numeral reads as a degree sign (\"5°\"). Lower it to the baseline (`.Porcelain .slots [data-w=\"4\"][aria-pressed=false]::after{bottom:12px}`) or draw it at 55% ink."
+      ]
+    },
+    {
+      "id": "codex-card-riced",
+      "layout": "Card",
+      "style": "Riced",
+      "name": "Sakura",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9,
+      "verdict": "Still the most r/unixporn design, now with a key that travels straight and a title group that stays put; the panel graph and the focus ring are not finished.",
+      "fixes": [
+        "Polish: in the CPU and Memory panels the sparkline floats in the middle. `.Sakura .panel .spark{width:100%;height:56px}` keeps the 42:16 aspect ratio, so the line is 147 px wide and centred in a 224 px column whose heading, value and caption are all left-aligned. In `graph()` add `preserveAspectRatio=\"none\"` and `vector-effect=\"non-scaling-stroke\"` (stroke 1.5 px) so it spans the column, or left-align it at 147 px.",
+        "Polish: the keyboard focus outline on a key is 38 x 38 px, flush with the card's top and bottom edges, round a 34 x 28 px key. Draw it at key size: `.Sakura .slots button:focus-visible{outline:none}` and `.Sakura .slots button:focus-visible::before{inset:5px 2px;opacity:1;background:none;box-shadow:0 0 0 2px var(--ink)}`.",
+        "Nit, polish: while the key travels, the icon under it is dark green (#004831, white in `mix-blend-mode:difference` over #ffb7ce) and snaps to plum about 85 ms after the key lands (lands 191 ms, `.moving` cleared 275 ms). Set the target icon to `--active` directly with an 80 ms colour transition.",
+        "Nit, polish: occupied dots at `bottom:3px` sit 3 px from the card edge and 4 px from the icon. Use `bottom:4px`."
+      ]
+    },
+    {
+      "id": "codex-islands-minimal",
+      "layout": "Islands",
+      "style": "Minimal",
+      "name": "Pebble",
+      "scores": { "visualAppeal": 9.5, "polish": 9.5, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9.5,
+      "verdict": "The quietest design in the set and now a complete one: the dash stretches and stops on its slot, empty is unmistakable, numerals appear on hover and focus, and the dotted panel meter repeats the stones.",
+      "fixes": [
+        "Nit, cleanliness: on the dark half of the dark wallpaper the readings island (#202026 at 92%) has only a top highlight to separate it. Add `inset 0 0 0 1px #ffffff0f` to `.Pebble .zone`.",
+        "Nit, polish: in the stacked 390 px close-up the left island is 285 px wide in a 362 px box, so it lands on x=52.5. Give it an even width (286 px) so it sits on whole pixels."
+      ]
+    },
+    {
+      "id": "codex-islands-riced",
+      "layout": "Islands",
+      "style": "Riced",
+      "name": "Lagoon",
+      "scores": { "visualAppeal": 9.5, "polish": 9.5, "cohesiveness": 9, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9,
+      "verdict": "Bold and crisp, with the clock island finally quieter than the Workspaces; one amber dial and a mint pill round plain text break the colour rule.",
+      "fixes": [
+        "Cohesiveness: the Memory dial is amber (`.Lagoon [data-panel=Memory] .dial{color:var(--detail)}`) in the bar and in its panel, while CPU and Volume are mint. Nothing says why. Make all three mint, or make amber a state (a reading at or above 80%) and name it in the spec.",
+        "Cohesiveness: the mint pill marks live values (the time, a percentage), but the Front app panel also puts \"Ghostty\" and \"No windows\" in it. Add `.Lagoon .panel[data-kind=App] .result strong{background:none;color:var(--ink);padding:0;font-size:28px}`.",
+        "Nit, polish: while the disc travels, the icon under it is maroon (#7a0025, white in `mix-blend-mode:difference` over #85ffda) and snaps to teal about 80 ms after the disc lands (lands 176 ms, `.moving` cleared 259 ms). Set the target icon to `--active` directly with an 80 ms colour transition.",
+        "Nit, polish: in the stacked 390 px close-up the left island is 355 px wide and lands on x=17.5. Use an even width (356 px)."
+      ]
+    },
+    {
+      "id": "codex-pill-minimal",
+      "layout": "Pill",
+      "style": "Minimal",
+      "name": "Pinpoint",
+      "scores": { "visualAppeal": 9.5, "polish": 9.5, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9.5,
+      "verdict": "A small pill that says everything it needs to: bold numeral over a 20 px underline, quiet dots, the time, and a usage ring labelled 5h, in a dark and a light palette.",
+      "fixes": [
+        "Nit, polish: with keyboard focus on the current Workspace the underline crosses the bottom arc of the focus ring. Draw the ring 28 px high (`.Pinpoint .slots button:focus-visible{outline:none}` and `::before{inset:3px 2px 7px;opacity:1;background:none;box-shadow:0 0 0 2px var(--ink)}`) so the underline sits clear below it."
+      ]
+    },
+    {
+      "id": "codex-pill-riced",
+      "layout": "Pill",
+      "style": "Riced",
+      "name": "Solstice",
+      "scores": { "visualAppeal": 9.5, "polish": 9.5, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9, "easeOfUse": 9.5 },
+      "min": 9,
+      "verdict": "The broken motion is gone: the sun glides in a straight line, its rays turn 90 degrees and stop, and the night panel with a sun on its track is a delight; the usage reading is now an unlabelled percentage.",
+      "fixes": [
+        "Usability: after the burst was removed, the right of the pill is 20 ticks and \"42%\" with nothing to say it is Claude's 5-hour limit until you hover or tap. Pinpoint got a \"5h\" label; give Solstice the same. In `reading()` emit `<small>5h</small>` for `i===9` too, style it `.Solstice [data-panel=Claude] small{width:14px;opacity:.72;color:var(--detail)}`, and widen the button from 70 px to 88 px."
+      ]
+    },
+    {
+      "id": "codex-rail-minimal",
+      "layout": "Rail",
+      "style": "Minimal",
+      "name": "Margin",
+      "scores": { "visualAppeal": 9, "polish": 9.5, "cohesiveness": 9, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9,
+      "verdict": "Sober and exact, with the rule and its highlight now one moving piece and a matching square panel; it is the plainest design here and its hover and focus are rounded in a square system.",
+      "fixes": [
+        "Visual appeal: it is correct but has no idea of its own yet. The pitch is \"for people who need every line of code\", so make the rail an editor gutter: Workspace numerals in Geist Mono 12 px, right-aligned 10 px from the rail's inner edge like line numbers, with the current line's highlight running the full 44 px width (`.Margin .marker{width:44px}`) and fading out (`background:linear-gradient(90deg,color-mix(in srgb,var(--ink) 12%,transparent),transparent)`).",
+        "Cohesiveness: the marker, the panel and the meter track are square, but the hover wash, the pressed wash and the focus outline have 8 px corners (`--curve:8px`); on the current Workspace a rounded wash sits on the square highlight. Set `.Margin .bar{--curve:0px}`."
+      ]
+    },
+    {
+      "id": "codex-rail-riced",
+      "layout": "Rail",
+      "style": "Riced",
+      "name": "Transit",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5 },
+      "min": 9,
+      "verdict": "The route map now reads as one line from the first stop to the front app, with a true 36 px station and a clock block inside the rail; two of its panels are misaligned.",
+      "fixes": [
+        "Polish: `.Transit .panel .result{flex-direction:row-reverse;justify-content:space-between}` is meant to put the dial on the right, but the Clock and Front app panels have no dial, so \"09:41\", \"Ghostty\" and \"No windows\" are pushed to the right edge above a left-aligned caption. Scope it: `.Transit .panel .result:has(.glyph)`.",
+        "Nit, polish: while the station travels, the icon under it is violet (#300089, white in `mix-blend-mode:difference` over #cfff76) and stays so for up to 150 ms after it lands (lands 127 ms, `.moving` cleared 277 ms). Set the target icon to `--active` directly with an 80 ms colour transition.",
+        "Nit, usability: an occupancy node at `bottom:-2px` sits midway between two stops. Move it to `bottom:2px` so it belongs to the stop above it, or say in the Markers row that a node below a stop means that stop has windows."
+      ]
+    }
+  ],
+  "page": {
+    "scores": { "visualAppeal": 9.5, "polish": 9.5, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9, "easeOfUse": 9.5 },
+    "fixes": [
+      "Usability: at 820 px and below the wallpaper toggle buttons are 36 x 16 px. The label is hidden, so the button collapses to its 16 px icon. Set `.toggle button{height:32px}`.",
+      "Spec: Folio, Porcelain, Pinpoint and Margin switch to a second palette with the wallpaper, and Eclipse changes its hairline, but New fields lists only `palette = Hex[4]`. Name the pairing a preset would need, for example `paletteDark = Hex[4]` and `appearance = \"auto\"`.",
+      "Shared: `.moving button{color:white;mix-blend-mode:difference}` is right for Eclipse (white disc, black ink) and Folio, but gives off-palette ink on a coloured marker: blue on Overdrive, maroon on Lagoon, violet on Transit, dark green on Sakura. See each design.",
+      "Coverage is still the minimum: one Minimal and one Riced per layout, 12 designs. That meets the brief; a third option is optional.",
+      "Works, checked again: sticky nav with current-layout highlight, `?light`, no horizontal page scroll at a true 390 px (scrollWidth 390), stacked close-ups, panels inside the viewport at 390 px, arrow keys between Workspaces, Escape closes a panel and returns focus, no animation under reduced motion, the enlarged desktop view and its Escape, no layout shift on a switch, and the marker lands exactly on its slot after a rapid 5, 2, 4, 1 sequence."
+    ]
+  },
+  "summary": "3 of 12 designs reach 9.5 in every category: Porcelain, Pebble and Pinpoint. The other nine sit at a minimum of 9, each held back by one or two visible flaws. Every round 1 fix landed, including the shared ones: no marker overshoots or leaves its surface any more (0 px in all 12, was up to 123 px), each panel speaks its design's language, Workspace 5 has a real empty state, readings sit on whole pixels, and the four light designs have dark palettes."
+}

@@ -1,0 +1,158 @@
+{
+  "round": 1,
+  "designer": "codex",
+  "ai": {
+    "scores": {
+      "visualAppeal": 9,
+      "polish": 9,
+      "cohesiveness": 9,
+      "cleanliness": 9.5,
+      "usability": 8.5,
+      "easeOfUse": 8.5
+    },
+    "fixes": [
+      "Visual appeal: the section shows one default panel and two capsules. Add a row of four small panels under the essay in #codex-ai for the stale, 429, needs-sign-in and not-configured treatments; today they only exist inside each theme's collapsed 'AI usage · checks, sign-in and settings' fold, so the rethink looks thinner than it is.",
+      "Polish: panels.js usage(): the note reads '12% behind pace · runs out at 16:40', but the session resets at 11:51 (09:41 + 2 h 10 min), so a 16:40 run-out is after the reset and contradicts the warning. Use the brief's corrected value and say the gap: 'Runs out at 11:20, 31 min before the 11:51 reset'.",
+      "Polish: bars.js aiCap(): the reset <small> is attached to the first account (`!i`), not to the account with the lowest balance. Compute the tightest account and put the reset time on that item, so the claim 'the tightest balance carries its reset time' holds for any data.",
+      "Cohesiveness: the pace language (tick, 'behind pace') exists only in the panel. Carry it into the capsule: when the shown limit is behind pace, tone that item's percentage with var(--warn) and put the run-out time in its tooltip and aria-label, in both modes.",
+      "Usability: neither capsule mode names the limit it shows. In Lowest balance, change the <small> from '2h 10m' to '5 h · 2h 10m' (or 'wk'), and add the limit name to each By provider item's title; on rails keep it in the tooltip.",
+      "Usability: add a one-line summary under the panel title, for example 'Closest: Claude session · 58% left · resets 11:51', and order the account sections by urgency (behind pace first, then lowest left). Give the 'Resets in' cell the absolute reset time as its title.",
+      "Ease of use: usage('signin') and usage('error') print 'Sign in with Claude Code to check limits.' and 'Reconnect Work on the Workspace bar page to check limits.' as plain text. Make 'Workspace bar page' the same button.link[data-settings] the not-configured state uses, or add a Reconnect button in the account row, so each trouble state has something to tap.",
+      "Ease of use: in Porcelain, Solstice and Transit the meter fill ends in a knob (.track i:after) and also carries the pace tick, so an AI meter has two marks (at 100% with pace 96% they touch). On .limit .track i:after set display:none so the tick is the only mark and its 'Even pace' legend stays unambiguous."
+    ]
+  },
+  "themes": [
+    {
+      "id": "codex-folio",
+      "name": "Folio",
+      "style": "Minimal",
+      "scores": {
+        "visualAppeal": 9,
+        "polish": 8.5,
+        "cohesiveness": 9.5,
+        "cleanliness": 9.5,
+        "usability": 9,
+        "easeOfUse": 9
+      },
+      "min": 8.5,
+      "verdict": "The most complete theme on the page: an editorial strip whose ink tab, serif readings and ridge wallpapers read as one object on every edge, held back by a handful of small finishing flaws.",
+      "missing": [],
+      "fixes": [
+        "Visual appeal: on Left and Right, .bar.rail{justify-content:space-between} leaves two empty stretches of 120 to 250 px between the Workspace column, the app and AI stack, and the readings, so a 40 px strip reads as three unrelated stacks. Pack .start directly under .slots with a 12 px gap and a 1 px var(--line) rule, and keep only .end at the far end.",
+        "Polish: .replace .notice{height:var(--h)} is 28 px inside the 32 px notched bar and keeps the panel box-shadow and radius, so the 'in the bar' layout notice floats over the strip instead of sitting in it. On .notched set height:max(32px,var(--h)), and for Folio remove box-shadow and border-radius on .replace .notice.",
+        "Polish: .stack i and .breakdown div use .t1 to .t3, which map to --ok, --warn and --bad, so Wired is green, Compressed amber and Cached files alarm red in the Memory panel (and Slack's tile is red in the Overview thumbnails). Status colours must stay for status. Give Folio four ink tints instead: color-mix(in srgb,var(--ink) 85%, 60%, 40% and 22%, var(--base)).",
+        "Polish: .rail [data-open=ai].lowest .balance>span and >small are 9 px; PANELS.md asks for 10 to 11 px on rails. Set both to 10 px and move the 'Claude' label to the tooltip if three lines no longer fit 36 px.",
+        "Polish: .rail .barError{top:32%} is a fixed offset that clears the front app icon here only by chance (it collides in Porcelain and Solstice). Put the error in flow as the first item of .start.",
+        "Usability: capsules are 26 px tall in a 28 px strip and the By provider item is 12 px with an 11 px reset time. Set .cap{min-height:100%} so the whole strip height is the target, and raise .balance small to 12 px.",
+        "Usability: .Folio .notched .slots{--slot:68px!important} has no overflow rule, so a Workspace name longer than 'Writing' will spill into its neighbour beside the camera. Add overflow:hidden; text-overflow:ellipsis; white-space:nowrap on the name and keep the full name in the tooltip.",
+        "Ease of use: every tap on 'Open Activity Monitor ↗' appends the alert \"Couldn't open Activity Monitor.\", so the button always looks broken. Keep that alert in the states sheet only; in the live panel just show the pressed state."
+      ]
+    },
+    {
+      "id": "codex-porcelain",
+      "name": "Porcelain",
+      "style": "Minimal",
+      "scores": {
+        "visualAppeal": 9,
+        "polish": 7,
+        "cohesiveness": 9,
+        "cleanliness": 9.5,
+        "usability": 8.5,
+        "easeOfUse": 9
+      },
+      "min": 7,
+      "verdict": "A calm frosted card with a lovely ring motif that runs from the marker through the meters to the calendar, but the rail error collides with the front app and the card sits awkwardly behind the camera.",
+      "missing": [
+        "Wrong: bar error on Left and Right rails, both displays. The warning icon (.rail .barError{top:32%}) is drawn on top of the front app icon; see shots/review-r1-rail-error.jpg. Polish is capped at 7."
+      ],
+      "fixes": [
+        "Polish (cap): .rail .barError is absolutely placed at top:32% and lands on .front. Put the error in flow as the first child of .start, or hide .front while it shows, as the horizontal bar already does with .bar:has(.barError) .start{visibility:hidden}.",
+        "Polish and cohesiveness: on the notched top the card floats at top:8px, so the 32 px camera housing cuts 24 px into a 36 px card and leaves a 12 px lip under it with 8 px slivers of wallpaper either side (shots/review-r1-notch.jpg). On .Porcelain .bar.notched use top:0; height:44px; border-radius:0 0 11px 11px so the card hangs from the screen edge and frames the camera, or split it into two cards that end 8 px from the camera.",
+        "Polish: the same status-colour reuse as Folio. .stack i.t1 to .t3 and the app tiles use --ok, --warn and --bad; give Porcelain four glaze tints of var(--detail) instead so Cached files is not red.",
+        "Polish: .rail [data-open=ai].lowest text is 9 px; raise to 10 px.",
+        "Visual appeal: the current marker is a 1.5 px ring over an 8% fill; on Celadon it almost disappears against the pale card. Raise the fill to color-mix(in srgb,var(--ink) 14%,transparent) and the current number to font-weight 650 so the ring has presence without colour.",
+        "Usability: Current (solid ring) and Showing on another display (dashed ring, .Porcelain .slots .elsewhere) are the same shape and size, so the two states need a second look. Keep the ring for Current only and mark Showing with a 1 px underline or a small corner tick.",
+        "Usability: the occupied dot is 4 px at 65% opacity to the right of the number (.Porcelain .slots [data-w]:after{right:7px}), so '2 •' reads as punctuation. Move it under the number (bottom:3px; right:auto) at full opacity.",
+        "Ease of use: 'Open Activity Monitor ↗' always shows the failure alert when tapped; show it only in the states sheet."
+      ]
+    },
+    {
+      "id": "codex-solstice",
+      "name": "Solstice",
+      "style": "Riced",
+      "scores": {
+        "visualAppeal": 9.5,
+        "polish": 7,
+        "cohesiveness": 9,
+        "cleanliness": 9,
+        "usability": 7,
+        "easeOfUse": 8
+      },
+      "min": 7,
+      "verdict": "The one you would screenshot: a sun travelling between stars over two striking lake wallpapers. But the compact pill was never fitted with its own error, notice and Bench states, which cover its neighbours, and its Workspaces carry no numbers.",
+      "missing": [
+        "Wrong: bar error on the pill (External Top and Bottom, MacBook Bottom). .barError{left:0;max-width:46%} is 308 to 331 px wide in a 674 to 768 px pill and covers Workspaces 1 to 4, including the current sun; see shots/review-r1-solstice-overlaps.jpg. Usability and polish are capped at 7.",
+        "Wrong: 'In the bar' layout notice. .replace .notice is 205 px wide (190 px beside the camera), wider than the 160 px star track and centred on the display, so it covers CPU and Memory on External and MacBook Bottom, and the AI capsule on MacBook Top.",
+        "Wrong: Bench progress in the notch sleeve (MacBook Top). .sleeve .bench{width:530px} hangs from y 0 over a pill that floats at y 10 to 48 and covers the AI, CPU and Memory capsules while a Bench runs.",
+        "Wrong: bar error on Left and Right rails, both displays. The warning icon overlaps the front app icon."
+      ],
+      "fixes": [
+        "Polish and usability (cap): make the error a child of .start sized to that zone (max-width:100%; overflow:hidden; text-overflow:ellipsis; full text in the title), never positioned over .slots. On a pill there is no room for a sentence, so show the icon and the first words only.",
+        "Polish (cap): render the 'in the bar' notice inside .slots, replacing the buttons at the track's own width (about 160 px; 96 px left of the camera), not as a 205 px overlay centred on the display.",
+        "Polish and cohesiveness (cap): a Pill has no notch sleeve. On the notched top use the stem form under the pill for Bench progress, as on the external display, or keep the ears inside the pill and limit the chin to the width between the AI and CPU capsules.",
+        "Polish (cap): put the rail error in flow in .start, as for Porcelain.",
+        "Polish: on the notched top the pill stretches to 1078 px (1126 px in By provider mode) and its top edge runs behind the camera, which is no longer 'one compact pill'. Split it into two pills that end 8 px either side of the camera (left: app, AI, Workspaces 1 to 3; right: 4 and 5, readings, clock), each border-radius:19px, and say so in the spec.",
+        "Polish: .rail [data-open=ai].lowest text is 9 px; raise to 10 px.",
+        "Usability and ease of use: slots() gives Solstice icon('star') with the number in small.shortcut, shown only on hover or focus, so on touch and at a glance Workspaces 2, 3 and 4 are identical stars and ⌥3 means counting. Keep the sun for Current, but draw the position numeral (11 px, var(--detail)) for the others with the star as a 6 px mark above it; keep the hollow ring for Empty.",
+        "Cleanliness: the pill has four solid accents in 670 px: amber sun, lilac stars, green battery and a filled violet clock. Make the clock a tint (.Solstice .cap[data-open=clock]{background:color-mix(in srgb,var(--detail) 22%,transparent);color:var(--ink)}) so the sun is the only solid shape.",
+        "Cohesiveness: the capsule fixtures on the states sheet draw a plain '09:41' and no clock pill, and the Bench and notice surfaces are the generic panel. Draw them with the theme's own capsule and pill treatments so the states sheet shows Solstice, not the shared skeleton."
+      ]
+    },
+    {
+      "id": "codex-transit",
+      "name": "Transit",
+      "style": "Riced",
+      "scores": {
+        "visualAppeal": 9,
+        "polish": 8.5,
+        "cohesiveness": 9.5,
+        "cleanliness": 9,
+        "usability": 8.5,
+        "easeOfUse": 8.5
+      },
+      "min": 8.5,
+      "verdict": "A confident metro map that carries its route line from the rail into every panel and both wallpapers, with loose ends on the horizontal bar and Workspaces that give up their numbers for icons.",
+      "missing": [],
+      "fixes": [
+        "Visual appeal: First train puts near-black towers at 42 to 100% opacity on a #d5fc72 to white sky, which is harsher than the mint bar it is meant to introduce. In print() for i===11 with light, lower the tower opacity to .3 + .15*j and mix the sky's glow stop 40% toward #fff so it reads as a morning.",
+        "Polish: on the notched top, .slots.split:after{width:var(--slot)} balances the split, but .Transit .slots:before{inset:50% 16px auto} draws the route across it, so the line runs about 30 px past the Music station to nowhere while the left end stops at Code (shots/review-r1-notch.jpg). On .Transit .slots.split:before set right:calc(var(--slot) + 16px), or end both sides in a terminus cap.",
+        "Polish: .Transit .horizontal .slots [data-w]:after{bottom:0} puts the occupied dot on the bottom edge of the 40 px strip with no clearance. Use bottom:3px and reduce .icon margin-bottom to 2px.",
+        "Polish: .Transit .glyph .icon is 12 px with a 1.8 stroke inside a 22 px dial, so the CPU and Memory glyphs fill in. Use a 26 px dial with a 14 px glyph at stroke-width 1.5, or drop the glyph inside the dial and keep it in the panel title.",
+        "Polish: .rail [data-open=ai].lowest text is 9 px; raise to 10 px. The 'Narrow · Windows' fixture on the states sheet draws plain CPU and Memory icons without the dials the live bar has.",
+        "Cleanliness: the horizontal bar has two solid lime shapes, the current station and a clock pill that also holds the date. Make the clock an outline (.Transit .cap[data-open=clock]{background:none;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--accent)}) so the current station is the only solid.",
+        "Usability: slots() shows a Workspace icon and hides the number until hover or focus, and the spec does not say what a Workspace without an icon shows. Always draw the position as a 9 px numeral badge at the station's lower right (in place of the occupied dot, which can become a filled badge), and state that a Workspace with no workspaceIcons entry shows its number.",
+        "Ease of use: with numbers hidden, ⌥1 to ⌥5 cannot be learned from the bar, and hover does not exist on touch; the badge above fixes both. 'Open Activity Monitor ↗' always shows the failure alert when tapped; show it only in the states sheet."
+      ]
+    }
+  ],
+  "page": {
+    "scores": {
+      "visualAppeal": 9,
+      "polish": 8.5,
+      "cohesiveness": 9,
+      "cleanliness": 9,
+      "usability": 8,
+      "easeOfUse": 8
+    },
+    "fixes": [
+      "Usability: at 390 px .scene scales to 0.243, so a capsule in the live desktop is 16 × 6 px and a panel opened there is 92 px wide (shots/review-r1-phone-panels.jpg). The edge, display and anchoring controls cannot be judged on a phone. Under 720 px, open panels from the scaled scene as the position:fixed real-size popup the close-ups already use, and change the helper text to say that readings are tapped in 'Actual size'.",
+      "Usability: crops() calls bar(t,edge,false), so only the narrow External bar appears at real size. Add a notched MacBook top close-up (the .slice:has(.notched){min-width:1400px} rule is already there) so the camera treatment and the full capsules (front app name, Memory percentage, date) can be judged at real size.",
+      "Polish: settings() renders a native checkbox, default <details> markers and the gallery's dark .control inside a themed panel. Style it with the theme tokens or remove it; it is not part of the bar.",
+      "Polish: the capsule fixtures (.sampleBar) are generic and drop theme treatments such as Transit's dials and the Solstice and Transit clock pills.",
+      "Cohesiveness and cleanliness: all four state folds and the spec are collapsed by default, so the states sheet looks like nine small bars until expanded. Open the first fold by default and add one 'Expand all' control per theme.",
+      "Ease of use: .jump a targets are 19 px tall; add padding:10px 0. 'Try a state' hides Bench, notice and error demos in a disclosure; show them as a visible row of buttons under the live desktop.",
+      "Visual appeal: the four theme sections share one identical page skeleton with only the screen changing; give each lead a full-width bare wallpaper band so the theme's colour story opens its section."
+    ]
+  },
+  "summary": "Codex delivered all of PANELS.md in every theme: nothing is missing, every edge renders on both displays with no capsule under the camera, panels anchor correctly on all 32 edge and display combinations, the calendar pages through real months, and each theme has two strong procedural wallpapers. No theme reaches 9.5 in every category. Folio and Transit sit at 8.5 on finishing detail; Porcelain is capped at 7 by a rail error that collides with the front app; Solstice, the best-looking, is capped at 7 because its bar error, in-bar notice and notch Bench cover neighbouring capsules and Workspaces on the compact pill. The AI rethink is clean but modest."
+}

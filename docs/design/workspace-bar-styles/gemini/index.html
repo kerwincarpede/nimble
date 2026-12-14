@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nimble Workspace Bar Styles — Gemini Designs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..700&family=Geist:wght@400..800&family=Instrument+Sans:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top-nav">
+    <div class="top-nav-inner">
+      <a class="nav-brand" href="#top" aria-label="Nimble Workspace bar styles home">
+        <svg width="22" height="22" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+          <rect x="14" y="16" width="42" height="88" rx="11" fill="#eef0f6" />
+          <rect x="64" y="64" width="42" height="40" rx="11" fill="#eef0f6" fill-opacity="0.34" />
+          <g transform="translate(6 -7) rotate(-13 85 36)">
+            <rect x="64" y="16" width="42" height="40" rx="11" fill="#8297ff" />
+          </g>
+        </svg>
+        <span class="nav-brand-title">Nimble Bar Styles</span>
+        <span class="nav-brand-sub">Gemini · 12 Designs</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Jump to bar layout">
+        <a class="nav-link is-active" href="#layout-nimble">Nimble</a>
+        <a class="nav-link" href="#layout-strip">Strip</a>
+        <a class="nav-link" href="#layout-card">Card</a>
+        <a class="nav-link" href="#layout-islands">Islands</a>
+        <a class="nav-link" href="#layout-pill">Pill</a>
+        <a class="nav-link" href="#layout-rail">Rail</a>
+      </nav>
+
+      <div class="nav-actions">
+        <div class="pill-toggle" role="group" aria-label="Global desktop wallpaper">
+          <button type="button" id="global-wp-dark" aria-pressed="true" title="Dark desktop wallpaper">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.2 10.2A5.8 5.8 0 0 1 5.8 2.8a5.8 5.8 0 1 0 7.4 7.4Z"/></svg>
+            Dark
+          </button>
+          <button type="button" id="global-wp-light" aria-pressed="false" title="Light desktop wallpaper">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>
+            Light
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="page-shell">
+    <section class="hero">
+      <div class="hero-eyebrow">
+        <span>Antigravity (Gemini)</span>
+        <span class="eyebrow-sep" aria-hidden="true">/</span>
+        <span>6 Layouts · 6 Minimal · 6 Riced</span>
+      </div>
+      <h1>Twelve cohesive looks for the Nimble Workspace bar.</h1>
+      <p class="hero-lead">
+        Each layout pairs a calm, architectural <strong>Minimal</strong> edition that disappears into the display with an expressive <strong>Riced</strong> edition built to sit alongside the best Waybar, Quickshell, and SketchyBar desktops. Every bar below is live—tap Workspaces to test motion and zero layout shift, or tap any reading to open its panel.
+      </p>
+      <div class="hero-chips">
+        <span class="hero-chip"><strong>Workspaces</strong> 1 Code (current) · 2–4 occupied · 5 empty</span>
+        <span class="hero-chip"><strong>Front app</strong> Ghostty · nimble — zsh</span>
+        <span class="hero-chip"><strong>Readings</strong> CPU 23% · Mem 61% · Bat 84% charging · Vol 40% · Mon 14 Dec 09:41 · Claude 42%</span>
+      </div>
+    </section>
+
+    <section class="layout-group" id="layout-nimble">
+      <div class="layout-group-head">
+        <h2 class="layout-group-title"><span class="layout-group-index">01</span> Nimble</h2>
+        <p class="layout-group-desc">Capsules flanking the MacBook camera notch with Workspaces wrapped in the notch sleeve, plus no-notch tab and side variants.</p>
+      </div>
+      <div class="designs-stack">
+        <article class="design-card" id="gemini-nimble-minimal" data-design-id="gemini-nimble-minimal"></article>
+        <article class="design-card" id="gemini-nimble-riced" data-design-id="gemini-nimble-riced"></article>
+      </div>
+    </section>
+
+    <section class="layout-group" id="layout-strip">
+      <div class="layout-group-head">
+        <h2 class="layout-group-title"><span class="layout-group-index">02</span> Strip</h2>
+        <p class="layout-group-desc">Solid full-span panel edge to edge, 28–30 px high, top or bottom.</p>
+      </div>
+      <div class="designs-stack">
+        <article class="design-card" id="gemini-strip-minimal" data-design-id="gemini-strip-minimal"></article>
+        <article class="design-card" id="gemini-strip-riced" data-design-id="gemini-strip-riced"></article>
+      </div>
+    </section>
+
+    <section class="layout-group" id="layout-card">
+      <div class="layout-group-head">
+        <h2 class="layout-group-title"><span class="layout-group-index">03</span> Card</h2>
+        <p class="layout-group-desc">One floating rounded bar inset 8 px from the edge, 36–38 px high, top or bottom.</p>
+      </div>
+      <div class="designs-stack">
+        <article class="design-card" id="gemini-card-minimal" data-design-id="gemini-card-minimal"></article>
+        <article class="design-card" id="gemini-card-riced" data-design-id="gemini-card-riced"></article>
+      </div>
+    </section>
+
+    <section class="layout-group" id="layout-islands">
+      <div class="layout-group-head">
+        <h2 class="layout-group-title"><span class="layout-group-index">04</span> Islands</h2>
+        <p class="layout-group-desc">No bar surface—three floating groups: Workspaces &amp; front app (left), clock (centre), readings (right).</p>
+      </div>
+      <div class="designs-stack">
+        <article class="design-card" id="gemini-islands-minimal" data-design-id="gemini-islands-minimal"></article>
+        <article class="design-card" id="gemini-islands-riced" data-design-id="gemini-islands-riced"></article>
+      </div>
+    </section>
+
+    <section class="layout-group" id="layout-pill">
+      <div class="layout-group-head">
+        <h2 class="layout-group-title"><span class="layout-group-index">05</span> Pill</h2>
+        <p class="layout-group-desc">One compact centred pill sized to its content: Workspaces, clock, and AI usage.</p>
+      </div>
+      <div class="designs-stack">
+        <article class="design-card" id="gemini-pill-minimal" data-design-id="gemini-pill-minimal"></article>
+        <article class="design-card" id="gemini-pill-riced" data-design-id="gemini-pill-riced"></article>
+      </div>
+    </section>
+
+    <section class="layout-group" id="layout-rail">
+      <div class="layout-group-head">
+        <h2 class="layout-group-title"><span class="layout-group-index">06</span> Rail</h2>
+        <p class="layout-group-desc">A vertical column down one side, 44–48 px wide: Workspaces top, front app middle, readings and stacked clock bottom.</p>
+      </div>
+      <div class="designs-stack">
+        <article class="design-card" id="gemini-rail-minimal" data-design-id="gemini-rail-minimal"></article>
+        <article class="design-card" id="gemini-rail-riced" data-design-id="gemini-rail-riced"></article>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+<a class="hub-back" href="../index.html" id="hub-back" aria-label="All Workspace bar styles">← All styles</a>
+<style>
+.hub-back{position:fixed;z-index:2147483000;left:calc(12px + env(safe-area-inset-left,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;font:600 13px/1 "Geist",system-ui,sans-serif;color:#eceef3;background:rgba(18,20,26,.82);border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 20px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);text-decoration:none}
+.hub-back:focus-visible{outline:2px solid #8297ff;outline-offset:2px}
+</style>
+<script>
+if(location.protocol==="file:"){document.getElementById("hub-back").remove();}else document.getElementById("hub-back").addEventListener("click",function(e){try{if(document.referrer&&new URL(document.referrer).origin===location.origin&&history.length>1){e.preventDefault();history.back();}}catch(_){}});
+</script>
+</body>
+</html>

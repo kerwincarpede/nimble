@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workspace bar · Nimble / Codex</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;450;500;550;600;650;700&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="gallery.css">
+<link rel="stylesheet" href="windows.css"><link rel="stylesheet" href="panels.css"><link rel="stylesheet" href="bars.css"></head>
+<body>
+<header><div class="wrap">
+<div class="brand"><svg viewBox="0 0 120 120" width="28" height="28" aria-hidden="true"><rect x="14" y="16" width="42" height="88" rx="11" fill="currentColor"/><rect x="64" y="64" width="42" height="40" rx="11" fill="currentColor" opacity=".34"/><rect x="70" y="9" width="42" height="40" rx="11" transform="rotate(-13 91 29)" fill="#8297ff"/></svg>Workspace bar <small>Codex</small></div>
+<nav aria-label="Themes"></nav></div></header>
+<main class="wrap"></main>
+<script src="art.js"></script><script src="windows.js"></script>
+<script src="panels.js"></script><script src="bars.js"></script>
+<script src="gallery.js"></script><script src="interaction.js"></script>
+<a class="hub-back" href="../../index.html" id="hub-back" aria-label="All Workspace bar styles">← All styles</a>
+<style>
+.hub-back{position:fixed;z-index:2147483000;left:calc(12px + env(safe-area-inset-left,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;font:600 13px/1 "Geist",system-ui,sans-serif;color:#eceef3;background:rgba(18,20,26,.82);border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 20px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);text-decoration:none}
+.hub-back:focus-visible{outline:2px solid #8297ff;outline-offset:2px}
+</style>
+<script>
+if(location.protocol==="file:"){document.getElementById("hub-back").remove();}else document.getElementById("hub-back").addEventListener("click",function(e){try{if(document.referrer&&new URL(document.referrer).origin===location.origin&&history.length>1){e.preventDefault();history.back();}}catch(_){}});
+</script>
+</body></html>

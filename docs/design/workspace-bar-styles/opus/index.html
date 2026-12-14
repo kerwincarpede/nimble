@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workspace bar styles · Opus</title>
+  <meta name="description" content="Twelve Workspace bar designs for Nimble, a Minimal and a Riced one for each of the six layouts.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..700&family=Instrument+Sans:wght@400..700&family=IBM+Plex+Mono:wght@400;500&family=JetBrains+Mono:wght@400..800&family=Space+Grotesk:wght@400..700&display=swap">
+  <script>
+    /* Headless Chrome cannot make a window narrower than 500 px, so a 390 px
+       review screenshot would crop a 500 px layout. When it reports exactly
+       500, lay the page out at 390 so the screenshot shows the phone view. */
+    if (/HeadlessChrome/.test(navigator.userAgent) && innerWidth === 500) document.documentElement.classList.add('as-phone');
+  </script>
+  <link rel="stylesheet" href="page.css">
+  <link rel="stylesheet" href="scene.css">
+  <link rel="stylesheet" href="bars.css">
+  <link rel="stylesheet" href="designs.css">
+</head>
+<body>
+  <nav class="top" aria-label="Layouts">
+    <div class="top-in">
+      <a class="brand" href="#top" aria-label="Top of the page"><span class="brand-mark"></span></a>
+      <div class="nav-links">
+        <a href="#nimble">Nimble</a><a href="#strip">Strip</a><a href="#card">Card</a><a href="#islands">Islands</a><a href="#pill">Pill</a><a href="#rail">Rail</a>
+      </div>
+      <div class="seg global-seg" role="group" aria-label="Wallpaper for every design">
+        <button type="button" data-mode="dark" aria-pressed="true" aria-label="Dark wallpapers"><svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.25 9.6A5.5 5.5 0 0 1 6.4 2.75a5.5 5.5 0 1 0 6.85 6.85z"/></svg></button>
+        <button type="button" data-mode="light" aria-pressed="false" aria-label="Light wallpapers"><svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.75"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.05 1.05M11.55 11.55l1.05 1.05M3.4 12.6l1.05-1.05M11.55 4.45l1.05-1.05"/></svg></button>
+      </div>
+    </div>
+  </nav>
+
+  <header class="page-intro" id="top">
+    <p class="eyebrow">Nimble · Workspace bar styles · Claude Opus</p>
+    <h1>Twelve bars, two moods each layout</h1>
+    <p class="lede">For each of the six layouts there is a <b>Minimal</b> design that disappears and a <b>Riced</b> one you would post. Every close-up is at real size: tap a Workspace to switch, tap the front app or a reading to open its panel. The moon and sun switch every design between a dark and a light desktop; each design also has its own switch.</p>
+    <dl class="legend">
+      <div><dt>Current</dt><dd>Always a filled or lit marker that moves to the Workspace you pick.</dd></div>
+      <div><dt>Occupied</dt><dd>Bright label, plus a small dot or glyph where the design has room.</dd></div>
+      <div><dt>Empty</dt><dd>Dim label, no dot. Workspace 5 is empty in every design.</dd></div>
+    </dl>
+  </header>
+
+  <main id="designs"></main>
+
+  <footer class="foot">
+    <p>Drawn for Nimble by Claude Opus. Wallpapers are CSS gradients and inline SVG; icons are drawn for this page. Under Reduce motion every move is instant.</p>
+  </footer>
+
+  <noscript><p class="noscript">This page draws its designs with JavaScript.</p></noscript>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+<a class="hub-back" href="../index.html" id="hub-back" aria-label="All Workspace bar styles">← All styles</a>
+<style>
+.hub-back{position:fixed;z-index:2147483000;left:calc(12px + env(safe-area-inset-left,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;font:600 13px/1 "Geist",system-ui,sans-serif;color:#eceef3;background:rgba(18,20,26,.82);border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 20px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);text-decoration:none}
+.hub-back:focus-visible{outline:2px solid #8297ff;outline-offset:2px}
+</style>
+<script>
+if(location.protocol==="file:"){document.getElementById("hub-back").remove();}else document.getElementById("hub-back").addEventListener("click",function(e){try{if(document.referrer&&new URL(document.referrer).origin===location.origin&&history.length>1){e.preventDefault();history.back();}}catch(_){}});
+</script>
+</body>
+</html>
