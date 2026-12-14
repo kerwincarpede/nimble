@@ -82,6 +82,15 @@ describe("Theme wallpapers on the Workspace bar page", () => {
     expect(wallpaperAppearance()).toBe("dark");
   });
 
+  it("offers Save image beside Use wallpaper where the wallpaper lasts until the session restarts", async () => {
+    const user = userEvent.setup();
+    const { toast } = show({ theme_wallpaper_targets: () => ({ canSet: true, untilRestart: true, displays: DISPLAYS }), theme_wallpaper_use: () => null });
+    await user.click(await within(tile("Sandstone")).findByRole("button", { name: "Use wallpaper" }));
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledWith(
+      "Sandstone is the wallpaper on every display until the session restarts. Save the image to keep it.", "ok"));
+    expect(within(tile("Sandstone")).getByRole("button", { name: "Save image" })).toBeEnabled();
+  });
+
   it("offers only Save image where Nimble can't set the wallpaper", async () => {
     const user = userEvent.setup();
     const { toast } = show({

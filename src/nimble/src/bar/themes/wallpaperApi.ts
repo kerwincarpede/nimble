@@ -4,6 +4,8 @@ import { wallpaperFile, wallpaperSvg } from "./wallpapers";
 export interface WallpaperTargets {
   /** Use wallpaper works on this system; otherwise Save image is offered. */
   canSet: boolean;
+  /** What Nimble sets lasts until the session restarts (Sway, Hyprland), so Save image is offered too. */
+  untilRestart?: boolean;
   /** Each display's size in pixels, largest first. */
   displays: { width: number; height: number }[];
 }

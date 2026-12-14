@@ -163,7 +163,16 @@ Monolith and Ember come with wallpapers made for them. With either theme chosen,
 | **Ember** | **Dusk dunes** (dark) | A low sun behind five ridges of dune, with heat streaks on the bar's own slant. |
 | **Ember** | **Sandstone** (light) | The same dunes at noon: bleached apricot ridges under a pale sun. |
 
-Nimble draws each wallpaper at each display's own resolution, so it stays sharp. **Use wallpaper** sets it on every display on macOS, Windows, GNOME, KDE Plasma, Sway and Hyprland. On Hyprland, hyprpaper must be running. Elsewhere, or when setting it fails, **Save image** asks where to save a PNG drawn for your largest display, for you to set in your system settings. Nimble keeps the images it draws in its data folder, in `wallpapers`.
+Nimble draws each wallpaper at each display's own resolution. **Use wallpaper** sets it on every display on macOS, Windows, GNOME, KDE Plasma, Sway and Hyprland, and what happens depends on the system:
+
+| System | What **Use wallpaper** does |
+| --- | --- |
+| **macOS** | Gives each display the image drawn for its size, on the current Space only. Other Spaces keep their wallpaper. |
+| **Windows**, **GNOME** and **KDE Plasma** | Sets the image drawn for your largest display on every display, scaled to fit each one. It stays after you sign out. |
+| **Sway** | Sets the image drawn for your largest display on every display, scaled to fill each one. It lasts until the session restarts. |
+| **Hyprland** | Sets the image drawn for your largest display on every display through hyprpaper, which must be running, and unloads the images hyprpaper no longer shows. It lasts until the session restarts. |
+
+To keep a wallpaper on Sway or Hyprland, use **Save image** and add the file to your own Sway or hyprpaper config. Nimble doesn't change your config files. On other systems, or when setting it fails, **Save image** asks where to save a PNG drawn for your largest display, for you to set in your system settings. Nimble keeps the images it draws in its data folder, in `wallpapers`.
 
 Once you use or save a theme wallpaper, Monolith and Ember draw their bar and panels with the light or dark text made for it, whatever your system's appearance. A wallpaper you set outside Nimble doesn't change this.
 

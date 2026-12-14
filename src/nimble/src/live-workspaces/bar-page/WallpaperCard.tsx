@@ -14,8 +14,8 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 
 /**
  * The theme's own wallpapers. Use wallpaper draws one for each display and
- * sets it; Save image is offered where Nimble can't set it, or when setting
- * fails. The bar's ink follows the wallpaper chosen here.
+ * sets it; Save image is offered where Nimble can't set it, where what it
+ * sets lasts only until the session restarts, or when setting fails. The bar's ink follows the wallpaper chosen here.
  */
 export default function WallpaperCard({ theme, size }: { theme: Theme; size: [number, number] }) {
   const toast = useToast();
@@ -45,7 +45,9 @@ export default function WallpaperCard({ theme, size }: { theme: Theme; size: [nu
         delete rest[wallpaper.id];
         return rest;
       });
-      toast(`${wallpaper.name} is the wallpaper on every display.`, "ok");
+      toast(targets?.untilRestart
+        ? `${wallpaper.name} is the wallpaper on every display until the session restarts. Save the image to keep it.`
+        : `${wallpaper.name} is the wallpaper on every display.`, "ok");
     } catch (error) {
       setFailed((all) => ({ ...all, [wallpaper.id]: reason(error) }));
     } finally {
@@ -78,6 +80,7 @@ export default function WallpaperCard({ theme, size }: { theme: Theme; size: [nu
         {theme.wallpapers.map((wallpaper) => {
           const problem = failed[wallpaper.id];
           const canSet = targets?.canSet !== false;
+          const offerSave = !canSet || targets?.untilRestart === true || problem !== undefined;
           const working = busy === wallpaper.id;
           return (
             <li key={wallpaper.id} className="bp-wall" data-checked={chosen === wallpaper.id || undefined}>
@@ -92,7 +95,7 @@ export default function WallpaperCard({ theme, size }: { theme: Theme; size: [nu
               <span className="bp-wall-actions">
                 {canSet && <button type="button" className="btn" disabled={busy !== null || targets === null} aria-busy={working || undefined}
                   aria-describedby={`${wallpaper.id}-name`} onClick={() => void use(wallpaper)}>Use wallpaper</button>}
-                {(!canSet || problem) && <button type="button" className="btn" disabled={busy !== null}
+                {offerSave && <button type="button" className="btn" disabled={busy !== null}
                   aria-describedby={`${wallpaper.id}-name`} onClick={() => void save(wallpaper)}>Save image</button>}
               </span>
             </li>

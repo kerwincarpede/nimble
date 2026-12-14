@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, render, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { applyCss } from "../../test/css";
@@ -79,6 +80,57 @@ describe("Bar ink and the chosen wallpaper", () => {
       expect(tokens.getPropertyValue("--p-ink").trim()).toBe("var(--bar-ink)");
       expect(tokens.getPropertyValue("--p-line")).toMatch(/color-mix\(in oklab, ?var\(--bar-ink\) 14%, ?transparent\)/);
       expect(tokens.getPropertyValue("--p-cur-ink").trim()).toBe("var(--bar-on-accent)");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("switches Ember's high segment to the light palette under a light wallpaper on a dark system", () => {
+    const removeCss = applyCss("src/bar/themes/themes.css");
+    try {
+      const light = main(bar("ember"), "light");
+      expect(getComputedStyle(light).getPropertyValue("--theme-segment-high").trim()).toBe("var(--theme-light-segment-high)");
+      expect(getComputedStyle(light).getPropertyValue("--bar-ink").trim()).toBe("var(--theme-light-ink)");
+      const dark = main(bar("ember"), "dark");
+      expect(getComputedStyle(dark).getPropertyValue("--theme-segment-high").trim()).toBe("var(--theme-dark-segment-high)");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("sets the same tokens for a light wallpaper as for a light system, and as the dark default", () => {
+    const css = readFileSync("src/bar/themes/themes.css", "utf8");
+    const tokens = (block: string) => [...block.matchAll(/(--[\w-]+):/g)].map((m) => m[1]).sort();
+    const body = (start: string) => {
+      const from = css.indexOf("{", css.indexOf(start)) + 1;
+      return css.slice(from, css.indexOf("}", from));
+    };
+    const dark = tokens(body(".workspace-bar.bar-preset[data-skin] {"));
+    const system = tokens(body('.workspace-bar.bar-preset[data-skin]:not([data-appearance="dark"]) {'));
+    const wallpaper = tokens(body('.workspace-bar.bar-preset[data-skin][data-appearance="light"] {'));
+    expect(wallpaper).toEqual(system);
+    expect(dark.filter((name) => name !== "--bar-ui")).toEqual(system);
+  });
+
+  it("gives a glass theme's panels the highlight, edge and lift of the wallpaper's appearance", () => {
+    const removeCss = applyCss("src/bar/panels/panels.css", "src/bar/themes/themes.css");
+    try {
+      const panelIn = (bar: HTMLElement) => {
+        const panel = document.createElement("section");
+        panel.className = "bar-panel";
+        panel.dataset.panel = "cpu";
+        bar.append(panel);
+        return getComputedStyle(panel).boxShadow;
+      };
+      const light = main(bar("monolith"), "light");
+      expect(light).toHaveAttribute("data-bar-theme", "glass");
+      expect(getComputedStyle(light).getPropertyValue("--theme-glass-edge").replace(/\s/g, "")).toBe("rgb(000/10%)");
+      expect(getComputedStyle(light).getPropertyValue("--theme-glass-rim").replace(/\s/g, "")).toBe("rgb(255255255/85%)");
+      expect(panelIn(light)).toContain("var(--theme-glass-rim)");
+      expect(panelIn(light)).toContain("var(--theme-glass-lift)");
+      const dark = main(bar("monolith"), "dark");
+      expect(getComputedStyle(dark).getPropertyValue("--theme-glass-edge")).toMatch(/var\(--glass-edge/);
+      expect(getComputedStyle(dark).getPropertyValue("--theme-glass-lift").replace(/\s/g, "")).toBe("rgb(000/55%)");
     } finally {
       removeCss();
     }

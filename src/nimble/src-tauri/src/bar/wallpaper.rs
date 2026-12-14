@@ -27,6 +27,12 @@ impl Desktop {
     pub fn can_set(self) -> bool {
         self != Desktop::Other
     }
+
+    /// Sway and Hyprland forget a wallpaper set at run time when the session
+    /// restarts, and Nimble leaves their config files alone.
+    pub fn until_restart(self) -> bool {
+        matches!(self, Desktop::Sway | Desktop::Hyprland)
+    }
 }
 
 /// Picks the desktop from the operating system, which session variables are
@@ -73,11 +79,14 @@ pub struct DisplaySize {
 pub struct WallpaperTargets {
     /// Use wallpaper works here; otherwise only Save image is offered.
     pub can_set: bool,
+    /// The wallpaper Nimble sets lasts only until the session restarts, so
+    /// Save image is offered beside Use wallpaper.
+    pub until_restart: bool,
     /// Each connected display's size, largest first, without repeats.
     pub displays: Vec<DisplaySize>,
 }
 
-pub fn targets(can_set: bool, sizes: impl IntoIterator<Item = (u32, u32)>) -> WallpaperTargets {
+pub fn targets(desktop: Desktop, sizes: impl IntoIterator<Item = (u32, u32)>) -> WallpaperTargets {
     let mut displays: Vec<DisplaySize> = sizes
         .into_iter()
         .filter(|&(width, height)| width > 0 && height > 0)
@@ -85,7 +94,11 @@ pub fn targets(can_set: bool, sizes: impl IntoIterator<Item = (u32, u32)>) -> Wa
         .collect();
     displays.sort_by_key(|size| std::cmp::Reverse(u64::from(size.width) * u64::from(size.height)));
     displays.dedup();
-    WallpaperTargets { can_set, displays }
+    WallpaperTargets {
+        can_set: desktop.can_set(),
+        until_restart: desktop.until_restart(),
+        displays,
+    }
 }
 
 /// A wallpaper file name: the wallpaper's ID and its size, such as
@@ -192,6 +205,21 @@ pub fn linux_commands(desktop: Desktop, image: &Path) -> Vec<Vec<String>> {
     }
 }
 
+/// The commands that tidy up once the picture is set: hyprpaper keeps every
+/// image it has loaded in memory, so the ones no display shows any more are
+/// unloaded. They are best effort, as an older hyprpaper may not know them.
+pub fn linux_tidy_commands(desktop: Desktop) -> Vec<Vec<String>> {
+    match desktop {
+        Desktop::Hyprland => vec![
+            ["hyprctl", "hyprpaper", "unload", "unused"]
+                .iter()
+                .map(|word| (*word).to_owned())
+                .collect(),
+        ],
+        _ => Vec::new(),
+    }
+}
+
 /// Runs each command in turn and stops at the first that fails, with what it
 /// printed.
 pub fn run_all(commands: &[Vec<String>]) -> Result<(), String> {
@@ -244,7 +272,7 @@ pub fn theme_wallpaper_targets<R: Runtime>(app: AppHandle<R>) -> WallpaperTarget
         .unwrap_or_default()
         .into_iter()
         .map(|monitor| (monitor.size().width, monitor.size().height));
-    targets(desktop().can_set(), sizes)
+    targets(desktop(), sizes)
 }
 
 /// Keeps a PNG the frontend drew. The body is the image; the header names it.
@@ -300,9 +328,14 @@ pub async fn theme_wallpaper_use<R: Runtime>(
         Desktop::Other => Err("Nimble can’t set the wallpaper on this desktop".into()),
         _ => {
             let image = largest(&images).cloned().unwrap_or_default();
-            tauri::async_runtime::spawn_blocking(move || run_all(&linux_commands(desktop, &image)))
-                .await
-                .map_err(|error| error.to_string())?
+            tauri::async_runtime::spawn_blocking(move || {
+                run_all(&linux_commands(desktop, &image))?;
+                // The picture is set; a failed tidy-up changes nothing the user sees.
+                let _ = run_all(&linux_tidy_commands(desktop));
+                Ok(())
+            })
+            .await
+            .map_err(|error| error.to_string())?
         }
     }
 }
@@ -466,11 +499,17 @@ mod tests {
         assert_eq!(desktop_from("freebsd", none, Some("GNOME")), Desktop::Other);
         assert!(!Desktop::Other.can_set());
         assert!(Desktop::Sway.can_set());
+        assert!(Desktop::Sway.until_restart() && Desktop::Hyprland.until_restart());
+        assert!(!Desktop::Gnome.until_restart() && !Desktop::MacOs.until_restart());
     }
 
     #[test]
     fn lists_each_display_size_once_largest_first() {
-        let found = targets(true, [(1440, 900), (3024, 1964), (1440, 900), (0, 0)]);
+        let found = targets(
+            Desktop::Hyprland,
+            [(1440, 900), (3024, 1964), (1440, 900), (0, 0)],
+        );
+        assert!(found.can_set && found.until_restart);
         assert_eq!(
             found.displays,
             [
@@ -575,6 +614,19 @@ mod tests {
         );
         assert!(joined(Desktop::Other).is_empty());
         assert!(joined(Desktop::MacOs).is_empty());
+    }
+
+    #[test]
+    fn unloads_the_images_hyprpaper_no_longer_shows() {
+        let tidy = |desktop| {
+            linux_tidy_commands(desktop)
+                .into_iter()
+                .map(|command| command.join(" "))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tidy(Desktop::Hyprland), ["hyprctl hyprpaper unload unused"]);
+        assert!(tidy(Desktop::Sway).is_empty());
+        assert!(tidy(Desktop::Gnome).is_empty());
     }
 
     #[cfg(unix)]
