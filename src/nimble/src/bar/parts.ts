@@ -1,0 +1,73 @@
+import { useEffect, type RefObject } from "react";
+import { barPartsPlace, type BarShape } from "./api";
+import { animating } from "./glass";
+
+/** The surfaces a preset bar draws: one surface, or its islands. */
+const PARTS = ".bar-preset-surface, .bar-preset-island";
+
+/** Room kept round each part, in points, so its shadow edge and a hover lift still take clicks. */
+const PAD = 2;
+
+/** Which bars tell their window where they are drawn: a preset bar along the top or bottom that leaves room beside it. */
+export function partsKey(shape: Pick<BarShape, "side" | "length"> | undefined): string | null {
+  if (!shape || shape.length === "full" || (shape.side !== "top" && shape.side !== "bottom")) return null;
+  return `${shape.side}:${shape.length}`;
+}
+
+/** Each drawn part's span across the window, `[left, right]` in points, left to right. */
+export function drawnParts(root: HTMLElement): [number, number][] {
+  const parts: [number, number][] = [];
+  for (const element of root.querySelectorAll<HTMLElement>(PARTS)) {
+    const box = element.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) continue;
+    parts.push([Math.floor(box.left) - PAD, Math.ceil(box.right) + PAD]);
+  }
+  return parts.sort((a, b) => a[0] - b[0]);
+}
+
+const same = (a: [number, number][], b: [number, number][]) =>
+  a.length === b.length && a.every(([left, right], index) => left === b[index][0] && right === b[index][1]);
+
+/** Last parts sent from this window, so a bar that spans its edge only gives the row back once. */
+let reported: [number, number][] = [];
+
+/**
+ * Tells the bar's window which parts are drawn, so a click in the empty row
+ * beside a pill or between islands reaches the window beneath. It measures
+ * once the bar has settled, and again only when a part changes size; it adds
+ * no state and does nothing on a render that keeps the bar's shape.
+ */
+export function useDrawnParts(root: RefObject<HTMLElement | null>, key: string | null) {
+  useEffect(() => {
+    const element = root.current;
+    const send = (parts: [number, number][]) => {
+      if (same(parts, reported)) return;
+      reported = parts;
+      void barPartsPlace(parts).catch(() => {});
+    };
+    if (!element || !key) {
+      send([]);
+      return;
+    }
+    // A new shape always reports once, in case the window was set up afresh.
+    reported = [[-1, -1]];
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      if (animating(element, PARTS)) return;
+      send(drawnParts(element));
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
+    for (const part of element.querySelectorAll(PARTS)) resize?.observe(part);
+    element.addEventListener("animationend", schedule);
+    window.addEventListener("resize", schedule);
+    schedule();
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      resize?.disconnect();
+      element.removeEventListener("animationend", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [root, key]);
+}

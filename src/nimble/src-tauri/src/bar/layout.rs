@@ -84,6 +84,36 @@ pub(super) fn in_shadow_room(closed: Frame, margin: f64, pointer: (f64, f64)) ->
         && pointer.1 < closed.y + margin
 }
 
+/// The most parts a page may report for one bar: three islands, with room.
+const MOST_PARTS: usize = 8;
+
+/// The parts a page reported, each `(left, right)` in points, checked so a
+/// bad report never shapes a bar.
+pub(super) fn checked_parts(parts: Vec<(f64, f64)>) -> Result<Vec<(f64, f64)>, String> {
+    if parts.len() > MOST_PARTS {
+        return Err("A bar has at most eight parts.".into());
+    }
+    if parts
+        .iter()
+        .any(|&(left, right)| !left.is_finite() || !right.is_finite() || right <= left)
+    {
+        return Err("Each part must have a width.".into());
+    }
+    Ok(parts)
+}
+
+/// Whether the pointer is over a resting bar's window but beside the parts
+/// the page drew, each `(left, right)` in points from the window's left
+/// edge, so a click there should reach the window beneath. With no parts the
+/// whole window takes clicks.
+pub(super) fn beside_parts(closed: Frame, parts: &[(f64, f64)], pointer: (f64, f64)) -> bool {
+    !parts.is_empty()
+        && contains(closed, pointer)
+        && !parts
+            .iter()
+            .any(|&(left, right)| pointer.0 >= closed.x + left && pointer.0 < closed.x + right)
+}
+
 pub(super) fn contains(frame: Frame, pointer: (f64, f64)) -> bool {
     pointer.0 >= frame.x
         && pointer.0 < frame.x + frame.width
@@ -604,6 +634,45 @@ mod tests {
         assert!(!in_shadow_room(window, SHADOW_BELOW, (100.0, 940.0)));
         assert!(!in_shadow_room(window, SHADOW_BELOW, (1600.0, 920.0)));
         assert!(!in_shadow_room(window, 0.0, (100.0, 920.0)));
+    }
+
+    #[test]
+    fn a_click_beside_a_pill_or_between_islands_passes_through_on_macos() {
+        // A Pill row across the top of a 2560-point display, origin bottom left.
+        let window = Frame {
+            x: 0.0,
+            y: 1370.0,
+            width: 2560.0,
+            height: 70.0,
+        };
+        let pill = [(1080.0, 1480.0)];
+        assert!(
+            beside_parts(window, &pill, (300.0, 1420.0)),
+            "beside the pill"
+        );
+        assert!(
+            !beside_parts(window, &pill, (1200.0, 1420.0)),
+            "on the pill"
+        );
+        assert!(
+            !beside_parts(window, &pill, (300.0, 1300.0)),
+            "below the window"
+        );
+        let islands = [(8.0, 380.0), (1180.0, 1380.0), (2200.0, 2552.0)];
+        assert!(
+            beside_parts(window, &islands, (900.0, 1420.0)),
+            "between islands"
+        );
+        assert!(!beside_parts(window, &islands, (2300.0, 1420.0)));
+        assert!(
+            !beside_parts(window, &[], (300.0, 1420.0)),
+            "no parts: it all takes clicks"
+        );
+        assert_eq!(checked_parts(pill.to_vec()), Ok(pill.to_vec()));
+        assert!(checked_parts(vec![(10.0, 5.0)]).is_err());
+        assert!(checked_parts(vec![(f64::NAN, 5.0)]).is_err());
+        assert!(checked_parts(vec![(0.0, 1.0); 9]).is_err());
+        assert_eq!(checked_parts(Vec::new()), Ok(Vec::new()));
     }
 
     #[test]

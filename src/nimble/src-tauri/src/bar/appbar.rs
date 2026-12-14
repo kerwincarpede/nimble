@@ -113,6 +113,39 @@ pub(super) fn tab_hits(
     rects
 }
 
+/// Narrows the bar row's hit area to the parts of a bar the page drew, such
+/// as a pill or three islands, each `(left, right)` in points from the
+/// window's left edge, so a click in the empty row beside or between them
+/// reaches the window beneath. No parts leaves the row as it is.
+pub(super) fn part_hits(
+    mut rects: Vec<ScreenRect>,
+    parts: &[(f64, f64)],
+    scale: f64,
+) -> Vec<ScreenRect> {
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |value: f64| (value * scale).round() as i32;
+    if parts.is_empty() || rects.is_empty() {
+        return rects;
+    }
+    let row = rects.remove(0);
+    let drawn = parts
+        .iter()
+        .map(|&(left, right)| ScreenRect {
+            left: px(left).max(row.left),
+            top: row.top,
+            right: px(right).min(row.right),
+            bottom: row.bottom,
+        })
+        .filter(|part| part.right > part.left);
+    drawn.chain(rects).collect()
+}
+
+/// Whether a bar in `layout` lets the page narrow its row to the parts it
+/// drew: a row along the top or bottom, not a rail or the Workspace tab.
+pub(super) const fn narrows_to_parts(layout: Layout) -> bool {
+    matches!(layout, Layout::Capsules | Layout::Bottom)
+}
+
 /// The window style a bar keeps: every caption, frame and system-menu bit
 /// removed, so Windows never draws a title strip over it, and a popup.
 pub(super) const fn bar_style(style: u32) -> u32 {
@@ -598,6 +631,62 @@ mod tests {
         );
         // At 150% the drawn points become more pixels.
         assert_eq!(tab_hits(vec![row], (10.0, 20.0, 20.0), 1.5)[0].right, 45);
+    }
+
+    #[test]
+    fn a_pill_or_islands_take_clicks_only_where_drawn_and_the_row_beside_them_lets_them_through() {
+        // A 2560-point top row, 46 points tall, with an open panel's card below it.
+        let row = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 46,
+        };
+        let card = ScreenRect {
+            left: 1100,
+            top: 46,
+            right: 1460,
+            bottom: 400,
+        };
+        let pill = part_hits(vec![row, card], &[(1080.0, 1480.0)], 1.0);
+        assert_eq!(
+            pill,
+            vec![
+                ScreenRect {
+                    left: 1080,
+                    top: 0,
+                    right: 1480,
+                    bottom: 46,
+                },
+                card,
+            ]
+        );
+        assert!(inside_hits((1200, 20), &pill), "on the pill");
+        assert!(!inside_hits((300, 20), &pill), "beside the pill");
+        // At 150% the drawn points become more pixels.
+        let wide = ScreenRect {
+            right: 3840,
+            bottom: 69,
+            ..row
+        };
+        let islands = part_hits(
+            vec![wide],
+            &[(8.0, 380.0), (1180.0, 1380.0), (2200.0, 2570.0)],
+            1.5,
+        );
+        assert_eq!(islands.len(), 3);
+        assert_eq!((islands[1].left, islands[1].right), (1770, 2070));
+        assert!(!inside_hits((1350, 20), &islands), "between two islands");
+        assert_eq!(islands[2].right, 3840, "kept inside the row");
+        assert_eq!(
+            part_hits(vec![row], &[], 1.0),
+            vec![row],
+            "no parts: the whole row"
+        );
+        assert!(part_hits(vec![row], &[(3000.0, 3100.0)], 1.0).is_empty());
+        assert!(narrows_to_parts(Layout::Capsules) && narrows_to_parts(Layout::Bottom));
+        assert!(!narrows_to_parts(Layout::NotchTab) && !narrows_to_parts(Layout::RailLeft));
+        assert!(!narrows_to_parts(Layout::Full));
     }
 
     #[test]

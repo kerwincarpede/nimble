@@ -76,6 +76,9 @@ struct Bar {
     bench_expanded: bool,
     notice_expanded: bool,
     tab: Option<(f64, f64, f64)>,
+    /// The parts of a top or bottom bar the page drew, `(left, right)` in
+    /// points; the row beside them lets clicks through.
+    parts: Vec<(f64, f64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -297,6 +300,7 @@ impl BarWindows for X11<'_> {
             bench_expanded: false,
             notice_expanded: false,
             tab: None,
+            parts: Vec::new(),
         })
     }
 
@@ -368,6 +372,7 @@ fn move_bar(bar: &mut Bar, frame: Frame, panel: Option<&OpenPanel>) {
             card_start: bar.card_start,
             bench: bar.bench_expanded,
             tab: bar.tab,
+            parts: &bar.parts,
         },
     );
     bar.want = Some((bounds, hits));
@@ -732,6 +737,14 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
         return Err("The tab must have a size.".into());
     }
     change_resting(app, label, move |bar| bar.tab = Some(tab))
+}
+
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    change_resting(app, label, move |bar| bar.parts = parts)
 }
 
 pub(super) fn place_card(

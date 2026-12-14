@@ -86,6 +86,9 @@ pub(in crate::bar) struct Shape<'a> {
     pub card_start: Option<f64>,
     pub bench: bool,
     pub tab: Option<(f64, f64, f64)>,
+    /// The parts of a top or bottom bar the page drew, `(left, right)` in
+    /// points; empty when the whole row takes clicks.
+    pub parts: &'a [(f64, f64)],
 }
 
 pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
@@ -107,6 +110,9 @@ pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
     .unwrap_or_else(|| vec![sized(window)]);
     let rects = match shape.tab.filter(|_| shape.layout == Layout::NotchTab) {
         Some(tab) => appbar::tab_hits(rects, tab, shape.scale),
+        None if appbar::narrows_to_parts(shape.layout) => {
+            appbar::part_hits(rects, shape.parts, shape.scale)
+        }
         None => rects,
     };
     rects
@@ -309,6 +315,7 @@ mod tests {
             card_start: None,
             bench: false,
             tab: None,
+            parts: &[],
         }
     }
 
@@ -350,12 +357,56 @@ mod tests {
             window,
             &Shape {
                 tab: Some((300.0, 200.0, 30.0)),
+                parts: &[],
                 ..shape(Layout::NotchTab, window)
             },
         );
         assert!(takes_click(window, &hits, (560 + 300, 10)));
         assert!(!takes_click(window, &hits, (560 + 299, 10)));
         assert!(!takes_click(window, &hits, (560 + 310, 31)));
+    }
+
+    #[test]
+    fn clicks_beside_a_pill_or_between_islands_reach_the_app_beneath() {
+        // Pill's row across the top: 6 + 32 + 8 points and 24 of shadow.
+        let closed = Rect { height: 70, ..LEFT };
+        let pill = hits(
+            closed,
+            &Shape {
+                parts: &[(700.0, 1100.0)],
+                ..shape(Layout::Capsules, closed)
+            },
+        );
+        assert!(takes_click(closed, &pill, (800, 20)), "on the pill");
+        assert!(!takes_click(closed, &pill, (300, 20)), "beside it");
+        assert!(!takes_click(closed, &pill, (800, 60)), "its shadow");
+        let bottom = Rect { y: 1010, ..closed };
+        let islands = hits(
+            bottom,
+            &Shape {
+                parts: &[(8.0, 380.0), (800.0, 1000.0), (1500.0, 1912.0)],
+                ..shape(Layout::Bottom, bottom)
+            },
+        );
+        assert!(
+            takes_click(bottom, &islands, (900, 1060)),
+            "on the middle island"
+        );
+        assert!(
+            !takes_click(bottom, &islands, (600, 1060)),
+            "between islands"
+        );
+        let tab = hits(
+            closed,
+            &Shape {
+                parts: &[(700.0, 1100.0)],
+                ..shape(Layout::Full, closed)
+            },
+        );
+        assert!(
+            takes_click(closed, &tab, (300, 20)),
+            "a full-length bar keeps its row"
+        );
     }
 
     #[test]

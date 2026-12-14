@@ -113,6 +113,10 @@ struct Bar {
     /// Where the page drew the Workspace tab, `(left, width, height)` in
     /// points, so the rest of the tab's window lets clicks through.
     tab: std::cell::Cell<Option<(f64, f64, f64)>>,
+    /// The parts of a top or bottom bar the page drew, `(left, right)` in
+    /// points, so the row beside a pill or between islands lets clicks
+    /// through. Empty when the whole row takes clicks.
+    parts: std::cell::RefCell<Vec<(f64, f64)>>,
     /// The parts of the window that take clicks, relative to the window;
     /// empty when the whole window does.
     hits: std::cell::RefCell<Vec<ScreenRect>>,
@@ -877,6 +881,7 @@ impl BarWindows for Win32<'_> {
             applied: std::cell::Cell::new(None),
             card_start: std::cell::Cell::new(None),
             tab: std::cell::Cell::new(None),
+            parts: std::cell::RefCell::new(Vec::new()),
             hits: std::cell::RefCell::new(Vec::new()),
         })
     }
@@ -1019,6 +1024,9 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
     );
     let hits = match (bar.layout, bar.tab.get()) {
         (Layout::NotchTab, Some(tab)) => hits.map(|rects| appbar::tab_hits(rects, tab, bar.scale)),
+        (layout, _) if appbar::narrows_to_parts(layout) => {
+            hits.map(|rects| appbar::part_hits(rects, &bar.parts.borrow(), bar.scale))
+        }
         _ => hits,
     };
     bar.hits.replace(hits.clone().unwrap_or_default());
@@ -1120,6 +1128,37 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
         && bar.tab.get() != Some(tab)
     {
         bar.tab.set(Some(tab));
+        if let Some(frame) = bar.applied.get() {
+            resize(bar, frame, &desktop.measured, open.as_ref());
+        }
+    }
+    Ok(())
+}
+
+/// The page reports the parts of a top or bottom bar it drew, so only they
+/// take clicks and the row beside a pill or between islands lets them
+/// through to the windows beneath.
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    if snapshot(app, label).is_none() {
+        return Err("This window has no Workspace bar.".into());
+    }
+    let open = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .details
+        .get(label)
+        .cloned();
+    let desktop = desktop();
+    if let Some(bar) = desktop.bars.get(label)
+        && *bar.parts.borrow() != parts
+    {
+        bar.parts.replace(parts);
         if let Some(frame) = bar.applied.get() {
             resize(bar, frame, &desktop.measured, open.as_ref());
         }

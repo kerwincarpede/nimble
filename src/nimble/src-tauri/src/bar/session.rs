@@ -202,6 +202,20 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
     }
 }
 
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    if x11::available() {
+        x11::place_parts(app, label, parts)
+    } else if gnome::available() {
+        gnome::place_parts(app, label, parts)
+    } else {
+        layer_shell::place_parts(app, label, parts)
+    }
+}
+
 pub(super) fn expand(
     app: &AppHandle,
     label: &str,

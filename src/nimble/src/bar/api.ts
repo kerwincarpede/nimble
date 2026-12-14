@@ -187,6 +187,11 @@ export function barTabPlace(left: number, width: number, height: number): Promis
   return invoke("bar_tab_place", { left, width, height });
 }
 
+/** Tells the bar window which parts of a top or bottom bar are drawn, each `[left, right]` in points, so a click beside a pill or between islands reaches the window beneath. An empty list gives the whole row back. */
+export function barPartsPlace(parts: [number, number][]): Promise<void> {
+  return invoke("bar_parts_place", { parts });
+}
+
 /** Pins the panel the pointer opened, after a click on its widget. */
 export function barPanelPin(): Promise<void> {
   return invoke("bar_panel_pin");

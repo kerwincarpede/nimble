@@ -75,6 +75,9 @@ struct Bar {
     strip: Option<Rect>,
     desktop_height: i32,
     card_start: Option<f64>,
+    /// The parts of the bar the page drew, `(left, right)` in points; the
+    /// row beside them lets clicks through.
+    parts: Vec<(f64, f64)>,
     frame: Frame,
     bench: bool,
     notice: bool,
@@ -438,6 +441,7 @@ impl Bar {
             strip: plan.strip,
             desktop_height: plan.desktop_height,
             card_start: None,
+            parts: Vec::new(),
             frame: plan.closed,
             bench: false,
             notice: false,
@@ -476,6 +480,7 @@ impl Bar {
                 card_start: self.card_start,
                 bench: self.bench,
                 tab: None,
+                parts: &self.parts,
             },
         )
         .into_iter()
@@ -682,6 +687,30 @@ pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
     let label = label.to_owned();
     change_open(app, label, |bar| {
         !std::mem::replace(&mut bar.keyboard, true)
+    })
+}
+
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    x11::on_main(app, move || {
+        let open = is_open(&handle, &label);
+        BARS.with_borrow_mut(|bars| {
+            let Some(bar) = bars.get_mut(&label) else {
+                return;
+            };
+            if bar.parts == parts {
+                return;
+            }
+            bar.parts = parts;
+            if !open {
+                bar.show(bar.resting(), None);
+            }
+        });
     })
 }
 

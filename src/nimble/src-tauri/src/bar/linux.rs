@@ -58,6 +58,16 @@ struct Bar {
     full: Frame,
     /// The reserved strip, the closed bar's only clickable part.
     strip: Frame,
+    /// The parts of the strip the page drew, `(left, right)` in points; the
+    /// rest of the strip lets clicks through. Empty when all of it takes them.
+    parts: Vec<(f64, f64)>,
+}
+
+impl Bar {
+    /// Where the closed bar takes clicks.
+    fn clicks(&self) -> Vec<Frame> {
+        layer_edge::drawn(self.strip, self.closed, &self.parts)
+    }
 }
 
 thread_local! {
@@ -124,10 +134,12 @@ pub(super) fn surface_for(existing: Option<usize>, monitor: usize) -> Surface {
 /// the surface lets clicks through to the windows beneath.
 pub(super) fn input_rects(
     surface: Frame,
-    closed: Frame,
+    closed: &[Frame],
     panel: Option<Frame>,
 ) -> Vec<(i32, i32, i32, i32)> {
-    std::iter::once(closed)
+    closed
+        .iter()
+        .copied()
         .chain(panel)
         .map(|frame| layer_edge::local(surface, frame))
         .collect()
@@ -368,6 +380,7 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
                     visible,
                     full,
                     strip,
+                    parts: Vec::new(),
                 })
             }
         };
@@ -404,7 +417,7 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
         let _ = bar.window.set_size(size);
         // After showing: GTK keeps the input shape once the surface exists.
         if let Ok(gtk) = bar.window.gtk_window() {
-            crate::layer_shell::set_input_region(&gtk, &input_rects(resting, strip, None));
+            crate::layer_shell::set_input_region(&gtk, &input_rects(resting, &bar.clicks(), None));
         }
         if changed {
             emit_snapshot(app, &label);
@@ -519,7 +532,7 @@ pub(super) fn open_panel(
                 bar.full,
                 bar.closed,
                 bar.visible,
-                bar.strip,
+                bar.clicks(),
             ))
         })
         .ok_or("This window has no visible Workspace bar.")?;
@@ -528,7 +541,7 @@ pub(super) fn open_panel(
     let open = surface(full, edge, &[closed, panel]);
     let _ = window.set_size(LogicalSize::new(open.width, open.height));
     if let Ok(gtk) = window.gtk_window() {
-        crate::layer_shell::set_input_region(&gtk, &input_rects(open, strip, Some(panel)));
+        crate::layer_shell::set_input_region(&gtk, &input_rects(open, &strip, Some(panel)));
         // Above the click-away surface, which shares the Top layer.
         crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Overlay);
     }
@@ -571,19 +584,54 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     let resting = BARS.with_borrow(|bars| {
         bars.get(label).map(|bar| {
             let resting = surface(bar.full, bar.edge, &[bar.closed]);
-            (bar.window.clone(), resting, bar.strip)
+            (bar.window.clone(), resting, bar.clicks())
         })
     });
     if let Some((window, resting, strip)) = resting {
         let _ = window.set_size(LogicalSize::new(resting.width, resting.height));
         if let Ok(gtk) = window.gtk_window() {
-            crate::layer_shell::set_input_region(&gtk, &input_rects(resting, strip, None));
+            crate::layer_shell::set_input_region(&gtk, &input_rects(resting, &strip, None));
             crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Top);
         }
     }
     take_keyboard(app, label, false);
     emit_snapshot(app, label);
     true
+}
+
+/// The page reports the parts of its bar it drew, so the strip beside a pill
+/// or between islands lets clicks through to the windows beneath.
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    app.run_on_main_thread(move || {
+        let open = {
+            let state = handle.state::<State>();
+            let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
+            registry.details.get(&label).is_some()
+        };
+        BARS.with_borrow_mut(|bars| {
+            let Some(bar) = bars.get_mut(&label) else {
+                return;
+            };
+            if bar.parts == parts {
+                return;
+            }
+            bar.parts = parts;
+            if !open && let Ok(gtk) = bar.window.gtk_window() {
+                let resting = surface(bar.full, bar.edge, &[bar.closed]);
+                crate::layer_shell::set_input_region(
+                    &gtk,
+                    &input_rects(resting, &bar.clicks(), None),
+                );
+            }
+        });
+    })
+    .map_err(|error| error.to_string())
 }
 
 /// A bar that loses the keyboard has been clicked away from.
@@ -789,7 +837,13 @@ mod tests {
         };
         let strip = layer_edge::strip(full, frame, Edge::Top, 46);
         let resting = surface(full, Edge::Top, &[frame]);
-        assert_eq!(input_rects(resting, strip, None), vec![(0, 0, 1920, 46)]);
+        assert_eq!(input_rects(resting, &[strip], None), vec![(0, 0, 1920, 46)]);
+        let pill = layer_edge::drawn(strip, frame, &[(760.0, 1160.0)]);
+        assert_eq!(
+            input_rects(resting, &pill, None),
+            vec![(760, 0, 400, 46)],
+            "beside a pill the strip lets clicks through"
+        );
     }
 
     #[test]
@@ -848,9 +902,9 @@ mod tests {
             width: 320.0,
             height: 400.0,
         };
-        assert_eq!(input_rects(full, bar, None), vec![(600, 0, 720, 40)]);
+        assert_eq!(input_rects(full, &[bar], None), vec![(600, 0, 720, 40)]);
         assert_eq!(
-            input_rects(full, bar, Some(panel)),
+            input_rects(full, &[bar], Some(panel)),
             vec![(600, 0, 720, 40), (900, 40, 320, 400)]
         );
     }
