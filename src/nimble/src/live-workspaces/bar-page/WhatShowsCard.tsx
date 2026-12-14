@@ -8,7 +8,7 @@ import type { CapsuleId, CapsuleZone } from "../../bar/api";
 import { settledRows } from "../../workspace/rowPositions";
 import { Card } from "../PageParts";
 import { columnsOf, moved, neighbour, ordinal, sameOrder, zonesOf, type Column, type Placed, type ZonedDisplay } from "./arrangement";
-import { CAPSULE_ICON, CAPSULE_NAME } from "./words";
+import { CAPSULE_ICON, CAPSULE_NAME, listed } from "./words";
 
 export const WHAT_SHOWS_HELP = "Drag a handle to move a capsule up, down or to another side, or click it to choose where.";
 const name = (id: CapsuleId) => CAPSULE_NAME[id];
@@ -246,6 +246,10 @@ export default function WhatShowsCard({ display, capsules, presetName, onChange,
   };
 
   const draggedRow = drag ? rowOf(drag.id) : undefined;
+  const only = (column: Column) => {
+    const fits = list.filter((row) => capsules.includes(row.id) && zonesOf(row).includes(column.zone)).map((row) => row.id);
+    return fits.length > 0 && fits.length < list.filter((row) => capsules.includes(row.id)).length / 2 ? fits : null;
+  };
   return (
     <Card id="ws-bar-shows" title="What shows" className="bp-shows"
       tools={display.whatShowsDiffers && <button type="button" className="btn sm ghost" onClick={onReset}>Use {presetName}’s capsules</button>}>
@@ -287,6 +291,7 @@ export default function WhatShowsCard({ display, capsules, presetName, onChange,
                 })}
                 {!column.rows.length && <li className="bp-zone-empty">Drag a capsule here</li>}
               </ul>
+              {only(column) && <p className="bp-zone-note">Only {listed(only(column)!.map(name))} can go here.</p>}
               {drag?.over === column.zone && drag.line !== null && <span className="bp-drop-line" aria-hidden="true" style={{ top: drag.line }} />}
             </section>
           );

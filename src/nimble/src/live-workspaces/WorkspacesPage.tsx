@@ -432,8 +432,9 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         if (target) moveWorkspace(name, displayPreference(target, status.displays), target.name);
       } : undefined} {...options} />
   );
-  const barMap = (selected: string | null, { onSelect, labels, off }: BarMapOptions) => map(selected, undefined, {
+  const barMap = (selected: string | null, { onSelect, labels, off, preview }: BarMapOptions) => map(selected, undefined, {
     away: [], onShowAway: undefined, onMove: undefined, shelf: false, labels, bareWhenOff: off, fitPage: false, tallest: BAR_MAP_TALLEST,
+    ...(preview && drawnBar && { bar: { ...drawnBar, displays: drawnBar.displays.map((entry) => entry.id === preview.display ? { ...entry, bars: preview.bars } : entry) } }),
     onOpen: (next) => next.kind === "displays" && next.display ? onSelect(next.display) : openFromMap(next),
   });
   const displaysPage = (selected: string | null) => {

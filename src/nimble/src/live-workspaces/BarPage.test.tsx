@@ -154,6 +154,21 @@ describe("the Workspace bar page", () => {
     await waitFor(() => expect(within(position).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Top", "Bottom"]));
   });
 
+  it("tries a preset on the display above while its tile is pointed at, and goes back after", async () => {
+    const user = userEvent.setup();
+    backend(ownerSetup());
+    open();
+    const group = await presets(MACBOOK.name);
+    const map = screen.getByRole("region", { name: "Your displays" });
+    expect(map).toHaveTextContent(`${MACBOOK.name}MainNimble`);
+    await user.hover(within(group).getByRole("radio", { name: "Rail" }));
+    expect(map).toHaveTextContent("Trying Rail");
+    expect(map.querySelector('main.workspace-bar[data-side="left"]')).not.toBeNull();
+    await user.unhover(group);
+    expect(map).not.toHaveTextContent("Trying");
+    expect(map.querySelector('main.workspace-bar[data-side="left"]')).toBeNull();
+  });
+
   it("moves the bar with Arrow keys through the presets", async () => {
     const user = userEvent.setup();
     const { bar } = backend(ownerSetup());

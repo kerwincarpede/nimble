@@ -3,7 +3,7 @@ import { Switch } from "../app/controls";
 import { Icon } from "../app/icons";
 import { hasMenuBar, useHost } from "../app/platform";
 import { useToast } from "../app/toast";
-import type { BarDisplayStatus, BarPosition, BarSettingsRequest, CapsuleId, PresetSummary } from "../bar/api";
+import type { BarDisplayStatus, BarPosition, BarPreview, BarSettingsRequest, CapsuleId, PresetSummary } from "../bar/api";
 import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
 import LayoutChanges from "./bar-page/LayoutChanges";
 import PresetCard from "./bar-page/PresetCard";
@@ -18,6 +18,7 @@ export interface BarMapOptions {
   onSelect: (id: string) => void;
   labels: Record<string, { text: string; tag?: string }>;
   off: boolean;
+  preview?: { display: string; bars: BarPreview[] };
 }
 
 function restoring(display: BarDisplayStatus): BarSettingsRequest {
@@ -44,6 +45,7 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   const toast = useToast();
   const { status, save } = bar;
   const [chosen, setChosen] = useState(start ?? null);
+  const [trying, setTrying] = useState<{ display: string; preset: string } | null>(null);
   const on = status?.enabled ?? false;
   const displays = status?.displays ?? [];
   const many = displays.length > 1;
@@ -95,8 +97,10 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   };
   const folder = () => change({ revealPresetsFolder: true });
 
+  const tried = on && selected && trying?.display === selected.id && trying.preset !== selected.using.preset ? trying.preset : null;
+  const preview = tried && selected ? { display: selected.id, bars: selected.previews[tried] ?? [] } : undefined;
   const labels = Object.fromEntries(displays.map((display) => [display.id, {
-    text: on ? mapLabel(display, presets) : "No bar",
+    text: !on ? "No bar" : preview?.display === display.id ? `Trying ${presetName(presets, tried ?? "")}` : mapLabel(display, presets),
     tag: on && display.fallback ? (status?.topOnly ? "Shown at the top" : "Shown differently") : undefined,
   }]));
   const sub = !status ? "Loading…" : !on ? "Off. Windows use the full height of each display."
@@ -124,13 +128,14 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
         <span><b>The Workspace bar is off.</b> Turn it on to show Workspaces, the front app and readings on each display. Your presets and what each display shows are kept.</span>
         <button type="button" className="btn sm ink" onClick={() => change({ enabled: true })}>Turn on</button>
       </p>}
-      {status && map(selected?.id ?? null, { onSelect: setChosen, labels, off: !on })}
+      {status && map(selected?.id ?? null, { onSelect: setChosen, labels, off: !on, preview })}
       {selected && <section className="wp-sel" aria-labelledby="ws-bar-display">
         <DisplayHead id="ws-bar-display" name={selected.name} size={`${selected.size[0]} × ${selected.size[1]}`} tags={displayTags(selected, many)} />
         <div className="bp-stack" key={selected.id}>
           <PresetCard display={selected} presets={presets} problems={status?.presetProblems ?? []} many={many}
             onChoose={(preset) => choose(selected, preset)} onDefault={() => followDefault(selected)} onPosition={(position) => place(selected, position)}
-            onEveryDisplay={() => everyDisplay(selected)} onFolder={folder} />
+            onEveryDisplay={() => everyDisplay(selected)} onFolder={folder}
+            onPreview={(preset) => setTrying(preset ? { display: selected.id, preset } : null)} />
           <WhatShowsCard display={selected} capsules={status?.capsules ?? []} presetName={presetName(presets, selected.using.preset)}
             onChange={(id, enabled) => show(selected, id, enabled)} onArrange={(list) => arrange(selected, list)} onReset={() => reset(selected)} />
           {status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}

@@ -51,4 +51,20 @@ describe("BarMiniature", () => {
     expect(container.querySelector("main.workspace-bar")).toHaveClass("bar-narrow");
     expect(container.querySelector(".bar-mini-screen")).toHaveStyle({ width: "720px", height: "450px" });
   });
+
+  it("draws a tile as the band where the bar sits, with a window beside the bar for scale", () => {
+    mockCommands({});
+    const hisense = display(HISENSE.id);
+    const { container, rerender } = render(<BarMiniature size={HISENSE.size} bars={hisense.previews.strip} band />);
+    const miniature = container.querySelector<HTMLElement>(".bar-mini")!;
+    expect(miniature.style.aspectRatio).toBe("680 / 190");
+    expect(miniature).toHaveAttribute("data-band", "top");
+    expect(container.querySelector(".bar-mini-screen")).toHaveStyle({ width: "680px", height: "680px" });
+    expect(container.querySelector(".bar-mini-app")).toHaveStyle({ left: "10px", top: "42px" });
+    rerender(<BarMiniature size={HISENSE.size} bars={barsFor(ownerSetup(), HISENSE, "strip", "bottom")} band />);
+    expect(miniature).toHaveAttribute("data-band", "bottom");
+    rerender(<BarMiniature size={HISENSE.size} bars={railOnLeft} band />);
+    expect(miniature).toHaveAttribute("data-band", "top");
+    expect(container.querySelector(".bar-mini-app")).toHaveStyle({ left: "54px", top: "10px" });
+  });
 });

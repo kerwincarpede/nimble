@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { barsFor, HISENSE, MACBOOK, ownerSetup } from "../../test/mockBarSettings";
-import { fitCanvas, placeIn } from "./miniature";
+import { bandEdge, bandWindow, fitCanvas, placeBand, placeIn } from "./miniature";
 
 const frames = (bars: { frame: number[] }[]) => bars.map(({ frame }) => frame);
 
@@ -25,5 +25,17 @@ describe("placeIn", () => {
   it("covers a tile and holds the bar's edge", () => {
     expect(placeIn({ width: 160, height: 100 }, [3200, 1800], "right")).toEqual({ scale: 100 / 1800, x: 160 - 3200 * 100 / 1800, y: 0 });
     expect(placeIn({ width: 160, height: 100 }, [1600, 1000], null)).toEqual({ scale: 0.1, x: 0, y: 0 });
+  });
+});
+
+describe("the band a tile shows", () => {
+  it("holds the bar's edge at the tile's width and leaves a window clear of the bar", () => {
+    const setup = ownerSetup();
+    expect(bandEdge(barsFor(setup, HISENSE, "strip", "bottom"))).toBe("bottom");
+    expect(bandEdge(barsFor(setup, HISENSE, "rail", "left"))).toBe("top");
+    expect(placeBand({ width: 340, height: 95 }, [680, 680], "top")).toEqual({ scale: 0.5, x: 0, y: 0 });
+    expect(placeBand({ width: 340, height: 95 }, [680, 680], "bottom")).toEqual({ scale: 0.5, x: 0, y: 95 - 340 });
+    const strip = fitCanvas(HISENSE.size, barsFor(setup, HISENSE, "strip", "bottom"), [680, 680]);
+    expect(bandWindow(strip.size, strip.bars)).toEqual({ x: 10, y: 10, width: 660, height: 680 - 28 - 20 });
   });
 });
