@@ -91,7 +91,7 @@
    six presets fill whole rows at any width. */
 .bp-gallery > .bp-add { grid-column: 1 / -1; }
 .bp-gallery > .bp-add > button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 9px 12px; }
-.bp-gallery > .bp-add .bp-thumb { display: flex; flex: 1 1 240px; align-items: center; gap: 10px; aspect-ratio: auto; padding: 0; background: none; font-size: 12.5px; text-align: start; }
+.bp-gallery > .bp-add .bp-thumb { display: flex; flex: 1 1 240px; align-items: center; justify-content: flex-start; gap: 10px; aspect-ratio: auto; padding: 0; background: none; font-size: 12.5px; text-align: start; }
 .bp-gallery > .bp-add .bp-thumb > .i { flex: none; width: 16px; height: 16px; }
 .bp-gallery > .bp-add .bp-name { padding: 0; }
 .bp-gallery > .bp-add .bp-line { margin: 0; padding: 0; font-size: 12.5px; }
