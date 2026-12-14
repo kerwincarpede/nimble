@@ -16,8 +16,9 @@ export function barGlassUpdate(rects: GlassRect[]): Promise<void> {
   return invoke("bar_glass_update", { rects });
 }
 
+/** Native glass goes behind Nimble's capsules, panels, and a preset's surface or islands; a preset's capsules sit flat on its surface. */
 export function glassSelector(theme: string, sleeve: string): string {
-  const parts = theme === "glass" ? [".bar-cap", ".bar-panel"] : [];
+  const parts = theme === "glass" ? [".bar-cap:not(.bar-preset .bar-cap)", ".bar-panel", ".bar-preset-surface", ".bar-preset-island"] : [];
   if (sleeve === "glass") parts.push(".bar-capsules .bar-centre");
   if (sleeve === "split") parts.push(".bar-capsules .bar-centre.bar-split .bar-workspace-row");
   return parts.join(", ") || ":not(*)";

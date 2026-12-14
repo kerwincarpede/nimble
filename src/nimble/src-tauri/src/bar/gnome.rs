@@ -75,6 +75,9 @@ struct Bar {
     strip: Option<Rect>,
     desktop_height: i32,
     card_start: Option<f64>,
+    /// The parts of the bar the page drew, `(left, right)` in points; the
+    /// row beside them lets clicks through.
+    parts: Vec<(f64, f64)>,
     frame: Frame,
     bench: bool,
     notice: bool,
@@ -153,7 +156,7 @@ pub(super) fn start(app: &AppHandle) {
     let handle = app.clone();
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
         let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::runtime::touches_settings(payload["file"].as_str()) {
+        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
             apply(&handle);
         }
     });
@@ -350,15 +353,20 @@ fn observe(app: &AppHandle, worker: &mut Worker) -> bool {
     ready
 }
 
-fn plan(displays: &[model::Display], saved: &BarSettings, ai_configured: bool) -> Vec<Plan> {
-    let clear = |display: &model::Display| -> Rect {
-        display.clear_area.unwrap_or(display.work_area).into()
-    };
-    let desktop_height = displays
+fn clear(display: &model::Display) -> Rect {
+    display.clear_area.unwrap_or(display.work_area).into()
+}
+
+fn desktop_height(displays: &[model::Display]) -> i32 {
+    displays
         .iter()
         .map(|display| Rect::from(display.frame).bottom())
         .max()
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+fn areas(displays: &[model::Display]) -> (Vec<DisplayArea>, f64) {
+    let desktop_height = desktop_height(displays);
     let frame = |bounds| to_frame(bounds, desktop_height, 1.0);
     let areas = displays
         .iter()
@@ -372,10 +380,32 @@ fn plan(displays: &[model::Display], saved: &BarSettings, ai_configured: bool) -
             notch_right: 0.0,
             primary: display.primary,
             full_screen: display.fullscreen,
+            built_in: super::bar_presets::is_built_in_connector(&display.id),
         })
         .collect();
+    (areas, f64::from(desktop_height))
+}
+
+pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
+    let extension = x11::lock(&EXTENSION).clone();
+    let (areas, desktop_top) = match extension {
+        Some(Extension::Ready(displays)) => areas(&displays),
+        _ => {
+            let fallback = layer_shell::desk(app)?;
+            (fallback.areas, fallback.desktop_top)
+        }
+    };
+    Some(super::registry::Desk {
+        areas,
+        desktop_top,
+        top_only: true,
+    })
+}
+
+fn plan(displays: &[model::Display], saved: &BarSettings, ai_configured: bool) -> Vec<Plan> {
+    let (areas, top) = areas(displays);
+    let desktop_height = desktop_height(displays);
     let saved = layer_shell::top_only(saved);
-    let top = f64::from(desktop_height);
     screens::plan(areas, top, &saved, ai_configured, |_, _, _| None)
         .into_iter()
         .filter(|screen| display_label_is_bar(&label_for(&screen.display)))
@@ -411,6 +441,7 @@ impl Bar {
             strip: plan.strip,
             desktop_height: plan.desktop_height,
             card_start: None,
+            parts: Vec::new(),
             frame: plan.closed,
             bench: false,
             notice: false,
@@ -449,6 +480,7 @@ impl Bar {
                 card_start: self.card_start,
                 bench: self.bench,
                 tab: None,
+                parts: &self.parts,
             },
         )
         .into_iter()
@@ -655,6 +687,30 @@ pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
     let label = label.to_owned();
     change_open(app, label, |bar| {
         !std::mem::replace(&mut bar.keyboard, true)
+    })
+}
+
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    x11::on_main(app, move || {
+        let open = is_open(&handle, &label);
+        BARS.with_borrow_mut(|bars| {
+            let Some(bar) = bars.get_mut(&label) else {
+                return;
+            };
+            if bar.parts == parts {
+                return;
+            }
+            bar.parts = parts;
+            if !open {
+                bar.show(bar.resting(), None);
+            }
+        });
     })
 }
 

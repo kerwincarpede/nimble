@@ -3,12 +3,15 @@ export type PresetGroup = "grouped" | "separate" | "tray" | "tabs";
 export type PresetSleeve = "black" | "glass" | "split";
 export type PresetInk = "auto" | "light" | "dark";
 export type PresetMarker = "pill" | "ring" | "bar" | "dot";
+export type PresetMarkerFill = "ink" | "accent";
 export type PresetFont = "geist" | "inter" | "sf";
 export type PresetFigures = "tabular" | "proportional";
 export type PresetOpen = "grow" | "drop";
 export type PresetRailAlign = "centre" | "top";
 export type PresetWorkspacesPlace = "notch" | "auto" | "left";
 export type PresetCapsuleAlign = "edges" | "notch";
+/** A preset's motion profile: how its bar opens, switches Workspaces and answers hover. */
+export type PresetEffects = "nimble" | "quiet" | "slide" | "rise" | "spread" | "morph";
 
 export interface PresetValues {
   theme: PresetTheme;
@@ -41,6 +44,7 @@ export interface PresetValues {
   slotH: number;
   slotR: number;
   cur: PresetMarker;
+  curFill: PresetMarkerFill;
   extH: number;
   extCam: boolean;
   font: PresetFont;
@@ -57,6 +61,7 @@ export interface PresetValues {
   railAlign: PresetRailAlign;
   wsPlace: PresetWorkspacesPlace;
   capAlign: PresetCapsuleAlign;
+  effects: PresetEffects;
 }
 
 export type StoredPreset = PresetValues;
@@ -69,10 +74,10 @@ export const DEFAULT_PRESET: PresetValues = {
   theme: "glass", group: "grouped", sleeve: "black", ink: "auto",
   blur: 32, tint: 0.2, sat: 1.45, rim: 0.55, edgeA: 0.22, shadow: 0.7, spec: 0.5, pblur: 40, ptint: 0.2,
   capH: 32, capR: 10, gap: 6, capPad: 3, itemGap: 3, inset: 6, edge: 28, dividers: true, panelR: 16,
-  flare: 10, sleeveR: 12, sleevePad: 7, camPad: 8, slot: 26, slotH: 22, slotR: 6, cur: "pill", extH: 32, extCam: false,
+  flare: 10, sleeveR: 12, sleevePad: 7, camPad: 8, slot: 26, slotH: 22, slotR: 6, cur: "pill", curFill: "ink", extH: 32, extCam: false,
   font: "geist", size: 13, weight: 500, tracking: 0, nums: "tabular",
   speed: 1.5, bounce: 1, stagger: 40, open: "grow", sweep: true, intro: true,
-  railAlign: "centre", wsPlace: "notch", capAlign: "edges",
+  railAlign: "centre", wsPlace: "notch", capAlign: "edges", effects: "nimble",
 };
 
 export const DEFAULT_PRESET_NAME = "Default";
@@ -105,6 +110,7 @@ export const PRESET_SECTIONS: { title: string; fields: PresetField[] }[] = [
     choice("wsPlace", "Workspaces", [["notch", "At the notch"], ["auto", "Left if no notch"], ["left", "Left"]]),
     choice("sleeve", "Notch", [["black", "Black"], ["glass", "Glass"], ["split", "Split"]]),
     choice("cur", "Current", [["pill", "Pill"], ["ring", "Ring"], ["bar", "Bar"], ["dot", "Dot"]]),
+    choice("curFill", "Current fill", [["ink", "Text colour"], ["accent", "Accent"]]),
     slider("flare", "Top flare", 0, 18, 1, "pt"),
     slider("sleeveR", "Bottom radius", 2, 22, 1, "pt"),
     slider("sleevePad", "Side padding", 0, 24, 1, "pt"),
@@ -118,7 +124,7 @@ export const PRESET_SECTIONS: { title: string; fields: PresetField[] }[] = [
   { title: "Glass", fields: [
     choice("ink", "Text", [["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]]),
     slider("blur", "Blur", 0, 60, 1, "px"),
-    slider("tint", "Tint", 0, 0.95, 0.01),
+    slider("tint", "Tint", 0, 1, 0.01),
     slider("sat", "Saturation", 1, 2.6, 0.05, "×"),
     slider("rim", "Rim light", 0, 1, 0.05),
     slider("spec", "Highlight", 0, 1, 0.05),
@@ -151,6 +157,7 @@ export const PRESET_SECTIONS: { title: string; fields: PresetField[] }[] = [
     choice("open", "Panels open", [["grow", "From capsule"], ["drop", "Drop"]]),
     toggle("sweep", "Notch sweep", "Light runs along the notch on switch"),
     toggle("intro", "Opening", "Play when the bar appears"),
+    choice("effects", "Profile", [["nimble", "Drop and glide"], ["quiet", "Quiet"], ["slide", "Slide"], ["rise", "Rise"], ["spread", "Spread"], ["morph", "Morph"]]),
   ] },
 ];
 

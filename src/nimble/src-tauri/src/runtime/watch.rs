@@ -7,6 +7,7 @@ use notify_debouncer_mini::notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_mini::{DebounceEventResult, DebouncedEventBatch, Debouncer, new_debouncer};
 
 use super::config::{self, ConfigStore, FILES};
+use crate::bar::bar_presets;
 
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
 
@@ -42,6 +43,42 @@ pub fn touched_files(batch: &DebouncedEventBatch, folder: &Path) -> Vec<&'static
         .collect()
 }
 
+/// The paths a batch reports, or `None` when the watcher lost track and every
+/// file should be read again.
+fn event_paths(batch: &DebouncedEventBatch) -> Option<Vec<PathBuf>> {
+    match batch {
+        DebouncedEventBatch::Events(events) => {
+            Some(events.iter().map(|e| e.path.clone()).collect())
+        }
+        _ => None,
+    }
+}
+
+/// Whether a batch touched a bar preset file in the presets folder.
+pub fn touches_presets(batch: &DebouncedEventBatch, folder: &Path) -> bool {
+    event_paths(batch).is_none_or(|paths| bar_presets::touches_presets(&paths, folder))
+}
+
+/// Reads the presets folder again and reports it as the `presets` file.
+fn reload_presets(
+    store: &ConfigStore,
+    changed: &impl Fn(Option<&str>, String),
+) -> std::sync::Arc<bar_presets::Catalogue> {
+    let catalogue = bar_presets::reload(store.folder());
+    if let Ok(revision) = store.current_revision() {
+        changed(Some(bar_presets::FOLDER), revision);
+    }
+    catalogue
+}
+
+/// Watches the presets folder. `start` creates it before watching anything, so
+/// presets added later are seen and creating it is not reported as a change.
+fn watch_presets(debouncer: &mut Debouncer<RecommendedWatcher>, folder: &Path) {
+    let _ = debouncer
+        .watcher()
+        .watch(&bar_presets::folder(folder), RecursiveMode::NonRecursive);
+}
+
 pub fn touches_config(batch: &DebouncedEventBatch, folder: &Path) -> bool {
     !touched_files(batch, folder).is_empty()
 }
@@ -62,6 +99,8 @@ pub fn start(
     store: ConfigStore,
     changed: impl Fn(Option<&str>, String) + Send + 'static,
 ) -> Result<ConfigWatch, String> {
+    let _ = std::fs::create_dir_all(bar_presets::folder(store.folder()));
+    bar_presets::reload(store.folder());
     if store.uses_includes() {
         return start_includes(store, changed);
     }
@@ -74,6 +113,9 @@ pub fn start(
                 changed(Some(name), revision);
             }
         }
+        if touches_presets(&batch, &watched) {
+            reload_presets(&store, &changed);
+        }
     })
     .map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -81,6 +123,7 @@ pub fn start(
         .watcher()
         .watch(&folder, RecursiveMode::NonRecursive)
         .map_err(|e| e.to_string())?;
+    watch_presets(&mut debouncer, &folder);
     Ok(ConfigWatch {
         _debouncer: Some(debouncer),
         stop: None,
@@ -131,10 +174,18 @@ fn start_includes(
     let (mut paths, mut last, _) = store.include_watch_state();
     let mut parents = BTreeSet::new();
     watch_parents(&mut debouncer, &mut parents, &paths);
+    let folder = store.folder().to_path_buf();
+    watch_presets(&mut debouncer, &folder);
     std::thread::Builder::new()
         .name("nimble-config-watch".into())
         .spawn(move || {
             while let Ok(Some(result)) = receiver.recv() {
+                if result
+                    .as_ref()
+                    .is_ok_and(|batch| touches_presets(batch, &folder))
+                {
+                    reload_presets(&store, &changed);
+                }
                 let affected = match result {
                     Ok(DebouncedEventBatch::Events(events)) => events
                         .iter()
@@ -195,6 +246,30 @@ mod tests {
             folder
         ));
         assert!(!touches_config(&batch(folder.join("nimble.json")), folder));
+    }
+
+    #[test]
+    fn preset_files_are_watched_apart_from_the_configuration_files() {
+        let folder = Path::new("/c");
+        let preset = batch(folder.join("presets").join("studio.toml"));
+        assert!(touches_presets(&preset, folder));
+        assert!(!touches_config(&preset, folder));
+        assert!(!touches_presets(&batch(folder.join("tiling.toml")), folder));
+    }
+
+    #[test]
+    fn a_new_preset_file_reloads_the_catalogue_and_is_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        let presets = bar_presets::folder(dir.path());
+        std::fs::create_dir_all(&presets).unwrap();
+        std::fs::write(presets.join("watched.toml"), "type = \"bar\"\n").unwrap();
+        let seen = std::sync::Mutex::new(Vec::new());
+        let catalogue = reload_presets(&store, &|file: Option<&str>, _| {
+            seen.lock().unwrap().push(file.map(str::to_string));
+        });
+        assert_eq!(*seen.lock().unwrap(), [Some("presets".to_string())]);
+        assert!(catalogue.get("watched").is_some());
     }
 
     #[test]

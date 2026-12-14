@@ -432,6 +432,7 @@ describe("Workspace bar system readings", () => {
 
   it.each([
     { layout: "capsules", slot: ".bar-trailing" },
+    { layout: "bottom", slot: ".bar-bottom .bar-trailing" },
     { layout: "rail-left", slot: ".bar-rail-bottom" },
   ] as const)("shows CPU and memory in the right group on $layout, then memory as an icon when narrow", async ({ layout, slot }) => {
     const state = displayState(3, layout === "capsules", layout);
@@ -446,6 +447,31 @@ describe("Workspace bar system readings", () => {
     expect(memory).toHaveAccessibleName("Memory: 61%");
     expect(memory).not.toHaveTextContent("%");
     expect(cpu.nextElementSibling).toBe(memory);
+  });
+
+  it("draws a preset's Islands as separate groups with each zone's capsules in order", async () => {
+    const base = displayState(3, false, "capsules");
+    const state = {
+      ...base,
+      display: {
+        ...base.display,
+        widgets: ["workspaces", "frontApp", "clock", "cpu", "memory"].map((id) => ({ id, enabled: true })),
+        shape: {
+          side: "top", length: "islands", thickness: 34, margin: 8, radius: 17, align: "centre", finish: "plain",
+          start: ["workspaces"], centre: ["clock"], end: ["memory", "cpu"],
+        },
+      },
+    } as typeof base;
+    mockCommands({ bar_state: () => state, system_reading: () => systemReading });
+    const { container } = render(<BarWindow />);
+    const cpu = await screen.findByRole("button", { name: "CPU: 18%" });
+    const memory = screen.getByRole("button", { name: "Memory: 61%" });
+    const islands = container.querySelectorAll(".bar-preset-island");
+    expect(islands).toHaveLength(3);
+    expect(islands[0]).toContainElement(screen.getByRole("navigation", { name: "Workspaces" }));
+    expect(islands[2]).toContainElement(cpu);
+    expect(memory.compareDocumentPosition(cpu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelector(".bar-sleeve, .bar-centre")).toBeNull();
   });
 
   it("uses the newest pushed readings even when the initial response arrives later", async () => {
@@ -601,6 +627,43 @@ describe("Panel shape", () => {
       expect(panel.getPropertyValue(offset)).toContain("calc(100% + var(--panel-gap))");
       expect(panel.borderRadius).toBe("var(--panel-r, 16px)");
       expect(panel.boxShadow).toContain("var(--panel-lift)");
+    } finally {
+      removeCss();
+    }
+  });
+});
+
+describe("Panel shape on a preset bar", () => {
+  beforeEach(() => mockWindows("bar-local"));
+
+  it.each([
+    { layout: "capsules", side: "top", length: "floating", offset: "inset-block-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "capsules", side: "top", length: "islands", offset: "inset-block-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "capsules", side: "top", length: "fit", offset: "inset-block-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "full", side: "top", length: "full", offset: "inset-block-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "rail-left", side: "left", length: "floating", offset: "inset-inline-start", value: "calc(100% + var(--panel-gap))" },
+    { layout: "rail-right", side: "right", length: "floating", offset: "inset-inline", value: "calc(100% + var(--panel-gap))" },
+    { layout: "bottom", side: "bottom", length: "floating", offset: "inset-block", value: "calc(100% + var(--panel-gap))" },
+  ] as const)("opens a panel past a preset's $side $layout bar, inside its window", async ({ layout, side, length, offset, value }) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/panels/panels.css");
+    try {
+      const base = displayState(3, false, layout, [{ id: "cpu", enabled: true }]);
+      const state: BarState = {
+        ...base,
+        panel: systemPanel,
+        display: {
+          ...base.display,
+          shape: { side, length, thickness: 44, margin: 8, radius: 14, align: "centre", finish: "plain", start: ["workspaces"], centre: [], end: ["cpu"] },
+        },
+      };
+      mockCommands({ bar_state: () => state, system_reading: () => systemReading });
+      render(<BarWindow />);
+      const dialog = await screen.findByRole("dialog", { name: "CPU" });
+      expect(dialog.closest("main")).toHaveClass("bar-preset", `bar-${layout}`);
+      expect(getComputedStyle(dialog).getPropertyValue(offset)).toContain(value);
+      const bar = getComputedStyle(dialog.closest("main")!);
+      if (side === "bottom" || side === "top") expect(bar.height).toBe("calc(var(--preset-margin) + var(--preset-thickness))");
+      else expect(bar.width).toBe("var(--preset-thickness)");
     } finally {
       removeCss();
     }
@@ -1507,6 +1570,25 @@ describe("Capsule motion", () => {
     animate.mockClear();
     await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3 }));
     expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("glides a Rail preset's marker down its column", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const base = displayState(4, false, "rail-left", [{ id: "workspaces", enabled: true }]);
+    const state: BarState = {
+      ...base,
+      display: {
+        ...base.display,
+        shape: { side: "left", length: "full", thickness: 44, margin: 0, radius: 0, align: "centre", finish: "plain", start: ["workspaces"], centre: [], end: [] },
+      },
+    };
+    mockCommands({ bar_state: () => state });
+    render(<BarWindow />);
+    await screen.findByRole("button", { name: "Workspace Code" });
+    const moved = { ...state, revision: 2, workspaces: { ...state.workspaces, rows: state.workspaces.rows.map((row) => ({ ...row, showing: row.name === "1", displayId: row.name === "1" ? "local" : row.displayId })) } };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(7, 100, 30, 28));
+    await act(() => emit(BAR_STATE_EVENT, moved));
+    expect(animate).toHaveBeenCalledWith([{ transform: "translateY(-100px)" }, { transform: "none" }], expect.objectContaining({ duration: 210 }));
   });
 
   it("runs the notch sweep the way the marker went, and leaves it out when Notch sweep is off", async () => {

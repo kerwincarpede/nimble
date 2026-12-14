@@ -1,6 +1,6 @@
 ---
 title: Workspace bar
-description: Try the Workspace bar, switch layouts, check your computer's readings and make the bar your own on each display.
+description: Try the Workspace bar, switch layouts, check your computer's readings and pick a preset for each display.
 ---
 
 import WorkspaceBarDemo from '../../components/WorkspaceBarDemo.astro';
@@ -18,13 +18,13 @@ Choose **2** to switch to Writing and see its windows. Choose **2** again to ope
 
 1. Open **Workspaces → Workspace bar**.
 2. Turn on the switch at the top right of the page. Nimble leaves room for the bar when arranging tiled windows.
-3. On macOS, to let Nimble use the top edge, choose **Open System Settings** in the note under the preview. Set **Automatically hide and show the menu bar** to **Always** in macOS System Settings. You can still reveal the macOS menu bar at the top edge.
+3. On macOS, to let Nimble use the top edge, choose **Open System Settings** in the note under the page title. Set **Automatically hide and show the menu bar** to **Always** in macOS System Settings. You can still reveal the macOS menu bar at the top edge.
 
 If you see an icon where the Workspace numbers usually sit, window management is off. Use **Turn on** in [Workspaces](/nimble/workspaces/) to bring the numbers back.
 
-The bar shows on every display. [Set up each display](#set-up-each-display) to give each its own layout and readings.
+The bar shows on every display, each with its own [preset](#choose-a-preset). Turning the bar off keeps each display's preset and what it shows.
 
-On Windows the bar sits beside the taskbar, and Windows keeps other windows out of its space. The bar steps aside while a fullscreen app, game or video fills that display. Every reading except **AI usage** works on Windows.
+On Windows the bar sits beside the taskbar, and Windows keeps other windows out of its space. The bar steps aside while a fullscreen app, game or video fills that display. Windows has no **AI usage** capsule, so **What shows** leaves it out.
 
 ### On Linux with X11
 
@@ -33,21 +33,22 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 - Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it, and other maximised windows can reach under the bar.
 - The bar hides on a display while an app there is fullscreen.
 - The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
-- Capsules, the full bar, the centre wing and both rails all work. With a rail, Workspaces sit in a tab at the top of the display.
+- Every preset works in every position it offers.
 - The rounded shadows around the bar need a compositor. Without one, the space around them is black.
 - The notch and the menu bar options are macOS only.
 
 ### On Sway, Hyprland and KDE
 
-On these Wayland desktops the bar runs along the top of each display. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to the app you were using. The bar can't take the keyboard any other way, so **Focus the Workspace bar** and **Choose Workspace layout** say so instead.
+On these Wayland desktops the bar runs along the top or bottom of each display, or down its left or right side. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to the app you were using. The bar can't take the keyboard any other way, so **Focus the Workspace bar** and **Choose Workspace layout** say so instead.
 
-The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell, the Workspaces page says why the bar isn't showing. On Wayland the bar runs along the top edge only, so there is no left or right rail. It doesn't show Bench progress or layout changes.
+The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell, the Workspaces page says why the bar isn't showing. The bar doesn't show Bench progress or layout changes on these desktops.
 
 ### On GNOME
 
 The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/gnome/). If you installed the extension before it could show the bar, open **Settings → Permissions**, choose **Update** beside **GNOME extension**, then sign out and sign in again. The bar appears only after that.
 
 - The bar sits below GNOME's own top bar and never covers it. GNOME keeps its space clear of maximised and tiled windows.
+- GNOME lets Nimble place the bar only at the top. On **Workspace bar**, positions other than **Top** can't be chosen, and **Rail**, which has no top position, is marked **Unavailable**. A choice saved on another computer, such as a Rail or Nimble down a side, shows as that preset at the top, or as Nimble at the top for a Rail. The page says so, and the map marks the display **Shown at the top**. The choice is kept for your other computers.
 - A fullscreen app covers the bar, and the windows behind it stay where they are.
 - Clicking a Workspace number leaves the keyboard with your app. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to your app.
 - The bar isn't listed in `Alt+Tab` or the Activities overview.
@@ -55,13 +56,14 @@ The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/g
 - Resting the pointer on a reading opens its panel and leaves the keyboard with your app. The panel closes when the pointer leaves the bar.
 - With more than one display, each has its own bar below whatever GNOME shows at the top of that display.
 - When you choose a layout in the bar's Workspace overview, the bar shows the change. A layout you change with a shortcut doesn't show.
-- There are no left or right rails. A rail saved in your settings shows as capsules along the top.
 
 ## Switch and rearrange Workspaces
 
 - Click a Workspace number to switch. The bar shows up to ten; with more, it shows nine and **+N** for the rest. Hover over a number to find its name, window count and whether it is already showing on another display.
 - Click the current number or the **+N** overflow button to open the overview. The overview shows thumbnails grouped by display, along with window counts and any assigned shortcut. Select a thumbnail to switch to that Workspace.
 - In the overview, choose **Tiles**, **Accordion**, **Scrolling** or **Zones** for the current Workspace. Nimble remembers the choice for that Workspace. Choose **Use default layout** to clear the override. See how the layouts behave in [Layouts](/nimble/layouts/).
+
+A click beside a small bar, such as next to the Pill or a Card or between Islands, reaches the window underneath.
 
 ### Use the bar from the keyboard
 
@@ -73,7 +75,7 @@ To go straight to the layout choices, press `⌥ ⇧ T` (`Alt+Shift+T` on Linux)
 
 ## Open readings and controls
 
-Hover over a reading for a quick look, or click it to keep the panel open as you move the pointer away. Click the same reading again or press `Esc` to close it.
+Hover over a reading for a quick look, or click it to keep the panel open as you move the pointer away. Click the same reading again or press `Esc` to close it. A bar at the bottom opens its panels upward, and a bar down a side opens them beside it.
 
 | Reading | What you can do |
 | --- | --- |
@@ -91,11 +93,16 @@ With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#key-styles), pre
 
 ### Set up AI usage
 
-1. Open **Workspaces → Workspace bar**. Under **AI usage**, choose **Add account** and pick an integration. Repeat to track more than one Codex subscription.
-2. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead. Claude, GitHub Copilot and Antigravity use your existing Claude Code, GitHub CLI and Antigravity CLI sign-ins.
-3. Adding your first account turns the reading on. If you've already changed a display's readings, select it on **Displays** and turn on **AI usage** under **Workspace bar**.
-4. Back on **Workspace bar**, choose **By provider** for one ring per provider, or **Lowest balance** for a single ring with the lowest balance of all. A provider's ring shows its shortest limit, such as a five-hour session, unless another limit has already run out.
-5. Set **Check interval** to 1, 2, 5, 10, 15 or 30 minutes. It starts at 5. Claude is checked at most every 10 minutes.
+<p class="only">macOS and Linux</p>
+
+1. Open **Workspaces → Workspace bar**. Under **What shows**, choose **Configure…** beside **AI usage**.
+2. Choose **Add account** and pick an integration. Repeat to track more than one Codex subscription.
+3. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead. Claude, GitHub Copilot and Antigravity use your existing Claude Code, GitHub CLI and Antigravity CLI sign-ins.
+4. Under **Show**, choose **By provider** for one ring per provider, or **Lowest balance** for a single ring with the lowest balance of all. A provider's ring shows its shortest limit, such as a five-hour session, unless another limit has already run out.
+5. Set **Check every** to 1, 2, 5, 10, 15 or 30 minutes. It starts at 5. Claude is checked at most every 10 minutes.
+6. Choose **Done**.
+
+These settings apply on every display. Adding your first account turns the **AI usage** capsule on for every display that hasn't turned it off. To hide it on one display, turn off its switch under **What shows** with that display selected.
 
 | To track | Nimble needs |
 | --- | --- |
@@ -112,38 +119,68 @@ Open the panel to see usage by limit and reset time where available. A mark on e
 
 ### Layout changes
 
-When you change layouts, the bar can briefly show the change at the notch or at the top centre of a display without one. Open **Workspaces → Workspace bar** and find **Layout changes**. Use **Show layout changes** to turn notices on or off, and the **Stays for** slider to set how long they stay visible, from 0.5 to 5 seconds. They start on, as **Drop**, for 1.2 seconds.
+When you change layouts, the bar can briefly show the change at the notch, or at the top centre of a display without one. The **Layout changes** card at the bottom of **Workspaces → Workspace bar** applies to every display. Use its switch to turn notices on or off, choose a style, and use **Stays for** to set how long they stay visible, from 0.5 to 5 seconds. They start on, as **Drop**, for 1.2 seconds.
 
 | Style | What you see |
 | --- | --- |
-| **Drop** | A small tab drops from the notch with the new layout. |
-| **In the bar** | The layout briefly takes the place of the Workspace numbers. |
-| **All layouts** | Tiles, Accordion, Scrolling and Zones appear together, with the new one marked. |
+| **Drop** | A small tab drops from the notch with the new layout's name. |
+| **In the bar** | The new layout briefly takes the place of the Workspace numbers. |
+| **All layouts** | Tiles, Accordion, Scrolling and Zones drop from the notch, with the new one marked. |
+
+Notices show on bars along the top or bottom of a display, and in Nimble's tab when Nimble runs down a side. A Rail doesn't show them.
 
 ### Bench progress
 
-When the bar can show Bench progress, the notch expands to show which [Bench](/nimble/benches/) is running, its mode, which item is in progress and how many are done. It shows the result when the run finishes. If something needs attention, choose **Details** to open the Bench. Very quick runs can show a brief rim flash.
+When the bar can show Bench progress, the notch expands to show which [Bench](/nimble/benches/) is running, its mode, which item is in progress and how many are done. It shows the result when the run finishes. If something needs attention, choose **Details** to open the Bench. Very quick runs can show a brief rim flash. Like layout changes, Bench progress doesn't show on a Rail.
 
-## Set up each display
+## Choose a preset
 
-Open **Workspaces → Displays** and select a display's bar on the map. Pick that display's layout beside **Workspace bar**.
+A preset is a finished look for the bar: its shape, glass, type, motion and where each capsule sits. Each display has its own. Open **Workspaces → Workspace bar** to see your displays where they sit, each drawing its bar with its windows tiled around it and the name of its preset underneath. With more than one display, select one on the map to change it.
 
-| Layout | Where it sits |
-| --- | --- |
-| **Capsules** | Puts readings in small groups along the top. The default. |
-| **Centre wing** | Groups the bar around the top centre. |
-| **Full bar** | Runs across the top edge. |
-| **Left rail** or **Right rail** | Puts readings down the side and keeps Workspaces in a tab at the top. |
+Choose a preset under **Preset** and the display uses it at once. A message says what changed, with **Undo**. Each tile draws the preset on the selected display, notch included.
 
-Switch each reading on or off below, and drag it or use its arrows to change the order. The small preview shows the result. Each display has its own choices, so you can keep the laptop bar small and give your external monitor more to say.
+| Preset | What you see | Positions | Shows at first |
+| --- | --- | --- | --- |
+| **Nimble** | Glass capsules, with the Workspaces in a black sleeve round the notch, or in a tab at the top centre of a display without one. Down a side, a tab at the top holds the Workspaces and the capsules run down the side. | Top, Left, Right, Outer side | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
+| **Strip** | A solid panel from edge to edge, 28 pt high, with a filled box on the current Workspace. | Top, Bottom | Workspaces, Front app, CPU, Memory, Volume, Clock |
+| **Card** | One floating rounded glass card, 36 pt high and 8 pt from the edge, with a ring round the current Workspace. | Top, Bottom | Workspaces, Front app, CPU, Memory, Battery, Volume, Clock |
+| **Islands** | Three glass islands: the Workspaces and front app, the clock, and the readings. The current Workspace has an accent pill. | Top, Bottom | Workspaces, Front app, Clock, CPU, Memory, Volume |
+| **Pill** | One small centred pill with everything in it, and a dot under the current Workspace. | Top, Bottom | Workspaces, Clock, AI usage |
+| **Rail** | A solid column down one side, 44 pt wide, with the Workspaces at its top, the front app in the middle and the readings at the bottom. | Left, Right, Outer side | Workspaces, Front app, CPU, Memory, Volume, Clock |
 
-### Make a look your own
+Each preset moves its own way. Nimble's capsules drop in one after another as its sleeve unrolls. Strip fades in, Card rises from its edge, Islands spread out from the middle, Pill grows from its centre and Rail slides in from its edge. When your system asks for less motion, the bar doesn't animate.
 
-The active **Look** applies across displays. Choose **Customise…** on the preview at the top of **Workspace bar** to pick another look under **Preset** or change it with the bar drawn above its settings. Default is read-only, so choose **Duplicate** first. You can rename or delete your own looks, and **Undo** brings a deleted one back.
+### Position
 
-- **Layout** sets the Glass or Black theme, capsule grouping and alignment, rail position and dividers.
-- **Notch and Workspaces** places the Workspace numbers, changes the current Workspace marker and adjusts the notch shape, camera gap and slots.
-- **Glass** adjusts text contrast, blur, tint, saturation, highlights, shadows and panel translucency.
-- **Shape** changes height, corners, gaps, padding and panel radius.
-- **Type** sets the face, size, weight, tracking and number spacing.
-- **Motion** sets speed, bounce and stagger. Choose whether panels open **From capsule** or **Drop**, and toggle **Notch sweep** and **Opening**. When your system asks for less motion, bar animations are instant.
+**Position**, beside the card's title, lists the places the chosen preset offers: **Top**, **Bottom**, **Left**, **Right** and **Outer side**. Choosing one moves the bar at once. When you choose another preset, the display keeps its position if the new preset offers it, or else takes the preset's own.
+
+**Outer side** is the side away from your other displays, so a Rail on a display to the left of your laptop sits on its left edge. It appears only when you have more than one display. With displays on both sides, the bar takes the left side.
+
+### Defaults for each kind of display
+
+A display uses the default for its kind until you choose a preset for it. **Use the default** at the top of the list names it, such as **Use the default · Nimble, Top**, with the kind beside it: **Built-in displays with a notch**, **Built-in displays**, **External displays** or **Ultrawide displays**. A display at least 21:9 wide counts as ultrawide. The default's tile has a **Default** badge. Every kind starts with Nimble at the top.
+
+Choosing a preset or a position gives the display its own, and a line under the presets says so: "Studio Display has its own preset. Other external displays use Nimble." Choose the link beside it, such as **Use Rail on every external display**, to make this display's preset and position the default for its kind. Every display of that kind that uses the default changes with it. Choose **Use the default** to send a display back to its kind's default.
+
+Nimble remembers each display's choice while it's unplugged, and uses it again when it returns.
+
+### On a MacBook with a notch
+
+Nimble at the top wraps the notch: the Workspaces sit in a black sleeve round the camera, with capsules on either side. **What shows** calls that middle group **At the notch**. Any other preset at the top keeps the camera clear, so what it would put in the middle sits on the right instead. Islands, for example, has no clock island there, and the clock joins the readings.
+
+### What shows
+
+**What shows** lists the capsules for the selected display, grouped by where the preset puts them: **Left**, **Middle** and **Right** for a bar along the top or bottom, **Top**, **Middle** and **Bottom** for a Rail, **Tab at the top** and **Down the side** for Nimble on a side, and **In the pill** for the Pill.
+
+- Turn a capsule's switch on or off to show or hide it on this display.
+- Drag a capsule's handle to move it within its group, or focus the handle and press the `↑` or `↓` arrow key. The preset decides which group a capsule is in.
+- **AI usage** says **Uses the network**, and **Configure…** beside it opens its [settings](#set-up-ai-usage).
+- When the list differs from the preset's own, a button such as **Use Strip's capsules** puts it back.
+
+Until you change a display's list, it shows what each preset shows at first. Once you change it, the display keeps it when you choose another preset: the capsules you turned on or off stay that way, in the order you gave them, and the new preset decides their groups.
+
+### Your own presets
+
+Put a preset file in the `presets` folder of your [config folder](/nimble/config-files/#find-or-move-your-configuration) and it appears under **Your presets**, ready to choose like any other. The **Your own** tile opens the folder, and creates it when there isn't one. Nimble reloads the presets when a file changes. [Config files](/nimble/config-files/#bar-presets) describes the format.
+
+A preset file sets its own position, so **Position** says **Set in the file**. If Nimble can't read a file, a note at the top of the page names it and the reason, and the file shows as **Can't be read** under **Your presets**.

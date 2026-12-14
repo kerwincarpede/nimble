@@ -36,7 +36,7 @@ pub(in crate::bar) fn area_for_bar(display: Rect, clear: Rect) -> Rect {
 pub(super) fn strut_for(
     display: Rect,
     others: &[Rect],
-    desktop_width: i32,
+    (desktop_width, desktop_height): (i32, i32),
     reservation: Reservation,
 ) -> Option<Strut> {
     let across = |other: &Rect| other.x < display.right() && other.right() > display.x;
@@ -44,6 +44,7 @@ pub(super) fn strut_for(
     let above = |other: &Rect| across(other) && other.bottom() <= display.y;
     let left_of = |other: &Rect| down(other) && other.right() <= display.x;
     let right_of = |other: &Rect| down(other) && other.x >= display.right();
+    let below = |other: &Rect| across(other) && other.y >= display.bottom();
     let clamp = |value: i32| value.max(0) as u32;
     let rows = (clamp(display.y), clamp(display.bottom() - 1));
     let columns = (clamp(display.x), clamp(display.right() - 1));
@@ -60,6 +61,10 @@ pub(super) fn strut_for(
         strut[1] = clamp(desktop_width - edge);
         (strut[6], strut[7]) = rows;
     }
+    if let Some(edge) = reservation.bottom.filter(|_| !others.iter().any(below)) {
+        strut[3] = clamp(desktop_height - edge);
+        (strut[10], strut[11]) = columns;
+    }
     strut[..4].iter().any(|side| *side > 0).then_some(strut)
 }
 
@@ -69,6 +74,7 @@ pub(super) fn scale_reservation(reservation: Reservation, scale: f64) -> Reserva
         top: reservation.top.map(px),
         left: reservation.left.map(px),
         right: reservation.right.map(px),
+        bottom: reservation.bottom.map(px),
     }
 }
 
@@ -80,6 +86,9 @@ pub(in crate::bar) struct Shape<'a> {
     pub card_start: Option<f64>,
     pub bench: bool,
     pub tab: Option<(f64, f64, f64)>,
+    /// The parts of a top or bottom bar the page drew, `(left, right)` in
+    /// points; empty when the whole row takes clicks.
+    pub parts: &'a [(f64, f64)],
 }
 
 pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
@@ -101,6 +110,9 @@ pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
     .unwrap_or_else(|| vec![sized(window)]);
     let rects = match shape.tab.filter(|_| shape.layout == Layout::NotchTab) {
         Some(tab) => appbar::tab_hits(rects, tab, shape.scale),
+        None if appbar::narrows_to_parts(shape.layout) => {
+            appbar::part_hits(rects, shape.parts, shape.scale)
+        }
         None => rects,
     };
     rects
@@ -158,6 +170,35 @@ mod tests {
     use super::super::super::panels::PanelId;
     use super::super::super::placement::detail_frame;
     use super::*;
+
+    #[test]
+    fn an_east_rail_reserves_the_desktop_s_right_edge() {
+        let east = Rect {
+            x: 1280,
+            y: 0,
+            width: 1280,
+            height: 800,
+        };
+        let west = Rect {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 800,
+        };
+        let strut = strut_for(
+            east,
+            &[west],
+            (2560, 800),
+            Reservation {
+                right: Some(2508),
+                ..Reservation::default()
+            },
+        )
+        .expect("the east rail reserves its edge");
+        assert_eq!(strut[1], 52);
+        assert_eq!((strut[6], strut[7]), (0, 799));
+        assert_eq!(strut[0], 0, "and not the side facing the west display");
+    }
 
     const LEFT: Rect = Rect {
         x: 0,
@@ -221,14 +262,25 @@ mod tests {
 
     #[test]
     fn a_bar_on_the_top_edge_of_the_desktop_sets_a_strut_for_its_own_display() {
-        let strut = strut_for(RIGHT, &[LEFT], 3200, top(38)).expect("a top edge strut");
+        let strut = strut_for(RIGHT, &[LEFT], (3200, 1080), top(38)).expect("a top edge strut");
         assert_eq!(strut[2], 38);
         assert_eq!((strut[8], strut[9]), (1920, 3199));
     }
 
     #[test]
     fn a_bar_under_another_display_leaves_the_space_to_tiling() {
-        assert_eq!(strut_for(BELOW, &[LEFT], 1920, top(1118)), None);
+        assert_eq!(strut_for(BELOW, &[LEFT], (1920, 2160), top(1118)), None);
+    }
+
+    #[test]
+    fn a_bottom_bar_sets_a_bottom_strut_for_its_own_display() {
+        let bottom = Reservation {
+            bottom: Some(1080 - 44),
+            ..Reservation::default()
+        };
+        let strut = strut_for(LEFT, &[RIGHT], (3200, 1080), bottom).expect("a bottom strut");
+        assert_eq!(strut[3], 44);
+        assert_eq!((strut[10], strut[11]), (0, 1919));
     }
 
     #[test]
@@ -237,12 +289,12 @@ mod tests {
             left: Some(1920 + 48),
             ..Reservation::default()
         };
-        assert_eq!(strut_for(RIGHT, &[LEFT], 3200, left), None);
+        assert_eq!(strut_for(RIGHT, &[LEFT], (3200, 1080), left), None);
         let right = Reservation {
             right: Some(3200 - 48),
             ..Reservation::default()
         };
-        let strut = strut_for(RIGHT, &[LEFT], 3200, right).expect("a right edge strut");
+        let strut = strut_for(RIGHT, &[LEFT], (3200, 1080), right).expect("a right edge strut");
         assert_eq!(strut[1], 48);
         assert_eq!((strut[6], strut[7]), (0, 1023));
     }
@@ -263,6 +315,7 @@ mod tests {
             card_start: None,
             bench: false,
             tab: None,
+            parts: &[],
         }
     }
 
@@ -304,12 +357,56 @@ mod tests {
             window,
             &Shape {
                 tab: Some((300.0, 200.0, 30.0)),
+                parts: &[],
                 ..shape(Layout::NotchTab, window)
             },
         );
         assert!(takes_click(window, &hits, (560 + 300, 10)));
         assert!(!takes_click(window, &hits, (560 + 299, 10)));
         assert!(!takes_click(window, &hits, (560 + 310, 31)));
+    }
+
+    #[test]
+    fn clicks_beside_a_pill_or_between_islands_reach_the_app_beneath() {
+        // Pill's row across the top: 6 + 32 + 8 points and 24 of shadow.
+        let closed = Rect { height: 70, ..LEFT };
+        let pill = hits(
+            closed,
+            &Shape {
+                parts: &[(700.0, 1100.0)],
+                ..shape(Layout::Capsules, closed)
+            },
+        );
+        assert!(takes_click(closed, &pill, (800, 20)), "on the pill");
+        assert!(!takes_click(closed, &pill, (300, 20)), "beside it");
+        assert!(!takes_click(closed, &pill, (800, 60)), "its shadow");
+        let bottom = Rect { y: 1010, ..closed };
+        let islands = hits(
+            bottom,
+            &Shape {
+                parts: &[(8.0, 380.0), (800.0, 1000.0), (1500.0, 1912.0)],
+                ..shape(Layout::Bottom, bottom)
+            },
+        );
+        assert!(
+            takes_click(bottom, &islands, (900, 1060)),
+            "on the middle island"
+        );
+        assert!(
+            !takes_click(bottom, &islands, (600, 1060)),
+            "between islands"
+        );
+        let tab = hits(
+            closed,
+            &Shape {
+                parts: &[(700.0, 1100.0)],
+                ..shape(Layout::Full, closed)
+            },
+        );
+        assert!(
+            takes_click(closed, &tab, (300, 20)),
+            "a full-length bar keeps its row"
+        );
     }
 
     #[test]

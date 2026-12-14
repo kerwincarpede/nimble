@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arrangeWidgets, canMoveWidget, groupChoices, moveWidget, placeWidget, setWidgetEnabled, widgetGroups, type WidgetDefinition } from "./widgets";
+import { arrangeWidgets, widgetGroups, type WidgetDefinition } from "./widgets";
 
 const available: WidgetDefinition[] = [
   { id: "app", label: "Front app", group: "left", defaultEnabled: true },
@@ -33,22 +33,5 @@ describe("widget slots", () => {
   it("puts a widget added later before the saved ones that follow it", () => {
     const saved = [{ id: "workspaces", enabled: true }, { id: "clock", enabled: true }];
     expect(arrangeWidgets(saved, available).map(({ id }) => id)).toEqual(["app", "workspaces", "clock", "memory"]);
-  });
-
-  it("moves a widget only among the widgets on its own side of the bar", () => {
-    const choices = arrangeWidgets([{ id: "clock", enabled: true }, { id: "app", enabled: true }, { id: "memory", enabled: true }, { id: "workspaces", enabled: true }], available);
-    expect(moveWidget(choices, "memory", -1).map(({ id }) => id)).toEqual(["app", "workspaces", "memory", "clock"]);
-    expect(moveWidget(choices, "clock", 1).map(({ id }) => id)).toEqual(["app", "workspaces", "memory", "clock"]);
-    expect(moveWidget(choices, "clock", -1).map(({ id }) => id)).toEqual(["app", "workspaces", "clock", "memory"]);
-    expect(moveWidget(choices, "missing", 1)).toHaveLength(4);
-    expect(canMoveWidget(choices, "clock", -1)).toBe(false);
-    expect(canMoveWidget(choices, "clock", 1)).toBe(true);
-    expect(canMoveWidget(choices, "workspaces", 1)).toBe(false);
-    expect(placeWidget(choices, "memory", "clock").map(({ id }) => id)).toEqual(["app", "workspaces", "memory", "clock"]);
-    expect(placeWidget(choices, "app", "clock").map(({ id }) => id)).toEqual(["app", "workspaces", "clock", "memory"]);
-    expect(groupChoices(choices).map(({ label, choices }) => [label, choices.map(({ id }) => id)])).toEqual([
-      ["Left", ["app"]], ["Centre", ["workspaces"]], ["Right", ["clock", "memory"]],
-    ]);
-    expect(setWidgetEnabled(choices, "memory", false).find(({ id }) => id === "memory")?.enabled).toBe(false);
   });
 });

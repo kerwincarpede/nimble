@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import DesktopMap, { type DesktopMapProps } from "./DesktopMap";
-import { mapBar } from "./readings";
+import { applyBarRequest, barStatus, HISENSE, MACBOOK, ownerSetup, type FakeBarSettings } from "../../test/mockBarSettings";
 
 const status: ManagementStatus = {
   ownership: "manager",
@@ -12,13 +12,21 @@ const status: ManagementStatus = {
     { id: "2", name: "DELL", primary: false, workArea: { x: 1512, y: 0, width: 1080, height: 1920 } },
   ],
 };
+const setup: FakeBarSettings = {
+  ...ownerSetup(),
+  displays: [
+    { ...MACBOOK, id: "1", name: "Built-in", size: [1512, 945] },
+    { ...HISENSE, id: "2", name: "DELL", size: [1080, 1920], origin: [1512, 0] },
+  ],
+};
+const bar = barStatus(setup);
 const row = (name: string, display: string): NamedWorkspace =>
   ({ name, color: null, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
 const rows = [row("Mail", ""), row("Design", "DELL")];
 const live = (workspaces: ManagementStatus["workspaces"]): ManagementStatus => ({ ...status, enabled: true, workspaces });
 
 function map(props: Partial<DesktopMapProps> = {}) {
-  return <DesktopMap status={status} rows={rows} tiling={null} selected="1" bar={mapBar(null)} onOpen={vi.fn()} {...props} />;
+  return <DesktopMap status={status} rows={rows} tiling={null} selected="1" bar={bar} onOpen={vi.fn()} {...props} />;
 }
 
 describe("DesktopMap", () => {
@@ -58,17 +66,24 @@ describe("DesktopMap", () => {
   });
 
   it("says when the bar is off and leaves it out where there is none", () => {
-    const { rerender } = render(map({ bar: { on: false, displays: {} } }));
+    const { rerender } = render(map({ bar: { ...bar, enabled: false } }));
     expect(screen.getByRole("button", { name: "Workspace bar is off on DELL" })).toBeInTheDocument();
     rerender(map({ bar: null }));
     expect(screen.queryByRole("button", { name: /Workspace bar/ })).toBeNull();
   });
 
-  it("draws the readings each display shows", () => {
-    const widgets = [{ id: "memory", enabled: false }, { id: "ai", enabled: true }];
-    render(map({ bar: mapBar({ enabled: true, menuBarAutoHide: true, displays: [{ id: "2", name: "DELL", notched: false, layout: "auto", widgets }] }) }));
-    expect(screen.getAllByText("MEM")).toHaveLength(1);
-    expect(screen.getAllByText("AI")).toHaveLength(1);
+  it("draws each display's own bar where it sits", () => {
+    const { container } = render(map({ bar: barStatus(applyBarRequest(setup, { display: { id: "2", preset: "strip", position: "bottom" } })) }));
+    const [builtIn, dell] = container.querySelectorAll(".dd");
+    expect(builtIn.querySelector("main.workspace-bar")).toHaveClass("bar-capsules");
+    expect(builtIn.querySelector(".bar-mini-notch")).toBeInTheDocument();
+    expect(dell.querySelector("main.workspace-bar")).toHaveAttribute("data-side", "bottom");
+    const area = dell.querySelector<HTMLElement>(".dd-area")!.style;
+    const strip = screen.getByRole("button", { name: "Workspace bar on DELL" }).style;
+    expect(parseFloat(area.top)).toBe(0);
+    expect(parseFloat(area.height)).toBeCloseTo(parseFloat(strip.top));
+    expect(parseFloat(strip.top) + parseFloat(strip.height)).toBeCloseTo(100);
+    expect(parseFloat(strip.height)).toBeGreaterThanOrEqual(28 * 100 / 1920);
   });
 
   it("offers nothing to drag on a single display, and moves a Workspace between two", () => {

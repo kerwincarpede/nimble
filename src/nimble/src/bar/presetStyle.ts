@@ -55,6 +55,7 @@ export function presetStyle(stored: StoredPreset | undefined): PresetStyle {
       "data-sleeve": p.sleeve,
       "data-ink": p.ink,
       "data-marker": p.cur,
+      "data-marker-fill": p.curFill === "accent" ? "accent" : undefined,
       "data-ws-place": p.wsPlace,
       "data-cap-align": p.capAlign,
       "data-rail-align": p.railAlign,
@@ -63,6 +64,8 @@ export function presetStyle(stored: StoredPreset | undefined): PresetStyle {
       "data-open": p.open,
       "data-sweep": p.sweep ? "" : undefined,
       "data-intro": p.intro ? "" : undefined,
+      // Nimble's motion is the default, so its bar carries no profile.
+      "data-effects": p.effects === "nimble" ? undefined : p.effects,
     },
   };
 }

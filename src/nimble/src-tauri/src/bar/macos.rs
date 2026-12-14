@@ -166,6 +166,10 @@ struct Panel {
     fold: Fold,
     shown: bool,
     shadow_room: f64,
+    /// The parts of a top or bottom bar the page drew, `(left, right)` in
+    /// points from the window's left edge; a click beside them passes
+    /// through. Empty when the whole row takes clicks.
+    parts: Vec<(f64, f64)>,
     bench_expanded: bool,
     notice_expanded: bool,
     original_class: Option<&'static objc2::runtime::AnyClass>,
@@ -422,7 +426,7 @@ pub(super) fn start(app: &AppHandle) {
     let handle = app.clone();
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
         let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::runtime::touches_settings(payload["file"].as_str()) {
+        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
             apply(&handle);
         }
     });
@@ -564,6 +568,10 @@ fn display_areas(mtm: MainThreadMarker) -> (Vec<DisplayArea>, f64) {
                 notch_right,
                 primary: index == 0,
                 full_screen,
+                built_in: core_graphics::display::CGDisplay::new(crate::workspace::screen_number(
+                    &screen,
+                )?)
+                .is_builtin(),
             })
         })
         .collect();
@@ -577,7 +585,9 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
         if MainThreadMarker::new().is_some() {
             let found = screens(&handle, &BarSettings::default(), false)
                 .into_iter()
-                .filter(|screen| screen.display.layout != Layout::NotchTab.name())
+                .filter(|screen| {
+                    screen.display.layout != Layout::NotchTab.name() && screen.display.bar == 0
+                })
                 .map(|screen| {
                     (
                         screen.display.id,
@@ -595,6 +605,24 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     receiver
         .recv_timeout(std::time::Duration::from_secs(2))
         .unwrap_or_default()
+}
+
+pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        if let Some(mtm) = MainThreadMarker::new() {
+            let _ = sender.send(display_areas(mtm));
+        }
+    })
+    .ok()?;
+    let (areas, desktop_top) = receiver
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .ok()?;
+    Some(super::registry::Desk {
+        areas,
+        desktop_top,
+        top_only: false,
+    })
 }
 
 pub(super) fn redraw(app: &AppHandle) {
@@ -768,7 +796,7 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
         desktop
             .panels
             .values()
-            .any(|panel| panel.shadow_room > 0.0 && panel.shown)
+            .any(|panel| (panel.shadow_room > 0.0 || !panel.parts.is_empty()) && panel.shown)
     });
     POINTER_WANTED.set((MENU_BAR_HIDES.get() && !displays.is_empty()) || shadow_rooms);
     refresh_pointer_watch();
@@ -1003,7 +1031,7 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
             return;
         };
         for panel in desktop.panels.values() {
-            if (panel.shadow_room <= 0.0 && !panel.notice_expanded)
+            if (panel.shadow_room <= 0.0 && !panel.notice_expanded && panel.parts.is_empty())
                 || !panel.shown
                 || panel.fold.pending()
             {
@@ -1013,8 +1041,10 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
                 continue;
             };
             let frame = window.frame();
+            let resting = panel.closed_frame == Some(frame);
             let pass = room_below_row(panel, frame)
-                .is_some_and(|room| layout::in_shadow_room(to_frame(frame), room, pointer));
+                .is_some_and(|room| layout::in_shadow_room(to_frame(frame), room, pointer))
+                || (resting && layout::beside_parts(to_frame(frame), &panel.parts, pointer));
             backend.set_click_through(panel, pass);
         }
     });
@@ -1164,6 +1194,7 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
             fold: Fold::default(),
             shown: false,
             shadow_room: 0.0,
+            parts: Vec::new(),
             bench_expanded: false,
             notice_expanded: false,
             original_class,
@@ -1751,6 +1782,48 @@ pub(super) fn expand(
     })
 }
 
+/// The page reports the parts of its bar it drew, so a click in the empty
+/// row beside a pill or between islands reaches the window beneath. AppKit
+/// has no input region, so the pointer watch lets the window ignore the
+/// mouse while the pointer is beside them.
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    let label = label.to_owned();
+    on_main(app, move |_| {
+        let changed = DESKTOP.with_borrow_mut(|desktop| {
+            let Some(panel) = desktop.panels.get_mut(&label) else {
+                return false;
+            };
+            if panel.parts == parts {
+                return false;
+            }
+            panel.parts = parts;
+            if panel.parts.is_empty()
+                && let Some(window) = native(&panel.window)
+            {
+                window.setIgnoresMouseEvents(false);
+            }
+            true
+        });
+        if !changed {
+            return;
+        }
+        let wanted = DESKTOP.with_borrow(|desktop| {
+            desktop
+                .panels
+                .values()
+                .any(|panel| panel.shown && (panel.shadow_room > 0.0 || !panel.parts.is_empty()))
+        });
+        POINTER_WANTED.set(POINTER_WANTED.get() || wanted);
+        refresh_pointer_watch();
+        let location = NSEvent::mouseLocation();
+        pass_clicks_below_row((location.x, location.y));
+    })
+}
+
 pub(super) fn pointer_position(app: &AppHandle, label: &str) -> Result<(f64, f64), String> {
     let label = label.to_owned();
     on_main(app, move |_| {
@@ -2030,6 +2103,7 @@ mod tests {
         ring_bar.display.widgets = vec![settings::WidgetSetting {
             id: "ai".into(),
             enabled: true,
+            zone: None,
         }];
         let (open, open_bar) = panel("open", true, 32);
         let plain = panel("plain", true, 32);

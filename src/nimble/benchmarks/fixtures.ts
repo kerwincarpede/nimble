@@ -1,7 +1,8 @@
-import type { BarState } from "../src/bar/api";
+import type { BarSettingsStatus, BarState } from "../src/bar/api";
 import type { DeviceReading } from "../src/bar/device/api";
 import type { SystemReading } from "../src/bar/system/api";
 import type { ManagementStatus, NamedWorkspace, WorkspaceState } from "../src/live-workspaces/api";
+import { barStatus, HISENSE, MACBOOK, ownerSetup } from "../src/test/mockBarSettings";
 
 /** Two displays and eight Workspaces holding 200 windows between them. */
 export const displays: ManagementStatus["displays"] = [
@@ -37,6 +38,15 @@ export const rows: NamedWorkspace[] = workspaces.map(({ name, displayId }) => ({
   benches: [],
   commands: [],
 }));
+
+/** Nimble at the top of the built-in display and Rail down the external one's right side. */
+export const barSettings: BarSettingsStatus = barStatus({
+  ...ownerSetup(),
+  displays: [
+    { ...MACBOOK, id: "main", size: [1512, 945] },
+    { ...HISENSE, id: "external", size: [1920, 1080], origin: [1512, 0], own: { preset: "rail", position: "right" } },
+  ],
+});
 
 export const status: ManagementStatus = {
   displays,

@@ -1,11 +1,13 @@
 pub(crate) mod ai_usage;
 #[cfg(any(test, target_os = "windows", target_os = "linux"))]
 mod appbar;
+pub(crate) mod bar_presets;
 pub(crate) mod bench;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;
 mod front_app;
+pub(crate) mod geometry;
 #[cfg(target_os = "linux")]
 mod gnome;
 #[cfg(target_os = "linux")]
@@ -13,6 +15,8 @@ pub(crate) use front_app::{report as report_front_app, wanted as shows_front_app
 #[cfg(target_os = "linux")]
 pub(crate) use gnome::changed as gnome_changed;
 pub(crate) mod glass;
+#[cfg(any(test, target_os = "linux"))]
+mod layer_edge;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod layout;
 #[cfg(target_os = "linux")]
@@ -32,6 +36,7 @@ mod session;
 pub(crate) mod settings;
 #[cfg(target_os = "macos")]
 mod spaces;
+pub(crate) mod styles;
 pub(crate) mod system;
 pub(crate) mod tooltip;
 pub(crate) mod window;
@@ -59,10 +64,33 @@ pub(crate) struct Display {
     narrow: bool,
     widgets: Vec<settings::WidgetSetting>,
     preset: preset::Preset,
+    /// The bar preset this display resolved to.
+    bar_preset: String,
+    /// Why this display could not show its preset as it is, if so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fallback: Option<String>,
     #[serde(skip)]
     primary: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     window_sides: Option<WindowSides>,
+    /// Where the display sits on the desktop, for the page's overview: x, y,
+    /// width and height in the system's own points.
+    #[serde(skip)]
+    area: [f64; 4],
+    #[serde(skip)]
+    frame: [f64; 4],
+    /// Which of its preset's bars this is: 0 for the first, which also
+    /// carries the display's Workspace tab.
+    #[serde(skip)]
+    bar: usize,
+    /// How the bar window draws this bar from its preset: its edge, length,
+    /// size and zones. `None` keeps the bar's own layout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shape: Option<screens::Shape>,
+    /// Which display rule applies here: notched, builtin, external or
+    /// ultrawide, for the page.
+    #[serde(skip)]
+    kind: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -223,6 +251,21 @@ pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)>
 #[cfg(target_os = "linux")]
 pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {
     session::connected(app)
+}
+
+#[cfg(target_os = "macos")]
+fn current_desk(app: &AppHandle) -> Option<registry::Desk> {
+    macos::desk(app)
+}
+
+#[cfg(target_os = "windows")]
+fn current_desk(app: &AppHandle) -> Option<registry::Desk> {
+    windows::desk(app)
+}
+
+#[cfg(target_os = "linux")]
+fn current_desk(app: &AppHandle) -> Option<registry::Desk> {
+    session::desk(app)
 }
 
 pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
@@ -391,6 +434,11 @@ pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
 #[cfg(all(feature = "desktop-tests", target_os = "windows"))]
 pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
     windows::probe_panels(app)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {
+    windows::probe_settings_status(app)
 }
 
 #[cfg(all(feature = "desktop-tests", target_os = "windows"))]
@@ -674,6 +722,55 @@ fn open_main_at<P: Serialize + Clone>(
     Err(no_bar())
 }
 
+#[doc(hidden)]
+pub(crate) fn preset_resolution_to_measure(count: usize) -> impl Fn() -> usize {
+    use bar_presets::DisplayKind;
+    let folder = std::env::temp_dir().join("nimble-preset-bench");
+    let _ = std::fs::create_dir_all(bar_presets::folder(&folder));
+    for n in 0..8 {
+        let _ = std::fs::write(
+            bar_presets::folder(&folder).join(format!("custom-{n}.toml")),
+            "type = \"bar\"\n[[bars]]\nedge = \"outer\"\n",
+        );
+    }
+    let catalogue = bar_presets::load(&folder);
+    let mut bar = settings::BarSettings::default();
+    let kinds = [
+        (DisplayKind::NotchedBuiltIn, (1512.0, 982.0)),
+        (DisplayKind::External, (2560.0, 1440.0)),
+        (DisplayKind::External, (3440.0, 1440.0)),
+        (DisplayKind::BuiltIn, (1920.0, 1200.0)),
+    ];
+    let displays = (0..count)
+        .map(|n| {
+            let key = format!("display-{n}");
+            let choice = settings::DisplaySettings {
+                preset: (n % 3 == 0).then(|| format!("custom-{}", n % 8)),
+                layout: if n % 3 == 1 {
+                    "rail-left".into()
+                } else {
+                    String::new()
+                },
+                ..settings::DisplaySettings::default()
+            };
+            bar.displays.insert(key.clone(), choice);
+            (key, kinds[n % kinds.len()])
+        })
+        .collect::<Vec<_>>();
+    move || {
+        displays
+            .iter()
+            .map(|(key, (kind, size))| {
+                settings::resolve_display(&bar.displays[key], *kind, *size, &bar.rules, &catalogue)
+                    .source
+                    .id()
+                    .len()
+            })
+            .filter(|id| *id > 0)
+            .count()
+    }
+}
+
 #[cfg(test)]
 mod widget_tests {
     use super::{settings::WidgetSetting, shows_workspaces};
@@ -683,6 +780,7 @@ mod widget_tests {
         let setting = |id: &str, enabled| WidgetSetting {
             id: id.into(),
             enabled,
+            zone: None,
         };
         assert!(shows_workspaces(&[]));
         assert!(shows_workspaces(&[setting("clock", false)]));

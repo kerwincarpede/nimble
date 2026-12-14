@@ -1,5 +1,5 @@
 import { memo, useContext, type MouseEventHandler, type ReactNode } from "react";
-import type { AiBalance } from "./api";
+import type { AiBalance, AiUsage } from "./api";
 import { balanceText, summaryText } from "./format";
 import { AiDisplayContext, AiSummaryContext, AiUsagePanelContext, useAiUsage } from "./useAiUsage";
 import { ProviderMark } from "./ProviderMark";
@@ -8,8 +8,9 @@ import "./ai-usage.css";
 const RADIUS = 6;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-export function AiUsageReadings({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
-  const usage = useAiUsage(enabled);
+export function AiUsageReadings({ enabled = true, value, children }: { enabled?: boolean; value?: AiUsage; children: ReactNode }) {
+  const live = useAiUsage(enabled && !value);
+  const usage = value ?? live;
   return (
     <AiDisplayContext value={usage?.display ?? "byProvider"}>
       <AiSummaryContext value={usage?.summary ?? null}>

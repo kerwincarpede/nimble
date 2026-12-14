@@ -2,8 +2,9 @@ import { emit } from "@tauri-apps/api/event";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { BAR_STATE_EVENT } from "../src/bar/api";
+import { BAR_STATE_EVENT, type BarShape, type BarState } from "../src/bar/api";
 import BarWindow from "../src/bar/BarWindow";
+import { DEFAULT_PRESET, storedPreset } from "../src/bar/preset";
 import { mockCommands } from "../src/test/mockCommands";
 import { barState, deviceReading, systemReading } from "./fixtures";
 
@@ -54,6 +55,128 @@ test("Workspace bar follows a Workspace switch", async ({ bench }) => {
   try {
     await bench("bar/workspace-switch", switchAndBack).run();
   } finally {
+    await unmount();
+  }
+});
+
+/** A Rail preset down the main display's left side: capsule groups in its zones, and a marker that glides. */
+function railState(revision = 1, focused = 0): BarState {
+  const state = barState(revision, focused);
+  const shape: BarShape = {
+    side: "left", length: "full", thickness: 44, margin: 0, radius: 0, align: "centre", finish: "plain",
+    start: ["workspaces"], centre: ["frontApp"], end: ["cpu", "memory", "battery", "volume", "clock"],
+  };
+  return {
+    ...state,
+    display: {
+      ...state.display, layout: "rail-left", notchWidth: 0, notchHeight: 0, shape,
+      widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
+      preset: storedPreset({ ...DEFAULT_PRESET, tint: 0.96, size: 12 }),
+    },
+  };
+}
+
+function mockRail() {
+  mockWindows("bar-main");
+  mockCommands({
+    bar_state: () => railState(),
+    system_reading: () => systemReading,
+    device_reading: () => deviceReading,
+  });
+}
+
+// jsdom has no Web Animations or layout, so the glide measures the marker and
+// finds nothing to animate; the cost measured is the hook's, not the browser's.
+const animate = () => ({ finished: Promise.resolve(), cancel() {} }) as unknown as Animation;
+
+test("Rail preset render", async ({ bench }) => {
+  mockRail();
+  await mount();
+  expect(document.querySelectorAll(".bar-preset .bar-cap").length).toBeGreaterThan(3);
+  expect(screen.getByRole("button", { name: "CPU: 18%" }).closest(".bar-cap")).toContainElement(screen.getByRole("button", { name: "Memory: 50%" }));
+  await unmount();
+
+  await bench("bar/preset-200", { beforeEach: mockRail, afterEach: unmount }, mount).run();
+});
+
+test("Rail preset glides its marker through a Workspace switch", async ({ bench }) => {
+  const original = Element.prototype.animate;
+  Element.prototype.animate = animate;
+  mockRail();
+  await mount();
+  let revision = 1;
+  const switchAndBack = async () => {
+    for (const focused of [1, 0]) {
+      revision += 1;
+      await act(() => emit(BAR_STATE_EVENT, railState(revision, focused)));
+    }
+  };
+  await switchAndBack();
+  expect(current()).toContain("Workspace Workspace 1");
+
+  try {
+    await bench("bar/preset-switch", switchAndBack).run();
+  } finally {
+    Element.prototype.animate = original;
+    await unmount();
+  }
+});
+
+/** A Pill at the top of the main display: one fitted surface that reports where it is drawn, and a dot that slides. */
+function pillState(revision = 1, focused = 0): BarState {
+  const state = barState(revision, focused);
+  const shape: BarShape = {
+    side: "top", length: "fit", thickness: 32, margin: 6, radius: 16, align: "centre", finish: "plain",
+    start: [], centre: ["workspaces", "clock", "ai"], end: [],
+  };
+  return {
+    ...state,
+    display: {
+      ...state.display, layout: "capsules", notchWidth: 0, notchHeight: 0, shape,
+      widgets: shape.centre.map((id) => ({ id, enabled: true })),
+      preset: storedPreset({ ...DEFAULT_PRESET, ink: "light", tint: 0.76, cur: "dot", weight: 600, effects: "morph" }),
+    },
+  };
+}
+
+function mockPill() {
+  mockWindows("bar-main");
+  mockCommands({
+    bar_state: () => pillState(),
+    bar_parts_place: () => null,
+    system_reading: () => systemReading,
+    device_reading: () => deviceReading,
+  });
+}
+
+test("Pill preset render", async ({ bench }) => {
+  mockPill();
+  await mount();
+  expect(document.querySelector(".bar-preset[data-length='fit'][data-effects='morph']")).not.toBeNull();
+  await unmount();
+
+  await bench("bar/pill-200", { beforeEach: mockPill, afterEach: unmount }, mount).run();
+});
+
+test("Pill preset slides its dot through a Workspace switch", async ({ bench }) => {
+  const original = Element.prototype.animate;
+  Element.prototype.animate = animate;
+  mockPill();
+  await mount();
+  let revision = 1;
+  const switchAndBack = async () => {
+    for (const focused of [1, 0]) {
+      revision += 1;
+      await act(() => emit(BAR_STATE_EVENT, pillState(revision, focused)));
+    }
+  };
+  await switchAndBack();
+  expect(current()).toContain("Workspace Workspace 1");
+
+  try {
+    await bench("bar/pill-switch", switchAndBack).run();
+  } finally {
+    Element.prototype.animate = original;
     await unmount();
   }
 });

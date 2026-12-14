@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { useHost } from "../../app/platform";
 import { batteryPower } from "./batteryPower";
-import { batteryStatus, clockDate } from "./format";
+import { batteryStatus, clockDate, stackedTime } from "./format";
 import { useDeviceReading } from "./useDeviceReading";
 import "./device.css";
 
@@ -27,9 +27,11 @@ export function SpeakerIcon({ muted }: { muted: boolean }) {
   );
 }
 
-export const DeviceWidget = memo(function DeviceWidget({ kind, showDate, expanded, onOpen }: {
+export const DeviceWidget = memo(function DeviceWidget({ kind, showDate, stacked = false, expanded, onOpen }: {
   kind: DeviceWidgetId;
   showDate: boolean;
+  /** Stacks the clock for a side bar. */
+  stacked?: boolean;
   expanded: boolean;
   onOpen: (trigger: HTMLButtonElement) => void;
 }) {
@@ -45,7 +47,10 @@ export const DeviceWidget = memo(function DeviceWidget({ kind, showDate, expande
       if (!clock) return null;
       const date = clockDate(clock);
       title = `Clock: ${clock.time}, ${date}`;
-      content = <>{showDate && <span className="bar-device-date">{date}</span>}<span>{clock.time}</span></>;
+      const parts = stacked ? stackedTime(clock.time) : null;
+      content = parts
+        ? <span className="bar-device-stack" aria-hidden="true"><span>{parts[0]}</span><span>{parts[1]}</span></span>
+        : <>{showDate && <span className="bar-device-date">{date}</span>}<span>{clock.time}</span></>;
       break;
     }
     case "battery": {

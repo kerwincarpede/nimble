@@ -3,7 +3,6 @@ import { Icon } from "../app/icons";
 import { showsBar, useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import { useNarrowerThan } from "../app/useNarrowerThan";
-import type { BarNumbers } from "../bar/BarPreview";
 import FocusSettings from "../focus/FocusSettings";
 import { choiceName, currentChoice } from "../focus/highlight";
 import { useHighlight } from "../focus/useHighlight";
@@ -15,7 +14,8 @@ import { useInstalledApps } from "../workspace/apps";
 import { liveWorkspaces, saveTiling, type Management, type NamedWorkspace, type WorkspaceEdit, type WorkspaceSnapshot } from "./api";
 import AppRulesPage from "./AppRulesPage";
 import AwayDisplay, { type KeptPart } from "./AwayDisplay";
-import BarPage from "./BarPage";
+import BarPage, { type BarMapOptions } from "./BarPage";
+import { barSummary } from "./bar-page/words";
 import { DisplayBarCard, DisplayGapsCard, DisplayLayoutCard } from "./DisplayCards";
 import EventsPage from "./EventsPage";
 import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
@@ -25,13 +25,12 @@ import LayoutPage from "./LayoutPage";
 import { conflictNotice } from "./managementState";
 import { tileLater } from "../onboarding/dismissed";
 import ManagementStrip from "./ManagementStrip";
-import DesktopMap from "./map/DesktopMap";
+import DesktopMap, { type DesktopMapProps } from "./map/DesktopMap";
 import { displayLayout } from "./map/layout";
-import { mapBar, readingsOn } from "./map/readings";
 import { awayDisplays, forgetRule, noteDisplays, type NotConnected } from "./map/remembered";
 import { DISPLAY_BAR_ID, DISPLAYS, focusOn, GUIDE_ID, pageKey, plural, TITLE_ID, type Page } from "./page";
 import { usePageFit } from "./pageFit";
-import { PageHead, SaveStatus, ScopeTag, type SaveState } from "./PageParts";
+import { DisplayHead, PageHead, SaveStatus, type SaveState } from "./PageParts";
 import { displayPreference, displayState } from "./presentation";
 import { ruleRows } from "./ruleModel";
 import { clearDisplayPeek } from "./scrolling";
@@ -54,6 +53,8 @@ import "./pages.css";
 import "./scrolling.css";
 
 const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
+/** The bar page keeps its map short, so the deck below it stays in view. */
+const BAR_MAP_TALLEST = 220;
 const SHOW_AWAY_KEY = "nimble.workspaces.showDisconnectedDisplays";
 const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"] };
 
@@ -320,7 +321,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const known = noteDisplays(status);
   const everyDisplay = allDisplays(status.displays, status.knownDisplays);
   const away = awayDisplays(known, status, tiling, rows, bar.status?.kept);
-  const drawnBar = barShown ? mapBar(bar.status) : null;
+  const drawnBar = barShown ? bar.status : null;
   const mainDisplay = status.displays.find((display) => display.primary) ?? status.displays[0];
   const focusedId = status.workspaces?.find((workspace) => workspace.focused)?.displayId;
   const firstDisplay = status.displays.find((display) => display.id === focusedId) ?? mainDisplay;
@@ -336,16 +337,6 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     if (nearest < 0) setPage(DISPLAYS);
     else if (index !== page.index) setPage({ kind: "workspace", workspace: rows[nearest].name, index: nearest });
   }
-
-  const numbersOn = (display: string | undefined): BarNumbers => {
-    const here = rows.map((row, index) => ({ index, at: displayState(row, status) })).filter(({ at }) => at.display?.id === display);
-    const current = here.find(({ at }) => at.state?.focused) ?? here.find(({ at }) => at.state?.active) ?? here[0];
-    return { numbers: here.slice(0, 9).map(({ index }) => index + 1), current: (current?.index ?? 0) + 1 };
-  };
-  const barPreview = {
-    ...readingsOn(drawnBar ?? mapBar(null), firstDisplay?.id ?? ""),
-    workspaces: numbersOn(firstDisplay?.id),
-  };
 
   const forgetDisplay = async (display: NotConnected) => {
     if (page.kind === "displays") goTo(DISPLAYS);
@@ -387,7 +378,12 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const ruleCount = rules.rules ? ruleRows(rules.rules, platform, installed).length : 0;
   const blockedReleases = (status.pendingExclusionReleases ?? rules.rules?.pendingReleases ?? []).filter((release) => release.state === "blocked").length;
   const emptyRules = rules.rules?.problems.length ?? 0;
-  const ownLayouts = tiling?.displays?.filter((rule) => rule.layout).length ?? 0;
+  // Count connected displays whose own layout differs from the shared one, not every saved rule.
+  const layoutRules = tiling?.displays ?? [];
+  const ownLayouts = status.displays.filter((display) => {
+    const own = layoutRules[ruleFor(layoutRules, display, everyDisplay)]?.layout;
+    return Boolean(own) && own !== (tiling?.layout ?? "tiles");
+  }).length;
   const displaysEntry: MenuEntry = {
     page: "displays", icon: "display", title: "Displays",
     summary: [plural(status.displays.length, "display"), managed && status.tiledWindows !== undefined && plural(status.tiledWindows, "window")].filter(Boolean).join(" · "),
@@ -398,7 +394,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       summary: !managed ? "Available with window management"
         : `${layoutTitle(tiling?.layout ?? "tiles")}${ownLayouts ? ` · ${plural(ownLayouts, "display differs", "displays differ")}` : (macos || status.capabilities?.animation) && tiling?.animation?.retile ? " · Animated" : ""}`,
     },
-    ...(barShown ? [{ page: "bar" as const, icon: "menu" as const, title: "Workspace bar", summary: bar.status?.enabled === false ? "Off" : `On · ${bar.look.name}` }] : []),
+    ...(barShown ? [{ page: "bar" as const, icon: "menu" as const, title: "Workspace bar", summary: barSummary(bar.status) }] : []),
     { page: "focus", icon: "capture", title: "Focus highlight", summary: highlight.enabled ? choiceName(currentChoice(highlight)) : "Off" },
     { page: "keys", icon: "key", title: "Keys", problem: !!status.shortcutError,
       summary: refused ? `${plural(refused, "key")} held by another app` : status.shortcutError ? "Keys are off" : keyCount ? `${keyCount} set` : "None set" },
@@ -424,7 +420,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   };
   const saveDisplay = snapshot.problem ? undefined : (update: Parameters<typeof saveSettings>[0]) => void saveSettings(update);
 
-  const map = (selected: string | null, workspace?: string) => (
+  const map = (selected: string | null, workspace?: string, options: Partial<DesktopMapProps> = {}) => (
     <DesktopMap key="map" status={status} rows={rows} tiling={tiling} selected={selected} workspace={workspace} bar={drawnBar} away={away} showAway={showAway} onOpen={openFromMap}
       onShowAway={(next) => {
         remember(SHOW_AWAY_KEY, String(next));
@@ -434,8 +430,13 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       onMove={editable ? (name, id) => {
         const target = status.displays.find((screen) => screen.id === id);
         if (target) moveWorkspace(name, displayPreference(target, status.displays), target.name);
-      } : undefined} />
+      } : undefined} {...options} />
   );
+  const barMap = (selected: string | null, { onSelect, labels, off, preview }: BarMapOptions) => map(selected, undefined, {
+    away: [], onShowAway: undefined, onMove: undefined, shelf: false, labels, bareWhenOff: off, fitPage: false, tallest: BAR_MAP_TALLEST,
+    ...(preview && drawnBar && { bar: { ...drawnBar, displays: drawnBar.displays.map((entry) => entry.id === preview.display ? { ...entry, bars: preview.bars } : entry) } }),
+    onOpen: (next) => next.kind === "displays" && next.display ? onSelect(next.display) : openFromMap(next),
+  });
   const displaysPage = (selected: string | null) => {
     const display = status.displays.find((entry) => entry.id === selected);
     const gone = display ? undefined : away.find((entry) => entry.id === selected);
@@ -450,22 +451,17 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         {guiding && <SetupChecklist steps={steps} canCreate={editable} onOpen={goTo} onCreate={create}
           onHide={() => { setGuideHidden(true); setHideGuide(true); setGuideOpened(false); requestAnimationFrame(() => focusOn(TITLE_ID)); }} />}
         {name !== undefined && <section className="wp-sel" aria-labelledby="ws-selected-display">
-          <header className="wp-sel-h">
-            <h2 id="ws-selected-display">{name}</h2>
-            <span className="wp-tags">
-              {display?.primary && <span className="map-tag">Main</span>}
-              {display?.builtIn && <span className="map-tag">Built-in</span>}
-              {display && display.workArea.height > display.workArea.width && <span className="map-tag">Portrait</span>}
-              {gone && <span className="map-tag warn">Not connected</span>}
-              {display && <small className="ws-muted">{display.workArea.width} × {display.workArea.height}</small>}
-            </span>
-            <ScopeTag display>Only this display</ScopeTag>
-          </header>
+          <DisplayHead id="ws-selected-display" name={name} size={display && `${display.workArea.width} × ${display.workArea.height}`} tags={[
+            ...(display?.primary ? [{ label: "Main" }] : []),
+            ...(display?.builtIn ? [{ label: "Built-in" }] : []),
+            ...(display && display.workArea.height > display.workArea.width ? [{ label: "Portrait" }] : []),
+            ...(gone ? [{ label: "Not connected", warn: true }] : []),
+          ]} />
           {display && <div className="wp-deck even" key={display.id}>
             <DisplayLayoutCard display={display} known={everyDisplay} rows={rows} status={status} tiling={tiling} save={saveDisplay} onOpen={openFromPage}
               openZones={(startOnDisplay) => setZoneEditor({ level: { workspace: null, display: display.id }, startOnDisplay })} />
             <DisplayGapsCard display={display} known={everyDisplay} tiling={tiling} save={saveDisplay} />
-            {barShown && <DisplayBarCard display={display} bar={bar} workspaces={numbersOn(display.id)} flash={page.kind === "displays" && page.part === "bar" ? flash : 0} onOpen={openFromPage} />}
+            {barShown && <DisplayBarCard display={display} bar={bar} flash={page.kind === "displays" && page.part === "bar" ? flash : 0} onOpen={openFromPage} />}
           </div>}
           {gone && <AwayDisplay key={gone.id} display={gone} info={awayInfo(gone)} known={ruleDisplays(gone)} rows={rows} tiling={tiling} mainName={mainDisplay?.name ?? "the main display"}
             editable={editable} editZones={everyDisplay.some((entry) => entry.id === gone.id) ? () => setZoneEditor({ level: { workspace: null, display: gone.id } }) : undefined}
@@ -514,7 +510,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       case "workspace": return rows[page.index] ? workspacePage(page.index) : null;
       case "layout": return <LayoutPage {...setupProps} away={away} onOpen={openFromPage} openZones={() => setZoneEditor({ level: DEFAULT_LEVEL })}
         />;
-      case "bar": return <BarPage bar={bar} saveStatus={saveStatus} {...barPreview} />;
+      case "bar": return <BarPage key={page.display ?? ""} bar={bar} saveStatus={saveStatus} display={page.display} map={barMap} />;
       case "focus": return <div className="wp-page"><PageHead title="Focus highlight" scope="Every window" saveStatus={saveStatus} /><FocusSettings /></div>;
       case "keys": return <KeysPage {...setupProps} />;
       case "rules": return <AppRulesPage state={rules} platform={platform} overlay={snapshot.overlay} status={status} saveStatus={saveStatus}

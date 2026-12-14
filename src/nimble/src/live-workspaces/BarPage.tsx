@@ -1,131 +1,148 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Fader, Switch } from "../app/controls";
-import { hasMenuBar, useHost } from "../app/platform";
-import { AiUsageChoices } from "../bar/AiUsageAccounts";
-import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../bar/api";
-import BarPreview, { type BarNumbers } from "../bar/BarPreview";
-import EditLook from "../bar/EditLook";
+import { useState, type ReactNode } from "react";
+import { Switch } from "../app/controls";
 import { Icon } from "../app/icons";
+import { hasMenuBar, useHost } from "../app/platform";
+import { useToast } from "../app/toast";
+import type { BarDisplayStatus, BarPosition, BarPreview, BarSettingsRequest, CapsuleId, PresetSummary } from "../bar/api";
 import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
-import { DEFAULT_PRESET, storedPreset } from "../bar/preset";
-import { Card, PageHead } from "./PageParts";
+import LayoutChanges from "./bar-page/LayoutChanges";
+import PresetCard from "./bar-page/PresetCard";
+import { widgetsOf, type Placed } from "./bar-page/arrangement";
+import WhatShowsCard from "./bar-page/WhatShowsCard";
+import { KIND, mapLabel, positionFor, positionPhrase, presetName } from "./bar-page/words";
+import { DisplayHead, PageHead } from "./PageParts";
 import type { BarSettings } from "./useBarSettings";
+import "./bar-page/bar-page.css";
 
-const NOTICE_STYLES: { value: LayoutNoticeStyle; label: string; text: string }[] = [
-  { value: "drop", label: "Drop", text: "A small tab drops from the notch with the new layout’s name." },
-  { value: "bar", label: "In the bar", text: "The new layout briefly takes the place of the Workspace numbers." },
-  { value: "all", label: "All layouts", text: "Tiles, Accordion, Scrolling and Zones drop from the notch with the new one marked." },
-];
-
-const GLYPHS = ["tiles", "accordion", "scrolling", "zones"] as const;
-
-function NoticePicture({ style }: { style: LayoutNoticeStyle }) {
-  const glyph = (layout: string, on = false) => <i key={layout} className={`ln-glyph ${layout}${on ? " on" : ""}`}><b /><b /></i>;
-  return <span className={`ln-pic ${style}`} aria-hidden="true">
-    {style === "bar"
-      ? <span className="ln-bar"><span className="ln-dots" /><span className="ln-name">{glyph("tiles", true)}Tiles</span><span className="ln-dots" /></span>
-      : <span className="ln-notch" />}
-    {style === "drop" && <span className="ln-tab">{glyph("tiles", true)}Tiles</span>}
-    {style === "all" && <span className="ln-tab wide">{GLYPHS.map((layout, index) => glyph(layout, index === 0))}</span>}
-  </span>;
+export interface BarMapOptions {
+  onSelect: (id: string) => void;
+  labels: Record<string, { text: string; tag?: string }>;
+  off: boolean;
+  preview?: { display: string; bars: BarPreview[] };
 }
 
-const STAY = { min: 500, max: 5000, step: 100 };
-const STAY_SAVE_DELAY = 300;
-
-function StaysFor({ value, onChange }: { value: number; onChange: (stayMs: number) => void }) {
-  const [draft, setDraft] = useState<number | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-  const pending = useRef<number | null>(null);
-  const commit = useRef(onChange);
-  useEffect(() => { commit.current = onChange; });
-  useEffect(() => () => {
-    window.clearTimeout(timer.current);
-    if (pending.current !== null) commit.current(pending.current);
-  }, []);
-  const change = (stayMs: number) => {
-    setDraft(stayMs);
-    pending.current = stayMs;
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      pending.current = null;
-      setDraft(null);
-      commit.current(stayMs);
-    }, STAY_SAVE_DELAY);
-  };
-  return <div className="wp-field ln-stays"><span>Stays for</span>
-    <Fader label="Stays for" min={STAY.min} max={STAY.max} step={STAY.step} tick={500} major={1000}
-      value={Math.min(STAY.max, Math.max(STAY.min, draft ?? value))} onChange={change} />
-  </div>;
+function restoring(display: BarDisplayStatus): BarSettingsRequest {
+  const own = display.own;
+  if (display.using.arrangement) return { display: { id: display.id, layout: display.using.arrangement } };
+  return { display: own ? { id: display.id, preset: own.preset, ...(own.position && { position: own.position }) } : { id: display.id, preset: "" } };
 }
 
-function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onChange: (next: LayoutNoticeSettings) => void }) {
-  const group = useId();
-  return (
-    <Card id="ws-bar-notice" title="Layout changes"
-      tools={<Switch label="Show layout changes" checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />}>
-      <p className="ws-muted">Show the new layout at the notch when a Workspace changes layout.</p>
-      {value.enabled && <>
-        <fieldset className="wp-field ln-styles" role="radiogroup" aria-label="Style">
-          <legend>Style</legend>
-          <div className="ln-choices">
-            {NOTICE_STYLES.map((style) => <label key={style.value} className="ln-choice">
-              <NoticePicture style={style.value} />
-              <span><input type="radio" name={group} aria-label={style.label} checked={value.style === style.value}
-                onChange={() => onChange({ ...value, style: style.value })} />{style.label}</span>
-            </label>)}
-          </div>
-          <small className="ws-muted">{NOTICE_STYLES.find((style) => style.value === value.style)?.text}</small>
-        </fieldset>
-      </>}
-      <div hidden={!value.enabled}><StaysFor value={value.stayMs} onChange={(stayMs) => onChange({ ...value, stayMs })} /></div>
-    </Card>
-  );
+function displayTags(display: BarDisplayStatus, many: boolean): { label: string }[] {
+  return [
+    many && display.main && "Main",
+    display.builtIn ? "Built-in" : "External",
+    display.notched && "Notch",
+    display.kind === "ultrawide" && "Ultrawide",
+  ].filter((label): label is string => !!label).map((label) => ({ label }));
 }
 
-export default function BarPage({ bar, saveStatus, notched, readings, workspaces }: {
+export default function BarPage({ bar, saveStatus, display: start, map }: {
   bar: BarSettings;
   saveStatus: ReactNode;
-  notched: boolean;
-  readings: string[];
-  workspaces: BarNumbers;
+  display?: string;
+  map: (selected: string | null, options: BarMapOptions) => ReactNode;
 }) {
   const menuBar = hasMenuBar(useHost());
-  const [editing, setEditing] = useState(false);
-  const { status, look, save } = bar;
+  const toast = useToast();
+  const { status, save } = bar;
+  const [chosen, setChosen] = useState(start ?? null);
+  const [trying, setTrying] = useState<{ display: string; preset: string } | null>(null);
   const on = status?.enabled ?? false;
-  const presets = status?.presets?.length ? status.presets : [{ name: look.name, readOnly: look.readOnly, values: storedPreset(DEFAULT_PRESET) }];
+  const displays = status?.displays ?? [];
+  const many = displays.length > 1;
+  const selected = displays.find((display) => display.id === chosen) ?? displays.find((display) => display.main) ?? displays[0];
+  const presets = status?.presets ?? [];
+
+  const change = (request: BarSettingsRequest, said?: string, undo?: BarSettingsRequest[]) => {
+    void save(request).then((next) => {
+      if (!next || !said) return;
+      toast(said, "ok", undo && { label: "Undo", run: () => void undo.reduce((done, step) => done.then(() => save(step)), Promise.resolve<unknown>(null)) });
+    });
+  };
+
+  const choose = (display: BarDisplayStatus, preset: PresetSummary) => {
+    if (display.using.explicit && display.using.preset === preset.id) return;
+    const position = positionFor(preset, display.using.position);
+    const moved = position !== display.using.position && !preset.fixedPosition;
+    change(
+      { display: { id: display.id, preset: preset.id, ...(position !== preset.defaultPosition && { position }) } },
+      `${display.name} uses ${preset.name}${moved ? `, ${positionPhrase(position)}` : ""}.`,
+      [restoring(display)],
+    );
+  };
+  const followDefault = (display: BarDisplayStatus) => {
+    if (!display.using.explicit) return;
+    change({ display: { id: display.id, preset: "" } }, `${display.name} uses the default again.`, [restoring(display)]);
+  };
+  const place = (display: BarDisplayStatus, position: BarPosition) => {
+    if (position === display.using.position) return;
+    change({ display: { id: display.id, position } },
+      `${display.name} has ${presetName(presets, display.using.preset)} ${positionPhrase(position)}.`, [restoring(display)]);
+  };
+  const everyDisplay = (display: BarDisplayStatus) => {
+    const before = display.defaultChoice;
+    change({ setDefault: display.id },
+      `${presetName(presets, display.using.preset)} is now the default for ${KIND[display.kind].many}.`,
+      [{ display: { id: display.id, preset: before.preset, position: before.position } }, { setDefault: display.id }, restoring(display)]);
+  };
+  const show = (display: BarDisplayStatus, id: CapsuleId, enabled: boolean) => {
+    change({ display: { id: display.id, widgets: widgetsOf(display.whatShows.map((row) => row.id === id ? { ...row, enabled } : row)) } });
+  };
+  const arrange = (display: BarDisplayStatus, list: Placed[]) => {
+    change({ display: { id: display.id, widgets: widgetsOf(list) } });
+  };
+  const reset = (display: BarDisplayStatus) => {
+    change({ display: { id: display.id, resetWidgets: true } },
+      `${display.name} shows ${presetName(presets, display.using.preset)}’s capsules again.`,
+      [{ display: { id: display.id, widgets: widgetsOf(display.whatShows) } }]);
+  };
+  const folder = () => change({ revealPresetsFolder: true });
+
+  const tried = on && selected && trying?.display === selected.id && trying.preset !== selected.using.preset ? trying.preset : null;
+  const preview = tried && selected ? { display: selected.id, bars: selected.previews[tried] ?? [] } : undefined;
+  const labels = Object.fromEntries(displays.map((display) => [display.id, {
+    text: !on ? "No bar" : preview?.display === display.id ? `Trying ${presetName(presets, tried ?? "")}` : mapLabel(display, presets),
+    tag: on && display.fallback ? (status?.topOnly ? "Shown at the top" : "Shown differently") : undefined,
+  }]));
+  const sub = !status ? "Loading…" : !on ? "Off. Windows use the full height of each display."
+    : many ? "Choose a preset for each display. Tiled windows leave room for the bar." : "Choose how the bar looks. Tiled windows leave room for it.";
+
   return (
-    <div className="wp-page">
-      <PageHead title="Workspace bar" scope="Every display" saveStatus={saveStatus}
-        sub={!status ? "Loading…" : on ? "On every display. Tiled windows leave room for it." : "Off. Windows use the full height of each display."}
+    <div className="wp-page bp-page">
+      <PageHead title="Workspace bar" saveStatus={saveStatus} sub={sub}
         tools={<label className="ws-toggle wp-head-switch">
           <span aria-hidden="true">{on ? "On" : "Off"}</span>
-          <Switch label="Show the Workspace bar" checked={on} disabled={!status} onChange={(enabled) => void save({ enabled })} />
+          <Switch label="Show the Workspace bar" checked={on} disabled={!status} onChange={(enabled) => change({ enabled })} />
         </label>} />
-      <section className={`wp-bar-hero${status && !on ? " off" : ""}`} aria-label="Preview">
-        <BarPreview values={look.values} notched={notched} readings={readings} workspaces={workspaces} />
-        {status && !on && <span className="wp-bar-off">The Workspace bar is off</span>}
-        {on && <div className="wp-bar-hero-tools">
-          <span className="wp-bar-look-name">{look.name}{look.readOnly && <span className="badge">Read-only</span>}</span>
-          <button type="button" className="btn sm" onClick={() => setEditing(true)}><Icon name="edit" />Customise…</button>
-        </div>}
-      </section>
-      {menuBar && status && !status.menuBarAutoHide && <p className="notice info wp-bar-menu">
+      {menuBar && status && !status.menuBarAutoHide && <p className="notice info">
         <Icon name="info" />
         <span>To make room for the Workspace bar, set <b>Automatically hide and show the menu bar</b> to <b>Always</b> in System Settings.</span>
-        <button type="button" className="btn sm" onClick={() => void save({ openMenuBarSettings: true })}>Open System Settings</button>
+        <button type="button" className="btn sm" onClick={() => change({ openMenuBarSettings: true })}>Open System Settings</button>
       </p>}
-      <div className="wp-columns">
-        <div className="wp-col">
-          {on && status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => void save({ layoutNotice })} />}
+      {status?.presetProblems.map((problem) => <p key={problem.file} className="notice warn" role="status">
+        <Icon name="warn" />
+        <span>Nimble skipped <code>presets/{problem.file}</code>: {problem.message}</span>
+        <button type="button" className="btn sm" onClick={folder}>Open presets folder</button>
+      </p>)}
+      {status && !on && <p className="notice info bp-off">
+        <Icon name="info" />
+        <span><b>The Workspace bar is off.</b> Turn it on to show Workspaces, the front app and readings on each display. Your presets and what each display shows are kept.</span>
+        <button type="button" className="btn sm ink" onClick={() => change({ enabled: true })}>Turn on</button>
+      </p>}
+      {status && map(selected?.id ?? null, { onSelect: setChosen, labels, off: !on, preview })}
+      {selected && <section className="wp-sel" aria-labelledby="ws-bar-display">
+        <DisplayHead id="ws-bar-display" name={selected.name} size={`${selected.size[0]} × ${selected.size[1]}`} tags={displayTags(selected, many)} />
+        <div className="bp-stack" key={selected.id}>
+          <PresetCard display={selected} presets={presets} problems={status?.presetProblems ?? []} many={many}
+            onChoose={(preset) => choose(selected, preset)} onDefault={() => followDefault(selected)} onPosition={(position) => place(selected, position)}
+            onEveryDisplay={() => everyDisplay(selected)} onFolder={folder}
+            onPreview={(preset) => setTrying(preset ? { display: selected.id, preset } : null)} />
+          <WhatShowsCard display={selected} capsules={status?.capsules ?? []} presetName={presetName(presets, selected.using.preset)}
+            onChange={(id, enabled) => show(selected, id, enabled)} onArrange={(list) => arrange(selected, list)} onReset={() => reset(selected)} />
+          {status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
         </div>
-        <div className="wp-col">
-          <AiUsageChoices />
-        </div>
-      </div>
-      {editing && <EditLook look={look} presets={presets} notched={notched} readings={readings} workspaces={workspaces} save={save}
-        onClose={() => setEditing(false)} />}
+      </section>}
+      {status && !selected && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
     </div>
   );
 }

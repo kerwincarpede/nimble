@@ -1,0 +1,59 @@
+/* Nimble's own motion, "drop and glide": capsules drop in one after another
+   while the sleeve unrolls, the marker glides (barMotion.ts) and a capsule
+   settles half a point on hover. It is the default profile, so a bar with
+   no data-effects moves this way. :where() keeps every selector exactly as
+   specific as it was before the profiles, so Nimble's bar is unchanged. */
+
+.workspace-bar:where(:not([data-effects]))[data-intro] .bar-cap {
+  animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both;
+  animation-delay: calc(var(--cap-index, 0) * var(--motion-stagger, 40ms));
+}
+
+@keyframes bar-cap-in {
+  from { opacity: 0; transform: translateY(-6px) scale(.96); }
+}
+
+/* A preset bar's surface fades in under its capsules, which come in from
+   the bar's own edge. */
+.bar-preset:where(:not([data-effects]))[data-intro] :is(.bar-preset-surface, .bar-preset-island) {
+  animation: bar-surface-in var(--motion-base) var(--motion-ease) both;
+}
+
+@keyframes bar-surface-in {
+  from { opacity: 0; }
+}
+
+.bar-preset:where(:not([data-effects]))[data-side="bottom"][data-intro] .bar-cap { animation-name: bar-cap-up; }
+.bar-preset:where(:not([data-effects]))[data-side="left"][data-intro] .bar-cap { animation-name: bar-cap-right; }
+.bar-preset:where(:not([data-effects]))[data-side="right"][data-intro] .bar-cap { animation-name: bar-cap-left; }
+
+@keyframes bar-cap-up {
+  from { opacity: 0; transform: translateY(6px) scale(.96); }
+}
+
+@keyframes bar-cap-right {
+  from { opacity: 0; transform: translateX(-6px) scale(.96); }
+}
+
+@keyframes bar-cap-left {
+  from { opacity: 0; transform: translateX(6px) scale(.96); }
+}
+
+.workspace-bar:where(:not([data-effects]))[data-intro].bar-capsules .bar-centre {
+  animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both;
+}
+
+@keyframes bar-sleeve-in {
+  from { clip-path: inset(0 0 100% 0); }
+}
+
+:where(.workspace-bar:not([data-effects])) .bar-cap { transition: transform var(--motion-fast) var(--motion-ease); }
+.workspace-bar:where(:not([data-effects]))[data-hover] .bar-cap:hover { transform: translateY(.5px); }
+
+:is(.bar-capsules, .bar-preset):where(:not([data-effects])) .bar-slot[aria-current] {
+  animation: bar-current-in var(--motion-fast) var(--motion-ease);
+}
+
+@keyframes bar-current-in {
+  from { transform: scale(.92); opacity: .75; }
+}

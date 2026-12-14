@@ -23,8 +23,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
-    ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
-    SHAppBarMessage,
+    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+    APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EDD_GET_DEVICE_INTERFACE_NAME, EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
@@ -74,6 +74,7 @@ struct Monitor {
     scale: f64,
     primary: bool,
     full_screen: bool,
+    built_in: bool,
 }
 
 struct Bar {
@@ -112,6 +113,10 @@ struct Bar {
     /// Where the page drew the Workspace tab, `(left, width, height)` in
     /// points, so the rest of the tab's window lets clicks through.
     tab: std::cell::Cell<Option<(f64, f64, f64)>>,
+    /// The parts of a top or bottom bar the page drew, `(left, right)` in
+    /// points, so the row beside a pill or between islands lets clicks
+    /// through. Empty when the whole row takes clicks.
+    parts: std::cell::RefCell<Vec<(f64, f64)>>,
     /// The parts of the window that take clicks, relative to the window;
     /// empty when the whole window does.
     hits: std::cell::RefCell<Vec<ScreenRect>>,
@@ -156,7 +161,7 @@ pub(super) fn start(app: &AppHandle) {
     let handle = app.clone();
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
         let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::runtime::touches_settings(payload["file"].as_str()) {
+        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
             apply(&handle);
         }
     });
@@ -194,7 +199,8 @@ pub(super) fn start(app: &AppHandle) {
 }
 
 /// Shows the app that owns the foreground window. Nimble's own windows,
-/// the bar included, keep the app that was in front before them.
+/// the bar included, keep the app that was in front before them, or show
+/// Nimble when no other app has been in front.
 fn update_front_app(app: &AppHandle) {
     let current = front_app::current_front_app();
     let state = app.state::<State>();
@@ -445,6 +451,25 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     .collect()
 }
 
+pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
+    let measured = monitors();
+    let mut backend = Win32 {
+        app,
+        measured: &measured,
+        own: desktop()
+            .bars
+            .values()
+            .filter_map(|bar| bar.strip)
+            .collect(),
+    };
+    let (areas, desktop_top) = super::window::BarWindows::displays(&mut backend);
+    Some(super::registry::Desk {
+        areas,
+        desktop_top,
+        top_only: false,
+    })
+}
+
 pub(super) fn close(app: &AppHandle, label: &str) {
     let bar = desktop().bars.remove(label);
     if let Some(bar) = bar {
@@ -628,6 +653,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                         && monitor.bounds.left <= strip.left
                         && monitor.bounds.right >= strip.right
                         && (monitor.work.top >= strip.bottom
+                            || monitor.work.bottom <= strip.top
                             || monitor.work.left >= strip.right
                             || monitor.work.right <= strip.left)
                 })
@@ -662,6 +688,29 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         "error": LAST_ERROR.lock().unwrap_or_else(|poison| poison.into_inner()).clone(),
         "panels": panels,
     })
+}
+
+/// What Settings shows on the Workspace bar page, built the way
+/// `bar_settings` builds it, so a desktop test can read it with the bar off.
+#[cfg(feature = "desktop-tests")]
+pub(super) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {
+    let connected = connected(app);
+    let desk = desk(app)
+        .filter(|desk| !desk.areas.is_empty())
+        .or_else(super::registry::last_desk);
+    let saved = settings::load(app);
+    let status = settings::build_status(&settings::StatusInputs {
+        saved: &saved,
+        connected: &connected,
+        showing: &super::registry::showing(app),
+        desk: desk.as_ref(),
+        windows: &super::registry::windows(app),
+        workspaces: &super::registry::workspaces(app),
+        catalogue: &super::bar_presets::current(),
+        ai_configured: false,
+        menu_bar_auto_hide: false,
+    });
+    serde_json::to_value(status).unwrap_or_default()
 }
 
 /// The taskbar's strip when it sits at the top and keeps its space. An
@@ -757,6 +806,7 @@ impl BarWindows for Win32<'_> {
                 notch_right: 0.0,
                 primary: monitor.primary,
                 full_screen: monitor.full_screen,
+                built_in: monitor.built_in,
             })
             .collect();
         (areas, desktop_top)
@@ -832,6 +882,7 @@ impl BarWindows for Win32<'_> {
             applied: std::cell::Cell::new(None),
             card_start: std::cell::Cell::new(None),
             tab: std::cell::Cell::new(None),
+            parts: std::cell::RefCell::new(Vec::new()),
             hits: std::cell::RefCell::new(Vec::new()),
         })
     }
@@ -974,6 +1025,9 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
     );
     let hits = match (bar.layout, bar.tab.get()) {
         (Layout::NotchTab, Some(tab)) => hits.map(|rects| appbar::tab_hits(rects, tab, bar.scale)),
+        (layout, _) if appbar::narrows_to_parts(layout) => {
+            hits.map(|rects| appbar::part_hits(rects, &bar.parts.borrow(), bar.scale))
+        }
         _ => hits,
     };
     bar.hits.replace(hits.clone().unwrap_or_default());
@@ -1075,6 +1129,37 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
         && bar.tab.get() != Some(tab)
     {
         bar.tab.set(Some(tab));
+        if let Some(frame) = bar.applied.get() {
+            resize(bar, frame, &desktop.measured, open.as_ref());
+        }
+    }
+    Ok(())
+}
+
+/// The page reports the parts of a top or bottom bar it drew, so only they
+/// take clicks and the row beside a pill or between islands lets them
+/// through to the windows beneath.
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    if snapshot(app, label).is_none() {
+        return Err("This window has no Workspace bar.".into());
+    }
+    let open = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .details
+        .get(label)
+        .cloned();
+    let desktop = desktop();
+    if let Some(bar) = desktop.bars.get(label)
+        && *bar.parts.borrow() != parts
+    {
+        bar.parts.replace(parts);
         if let Some(frame) = bar.applied.get() {
             resize(bar, frame, &desktop.measured, open.as_ref());
         }
@@ -1551,6 +1636,7 @@ fn register(
         uCallbackMessage: APPBAR_CALLBACK,
         uEdge: match edge {
             Edge::Top => ABE_TOP,
+            Edge::Bottom => ABE_BOTTOM,
             Edge::Left => ABE_LEFT,
             Edge::Right => ABE_RIGHT,
         },
@@ -1679,8 +1765,9 @@ fn monitors() -> Vec<Monitor> {
         })
         .unzip();
     let names = crate::workspace::cached_display_names(&connected);
-    for (monitor, name) in found.iter_mut().zip(names) {
+    for (monitor, (name, built_in)) in found.iter_mut().zip(names) {
         monitor.name = name;
+        monitor.built_in = built_in;
     }
     found.sort_by_key(|monitor| !monitor.primary);
     let windows = app_windows();
@@ -1802,6 +1889,7 @@ unsafe extern "system" fn collect(
                 scale: f64::from(dpi_x.max(1)) / 96.0,
                 primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
                 full_screen: false,
+                built_in: false,
             };
             list.push((entry, device_id));
         }

@@ -29,6 +29,41 @@ pub(super) fn prepare<R: Runtime>(app: &AppHandle<R>) {
     app.manage(State::default());
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Desk {
+    pub areas: Vec<super::window::DisplayArea>,
+    pub desktop_top: f64,
+    pub top_only: bool,
+}
+
+static DESK: Mutex<Option<Desk>> = Mutex::new(None);
+
+pub(super) fn keep_desk(desk: Desk) {
+    *DESK.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(desk);
+}
+
+pub(super) fn last_desk() -> Option<Desk> {
+    DESK.lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .clone()
+}
+
+pub(super) fn windows(app: &AppHandle) -> Vec<Display> {
+    read(app, Vec::new(), |registry| {
+        registry
+            .panels
+            .values()
+            .map(|panel| panel.display.clone())
+            .collect()
+    })
+}
+
+pub(super) fn workspaces(app: &AppHandle) -> Workspaces {
+    read(app, Workspaces::default(), |registry| {
+        registry.workspaces.clone()
+    })
+}
+
 fn read<T>(app: &AppHandle, none: T, read: impl FnOnce(&Registry) -> T) -> T {
     app.try_state::<State>().map_or(none, |state| {
         read(
@@ -76,6 +111,32 @@ fn follow(
     }
     readings(any_shown);
     true
+}
+
+/// One display's bar as the page sees it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Showing {
+    pub id: String,
+    pub fallback: Option<String>,
+    pub area: [f64; 4],
+    pub main: bool,
+}
+
+pub(super) fn showing_of<'a>(displays: impl Iterator<Item = &'a Display>) -> Vec<Showing> {
+    displays
+        .filter(|display| display.layout != Layout::NotchTab.name())
+        .map(|display| Showing {
+            id: display.id.clone(),
+            fallback: display.fallback.clone(),
+            area: display.area,
+            main: display.primary,
+        })
+        .collect()
+}
+
+/// The preset each display's bar shows now, and why it fell back, if so.
+pub(super) fn showing(app: &AppHandle) -> Vec<Showing> {
+    read(app, Vec::new(), Registry::showing)
 }
 
 pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
@@ -198,8 +259,22 @@ pub(super) fn shows_front_app(display: &Display) -> bool {
 }
 
 pub(super) fn shows_workspaces_panel(display: &Display) -> bool {
-    !Layout::from_name(display.layout).is_some_and(Layout::is_rail)
+    (!Layout::from_name(display.layout).is_some_and(Layout::is_rail)
+        || display.shape.is_some()
+        || workspaces_in_rail(display))
         && super::shows_workspaces(&display.widgets)
+}
+
+/// Whether Nimble's rail draws the Workspaces at its top or bottom, where
+/// the display moved them, instead of in the tab beside it.
+pub(super) fn workspaces_in_rail(display: &Display) -> bool {
+    display.widgets.iter().any(|widget| {
+        widget.id == "workspaces"
+            && matches!(
+                widget.zone,
+                Some(super::styles::Zone::Start | super::styles::Zone::End)
+            )
+    })
 }
 
 pub(super) fn shows_bench_progress(display: &Display) -> bool {
@@ -360,6 +435,10 @@ impl Registry {
             .any(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
     }
 
+    pub(super) fn showing(&self) -> Vec<Showing> {
+        showing_of(self.panels.values().map(|panel| &panel.display))
+    }
+
     pub(super) fn ai_usage_targets(&self, changes: ai_usage::Changes) -> Vec<(String, bool)> {
         self.panels
             .iter()
@@ -424,18 +503,29 @@ pub(super) fn label(id: &str) -> String {
     format!("bar-{}", label_id(id))
 }
 
+/// The window label of a display's bar after its first: `bar-<id>:bar<n>`.
+/// The colon keeps it apart from another display's ID ending in a number.
+pub(super) fn extra_label(id: &str, bar: usize) -> String {
+    format!("bar-{}:bar{bar}", label_id(id))
+}
+
 pub(super) fn tab_label(id: &str) -> String {
     format!("bar-{}-tab", label_id(id))
 }
 
 pub(super) fn has_workspace_tab(display: &Display) -> bool {
-    Layout::parse(display.layout).is_some_and(Layout::is_rail)
+    display.bar == 0
+        && display.shape.is_none()
+        && Layout::parse(display.layout).is_some_and(Layout::is_rail)
+        && !workspaces_in_rail(display)
         && super::shows_workspaces(&display.widgets)
 }
 
 pub(super) fn label_for(display: &Display) -> String {
     if display.layout == Layout::NotchTab.name() {
         tab_label(&display.id)
+    } else if display.bar > 0 {
+        extra_label(&display.id, display.bar)
     } else {
         label(&display.id)
     }
@@ -451,8 +541,13 @@ pub(super) fn keyboard_sibling(label: &str) -> Option<String> {
     label.starts_with("bar-").then(|| format!("{label}-tab"))
 }
 
+/// Whether `label` is a display's first bar: not its Workspace tab and not
+/// one of its preset's further bars.
 pub(super) fn display_label_is_bar(label: &str) -> bool {
-    !label.ends_with("-tab")
+    let extra = label.rsplit_once(":bar").is_some_and(|(_, index)| {
+        !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    !label.ends_with("-tab") && !extra
 }
 
 pub(super) fn steps_aside(label: &str, aside: Option<&str>) -> bool {
@@ -492,6 +587,10 @@ pub(super) fn combine(first: Reservation, second: Reservation) -> Reservation {
         top: first.top.max(second.top),
         left: first.left.or(second.left),
         right: first.right.or(second.right),
+        bottom: match (first.bottom, second.bottom) {
+            (Some(one), Some(other)) => Some(one.min(other)),
+            (one, other) => one.or(other),
+        },
     }
 }
 
@@ -507,8 +606,15 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         narrow: false,
         widgets: Vec::new(),
         preset: super::preset::Preset::default(),
+        bar_preset: String::new(),
+        fallback: None,
         primary: false,
         window_sides: None,
+        bar: 0,
+        area: [0.0; 4],
+        frame: [0.0; 4],
+        shape: None,
+        kind: "external",
     };
     (
         label(id),
@@ -530,6 +636,28 @@ mod tests {
     use super::*;
     use crate::bar::layout::Frame;
     use crate::bar::{edge, settings};
+
+    #[test]
+    fn the_page_learns_each_display_s_fallback_without_tabs() {
+        let mut registry = Registry::default();
+        let (label_a, mut a) = panel("a", true, 40);
+        a.display.bar_preset = "floating-bar".into();
+        a.display.fallback = Some("GNOME can only show a floating bar".into());
+        let mut tab = a.clone();
+        tab.display.layout = Layout::NotchTab.name();
+        tab.display.bar_preset = "outer-rail".into();
+        registry.panels.insert(label_a, a);
+        registry.panels.insert(tab_label("a"), tab);
+        assert_eq!(
+            registry.showing(),
+            [Showing {
+                id: "a".into(),
+                fallback: Some("GNOME can only show a floating bar".into()),
+                area: [0.0; 4],
+                main: false,
+            }]
+        );
+    }
 
     fn top(bottom: i32) -> Reservation {
         Reservation {
@@ -589,6 +717,7 @@ mod tests {
         registry.panels.get_mut(&label).unwrap().display.widgets = vec![settings::WidgetSetting {
             id: "workspaces".into(),
             enabled: false,
+            zone: None,
         }];
         assert!(!registry.workspace_tabs_changed(&before));
     }
@@ -713,6 +842,7 @@ mod tests {
             bar.display.widgets.push(settings::WidgetSetting {
                 id: "battery".into(),
                 enabled: false,
+                zone: None,
             });
             (label, bar)
         };
@@ -789,6 +919,7 @@ mod tests {
             .map(|id| settings::WidgetSetting {
                 id: id.into(),
                 enabled: false,
+                zone: None,
             })
             .to_vec();
         let (b, other) = panel("b", true, 32);
@@ -823,6 +954,7 @@ mod tests {
         disabled_bar.display.widgets.push(settings::WidgetSetting {
             id: "memory".into(),
             enabled: false,
+            zone: None,
         });
         let registry = Registry {
             panels: BTreeMap::from([
@@ -956,7 +1088,8 @@ mod tests {
             Reservation {
                 top: Some(44),
                 left: Some(48),
-                right: None
+                right: None,
+                bottom: None,
             }
         );
         assert_eq!(combine(Reservation::default(), rail), rail);
@@ -981,30 +1114,43 @@ mod tests {
                 WidgetSetting {
                     id: "cpu".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "memory".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "ai".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "clock".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "battery".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "volume".into(),
                     enabled: true,
+                    zone: None,
                 },
             ],
             preset: Preset::default(),
+            bar_preset: String::new(),
+            fallback: None,
             window_sides: None,
+            bar: 0,
+            area: [0.0; 4],
+            frame: [0.0; 4],
+            shape: None,
+            kind: "external",
         };
         let mut tab = rail.clone();
         tab.layout = Layout::NotchTab.name();
@@ -1039,7 +1185,6 @@ mod tests {
             detail: false,
         });
         assert_eq!(ai_targets, vec![("bar-d1".into(), false)]);
-
         assert_eq!(
             registry.device_reading_targets(&device::Changes::battery_only()),
             vec!["bar-d1".to_owned()]
@@ -1086,7 +1231,14 @@ mod tests {
                 narrow: false,
                 widgets,
                 preset: Preset::default(),
+                bar_preset: String::new(),
+                fallback: None,
                 window_sides: None,
+                bar: 0,
+                area: [0.0; 4],
+                frame: [0.0; 4],
+                shape: None,
+                kind: "external",
             };
         let mut registry = Registry::default();
         registry.panels.insert(
@@ -1117,6 +1269,7 @@ mod tests {
                     vec![WidgetSetting {
                         id: "frontApp".into(),
                         enabled: false,
+                        zone: None,
                     }],
                 ),
                 reservation: Reservation::default(),
@@ -1284,5 +1437,10 @@ mod tests {
             "bar-37D8832A-2D66-02CA-B9F7-8F30A301B230"
         );
         assert_eq!(super::tab_label("a{b}"), "bar-a_b_-tab");
+        assert_eq!(super::extra_label("a{b}", 1), "bar-a_b_:bar1");
+        assert!(super::display_label_is_bar("bar-a"));
+        assert!(super::display_label_is_bar("bar-a:bar"));
+        assert!(!super::display_label_is_bar("bar-a-tab"));
+        assert!(!super::display_label_is_bar("bar-a:bar1"));
     }
 }

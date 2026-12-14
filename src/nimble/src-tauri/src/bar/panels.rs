@@ -256,6 +256,38 @@ pub(crate) async fn bar_tab_place(
     }
 }
 
+/// The page reports the parts of a top or bottom bar it drew, such as a pill
+/// or three islands, each `(left, right)` in points from the window's left
+/// edge, so a click in the empty row beside or between them reaches the
+/// window beneath on every system. An empty list gives the whole row back.
+#[tauri::command]
+pub(crate) async fn bar_parts_place(
+    window: WebviewWindow,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    let parts = super::layout::checked_parts(parts)?;
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        super::windows::place_parts(window.app_handle(), window.label(), parts)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::place_parts(window.app_handle(), window.label(), parts)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        super::macos::place_parts(window.app_handle(), window.label(), parts)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (window, parts);
+        Ok(())
+    }
+}
+
 /// A click pins a panel the pointer opened. Windows and X11 have no pointer
 /// watch to close a pinned panel, so the bar takes the keyboard as a clicked
 /// panel does and closes on Escape or click-away; elsewhere it does nothing.

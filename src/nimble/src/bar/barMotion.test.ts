@@ -1,5 +1,6 @@
+import { renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { closeIntoCapsule, movePanelFromLast, PANEL_MOVING, rememberPanel } from "./barMotion";
+import { closeIntoCapsule, movePanelFromLast, PANEL_MOVING, rememberPanel, useMarkerGlide } from "./barMotion";
 
 const originalAnimate = Element.prototype.animate;
 const animate = vi.fn();
@@ -81,4 +82,94 @@ it("keeps native glass off a panel while it moves and gives it back when the mov
   await Promise.resolve();
   expect(next).not.toHaveClass(PANEL_MOVING);
   expect(animate.mock.calls[0][1].easing).toBe("cubic-bezier(.3, .7, .1, 1)");
+});
+
+function railWithMarker() {
+  const bar = document.createElement("main");
+  bar.innerHTML = '<nav><button aria-current="true"></button></nav>';
+  const marker = bar.querySelector("button")!;
+  let at = { left: 7, top: 40 };
+  marker.getBoundingClientRect = () => new DOMRect(at.left, at.top, 30, 28);
+  return { root: { current: bar }, moveTo: (next: { left: number; top: number }) => { at = next; } };
+}
+
+it.each([
+  { axis: "y", to: { left: 7, top: 70 }, transform: "translateY(-30px)" },
+  { axis: "x", to: { left: 37, top: 40 }, transform: "translateX(-30px)" },
+] as const)("glides the marker along $axis from the old Workspace to the new one", ({ axis, to, transform }) => {
+  const { root, moveTo } = railWithMarker();
+  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1, false, axis), { initialProps: { current: "Code" } });
+  expect(animate).not.toHaveBeenCalled();
+  moveTo(to);
+  rerender({ current: "Design" });
+  expect(animate).toHaveBeenCalledWith([{ transform }, { transform: "none" }], { duration: 140, easing: "cubic-bezier(.3, .7, .1, 1)" });
+
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  animate.mockClear();
+  moveTo({ left: 7, top: 100 });
+  rerender({ current: "Plan" });
+  expect(animate).not.toHaveBeenCalled();
+});
+
+it.each([
+  { side: "bottom", clip: "inset(70% 0 0 0 round var(--panel-r, 16px))" },
+  { side: "left", clip: "inset(0 70% 0 0 round var(--panel-r, 16px))" },
+  { side: "right", clip: "inset(0 0 0 70% round var(--panel-r, 16px))" },
+  { side: null, clip: "inset(0 0 70% 0 round var(--panel-r, 16px))" },
+])("shrinks a panel back towards a $side bar", async ({ side, clip }) => {
+  const bar = document.createElement("main");
+  if (side) bar.dataset.side = side;
+  bar.append(panelAt(0));
+  await closeIntoCapsule(bar, 1);
+  expect(animate.mock.calls[0][0][1].clipPath).toBe(clip);
+});
+
+it.each([
+  {
+    effects: "quiet", axis: "x", to: { left: 37, top: 40 },
+    call: [[{ opacity: 0.35 }, { opacity: 1 }], { duration: 120, easing: "linear" }],
+  },
+  {
+    effects: "slide", axis: "y", to: { left: 7, top: 70 },
+    call: [[{ transform: "translateY(-30px)" }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2, .8, .2, 1)" }],
+  },
+  {
+    effects: "rise", axis: "x", to: { left: 37, top: 40 },
+    call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2, .8, .2, 1)" }],
+  },
+  {
+    effects: "spread", axis: "x", to: { left: 37, top: 40 },
+    call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 280, easing: "cubic-bezier(.34, 1.45, .64, 1)" }],
+  },
+  {
+    effects: "morph", axis: "x", to: { left: 37, top: 40 },
+    call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.34, 1.45, .64, 1)", pseudoElement: "::after" }],
+  },
+] as const)("moves the $effects marker its own way, in under 300 ms, and not at all under Reduce motion", ({ effects, axis, to, call }) => {
+  const { root, moveTo } = railWithMarker();
+  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, true, axis, effects), { initialProps: { current: "Code" } });
+  moveTo(to);
+  rerender({ current: "Design" });
+  expect(animate).toHaveBeenCalledTimes(1);
+  expect(animate).toHaveBeenCalledWith(...call);
+  expect(call[1].duration).toBeLessThan(300);
+
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  animate.mockClear();
+  moveTo({ left: 70, top: 100 });
+  rerender({ current: "Plan" });
+  expect(animate).not.toHaveBeenCalled();
+});
+
+it("keeps Nimble's glide and sweep, scaled by the look's speed", () => {
+  const { root, moveTo } = railWithMarker();
+  const light = document.createElement("span");
+  light.className = "bar-sweep";
+  light.append(document.createElement("i"));
+  root.current.append(light);
+  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, true, "x", "nimble"), { initialProps: { current: "Code" } });
+  moveTo({ left: 37, top: 40 });
+  rerender({ current: "Design" });
+  expect(animate).toHaveBeenCalledTimes(2);
+  expect(animate.mock.calls[0][1]).toEqual({ duration: 210, easing: "cubic-bezier(.3, .7, .1, 1)" });
 });

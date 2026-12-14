@@ -1,0 +1,497 @@
+// Bar preset files: the bars and look a file in the `presets` folder gives a
+// display. `screens::plan` resolves a preset per display and shows it with the
+// closest bar layout each platform draws today.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::preset::Preset;
+
+pub const FOLDER: &str = "presets";
+pub const BAR_TYPE: &str = "bar";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+    Outer,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Length {
+    #[default]
+    Floating,
+    Full,
+    Islands,
+    Fit,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    Start,
+    #[default]
+    Centre,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Finish {
+    #[default]
+    Plain,
+    Segments,
+    Curved,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fallback {
+    #[default]
+    Left,
+    Right,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Bar {
+    pub edge: Edge,
+    pub length: Length,
+    pub thickness: u32,
+    pub gap: u32,
+    pub margin: u32,
+    pub radius: u32,
+    pub align: Align,
+    pub finish: Finish,
+    pub fallback: Fallback,
+    pub main_display_readings: bool,
+    pub start: Vec<String>,
+    pub centre: Vec<String>,
+    pub end: Vec<String>,
+}
+
+impl Default for Bar {
+    fn default() -> Self {
+        Self {
+            edge: Edge::Top,
+            length: Length::Floating,
+            thickness: 36,
+            gap: 8,
+            margin: 8,
+            radius: 12,
+            align: Align::Centre,
+            finish: Finish::Plain,
+            fallback: Fallback::Left,
+            main_display_readings: false,
+            start: Vec::new(),
+            centre: Vec::new(),
+            end: Vec::new(),
+        }
+    }
+}
+
+impl Bar {
+    /// Clamps sizes to the ranges the page offers.
+    fn clamped(mut self) -> Self {
+        self.thickness = self.thickness.clamp(26, 60);
+        self.gap = self.gap.min(32);
+        self.margin = self.margin.clamp(1, 24);
+        self.radius = self.radius.min(30);
+        self
+    }
+
+    /// The capsules in one zone, in order.
+    pub fn zone_mut(&mut self, zone: super::styles::Zone) -> &mut Vec<String> {
+        match zone {
+            super::styles::Zone::Start => &mut self.start,
+            super::styles::Zone::Centre => &mut self.centre,
+            super::styles::Zone::End => &mut self.end,
+        }
+    }
+}
+
+/// One preset file. Tables Nimble no longer reads, such as `[overrides]`
+/// from earlier builds, are ignored.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BarPreset {
+    pub name: String,
+    pub bars: Vec<Bar>,
+    pub style: Preset,
+}
+
+impl Default for BarPreset {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            bars: vec![Bar::default()],
+            style: Preset::default(),
+        }
+    }
+}
+
+/// A preset file in the `presets` folder, by its file name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub id: String,
+    pub preset: BarPreset,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    pub file: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Catalogue {
+    pub presets: Vec<Entry>,
+    pub problems: Vec<Problem>,
+}
+
+impl Catalogue {
+    pub fn get(&self, id: &str) -> Option<&Entry> {
+        self.presets.iter().find(|entry| entry.id == id)
+    }
+}
+
+pub fn folder(config_folder: &Path) -> PathBuf {
+    config_folder.join(FOLDER)
+}
+
+/// Reads one preset file. `Ok(None)` means the file holds another kind of
+/// preset, which is left alone and not reported.
+fn read(text: &str) -> Result<Option<BarPreset>, String> {
+    let table: toml::Table = toml::from_str(text).map_err(|e| e.message().to_string())?;
+    match table.get("type").and_then(toml::Value::as_str) {
+        None => Err("The file has no type, so Nimble skipped it.".into()),
+        Some(BAR_TYPE) => {
+            let mut preset: BarPreset = table
+                .try_into()
+                .map_err(|e: toml::de::Error| e.message().to_string())?;
+            preset.bars = preset.bars.into_iter().map(Bar::clamped).collect();
+            Ok(Some(preset))
+        }
+        Some(_) => Ok(None),
+    }
+}
+
+/// The bar presets in `presets/`, sorted by file name. Subfolders are ignored, and a file that cannot be used is
+/// reported instead of failing the rest.
+pub fn load(config_folder: &Path) -> Catalogue {
+    let mut catalogue = Catalogue::default();
+    let Ok(entries) = std::fs::read_dir(folder(config_folder)) else {
+        return catalogue;
+    };
+    let mut files = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "toml"))
+        .collect::<Vec<_>>();
+    files.sort();
+    for path in files {
+        let Some(id) = path.file_stem().and_then(|stem| stem.to_str()) else {
+            continue;
+        };
+        let file = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let problem = |message: String| Problem {
+            file: file.clone(),
+            message,
+        };
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) => {
+                catalogue.problems.push(problem(e.to_string()));
+                continue;
+            }
+        };
+        match read(&text) {
+            Ok(None) => {}
+            Ok(Some(_)) if super::styles::is_reserved(id) => {
+                catalogue.problems.push(problem(format!(
+                    "{id} is a shipped preset's ID, so Nimble skipped this file."
+                )));
+            }
+            Ok(Some(mut preset)) => {
+                if preset.name.trim().is_empty() {
+                    preset.name = id.to_string();
+                }
+                catalogue.presets.push(Entry {
+                    id: id.to_string(),
+                    preset,
+                });
+            }
+            Err(message) => catalogue.problems.push(problem(message)),
+        }
+    }
+    catalogue
+}
+
+static CURRENT: std::sync::Mutex<Option<std::sync::Arc<Catalogue>>> = std::sync::Mutex::new(None);
+
+/// Reads the presets folder again; the bar reads the result with `current`.
+pub fn reload(config_folder: &Path) -> std::sync::Arc<Catalogue> {
+    let catalogue = std::sync::Arc::new(load(config_folder));
+    *CURRENT.lock().unwrap_or_else(|p| p.into_inner()) = Some(catalogue.clone());
+    catalogue
+}
+
+/// The preset files last read, or none before the folder has been read.
+pub fn current() -> std::sync::Arc<Catalogue> {
+    CURRENT
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get_or_insert_with(Default::default)
+        .clone()
+}
+
+/// Whether a change under the config folder touched a preset file, so the
+/// catalogue should be read again. The folder itself does not count: macOS
+/// can report its creation just after the watcher starts.
+pub fn touches_presets(paths: &[PathBuf], config_folder: &Path) -> bool {
+    let given = folder(config_folder);
+    let resolved = std::fs::canonicalize(config_folder)
+        .ok()
+        .map(|resolved| resolved.join(FOLDER));
+    paths.iter().any(|path| {
+        path.parent().is_some_and(|parent| {
+            (parent == given || resolved.as_deref() == Some(parent))
+                && path.extension().is_some_and(|ext| ext == "toml")
+        })
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DisplayKind {
+    NotchedBuiltIn,
+    BuiltIn,
+    External,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Rules {
+    #[serde(deserialize_with = "lenient_rule")]
+    #[schemars(with = "String")]
+    pub notched: String,
+    #[serde(deserialize_with = "lenient_rule")]
+    #[schemars(with = "String")]
+    pub builtin: String,
+    #[serde(deserialize_with = "lenient_rule")]
+    #[schemars(with = "String")]
+    pub external: String,
+    #[serde(deserialize_with = "lenient_rule")]
+    #[schemars(with = "String")]
+    pub ultrawide: String,
+}
+
+fn lenient_rule<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::String(rule) => rule,
+        _ => super::styles::NIMBLE.into(),
+    })
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self {
+            notched: super::styles::NIMBLE.into(),
+            builtin: super::styles::NIMBLE.into(),
+            external: super::styles::NIMBLE.into(),
+            ultrawide: super::styles::NIMBLE.into(),
+        }
+    }
+}
+
+impl Rules {
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+/// Whether a config change can change the bar: settings or the presets folder.
+pub fn touches_bar(file: Option<&str>) -> bool {
+    crate::runtime::touches_settings(file) || file == Some(FOLDER)
+}
+
+/// Whether a Linux connector name (from the kernel, never translated) is the
+/// computer's own panel: eDP, LVDS or DSI.
+#[cfg(any(target_os = "linux", test))]
+pub fn is_built_in_connector(connector: &str) -> bool {
+    ["edp", "lvds", "dsi"]
+        .iter()
+        .any(|prefix| connector.to_ascii_lowercase().starts_with(prefix))
+}
+
+/// A display at least 21:9 counts as ultrawide.
+pub fn is_ultrawide(width: f64, height: f64) -> bool {
+    height > 0.0 && width * 9.0 >= height * 21.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(folder: &Path, name: &str, text: &str) {
+        let presets = super::folder(folder);
+        std::fs::create_dir_all(&presets).unwrap();
+        std::fs::write(presets.join(name), text).unwrap();
+    }
+
+    #[test]
+    fn without_a_presets_folder_there_are_no_preset_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let catalogue = load(folder.path());
+        assert!(catalogue.presets.is_empty());
+        assert!(catalogue.problems.is_empty());
+    }
+
+    #[test]
+    fn a_bar_preset_file_loads_with_its_file_name_as_id_and_old_overrides_are_ignored() {
+        let folder = tempfile::tempdir().unwrap();
+        write(
+            folder.path(),
+            "studio.toml",
+            r#"
+type = "bar"
+name = "Studio"
+basedOn = "outer-rail"
+
+[[bars]]
+edge = "outer"
+length = "full"
+thickness = 90
+gap = 10
+fallback = "right"
+mainDisplayReadings = true
+start = ["workspaces"]
+end = ["clock"]
+
+[overrides.aiUsage]
+intervalMinutes = 15
+accounts = ["work"]
+
+[overrides.clock]
+seconds = true
+
+[style]
+font = "mono"
+theme = "black"
+cur = "ring"
+curFill = "glitter"
+"#,
+        );
+        let catalogue = load(folder.path());
+        assert!(catalogue.problems.is_empty(), "{:?}", catalogue.problems);
+        let studio = catalogue.get("studio").unwrap();
+        assert_eq!(studio.preset.name, "Studio");
+        let bar = &studio.preset.bars[0];
+        assert_eq!(bar.edge, Edge::Outer);
+        assert_eq!(bar.fallback, Fallback::Right);
+        assert_eq!(bar.thickness, 60, "thickness is clamped to 26-60");
+        assert_eq!(bar.start, vec!["workspaces".to_string()]);
+        assert_eq!(studio.preset.style.font, "mono");
+        assert_eq!(studio.preset.style.theme, "black");
+        assert_eq!(studio.preset.style.cur, "ring");
+        assert_eq!(
+            studio.preset.style.cur_fill, "glitter",
+            "an unknown marker fill still loads; the bar draws it as ink"
+        );
+        assert_eq!(studio.preset.style.size, Preset::default().size);
+    }
+
+    #[test]
+    fn other_types_are_left_alone_and_untyped_or_broken_files_are_reported() {
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), "glow.toml", "type = \"highlight\"\n");
+        write(folder.path(), "untyped.toml", "name = \"Mystery\"\n");
+        write(folder.path(), "broken.toml", "type = \"bar\"\n[[bars]\n");
+        write(folder.path(), "notes.txt", "type = \"bar\"\n");
+        std::fs::create_dir_all(super::folder(folder.path()).join("old")).unwrap();
+        std::fs::write(
+            super::folder(folder.path()).join("old").join("nested.toml"),
+            "type = \"bar\"\n",
+        )
+        .unwrap();
+        let catalogue = load(folder.path());
+        assert!(catalogue.presets.is_empty());
+        let files = catalogue
+            .problems
+            .iter()
+            .map(|p| p.file.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(files, vec!["broken.toml", "untyped.toml"]);
+    }
+
+    #[test]
+    fn a_file_with_a_shipped_id_or_an_old_alias_is_skipped_and_reported() {
+        let folder = tempfile::tempdir().unwrap();
+        write(
+            folder.path(),
+            "notch.toml",
+            "type = \"bar\"\nname = \"Mine\"\n",
+        );
+        write(
+            folder.path(),
+            "rail.toml",
+            "type = \"bar\"\nname = \"Mine\"\n",
+        );
+        let catalogue = load(folder.path());
+        assert!(catalogue.get("notch").is_none(), "an old ID, now an alias");
+        assert!(catalogue.get("rail").is_none(), "a shipped preset's ID");
+        let files: Vec<_> = catalogue.problems.iter().map(|p| p.file.as_str()).collect();
+        assert_eq!(files, ["notch.toml", "rail.toml"]);
+    }
+
+    #[test]
+    fn a_preset_without_a_name_shows_its_id() {
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), "quiet.toml", "type = \"bar\"\n");
+        let catalogue = load(folder.path());
+        let quiet = catalogue.get("quiet").unwrap();
+        assert_eq!(quiet.preset.name, "quiet");
+        assert_eq!(quiet.preset.bars, vec![Bar::default()]);
+    }
+
+    #[test]
+    fn changes_to_preset_files_are_noticed_and_others_are_not() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let presets = super::folder(root);
+        assert!(touches_presets(&[presets.join("studio.toml")], root));
+        assert!(!touches_presets(std::slice::from_ref(&presets), root));
+        assert!(!touches_presets(&[presets.join("notes.txt")], root));
+        assert!(!touches_presets(&[root.join("settings.toml")], root));
+        assert!(!touches_presets(
+            &[presets.join("old").join("nested.toml")],
+            root
+        ));
+    }
+
+    #[test]
+    fn the_bar_follows_settings_and_preset_changes() {
+        assert!(touches_bar(Some("settings")));
+        assert!(touches_bar(Some("presets")));
+        assert!(touches_bar(None));
+        assert!(!touches_bar(Some("tiling")));
+    }
+
+    #[test]
+    fn linux_connectors_for_a_laptop_panel_are_built_in() {
+        for connector in ["eDP-1", "LVDS-1", "DSI-1"] {
+            assert!(is_built_in_connector(connector), "{connector}");
+        }
+        for connector in ["DP-2", "HDMI-A-1", "Built-in Display"] {
+            assert!(!is_built_in_connector(connector), "{connector}");
+        }
+    }
+}

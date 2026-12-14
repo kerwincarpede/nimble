@@ -28,6 +28,9 @@ pub(super) enum Layout {
     RailLeft,
     RailRight,
     NotchTab,
+    /// A capsule row along the bottom of the display, with its shadow room
+    /// above it.
+    Bottom,
 }
 
 impl Layout {
@@ -38,6 +41,7 @@ impl Layout {
             "full" => Some(Self::Full),
             "rail-left" => Some(Self::RailLeft),
             "rail-right" => Some(Self::RailRight),
+            "bottom" => Some(Self::Bottom),
             _ => None,
         }
     }
@@ -54,9 +58,11 @@ impl Layout {
             Self::RailLeft => "rail-left",
             Self::RailRight => "rail-right",
             Self::NotchTab => "notch-tab",
+            Self::Bottom => "bottom",
         }
     }
 
+    #[cfg(test)]
     pub(super) fn resolve(stored: &str) -> Self {
         Self::parse(stored).unwrap_or(Self::Capsules)
     }
@@ -78,6 +84,36 @@ pub(super) fn in_shadow_room(closed: Frame, margin: f64, pointer: (f64, f64)) ->
         && pointer.1 < closed.y + margin
 }
 
+/// The most parts a page may report for one bar: three islands, with room.
+const MOST_PARTS: usize = 8;
+
+/// The parts a page reported, each `(left, right)` in points, checked so a
+/// bad report never shapes a bar.
+pub(super) fn checked_parts(parts: Vec<(f64, f64)>) -> Result<Vec<(f64, f64)>, String> {
+    if parts.len() > MOST_PARTS {
+        return Err("A bar has at most eight parts.".into());
+    }
+    if parts
+        .iter()
+        .any(|&(left, right)| !left.is_finite() || !right.is_finite() || right <= left)
+    {
+        return Err("Each part must have a width.".into());
+    }
+    Ok(parts)
+}
+
+/// Whether the pointer is over a resting bar's window but beside the parts
+/// the page drew, each `(left, right)` in points from the window's left
+/// edge, so a click there should reach the window beneath. With no parts the
+/// whole window takes clicks.
+pub(super) fn beside_parts(closed: Frame, parts: &[(f64, f64)], pointer: (f64, f64)) -> bool {
+    !parts.is_empty()
+        && contains(closed, pointer)
+        && !parts
+            .iter()
+            .any(|&(left, right)| pointer.0 >= closed.x + left && pointer.0 < closed.x + right)
+}
+
 pub(super) fn contains(frame: Frame, pointer: (f64, f64)) -> bool {
     pointer.0 >= frame.x
         && pointer.0 < frame.x + frame.width
@@ -90,6 +126,8 @@ pub(crate) struct Reservation {
     pub top: Option<i32>,
     pub left: Option<i32>,
     pub right: Option<i32>,
+    /// Where a bottom bar's reserved row starts, from the desktop's top.
+    pub bottom: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,6 +189,7 @@ pub(super) fn geometry_with_row(
                 top: (notch_height > 0.0).then(|| below(CAMERA_ROW.max(notch_height))),
                 left: (layout == Layout::RailLeft).then(|| (x + RAIL_WIDTH).ceil() as i32),
                 right: (layout == Layout::RailRight).then(|| x.floor() as i32),
+                bottom: None,
             },
         };
     }
@@ -166,6 +205,21 @@ pub(super) fn geometry_with_row(
             },
             reservation: Reservation {
                 top: (notch_height <= 0.0).then(|| below(height)),
+                ..Reservation::default()
+            },
+        };
+    }
+    if layout == Layout::Bottom {
+        let row = capsule_row.max(1.0);
+        return Geometry {
+            frame: Frame {
+                x: full.x,
+                y: visible.y,
+                width: full.width,
+                height: row + SHADOW_BELOW,
+            },
+            reservation: Reservation {
+                bottom: Some((desktop_top - visible.y - row).floor() as i32),
                 ..Reservation::default()
             },
         };
@@ -195,6 +249,101 @@ pub(super) fn geometry_with_row(
     }
 }
 
+/// A rail `thickness` wide that keeps tiled windows `gap` further away, for a
+/// side bar from a preset. A floating rail stands `margin` off its edge and
+/// the display's top and bottom; a full-length one passes 0. Other layouts
+/// are left as they are.
+pub(super) fn fit_rail(geometry: Geometry, layout: Layout, visible: Frame, rail: Rail) -> Geometry {
+    let Geometry {
+        mut frame,
+        mut reservation,
+    } = geometry;
+    let Rail {
+        thickness,
+        gap,
+        margin,
+        above,
+        below,
+    } = rail;
+    if layout.is_rail() && (above > 0.0 || below > 0.0) {
+        // Frames grow upwards from the desktop's bottom edge.
+        let height = (frame.height - above - below).max(thickness);
+        frame.y += below;
+        frame.height = height;
+    }
+    if layout.is_rail() && margin > 0.0 {
+        let height = (frame.height - 2.0 * margin).max(thickness);
+        frame.y += (frame.height - height) / 2.0;
+        frame.height = height;
+    }
+    match layout {
+        Layout::RailLeft => {
+            frame.x = visible.x + margin;
+            frame.width = thickness;
+            reservation.left = Some((frame.x + thickness + gap).ceil() as i32);
+        }
+        Layout::RailRight => {
+            frame.x = visible.x + visible.width - margin - thickness;
+            frame.width = thickness;
+            reservation.right = Some((frame.x - gap).floor() as i32);
+        }
+        _ => {}
+    }
+    Geometry { frame, reservation }
+}
+
+/// A full-length top bar `thickness` tall, from a preset, in place of the
+/// standard bar height. It still clears the notch.
+pub(super) fn fit_full(
+    geometry: Geometry,
+    full: Frame,
+    notch_height: f64,
+    desktop_top: f64,
+    thickness: f64,
+) -> Geometry {
+    let top = full.y + full.height;
+    if geometry.reservation.bottom.is_some() {
+        // A full-length bottom bar: its row sits on the bottom edge.
+        let height = thickness.max(1.0);
+        let bottom = geometry.frame.y;
+        return Geometry {
+            frame: Frame {
+                height: height + SHADOW_BELOW,
+                ..geometry.frame
+            },
+            reservation: Reservation {
+                bottom: Some((desktop_top - bottom - height).floor() as i32),
+                ..geometry.reservation
+            },
+        };
+    }
+    let height = thickness.max(1.0).max(notch_height);
+    Geometry {
+        frame: Frame {
+            y: top - height,
+            height,
+            ..geometry.frame
+        },
+        reservation: Reservation {
+            top: Some((desktop_top - top + height).ceil() as i32),
+            ..geometry.reservation
+        },
+    }
+}
+
+/// A side bar's size from its preset, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Rail {
+    pub thickness: f64,
+    pub gap: f64,
+    /// How far a floating rail stands off its edges; 0 for full length.
+    pub margin: f64,
+    /// Room a top bar and a bottom bar of the same preset keep, so the rail
+    /// starts below the one and ends above the other.
+    pub above: f64,
+    pub below: f64,
+}
+
 pub(super) fn centre_wing_limit(row: Frame, visible: Frame, notch_offset: f64) -> Frame {
     let centre = row.x + row.width / 2.0 + notch_offset;
     let left = row.x.max(visible.x);
@@ -221,6 +370,13 @@ pub(super) fn fit_wing(limit: Frame, width: f64) -> Frame {
 pub(super) fn bench_frame(closed: Frame, layout: Layout, wing_limit: Option<Frame>) -> Frame {
     if layout.is_rail() {
         return closed;
+    }
+    if layout == Layout::Bottom {
+        // A bottom bar grows up from its edge.
+        return Frame {
+            height: closed.height.max(BENCH_HEIGHT),
+            ..closed
+        };
     }
     let top = closed.y + closed.height;
     let height = closed.height.max(BENCH_HEIGHT);
@@ -255,6 +411,11 @@ pub(super) fn reserve(visible: Rect, reservation: &Reservation) -> Rect {
         let end = area.x.saturating_add(area.width);
         let inset = end.saturating_sub(edge).clamp(0, area.width.max(0));
         area.width -= inset;
+    }
+    if let Some(edge) = reservation.bottom {
+        let end = area.y.saturating_add(area.height);
+        let inset = end.saturating_sub(edge).clamp(0, area.height.max(0));
+        area.height -= inset;
     }
     area
 }
@@ -344,6 +505,7 @@ mod tests {
             top: Some(32),
             left: Some(48),
             right: None,
+            bottom: None,
         };
         assert_eq!(
             reserve(AREA, &left),
@@ -357,6 +519,7 @@ mod tests {
             top: Some(70),
             left: None,
             right: Some(1392),
+            bottom: None,
         };
         assert_eq!(
             reserve(AREA, &right),
@@ -396,7 +559,8 @@ mod tests {
             Reservation {
                 top: None,
                 left: Some(118),
-                right: None
+                right: None,
+                bottom: None,
             }
         );
         let right = geometry(Layout::RailRight, MACBOOK, visible, 0.0, 982.0);
@@ -473,6 +637,45 @@ mod tests {
     }
 
     #[test]
+    fn a_click_beside_a_pill_or_between_islands_passes_through_on_macos() {
+        // A Pill row across the top of a 2560-point display, origin bottom left.
+        let window = Frame {
+            x: 0.0,
+            y: 1370.0,
+            width: 2560.0,
+            height: 70.0,
+        };
+        let pill = [(1080.0, 1480.0)];
+        assert!(
+            beside_parts(window, &pill, (300.0, 1420.0)),
+            "beside the pill"
+        );
+        assert!(
+            !beside_parts(window, &pill, (1200.0, 1420.0)),
+            "on the pill"
+        );
+        assert!(
+            !beside_parts(window, &pill, (300.0, 1300.0)),
+            "below the window"
+        );
+        let islands = [(8.0, 380.0), (1180.0, 1380.0), (2200.0, 2552.0)];
+        assert!(
+            beside_parts(window, &islands, (900.0, 1420.0)),
+            "between islands"
+        );
+        assert!(!beside_parts(window, &islands, (2300.0, 1420.0)));
+        assert!(
+            !beside_parts(window, &[], (300.0, 1420.0)),
+            "no parts: it all takes clicks"
+        );
+        assert_eq!(checked_parts(pill.to_vec()), Ok(pill.to_vec()));
+        assert!(checked_parts(vec![(10.0, 5.0)]).is_err());
+        assert!(checked_parts(vec![(f64::NAN, 5.0)]).is_err());
+        assert!(checked_parts(vec![(0.0, 1.0); 9]).is_err());
+        assert_eq!(checked_parts(Vec::new()), Ok(Vec::new()));
+    }
+
+    #[test]
     fn the_pointer_is_inside_a_window_up_to_its_far_edges() {
         let window = frame(0.0, 914.0, 1512.0, 68.0);
         assert!(contains(window, (0.0, 914.0)));
@@ -492,6 +695,27 @@ mod tests {
         let external = geometry(Layout::Capsules, MACBOOK, MACBOOK, 0.0, 982.0);
         assert_eq!(external.frame.height, CAPSULE_ROW + SHADOW_BELOW);
         let tall = geometry_with_row(Layout::Capsules, MACBOOK, MACBOOK, 38.0, 982.0, 48.0);
+        let left = geometry_with_row(Layout::RailLeft, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let rail = Rail {
+            thickness: 44.0,
+            gap: 10.0,
+            margin: 0.0,
+            above: 0.0,
+            below: 0.0,
+        };
+        let fitted = fit_rail(left, Layout::RailLeft, MACBOOK, rail);
+        assert_eq!(fitted.frame.width, 44.0);
+        assert_eq!(
+            fitted.reservation.left,
+            Some((MACBOOK.x + 54.0).ceil() as i32)
+        );
+        let right = geometry_with_row(Layout::RailRight, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let fitted = fit_rail(right, Layout::RailRight, MACBOOK, rail);
+        assert_eq!(fitted.frame.x, MACBOOK.x + MACBOOK.width - 44.0);
+        assert_eq!(
+            fitted.reservation.right,
+            Some((MACBOOK.x + MACBOOK.width - 54.0).floor() as i32)
+        );
         assert_eq!(tall.frame.height, 48.0 + SHADOW_BELOW);
         assert_eq!(tall.reservation.top, Some(48));
         let full = geometry_with_row(Layout::Full, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
@@ -503,7 +727,8 @@ mod tests {
             Reservation {
                 top: Some(32),
                 left: None,
-                right: None
+                right: None,
+                bottom: None,
             }
         );
     }
@@ -573,5 +798,44 @@ mod tests {
         let tab = geometry(Layout::NotchTab, MACBOOK, visible, 38.0, 982.0);
         assert_eq!(tab.frame.height, CAPSULE_ROW);
         assert_eq!(tab.reservation.top, None);
+    }
+
+    #[test]
+    fn a_floating_rail_stands_off_its_edge_and_keeps_windows_past_it() {
+        let rail = Rail {
+            thickness: 44.0,
+            gap: 8.0,
+            margin: 8.0,
+            above: 0.0,
+            below: 0.0,
+        };
+        let left = geometry_with_row(Layout::RailLeft, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let floating = fit_rail(left, Layout::RailLeft, MACBOOK, rail);
+        assert_eq!(floating.frame.x, MACBOOK.x + 8.0);
+        assert_eq!(floating.frame.y, left.frame.y + 8.0);
+        assert_eq!(floating.frame.height, left.frame.height - 16.0);
+        assert_eq!(floating.reservation.left, Some((MACBOOK.x + 60.0) as i32));
+        let right = geometry_with_row(Layout::RailRight, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let floating = fit_rail(right, Layout::RailRight, MACBOOK, rail);
+        assert_eq!(floating.frame.x, MACBOOK.x + MACBOOK.width - 52.0);
+        assert_eq!(
+            floating.reservation.right,
+            Some((MACBOOK.x + MACBOOK.width - 60.0) as i32)
+        );
+    }
+
+    #[test]
+    fn a_rail_starts_below_a_top_bar_and_ends_above_a_bottom_bar() {
+        let rail = Rail {
+            thickness: 44.0,
+            gap: 8.0,
+            margin: 0.0,
+            above: 40.0,
+            below: 60.0,
+        };
+        let left = geometry_with_row(Layout::RailLeft, MACBOOK, MACBOOK, 0.0, 982.0, 48.0);
+        let stacked = fit_rail(left, Layout::RailLeft, MACBOOK, rail);
+        assert_eq!(stacked.frame.y, left.frame.y + 60.0);
+        assert_eq!(stacked.frame.height, left.frame.height - 100.0);
     }
 }

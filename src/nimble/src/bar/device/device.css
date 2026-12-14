@@ -14,3 +14,5 @@
 .bar-rail .bar-device-widget { font-size: 10px; gap: 1px; }
 .bar-rail .bar-device-clock { font-size: 9px; }
 .bar-rail :is(.bar-device-widget, .bar-device-cup) .bar-device-icon { width: 12px; height: 12px; }
+.bar-device-stack { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.bar-rail .bar-device-widget { flex-direction: column; justify-content: center; gap: 1px; min-height: 36px; font-size: 11px; }

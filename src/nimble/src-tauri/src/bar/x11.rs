@@ -76,6 +76,9 @@ struct Bar {
     bench_expanded: bool,
     notice_expanded: bool,
     tab: Option<(f64, f64, f64)>,
+    /// The parts of a top or bottom bar the page drew, `(left, right)` in
+    /// points; the row beside them lets clicks through.
+    parts: Vec<(f64, f64)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,7 +109,7 @@ pub(super) fn start(app: &AppHandle) {
     let handle = app.clone();
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
         let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::runtime::touches_settings(payload["file"].as_str()) {
+        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
             apply(&handle);
         }
     });
@@ -240,6 +243,7 @@ impl BarWindows for X11<'_> {
                 notch_right: 0.0,
                 primary: area.primary,
                 full_screen: area.fullscreen,
+                built_in: super::bar_presets::is_built_in_connector(&area.id),
             })
             .collect();
         (areas, f64::from(*height) / self.scale)
@@ -296,6 +300,7 @@ impl BarWindows for X11<'_> {
             bench_expanded: false,
             notice_expanded: false,
             tab: None,
+            parts: Vec::new(),
         })
     }
 
@@ -367,6 +372,7 @@ fn move_bar(bar: &mut Bar, frame: Frame, panel: Option<&OpenPanel>) {
             card_start: bar.card_start,
             bench: bar.bench_expanded,
             tab: bar.tab,
+            parts: &bar.parts,
         },
     );
     bar.want = Some((bounds, hits));
@@ -463,7 +469,12 @@ fn reconcile(app: &AppHandle) {
                 .partition(|area| area.id == display.id);
             let others: Vec<Rect> = others.into_iter().map(|area| area.bounds).collect();
             let strut = own.first().and_then(|area| {
-                strut_for(area.bounds, &others, backend.view.width, reservation_px)
+                strut_for(
+                    area.bounds,
+                    &others,
+                    (backend.view.width, backend.view.height),
+                    reservation_px,
+                )
             });
             let entry: &mut Reservation = reserved.entry(display.id.clone()).or_default();
             *entry = combine(*entry, reservation_px);
@@ -726,6 +737,14 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
         return Err("The tab must have a size.".into());
     }
     change_resting(app, label, move |bar| bar.tab = Some(tab))
+}
+
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    change_resting(app, label, move |bar| bar.parts = parts)
 }
 
 pub(super) fn place_card(
@@ -1258,6 +1277,24 @@ pub(crate) fn publish_bench(app: &AppHandle, progress: super::bench::BenchProgre
             let _ = handle.emit_to(label, STATE_CHANGED, snapshot);
         }
     });
+}
+
+pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
+    if !available() {
+        return None;
+    }
+    let view = watch::view()?;
+    let mut backend = X11 {
+        app,
+        scale: scale(app),
+        view,
+    };
+    let (areas, desktop_top) = BarWindows::displays(&mut backend);
+    Some(super::registry::Desk {
+        areas,
+        desktop_top,
+        top_only: false,
+    })
 }
 
 pub(super) fn connected() -> Vec<(String, String, bool)> {

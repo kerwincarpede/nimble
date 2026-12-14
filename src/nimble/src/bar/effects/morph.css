@@ -1,0 +1,26 @@
+/* Pill, "morph": the pill grows out from its centre, the dot slides under
+   the new number (barMotion.ts), and panels grow out of the pill. The clip
+   holds only before and during the opening, so it never cuts the shadow. */
+.bar-preset[data-effects="morph"][data-intro] .bar-preset-surface {
+  animation: fx-morph 260ms cubic-bezier(.2, .8, .2, 1) backwards;
+}
+
+@keyframes fx-morph {
+  from { opacity: .3; clip-path: inset(0 42% 0 42% round var(--preset-radius, 16px)); }
+  to { opacity: 1; clip-path: inset(0 0 0 0 round var(--preset-radius, 16px)); }
+}
+
+.bar-preset[data-effects="morph"][data-open="grow"] .bar-panel {
+  --panel-duration: 240ms;
+  --panel-ease: cubic-bezier(.2, .8, .2, 1);
+  animation-name: fx-morph-panel;
+}
+.bar-preset[data-effects="morph"][data-side="bottom"][data-open="grow"] .bar-panel { animation-name: fx-morph-panel-up; }
+
+@keyframes fx-morph-panel {
+  from { opacity: 0; transform: scale(.6, .4); clip-path: inset(0 25% 60% 25% round var(--panel-r, 16px)); }
+}
+
+@keyframes fx-morph-panel-up {
+  from { opacity: 0; transform: scale(.6, .4); clip-path: inset(60% 25% 0 25% round var(--panel-r, 16px)); }
+}

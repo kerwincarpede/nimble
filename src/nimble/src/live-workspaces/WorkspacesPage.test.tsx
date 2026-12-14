@@ -275,6 +275,23 @@ describe("Workspaces", () => {
     expect(digits.getByRole("option", { name: "⌥1 switches, ⌥⇧1 sends the window", selected: true })).toBeInTheDocument();
   });
 
+  it("counts only connected displays whose own layout differs from the shared one", async () => {
+    const dell = { id: "dell-uuid", name: "DELL", primary: false, builtIn: false, workArea: { x: 100, y: 0, width: 100, height: 80 } };
+    const tiling = (rules: { id?: string; name?: string; layout?: string }[]) => ({ layout: "tiles", displays: rules }) as unknown as WorkspaceSnapshot["tiling"];
+    const status = { ownership: "manager", permission: true, displays: [builtin, dell] } as WorkspaceSnapshot["status"];
+    backend([first], {
+      status,
+      tiling: tiling([{ id: dell.id, layout: "accordion" }, { name: "SAMSUNG", layout: "scrolling" }, { id: builtin.id, layout: "tiles" }]),
+    });
+    const { unmount } = render(<WorkspacesPage />);
+    expect(await (await menu()).findByRole("button", { name: /^Layout and spacing, Tiles · 1 display differs/ })).toBeInTheDocument();
+    unmount();
+    backend([first], { status, tiling: tiling([{ name: "SAMSUNG", layout: "scrolling" }, { id: builtin.id, layout: "tiles" }]) });
+    render(<WorkspacesPage />);
+    const layout = await (await menu()).findByRole("button", { name: /^Layout and spacing/ });
+    expect(layout.getAttribute("aria-label")).not.toMatch(/differ/);
+  });
+
   it("marks one entry as the open page", async () => {
     const user = userEvent.setup();
     backend([first, second]);

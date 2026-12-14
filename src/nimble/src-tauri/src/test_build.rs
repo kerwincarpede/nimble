@@ -132,6 +132,8 @@ mod probe {
             #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
             "barState" => Ok(crate::bar::probe_state(app)),
             #[cfg(target_os = "windows")]
+            "barSettingsStatus" => Ok(crate::bar::probe_settings_status(app)),
+            #[cfg(target_os = "windows")]
             "barClockPoint" => {
                 let label =
                     crate::bar::probe_primary_label(app).ok_or("No Workspace bar is open.")?;

@@ -78,6 +78,12 @@ NIMBLE_AI_USAGE_PROVIDER=claude cargo test --manifest-path src-tauri/Cargo.toml 
 
 In PowerShell, set the variable first with `$env:NIMBLE_AI_USAGE_PROVIDER = "claude"`.
 
+The Workspace bar page's tests read `src/test/fixtures/bar-status-owner.json`, the status the backend builds for a MacBook and an external display. A Rust test checks that the file still matches the backend on macOS and Linux. After an intended change to that status, rewrite the file from `src/nimble`, then run the frontend tests:
+
+```sh
+NIMBLE_UPDATE_BAR_FIXTURE=1 cargo test --manifest-path src-tauri/Cargo.toml --lib owner_s_status
+```
+
 ### Installers
 
 To build an installer for your platform, run `./build.sh build`, which runs `npm run tauri build` in `src/nimble/`.
@@ -143,7 +149,7 @@ Benchmarks cover what people do many times a minute. The [main build](#main-buil
 | --- | --- |
 | Window management | Tiling 10, 50 and 200 windows; checking 10, 50 and 200 windows that are already in place, as every tick does; moving focus and moving a window right and back among 10 and 50 tiled windows; moving focus along a Scrolling strip of 10 and 50 windows and back; switching between two Workspaces of 10 and 50 windows each and back; showing where a dragged window would land, as a tile and as zones, and working out one animation frame, with 10 and 50 windows |
 | Focus highlight | The highlight window following 12 focus changes |
-| Workspace bar | Opening the bar with 200 windows; the bar showing a Workspace switch and back |
+| Workspace bar | Opening the bar with 200 windows, as Nimble, Rail and Pill; each of those bars showing a Workspace switch and back |
 | Desktop map | Drawing the map with 200 windows |
 | Configuration | Loading a configuration folder with tiling rules, Workspaces and Bench recipes; reading the tiling settings from that folder, as each window shortcut does |
 

@@ -1,36 +1,36 @@
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
-import { barSettings, type BarSettingsRequest, type BarSettingsStatus } from "../bar/api";
-import { presetValues, type PresetValues } from "../bar/preset";
+import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone, type PresetSummary } from "../bar/api";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
-
-export interface BarLook {
-  name: string;
-  readOnly: boolean;
-  values: PresetValues;
-}
 
 export interface BarSettings {
   status: BarSettingsStatus | null;
-  look: BarLook;
   busy: boolean;
   failed: boolean;
   save: (request: BarSettingsRequest) => Promise<BarSettingsStatus | null>;
 }
 
-export function activeLook(status: BarSettingsStatus | null): BarLook {
-  const name = status?.preset ?? "Default";
-  const entry = status?.presets?.find((preset) => preset.name === name);
-  return { name, readOnly: entry?.readOnly ?? name === "Default", values: presetValues(entry?.values) };
+function changed(entry: BarDisplayStatus, { preset, position, layout, widgets }: BarDisplayRequest, presets: PresetSummary[]): BarDisplayStatus {
+  let next = entry;
+  if (widgets) {
+    const placed: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[] = widgets;
+    const listed = placed.flatMap(({ id, enabled, zone }) => next.whatShows.filter((row) => row.id === id).map((row) => ({ ...row, enabled, ...(zone && { zone }) })));
+    next = { ...next, whatShows: [...listed, ...next.whatShows.filter((row) => !widgets.some(({ id }) => id === row.id))] };
+  }
+  if (layout) return { ...next, own: { preset: "nimble", position: "top" }, using: { ...next.using, preset: "nimble", position: "top", side: "top", explicit: true, arrangement: layout } };
+  if (preset === "") return { ...next, own: undefined, using: { ...next.using, ...next.defaultChoice, explicit: false } };
+  if (preset === undefined && position === undefined) return next;
+  const id = preset ?? next.using.preset;
+  const at = position ?? (preset === undefined ? next.using.position : presets.find((entry) => entry.id === id)?.defaultPosition ?? next.using.position);
+  return { ...next, own: { preset: id, position: at }, using: { ...next.using, preset: id, position: at, explicit: true, arrangement: undefined } };
 }
 
-export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice, preset }: BarSettingsRequest): BarSettingsStatus {
+export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice }: BarSettingsRequest): BarSettingsStatus {
   const next = { ...status };
   if (enabled !== undefined) next.enabled = enabled;
-  if (display) next.displays = status.displays.map((entry) => (entry.id === display.id ? { ...entry, ...display } : entry));
+  if (display) next.displays = status.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.presets) : entry));
   if (layoutNotice) next.layoutNotice = layoutNotice;
-  if (preset?.select && status.presets?.some(({ name }) => name === preset.select)) next.preset = preset.select;
   return next;
 }
 
@@ -54,7 +54,7 @@ export function useBarSettings(shown: boolean, displays: string): BarSettings {
     load();
     window.addEventListener("focus", load);
     const stop = listen<{ file?: string }>(CONFIG_CHANGED_EVENT, ({ payload }) => {
-      if (!payload?.file || payload.file === "settings") load();
+      if (!payload?.file || payload.file === "settings" || payload.file === "presets") load();
     });
     return () => {
       window.removeEventListener("focus", load);
@@ -86,6 +86,5 @@ export function useBarSettings(shown: boolean, displays: string): BarSettings {
     return next;
   }, [load, toast]);
 
-  const look = useMemo(() => activeLook(status), [status]);
-  return { status, look, busy: pending > 0, failed, save };
+  return { status, busy: pending > 0, failed, save };
 }

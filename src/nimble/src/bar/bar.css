@@ -53,6 +53,10 @@
 
 .bar-capsules { align-items: start; }
 
+/* A bottom bar's window grows upward for a panel, so its row stays on the
+   window's bottom edge and the shadow room sits above it. */
+.bar-bottom { position: fixed; inset-inline: 0; inset-block-end: 0; align-items: end; }
+
 .bar-capsules :is(.bar-leading, .bar-trailing) {
   gap: var(--cap-gap, 6px);
   padding-inline: 0;
@@ -193,26 +197,27 @@
 .bar-capsules[data-sleeve="split"] .bar-centre::before,
 .bar-capsules[data-sleeve="split"] .bar-centre::after { content: none; }
 
-.bar-capsules .bar-workspace {
+.bar-capsules .bar-workspace,
+.bar-preset .bar-workspace {
   min-width: var(--slot-w, 26px);
   height: var(--slot-h, 22px);
   border-radius: var(--slot-r, 6px);
 }
 
-.bar-capsules[data-marker="ring"] .bar-slot[aria-current] {
+:is(.bar-capsules, .bar-preset)[data-marker="ring"] .bar-slot[aria-current] {
   background: transparent;
   color: var(--bar-ink);
 }
 
-.bar-capsules[data-marker="bar"] .bar-slot[aria-current],
-.bar-capsules[data-marker="dot"] .bar-slot[aria-current] {
+:is(.bar-capsules, .bar-preset)[data-marker="bar"] .bar-slot[aria-current],
+:is(.bar-capsules, .bar-preset)[data-marker="dot"] .bar-slot[aria-current] {
   border-color: transparent;
   background: transparent;
   color: var(--bar-ink);
 }
 
-.bar-capsules[data-marker="bar"] .bar-slot[aria-current]::after,
-.bar-capsules[data-marker="dot"] .bar-slot[aria-current]::after {
+:is(.bar-capsules, .bar-preset)[data-marker="bar"] .bar-slot[aria-current]::after,
+:is(.bar-capsules, .bar-preset)[data-marker="dot"] .bar-slot[aria-current]::after {
   position: absolute;
   bottom: 1px;
   left: calc(50% - 5px);
@@ -223,7 +228,7 @@
   content: "";
 }
 
-.bar-capsules[data-marker="dot"] .bar-slot[aria-current]::after {
+:is(.bar-capsules, .bar-preset)[data-marker="dot"] .bar-slot[aria-current]::after {
   left: calc(50% - 2px);
   width: 4px;
   height: 4px;
@@ -384,7 +389,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 48px;
+  /* The rail window is as wide as its preset's thickness, 26 to 60 px. */
+  width: min(100vw, 60px);
   height: 100%;
   gap: 8px;
   box-sizing: border-box;
@@ -441,3 +447,282 @@
   --bar-ink-muted: var(--ink-3);
   color: var(--bar-ink);
 }
+
+/* A bar drawn from its preset: one surface (Floating, Full length, Fit to
+   content) or three glass groups (Islands), on its own edge. */
+/* The bar's row is its margin and thickness, so a panel opens past it inside
+   the window: below a top bar, above a bottom bar, beside a rail. Everything
+   here keys off the preset's data attributes and look, never the window's
+   older layout class. */
+.workspace-bar.bar-preset {
+  --bar-accent: var(--accent, #8297ff);
+  --bar-on-accent: #0b0c10;
+  --preset-gap: 4px;
+  --preset-pad: 8px;
+  --preset-pad-end: 4px;
+  --preset-glass: linear-gradient(180deg,
+    rgb(var(--glass-rgb, 18 20 24) / calc(var(--glass-tint, 0.6) * (0.9 + 0.1 * var(--glass-tint, 0.6)))),
+    rgb(var(--glass-rgb, 18 20 24) / var(--glass-tint, 0.6)));
+  display: block;
+  height: calc(var(--preset-margin) + var(--preset-thickness));
+  background: transparent;
+}
+
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset { --bar-on-accent: #fff; }
+}
+
+.bar-preset[data-bar-theme="black"] { --preset-glass: var(--bar-bg); }
+
+.bar-preset-surface,
+.bar-preset-island {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: var(--preset-gap);
+  box-sizing: border-box;
+  padding-inline: var(--preset-pad) var(--preset-pad-end);
+  border-radius: var(--preset-radius);
+  background: var(--preset-glass);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / calc(var(--glass-edge, 0.22) * (1.2 - var(--glass-tint, 0.6)))),
+    inset 0 1px 0 rgb(255 255 255 / calc(var(--glass-rim, 0.55) * .3)),
+    0 12px 28px -10px rgb(0 0 0 / calc(var(--glass-shadow, 0.7) * .6));
+}
+
+/* A full-length bar is flush with its edge: no shadow, one hairline where it
+   meets the windows. Readings end as far from the edge as the Workspaces
+   start, since each reading carries its own padding. */
+.bar-preset[data-length="full"] { --preset-pad: 6px; --preset-pad-end: 2px; }
+.bar-preset[data-length="full"] .bar-preset-surface { box-shadow: inset 0 -1px 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
+.bar-preset[data-length="full"][data-side="bottom"] .bar-preset-surface { box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
+.bar-preset[data-length="full"][data-side="left"] .bar-preset-surface { box-shadow: inset -1px 0 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
+.bar-preset[data-length="full"][data-side="right"] .bar-preset-surface { box-shadow: inset 1px 0 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
+
+.bar-preset[data-side="top"] .bar-preset-surface,
+.bar-preset[data-side="top"] .bar-preset-island { top: var(--preset-margin); height: var(--preset-thickness); }
+.bar-preset[data-side="bottom"] .bar-preset-surface,
+.bar-preset[data-side="bottom"] .bar-preset-island { bottom: var(--preset-margin); height: var(--preset-thickness); }
+
+.bar-preset[data-side="top"] .bar-preset-surface,
+.bar-preset[data-side="bottom"] .bar-preset-surface {
+  inset-inline: var(--preset-margin);
+  justify-content: space-between;
+}
+
+.bar-preset-zone { display: flex; align-items: center; gap: var(--preset-gap, 4px); min-width: 0; }
+.bar-preset-zone:empty { display: none; }
+.bar-preset-surface > .bar-preset-centre {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* A preset's capsules group its readings as Nimble's do, so they open, settle
+   and divide the same way, but sit flat on the preset's own surface. */
+.workspace-bar.bar-preset .bar-cap {
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  gap: var(--preset-gap, 4px);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.workspace-bar.bar-preset .bar-cap::before { content: none; }
+
+.bar-preset[data-dividers] .bar-cap:not(.bar-workspaces-capsule) > * + * { position: relative; }
+.bar-preset[data-dividers] .bar-cap:not(.bar-workspaces-capsule) > * + *::before {
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-start: calc(var(--preset-gap, 4px) / -2 - 0.25px);
+  width: 0.5px;
+  background: color-mix(in oklab, var(--bar-ink) 16%, transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.bar-preset:is([data-side="left"], [data-side="right"])[data-dividers] .bar-cap:not(.bar-workspaces-capsule) > * + *::before {
+  inset-block: calc(var(--preset-gap, 4px) / -2 - 0.25px) auto;
+  inset-inline: 25%;
+  width: auto;
+  height: 0.5px;
+}
+
+.bar-preset .bar-front-app { font-weight: inherit; }
+
+/* Fit to content: one pill as wide as its capsules, at its alignment. */
+.bar-preset[data-length="fit"] .bar-preset-surface { inset-inline: auto; justify-content: center; }
+.bar-preset[data-length="fit"] .bar-preset-surface > .bar-preset-centre { position: static; transform: none; }
+.bar-preset[data-length="fit"][data-align="start"] .bar-preset-surface { left: var(--preset-margin); }
+.bar-preset[data-length="fit"][data-align="end"] .bar-preset-surface { right: var(--preset-margin); }
+.bar-preset[data-length="fit"][data-align="centre"] .bar-preset-surface { left: 50%; transform: translateX(-50%); }
+
+/* Pill: one small pill fitted to its content, its readings parted by small
+   dots, the current Workspace marked by a dot under its number. */
+.bar-preset[data-length="fit"]:is([data-side="top"], [data-side="bottom"]) { --preset-pad: 8px; --preset-pad-end: 12px; }
+.bar-preset[data-length="fit"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty) {
+  position: relative;
+  margin-inline-start: 10px;
+}
+.bar-preset[data-length="fit"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty)::before {
+  position: absolute;
+  top: calc(50% - 1.5px);
+  left: -8.5px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--bar-ink) 35%, transparent);
+  content: "";
+}
+.bar-preset[data-length="fit"] .bar-workspace:not([aria-current]) { color: color-mix(in oklab, var(--bar-ink) 62%, transparent); }
+.bar-preset[data-length="fit"] .bar-workspace:not([aria-current], [data-occupied]) { color: color-mix(in oklab, var(--bar-ink) 36%, transparent); }
+.bar-preset[data-length="fit"][data-marker="dot"] .bar-workspace { padding-bottom: 5px; }
+.bar-preset[data-length="fit"][data-marker="dot"] .bar-workspace[aria-current]::after { bottom: 2px; }
+/* One dot only, the current one: the others' brightness says which hold windows. */
+.bar-preset[data-length="fit"][data-marker="dot"] .bar-workspace:not([aria-current])::after { content: none; }
+
+/* Round a camera the pill is centred on it, its two halves as wide as each
+   other, with the camera in the gap between them. */
+.bar-preset[data-length="fit"][data-notch] .bar-preset-surface {
+  display: grid;
+  grid-template-columns: 1fr calc(var(--bar-camera-width) + 20px) 1fr;
+  left: calc(50% + var(--bar-camera-offset));
+  width: max-content;
+}
+.bar-preset[data-length="fit"][data-notch] .bar-preset-surface > .bar-preset-start { grid-column: 1; justify-self: end; max-width: none; }
+.bar-preset[data-length="fit"][data-notch] .bar-preset-surface > .bar-preset-end { grid-column: 3; justify-self: start; max-width: none; }
+
+/* Islands: no bar surface, each zone floats as its own group. */
+.bar-preset[data-length="islands"] { --preset-gap: 6px; --preset-pad: 6px; --preset-pad-end: 6px; }
+.bar-preset[data-length="islands"] .bar-preset-island:has(> .bar-preset-zone:empty) { display: none; }
+.bar-preset[data-length="islands"] .bar-preset-island[data-zone="start"] { left: var(--preset-margin); }
+.bar-preset[data-length="islands"] .bar-preset-island[data-zone="centre"] { left: 50%; transform: translateX(-50%); }
+.bar-preset[data-length="islands"] .bar-preset-island[data-zone="end"] { right: var(--preset-margin); }
+
+/* At the top of a notched display a preset keeps its own shape round the
+   camera: the backend leaves the centre empty, and each end stops short of
+   the camera, which sits --bar-camera-offset off the middle. */
+.bar-preset[data-notch] { --camera-clear: calc(var(--bar-camera-width) / 2 + 10px); }
+.bar-preset[data-notch] .bar-preset-surface > .bar-preset-start {
+  max-width: calc(50% + var(--bar-camera-offset) - var(--camera-clear) - var(--preset-pad));
+  overflow-x: clip;
+}
+.bar-preset[data-notch] .bar-preset-surface > .bar-preset-end {
+  max-width: calc(50% - var(--bar-camera-offset) - var(--camera-clear) - var(--preset-pad-end));
+  overflow-x: clip;
+}
+.bar-preset[data-notch] .bar-preset-island[data-zone="start"] {
+  max-width: calc(50% + var(--bar-camera-offset) - var(--camera-clear) - var(--preset-margin));
+  overflow-x: clip;
+}
+.bar-preset[data-notch] .bar-preset-island[data-zone="end"] {
+  max-width: calc(50% - var(--bar-camera-offset) - var(--camera-clear) - var(--preset-margin));
+  overflow-x: clip;
+}
+
+/* Side bars: the window is the rail; Workspaces run down the top zone and
+   each reading stacks its icon over its value. */
+.bar-preset:is([data-side="left"], [data-side="right"]) { --preset-gap: 8px; }
+.bar-preset[data-side="left"] .bar-preset-surface,
+.bar-preset[data-side="right"] .bar-preset-surface {
+  inset: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 0;
+}
+.bar-preset[data-side="left"] :is(.bar-preset-zone, .bar-cap),
+.bar-preset[data-side="right"] :is(.bar-preset-zone, .bar-cap) { flex-direction: column; }
+.bar-preset[data-side="left"] .bar-preset-surface > .bar-preset-centre,
+.bar-preset[data-side="right"] .bar-preset-surface > .bar-preset-centre { position: static; transform: none; }
+
+.workspace-bar.bar-preset .bar-preset-workspaces { gap: 2px; }
+.bar-preset[data-side="left"] .bar-preset-workspaces,
+.bar-preset[data-side="right"] .bar-preset-workspaces { gap: 4px; }
+.workspace-bar.bar-preset.bar-rail .bar-workspace {
+  width: max(var(--slot-w, 26px), calc(var(--preset-thickness) - 14px));
+  height: calc(var(--slot-h, 22px) + 6px);
+}
+
+/* The current Workspace's marker, from the look: the look's ink as a box or
+   pill, an outline for Ring, the accent for Islands, and on a side bar a soft
+   box with an accent bar on the screen's edge. */
+.bar-preset .bar-workspace {
+  min-width: min(var(--slot-w, 26px), calc(var(--preset-thickness) - 6px));
+  height: min(var(--slot-h, 22px), calc(var(--preset-thickness) - 8px));
+  padding-inline: 4px;
+  font-weight: 600;
+}
+.bar-preset[data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  border-color: transparent;
+  background: var(--bar-ink);
+  color: rgb(var(--glass-rgb, 18 20 24));
+  font-weight: 600;
+}
+.bar-preset[data-marker-fill="accent"] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  background: var(--bar-accent);
+  color: var(--bar-on-accent);
+}
+.bar-preset:is([data-side="left"], [data-side="right"])[data-marker="pill"] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  background: color-mix(in oklab, var(--bar-ink) 10%, transparent);
+  color: var(--bar-ink);
+}
+.bar-preset:is([data-side="left"], [data-side="right"])[data-marker="pill"] .bar-slot[aria-current]::before {
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: calc((var(--preset-thickness) - max(var(--slot-w, 26px), calc(var(--preset-thickness) - 14px))) / -2);
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--bar-accent);
+  content: "";
+}
+.bar-preset[data-side="right"][data-marker="pill"] .bar-slot[aria-current]::before {
+  inset-inline: auto calc((var(--preset-thickness) - max(var(--slot-w, 26px), calc(var(--preset-thickness) - 14px))) / -2);
+  border-radius: 2px 0 0 2px;
+}
+.bar-preset:is([data-marker="ring"], [data-marker="bar"], [data-marker="dot"]) :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  background: transparent;
+  color: var(--bar-ink);
+}
+.bar-preset[data-marker="ring"] .bar-slot[aria-current] { box-shadow: inset 0 0 0 1.5px var(--bar-ink); }
+
+/* A fit-to-content side bar: one pill as tall as its capsules. */
+.bar-preset[data-length="fit"][data-side="left"] .bar-preset-surface,
+.bar-preset[data-length="fit"][data-side="right"] .bar-preset-surface { inset-block: auto; justify-content: center; transform: none; left: 0; right: 0; }
+.bar-preset[data-length="fit"][data-side="left"][data-align="start"] .bar-preset-surface,
+.bar-preset[data-length="fit"][data-side="right"][data-align="start"] .bar-preset-surface { top: 0; }
+.bar-preset[data-length="fit"][data-side="left"][data-align="end"] .bar-preset-surface,
+.bar-preset[data-length="fit"][data-side="right"][data-align="end"] .bar-preset-surface { bottom: 0; }
+.bar-preset[data-length="fit"][data-side="left"][data-align="centre"] .bar-preset-surface,
+.bar-preset[data-length="fit"][data-side="right"][data-align="centre"] .bar-preset-surface { top: 50%; transform: translateY(-50%); }
+.bar-preset[data-length="fit"][data-side="left"] .bar-preset-surface > .bar-preset-centre,
+.bar-preset[data-length="fit"][data-side="right"] .bar-preset-surface > .bar-preset-centre { position: static; transform: none; }
+
+/* Segments: powerline chevrons that alternate two shades of the look's ink
+   over its surface. */
+.bar-preset[data-finish="segments"] .bar-preset-zone,
+.bar-preset[data-finish="segments"] .bar-preset-zone > .bar-cap { gap: 0; }
+.bar-preset[data-finish="segments"] .bar-preset-zone > * {
+  padding-inline: 12px;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  background: color-mix(in oklab, var(--bar-ink) 24%, rgb(var(--glass-rgb, 18 20 24)));
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%);
+}
+.bar-preset[data-finish="segments"] .bar-preset-zone > :nth-child(even) { background: color-mix(in oklab, var(--bar-ink) 12%, rgb(var(--glass-rgb, 18 20 24))); }
+.bar-preset[data-finish="segments"] .bar-preset-surface { padding-inline: 0; }
+
+.workspace-bar.bar-preset.bar-rail {
+  display: block;
+  width: var(--preset-thickness);
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* A top preset bar opens its panels just past its own margin and thickness,
+   whatever older layout class it carries. */
+.workspace-bar.bar-preset[data-side="top"] .bar-panel { inset-block-start: calc(100% + var(--panel-gap)); }

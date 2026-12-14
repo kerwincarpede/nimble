@@ -1,11 +1,8 @@
-import { useRef, useState } from "react";
 import { Switch } from "../app/controls";
-import Dropdown from "../app/Dropdown";
-import { Grip, Icon } from "../app/icons";
+import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
-import type { BarDisplayStatus } from "../bar/api";
-import BarPreview, { type BarNumbers } from "../bar/BarPreview";
-import { arrangeWidgets, barLayouts, canMoveWidget, groupChoices, moveWidget, placeWidget, setWidgetEnabled, shownLayout } from "../bar/widgets";
+import { BarMiniature } from "./bar-page/BarMiniature";
+import { CAPSULE_NAME, choiceText, KIND, listed, presetName } from "./bar-page/words";
 import type { ManagementStatus, NamedWorkspace, WorkspaceLayout } from "./api";
 import GapDiagram from "./GapDiagram";
 import LayoutPicker from "./LayoutPicker";
@@ -105,77 +102,44 @@ export function DisplayGapsCard({ display, known, tiling, save }: {
   );
 }
 
-export function DisplayBarCard({ display, bar, workspaces, flash, onOpen }: {
+export function DisplayBarCard({ display, bar, flash, onOpen }: {
   display: { id: string; name: string };
   bar: BarSettings;
-  workspaces: BarNumbers;
   flash: number;
   onOpen: (page: Page) => void;
 }) {
-  const { platform, wayland } = useHost();
-  const drag = useRef<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
-  const settings = bar.status?.displays.find((entry) => entry.id === display.id);
+  const status = bar.status;
+  const settings = status?.displays.find((entry) => entry.id === display.id);
   const glow = flash > 0 && <i key={flash} className="wp-flash" aria-hidden="true" />;
-  if (bar.status && !bar.status.enabled) return (
+  const open = <div><button type="button" className="btn" onClick={() => onOpen({ kind: "bar", display: display.id })}>Open Workspace bar</button></div>;
+  if (status && !status.enabled) return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3}>
       {glow}
       <p className="ws-muted">Off on every display.</p>
-      <div><button type="button" className="btn" onClick={() => onOpen({ kind: "bar" })}>Open Workspace bar</button></div>
+      {open}
     </Card>
   );
-  if (!settings) return (
+  if (!status || !settings) return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3}>
       {glow}
-      <p className="ws-muted">{bar.status ? "This display hasn’t reported its bar yet." : "Loading…"}</p>
+      <p className="ws-muted">{status ? "This display hasn’t reported its bar yet." : "Loading…"}</p>
     </Card>
   );
-  const choices = arrangeWidgets(settings.widgets);
-  const save = (change: Partial<Pick<BarDisplayStatus, "layout" | "widgets">>) => void bar.save({ display: { id: display.id, ...change } });
+  const many = status.displays.length > 1;
+  const kind = KIND[settings.kind];
+  const name = presetName(status.presets, settings.using.preset);
+  const fallback = presetName(status.presets, settings.defaultChoice.preset);
+  const shows = settings.whatShows.filter((row) => row.enabled && status.capsules.includes(row.id)).map((row) => CAPSULE_NAME[row.id]);
   return (
-    <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3} className="wp-display-bar"
-      tools={<Dropdown label={`Bar layout on ${display.name}`} className="fit" value={shownLayout(settings.layout)} options={barLayouts(platform, wayland)}
-        onChange={(value) => {
-          const layout = barLayouts(platform, wayland).find((entry) => entry.value === value)?.value;
-          if (layout) save({ layout });
-        }} />}>
+    <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3} className="wp-display-bar">
       {glow}
-      <div className="wp-look-pv">
-        <BarPreview values={bar.look.values} notched={settings.notched} layout={settings.layout} size="strip" workspaces={workspaces}
-          readings={choices.filter((choice) => choice.enabled).map((choice) => choice.id)} />
+      <div className="bp-summary">
+        <span className="bp-thumb"><BarMiniature size={settings.size} bars={settings.bars} crop /></span>
+        <p><b>{name}</b>{choiceText(settings, status.presets, many).slice(name.length)}
+          <small>{settings.using.explicit ? `Only this display. Other ${kind.many} use ${fallback}.` : `The default for ${kind.many}.`}</small></p>
       </div>
-      <ul className="wp-rds" aria-label={`Readings on ${display.name}`}>
-        {groupChoices(choices).flatMap(({ choices: side }) => side.map(({ id, label, enabled }) => (
-          <li key={id} className={`wp-rd${enabled ? "" : " off"}${over === id ? " drop" : ""}`} draggable={side.length > 1}
-            onDragStart={(event) => {
-              drag.current = id;
-              event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("text/plain", id);
-            }}
-            onDragOver={(event) => {
-              if (!drag.current || !side.some((choice) => choice.id === drag.current)) return;
-              event.preventDefault();
-              setOver(id);
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              const from = drag.current;
-              if (from && from !== id && side.some((choice) => choice.id === from)) save({ widgets: placeWidget(choices, from, id) });
-              drag.current = null;
-              setOver(null);
-            }}
-            onDragEnd={() => { drag.current = null; setOver(null); }}>
-            <span className="ws-act-grip" aria-hidden="true">{side.length > 1 && <Grip />}</span>
-            <span>{label}</span>
-            <button type="button" className="icon-btn" disabled={!canMoveWidget(choices, id, -1)} aria-label={`Move ${label} earlier on ${display.name}`} title="Move earlier"
-              onClick={() => save({ widgets: moveWidget(choices, id, -1) })}><Icon name="up" /></button>
-            <button type="button" className="icon-btn" disabled={!canMoveWidget(choices, id, 1)} aria-label={`Move ${label} later on ${display.name}`} title="Move later"
-              onClick={() => save({ widgets: moveWidget(choices, id, 1) })}><Icon name="down" /></button>
-            <Switch label={`Show ${label} on ${display.name}`} checked={enabled}
-              onChange={(next) => save({ widgets: setWidgetEnabled(choices, id, next) })} />
-          </li>
-        )))}
-      </ul>
+      <p className="ws-muted">{shows.length ? `Shows ${listed(shows)}.` : "Shows no capsules."}</p>
+      {open}
     </Card>
   );
 }

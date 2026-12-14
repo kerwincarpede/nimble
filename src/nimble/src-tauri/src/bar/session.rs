@@ -76,6 +76,16 @@ pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
     }
 }
 
+pub(super) fn desk(app: &AppHandle) -> Option<registry::Desk> {
+    if x11::available() {
+        x11::desk(app)
+    } else if gnome::available() {
+        gnome::desk(app)
+    } else {
+        layer_shell::desk(app)
+    }
+}
+
 pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
     let state = app.state::<registry::State>();
     let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
@@ -189,6 +199,20 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
         x11::place_tab(app, label, tab)
     } else {
         Ok(())
+    }
+}
+
+pub(super) fn place_parts(
+    app: &AppHandle,
+    label: &str,
+    parts: Vec<(f64, f64)>,
+) -> Result<(), String> {
+    if x11::available() {
+        x11::place_parts(app, label, parts)
+    } else if gnome::available() {
+        gnome::place_parts(app, label, parts)
+    } else {
+        layer_shell::place_parts(app, label, parts)
     }
 }
 
@@ -317,6 +341,8 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
     }
     if tabs_changed && x11::available() {
         x11::redraw(app);
+    } else if tabs_changed && matches!(backend(), Some(Backend::LayerShell)) {
+        layer_shell::apply(app);
     }
 }
 

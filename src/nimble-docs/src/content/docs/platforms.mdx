@@ -11,7 +11,7 @@ description: Which parts of Nimble work on macOS, Windows, Linux with X11, GNOME
 | [Scrolling](/nimble/layouts/#scroll-through-windows) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Snap](/nimble/snap-windows/): place one window at a time | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Workspaces](/nimble/workspaces/) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| [Workspace bar](/nimble/workspace-bar/) | Yes | Yes | Yes | Top edge only | Top edge only | Top edge only | Top edge only |
+| [Workspace bar](/nimble/workspace-bar/) | Yes | Yes | Yes | Top edge only | Yes | Yes | Yes |
 | [Benches](/nimble/benches/) that place windows and send them to Workspaces | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Leader Cuts](/nimble/leader-cuts/) | Yes | Yes | Yes | With a shortcut | With a shortcut | With a shortcut | With a shortcut |
 | Tap, Hold and [Hyper](/nimble/hyper-key/) keys | Yes | Yes | Yes | With the helper | With the helper | With the helper | With the helper |
@@ -43,7 +43,7 @@ GNOME needs version 50 or 51 and [Nimble's extension](/nimble/gnome/). [Sway, KD
 - Tap, Hold and Hyper keys need the [keyboard helper](/nimble/wayland-keyboard-helper/). Shortcut leaders don't.
 - Leader and Workspace shortcuts go through your desktop's shortcuts portal. Sway has none and Hyprland leaves the keys unbound, so [add them to your own config](/nimble/compositors/#workspace-keys).
 - [Service mode](/nimble/workspace-shortcuts/#service-mode) isn't available, so give Join, Flatten and the other actions their own keys.
-- The bar runs along the top edge, without rails. On Sway, KDE Plasma and Hyprland it doesn't show layout changes, and you can't move the keyboard to it with a shortcut. Bench progress shows only on GNOME. On Sway, KDE Plasma and Hyprland it needs `gtk-layer-shell`; on GNOME, Nimble's extension.
+- On GNOME the bar runs along the top edge only. On Sway, KDE Plasma and Hyprland it doesn't show layout changes, and you can't move the keyboard to it with a shortcut. Bench progress shows only on GNOME. On Sway, KDE Plasma and Hyprland it needs `gtk-layer-shell`; on GNOME, Nimble's extension.
 
 ### GNOME
 

@@ -5,44 +5,25 @@
   --motion-ease: cubic-bezier(.3, .7, .1, 1);
 }
 
-.workspace-bar[data-intro] .bar-cap {
-  animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both;
-  animation-delay: calc(var(--cap-index, 0) * var(--motion-stagger, 40ms));
-}
+/* Each preset moves its own way: effects/<profile>.css holds the profile its
+   look names in data-effects, and effects/nimble.css the default. What stays
+   here is shared by every profile: the press, panels opening from their
+   capsule, Reduce motion and the sweep's light. */
 
-@keyframes bar-cap-in {
-  from { opacity: 0; transform: translateY(-6px) scale(.96); }
-}
-
-.workspace-bar[data-intro].bar-capsules .bar-centre {
-  animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both;
-}
-
-@keyframes bar-sleeve-in {
-  from { clip-path: inset(0 0 100% 0); }
-}
-
-.bar-cap { transition: transform var(--motion-fast) var(--motion-ease); }
-.workspace-bar[data-hover] .bar-cap:hover { transform: translateY(.5px); }
 .bar-cap .bar-slot { transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease)); }
 .bar-cap .bar-slot:active,
 .bar-centre .bar-slot:active { transform: scale(.94); }
 
-.bar-capsules .bar-slot[aria-current] {
-  animation: bar-current-in var(--motion-fast) var(--motion-ease);
-}
-
-@keyframes bar-current-in {
-  from { transform: scale(.92); opacity: .75; }
-}
-
-.bar-capsules .bar-panel {
+:is(.bar-capsules, .bar-preset) .bar-panel {
   --panel-duration: var(--motion-base);
   --panel-ease: var(--motion-spring, var(--motion-ease));
   border-radius: var(--panel-r, 16px);
 }
 
-.bar-capsules[data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule; }
+:is(.bar-capsules, .bar-preset)[data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule; }
+.bar-preset[data-side="bottom"][data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule-up; }
+.bar-preset[data-side="left"][data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule-right; }
+.bar-preset[data-side="right"][data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule-left; }
 
 @keyframes bar-panel-from-capsule {
   from {
@@ -52,11 +33,29 @@
   }
 }
 
+@keyframes bar-panel-from-capsule-up {
+  from { opacity: 0; transform: scale(.9); clip-path: inset(70% 0 0 0 round var(--panel-r, 16px)); }
+}
+
+@keyframes bar-panel-from-capsule-right {
+  from { opacity: 0; transform: scale(.9); clip-path: inset(0 70% 0 0 round var(--panel-r, 16px)); }
+}
+
+@keyframes bar-panel-from-capsule-left {
+  from { opacity: 0; transform: scale(.9); clip-path: inset(0 0 0 70% round var(--panel-r, 16px)); }
+}
+
+/* Reduce motion makes every change on every bar instant: Nimble's capsules
+   and sleeve, a preset's surface and islands, panels, and anything inside. */
 @media (prefers-reduced-motion: reduce) {
-  .workspace-bar .bar-cap,
-  .workspace-bar .bar-centre,
-  .workspace-bar .bar-slot,
-  .workspace-bar .bar-panel {
+  .workspace-bar,
+  .workspace-bar * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .workspace-bar *::before,
+  .workspace-bar *::after {
     animation: none !important;
     transition: none !important;
   }

@@ -1,0 +1,19 @@
+/* Card, "rise": the card rises 10 pt from its edge as it fades in, the ring
+   glides (barMotion.ts) and a reading lifts a point on hover. */
+.bar-preset[data-effects="rise"][data-intro] .bar-preset-surface {
+  animation: fx-rise 260ms cubic-bezier(.2, .8, .2, 1) both;
+}
+.bar-preset[data-effects="rise"][data-side="bottom"][data-intro] .bar-preset-surface { animation-name: fx-rise-up; }
+
+@keyframes fx-rise {
+  from { opacity: 0; transform: translateY(-10px) scale(.985); }
+}
+
+@keyframes fx-rise-up {
+  from { opacity: 0; transform: translateY(10px) scale(.985); }
+}
+
+.bar-preset[data-effects="rise"] .bar-cap:not(.bar-workspaces-capsule) > * {
+  transition: transform 120ms cubic-bezier(.2, .8, .2, 1);
+}
+.bar-preset[data-effects="rise"][data-hover] .bar-cap:not(.bar-workspaces-capsule) > :hover { transform: translateY(-1px); }

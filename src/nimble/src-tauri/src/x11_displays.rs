@@ -297,9 +297,16 @@ pub(crate) fn read(conn: &RustConnection, root: u32, atoms: &Atoms) -> Result<Di
         })
         .collect();
     #[cfg(feature = "desktop-tests")]
-    if let Some(displays) = test_displays() {
-        outputs = displays;
-    }
+    let size = match test_displays() {
+        // Test displays can reach past the test X screen, as two 1280 px
+        // displays side by side on a 1280 px screen do; the desktop, which
+        // struts measure from, covers them all.
+        Some(displays) => {
+            outputs = displays;
+            covering(size, &outputs)
+        }
+        None => size,
+    };
     if !outputs.iter().any(|output| output.primary)
         && let Some(first) = outputs.first_mut()
     {
@@ -326,6 +333,17 @@ pub(crate) fn read(conn: &RustConnection, root: u32, atoms: &Atoms) -> Result<Di
         height: size.1,
         panels,
         unlisted,
+    })
+}
+
+/// `size` grown to cover every output.
+#[cfg_attr(not(feature = "desktop-tests"), allow(dead_code))]
+fn covering(size: (i32, i32), outputs: &[Output]) -> (i32, i32) {
+    outputs.iter().fold(size, |(width, height), output| {
+        (
+            width.max(output.bounds.right()),
+            height.max(output.bounds.bottom()),
+        )
     })
 }
 
@@ -371,6 +389,26 @@ mod tests {
         height: 1080,
     };
     const DESKTOP: (i32, i32) = (4480, 1440);
+
+    #[test]
+    fn the_desktop_covers_displays_past_the_screen() {
+        let output = |id: &str, x: i32| Output {
+            id: id.into(),
+            output: 0,
+            bounds: Rect {
+                x,
+                y: 0,
+                width: 1280,
+                height: 800,
+            },
+            primary: false,
+        };
+        assert_eq!(
+            covering((1280, 800), &[output("WEST", 0), output("EAST", 1280)]),
+            (2560, 800)
+        );
+        assert_eq!(covering(DESKTOP, &[output("WEST", 0)]), DESKTOP);
+    }
 
     fn top(thickness: u32, start: u32, end: u32) -> Strut {
         let mut strut = [0; 12];

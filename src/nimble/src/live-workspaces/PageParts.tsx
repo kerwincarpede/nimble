@@ -18,6 +18,17 @@ export function ScopeTag({ children, display = false, plate }: { children: React
   );
 }
 
+export function DisplayHead({ id, name, size, tags }: { id: string; name: string; size?: string; tags: { label: string; warn?: boolean }[] }) {
+  return (
+    <header className="wp-sel-h">
+      <h2 id={id}>{name}</h2>
+      {size && <small className="ws-muted">{size}</small>}
+      {tags.length > 0 && <span className="wp-tags">{tags.map(({ label, warn }) => <span key={label} className={`map-tag${warn ? " warn" : ""}`}>{label}</span>)}</span>}
+      <ScopeTag display>Only this display</ScopeTag>
+    </header>
+  );
+}
+
 export function PageHead({ title, scope, sub, tools, saveStatus }: {
   title: string;
   scope?: string;

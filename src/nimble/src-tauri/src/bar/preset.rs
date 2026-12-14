@@ -4,10 +4,6 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_NAME: &str = "Default";
-
-const NAME_LIMIT: usize = 40;
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preset {
@@ -41,6 +37,9 @@ pub struct Preset {
     pub slot_h: i32,
     pub slot_r: i32,
     pub cur: String,
+    /// What fills the current Workspace's marker: `ink` or `accent`. The
+    /// bar draws any other value as ink.
+    pub cur_fill: String,
     pub ext_h: i32,
     pub ext_cam: bool,
     pub font: String,
@@ -57,6 +56,27 @@ pub struct Preset {
     pub rail_align: String,
     pub ws_place: String,
     pub cap_align: String,
+    /// The motion profile: how the bar opens, switches Workspaces and answers
+    /// hover. Any value Nimble does not know, of any type, loads as `nimble`.
+    #[serde(deserialize_with = "effects")]
+    #[schemars(with = "String")]
+    pub effects: String,
+}
+
+/// The motion profiles the bar draws.
+pub const EFFECTS: [&str; 6] = ["nimble", "quiet", "slide", "rise", "spread", "morph"];
+
+fn effects<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Loose {
+        Text(String),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Loose::deserialize(deserializer)? {
+        Loose::Text(name) if EFFECTS.contains(&name.trim()) => name.trim().to_owned(),
+        Loose::Text(_) | Loose::Other(_) => EFFECTS[0].to_owned(),
+    })
 }
 
 pub const SHADOW_ROOM: f64 = 8.0;
@@ -118,6 +138,7 @@ impl Default for Preset {
             slot_h: h(22),
             slot_r: h(6),
             cur: "pill".into(),
+            cur_fill: "ink".into(),
             ext_h: h(32),
             ext_cam: false,
             font: "geist".into(),
@@ -134,124 +155,19 @@ impl Default for Preset {
             rail_align: "centre".into(),
             ws_place: "notch".into(),
             cap_align: "edges".into(),
+            effects: EFFECTS[0].into(),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Entry {
-    pub name: String,
-    pub read_only: bool,
-    pub values: Preset,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Change {
-    pub select: Option<String>,
-    pub save: Option<Saved>,
-    pub rename: Option<Rename>,
-    pub delete: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Saved {
-    pub name: String,
-    pub values: Preset,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Rename {
-    pub from: String,
-    pub to: String,
-}
-
-fn checked_name(name: &str) -> Result<String, String> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err("Name the preset.".into());
-    }
-    if name.eq_ignore_ascii_case(DEFAULT_NAME) {
-        return Err("Default is read-only. Choose another name.".into());
-    }
-    if name.chars().count() > NAME_LIMIT {
-        return Err(format!("Use {NAME_LIMIT} characters or fewer."));
-    }
-    Ok(name.to_string())
-}
-
+/// The saved look named `selected`, or the Default look.
 pub fn active(selected: &str, presets: &BTreeMap<String, Preset>) -> Preset {
     presets.get(selected).cloned().unwrap_or_default()
 }
 
-pub fn active_name<'a>(selected: &'a str, presets: &BTreeMap<String, Preset>) -> &'a str {
-    if presets.contains_key(selected) {
-        selected
-    } else {
-        DEFAULT_NAME
-    }
-}
-
-pub fn entries(presets: &BTreeMap<String, Preset>) -> Vec<Entry> {
-    std::iter::once(Entry {
-        name: DEFAULT_NAME.into(),
-        read_only: true,
-        values: Preset::default(),
-    })
-    .chain(presets.iter().map(|(name, values)| Entry {
-        name: name.clone(),
-        read_only: false,
-        values: values.clone(),
-    }))
-    .collect()
-}
-
-pub fn apply(
-    change: Change,
-    selected: &mut String,
-    presets: &mut BTreeMap<String, Preset>,
-) -> Result<(), String> {
-    if let Some(saved) = change.save {
-        let name = checked_name(&saved.name)?;
-        presets.insert(name, saved.values);
-    }
-    if let Some(rename) = change.rename {
-        let to = checked_name(&rename.to)?;
-        if to != rename.from && presets.contains_key(&to) {
-            return Err(format!("A preset named {to} already exists."));
-        }
-        let values = presets
-            .remove(&rename.from)
-            .ok_or_else(|| format!("There is no preset named {}.", rename.from))?;
-        presets.insert(to.clone(), values);
-        if *selected == rename.from {
-            *selected = to;
-        }
-    }
-    if let Some(name) = change.delete {
-        if presets.remove(&name).is_none() {
-            return Err(format!("There is no preset named {name}."));
-        }
-        if *selected == name {
-            selected.clear();
-        }
-    }
-    if let Some(name) = change.select {
-        *selected = if presets.contains_key(&name) {
-            name
-        } else {
-            String::new()
-        };
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Change, DEFAULT_NAME, Preset, Rename, Saved, active, active_name, apply, entries};
+    use super::{Preset, active};
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
 
@@ -274,6 +190,8 @@ mod tests {
         studio["edge"] = json!(28);
         studio["inset"] = json!(6);
         studio["capAlign"] = json!("edges");
+        studio["curFill"] = json!("ink");
+        studio["effects"] = json!("nimble");
         let ours = serde_json::to_value(Preset::default()).unwrap();
         let studio = studio.as_object().unwrap();
         let ours = ours.as_object().unwrap();
@@ -326,104 +244,37 @@ mod tests {
     }
 
     #[test]
-    fn default_is_read_only_and_listed_first() {
-        let mut presets = BTreeMap::new();
-        let mut selected = String::new();
-        let saved = |name: &str| Change {
-            save: Some(Saved {
-                name: name.into(),
-                values: Preset::default(),
-            }),
-            ..Change::default()
-        };
-        assert!(apply(saved("default"), &mut selected, &mut presets).is_err());
-        assert!(apply(saved("  "), &mut selected, &mut presets).is_err());
-        apply(saved(" Mine "), &mut selected, &mut presets).unwrap();
-        let listed = entries(&presets);
-        assert_eq!(listed[0].name, DEFAULT_NAME);
-        assert!(listed[0].read_only);
-        assert_eq!(listed[1].name, "Mine");
-        assert!(!listed[1].read_only);
+    fn a_look_without_effects_or_with_an_unknown_one_moves_as_nimble() {
+        let old: Preset = toml::from_str("theme = \"black\"").unwrap();
+        assert_eq!(old.effects, "nimble");
+        let known: Preset = toml::from_str("effects = \"morph\"").unwrap();
+        assert_eq!(known.effects, "morph");
+        for odd in [
+            "effects = \"wobble\"",
+            "effects = 3",
+            "effects = [\"quiet\"]",
+        ] {
+            let parsed: Preset =
+                toml::from_str(odd).unwrap_or_else(|error| panic!("{odd}: {error}"));
+            assert_eq!(parsed.effects, "nimble", "{odd}");
+        }
+        let json: Preset =
+            serde_json::from_value(json!({"effects": null, "theme": "black"})).unwrap();
+        assert_eq!(
+            (json.effects.as_str(), json.theme.as_str()),
+            ("nimble", "black")
+        );
     }
 
     #[test]
-    fn presets_can_be_selected_renamed_and_deleted() {
-        let mut presets = BTreeMap::new();
-        let mut selected = String::new();
+    fn a_saved_look_is_used_by_name_and_a_missing_one_gives_the_default() {
         let black = Preset {
             theme: "black".into(),
             ..Preset::default()
         };
-        apply(
-            Change {
-                save: Some(Saved {
-                    name: "Night".into(),
-                    values: black.clone(),
-                }),
-                select: Some("Night".into()),
-                ..Change::default()
-            },
-            &mut selected,
-            &mut presets,
-        )
-        .unwrap();
-        assert_eq!(active(&selected, &presets), black);
-        assert_eq!(active_name(&selected, &presets), "Night");
-
-        apply(
-            Change {
-                rename: Some(Rename {
-                    from: "Night".into(),
-                    to: "Dark".into(),
-                }),
-                ..Change::default()
-            },
-            &mut selected,
-            &mut presets,
-        )
-        .unwrap();
-        assert_eq!(selected, "Dark");
-        assert_eq!(active(&selected, &presets).theme, "black");
-
-        apply(
-            Change {
-                delete: Some("Dark".into()),
-                ..Change::default()
-            },
-            &mut selected,
-            &mut presets,
-        )
-        .unwrap();
-        assert!(selected.is_empty());
-        assert_eq!(active(&selected, &presets), Preset::default());
-        assert_eq!(active_name(&selected, &presets), DEFAULT_NAME);
-    }
-
-    #[test]
-    fn renaming_onto_another_preset_or_selecting_a_missing_one_is_safe() {
-        let mut presets = BTreeMap::from([
-            ("A".to_string(), Preset::default()),
-            ("B".to_string(), Preset::default()),
-        ]);
-        let mut selected = "A".to_string();
-        let onto = Change {
-            rename: Some(Rename {
-                from: "A".into(),
-                to: "B".into(),
-            }),
-            ..Change::default()
-        };
-        assert!(apply(onto, &mut selected, &mut presets).is_err());
-        let missing = Change {
-            select: Some("Gone".into()),
-            ..Change::default()
-        };
-        apply(missing, &mut selected, &mut presets).unwrap();
-        assert!(selected.is_empty());
-        let unknown = Change {
-            delete: Some("Gone".into()),
-            ..Change::default()
-        };
-        assert!(apply(unknown, &mut selected, &mut presets).is_err());
+        let presets = BTreeMap::from([("Night".to_string(), black.clone())]);
+        assert_eq!(active("Night", &presets), black);
+        assert_eq!(active("Gone", &presets), Preset::default());
+        assert_eq!(active("", &presets), Preset::default());
     }
 }

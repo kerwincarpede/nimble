@@ -5,13 +5,15 @@ import Dropdown from "../app/Dropdown";
 import FileText from "../app/FileText";
 import { Segmented, Switch } from "../app/controls";
 import { useToast } from "../app/toast";
-import { Card, RowSplit } from "../live-workspaces/PageParts";
+import { RowSplit } from "../live-workspaces/PageParts";
+import { Icon } from "../app/icons";
 import { runtime } from "../runtime/api";
 import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
 import {
   aiUsage, aiUsageProfile, aiUsageReconnected, aiUsageSignIn, aiUsageSignInCancel,
   type AiAccount, type AiConnected, type AiDisplay,
 } from "./ai-usage/api";
+import { ProviderMark } from "./ai-usage/ProviderMark";
 import { AI_DISPLAYS, AI_INTERVALS, AI_PROVIDERS, accountName, aiUsageSettings, distinctName, newId, providerOf, type AiUsageSettings } from "./aiAccounts";
 
 function connection(account: AiAccount): string {
@@ -196,21 +198,22 @@ export function AiUsageChoices() {
   const addable = AI_PROVIDERS.filter(({ id }) => id === "codex" || !accounts.some((account) => account.provider === id));
   const open = dialogue?.kind === "account" ? accounts.find(({ id }) => id === dialogue.id) : undefined;
   return (
-    <Card id="ws-ai-usage" title="AI usage">
-      <RowSplit title="AI usage display" hint={display === "byProvider" ? "Each account’s mark and its lowest remaining balance." : "One ring with the lowest balance across your accounts."}>
-        <Segmented<AiDisplay> label="AI usage display" size="sm" options={AI_DISPLAYS} value={display} onChange={(next) => save({ display: next })} />
+    <div className="ai-usage-choices">
+      <RowSplit title="Show" hint={display === "byProvider" ? "Each account’s mark and its lowest remaining balance." : "One ring with the lowest balance across your accounts."}>
+        <Segmented<AiDisplay> label="Show" size="sm" options={AI_DISPLAYS} value={display} onChange={(next) => save({ display: next })} />
       </RowSplit>
-      <RowSplit title="Check interval" hint="Only while the AI usage reading is visible.">
-        <Dropdown label="Check interval" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
+      <RowSplit title="Check every" hint="Only while a bar shows AI usage. Claude is checked at most every 10 minutes.">
+        <Dropdown label="Check every" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
           options={AI_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
       </RowSplit>
-      <ul className="ai-accounts" aria-label="Tracked accounts">
+      <h3>Accounts</h3>
+      {accounts.length > 0 && <ul className="ai-accounts" aria-label="Tracked accounts">
         {accounts.map((account) => {
           const name = accountName(account);
           const expired = attention.has(account.id);
           const state = expired ? <span className="ws-warn">Needs sign-in</span> : account.paused ? "Paused" : providerOf(account.provider).name;
           return (
-            <RowSplit key={account.id} as="li" title={name} hint={state}>
+            <RowSplit key={account.id} as="li" title={<><ProviderMark id={account.provider} name={providerOf(account.provider).name} />{name}</>} hint={state}>
               <span className="ws-actions">
                 {expired && account.provider === "codex" && <button type="button" className="btn sm ink" aria-label={`Reconnect ${name}`} onClick={(event) => openFrom(event, { kind: "codex", reconnect: account })}>Reconnect</button>}
                 <button type="button" className="btn sm" aria-label={`Configure ${name}`} onClick={(event) => openFrom(event, { kind: "account", id: account.id })}>Configure</button>
@@ -218,11 +221,12 @@ export function AiUsageChoices() {
             </RowSplit>
           );
         })}
-      </ul>
+      </ul>}
       <div className="wp-row-split">
         <span className="ws-muted">{accounts.length === 0 ? "Add the accounts you want Nimble to check." : "Add another subscription, including more than one Codex account."}</span>
         <button ref={addButton} type="button" className="btn sm" onClick={(event) => openFrom(event, { kind: "add" })}>Add account</button>
       </div>
+      <p className="ai-usage-privacy"><Icon name="check" /><span>Nimble checks only the accounts you add, and only while a bar shows AI usage. These settings apply on every display.</span></p>
       {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
       {dialogue?.kind === "add" && (
         <Dialog top title="Add account" onClose={() => setDialogue(null)}>
@@ -258,6 +262,6 @@ export function AiUsageChoices() {
           onRemove={() => remove(open)} onReconnect={() => setDialogue({ kind: "codex", reconnect: open })}
           onClose={() => setDialogue(null)} />
       )}
-    </Card>
+    </div>
   );
 }

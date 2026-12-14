@@ -3,11 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import type { StoredPreset } from "./preset";
 import type { Platform } from "../runtime/types";
 
-export type BarLayout = "capsules" | "centre-wing" | "full" | "rail-left" | "rail-right" | "notch-tab";
+export type BarLayout = "capsules" | "centre-wing" | "full" | "rail-left" | "rail-right" | "notch-tab" | "bottom";
 
 export interface BarWidgetSetting {
   id: string;
   enabled: boolean;
+  /** Where the display moved this capsule; missing keeps the preset's own place. */
+  zone?: CapsuleZone;
 }
 
 export interface BarDisplay {
@@ -21,6 +23,24 @@ export interface BarDisplay {
   widgets: BarWidgetSetting[];
   preset?: StoredPreset;
   windowSides?: BarWindowSides;
+  /** How this bar draws its preset; missing for the notch sleeve and old layouts. */
+  shape?: BarShape;
+  /** The resolved preset ID. */
+  barPreset?: string;
+  fallback?: string;
+}
+
+export interface BarShape {
+  side: "top" | "bottom" | "left" | "right";
+  length: "floating" | "full" | "islands" | "fit";
+  thickness: number;
+  margin: number;
+  radius: number;
+  align: "start" | "centre" | "end";
+  finish: "plain" | "segments" | "curved";
+  start: string[];
+  centre: string[];
+  end: string[];
 }
 
 export interface BarWindowSides {
@@ -169,6 +189,11 @@ export function barTabPlace(left: number, width: number, height: number): Promis
   return invoke("bar_tab_place", { left, width, height });
 }
 
+/** Tells the bar window which parts of a top or bottom bar are drawn, each `[left, right]` in points, so a click beside a pill or between islands reaches the window beneath. An empty list gives the whole row back. */
+export function barPartsPlace(parts: [number, number][]): Promise<void> {
+  return invoke("bar_parts_place", { parts });
+}
+
 /** Pins the panel the pointer opened, after a click on its widget. */
 export function barPanelPin(): Promise<void> {
   return invoke("bar_panel_pin");
@@ -266,46 +291,129 @@ export function barOpenPage(): Promise<void> {
   return invoke("bar_open_page");
 }
 
+export type BarPosition = "top" | "bottom" | "left" | "right" | "outer";
+export type BarSide = "top" | "bottom" | "left" | "right";
+export type CapsuleId = "frontApp" | "workspaces" | "cpu" | "memory" | "ai" | "battery" | "volume" | "clock";
+export type CapsuleZone = "start" | "centre" | "end";
+export type DisplayKind = "notched" | "builtin" | "external" | "ultrawide";
+
 export interface BarSettingsStatus {
   enabled: boolean;
   menuBarAutoHide: boolean;
+  layoutNotice: LayoutNoticeSettings;
+  /** This desktop places bars only at the top (GNOME). */
+  topOnly: boolean;
+  /** The gallery: shipped presets first, then files by file name. */
+  presets: PresetSummary[];
+  /** Files in presets/ that Nimble skipped, with why. */
+  presetProblems: PresetProblem[];
+  /** The capsules this system draws. */
+  capsules: CapsuleId[];
   displays: BarDisplayStatus[];
   /** Displays that aren't connected but still have saved bar settings. */
   kept?: string[];
-  preset?: string;
-  presets?: BarPresetEntry[];
-  layoutNotice?: LayoutNoticeSettings;
 }
 
-export interface BarPresetEntry {
+export interface PresetPlacement {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface PresetSummary {
+  id: string;
   name: string;
-  readOnly: boolean;
-  values: StoredPreset;
+  /** One line under the name; empty for files. */
+  blurb: string;
+  source: "shipped" | "file";
+  /** Offered, in the order Top, Bottom, Left, Right, Outer. */
+  positions: BarPosition[];
+  defaultPosition: BarPosition;
+  defaultCapsules: CapsuleId[];
+  placeable: Partial<Record<BarPosition, PresetPlacement>>;
+  /** Files set their own position. */
+  fixedPosition: boolean;
 }
 
-export interface BarPresetChange {
-  select?: string;
-  save?: { name: string; values: StoredPreset };
-  rename?: { from: string; to: string };
-  delete?: string;
+export interface BarPreview {
+  /** x, y, width and height in points from the display's top-left, y down. */
+  frame: [number, number, number, number];
+  display: BarDisplay;
+}
+
+export interface BarDisplayUsing {
+  preset: string;
+  position: BarPosition;
+  side: BarSide;
+  /** False while the display follows its kind's default. */
+  explicit: boolean;
+  arrangement?: "full" | "centre-wing";
+}
+
+export interface WhatShows {
+  id: CapsuleId;
+  enabled: boolean;
+  /** Where it sits now. */
+  zone: CapsuleZone;
+  /** Where it may sit under this preset on this display: always the start and the end. */
+  zones?: CapsuleZone[];
+}
+
+export interface PresetProblem {
+  file: string;
+  message: string;
 }
 
 export interface BarDisplayStatus {
   id: string;
   name: string;
   notched: boolean;
-  layout: BarLayout | "auto";
-  widgets: BarWidgetSetting[];
+  main: boolean;
+  builtIn: boolean;
+  /** Width and height in points. */
+  size: [number, number];
+  kind: DisplayKind;
+  /** The display's own choice; missing while it follows the default. */
+  own?: { preset: string; position?: BarPosition };
+  using: BarDisplayUsing;
+  /** What "Use the default" gives. */
+  defaultChoice: { preset: string; position: BarPosition };
+  /** Zone by zone, in bar order within each. */
+  whatShows: WhatShows[];
+  whatShowsDiffers: boolean;
+  /** The zones this display's preset draws, in bar order; a rail's run top to bottom. */
+  zones?: CapsuleZone[];
+  /** Why the bar shows something other than the choice, if so. */
+  fallback?: string;
+  /** The bar windows shown on this display now. */
+  bars: BarPreview[];
+  /** By preset ID: the bars this display would show with that preset. */
+  previews: Record<string, BarPreview[]>;
+}
+
+export interface BarDisplayRequest {
+  id: string;
+  /** A preset ID, or "" to use the default again. */
+  preset?: string;
+  position?: BarPosition;
+  /** Brings back a Nimble layout saved before presets, as Undo does; clears the preset and position. */
+  layout?: "full" | "centre-wing";
+  /** The whole list in order; a capsule without a zone keeps the preset's own place. */
+  widgets?: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[];
+  /** Clears the list, so the preset's default capsules apply. */
+  resetWidgets?: boolean;
 }
 
 export interface BarSettingsRequest {
   enabled?: boolean;
   openMenuBarSettings?: boolean;
-  display?: { id: string; layout?: BarLayout | "auto"; widgets?: BarWidgetSetting[] };
-  preset?: BarPresetChange;
   layoutNotice?: LayoutNoticeSettings;
-  /** Deletes one display's bar settings. */
+  /** Deletes a disconnected display's saved bar settings. */
   forget?: string;
+  display?: BarDisplayRequest;
+  /** A display ID: its preset and position become its kind's default, and it follows the default again. */
+  setDefault?: string;
+  /** Opens the presets folder, creating it first. */
+  revealPresetsFolder?: boolean;
 }
 
 export function barSettings(request: BarSettingsRequest = {}): Promise<BarSettingsStatus> {

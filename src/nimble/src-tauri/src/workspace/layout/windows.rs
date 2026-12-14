@@ -11,10 +11,12 @@ use windows::{
     Win32::{
         Devices::Display::{
             DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
-            DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
-            DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
-            DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
-            QueryDisplayConfig,
+            DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO,
+            DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED,
+            DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED,
+            DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+            DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo,
+            GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
         },
         Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
@@ -400,12 +402,13 @@ fn display_paths() -> Vec<DISPLAYCONFIG_PATH_INFO> {
     Vec::new()
 }
 
-pub(crate) fn cached_display_names(connected: &[(String, String)]) -> Vec<String> {
+/// Each connected display's name and whether it is the computer's own panel.
+pub(crate) fn cached_display_names(connected: &[(String, String)]) -> Vec<(String, bool)> {
     static NAMES: Mutex<NameCache> = Mutex::new(NameCache::new());
     NAMES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .names(connected, monitor_names)
+        .details(connected, monitor_names)
 }
 
 fn monitor_names() -> Vec<MonitorName> {
@@ -437,7 +440,11 @@ fn monitor_names() -> Vec<MonitorName> {
             }
             const FRIENDLY_NAME_FROM_EDID: u32 = 1;
             let has_model = unsafe { target.flags.Anonymous.value } & FRIENDLY_NAME_FROM_EDID != 0;
+            let technology = target.outputTechnology;
             Some(MonitorName {
+                built_in: technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL
+                    || technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED
+                    || technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED,
                 source: wide(&source.viewGdiDeviceName),
                 path: wide(&target.monitorDevicePath),
                 model: if has_model {

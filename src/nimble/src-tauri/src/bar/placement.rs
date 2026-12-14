@@ -51,6 +51,15 @@ pub(super) fn fitted_frame(
         height: closed.height - room,
         ..closed
     };
+    // A bottom bar's shadow room sits above its row.
+    let closed = if layout == Layout::Bottom {
+        Frame {
+            height: closed.height - layout::SHADOW_BELOW.min(closed.height),
+            ..closed
+        }
+    } else {
+        closed
+    };
     const OVERVIEW_CHROME: f64 = 64.0;
     const OVERVIEW_ROW: f64 = 208.0;
     const MAX_DISPLAY_ROWS: usize = 2;
@@ -89,6 +98,17 @@ pub(super) fn fitted_frame(
             frame.x -= width + PANEL_GAP + SHADOW_MARGIN;
         }
         (width, height, inset, closed.height - height - SHADOW_MARGIN)
+    } else if layout == Layout::Bottom {
+        // The panel opens upward, above the row.
+        let height = desired_height.min((visible_top - top - PANEL_GAP - SHADOW_MARGIN).max(0.0));
+        let width = visible.width.min(closed.width).min(max_width);
+        frame.height += height + PANEL_GAP + SHADOW_MARGIN;
+        (
+            width,
+            height,
+            (visible.x - frame.x).max(PANEL_EDGE),
+            (visible_right - frame.x).min(frame.width - PANEL_EDGE) - width,
+        )
     } else {
         let height =
             desired_height.min((closed.y - visible.y - PANEL_GAP - SHADOW_MARGIN).max(0.0));
@@ -142,6 +162,24 @@ mod tests {
 
     fn rect(x: f64, y: f64) -> Frame {
         area(x, y, 1512.0, layout::BAR_HEIGHT)
+    }
+
+    #[test]
+    fn a_bottom_bar_opens_its_panel_upward() {
+        let visible = area(0.0, 0.0, 1920.0, 1080.0);
+        let closed = area(0.0, 0.0, 1920.0, 44.0 + layout::SHADOW_BELOW);
+        let (frame, panel) = detail_frame(
+            closed,
+            visible,
+            Layout::Bottom,
+            PanelId::Clock,
+            1,
+            1,
+            Some(300.0),
+        );
+        assert_eq!(frame.y, 0.0, "it stays on the bottom edge");
+        assert_eq!(frame.height, 44.0 + 300.0 + PANEL_GAP + SHADOW_MARGIN);
+        assert_eq!(panel.height, 300.0);
     }
 
     #[test]
