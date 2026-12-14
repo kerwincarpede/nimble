@@ -74,3 +74,18 @@ it("never sends anything for a bar that spans its edge", async () => {
   expect(sent).toEqual([]);
   vi.restoreAllMocks();
 });
+
+it("measures Monolith's capsules and its sleeve, not the row they sit in, so a click between them passes", () => {
+  const main = document.createElement("main");
+  main.className = "workspace-bar bar-preset";
+  main.dataset.skin = "monolith";
+  main.innerHTML = '<div class="bar-preset-surface"><div class="bar-preset-zone"><div class="bar-cap"></div><div class="bar-cap"></div></div></div>'
+    + '<nav class="bar-theme-sleeve"></nav>';
+  document.body.append(main);
+  main.querySelector<HTMLElement>(".bar-preset-surface")!.getBoundingClientRect = () => new DOMRect(4, 4, 1504, 30);
+  const [first, second] = main.querySelectorAll<HTMLElement>(".bar-cap");
+  first.getBoundingClientRect = () => new DOMRect(10, 4, 160, 30);
+  second.getBoundingClientRect = () => new DOMRect(1300, 4, 200, 30);
+  main.querySelector<HTMLElement>(".bar-theme-sleeve")!.getBoundingClientRect = () => new DOMRect(600, 0, 300, 38);
+  expect(drawnParts(main)).toEqual([[8, 172], [598, 902], [1298, 1502]]);
+});

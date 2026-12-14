@@ -71,9 +71,9 @@ pub struct Preset {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub wallpaper: String,
     /// Colours that replace the theme's dark palette, by token name
-    /// (`surface`, `segment`, `ink`, `inkMuted`, `accent`, `onAccent`, `ok`,
-    /// `warn`, `bad`, `panel`). The bar ignores names and values it does not
-    /// know.
+    /// (`surface`, `segment`, `segmentHigh`, `ink`, `inkMuted`, `accent`,
+    /// `onAccent`, `ok`, `warn`, `bad`, `panel`). The bar ignores names and
+    /// values it does not know.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dark: BTreeMap<String, String>,
     /// Colours that replace the theme's light palette, as `dark` does.

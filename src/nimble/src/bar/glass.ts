@@ -16,9 +16,15 @@ export function barGlassUpdate(rects: GlassRect[]): Promise<void> {
   return invoke("bar_glass_update", { rects });
 }
 
-/** Native glass goes behind Nimble's capsules, panels, and a preset's surface or islands; a preset's capsules sit flat on its surface. */
-export function glassSelector(theme: string, sleeve: string): string {
-  const parts = theme === "glass" ? [".bar-cap:not(.bar-preset .bar-cap)", ".bar-panel", ".bar-preset-surface", ".bar-preset-island"] : [];
+/**
+ * Native glass goes behind Nimble's capsules, panels, and a preset's surface
+ * or islands; a preset's capsules sit flat on its surface. Monolith has no
+ * surface: each of its capsules, the Workspaces tab among them, is its own
+ * pane of glass with clear gaps between them.
+ */
+export function glassSelector(theme: string, sleeve: string, skin?: string): string {
+  const surface = skin === "monolith" ? [".bar-preset-zone > .bar-cap"] : [".bar-preset-surface", ".bar-preset-island"];
+  const parts = theme === "glass" ? [".bar-cap:not(.bar-preset .bar-cap)", ".bar-panel", ...surface] : [];
   if (sleeve === "glass") parts.push(".bar-capsules .bar-centre");
   if (sleeve === "split") parts.push(".bar-capsules .bar-centre.bar-split .bar-workspace-row");
   return parts.join(", ") || ":not(*)";
@@ -78,8 +84,8 @@ function measureGlassTargets(targets: Iterable<HTMLElement>): GlassRect[] {
   return rects;
 }
 
-export function glassRects(root: HTMLElement, theme: string, sleeve: string): GlassRect[] {
-  return measureGlassTargets(root.querySelectorAll<HTMLElement>(glassSelector(theme, sleeve)));
+export function glassRects(root: HTMLElement, theme: string, sleeve: string, skin?: string): GlassRect[] {
+  return measureGlassTargets(root.querySelectorAll<HTMLElement>(glassSelector(theme, sleeve, skin)));
 }
 
 export function sameGlassRects(a: GlassRect[], b: GlassRect[]): boolean {
@@ -118,12 +124,12 @@ export function animating(root: HTMLElement, selector?: string): boolean {
     });
 }
 
-export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sleeve: string, layoutKey: unknown) {
+export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sleeve: string, layoutKey: unknown, skin?: string) {
   useEffect(() => {
     const element = root.current;
     if (!element) return;
     if (theme !== "glass" && sleeve === "black") return;
-    const selector = glassSelector(theme, sleeve);
+    const selector = glassSelector(theme, sleeve, skin);
     let last: GlassRect[] = [];
     let frame = 0;
     let targets: HTMLElement[] = [];
@@ -191,5 +197,5 @@ export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sle
       window.removeEventListener("resize", schedule);
       if (last.length > 0) void barGlassUpdate([]).catch(() => {});
     };
-  }, [root, theme, sleeve, layoutKey]);
+  }, [root, theme, sleeve, layoutKey, skin]);
 }

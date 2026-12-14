@@ -175,6 +175,24 @@ it("puts glass behind a preset bar's surface and islands, and not behind the fla
   root.remove();
 });
 
+it("puts glass behind each of Monolith's capsules and its Workspaces tab, not the row between them", () => {
+  expect(glassSelector("glass", "black", "monolith")).toBe(".bar-cap:not(.bar-preset .bar-cap), .bar-panel, .bar-preset-zone > .bar-cap");
+  const root = document.createElement("main");
+  root.className = "workspace-bar bar-preset";
+  root.dataset.skin = "monolith";
+  root.innerHTML = '<div class="bar-preset-surface"><div class="bar-preset-zone"><div class="bar-cap"></div></div>'
+    + '<div class="bar-preset-zone"><nav class="bar-cap bar-preset-workspaces"></nav></div>'
+    + '<div class="bar-preset-zone"><div class="bar-cap"></div><div class="bar-cap"></div></div></div>';
+  document.body.append(root);
+  root.querySelector<HTMLElement>(".bar-preset-surface")!.getBoundingClientRect = () => new DOMRect(4, 4, 1504, 30);
+  const boxes: [number, number][] = [[10, 160], [660, 190], [1200, 120], [1330, 170]];
+  root.querySelectorAll<HTMLElement>(".bar-cap").forEach((cap, index) => {
+    cap.getBoundingClientRect = () => new DOMRect(boxes[index][0], 4, boxes[index][1], 30);
+  });
+  expect(glassRects(root, "glass", "black", "monolith").map(({ x, width }) => [x, width])).toEqual(boxes);
+  root.remove();
+});
+
 it("reports a Card bar's surface to the native glass", async () => {
   mockWindows("bar-local");
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
@@ -199,3 +217,36 @@ it("reports a Card bar's surface to the native glass", async () => {
   const rects = calls.filter(({ cmd }) => cmd === "bar_glass_update").map(({ payload }) => (payload as { rects: unknown[] }).rects);
   expect(rects[rects.length - 1]).toEqual([{ x: 8, y: 8, width: 1496, height: 36, radius: 0, topRadius: 0, alpha: 1 }]);
 });
+
+it("gives a Monolith bar's capsules their own native glass and leaves the row between them clear", async () => {
+  mockWindows("bar-local");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.matches(".bar-preset-surface")) return new DOMRect(4, 4, 1504, 30);
+    if (this.matches(".bar-preset-workspaces")) return new DOMRect(680, 0, 150, 34);
+    return this.matches(".bar-preset-zone > .bar-cap") ? new DOMRect(1300, 4, 120, 30) : new DOMRect(0, 0, 0, 0);
+  });
+  const monolith: BarState = {
+    revision: 1,
+    frontApp: null,
+    panel: null,
+    workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", focused: true, showing: true, windows: 1 }] },
+    display: {
+      id: "local", notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: "capsules", narrow: false,
+      widgets: [{ id: "workspaces", enabled: true }, { id: "clock", enabled: true }],
+      preset: { ...storedPreset({ ...DEFAULT_PRESET, theme: "glass" }), skin: "monolith" },
+      shape: { side: "top", length: "floating", thickness: 30, margin: 4, radius: 9, align: "centre", finish: "plain", start: [], centre: ["workspaces"], end: ["clock"] },
+    },
+  };
+  const calls = mockCommands({ bar_state: () => monolith, bar_glass_update: () => null });
+  render(<BarWindow />);
+  await screen.findByRole("button", { name: "Workspace Code" });
+  await flush();
+  const rects = calls.filter(({ cmd }) => cmd === "bar_glass_update").map(({ payload }) => (payload as { rects: GlassRectLike[] }).rects);
+  const last = rects[rects.length - 1].map(({ x, width }) => [x, width]);
+  expect(last).toContainEqual([680, 150]);
+  expect(last).toContainEqual([1300, 120]);
+  expect(last).not.toContainEqual([4, 1504]);
+  expect(last).toHaveLength(document.querySelectorAll(".bar-preset-zone > .bar-cap").length);
+});
+
+type GlassRectLike = { x: number; width: number };

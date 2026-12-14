@@ -12,6 +12,8 @@ export interface ThemePalette {
   surface: string;
   /** A segment or inner group on the surface. */
   segment: string;
+  /** A segment that stands out a shade, such as Ember's clock. */
+  segmentHigh: string;
   ink: string;
   inkMuted: string;
   accent: string;
@@ -44,11 +46,11 @@ export const THEMES: Record<ThemeId, Theme> = {
     font: '"Geist Variable", system-ui, sans-serif',
     palettes: {
       dark: {
-        surface: "rgb(20 22 27 / 90%)", segment: "#000", ink: "#ecedef", inkMuted: "rgb(236 237 239 / 52%)",
+        surface: "rgb(20 22 27 / 90%)", segment: "#000", segmentHigh: "#000", ink: "#ecedef", inkMuted: "rgb(236 237 239 / 52%)",
         accent: "#ecedef", onAccent: "#0b0c10", ok: "#5cd6a0", warn: "#f0b470", bad: "#ec7a80", panel: "rgb(20 22 27 / 90%)",
       },
       light: {
-        surface: "rgb(255 255 255 / 92%)", segment: "#000", ink: "#0e1014", inkMuted: "rgb(14 16 20 / 55%)",
+        surface: "rgb(255 255 255 / 92%)", segment: "#000", segmentHigh: "#000", ink: "#0e1014", inkMuted: "rgb(14 16 20 / 55%)",
         accent: "#0e1014", onAccent: "#fff", ok: "#15804f", warn: "#9c5412", bad: "#b8283e", panel: "rgb(255 255 255 / 95%)",
       },
     },
@@ -65,11 +67,11 @@ export const THEMES: Record<ThemeId, Theme> = {
     font: '"Geist Mono Variable", ui-monospace, monospace',
     palettes: {
       dark: {
-        surface: "#15100d", segment: "#34271f", ink: "#f3e6d8", inkMuted: "rgb(243 230 216 / 48%)",
+        surface: "#15100d", segment: "#34271f", segmentHigh: "#413128", ink: "#f3e6d8", inkMuted: "rgb(243 230 216 / 48%)",
         accent: "#f4a259", onAccent: "#15100d", ok: "#8ab17d", warn: "#f4a259", bad: "#e76f51", panel: "#1d1612",
       },
       light: {
-        surface: "#f3e9da", segment: "#e6d3ba", ink: "#2a1d14", inkMuted: "rgb(42 29 20 / 52%)",
+        surface: "#f3e9da", segment: "#e6d3ba", segmentHigh: "#dcc5a7", ink: "#2a1d14", inkMuted: "rgb(42 29 20 / 52%)",
         accent: "#e48f3a", onAccent: "#1e140e", ok: "#4f7a43", warn: "#a8590f", bad: "#c4512f", panel: "#f8f0e4",
       },
     },
@@ -86,7 +88,7 @@ export function themeOf(skin: unknown): Theme | null {
 }
 
 export const PALETTE_KEYS: [keyof ThemePalette, string][] = [
-  ["surface", "surface"], ["segment", "segment"], ["ink", "ink"], ["inkMuted", "ink-muted"], ["accent", "accent"],
+  ["surface", "surface"], ["segment", "segment"], ["segmentHigh", "segment-high"], ["ink", "ink"], ["inkMuted", "ink-muted"], ["accent", "accent"],
   ["onAccent", "on-accent"], ["ok", "ok"], ["warn", "warn"], ["bad", "bad"], ["panel", "panel"],
 ];
 

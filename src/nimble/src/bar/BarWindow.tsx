@@ -396,7 +396,7 @@ function Bar() {
     };
   }, []);
 
-  useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null);
+  useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null, state?.display.preset?.skin);
   useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep, glideAxis, active.effects);
   const partsShape = state && !parked ? partsKey(state.display.shape) : null;
   useDrawnParts(bar, partsShape && failure ? `${partsShape}:failed` : partsShape);

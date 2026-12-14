@@ -2,8 +2,25 @@ import { useEffect, type RefObject } from "react";
 import { barPartsPlace, type BarShape } from "./api";
 import { animating } from "./glass";
 
-/** The surfaces a preset bar draws, one surface or its islands, and its failure alert beside them. */
-const PARTS = ".bar-preset-surface, .bar-preset-island, .bar-error";
+/**
+ * The surfaces a preset bar draws, one surface or its islands, and its
+ * failure alert beside them. Monolith draws no surface, only its capsules
+ * and the sleeve round the camera, so clicks in the gaps between them pass.
+ */
+const PARTS = ".bar-preset-surface, .bar-preset-island, .bar-preset-zone > .bar-cap, .bar-theme-sleeve, .bar-error";
+
+const MONOLITH = ".bar-preset[data-skin=monolith]";
+
+/** Whether a candidate is drawn as a part of its own: a capsule on Monolith, or a surface or island elsewhere. */
+function drawnAlone(element: Element): boolean {
+  const surface = element.matches(".bar-preset-surface, .bar-preset-island");
+  const capsule = !surface && element.matches(".bar-preset-zone > .bar-cap");
+  if (!surface && !capsule) return true;
+  return (element.closest(MONOLITH) !== null) === capsule;
+}
+
+/** What can change a part's size or bring a part in or out: the parts, and the zones that hold them. */
+const WATCHED = `${PARTS}, .bar-preset-zone`;
 
 /** Room kept round each part, in points, so its shadow edge and a hover lift still take clicks. */
 const PAD = 2;
@@ -18,6 +35,7 @@ export function partsKey(shape: Pick<BarShape, "side" | "length"> | undefined): 
 export function drawnParts(root: HTMLElement): [number, number][] {
   const parts: [number, number][] = [];
   for (const element of root.querySelectorAll<HTMLElement>(PARTS)) {
+    if (!drawnAlone(element)) continue;
     const box = element.getBoundingClientRect();
     if (box.width < 1 || box.height < 1) continue;
     parts.push([Math.floor(box.left) - PAD, Math.ceil(box.right) + PAD]);
@@ -59,7 +77,7 @@ export function useDrawnParts(root: RefObject<HTMLElement | null>, key: string |
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
-    for (const part of element.querySelectorAll(PARTS)) resize?.observe(part);
+    for (const part of element.querySelectorAll(WATCHED)) resize?.observe(part);
     element.addEventListener("animationend", schedule);
     window.addEventListener("resize", schedule);
     schedule();

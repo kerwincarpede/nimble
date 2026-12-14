@@ -4,6 +4,7 @@
 .workspace-bar.bar-preset[data-skin] {
   --theme-surface: var(--theme-dark-surface);
   --theme-segment: var(--theme-dark-segment);
+  --theme-segment-high: var(--theme-dark-segment-high);
   --theme-ok: var(--theme-dark-ok);
   --theme-warn: var(--theme-dark-warn);
   --theme-bad: var(--theme-dark-bad);
@@ -19,6 +20,7 @@
   .workspace-bar.bar-preset[data-skin] {
     --theme-surface: var(--theme-light-surface);
     --theme-segment: var(--theme-light-segment);
+    --theme-segment-high: var(--theme-light-segment-high);
     --theme-ok: var(--theme-light-ok);
     --theme-warn: var(--theme-light-warn);
     --theme-bad: var(--theme-light-bad);
@@ -195,30 +197,54 @@
 }
 .bar-preset[data-skin="ember"] .bar-overflow { border: 1.5px solid color-mix(in oklab, var(--bar-accent) 60%, transparent); color: var(--bar-ink); }
 
-/* Per-reading colours: a 30% underline on each reading, full while it is
-   hovered or its panel is open, so the strip stays calm. */
-.bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget) {
-  --ember-reading: var(--theme-ok);
-  position: relative;
+/* Each group's segment carries its colour as a 2 pt line along its foot:
+   system readings rust, device readings sage, AI amber; the clock's segment
+   is a shade lighter instead. On a side the line runs down its inner edge. */
+.bar-preset[data-skin="ember"] {
+  --ember-rust: var(--theme-bad);
+  --ember-sage: var(--theme-ok);
+  --ember-amber: var(--bar-accent);
 }
-.bar-preset[data-skin="ember"] .bar-ai-reading { --ember-reading: var(--bar-accent); }
-.bar-preset[data-skin="ember"] .bar-system-cpu { --ember-reading: var(--theme-bad); }
-.bar-preset[data-skin="ember"] .bar-system-memory { --ember-reading: var(--bar-accent); }
-.bar-preset[data-skin="ember"] .bar-device-volume { --ember-reading: var(--theme-ok); }
+.bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget) { position: relative; }
+.bar-preset[data-skin="ember"] .bar-preset-zone > :has(.bar-system-reading) { --ember-line: var(--ember-rust); }
+.bar-preset[data-skin="ember"] .bar-preset-zone > :has(:is(.bar-device-battery, .bar-device-volume, .bar-device-cup)) { --ember-line: var(--ember-sage); }
+.bar-preset[data-skin="ember"] .bar-preset-zone > :has(.bar-ai-reading) { --ember-line: var(--ember-amber); }
+.bar-preset[data-skin="ember"][data-finish="segments"] .bar-preset-zone > :is(:has(.bar-system-reading), :has(.bar-device-battery, .bar-device-volume, .bar-device-cup), :has(.bar-ai-reading))::before {
+  box-shadow: inset 0 -2px 0 var(--ember-line);
+}
+.bar-preset[data-skin="ember"][data-finish="segments"]:is([data-side="left"], [data-side="right"]) .bar-preset-zone > :is(:has(.bar-system-reading), :has(.bar-device-battery, .bar-device-volume, .bar-device-cup), :has(.bar-ai-reading))::before {
+  box-shadow: inset 2px 0 0 var(--ember-line);
+}
+.bar-preset[data-skin="ember"][data-finish="segments"] .bar-preset-zone > :has(.bar-device-clock)::before { background: var(--theme-segment-high); }
 /* Each reading's icon wears its colour. */
-.bar-preset[data-skin="ember"] :is(.bar-system-cpu .i, .bar-system-memory .i, .bar-device-volume .bar-device-icon) { color: var(--ember-reading); }
-.bar-preset[data-skin="ember"]:is([data-side="top"], [data-side="bottom"]) :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)::after {
+.bar-preset[data-skin="ember"] .bar-system-cpu .i { color: var(--ember-rust); }
+.bar-preset[data-skin="ember"] .bar-system-memory .i { color: var(--ember-amber); }
+.bar-preset[data-skin="ember"] .bar-device-volume .bar-device-icon { color: var(--ember-sage); }
+/* A hovered reading turns amber; the one whose panel is open also gets a
+   slanted amber line under it. */
+.bar-preset[data-skin="ember"][data-hover] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):hover,
+.bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"] {
+  background: none;
+  /* The prototype's amber text, which is the warn tone in both appearances. */
+  color: var(--theme-warn);
+}
+.bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::after {
   position: absolute;
-  inset-inline: 6px;
-  bottom: 0;
+  inset-inline: 8px;
+  bottom: 4px;
   height: 2px;
-  background: color-mix(in oklab, var(--ember-reading) 30%, transparent);
+  background: var(--bar-accent);
+  transform: skewX(var(--ember-skew));
   content: "";
   pointer-events: none;
 }
-.bar-preset[data-skin="ember"][data-hover] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):hover::after,
-.bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::after {
-  background: var(--ember-reading);
+.bar-preset[data-skin="ember"]:is([data-side="left"], [data-side="right"]) :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::after {
+  inset-block: 8px;
+  inset-inline: 4px auto;
+  bottom: 8px;
+  width: 2px;
+  height: auto;
+  transform: none;
 }
 .bar-preset[data-skin="ember"] .bar-device-date { color: var(--bar-accent); text-transform: uppercase; }
 

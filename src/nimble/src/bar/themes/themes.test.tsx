@@ -10,7 +10,8 @@ import { THEMES, themeOf, themeTokens, themeTokensWith, type ThemeId } from "./t
 
 afterEach(cleanup);
 
-// The sizes the backend's styles.rs gives each theme on each edge.
+// The sizes the backend's styles.rs gives each theme on each edge; its
+// monolith_and_ember_sit_on_every_edge test checks the same numbers.
 const EDGES = {
   monolith: [{ thickness: 30, margin: 4, radius: 9 }, { thickness: 48, margin: 8, radius: 10 }],
   ember: [{ thickness: 28, margin: 1, radius: 0 }, { thickness: 44, margin: 1, radius: 0 }],
@@ -43,6 +44,19 @@ function themed(skin: ThemeId, side: BarShape["side"], rows = 4, managing = true
       })),
     },
   };
+}
+
+/** A selector list's selectors, split only at top-level commas. */
+function selectors(list: string): string[] {
+  const parts = [""];
+  let depth = 0;
+  for (const char of list) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) parts.push("");
+    else parts[parts.length - 1] += char;
+  }
+  return parts;
 }
 
 const draw = (state: BarState, failure: string | null = null) =>
@@ -90,6 +104,38 @@ describe("Workspace bar themes", () => {
       const style = getComputedStyle(current);
       if (skin === "ember") expect(style.background || style.backgroundColor).toContain("var(--bar-accent)");
       else expect(style.background || style.backgroundColor).toContain("var(--bar-ink)");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it.each([["top", "inset 0 -2px 0"], ["left", "inset 2px 0 0"]] as const)("draws Ember's group lines in full colour on the %s edge", (side, line) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const state = themed("ember", side);
+      state.display.shape = { ...state.display.shape!, start: ["frontApp", "ai"] };
+      state.display.widgets = [...state.display.widgets, { id: "ai", enabled: true }];
+      const bar = draw(state);
+      const segment = (selector: string) => bar.querySelector(selector)!.closest(".bar-preset-zone > *")!;
+      // jsdom computes no pseudo-elements, so read the ::before rules that reach each segment.
+      const before = (element: Element, property: string) => Array.from(document.styleSheets)
+        .flatMap((sheet) => Array.from(sheet.cssRules))
+        .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.selectorText.includes("::before"))
+        .filter((rule) => selectors(rule.selectorText).some((part) => {
+          const [target, pseudo] = part.trim().split("::");
+          return pseudo === "before" && element.matches(/[>+~ ]$/.test(target) ? `${target}*` : target);
+        }))
+        .map((rule) => rule.style.getPropertyValue(property))
+        .filter(Boolean)
+        .pop();
+      for (const [reading, colour] of [[".bar-system-cpu", "--ember-rust"], [".bar-device-battery", "--ember-sage"], [".bar-ai-reading", "--ember-amber"]]) {
+        const group = segment(reading);
+        expect(getComputedStyle(group).getPropertyValue("--ember-line").trim()).toBe(`var(${colour})`);
+        expect(before(group, "box-shadow")).toBe(`${line} var(--ember-line)`);
+      }
+      expect(before(segment(".bar-device-clock"), "background")).toBe("var(--theme-segment-high)");
+      expect(before(segment(".bar-front-app"), "box-shadow")).toBeUndefined();
+      expect(bar.querySelector(".bar-system-cpu")!.matches("[aria-expanded='true']")).toBe(false);
     } finally {
       removeCss();
     }
