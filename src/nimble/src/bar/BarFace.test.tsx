@@ -232,4 +232,17 @@ describe("Preset bars", () => {
     const strip = drawPreset(presetState("full", { side: "top", length: "full" }, { tint: 1 }, platform));
     expect(strip.style.getPropertyValue("--glass-tint")).toBe("1");
   });
+
+  it("puts each island at its own zone's place, whatever the bar draws before them", () => {
+    const removeCss = applyCss("src/bar/bar.css");
+    try {
+      const bar = drawPreset(presetState("capsules", { side: "top", length: "islands", thickness: 34, radius: 17, centre: ["clock"], end: ["cpu", "memory"] }));
+      const island = (name: string) => getComputedStyle(bar.querySelector(`.bar-preset-${name}`)!.parentElement!);
+      expect(island("start").left).toBe("var(--preset-margin)");
+      expect(island("centre").left).toBe("50%");
+      expect(island("end").right).toBe("var(--preset-margin)");
+    } finally {
+      removeCss();
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { Suspense, lazy, memo, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref } from "react";
+import { Fragment, Suspense, lazy, memo, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref } from "react";
 import { Icon } from "../app/icons";
 import type { BarState } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
@@ -277,7 +277,7 @@ export function BarFace({
         )))}
       </div>
     );
-    const zones = withCup(shape).map(([ids, name]) => zone(ids, name));
+    const zones = withCup(shape);
     const platform = state.platform ?? "macos";
     // Only macOS draws native glass behind the surface; elsewhere the CSS
     // tint alone has to keep the readings legible over any wallpaper.
@@ -296,8 +296,8 @@ export function BarFace({
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {!rail && layoutChange}
         {shape.length === "islands"
-          ? zones.map((group, index) => <div key={index} className="bar-preset-island">{group}</div>)
-          : <div className="bar-preset-surface">{zones}</div>}
+          ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)
+          : <div className="bar-preset-surface">{zones.map(([ids, name]) => <Fragment key={name}>{zone(ids, name)}</Fragment>)}</div>}
         {problem}
         {floatingBench}
         {detail}

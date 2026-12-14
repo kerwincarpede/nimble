@@ -552,9 +552,9 @@
 /* Islands: no bar surface, each zone floats as its own group. */
 .bar-preset[data-length="islands"] { --preset-gap: 6px; }
 .bar-preset[data-length="islands"] .bar-preset-island:has(> .bar-preset-zone:empty) { display: none; }
-.bar-preset[data-length="islands"] .bar-preset-island:nth-child(1) { left: var(--preset-margin); }
-.bar-preset[data-length="islands"] .bar-preset-island:nth-child(2) { left: 50%; transform: translateX(-50%); }
-.bar-preset[data-length="islands"] .bar-preset-island:nth-child(3) { right: var(--preset-margin); }
+.bar-preset[data-length="islands"] .bar-preset-island[data-zone="start"] { left: var(--preset-margin); }
+.bar-preset[data-length="islands"] .bar-preset-island[data-zone="centre"] { left: 50%; transform: translateX(-50%); }
+.bar-preset[data-length="islands"] .bar-preset-island[data-zone="end"] { right: var(--preset-margin); }
 
 /* Side bars: the window is the rail; Workspaces run down the top zone and
    each reading stacks its icon over its value. */
