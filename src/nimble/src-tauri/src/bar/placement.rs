@@ -29,7 +29,9 @@ pub(super) fn detail_frame(
 
 /// Like [`detail_frame`], but when `overview_fits` the Overview also takes
 /// the height its page measured, as on Windows, where its cards can need
-/// more room than the fixed height gives them.
+/// more room than the fixed height gives them. Elsewhere the Overview keeps
+/// its fixed height and only grows past it, so a theme's taller Overview,
+/// such as Ember's layout section, is never cut off.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fitted_frame(
     closed: Frame,
@@ -80,7 +82,7 @@ pub(super) fn fitted_frame(
     };
     let desired_height = match (id, fit) {
         (_, None) => desired_height,
-        (PanelId::Overview, Some(_)) if !overview_fits => desired_height,
+        (PanelId::Overview, Some(height)) if !overview_fits => desired_height.max(height),
         (_, Some(height)) => height.max(1.0),
     };
     let mut frame = closed;
@@ -183,11 +185,11 @@ mod tests {
     }
 
     #[test]
-    fn the_overview_takes_its_measured_height_only_where_it_fits() {
+    fn the_overview_grows_to_its_measured_height_and_shrinks_only_where_it_fits() {
         let visible = area(0.0, 0.0, 1512.0, 900.0);
         let top = rect(0.0, 900.0);
         let measured = Some(500.0);
-        let (_, fixed) = detail_frame(
+        let (_, taller) = detail_frame(
             top,
             visible,
             Layout::Full,
@@ -196,7 +198,35 @@ mod tests {
             2,
             measured,
         );
-        assert_eq!(fixed.height, 64.0 + 2.0 * 208.0);
+        assert_eq!(
+            taller.height, 500.0,
+            "a taller Overview grows past the fixed height"
+        );
+        let (_, short) = detail_frame(
+            top,
+            visible,
+            Layout::Full,
+            PanelId::Overview,
+            1,
+            2,
+            Some(300.0),
+        );
+        assert_eq!(
+            short.height,
+            64.0 + 2.0 * 208.0,
+            "a shorter Overview keeps the fixed height"
+        );
+        let (_, shrunk) = fitted_frame(
+            top,
+            visible,
+            Layout::Full,
+            PanelId::Overview,
+            1,
+            2,
+            Some(300.0),
+            true,
+        );
+        assert_eq!(shrunk.height, 300.0, "Windows fits it either way");
         let (frame, grown) = fitted_frame(
             top,
             visible,
@@ -212,6 +242,43 @@ mod tests {
             frame.height,
             top.height + PANEL_GAP + grown.height + SHADOW_MARGIN
         );
+    }
+
+    #[test]
+    fn a_taller_overview_grows_from_every_edge() {
+        let visible = area(0.0, 0.0, 1512.0, 950.0);
+        let bars = [
+            (Layout::Full, rect(0.0, 950.0)),
+            (
+                Layout::Capsules,
+                area(
+                    0.0,
+                    950.0 - layout::SHADOW_BELOW,
+                    1512.0,
+                    layout::BAR_HEIGHT + layout::SHADOW_BELOW,
+                ),
+            ),
+            (
+                Layout::Bottom,
+                area(0.0, 0.0, 1512.0, layout::BAR_HEIGHT + layout::SHADOW_BELOW),
+            ),
+            (Layout::RailLeft, area(0.0, 0.0, 48.0, 950.0)),
+            (Layout::RailRight, area(1464.0, 0.0, 48.0, 950.0)),
+        ];
+        for (layout, closed) in bars {
+            let (_, fixed) = detail_frame(closed, visible, layout, PanelId::Overview, 1, 1, None);
+            let measured = fixed.height + 120.0;
+            let (_, grown) = detail_frame(
+                closed,
+                visible,
+                layout,
+                PanelId::Overview,
+                1,
+                1,
+                Some(measured),
+            );
+            assert_eq!(grown.height, measured, "{layout:?}");
+        }
     }
 
     #[test]
