@@ -90,8 +90,16 @@ export interface FakeDisplay {
   builtIn?: boolean;
   kind: DisplayKind;
   own?: { preset: string; position?: BarPosition };
-  widgets?: { id: CapsuleId; enabled: boolean }[];
+  widgets?: FakeWidget[];
 }
+
+export interface FakeWidget {
+  id: CapsuleId;
+  enabled: boolean;
+  zone?: CapsuleZone;
+}
+
+export type FakeWhatShows = WhatShows & { zones: CapsuleZone[] };
 
 export interface FakePresetFile {
   id: string;
@@ -195,19 +203,37 @@ function sideOf(setup: FakeBarSettings, display: FakeDisplay, position: BarPosit
   return centre(display) <= rest ? "left" : "right";
 }
 
-function withAi(list: { id: CapsuleId; enabled: boolean }[], aiConfigured: boolean) {
-  return aiConfigured && !list.some(({ id }) => id === "ai") ? [...list, { id: "ai" as CapsuleId, enabled: true }] : list;
+function withAi(list: FakeWidget[], aiConfigured: boolean): FakeWidget[] {
+  return aiConfigured && !list.some(({ id }) => id === "ai") ? [...list, { id: "ai", enabled: true }] : list;
 }
 
-function whatShows(display: FakeDisplay | undefined, style: FakeStyle, capsules: CapsuleId[] = CAPSULES, aiConfigured = false): WhatShows[] {
-  const own = display?.widgets ?? style.summary.defaultCapsules.map((id) => ({ id, enabled: true }));
+const ZONES: CapsuleZone[] = ["start", "centre", "end"];
+
+function zonesOf(style: FakeStyle, notched: boolean, side: BarSide): CapsuleZone[] {
+  const clear = ["strip", "card", "islands"].includes(style.summary.id);
+  return clear && notched && side === "top" ? ["start", "end"] : ZONES;
+}
+
+function zonesFor(style: FakeStyle, zones: CapsuleZone[], id: CapsuleId, notched: boolean): CapsuleZone[] {
+  return zones.filter((zone) => zone !== "centre" || style.summary.id !== "nimble" || !notched || id === "workspaces");
+}
+
+function whatShows(display: FakeDisplay | undefined, style: FakeStyle, place: { notched: boolean; side: BarSide }, capsules: CapsuleId[] = CAPSULES, aiConfigured = false): FakeWhatShows[] {
+  const own: FakeWidget[] = display?.widgets ?? style.summary.defaultCapsules.map((id) => ({ id, enabled: true }));
   const listed = withAi(own, aiConfigured).filter(({ id }) => capsules.includes(id));
-  const rest = capsules.filter((id) => !listed.some((entry) => entry.id === id))
+  const rest: FakeWidget[] = capsules.filter((id) => !listed.some((entry) => entry.id === id))
     .map((id) => ({ id, enabled: style.summary.defaultCapsules.includes(id) }));
-  return [...listed, ...rest].map(({ id, enabled }) => ({ id, enabled, zone: style.zone(id) }));
+  const zones = zonesOf(style, place.notched, place.side);
+  const rows = [...listed, ...rest].map(({ id, enabled, zone }): FakeWhatShows => {
+    const allowed = zonesFor(style, zones, id, place.notched);
+    const preferred = zone ?? style.zone(id);
+    const resolved = allowed.includes(preferred) ? preferred : allowed.includes(style.zone(id)) ? style.zone(id) : "end";
+    return { id, enabled, zone: resolved, zones: allowed };
+  });
+  return zones.flatMap((zone) => rows.filter((row) => row.zone === zone));
 }
 
-function barDisplay(display: FakeDisplay, style: FakeStyle, shows: WhatShows[], extra: Partial<BarDisplay>): BarDisplay {
+function barDisplay(display: FakeDisplay, style: FakeStyle, shows: FakeWhatShows[], extra: Partial<BarDisplay>): BarDisplay {
   const notch = display.notch ?? { width: 0, height: 0 };
   return {
     id: display.id, notchWidth: notch.width, notchHeight: notch.height, notchOffset: 0, layout: "capsules",
@@ -240,10 +266,10 @@ function shape(side: BarSide, thickness: number, shows: WhatShows[], floating?: 
 export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: string, position: BarPosition): BarPreview[] {
   const chosen = styleOf(setup, presetId) ?? STYLES.nimble;
   const style = setup.topOnly && !chosen.summary.positions.includes("top") ? STYLES.nimble : chosen;
-  const shows = whatShows(display, style, setup.capsules, setup.aiConfigured);
   const side = sideOf(setup, display, position);
-  const [width, height] = display.size;
   const notched = !!display.notch;
+  const shows = whatShows(display, style, { notched, side }, setup.capsules, setup.aiConfigured);
+  const [width, height] = display.size;
   const top = Math.max(NIMBLE_ROW, display.notch?.height ?? 0);
   const make = (frame: BarPreview["frame"], extra: Partial<BarDisplay>): BarPreview => ({ frame, display: barDisplay(display, style, shows, extra) });
   if (style.summary.id === "nimble") {
@@ -274,12 +300,16 @@ export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: 
   return [make([0, 0, width, row], { layout: "full", shape: shape("top", Math.max(thickness, display.notch?.height ?? 0), shows, undefined, notched) })];
 }
 
-function displayStatus(setup: FakeBarSettings, display: FakeDisplay): BarDisplayStatus {
+export type FakeDisplayStatus = BarDisplayStatus & { zones: CapsuleZone[]; whatShows: FakeWhatShows[] };
+
+function displayStatus(setup: FakeBarSettings, display: FakeDisplay): FakeDisplayStatus {
   const { style, position } = chosen(setup, display);
   const side = sideOf(setup, display, position);
-  const shows = whatShows(display, style, setup.capsules, setup.aiConfigured);
-  const enabled = shows.filter((entry) => entry.enabled).map(({ id }) => id);
-  const defaults = whatShows(undefined, style, setup.capsules, setup.aiConfigured).filter((entry) => entry.enabled).map(({ id }) => id);
+  const place = { notched: !!display.notch, side: setup.topOnly ? "top" as const : side };
+  const shows = whatShows(display, style, place, setup.capsules, setup.aiConfigured);
+  const placed = (rows: FakeWhatShows[]) => rows.filter((entry) => entry.enabled).map(({ id, zone }) => `${id}:${zone}`).join();
+  const enabled = placed(shows);
+  const defaults = placed(whatShows(undefined, style, place, setup.capsules, setup.aiConfigured));
   const rule = setup.rules[display.kind];
   const lands = setup.topOnly ? (style.summary.positions.includes("top") ? style.summary.name : "Nimble") : null;
   return {
@@ -288,8 +318,9 @@ function displayStatus(setup: FakeBarSettings, display: FakeDisplay): BarDisplay
     own: display.own,
     using: { preset: style.summary.id, position, side, explicit: !!display.own },
     defaultChoice: rule,
+    zones: zonesOf(style, place.notched, place.side),
     whatShows: shows,
-    whatShowsDiffers: !!display.widgets && enabled.join() !== defaults.join(),
+    whatShowsDiffers: !!display.widgets && enabled !== defaults,
     fallback: lands && position !== "top" ? `This desktop shows the Workspace bar only at the top, so this display uses ${lands} at the top.` : undefined,
     bars: barsFor(setup, display, style.summary.id, position),
     previews: Object.fromEntries(stylesOf(setup).map(({ summary }) => [
@@ -299,7 +330,9 @@ function displayStatus(setup: FakeBarSettings, display: FakeDisplay): BarDisplay
   };
 }
 
-export function barStatus(setup: FakeBarSettings): BarSettingsStatus {
+export type FakeBarStatus = BarSettingsStatus & { displays: FakeDisplayStatus[] };
+
+export function barStatus(setup: FakeBarSettings): FakeBarStatus {
   return {
     enabled: setup.enabled,
     menuBarAutoHide: setup.menuBarAutoHide,
@@ -353,7 +386,7 @@ export function mockBarSettings(initial: FakeBarSettings = ownerSetup()) {
   const requests: BarSettingsRequest[] = [];
   return {
     requests,
-    handler: (request: BarSettingsRequest = {}): BarSettingsStatus => {
+    handler: (request: BarSettingsRequest = {}): FakeBarStatus => {
       if (Object.keys(request).length) requests.push(request);
       setup = applyBarRequest(setup, request);
       return barStatus(setup);

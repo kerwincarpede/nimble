@@ -7,6 +7,7 @@ import type { BarDisplayStatus, BarPosition, BarSettingsRequest, CapsuleId, Pres
 import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
 import LayoutChanges from "./bar-page/LayoutChanges";
 import PresetCard from "./bar-page/PresetCard";
+import { widgetsOf, type Placed } from "./bar-page/arrangement";
 import WhatShowsCard from "./bar-page/WhatShowsCard";
 import { KIND, mapLabel, positionFor, positionPhrase, presetName } from "./bar-page/words";
 import { DisplayHead, PageHead } from "./PageParts";
@@ -82,16 +83,15 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
       [{ display: { id: display.id, preset: before.preset, position: before.position } }, { setDefault: display.id }, restoring(display)]);
   };
   const show = (display: BarDisplayStatus, id: CapsuleId, enabled: boolean) => {
-    change({ display: { id: display.id, widgets: display.whatShows.map((row) => ({ id: row.id, enabled: row.id === id ? enabled : row.enabled })) } });
+    change({ display: { id: display.id, widgets: widgetsOf(display.whatShows.map((row) => row.id === id ? { ...row, enabled } : row)) } });
   };
-  const reorder = (display: BarDisplayStatus, order: CapsuleId[]) => {
-    const rows = order.flatMap((id) => display.whatShows.filter((row) => row.id === id));
-    change({ display: { id: display.id, widgets: rows.map(({ id, enabled }) => ({ id, enabled })) } });
+  const arrange = (display: BarDisplayStatus, list: Placed[]) => {
+    change({ display: { id: display.id, widgets: widgetsOf(list) } });
   };
   const reset = (display: BarDisplayStatus) => {
     change({ display: { id: display.id, resetWidgets: true } },
       `${display.name} shows ${presetName(presets, display.using.preset)}’s capsules again.`,
-      [{ display: { id: display.id, widgets: display.whatShows.map(({ id, enabled }) => ({ id, enabled })) } }]);
+      [{ display: { id: display.id, widgets: widgetsOf(display.whatShows) } }]);
   };
   const folder = () => change({ revealPresetsFolder: true });
 
@@ -127,15 +127,16 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
       {status && map(selected?.id ?? null, { onSelect: setChosen, labels, off: !on })}
       {selected && <section className="wp-sel" aria-labelledby="ws-bar-display">
         <DisplayHead id="ws-bar-display" name={selected.name} size={`${selected.size[0]} × ${selected.size[1]}`} tags={displayTags(selected, many)} />
-        <div className="wp-deck bp-deck" key={selected.id}>
+        <div className="bp-stack" key={selected.id}>
           <PresetCard display={selected} presets={presets} problems={status?.presetProblems ?? []} many={many}
             onChoose={(preset) => choose(selected, preset)} onDefault={() => followDefault(selected)} onPosition={(position) => place(selected, position)}
             onEveryDisplay={() => everyDisplay(selected)} onFolder={folder} />
           <WhatShowsCard display={selected} capsules={status?.capsules ?? []} presetName={presetName(presets, selected.using.preset)}
-            onChange={(id, enabled) => show(selected, id, enabled)} onReorder={(order) => reorder(selected, order)} onReset={() => reset(selected)} />
+            onChange={(id, enabled) => show(selected, id, enabled)} onArrange={(list) => arrange(selected, list)} onReset={() => reset(selected)} />
+          {status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
         </div>
       </section>}
-      {status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
+      {status && !selected && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
     </div>
   );
 }

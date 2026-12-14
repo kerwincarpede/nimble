@@ -1,5 +1,5 @@
 import type { IconName } from "../../app/icons";
-import type { BarDisplayStatus, BarPosition, BarSettingsStatus, BarSide, CapsuleId, CapsuleZone, DisplayKind, PresetSummary, WhatShows } from "../../bar/api";
+import type { BarDisplayStatus, BarPosition, BarSettingsStatus, CapsuleId, DisplayKind, PresetSummary } from "../../bar/api";
 
 export const POSITIONS: BarPosition[] = ["top", "bottom", "left", "right", "outer"];
 
@@ -81,26 +81,4 @@ export function positionFor(preset: PresetSummary, current: BarPosition): BarPos
   if (usable(current)) return current;
   if (usable(preset.defaultPosition)) return preset.defaultPosition;
   return preset.positions.find(usable) ?? preset.defaultPosition;
-}
-
-export interface CapsuleGroup {
-  label: string;
-  rows: WhatShows[];
-}
-
-const ZONES: CapsuleZone[] = ["start", "centre", "end"];
-
-export function capsuleGroups(rows: WhatShows[], { preset, side, notched }: { preset: string; side: BarSide; notched: boolean }): CapsuleGroup[] {
-  const across = side === "top" || side === "bottom";
-  const of = (...zones: CapsuleZone[]) => zones.flatMap((zone) => rows.filter((row) => row.zone === zone));
-  if (preset === "pill") return [{ label: "In the pill", rows: of("start", "centre", "end") }].filter((group) => group.rows.length > 0);
-  const groups: CapsuleGroup[] = preset === "nimble" && !across
-    ? [{ label: "Tab at the top", rows: of("centre") }, { label: "Down the side", rows: of("start", "end") }]
-    : ZONES.map((zone) => ({
-      label: across
-        ? { start: "Left", centre: preset === "nimble" && notched && side === "top" ? "At the notch" : "Middle", end: "Right" }[zone]
-        : { start: "Top", centre: "Middle", end: "Bottom" }[zone],
-      rows: of(zone),
-    }));
-  return groups.filter((group) => group.rows.length > 0);
 }

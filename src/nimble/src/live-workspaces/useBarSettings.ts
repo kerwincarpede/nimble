@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
-import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type PresetSummary } from "../bar/api";
+import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone, type PresetSummary } from "../bar/api";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 
 export interface BarSettings {
@@ -14,7 +14,8 @@ export interface BarSettings {
 function changed(entry: BarDisplayStatus, { preset, position, widgets }: BarDisplayRequest, presets: PresetSummary[]): BarDisplayStatus {
   let next = entry;
   if (widgets) {
-    const listed = widgets.flatMap(({ id, enabled }) => next.whatShows.filter((row) => row.id === id).map((row) => ({ ...row, enabled })));
+    const placed: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[] = widgets;
+    const listed = placed.flatMap(({ id, enabled, zone }) => next.whatShows.filter((row) => row.id === id).map((row) => ({ ...row, enabled, ...(zone && { zone }) })));
     next = { ...next, whatShows: [...listed, ...next.whatShows.filter((row) => !widgets.some(({ id }) => id === row.id))] };
   }
   if (preset === "") return { ...next, own: undefined, using: { ...next.using, ...next.defaultChoice, explicit: false } };
