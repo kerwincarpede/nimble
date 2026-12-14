@@ -110,6 +110,34 @@ fn rail_look(_: &Preset) -> Preset {
     }
 }
 
+fn card_look(_: &Preset) -> Preset {
+    Preset {
+        ink: "light".into(),
+        tint: 45,
+        ptint: 60,
+        shadow: 90,
+        cur: "ring".into(),
+        cap_r: 1200,
+        slot_r: 800,
+        size: 1300,
+        weight: 50000,
+        ..Preset::default()
+    }
+}
+
+fn islands_look(_: &Preset) -> Preset {
+    Preset {
+        tint: 20,
+        ptint: 40,
+        cur: "pill".into(),
+        cap_r: 1700,
+        slot_r: 1100,
+        size: 1300,
+        weight: 55000,
+        ..Preset::default()
+    }
+}
+
 fn nimble_template(position: Edge) -> Bar {
     Bar {
         edge: position,
@@ -140,6 +168,28 @@ fn rail_template(position: Edge) -> Bar {
     }
 }
 
+fn card_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Floating,
+        thickness: 36,
+        margin: 8,
+        radius: 12,
+        ..Bar::default()
+    }
+}
+
+fn islands_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Islands,
+        thickness: 34,
+        margin: 8,
+        radius: 17,
+        ..Bar::default()
+    }
+}
+
 fn nimble_zone(capsule: &str) -> Zone {
     match capsule {
         "frontApp" | "ai" => Zone::Start,
@@ -155,6 +205,21 @@ fn strip_zone(capsule: &str) -> Zone {
     }
 }
 
+fn card_zone(capsule: &str) -> Zone {
+    match capsule {
+        "workspaces" | "frontApp" => Zone::Start,
+        _ => Zone::End,
+    }
+}
+
+fn islands_zone(capsule: &str) -> Zone {
+    match capsule {
+        "workspaces" | "frontApp" => Zone::Start,
+        "clock" => Zone::Centre,
+        _ => Zone::End,
+    }
+}
+
 fn rail_zone(capsule: &str) -> Zone {
     match capsule {
         "workspaces" => Zone::Start,
@@ -163,7 +228,7 @@ fn rail_zone(capsule: &str) -> Zone {
     }
 }
 
-static SHIPPED: [Style; 3] = [
+static SHIPPED: [Style; 5] = [
     Style {
         id: NIMBLE,
         name: "Nimble",
@@ -207,6 +272,38 @@ static SHIPPED: [Style; 3] = [
         look: rail_look,
         template: rail_template,
         zone: rail_zone,
+    },
+    Style {
+        id: "card",
+        name: "Card",
+        blurb: "One floating glass card",
+        renderer: Renderer::Surface,
+        positions: &[Edge::Top, Edge::Bottom],
+        default_position: Edge::Top,
+        default_capsules: &[
+            "workspaces",
+            "frontApp",
+            "cpu",
+            "memory",
+            "battery",
+            "volume",
+            "clock",
+        ],
+        look: card_look,
+        template: card_template,
+        zone: card_zone,
+    },
+    Style {
+        id: "islands",
+        name: "Islands",
+        blurb: "Three glass islands",
+        renderer: Renderer::Surface,
+        positions: &[Edge::Top, Edge::Bottom],
+        default_position: Edge::Top,
+        default_capsules: &["workspaces", "frontApp", "clock", "cpu", "memory", "volume"],
+        look: islands_look,
+        template: islands_template,
+        zone: islands_zone,
     },
 ];
 
@@ -289,7 +386,7 @@ mod tests {
     #[test]
     fn shipped_presets_have_unique_ids_and_offer_their_default_position() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
-        assert_eq!(ids, ["nimble", "strip", "rail"]);
+        assert_eq!(ids, ["nimble", "strip", "rail", "card", "islands"]);
         for style in shipped() {
             assert!(style.offers(style.default_position), "{}", style.id);
             assert!(!style.blurb.is_empty());
@@ -307,6 +404,50 @@ mod tests {
             !nimble().offers(Edge::Bottom),
             "Nimble at the bottom is not offered"
         );
+        for id in ["card", "islands"] {
+            let style = get(id).unwrap();
+            assert_eq!(style.renderer, Renderer::Surface, "{id}");
+            assert_eq!(style.positions, [Edge::Top, Edge::Bottom], "{id}");
+            assert_eq!(style.default_position, Edge::Top, "{id}");
+        }
+    }
+
+    #[test]
+    fn card_and_islands_draw_their_own_glass_look_and_shape() {
+        let active = Preset {
+            theme: "black".into(),
+            cur: "dot".into(),
+            ..Preset::default()
+        };
+        let card = get("card").unwrap();
+        let look = card.look(&active);
+        assert_eq!(look.theme, "glass", "never the saved global look");
+        assert_eq!(
+            (look.cur.as_str(), look.tint, look.weight),
+            ("ring", 45, 50000)
+        );
+        assert_eq!(look.size, 1300);
+        let bar = card.bar(Edge::Bottom, &all());
+        assert_eq!(
+            (bar.edge, bar.length, bar.thickness, bar.margin, bar.radius),
+            (Edge::Bottom, Length::Floating, 36, 8, 12)
+        );
+        assert!(bar.centre.is_empty());
+        assert_eq!(bar.start, ["frontApp", "workspaces"]);
+        let islands = get("islands").unwrap();
+        let look = islands.look(&active);
+        assert_eq!(look.theme, "glass");
+        assert_eq!((look.cur.as_str(), look.weight), ("pill", 55000));
+        let bar = islands.bar(Edge::Top, &all());
+        assert_eq!(
+            (bar.length, bar.thickness, bar.radius),
+            (Length::Islands, 34, 17)
+        );
+        assert_eq!(bar.start, ["frontApp", "workspaces"]);
+        assert_eq!(bar.centre, ["clock"]);
+        assert_eq!(bar.end, ["cpu", "memory", "ai", "battery", "volume"]);
+        assert!(!islands.shows_by_default("ai"), "AI usage stays opt-in");
+        assert!(!islands.shows_by_default("battery"));
     }
 
     #[test]
@@ -367,7 +508,20 @@ mod tests {
             Some(("rail", Edge::Outer))
         );
         assert_eq!(alias("frame").map(|(s, _)| s.id), Some("strip"));
-        assert!(alias("islands").is_none(), "Islands has not shipped yet");
+        assert_eq!(
+            alias("floating-bar").map(|(s, p)| (s.id, p)),
+            Some(("card", Edge::Top))
+        );
+        assert_eq!(
+            alias("bottom-bar").map(|(s, p)| (s.id, p)),
+            Some(("card", Edge::Bottom))
+        );
+        assert_eq!(
+            alias("islands").map(|(s, p)| (s.id, p)),
+            Some(("islands", Edge::Top))
+        );
+        assert!(alias("centre-pill").is_none(), "Pill has not shipped yet");
+        assert!(is_reserved("islands") && is_reserved("card"));
         assert!(alias("studio").is_none());
         assert!(!is_reserved("studio"));
     }

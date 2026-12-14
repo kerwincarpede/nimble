@@ -1249,6 +1249,87 @@ mod tests {
     }
 
     #[test]
+    fn card_and_islands_at_the_top_of_a_notched_display_keep_the_camera_clear() {
+        for id in ["card", "islands"] {
+            let mut saved = owner_settings();
+            let macbook = saved.displays.get_mut(MACBOOK).unwrap();
+            macbook.preset = Some(id.into());
+            macbook.layout.clear();
+            let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+            let screen = screen_of(&screens, MACBOOK);
+            assert_eq!(screen.display.bar_preset, id);
+            assert_eq!(
+                screen.display.layout,
+                Layout::Capsules.name(),
+                "{id}: split round the camera"
+            );
+            assert_eq!(
+                screen.display.shape, None,
+                "{id}: no surface over the notch"
+            );
+            assert!(screen.display.notch_width > 0.0);
+            assert_eq!(
+                screen.display.preset,
+                styles::get(id).unwrap().look(&Preset::default())
+            );
+            let mut own = shown(screen);
+            own.sort_unstable();
+            assert_eq!(
+                own,
+                [
+                    "ai",
+                    "battery",
+                    "clock",
+                    "cpu",
+                    "frontApp",
+                    "memory",
+                    "volume",
+                    "workspaces"
+                ],
+                "{id}: the display's own capsules"
+            );
+            assert!(
+                screen.frame.height <= 982.0 - 950.0 + 46.0,
+                "{id}: a capsule row in the menu bar area"
+            );
+
+            saved.displays.get_mut(MACBOOK).unwrap().position = Some("bottom".into());
+            let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+            let bottom = screen_of(&screens, MACBOOK);
+            let shape = bottom
+                .display
+                .shape
+                .as_ref()
+                .expect("a bottom bar draws its shape");
+            assert_eq!(shape.side, "bottom", "{id}");
+            assert_eq!(bottom.display.layout, Layout::Bottom.name());
+        }
+    }
+
+    #[test]
+    fn card_and_islands_draw_their_shape_at_the_top_of_a_display_without_a_notch() {
+        let mut saved = owner_settings();
+        saved.displays.get_mut(HISENSE).unwrap().preset = Some("card".into());
+        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
+        let card = screen_of(&screens, HISENSE);
+        let shape = card.display.shape.as_ref().unwrap();
+        assert_eq!((shape.side, shape.length), ("top", Length::Floating));
+        assert_eq!((shape.thickness, shape.margin, shape.radius), (36, 8, 12));
+        assert_eq!(shape.start, ["workspaces", "frontApp"]);
+        assert!(shape.centre.is_empty());
+        assert_eq!(card.display.preset.cur, "ring");
+        assert!(
+            card.frame.height >= 8.0 + 36.0 + 8.0,
+            "margin, thickness and gap"
+        );
+        saved.displays.get_mut(HISENSE).unwrap().preset = Some("islands".into());
+        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
+        let islands = screen_of(&screens, HISENSE).display.shape.clone().unwrap();
+        assert_eq!((islands.length, islands.radius), (Length::Islands, 17));
+        assert_eq!(islands.centre, ["clock"]);
+    }
+
+    #[test]
     fn nimble_on_a_side_draws_main_s_rail_and_its_workspace_tab() {
         let mut saved = owner_settings();
         let hisense = saved.displays.get_mut(HISENSE).unwrap();

@@ -1304,10 +1304,13 @@ mod tests {
         let external = resolved(&bar, &catalogue, json!({}), kind, size);
         assert_eq!(named(&external), ("rail".into(), Edge::Outer, false));
         let wide = resolved(&bar, &catalogue, json!({}), kind, (5120.0, 1440.0));
+        assert_eq!(named(&wide), ("islands".into(), Edge::Top, false));
+        bar.rules.ultrawide = "centre-pill".into();
+        let wide = resolved(&bar, &catalogue, json!({}), kind, (5120.0, 1440.0));
         assert_eq!(
             named(&wide),
             ("rail".into(), Edge::Outer, false),
-            "Islands has not shipped, so the external rule applies"
+            "Pill has not shipped, so the external rule applies"
         );
         bar.rules.external = "strip:bottom".into();
         let strip = resolved(&bar, &catalogue, json!({}), kind, size);
@@ -1363,9 +1366,21 @@ mod tests {
             "a file sets its own position"
         );
         assert_eq!(
-            pick(json!({"preset": "islands", "layout": ""})),
+            pick(json!({"preset": "centre-pill", "layout": ""})),
             ("nimble".into(), Edge::Top, false),
             "a preset that has not shipped follows the default"
+        );
+        assert_eq!(
+            pick(json!({"preset": "bottom-bar"})),
+            ("card".into(), Edge::Bottom, true)
+        );
+        assert_eq!(
+            pick(json!({"preset": "floating-bar", "position": "bottom"})),
+            ("card".into(), Edge::Bottom, true)
+        );
+        assert_eq!(
+            pick(json!({"preset": "islands"})),
+            ("islands".into(), Edge::Top, true)
         );
         assert_eq!(
             pick(json!({"preset": "", "layout": "rail-left"})),
@@ -1428,7 +1443,7 @@ mod tests {
             &loaded.rules,
             &catalogue,
         );
-        assert_eq!(named(&wide), ("rail".into(), Edge::Outer, false));
+        assert_eq!(named(&wide), ("islands".into(), Edge::Top, false));
         let saved = serde_json::to_value(&loaded).unwrap();
         assert!(saved.get("shared").is_none(), "shared settings are dropped");
         for gone in ["builtIn", "kind", "used", "position"] {
@@ -1779,14 +1794,20 @@ mod tests {
         };
         let all = preset_summaries(&catalogue, false);
         let ids: Vec<_> = all.iter().map(|summary| summary.id.as_str()).collect();
-        assert_eq!(ids, ["nimble", "strip", "rail", "studio"]);
+        assert_eq!(
+            ids,
+            ["nimble", "strip", "rail", "card", "islands", "studio"]
+        );
         let value = serde_json::to_value(&all[2]).unwrap();
         assert_eq!(value["positions"], json!(["left", "right", "outer"]));
         assert_eq!(value["defaultPosition"], "outer");
         assert_eq!(value["source"], "shipped");
         assert_eq!(value["fixedPosition"], false);
         assert_eq!(value["placeable"]["left"], json!({ "ok": true }));
-        let studio = serde_json::to_value(&all[3]).unwrap();
+        let card = serde_json::to_value(&all[3]).unwrap();
+        assert_eq!(card["positions"], json!(["top", "bottom"]));
+        assert_eq!(card["blurb"], "One floating glass card");
+        let studio = serde_json::to_value(&all[5]).unwrap();
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
@@ -1839,7 +1860,7 @@ mod tests {
             assert_eq!(parts.bars[0].display.layout, "capsules");
             assert_eq!(parts.bars[0].display.bar_preset, "nimble");
             let ids: Vec<_> = parts.previews.keys().map(String::as_str).collect();
-            assert_eq!(ids, ["nimble", "rail", "strip"], "{id}");
+            assert_eq!(ids, ["card", "islands", "nimble", "rail", "strip"], "{id}");
             assert!(parts.previews.values().all(|bars| !bars.is_empty()), "{id}");
             assert!(parts.size[0] > 0.0 && parts.size[1] > 0.0);
         }
