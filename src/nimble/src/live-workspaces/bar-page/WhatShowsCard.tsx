@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import Dialog from "../../app/Dialog";
 import { Switch } from "../../app/controls";
 import { Grip, Icon } from "../../app/icons";
@@ -13,6 +13,7 @@ import { CAPSULE_ICON, CAPSULE_NAME, listed } from "./words";
 export const WHAT_SHOWS_HELP = "Drag a handle to move a capsule up, down or to another side, or click it to choose where.";
 const name = (id: CapsuleId) => CAPSULE_NAME[id];
 const DRAG_START = 4;
+const ROOM_FOR_CONFIGURE = 300;
 
 interface Press {
   id: CapsuleId;
@@ -102,6 +103,18 @@ export default function WhatShowsCard({ display, capsules, presetName, onChange,
   const [drag, showDrag] = useState<Drag | null>(null);
   const [menu, setMenu] = useState<CapsuleId | null>(null);
   const [configuring, setConfiguring] = useState(false);
+  const [aiRoom, setAiRoom] = useState(0);
+  const aiRow = useRef<ResizeObserver | null>(null);
+  const watchAi = useCallback((element: HTMLLIElement | null) => {
+    aiRow.current?.disconnect();
+    aiRow.current = null;
+    if (!element || typeof ResizeObserver !== "function") return;
+    aiRow.current = new ResizeObserver(() => setAiRoom(element.clientWidth));
+    aiRow.current.observe(element);
+  }, []);
+  const roomy = aiRoom === 0 || aiRoom >= ROOM_FOR_CONFIGURE;
+  const configure = (labelled: boolean) => <button type="button" className={labelled ? "btn sm" : "icon-btn bp-configure"} aria-label="Configure AI usage"
+    title={labelled ? undefined : "Configure…"} onClick={() => setConfiguring(true)}>{labelled ? "Configure…" : <Icon name="gear" />}</button>;
   const [announce, setAnnounce] = useState("");
   const setDrag = (next: Drag | null) => {
     active.current = next;
@@ -268,7 +281,7 @@ export default function WhatShowsCard({ display, capsules, presetName, onChange,
                 {column.rows.map((row) => {
                   const label = name(row.id);
                   return (
-                    <li key={row.id} data-k={row.id} className={["bp-cap", row.enabled ? "" : "off", drag?.id === row.id ? "dragging" : ""].filter(Boolean).join(" ")}>
+                    <li key={row.id} data-k={row.id} ref={row.id === "ai" ? watchAi : undefined} className={["bp-cap", row.enabled ? "" : "off", drag?.id === row.id ? "dragging" : ""].filter(Boolean).join(" ")}>
                       <span className="menu bp-move">
                         <button type="button" className="bp-grip" aria-label={`Move ${label}`} aria-describedby={`${id}-help`} title={`Move ${label}`}
                           aria-haspopup="menu" aria-expanded={menu === row.id}
@@ -283,9 +296,9 @@ export default function WhatShowsCard({ display, capsules, presetName, onChange,
                         {menu === row.id && <MoveMenu label={`Move ${label}`} items={menuFor(row.id)} onClose={closeMenu} />}
                       </span>
                       <span className="bp-cic" aria-hidden="true"><Icon name={CAPSULE_ICON[row.id]} /></span>
-                      <span className="bp-nm"><span>{label}{row.id === "ai" && <button type="button" className="icon-btn bp-configure" aria-label="Configure AI usage"
-                        title="Configure…" onClick={() => setConfiguring(true)}><Icon name="gear" /></button>}</span>{row.id === "ai" && <small>Uses the network</small>}</span>
-                      <Switch label={`Show ${label} on ${display.name}`} checked={row.enabled} onChange={(enabled) => onChange(row.id, enabled)} />
+                      <span className="bp-nm"><span>{label}{row.id === "ai" && !roomy && configure(false)}</span>{row.id === "ai" && <small>Uses the network</small>}</span>
+                      <span className="bp-acts">{row.id === "ai" && roomy && configure(true)}
+                        <Switch label={`Show ${label} on ${display.name}`} checked={row.enabled} onChange={(enabled) => onChange(row.id, enabled)} /></span>
                     </li>
                   );
                 })}

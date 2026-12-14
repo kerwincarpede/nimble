@@ -12,7 +12,7 @@ export interface ShapeRect {
   radius: number;
 }
 
-export const SHAPE_VIEW: [number, number] = [160, 64];
+export const SHAPE_VIEW: [number, number] = [160, 70];
 
 const [W, H] = SHAPE_VIEW;
 const INSET = 3;
@@ -138,7 +138,7 @@ function nimble(display: BarDisplay, size: [number, number], bar: BarPreview, si
       { kind: "on", along: from + width / 2 - BLOCK - 1, across: 2, length: BLOCK, thick: thick - 4, radius: 1.2 }];
   }
   if (side === "left" || side === "right") {
-    const ids = [...zones.start, ...zones.end].slice(0, Math.floor((H - INSET) / (BLOCK + 3 + GAP)));
+    const ids = [...zones.start, ...zones.end].slice(0, Math.floor((H - INSET * 2) / (BLOCK + 4 + GAP)));
     return ids.map((_, index): Local => ({ kind: "cap", along: INSET + index * (BLOCK + 4 + GAP), across: 1.5, length: BLOCK + 3, thick: thick - 2, radius: (thick - 2) / 2 }));
   }
   const notch = notchSpan(display, size);

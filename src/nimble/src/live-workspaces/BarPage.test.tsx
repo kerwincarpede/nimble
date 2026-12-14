@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import { usage } from "../bar/ai-usage/fixtures";
@@ -465,6 +465,26 @@ describe("the Workspace bar page", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(configure).toHaveFocus();
+  });
+
+  it("labels AI usage's Configure button, and keeps only a gear with the same name when its row is narrow", async () => {
+    backend(ownerSetup());
+    const view = open();
+    const button = within(await capsules(MACBOOK.name)).getByRole("button", { name: "Configure AI usage" });
+    expect(button).toHaveTextContent("Configure…");
+    view.unmount();
+    const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!;
+    Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 240 });
+    vi.stubGlobal("ResizeObserver", class { constructor(private run: (entries: unknown[]) => void) {} observe(target: Element) { this.run([{ target, contentRect: { width: 240, height: 100 } }]); } unobserve() {} disconnect() {} });
+    try {
+      open();
+      const gear = await within(await capsules(MACBOOK.name)).findByRole("button", { name: "Configure AI usage" });
+      await waitFor(() => expect(gear).not.toHaveTextContent("Configure…"));
+      expect(within(await capsules(MACBOOK.name)).getByRole("button", { name: "Configure AI usage" })).toHaveAttribute("title", "Configure…");
+    } finally {
+      Object.defineProperty(Element.prototype, "clientWidth", width);
+      vi.unstubAllGlobals();
+    }
   });
 
   it("leaves out AI usage where this system doesn't draw it", async () => {
