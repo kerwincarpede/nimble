@@ -197,26 +197,27 @@
 .bar-capsules[data-sleeve="split"] .bar-centre::before,
 .bar-capsules[data-sleeve="split"] .bar-centre::after { content: none; }
 
-.bar-capsules .bar-workspace {
+.bar-capsules .bar-workspace,
+.bar-preset .bar-workspace {
   min-width: var(--slot-w, 26px);
   height: var(--slot-h, 22px);
   border-radius: var(--slot-r, 6px);
 }
 
-.bar-capsules[data-marker="ring"] .bar-slot[aria-current] {
+:is(.bar-capsules, .bar-preset)[data-marker="ring"] .bar-slot[aria-current] {
   background: transparent;
   color: var(--bar-ink);
 }
 
-.bar-capsules[data-marker="bar"] .bar-slot[aria-current],
-.bar-capsules[data-marker="dot"] .bar-slot[aria-current] {
+:is(.bar-capsules, .bar-preset)[data-marker="bar"] .bar-slot[aria-current],
+:is(.bar-capsules, .bar-preset)[data-marker="dot"] .bar-slot[aria-current] {
   border-color: transparent;
   background: transparent;
   color: var(--bar-ink);
 }
 
-.bar-capsules[data-marker="bar"] .bar-slot[aria-current]::after,
-.bar-capsules[data-marker="dot"] .bar-slot[aria-current]::after {
+:is(.bar-capsules, .bar-preset)[data-marker="bar"] .bar-slot[aria-current]::after,
+:is(.bar-capsules, .bar-preset)[data-marker="dot"] .bar-slot[aria-current]::after {
   position: absolute;
   bottom: 1px;
   left: calc(50% - 5px);
@@ -227,7 +228,7 @@
   content: "";
 }
 
-.bar-capsules[data-marker="dot"] .bar-slot[aria-current]::after {
+:is(.bar-capsules, .bar-preset)[data-marker="dot"] .bar-slot[aria-current]::after {
   left: calc(50% - 2px);
   width: 4px;
   height: 4px;
@@ -450,28 +451,50 @@
 /* A bar drawn from its preset: one surface (Floating, Full length, Fit to
    content) or three glass groups (Islands), on its own edge. */
 /* The bar's row is its margin and thickness, so a panel opens past it inside
-   the window: below a top bar, above a bottom bar, beside a rail. */
+   the window: below a top bar, above a bottom bar, beside a rail. Everything
+   here keys off the preset's data attributes and look, never the window's
+   older layout class. */
 .workspace-bar.bar-preset {
+  --bar-accent: var(--accent, #8297ff);
+  --bar-on-accent: #0b0c10;
+  --preset-gap: 4px;
+  --preset-pad: max(6px, calc(var(--preset-radius) / 2));
+  --preset-glass: linear-gradient(180deg,
+    rgb(var(--glass-rgb, 18 20 24) / calc(var(--glass-tint, 0.6) * (0.9 + 0.1 * var(--glass-tint, 0.6)))),
+    rgb(var(--glass-rgb, 18 20 24) / var(--glass-tint, 0.6)));
   display: block;
   height: calc(var(--preset-margin) + var(--preset-thickness));
   background: transparent;
-  --preset-glass: linear-gradient(180deg, rgb(var(--glass-rgb, 15 17 31) / calc(var(--glass-tint, 0.6) * .9)), rgb(var(--glass-rgb, 15 17 31) / var(--glass-tint, 0.6)));
 }
+
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset { --bar-on-accent: #fff; }
+}
+
+.bar-preset[data-bar-theme="black"] { --preset-glass: var(--bar-bg); }
 
 .bar-preset-surface,
 .bar-preset-island {
   position: absolute;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-inline: 8px;
+  gap: var(--preset-gap);
+  box-sizing: border-box;
+  padding-inline: var(--preset-pad);
   border-radius: var(--preset-radius);
   background: var(--preset-glass);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / calc(var(--glass-rim, 0.55) * .5)),
-    0 0 0 .5px rgb(255 255 255 / var(--glass-edge, 0.22)),
-    0 10px 24px -10px rgb(0 0 0 / calc(var(--glass-shadow, 0.7) * .6));
+    inset 0 0 0 1px rgb(255 255 255 / calc(var(--glass-edge, 0.22) * (1.2 - var(--glass-tint, 0.6)))),
+    inset 0 1px 0 rgb(255 255 255 / calc(var(--glass-rim, 0.55) * .3)),
+    0 12px 28px -10px rgb(0 0 0 / calc(var(--glass-shadow, 0.7) * .6));
 }
+
+/* A full-length bar is flush with its edge: no shadow, one hairline where it
+   meets the windows. */
+.bar-preset[data-length="full"] .bar-preset-surface { box-shadow: inset 0 -1px 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
+.bar-preset[data-length="full"][data-side="bottom"] .bar-preset-surface { box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
+.bar-preset[data-length="full"][data-side="left"] .bar-preset-surface { box-shadow: inset -1px 0 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
+.bar-preset[data-length="full"][data-side="right"] .bar-preset-surface { box-shadow: inset 1px 0 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
 
 .bar-preset[data-side="top"] .bar-preset-surface,
 .bar-preset[data-side="top"] .bar-preset-island { top: var(--preset-margin); height: var(--preset-thickness); }
@@ -486,6 +509,11 @@
 
 .bar-preset-zone { display: flex; align-items: center; gap: var(--preset-gap, 4px); min-width: 0; }
 .bar-preset-zone:empty { display: none; }
+.bar-preset-surface > .bar-preset-centre {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
 
 /* A preset's capsules group its readings as Nimble's do, so they open, settle
    and divide the same way, but sit flat on the preset's own surface. */
@@ -511,11 +539,8 @@
   content: "";
   pointer-events: none;
 }
-.bar-preset-surface > .bar-preset-centre {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-}
+
+.bar-preset .bar-front-app { font-weight: inherit; }
 
 /* Fit to content: one pill as wide as its capsules, at its alignment. */
 .bar-preset[data-length="fit"] .bar-preset-surface { inset-inline: auto; justify-content: center; }
@@ -525,29 +550,71 @@
 .bar-preset[data-length="fit"][data-align="centre"] .bar-preset-surface { left: 50%; transform: translateX(-50%); }
 
 /* Islands: no bar surface, each zone floats as its own group. */
+.bar-preset[data-length="islands"] { --preset-gap: 6px; }
 .bar-preset[data-length="islands"] .bar-preset-island:has(> .bar-preset-zone:empty) { display: none; }
 .bar-preset[data-length="islands"] .bar-preset-island:nth-child(1) { left: var(--preset-margin); }
 .bar-preset[data-length="islands"] .bar-preset-island:nth-child(2) { left: 50%; transform: translateX(-50%); }
 .bar-preset[data-length="islands"] .bar-preset-island:nth-child(3) { right: var(--preset-margin); }
 
-/* Side bars: the window is the rail; Workspaces run down the top zone. */
+/* Side bars: the window is the rail; Workspaces run down the top zone and
+   each reading stacks its icon over its value. */
+.bar-preset:is([data-side="left"], [data-side="right"]) { --preset-gap: 8px; }
 .bar-preset[data-side="left"] .bar-preset-surface,
 .bar-preset[data-side="right"] .bar-preset-surface {
   inset: 0;
   flex-direction: column;
   justify-content: space-between;
-  padding: 8px 0;
+  padding: 10px 0;
 }
-.bar-preset[data-side="left"] .bar-preset-zone,
-.bar-preset[data-side="right"] .bar-preset-zone { flex-direction: column; }
+.bar-preset[data-side="left"] :is(.bar-preset-zone, .bar-cap),
+.bar-preset[data-side="right"] :is(.bar-preset-zone, .bar-cap) { flex-direction: column; }
 .bar-preset[data-side="left"] .bar-preset-surface > .bar-preset-centre,
 .bar-preset[data-side="right"] .bar-preset-surface > .bar-preset-centre { left: 50%; top: 50%; transform: translate(-50%, -50%); }
 
-.bar-preset-workspaces { display: flex; align-items: center; gap: 4px; }
+.workspace-bar.bar-preset .bar-preset-workspaces { gap: 2px; }
 .bar-preset[data-side="left"] .bar-preset-workspaces,
-.bar-preset[data-side="right"] .bar-preset-workspaces { flex-direction: column; }
-.bar-preset[data-side="left"] .bar-preset-workspaces [aria-current="true"],
-.bar-preset[data-side="right"] .bar-preset-workspaces [aria-current="true"] { min-height: 26px; background: #94a6ff; color: #0b0d1a; }
+.bar-preset[data-side="right"] .bar-preset-workspaces { gap: 4px; }
+.workspace-bar.bar-preset.bar-rail .bar-workspace {
+  width: max(var(--slot-w, 26px), calc(var(--preset-thickness) - 14px));
+  height: calc(var(--slot-h, 22px) + 6px);
+}
+
+/* The current Workspace's marker, from the look: the look's ink as a box or
+   pill, an outline for Ring, the accent for Islands, and on a side bar a soft
+   box with an accent bar on the screen's edge. */
+.bar-preset .bar-workspace { padding-inline: 4px; font-weight: 600; }
+.bar-preset[data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  border-color: transparent;
+  background: var(--bar-ink);
+  color: rgb(var(--glass-rgb, 18 20 24));
+  font-weight: 600;
+}
+.bar-preset[data-length="islands"][data-marker="pill"] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  background: var(--bar-accent);
+  color: var(--bar-on-accent);
+}
+.bar-preset:is([data-side="left"], [data-side="right"])[data-marker="pill"] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  background: color-mix(in oklab, var(--bar-ink) 10%, transparent);
+  color: var(--bar-ink);
+}
+.bar-preset:is([data-side="left"], [data-side="right"])[data-marker="pill"] .bar-slot[aria-current]::before {
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: calc((var(--preset-thickness) - max(var(--slot-w, 26px), calc(var(--preset-thickness) - 14px))) / -2);
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--bar-accent);
+  content: "";
+}
+.bar-preset[data-side="right"][data-marker="pill"] .bar-slot[aria-current]::before {
+  inset-inline: auto calc((var(--preset-thickness) - max(var(--slot-w, 26px), calc(var(--preset-thickness) - 14px))) / -2);
+  border-radius: 2px 0 0 2px;
+}
+.bar-preset:is([data-marker="ring"], [data-marker="bar"], [data-marker="dot"]) :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  background: transparent;
+  color: var(--bar-ink);
+}
+.bar-preset[data-marker="ring"] .bar-slot[aria-current] { box-shadow: inset 0 0 0 1.5px var(--bar-ink); }
 
 /* A fit-to-content side bar: one pill as tall as its capsules. */
 .bar-preset[data-length="fit"][data-side="left"] .bar-preset-surface,
@@ -561,17 +628,19 @@
 .bar-preset[data-length="fit"][data-side="left"] .bar-preset-surface > .bar-preset-centre,
 .bar-preset[data-length="fit"][data-side="right"] .bar-preset-surface > .bar-preset-centre { position: static; transform: none; }
 
-/* Segments: powerline chevrons that alternate two shades along the bar. */
-.bar-preset[data-finish="segments"] .bar-preset-zone { gap: 0; }
+/* Segments: powerline chevrons that alternate two shades of the look's ink
+   over its surface. */
+.bar-preset[data-finish="segments"] .bar-preset-zone,
+.bar-preset[data-finish="segments"] .bar-preset-zone > .bar-cap { gap: 0; }
 .bar-preset[data-finish="segments"] .bar-preset-zone > * {
   padding-inline: 12px;
   align-self: stretch;
   display: flex;
   align-items: center;
-  background: #485887;
+  background: color-mix(in oklab, var(--bar-ink) 24%, rgb(var(--glass-rgb, 18 20 24)));
   clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%);
 }
-.bar-preset[data-finish="segments"] .bar-preset-zone > :nth-child(even) { background: #363e62; }
+.bar-preset[data-finish="segments"] .bar-preset-zone > :nth-child(even) { background: color-mix(in oklab, var(--bar-ink) 12%, rgb(var(--glass-rgb, 18 20 24))); }
 .bar-preset[data-finish="segments"] .bar-preset-surface { padding-inline: 0; }
 
 .workspace-bar.bar-preset.bar-rail {

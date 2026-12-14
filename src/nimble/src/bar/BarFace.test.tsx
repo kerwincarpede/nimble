@@ -184,4 +184,40 @@ describe("Preset bars", () => {
       removeCss();
     }
   });
+
+  it.each([
+    ["Rail", "rail-left", { side: "left", length: "full", thickness: 44, margin: 0, radius: 0 }, {}, "var(--bar-ink)"],
+    ["Strip", "bottom", { side: "bottom", length: "full", thickness: 28, margin: 0, radius: 0 }, {}, "var(--bar-ink)"],
+    ["Islands", "capsules", { side: "top", length: "islands", thickness: 34, radius: 17 }, {}, "var(--bar-accent)"],
+    ["Card", "bottom", { side: "bottom", length: "floating" }, { cur: "ring" }, "rgba(0, 0, 0, 0)"],
+  ] as const)("draws the %s marker from its look, whatever layout the window has", (_, layout, shape, look, background) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");
+    try {
+      const bar = drawPreset(presetState(layout, shape, look));
+      const current = within(bar).getByRole("button", { current: true });
+      const style = getComputedStyle(current);
+      expect(style.backgroundColor).not.toMatch(/94a6ff|rgb\(148, 166, 255\)/i);
+      expect(style.background || style.backgroundColor).toContain(background);
+      expect(style.animation).toContain("bar-current-in");
+      if (look.cur === "ring") expect(style.boxShadow).toContain("var(--bar-ink)");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("grows a preset bar's panel from its capsule and colours segments from the look", () => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");
+    try {
+      const state = presetState("bottom", { side: "bottom", length: "full", finish: "segments", thickness: 28, margin: 0, radius: 0 });
+      const { container } = render(
+        <SampleReadings><BarFace state={state} detail={<section className="bar-panel" role="dialog" aria-label="Panel" />} /></SampleReadings>,
+      );
+      expect(getComputedStyle(screen.getByRole("dialog")).animationName).toBe("bar-panel-from-capsule-up");
+      const segment = container.querySelector<HTMLElement>(".bar-preset-end > :first-child")!;
+      expect(getComputedStyle(segment).background).not.toMatch(/#485887|#363e62/);
+      expect(getComputedStyle(segment).background).toContain("var(--bar-ink)");
+    } finally {
+      removeCss();
+    }
+  });
 });

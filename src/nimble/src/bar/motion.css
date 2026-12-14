@@ -28,7 +28,7 @@
 .bar-cap .bar-slot:active,
 .bar-centre .bar-slot:active { transform: scale(.94); }
 
-.bar-capsules .bar-slot[aria-current] {
+:is(.bar-capsules, .bar-preset) .bar-slot[aria-current] {
   animation: bar-current-in var(--motion-fast) var(--motion-ease);
 }
 
@@ -36,13 +36,16 @@
   from { transform: scale(.92); opacity: .75; }
 }
 
-.bar-capsules .bar-panel {
+:is(.bar-capsules, .bar-preset) .bar-panel {
   --panel-duration: var(--motion-base);
   --panel-ease: var(--motion-spring, var(--motion-ease));
   border-radius: var(--panel-r, 16px);
 }
 
-.bar-capsules[data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule; }
+:is(.bar-capsules, .bar-preset)[data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule; }
+.bar-preset[data-side="bottom"][data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule-up; }
+.bar-preset[data-side="left"][data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule-right; }
+.bar-preset[data-side="right"][data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule-left; }
 
 @keyframes bar-panel-from-capsule {
   from {
@@ -50,6 +53,18 @@
     transform: scale(.9);
     clip-path: inset(0 0 70% 0 round var(--panel-r, 16px));
   }
+}
+
+@keyframes bar-panel-from-capsule-up {
+  from { opacity: 0; transform: scale(.9); clip-path: inset(70% 0 0 0 round var(--panel-r, 16px)); }
+}
+
+@keyframes bar-panel-from-capsule-right {
+  from { opacity: 0; transform: scale(.9); clip-path: inset(0 70% 0 0 round var(--panel-r, 16px)); }
+}
+
+@keyframes bar-panel-from-capsule-left {
+  from { opacity: 0; transform: scale(.9); clip-path: inset(0 0 0 70% round var(--panel-r, 16px)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
