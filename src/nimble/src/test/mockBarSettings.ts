@@ -41,6 +41,24 @@ const STYLES: Record<string, FakeStyle> = {
     zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : "end",
     look: { tint: 100, ptint: 100, capR: 400, slotR: 300, size: 1200, weight: 50000 },
   },
+  card: {
+    summary: shipped({
+      id: "card", name: "Card", blurb: "One floating glass card",
+      positions: ["top", "bottom"], defaultPosition: "top",
+      defaultCapsules: ["workspaces", "frontApp", "cpu", "memory", "battery", "volume", "clock"],
+    }),
+    zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : "end",
+    look: { theme: "glass", ink: "light", tint: 45, ptint: 60, shadow: 90, cur: "ring", capR: 1200, slotR: 800, size: 1300, weight: 50000 },
+  },
+  islands: {
+    summary: shipped({
+      id: "islands", name: "Islands", blurb: "Three glass islands",
+      positions: ["top", "bottom"], defaultPosition: "top",
+      defaultCapsules: ["workspaces", "frontApp", "clock", "cpu", "memory", "volume"],
+    }),
+    zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : id === "clock" ? "centre" : "end",
+    look: { theme: "glass", ink: "auto", tint: 20, ptint: 40, cur: "pill", capR: 1700, slotR: 1100, size: 1300, weight: 55000 },
+  },
   rail: {
     summary: shipped({
       id: "rail", name: "Rail", blurb: "A column down one side",
@@ -189,9 +207,17 @@ function barDisplay(display: FakeDisplay, style: FakeStyle, shows: WhatShows[], 
   };
 }
 
-function shape(side: BarSide, thickness: number, shows: WhatShows[]): BarShape {
+const FLOATING: Record<string, Pick<BarShape, "length" | "thickness" | "margin" | "radius" | "align">> = {
+  card: { length: "floating", thickness: 36, margin: 8, radius: 12, align: "centre" },
+  islands: { length: "islands", thickness: 34, margin: 8, radius: 17, align: "centre" },
+};
+
+function shape(side: BarSide, thickness: number, shows: WhatShows[], floating?: (typeof FLOATING)[string]): BarShape {
   const zone = (name: CapsuleZone) => shows.filter((entry) => entry.enabled && entry.zone === name).map(({ id }) => id);
-  return { side, length: "full", thickness, margin: 0, radius: 0, align: "start", finish: "plain", start: zone("start"), centre: zone("centre"), end: zone("end") };
+  return {
+    side, length: "full", thickness, margin: 0, radius: 0, align: "start", finish: "plain", ...floating,
+    start: zone("start"), centre: zone("centre"), end: zone("end"),
+  };
 }
 
 export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: string, position: BarPosition): BarPreview[] {
@@ -211,6 +237,15 @@ export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: 
       ];
     }
     return [make([0, 0, width, top + SHADOW_BELOW], { layout: "capsules" })];
+  }
+  const floating = FLOATING[style.summary.id];
+  if (floating) {
+    const room = floating.margin + floating.thickness;
+    if (side === "bottom") {
+      return [make([0, height - room - SHADOW_BELOW, width, room + SHADOW_BELOW], { layout: "bottom", shape: shape("bottom", floating.thickness, shows, floating) })];
+    }
+    if (notched) return [make([0, 0, width, top + SHADOW_BELOW], { layout: "capsules" })];
+    return [make([0, 0, width, room + SHADOW_BELOW], { layout: "capsules", shape: shape("top", floating.thickness, shows, floating) })];
   }
   const thickness = style.summary.id === "rail" ? 44 : style.summary.source === "file" ? 32 : 28;
   if (side === "left" || side === "right") {
