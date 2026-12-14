@@ -245,4 +245,14 @@ describe("Preset bars", () => {
       removeCss();
     }
   });
+
+  it("keeps a Rail's middle zone between its ends, so a long column never draws over it", () => {
+    const removeCss = applyCss("src/bar/bar.css");
+    try {
+      const bar = drawPreset(presetState("rail-right", { side: "right", length: "full", thickness: 44, margin: 0, radius: 0, start: ["workspaces"], centre: ["frontApp"] }));
+      expect(getComputedStyle(bar.querySelector(".bar-preset-centre")!).position).toBe("static");
+    } finally {
+      removeCss();
+    }
+  });
 });

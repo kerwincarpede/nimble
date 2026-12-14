@@ -579,7 +579,7 @@
 .bar-preset[data-side="left"] :is(.bar-preset-zone, .bar-cap),
 .bar-preset[data-side="right"] :is(.bar-preset-zone, .bar-cap) { flex-direction: column; }
 .bar-preset[data-side="left"] .bar-preset-surface > .bar-preset-centre,
-.bar-preset[data-side="right"] .bar-preset-surface > .bar-preset-centre { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.bar-preset[data-side="right"] .bar-preset-surface > .bar-preset-centre { position: static; transform: none; }
 
 .workspace-bar.bar-preset .bar-preset-workspaces { gap: 2px; }
 .bar-preset[data-side="left"] .bar-preset-workspaces,
