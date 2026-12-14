@@ -199,7 +199,8 @@ pub(super) fn start(app: &AppHandle) {
 }
 
 /// Shows the app that owns the foreground window. Nimble's own windows,
-/// the bar included, keep the app that was in front before them.
+/// the bar included, keep the app that was in front before them, or show
+/// Nimble when no other app has been in front.
 fn update_front_app(app: &AppHandle) {
     let current = front_app::current_front_app();
     let state = app.state::<State>();
