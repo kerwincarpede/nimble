@@ -14,6 +14,32 @@
   from { opacity: 0; transform: translateY(-6px) scale(.96); }
 }
 
+/* A preset bar's surface fades in under its capsules, which come in from
+   the bar's own edge. */
+.bar-preset[data-intro] :is(.bar-preset-surface, .bar-preset-island) {
+  animation: bar-surface-in var(--motion-base) var(--motion-ease) both;
+}
+
+@keyframes bar-surface-in {
+  from { opacity: 0; }
+}
+
+.bar-preset[data-side="bottom"][data-intro] .bar-cap { animation-name: bar-cap-up; }
+.bar-preset[data-side="left"][data-intro] .bar-cap { animation-name: bar-cap-right; }
+.bar-preset[data-side="right"][data-intro] .bar-cap { animation-name: bar-cap-left; }
+
+@keyframes bar-cap-up {
+  from { opacity: 0; transform: translateY(6px) scale(.96); }
+}
+
+@keyframes bar-cap-right {
+  from { opacity: 0; transform: translateX(-6px) scale(.96); }
+}
+
+@keyframes bar-cap-left {
+  from { opacity: 0; transform: translateX(6px) scale(.96); }
+}
+
 .workspace-bar[data-intro].bar-capsules .bar-centre {
   animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both;
 }
@@ -67,11 +93,17 @@
   from { opacity: 0; transform: scale(.9); clip-path: inset(0 0 0 70% round var(--panel-r, 16px)); }
 }
 
+/* Reduce motion makes every change on every bar instant: Nimble's capsules
+   and sleeve, a preset's surface and islands, panels, and anything inside. */
 @media (prefers-reduced-motion: reduce) {
-  .workspace-bar .bar-cap,
-  .workspace-bar .bar-centre,
-  .workspace-bar .bar-slot,
-  .workspace-bar .bar-panel {
+  .workspace-bar,
+  .workspace-bar * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .workspace-bar *::before,
+  .workspace-bar *::after {
     animation: none !important;
     transition: none !important;
   }
