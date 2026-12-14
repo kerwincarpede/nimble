@@ -220,4 +220,16 @@ describe("Preset bars", () => {
       removeCss();
     }
   });
+
+  it.each([
+    ["macos", 0.45],
+    ["windows", 0.82],
+    ["linux", 0.82],
+  ] as const)("tints Card glass so it reads over any wallpaper on %s", (platform, tint) => {
+    const card = drawPreset(presetState("capsules", { side: "top", length: "floating" }, { theme: "glass", tint: 0.45, cur: "ring" }, platform));
+    expect(card).toHaveAttribute("data-platform", platform);
+    expect(Number(card.style.getPropertyValue("--glass-tint"))).toBe(tint);
+    const strip = drawPreset(presetState("full", { side: "top", length: "full" }, { tint: 1 }, platform));
+    expect(strip.style.getPropertyValue("--glass-tint")).toBe("1");
+  });
 });

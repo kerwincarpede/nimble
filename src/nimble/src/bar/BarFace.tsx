@@ -21,6 +21,9 @@ const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreW
 
 const WING_RADIUS = 11;
 
+/** The least tint that keeps a glass preset readable without native blur. */
+const READABLE_TINT = 0.82;
+
 export interface BarFaceActions {
   cpu: (event: React.MouseEvent<HTMLButtonElement>) => void;
   memory: (event: React.MouseEvent<HTMLButtonElement>) => void;
@@ -275,15 +278,20 @@ export function BarFace({
       </div>
     );
     const zones = withCup(shape).map(([ids, name]) => zone(ids, name));
+    const platform = state.platform ?? "macos";
+    // Only macOS draws native glass behind the surface; elsewhere the CSS
+    // tint alone has to keep the readings legible over any wallpaper.
+    const readable = platform !== "macos" && preset.theme === "glass" && preset.tint < READABLE_TINT;
     const shapeStyle = {
       ...geometry,
       "--preset-thickness": `${shape.thickness}px`,
       "--preset-margin": `${shape.margin}px`,
       "--preset-radius": `${shape.radius}px`,
+      ...(readable ? { "--glass-tint": String(READABLE_TINT) } : {}),
     } as CSSProperties;
     return (
       <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle}
-        data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish}
+        data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {!rail && layoutChange}
