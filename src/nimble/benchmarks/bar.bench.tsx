@@ -121,3 +121,62 @@ test("Rail preset glides its marker through a Workspace switch", async ({ bench 
     await unmount();
   }
 });
+
+/** A Pill at the top of the main display: one fitted surface that reports where it is drawn, and a dot that slides. */
+function pillState(revision = 1, focused = 0): BarState {
+  const state = barState(revision, focused);
+  const shape: BarShape = {
+    side: "top", length: "fit", thickness: 32, margin: 6, radius: 16, align: "centre", finish: "plain",
+    start: [], centre: ["workspaces", "clock", "ai"], end: [],
+  };
+  return {
+    ...state,
+    display: {
+      ...state.display, layout: "capsules", notchWidth: 0, notchHeight: 0, shape,
+      widgets: shape.centre.map((id) => ({ id, enabled: true })),
+      preset: storedPreset({ ...DEFAULT_PRESET, ink: "light", tint: 0.76, cur: "dot", weight: 600, effects: "morph" }),
+    },
+  };
+}
+
+function mockPill() {
+  mockWindows("bar-main");
+  mockCommands({
+    bar_state: () => pillState(),
+    bar_parts_place: () => null,
+    system_reading: () => systemReading,
+    device_reading: () => deviceReading,
+  });
+}
+
+test("Pill preset render", async ({ bench }) => {
+  mockPill();
+  await mount();
+  expect(document.querySelector(".bar-preset[data-length='fit'][data-effects='morph']")).not.toBeNull();
+  await unmount();
+
+  await bench("bar/pill-200", { beforeEach: mockPill, afterEach: unmount }, mount).run();
+});
+
+test("Pill preset slides its dot through a Workspace switch", async ({ bench }) => {
+  const original = Element.prototype.animate;
+  Element.prototype.animate = animate;
+  mockPill();
+  await mount();
+  let revision = 1;
+  const switchAndBack = async () => {
+    for (const focused of [1, 0]) {
+      revision += 1;
+      await act(() => emit(BAR_STATE_EVENT, pillState(revision, focused)));
+    }
+  };
+  await switchAndBack();
+  expect(current()).toContain("Workspace Workspace 1");
+
+  try {
+    await bench("bar/pill-switch", switchAndBack).run();
+  } finally {
+    Element.prototype.animate = original;
+    await unmount();
+  }
+});
