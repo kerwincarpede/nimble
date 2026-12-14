@@ -125,14 +125,18 @@ function BatteryDetails() {
   const shown = health === undefined ? [] : facts.filter((fact) => fact.value !== null);
   if (shown.length === 0) return null;
   return (
-    <dl className="bar-device-facts">
-      {shown.map(({ name, value, extra, condition }) => (
-        <div key={name}>
-          <dt>{name}</dt>
-          <dd data-condition={condition}>{value}{extra}</dd>
-        </div>
-      ))}
-    </dl>
+    <>
+      {/* Only Ember shows the heading; the other themes hide it. */}
+      <h3 className="bar-device-facts-heading">Health</h3>
+      <dl className="bar-device-facts">
+        {shown.map(({ name, value, extra, condition }) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd data-condition={condition}>{value}{extra}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 

@@ -260,7 +260,10 @@ it("draws an unlimited limit as Unlimited with no balance", async () => {
   panel();
   const meter = await screen.findByRole("img", { name: "Completions: unlimited" });
   expect(meter).toHaveTextContent("Unlimited");
-  expect(meter.closest("li")?.querySelector(".bar-ai-limit-name")).toHaveTextContent(/^Completions$/);
+  const name = meter.closest("li")?.querySelector(".bar-ai-limit-name");
+  expect(name?.firstChild).toHaveTextContent(/^Completions$/);
+  // Ember names it "Completions Unlimited"; the tag is hidden elsewhere.
+  expect(name?.querySelector(".bar-ai-limit-unlimited")).toHaveTextContent("Unlimited");
   expect(meter.closest("li")?.querySelector("strong")).toHaveTextContent("—");
   expect(screen.queryByText("100%")).not.toBeInTheDocument();
 });

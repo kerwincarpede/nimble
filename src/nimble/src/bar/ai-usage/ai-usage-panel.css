@@ -147,6 +147,9 @@
   font-style: normal;
 }
 
+/* Only Ember names an unlimited limit "Completions Unlimited". */
+.bar-ai-limit-name em.bar-ai-limit-unlimited { display: none; }
+
 .bar-ai-limit > strong {
   color: var(--ai-colour);
   font-weight: 620;

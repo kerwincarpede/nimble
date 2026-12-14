@@ -197,6 +197,30 @@ fn bindings(config: &ShortcutConfig, service: bool) -> Result<Bindings, String> 
     Ok(out)
 }
 
+/// The direct key that really runs Choose Workspace layout, as written in the
+/// configuration, or nothing when none does (a key the system keeps, or one
+/// turned into Cycle layout on macOS, does not count).
+pub(super) fn choose_layout_chord(config: &ShortcutConfig) -> Option<String> {
+    let active = bindings(config, false).ok()?;
+    config.direct.iter().find_map(|(chord, value)| {
+        let ShortcutValue::Command(text) = value else {
+            return None;
+        };
+        if Action::parse(text.trim()) != Some(Action::ChooseLayout) {
+            return None;
+        }
+        let key = parse(chord).ok()?;
+        if reserved(Platform::current(), key) {
+            return None;
+        }
+        matches!(
+            active.get(&key.id()),
+            Some((_, Binding::Window(Action::ChooseLayout)))
+        )
+        .then(|| chord.clone())
+    })
+}
+
 fn standing(config: &ShortcutConfig) -> Bindings {
     let mut out = Bindings::new();
     let mut taken = BTreeSet::new();
@@ -1210,6 +1234,20 @@ mod tests {
 
     fn direct(value: serde_json::Value) -> ShortcutConfig {
         serde_json::from_value(serde_json::json!({ "direct": value })).unwrap()
+    }
+
+    #[test]
+    fn the_layout_hint_names_only_a_key_that_runs_choose_layout() {
+        let config = direct(serde_json::json!({"Alt+Shift+T": "choose-layout"}));
+        assert_eq!(choose_layout_chord(&config).as_deref(), Some("Alt+Shift+T"));
+        assert_eq!(choose_layout_chord(&direct(serde_json::json!({}))), None);
+        let alt_t = direct(serde_json::json!({"Alt+T": "choose-layout"}));
+        let expected = (!cfg!(target_os = "macos")).then_some("Alt+T");
+        assert_eq!(choose_layout_chord(&alt_t).as_deref(), expected);
+        let cycled = direct(serde_json::json!({
+            "Alt+T": "choose-layout", "Alt+Shift+L": "cycle-layout"
+        }));
+        assert_eq!(choose_layout_chord(&cycled).as_deref(), Some("Alt+T"));
     }
 
     fn toggles(keys: &Bindings) -> Vec<String> {

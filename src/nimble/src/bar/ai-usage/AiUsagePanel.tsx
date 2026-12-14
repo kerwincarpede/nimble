@@ -16,7 +16,7 @@ function LimitRow({ limit, index }: { limit: AiLimit; index: number }) {
   if (UNLIMITED.test(limit.name)) {
     return (
       <li className="bar-ai-limit" data-unlimited>
-        <span className="bar-ai-limit-name" title={name.replace(UNLIMITED, "")}>{limit.name.replace(UNLIMITED, "")}</span>
+        <span className="bar-ai-limit-name" title={name.replace(UNLIMITED, "")}>{limit.name.replace(UNLIMITED, "")}<em className="bar-ai-limit-unlimited">Unlimited</em></span>
         <div className="bar-ai-meter" role="img" aria-label={`${name.replace(UNLIMITED, "")}: unlimited`}><span className="bar-ai-unlimited">Unlimited</span></div>
         <strong>—</strong>
         <span className="bar-ai-reset" />

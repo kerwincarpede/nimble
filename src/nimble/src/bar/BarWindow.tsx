@@ -16,6 +16,7 @@ import { SystemReadings } from "./system/SystemWidget";
 import { keepUnchanged } from "./keepUnchanged";
 import { widgetGroups } from "./widgets";
 import { presetValues } from "./preset";
+import { themeOf } from "./themes/themes";
 import { useGlass } from "./glass";
 import { closeIntoCapsule, useMarkerGlide } from "./barMotion";
 import { partsKey, useDrawnParts } from "./parts";
@@ -454,6 +455,7 @@ function Bar() {
         onSwitch={switchFromOverview}
         onLayout={(name, layout) => run(barSetWorkspaceLayout(name, layout))}
         focusLayout={focusLayout}
+        theme={themeOf(activeState.display.preset?.skin)?.id ?? null}
       />
     </Suspense>
   );

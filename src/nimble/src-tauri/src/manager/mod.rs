@@ -858,15 +858,7 @@ impl Manager {
         let tiler = self.tiler.lock().unwrap();
         let config = &effective(&state.tiling_config, "", screens, &known);
         let mut keys = std::collections::BTreeMap::new();
-        let layout_chord = config
-            .shortcuts
-            .direct
-            .iter()
-            .find(|(_, binding)| {
-                matches!(binding, ShortcutValue::Command(text)
-                    if Action::parse(text) == Some(Action::ChooseLayout))
-            })
-            .map(|(chord, _)| chord.clone());
+        let layout_chord = shortcuts::choose_layout_chord(&config.shortcuts);
         for (chord, binding) in &config.shortcuts.direct {
             if let ShortcutValue::Command(text) = binding
                 && let Some(command) = DeskCommand::parse(text)

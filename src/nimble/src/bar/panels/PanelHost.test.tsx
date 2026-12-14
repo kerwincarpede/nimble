@@ -1,5 +1,5 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mockCommands } from "../../test/mockCommands";
 import { AiUsageReadings } from "../ai-usage/AiUsageWidget";
@@ -87,19 +87,41 @@ it("tells the window where the card sits under its widget", async () => {
 });
 
 it.each([
-  ["Alt+Shift+T", "⌥⇧T"],
-  [null, null],
-] as const)("shows the Choose Workspace layout key %s in the Overview header, and nothing without one", async (chord, label) => {
+  ["Alt+Shift+T", "ember", "⌥⇧T"],
+  [null, "monolith", null],
+  ["Alt+Shift+T", null, null],
+] as const)("shows the Choose Workspace layout key %s in the %s Overview header, and nothing without a key or a theme", async (chord, theme, label) => {
   mockCommands({ bar_panel_fit: () => null });
   const overview = {
     layoutChord: chord,
     displays: [{ id: "local", name: "Retina", workspaces: [{ name: "Code", showing: true, windows: 1, chord: null, tiles: [], layout: "tiles" as const }] }],
   };
   render(
-    <PanelHost panel={{ ...panel, id: "overview", overview }} displayId="local" layout="capsules" platform="macos" trigger={null} onSwitch={() => {}} />,
+    <PanelHost panel={{ ...panel, id: "overview", overview }} displayId="local" layout="capsules" platform="macos" trigger={null} onSwitch={() => {}} theme={theme} />,
   );
   const dialog = await screen.findByRole("dialog", { name: "Workspaces overview" });
   const header = dialog.querySelector(".bar-panel-header")!;
   if (label) expect(header).toHaveTextContent(`Layout ${label}`);
   else expect(header.querySelector(".bar-overview-layout-key")).toBeNull();
+});
+
+it.each([
+  [false, "Now: Tiles (default)", false],
+  [true, "Now: Tiles", true],
+])("labels Ember's layout picker for the current Workspace (override %s)", async (override, status, restore) => {
+  mockCommands({ bar_panel_fit: () => null });
+  const overview = {
+    displays: [{ id: "local", name: "Retina", workspaces: [
+      { name: "Code", showing: true, windows: 1, chord: null, tiles: [], layout: "tiles" as const, layoutOverride: override },
+    ] }],
+  };
+  render(
+    <PanelHost panel={{ ...panel, id: "overview", overview }} displayId="local" layout="capsules" platform="macos" trigger={null}
+      onSwitch={() => {}} onLayout={() => {}} theme="ember" />,
+  );
+  const picker = await screen.findByRole("group", { name: "Layout for Code" });
+  expect(within(picker).getByRole("button", { name: "Tiles" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("Layout for Code")).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent(status);
+  expect(screen.queryByRole("button", { name: "Use default layout" }) !== null).toBe(restore);
 });

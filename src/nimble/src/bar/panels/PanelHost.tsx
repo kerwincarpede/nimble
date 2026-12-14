@@ -5,6 +5,7 @@ import { barPanelFit, barPanelPlace, type BarLayout, type BarPanel, type BarPane
 import { PanelHeader } from "./PanelHeader";
 import { PanelTitleContext } from "./titleContext";
 import { MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "../barMotion";
+import type { ThemeId } from "../themes/themes";
 import "./panels.css";
 
 export interface PanelHostProps {
@@ -16,6 +17,8 @@ export interface PanelHostProps {
   onSwitch: (name: string) => void;
   focusLayout?: boolean;
   onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
+  /** The display's theme, when it has one; the six original themes pass nothing. */
+  theme?: ThemeId | null;
 }
 
 const keepsFocus = new Set<BarPanelId>(["overview", "volume", "clock", "battery"]);
@@ -126,10 +129,10 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
 }
 
 const OverviewPanel = lazy(() => import("./Overview").then(({ Overview, LayoutKey }) => ({
-  default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, focusLayout }: PanelHostProps) => (
+  default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, focusLayout, theme }: PanelHostProps) => (
     <PanelFrame panel={panel} layout={layout} trigger={trigger} title="Workspaces overview" showHeader
-      headerEnd={<LayoutKey chord={panel.overview?.layoutChord ?? null} platform={platform ?? "macos"} />}>
-      <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />
+      headerEnd={theme && <LayoutKey chord={panel.overview?.layoutChord ?? null} platform={platform ?? "macos"} />}>
+      <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} theme={theme} />
     </PanelFrame>
   ),
 })));
