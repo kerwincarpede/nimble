@@ -199,7 +199,7 @@ describe("Preset bars", () => {
       expect(style.backgroundColor).not.toMatch(/94a6ff|rgb\(148, 166, 255\)/i);
       expect(style.background || style.backgroundColor).toContain(background);
       expect(style.animation).toContain("bar-current-in");
-      if (look.cur === "ring") expect(style.boxShadow).toContain("var(--bar-ink)");
+      if ("cur" in look) expect(style.boxShadow).toContain("var(--bar-ink)");
     } finally {
       removeCss();
     }

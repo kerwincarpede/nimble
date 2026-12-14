@@ -197,5 +197,5 @@ it("reports a Card bar's surface to the native glass", async () => {
   await screen.findByRole("button", { name: "Workspace Code" });
   await flush();
   const rects = calls.filter(({ cmd }) => cmd === "bar_glass_update").map(({ payload }) => (payload as { rects: unknown[] }).rects);
-  expect(rects.at(-1)).toEqual([{ x: 8, y: 8, width: 1496, height: 36, radius: 0, topRadius: 0, alpha: 1 }]);
+  expect(rects[rects.length - 1]).toEqual([{ x: 8, y: 8, width: 1496, height: 36, radius: 0, topRadius: 0, alpha: 1 }]);
 });
