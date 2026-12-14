@@ -188,7 +188,9 @@ describe("Preset bars", () => {
   it.each([
     ["Rail", "rail-left", { side: "left", length: "full", thickness: 44, margin: 0, radius: 0 }, {}, "var(--bar-ink)"],
     ["Strip", "bottom", { side: "bottom", length: "full", thickness: 28, margin: 0, radius: 0 }, {}, "var(--bar-ink)"],
-    ["Islands", "capsules", { side: "top", length: "islands", thickness: 34, radius: 17 }, {}, "var(--bar-accent)"],
+    ["Islands", "capsules", { side: "top", length: "islands", thickness: 34, radius: 17 }, { curFill: "accent" }, "var(--bar-accent)"],
+    ["an ink-filled island", "capsules", { side: "top", length: "islands", thickness: 34, radius: 17 }, {}, "var(--bar-ink)"],
+    ["an accent-filled Strip", "full", { side: "top", length: "full", thickness: 28, margin: 0, radius: 0 }, { curFill: "accent" }, "var(--bar-accent)"],
     ["Card", "bottom", { side: "bottom", length: "floating" }, { cur: "ring" }, "rgba(0, 0, 0, 0)"],
   ] as const)("draws the %s marker from its look, whatever layout the window has", (_, layout, shape, look, background) => {
     const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");

@@ -3,6 +3,7 @@ export type PresetGroup = "grouped" | "separate" | "tray" | "tabs";
 export type PresetSleeve = "black" | "glass" | "split";
 export type PresetInk = "auto" | "light" | "dark";
 export type PresetMarker = "pill" | "ring" | "bar" | "dot";
+export type PresetMarkerFill = "ink" | "accent";
 export type PresetFont = "geist" | "inter" | "sf";
 export type PresetFigures = "tabular" | "proportional";
 export type PresetOpen = "grow" | "drop";
@@ -41,6 +42,7 @@ export interface PresetValues {
   slotH: number;
   slotR: number;
   cur: PresetMarker;
+  curFill: PresetMarkerFill;
   extH: number;
   extCam: boolean;
   font: PresetFont;
@@ -69,7 +71,7 @@ export const DEFAULT_PRESET: PresetValues = {
   theme: "glass", group: "grouped", sleeve: "black", ink: "auto",
   blur: 32, tint: 0.2, sat: 1.45, rim: 0.55, edgeA: 0.22, shadow: 0.7, spec: 0.5, pblur: 40, ptint: 0.2,
   capH: 32, capR: 10, gap: 6, capPad: 3, itemGap: 3, inset: 6, edge: 28, dividers: true, panelR: 16,
-  flare: 10, sleeveR: 12, sleevePad: 7, camPad: 8, slot: 26, slotH: 22, slotR: 6, cur: "pill", extH: 32, extCam: false,
+  flare: 10, sleeveR: 12, sleevePad: 7, camPad: 8, slot: 26, slotH: 22, slotR: 6, cur: "pill", curFill: "ink", extH: 32, extCam: false,
   font: "geist", size: 13, weight: 500, tracking: 0, nums: "tabular",
   speed: 1.5, bounce: 1, stagger: 40, open: "grow", sweep: true, intro: true,
   railAlign: "centre", wsPlace: "notch", capAlign: "edges",
@@ -105,6 +107,7 @@ export const PRESET_SECTIONS: { title: string; fields: PresetField[] }[] = [
     choice("wsPlace", "Workspaces", [["notch", "At the notch"], ["auto", "Left if no notch"], ["left", "Left"]]),
     choice("sleeve", "Notch", [["black", "Black"], ["glass", "Glass"], ["split", "Split"]]),
     choice("cur", "Current", [["pill", "Pill"], ["ring", "Ring"], ["bar", "Bar"], ["dot", "Dot"]]),
+    choice("curFill", "Current fill", [["ink", "Text colour"], ["accent", "Accent"]]),
     slider("flare", "Top flare", 0, 18, 1, "pt"),
     slider("sleeveR", "Bottom radius", 2, 22, 1, "pt"),
     slider("sleevePad", "Side padding", 0, 24, 1, "pt"),

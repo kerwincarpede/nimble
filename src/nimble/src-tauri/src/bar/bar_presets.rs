@@ -363,6 +363,7 @@ seconds = true
 font = "mono"
 theme = "black"
 cur = "ring"
+curFill = "glitter"
 "#,
         );
         let catalogue = load(folder.path());
@@ -377,6 +378,10 @@ cur = "ring"
         assert_eq!(studio.preset.style.font, "mono");
         assert_eq!(studio.preset.style.theme, "black");
         assert_eq!(studio.preset.style.cur, "ring");
+        assert_eq!(
+            studio.preset.style.cur_fill, "glitter",
+            "an unknown marker fill still loads; the bar draws it as ink"
+        );
         assert_eq!(studio.preset.style.size, Preset::default().size);
     }
 

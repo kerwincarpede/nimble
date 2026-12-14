@@ -625,7 +625,7 @@
   color: rgb(var(--glass-rgb, 18 20 24));
   font-weight: 600;
 }
-.bar-preset[data-length="islands"][data-marker="pill"] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+.bar-preset[data-marker-fill="accent"] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
   background: var(--bar-accent);
   color: var(--bar-on-accent);
 }

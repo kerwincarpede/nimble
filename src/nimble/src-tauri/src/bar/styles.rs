@@ -101,9 +101,12 @@ fn strip_look(_: &Preset) -> Preset {
         tint: 100,
         ptint: 100,
         cap_r: 400,
+        slot: 2200,
+        slot_h: 2000,
         slot_r: 300,
         size: 1200,
         weight: 50000,
+        dividers: false,
         ..Preset::default()
     }
 }
@@ -113,6 +116,7 @@ fn rail_look(_: &Preset) -> Preset {
         tint: 96,
         ptint: 100,
         size: 1200,
+        dividers: false,
         ..Preset::default()
     }
 }
@@ -120,14 +124,15 @@ fn rail_look(_: &Preset) -> Preset {
 fn card_look(_: &Preset) -> Preset {
     Preset {
         ink: "light".into(),
-        tint: 45,
-        ptint: 60,
+        tint: 60,
+        ptint: 70,
         shadow: 90,
         cur: "ring".into(),
         cap_r: 1200,
         slot_r: 800,
         size: 1300,
         weight: 50000,
+        dividers: false,
         ..Preset::default()
     }
 }
@@ -137,10 +142,14 @@ fn islands_look(_: &Preset) -> Preset {
         tint: 20,
         ptint: 40,
         cur: "pill".into(),
+        cur_fill: "accent".into(),
         cap_r: 1700,
-        slot_r: 1100,
+        slot: 2400,
+        slot_h: 2400,
+        slot_r: 1200,
         size: 1300,
         weight: 55000,
+        dividers: false,
         ..Preset::default()
     }
 }
@@ -431,7 +440,8 @@ mod tests {
         assert_eq!(look.theme, "glass", "never the saved global look");
         assert_eq!(
             (look.cur.as_str(), look.tint, look.weight),
-            ("ring", 45, 50000)
+            ("ring", 60, 50000),
+            "dark glass that reads over any wallpaper"
         );
         assert_eq!(look.size, 1300);
         let bar = card.bar(Edge::Bottom, &all());
@@ -445,6 +455,12 @@ mod tests {
         let look = islands.look(&active);
         assert_eq!(look.theme, "glass");
         assert_eq!((look.cur.as_str(), look.weight), ("pill", 55000));
+        assert_eq!(look.tint, 20, "light glass");
+        assert_eq!(
+            (look.cur_fill.as_str(), look.slot, look.slot_h, look.slot_r),
+            ("accent", 2400, 2400, 1200),
+            "a round accent marker, 24 by 24"
+        );
         let bar = islands.bar(Edge::Top, &all());
         assert_eq!(
             (bar.length, bar.thickness, bar.radius),
@@ -455,6 +471,27 @@ mod tests {
         assert_eq!(bar.end, ["cpu", "memory", "ai", "battery", "volume"]);
         assert!(!islands.shows_by_default("ai"), "AI usage stays opt-in");
         assert!(!islands.shows_by_default("battery"));
+    }
+
+    #[test]
+    fn only_nimble_draws_dividers_and_only_islands_fills_its_marker_with_the_accent() {
+        let active = Preset::default();
+        for style in shipped() {
+            let look = style.look(&active);
+            assert_eq!(look.dividers, style.id == NIMBLE, "{}", style.id);
+            let fill = if style.id == "islands" {
+                "accent"
+            } else {
+                "ink"
+            };
+            assert_eq!(look.cur_fill, fill, "{}", style.id);
+        }
+        let strip = get("strip").unwrap().look(&active);
+        assert_eq!(
+            (strip.slot, strip.slot_h),
+            (2200, 2000),
+            "Strip's box keeps the design's size at any thickness"
+        );
     }
 
     #[test]

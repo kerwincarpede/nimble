@@ -37,6 +37,9 @@ pub struct Preset {
     pub slot_h: i32,
     pub slot_r: i32,
     pub cur: String,
+    /// What fills the current Workspace's marker: `ink` or `accent`. The
+    /// bar draws any other value as ink.
+    pub cur_fill: String,
     pub ext_h: i32,
     pub ext_cam: bool,
     pub font: String,
@@ -114,6 +117,7 @@ impl Default for Preset {
             slot_h: h(22),
             slot_r: h(6),
             cur: "pill".into(),
+            cur_fill: "ink".into(),
             ext_h: h(32),
             ext_cam: false,
             font: "geist".into(),
@@ -164,6 +168,7 @@ mod tests {
         studio["edge"] = json!(28);
         studio["inset"] = json!(6);
         studio["capAlign"] = json!("edges");
+        studio["curFill"] = json!("ink");
         let ours = serde_json::to_value(Preset::default()).unwrap();
         let studio = studio.as_object().unwrap();
         let ours = ours.as_object().unwrap();

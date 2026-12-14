@@ -39,7 +39,7 @@ const STYLES: Record<string, FakeStyle> = {
       defaultCapsules: ["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
     }),
     zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : "end",
-    look: { tint: 100, ptint: 100, capR: 400, slotR: 300, size: 1200, weight: 50000 },
+    look: { tint: 100, ptint: 100, capR: 400, slot: 2200, slotH: 2000, slotR: 300, size: 1200, weight: 50000, dividers: false },
   },
   card: {
     summary: shipped({
@@ -48,7 +48,7 @@ const STYLES: Record<string, FakeStyle> = {
       defaultCapsules: ["workspaces", "frontApp", "cpu", "memory", "battery", "volume", "clock"],
     }),
     zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : "end",
-    look: { theme: "glass", ink: "light", tint: 45, ptint: 60, shadow: 90, cur: "ring", capR: 1200, slotR: 800, size: 1300, weight: 50000 },
+    look: { theme: "glass", ink: "light", tint: 60, ptint: 70, shadow: 90, cur: "ring", capR: 1200, slotR: 800, size: 1300, weight: 50000, dividers: false },
   },
   islands: {
     summary: shipped({
@@ -57,7 +57,7 @@ const STYLES: Record<string, FakeStyle> = {
       defaultCapsules: ["workspaces", "frontApp", "clock", "cpu", "memory", "volume"],
     }),
     zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : id === "clock" ? "centre" : "end",
-    look: { theme: "glass", ink: "auto", tint: 20, ptint: 40, cur: "pill", capR: 1700, slotR: 1100, size: 1300, weight: 55000 },
+    look: { theme: "glass", ink: "auto", tint: 20, ptint: 40, cur: "pill", curFill: "accent", capR: 1700, slot: 2400, slotH: 2400, slotR: 1200, size: 1300, weight: 55000, dividers: false },
   },
   rail: {
     summary: shipped({
@@ -66,7 +66,7 @@ const STYLES: Record<string, FakeStyle> = {
       defaultCapsules: ["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
     }),
     zone: (id) => id === "workspaces" ? "start" : id === "frontApp" ? "centre" : "end",
-    look: { tint: 96, ptint: 100, size: 1200 },
+    look: { tint: 96, ptint: 100, size: 1200, dividers: false },
   },
 };
 
