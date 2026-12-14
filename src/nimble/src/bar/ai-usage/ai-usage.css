@@ -97,3 +97,107 @@
 .bar-ai-monogram { display: inline-grid; place-items: center; border-radius: 3px; background: color-mix(in oklab, currentColor 18%, transparent); font-size: 9px; font-weight: 700; }
 .bar-rail .bar-slot.bar-ai-providers { height: auto; padding-block: 4px; gap: 4px; }
 .bar-rail .bar-ai-provider-balance { flex-direction: column; gap: 1px; font-size: 10px; }
+
+/* "AI usage, rethought": an amber arrow flags a limit likely to run out
+   before it resets, and the lowest balance hints when it resets. */
+.bar-ai-behind {
+  margin-inline-end: 2px;
+  color: var(--warn, #f4a95c);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+/* The ring keeps the 30% and 10% thresholds; behind pace is a pip on the
+   ring at the even-pace point and the amber arrow, never an amber ring. */
+.bar-ai-pip { fill: var(--warn, #f4a95c); stroke: none; }
+/* By provider: a thin health bar under each account. */
+.bar-ai-provider-balance { position: relative; }
+.bar-ai-health {
+  position: absolute;
+  inset-inline: 2px;
+  bottom: -3px;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in oklab, var(--bar-ink) 18%, transparent);
+  overflow: hidden;
+}
+.bar-ai-health > i { display: block; height: 100%; background: var(--bar-ink); }
+.bar-ai-provider-balance[data-tone="warn"] .bar-ai-health > i { background: var(--warn); }
+.bar-ai-provider-balance[data-tone="bad"] .bar-ai-health > i { background: var(--bad); }
+/* A 429 wait shows a clock, a lost sign-in slashes the mark, and an error
+   reads in the bad tone, so none of them looks merely stale. */
+.bar-ai-provider-balance:is([data-state="waiting"], [data-state="signin"], [data-state="error"]) { opacity: 1; }
+.bar-ai-provider-balance[data-state="signin"] .bar-ai-mark,
+.bar-ai-provider-balance[data-state="signin"] .bar-ai-monogram { opacity: 0.55; }
+.bar-ai-provider-balance[data-state="signin"]::before,
+.bar-ai-reading[data-state="signin"]::before {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 16px;
+  height: 1.5px;
+  background: currentColor;
+  transform: translateY(-50%) rotate(-45deg);
+  content: "";
+}
+.bar-ai-reading[data-state="signin"] { position: relative; }
+.bar-ai-provider-balance[data-state="waiting"] .bar-ai-value::after,
+.bar-ai-reading[data-state="waiting"] .bar-ai-value::after {
+  margin-inline-start: 3px;
+  content: "◷";
+  color: var(--warn, #f4a95c);
+}
+.bar-ai-provider-balance[data-state="error"] .bar-ai-value,
+.bar-ai-reading[data-state="error"] .bar-ai-value { color: var(--bad, #ff7f88); }
+/* A 429 wait dots the empty track; the arc keeps the last reading. */
+.bar-ai-reading[data-state="waiting"] .bar-ai-track { stroke-dasharray: 1 2; }
+.bar-ai-hint {
+  margin-inline-start: 4px;
+  color: var(--bar-ink-muted, currentColor);
+  font-size: 0.85em;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.bar-ai-name { margin-inline-end: 4px; }
+/* Narrow displays and rails keep the reading and drop the extras. */
+.workspace-bar:is(.bar-narrow, .bar-rail, [data-narrow]) :is(.bar-ai-hint, .bar-ai-name, .bar-ai-health) { display: none; }
+.workspace-bar.bar-rail .bar-ai-behind { margin: 0; font-size: 10px; }
+
+/* The +N cue for accounts the bar has no room for. */
+.bar-ai-more {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in oklab, currentColor 14%, transparent);
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* State marks stay legible at bar size: a warn clock badge for a 429
+   wait, a warn slash for a lost sign-in, a bad "!" badge for an error. */
+.bar-ai-provider-balance[data-state="waiting"] .bar-ai-value::after,
+.bar-ai-reading[data-state="waiting"] .bar-ai-value::after,
+.bar-ai-provider-balance[data-state="error"] .bar-ai-value::after,
+.bar-ai-reading[data-state="error"] .bar-ai-value::after {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 13px;
+  block-size: 13px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--warn, #f4a95c) 22%, transparent);
+  color: var(--warn, #f4a95c);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: -2px;
+}
+.bar-ai-provider-balance[data-state="error"] .bar-ai-value::after,
+.bar-ai-reading[data-state="error"] .bar-ai-value::after {
+  background: color-mix(in oklab, var(--bad, #ff7f88) 22%, transparent);
+  color: var(--bad, #ff7f88);
+  content: "!";
+}
+.bar-ai-provider-balance[data-state="signin"]::before,
+.bar-ai-reading[data-state="signin"]::before { height: 2px; background: var(--warn, #f4a95c); }

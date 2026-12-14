@@ -74,6 +74,8 @@
   place-items: center;
 }
 
+.bar-overview-number { display: none; }
+
 .bar-overview-name {
   display: block;
   min-width: 0;
@@ -142,3 +144,6 @@
   color: var(--p-ink-2);
   min-height: 25px;
 }
+
+/* Only themes show the Choose Workspace layout key in the header. */
+.bar-overview-layout-key { display: none; }

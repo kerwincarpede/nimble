@@ -6,6 +6,7 @@ import { keyLabel } from "../../app/keys";
 import type { Platform } from "../../runtime/types";
 import { initials, tileTone } from "../../workspace/apps";
 import type { BarOverview, BarOverviewTile, BarOverviewWorkspace } from "../api";
+import type { ThemeId } from "../themes/themes";
 import { labelSpace } from "./overviewLabels";
 import "./overview.css";
 
@@ -22,8 +23,10 @@ function place(box: Box, within: Box): CSSProperties {
   };
 }
 
-function OverviewCard({ workspace, current, platform, onSwitch }: {
+function OverviewCard({ workspace, number, current, platform, onSwitch }: {
   workspace: BarOverviewWorkspace;
+  /** The Workspace's place on its display; only themes show it. */
+  number?: number;
   current: boolean;
   platform: Platform;
   onSwitch: (name: string) => void;
@@ -56,7 +59,7 @@ function OverviewCard({ workspace, current, platform, onSwitch }: {
           );
         })}
       </span>
-      <span className="bar-overview-name" title={name}>{name}</span>
+      <span className="bar-overview-name" title={name}>{number !== undefined && <span className="bar-overview-number" aria-hidden="true">{number} </span>}{name}</span>
       <span id={description} hidden>{[count, position, key].filter(Boolean).join(", ")}</span>
       <span className="bar-overview-details" aria-hidden="true">
         <span>{count}</span>
@@ -96,9 +99,26 @@ function navigate(event: KeyboardEvent<HTMLDivElement>) {
   }
 }
 
-function CurrentLayout({ workspace, onLayout }: {
+const LAYOUT_RECTS: Record<WorkspaceLayout, [number, number, number, number][]> = {
+  tiles: [[0, 0, 11, 20], [13, 0, 11, 9], [13, 11, 11, 9]],
+  accordion: [[0, 0, 15, 20], [17, 0, 3, 20], [21, 0, 3, 20]],
+  scrolling: [[-4, 0, 10, 20], [8, 0, 10, 20], [20, 0, 10, 20]],
+  zones: [[0, 0, 7, 20], [9, 0, 6, 20], [17, 0, 7, 20]],
+};
+
+/** Ember's small picture of a layout, drawn beside its name. */
+function LayoutGlyph({ layout }: { layout: WorkspaceLayout }) {
+  return (
+    <svg className="bar-overview-layout-glyph" viewBox="-1 -1 26 22" aria-hidden="true">
+      {LAYOUT_RECTS[layout].map(([x, y, width, height]) => <rect key={`${x},${y}`} x={x} y={y} width={width} height={height} rx={2} />)}
+    </svg>
+  );
+}
+
+function CurrentLayout({ workspace, onLayout, theme }: {
   workspace: BarOverviewWorkspace;
   onLayout: (name: string, layout: WorkspaceLayout | null) => void;
+  theme?: ThemeId | null;
 }) {
   const options = useRef<HTMLDivElement>(null);
   const returning = useRef(false);
@@ -111,24 +131,38 @@ function CurrentLayout({ workspace, onLayout }: {
     returning.current = true;
     onLayout(workspace.name, null);
   };
+  const ember = theme === "ember";
+  const now = workspace.layout === "zones" ? workspace.zoneLayoutName ?? "Zones" : layoutTitle(workspace.layout ?? "tiles");
   return (
     <div className="bar-overview-layout">
+      {ember && <span className="bar-overview-layout-label" aria-hidden="true">Layout for {workspace.name}</span>}
       <div ref={options} role="group" aria-label={`Layout for ${workspace.name}`} className="bar-overview-layout-options">
         {LAYOUT_ORDER.map((layout) => (
           <button key={layout} type="button" aria-pressed={workspace.layout === layout}
-            onClick={() => onLayout(workspace.name, layout)}>{layoutTitle(layout)}</button>
+            onClick={() => onLayout(workspace.name, layout)}>{ember && <LayoutGlyph layout={layout} />}{layoutTitle(layout)}</button>
         ))}
       </div>
       <div className="bar-overview-layout-detail">
-        <span role="status">{workspace.layout === "zones" ? workspace.zoneLayoutName ?? "Zones" : layoutTitle(workspace.layout ?? "tiles")}</span>
+        {ember
+          ? <span role="status">Now: <b>{now}</b>{workspace.layoutOverride ? "" : " (default)"}</span>
+          : <span role="status">{now}</span>}
         {workspace.layoutOverride && <button type="button" onClick={restoreDefault}>Use default layout</button>}
       </div>
     </div>
   );
 }
 
-export function Overview({ data, displayId, platform = "macos", onSwitch, onLayout, focusLayout }: {
+/** The Choose Workspace layout key, as themes show it in the header; nothing when no key is bound. */
+export function LayoutKey({ chord, platform }: { chord: string | null; platform: Platform }) {
+  if (!chord) return null;
+  const key = keyLabel(chord, platform);
+  return <span className="bar-overview-layout-key" title="Choose Workspace layout">Layout <kbd>{key}</kbd></span>;
+}
+
+export function Overview({ data, displayId, platform = "macos", onSwitch, onLayout, focusLayout, theme }: {
   data: BarOverview | null;
+  /** The display's theme; Ember labels and pictures the layout picker. */
+  theme?: ThemeId | null;
   displayId: string;
   platform?: Platform;
   onSwitch: (name: string) => void;
@@ -154,13 +188,14 @@ export function Overview({ data, displayId, platform = "macos", onSwitch, onLayo
 
   return (
     <div ref={root} className="bar-overview" onKeyDown={navigate}>
-      {current?.layout && onLayout && <CurrentLayout workspace={current} onLayout={onLayout} />}
+      {current?.layout && onLayout && <CurrentLayout workspace={current} onLayout={onLayout} theme={theme} />}
       {displays.map((display) => (
         <section key={display.id} aria-label={display.name}>
           <h3>{display.name}</h3>
           <div className="bar-overview-row">
-            {display.workspaces.map((workspace) => <OverviewCard
+            {display.workspaces.map((workspace, at) => <OverviewCard
               key={workspace.name}
+              number={at + 1}
               workspace={workspace}
               current={display.id === displayId && workspace.showing}
               platform={platform}

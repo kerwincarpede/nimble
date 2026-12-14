@@ -1,13 +1,20 @@
 .bar-ai-columns,
 .bar-ai-limit {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) 36px 82px;
+  grid-template-columns: minmax(92px, 36%) minmax(0, 1fr) 38px 68px;
   align-items: center;
   gap: 10px;
 }
 
+.bar-ai-panel {
+  display: grid;
+  gap: 14px;
+}
+
 .bar-ai-columns {
-  margin-block-end: -8px;
+  margin-block: 0 -4px;
+  padding-block-end: 7px;
+  border-block-end: 1px solid var(--p-line);
 }
 
 .bar-ai-columns > span:nth-child(n + 3) { text-align: right; }
@@ -55,17 +62,33 @@
   height: 14px;
 }
 
+.bar-ai-provider-head { flex-wrap: wrap; row-gap: 4px; }
+
 .bar-ai-provider-head h3 {
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   margin: 0;
+  overflow: hidden;
   font: 620 13px/1.2 var(--bar-ui);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.bar-ai-plan,
 .bar-ai-stale {
   color: var(--p-ink-2);
   font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The plan is a bordered mono chip. */
+.bar-ai-plan {
+  padding: 1px 6px;
+  border: 1px solid var(--p-line);
+  border-radius: 5px;
+  color: var(--p-ink-2);
+  font: 500 10.5px/1.4 var(--bar-mono, ui-monospace, monospace);
+  white-space: nowrap;
 }
 
 .bar-ai-resets {
@@ -108,7 +131,8 @@
   overflow-wrap: anywhere;
 }
 
-.bar-ai-limit-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Long names such as "Premium interactions" wrap rather than clip. */
+.bar-ai-limit-name { white-space: normal; line-height: 1.25; }
 
 .bar-ai-group {
   margin-block-start: 2px;
@@ -122,6 +146,9 @@
   color: var(--p-ink-2);
   font-style: normal;
 }
+
+/* Only Ember names an unlimited limit "Completions Unlimited". */
+.bar-ai-limit-name em.bar-ai-limit-unlimited { display: none; }
 
 .bar-ai-limit > strong {
   color: var(--ai-colour);
@@ -186,3 +213,105 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+.bar-ai-closest {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--p-fill);
+  font-weight: 550;
+}
+.bar-ai-columns-pace { justify-self: center; }
+.bar-ai-pace-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-block: 2px 4px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--p-warn) 12%, transparent);
+  color: var(--p-ink);
+  font-size: 12px;
+  list-style: none;
+}
+.bar-ai-pace-note strong { color: var(--p-warn); }
+.bar-ai-pace-glyph { flex: none; inline-size: 14px; block-size: 14px; margin-block-start: 1px; color: var(--p-warn); }
+.bar-ai-limit[data-behind] .bar-ai-fill { background: var(--p-warn); }
+.bar-ai-stale[data-tone="warn"] { color: var(--p-warn); }
+.bar-ai-sign-in { margin-block-start: 8px; }
+/* A stale reading hatches its meter so it never reads as current. */
+.bar-ai-provider[data-status="stale"] .bar-ai-fill {
+  background-image: repeating-linear-gradient(115deg, transparent 0 3px, rgb(0 0 0 / 35%) 3px 5px);
+}
+
+.bar-ai-limit[data-unlimited] > strong { color: var(--p-ink-2); }
+.bar-ai-unlimited {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border: 1px dashed color-mix(in oklab, var(--p-good) 55%, transparent);
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--p-good) 8%, transparent);
+  color: var(--p-good);
+  font: 600 9.5px/1 var(--bar-mono, ui-monospace, monospace);
+  letter-spacing: 0.02em;
+}
+.bar-ai-unlimited::before { content: none; }
+.bar-ai-limit[data-unlimited] .bar-ai-meter { height: 14px; background: none; background-image: none; }
+.bar-ai-stale[data-tone="warn"] {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--p-warn) 16%, transparent);
+}
+.bar-ai-alert {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklab, var(--p-warn) 40%, transparent);
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--p-warn) 12%, transparent);
+  font-size: 12px;
+}
+
+/* Monolith: a one-line behind-pace banner with the even-pace key. */
+.bar-ai-banner {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--p-warn) 14%, transparent);
+  color: var(--p-warn);
+  font-weight: 600;
+}
+.bar-ai-banner-key { display: inline-flex; align-items: center; gap: 5px; color: var(--p-ink-2); font-weight: 450; }
+.bar-ai-banner-key > i, .bar-ai-key-pace { display: inline-block; width: 2px; height: 11px; border-radius: 1px; background: var(--p-pace, var(--p-ink)); }
+
+/* Ember: the hero card for the limit closest to running out, and the key
+   under the list. */
+.bar-ai-hero {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 12px;
+  border-radius: 4px;
+  background: var(--p-fill);
+  box-shadow: inset 0 0 0 1px var(--p-line);
+}
+.bar-ai-hero > .bar-panel-caps, .bar-ai-hero-name { grid-column: 1; }
+.bar-ai-hero-value { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 28px; font-weight: 700; letter-spacing: -.03em; }
+.bar-ai-hero[data-tone="warn"] .bar-ai-hero-value, .bar-ai-hero[data-behind] .bar-ai-hero-value { color: var(--p-warn); }
+.bar-ai-hero[data-tone="bad"] .bar-ai-hero-value { color: var(--p-bad); }
+.bar-ai-hero > .bar-ai-meter { grid-column: 1 / -1; }
+.bar-ai-hero[data-behind] .bar-ai-fill { background: var(--p-warn); }
+.bar-ai-hero-note { grid-column: 1 / -1; color: var(--p-ink-2); font-size: 12px; }
+.bar-ai-hero[data-behind] .bar-ai-hero-note { color: var(--p-warn); }
+.bar-ai-key { display: grid; gap: 4px; margin: 0; color: var(--p-ink-2); font-size: 11px; }
+.bar-ai-key > span { display: inline-flex; align-items: center; gap: 7px; }
+.bar-ai-key-pace { transform: skewX(-14deg); }
+.bar-ai-key-behind { display: inline-block; width: 12px; height: 6px; box-shadow: inset 0 0 0 1px var(--p-warn); }
+.bar-ai-hero-name { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.bar-ai-hero-value small { margin-inline-start: 2px; color: var(--p-ink-2); font-size: 12px; font-weight: 500; letter-spacing: 0; }

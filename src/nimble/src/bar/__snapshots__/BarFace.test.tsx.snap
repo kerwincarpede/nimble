@@ -17,6 +17,8 @@ exports[`Bar face > keeps Nimble's bottom markup, motion and glass exactly as it
           svg.bar-ai-mark
             path
           span.bar-ai-value
+          span.bar-ai-health
+            i
   nav.bar-centre [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
@@ -171,6 +173,8 @@ exports[`Bar face > keeps Nimble's capsules without a notch markup, motion and g
           svg.bar-ai-mark
             path
           span.bar-ai-value
+          span.bar-ai-health
+            i
   nav.bar-centre [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
@@ -323,6 +327,8 @@ exports[`Bar face > keeps Nimble's full markup, motion and glass exactly as it w
         svg.bar-ai-mark
           path
         span.bar-ai-value
+        span.bar-ai-health
+          i
   nav.bar-centre.bar-split [data-panel-owner=true]
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true]
@@ -472,6 +478,8 @@ exports[`Bar face > keeps Nimble's left rail markup, motion and glass exactly as
           svg.bar-ai-mark
             path
           span.bar-ai-value
+          span.bar-ai-health
+            i
   hr.bar-divider
   div.bar-rail-middle
   div.bar-rail-bottom [data-panel-owner=true]
@@ -634,6 +642,8 @@ exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exa
           svg.bar-ai-mark
             path
           span.bar-ai-value
+          span.bar-ai-health
+            i
   nav.bar-centre.bar-split [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
@@ -788,6 +798,8 @@ exports[`Bar face > keeps Nimble's right rail markup, motion and glass exactly a
           svg.bar-ai-mark
             path
           span.bar-ai-value
+          span.bar-ai-health
+            i
   hr.bar-divider
   div.bar-rail-middle
   div.bar-rail-bottom [data-panel-owner=true]

@@ -16,12 +16,14 @@ import { SystemReadings } from "./system/SystemWidget";
 import { keepUnchanged } from "./keepUnchanged";
 import { widgetGroups } from "./widgets";
 import { presetValues } from "./preset";
+import { themeOf } from "./themes/themes";
 import { useGlass } from "./glass";
 import { closeIntoCapsule, useMarkerGlide } from "./barMotion";
 import { partsKey, useDrawnParts } from "./parts";
 import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel } from "./hover";
 import "./bar.css";
 import "./themes/themes.css";
+import "./themes/theme-panels.css";
 import "./motion.css";
 import "./effects/nimble.css";
 import "./effects/quiet.css";
@@ -453,6 +455,7 @@ function Bar() {
         onSwitch={switchFromOverview}
         onLayout={(name, layout) => run(barSetWorkspaceLayout(name, layout))}
         focusLayout={focusLayout}
+        theme={themeOf(activeState.display.preset?.skin)?.id ?? null}
       />
     </Suspense>
   );

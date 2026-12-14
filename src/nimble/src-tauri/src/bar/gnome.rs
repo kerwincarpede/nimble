@@ -781,7 +781,7 @@ pub(super) fn fit_detail(
                 x11::workspace_rows(&registry),
             )
         };
-        let Some(open) = open.filter(|open| open.id != PanelId::Overview) else {
+        let Some(open) = open else {
             return;
         };
         x11::lock(&x11::FITTED).insert(open.id, height);
@@ -796,6 +796,11 @@ pub(super) fn fit_detail(
                 rows,
                 Some(height),
             );
+            // A fit changes the size only; the Overview keeps the cards it has.
+            let detail = OpenPanel {
+                overview: open.overview.clone(),
+                ..detail
+            };
             if detail == open {
                 return None;
             }

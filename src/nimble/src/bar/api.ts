@@ -129,6 +129,8 @@ export interface BarPanel {
 
 export interface BarOverview {
   displays: BarOverviewDisplay[];
+  /** The direct key bound to Choose Workspace layout, if any. */
+  layoutChord?: string | null;
 }
 
 export interface BarOverviewDisplay {

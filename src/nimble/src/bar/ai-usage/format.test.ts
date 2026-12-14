@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ageText, balanceText, checkedText, limitName, providerRank, resetsInText, resetsText, runsOutText, summaryText, warningText } from "./format";
-import { noSummary } from "./fixtures";
+import { ageText, balanceText, checkedText, closestLimit, limitName, paceNote, providerRank, resetsInText, resetsText, runsOutText, shortLimitName, shortResetText, summaryText, warningText } from "./format";
+import { limit, noSummary, provider } from "./fixtures";
 
 describe("AI usage text", () => {
   it("rounds an age down to its largest unit", () => {
@@ -66,5 +66,37 @@ describe("the panel's compact columns", () => {
   it("orders providers as the studio does, with unknown ones last", () => {
     const ids = ["antigravity", "other", "claude", "copilot", "codex"];
     expect([...ids].sort((a, b) => providerRank(a) - providerRank(b))).toEqual(["claude", "codex", "copilot", "antigravity", "other"]);
+  });
+});
+
+describe("AI usage, rethought", () => {
+  it("shortens resets and limit names for the bar", () => {
+    expect(shortResetText(null)).toBeNull();
+    expect(shortResetText(0)).toBe("now");
+    expect(shortResetText(42)).toBe("42m");
+    expect(shortResetText(130)).toBe("2h 10m");
+    expect(shortResetText(4560)).toBe("3d 4h");
+    expect(shortLimitName("5-hour")).toBe("5 h");
+    expect(shortLimitName("Weekly")).toBe("Weekly");
+  });
+
+  it("writes the behind-pace note with or without a run-out time", () => {
+    const now = new Date(2026, 11, 14, 9, 0);
+    const out = new Date(2026, 11, 14, 11, 20).getTime() / 1000;
+    const reset = new Date(2026, 11, 14, 11, 51).getTime() / 1000;
+    const clock = (at: number) => new Date(at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    expect(paceNote({ limit: "5-hour", behind: 12, runsOutAt: null }, reset, now)).toEqual({ head: "12% behind pace", detail: null });
+    expect(paceNote({ limit: "5-hour", behind: 12, runsOutAt: out }, reset, now).detail).toBe(`Runs out at ${clock(out)}, 31 min before the ${clock(reset)} reset.`);
+    expect(paceNote({ limit: "5-hour", behind: 12, runsOutAt: out }, null, now).detail).toBe(`Runs out at ${clock(out)}.`);
+    const later = new Date(2026, 11, 16, 9, 0).getTime() / 1000;
+    expect(paceNote({ limit: "Weekly", behind: 5, runsOutAt: out }, later, now).detail).toBe(`Runs out at ${clock(out)}, 1 d 21 h before the reset.`);
+  });
+
+  it("finds the closest limit, preferring a spent one", () => {
+    expect(closestLimit(null)).toBeNull();
+    const spent = provider({ id: "codex", limits: [limit({ name: "5-hour", remaining: 30 }), limit({ name: "Weekly", remaining: 0 })] });
+    const low = provider({ limits: [limit({ remaining: 12 })] });
+    expect(closestLimit([low, spent])?.limit.name).toBe("Weekly");
+    expect(closestLimit([low, provider({ id: "x", limits: [] })])?.provider.id).toBe("claude");
   });
 });

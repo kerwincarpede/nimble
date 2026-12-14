@@ -169,9 +169,11 @@ export function BarFace({
       );
     }
     if (id === "ai") {
+      // Only Monolith and Ember trade accounts for a +N cue; the original
+      // themes keep every reading they always showed.
       return (
         <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"}
-          onClick={actions.aiUsage} />
+          most={look.data["data-skin"] ? (rail ? 1 : display.narrow ? 2 : 4) : undefined} onClick={actions.aiUsage} />
       );
     }
     if (id === "battery" || id === "volume" || id === "clock") {
@@ -352,7 +354,7 @@ export function BarFace({
       ...(readable ? { "--glass-tint": String(READABLE_TINT) } : {}),
     } as CSSProperties;
     return (
-      <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle}
+      <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle} data-narrow={display.narrow || undefined}
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-notch={atCamera || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>

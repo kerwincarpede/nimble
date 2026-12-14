@@ -1,0 +1,516 @@
+/* Panels, Bench progress and the layout notice under a theme. Each theme's
+   panel palette comes from themes.ts as --theme-{dark,light}-*; the system
+   appearance picks between them here and feeds the panels' own --p-*
+   tokens, so every panel, state and chart follows without its own rules.
+   The six original themes carry no data-skin and keep today's panels. */
+.workspace-bar.bar-preset[data-skin] .bar-panel {
+  --p-ink: var(--theme-dark-ink);
+  --p-ink-2: var(--theme-dark-ink-muted);
+  --p-line: var(--theme-dark-line);
+  --p-fill: var(--theme-dark-fill);
+  --p-fill-2: color-mix(in oklab, var(--theme-dark-fill), var(--theme-dark-ink) 8%);
+  --p-track: var(--theme-dark-track);
+  --p-good: var(--theme-dark-ok);
+  --p-warn: var(--theme-dark-warn);
+  --p-bad: var(--theme-dark-bad);
+  --p-accent: var(--theme-dark-accent);
+  --p-on-accent: var(--theme-dark-on-accent);
+  --p-cur-ink: var(--theme-dark-on-accent);
+  --p-edge: var(--theme-dark-line);
+  --p-chart: var(--theme-dark-chart);
+  --p-meter: var(--theme-dark-meter);
+  --p-pace: var(--theme-dark-pace);
+  --p-surface: var(--theme-dark-panel);
+  --chart-top: var(--p-chart);
+  --chart-mid: var(--p-chart);
+  --chart-bottom: var(--p-chart);
+  border-radius: var(--theme-panel-r);
+  background: var(--p-surface);
+  color: var(--p-ink);
+  font-family: var(--theme-font);
+}
+
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset[data-skin] .bar-panel {
+    --p-ink: var(--theme-light-ink);
+    --p-ink-2: var(--theme-light-ink-muted);
+    --p-line: var(--theme-light-line);
+    --p-fill: var(--theme-light-fill);
+    --p-fill-2: color-mix(in oklab, var(--theme-light-fill), var(--theme-light-ink) 8%);
+    --p-track: var(--theme-light-track);
+    --p-good: var(--theme-light-ok);
+    --p-warn: var(--theme-light-warn);
+    --p-bad: var(--theme-light-bad);
+    --p-accent: var(--theme-light-accent);
+    --p-on-accent: var(--theme-light-on-accent);
+    --p-cur-ink: var(--theme-light-on-accent);
+    --p-edge: var(--theme-light-line);
+    --p-chart: var(--theme-light-chart);
+    --p-meter: var(--theme-light-meter);
+    --p-pace: var(--theme-light-pace);
+    --p-surface: var(--theme-light-panel);
+  }
+}
+
+/* Meters fill with the theme's meter colour until a reading turns warn or
+   bad, which keep their own tones. */
+.bar-preset[data-skin] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge) { background-color: var(--p-track); }
+.bar-preset[data-skin] .bar-panel .bar-ai-limit:not([data-tone="warn"], [data-tone="bad"], [data-behind]) .bar-ai-fill { background: var(--p-meter); }
+.bar-preset[data-skin] .bar-panel .bar-ai-limit:is([data-tone="warn"], [data-behind]) .bar-ai-fill { background: var(--p-warn); }
+.bar-preset[data-skin] .bar-panel .bar-ai-limit[data-tone="bad"] .bar-ai-fill { background: var(--p-bad); }
+.bar-preset[data-skin] .bar-panel .bar-ai-limit[data-behind] > strong { color: var(--p-warn); }
+/* Ember keeps each limit name on one line, cut short with an ellipsis, and
+   names an unlimited one "Completions Unlimited" with a dash for its reset. */
+.bar-preset[data-skin="ember"] .bar-panel .bar-ai-limit-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-ai-limit-name em.bar-ai-limit-unlimited { display: inline; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-ai-limit[data-unlimited] .bar-ai-reset::before { color: var(--p-ink-2); content: "—"; }
+.bar-preset[data-skin] .bar-panel .bar-ai-pace { background: var(--p-pace); box-shadow: 0 0 0 1px var(--p-surface); }
+
+/* Monolith (gemini-monolith): a smoked-glass slab under an obsidian
+   collar, square-cut 6 pt cards and 2 pt meters, the current choice an
+   inverted ink pill, colour only for signals. */
+.bar-preset[data-skin="monolith"] .bar-panel {
+  -webkit-backdrop-filter: blur(var(--theme-panel-blur)) saturate(1.35);
+  backdrop-filter: blur(var(--theme-panel-blur)) saturate(1.35);
+  border-top: 3px solid #040507;
+  padding-top: 13px;
+  box-shadow:
+    inset 0 0 0 1px var(--p-line),
+    0 18px 40px -18px rgb(0 0 0 / 60%);
+}
+.bar-preset[data-skin="monolith"] .bar-panel :is(
+  .bar-system-card, .bar-device-card, .bar-device-battery-card, .bar-overview-card, .bar-overview-layout button,
+  .bar-btn, .bar-system-chart-frame, .bar-device-history-bars, .bar-device-output, .bar-ai-provider
+) { border-radius: 6px; }
+.bar-preset[data-skin="monolith"] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge, .bar-system-core > span) { border-radius: 2px; }
+.bar-preset[data-skin="monolith"] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge) :is(i, span) { border-radius: 1px; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-chip { border-radius: 4px; letter-spacing: .02em; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-panel-title { font-weight: 600; letter-spacing: -.01em; }
+.bar-preset[data-skin="monolith"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
+  border-radius: 999px;
+  background: var(--p-ink);
+  color: var(--p-cur-ink);
+}
+.bar-preset[data-skin="monolith"] .bar-panel .bar-overview-card[aria-current] { box-shadow: inset 0 0 0 1.5px var(--p-ink); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
+
+/* Ember (opus-ember): an opaque warm panel with an amber wash header and a
+   slanted amber tab before the title, hatched meters at -14°, a slanted
+   pace tick and 3 pt chips. */
+.bar-preset[data-skin="ember"] .bar-panel {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--p-accent) 16%, transparent),
+    0 20px 44px -18px rgb(0 0 0 / 80%);
+  font-size: 12px;
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-panel-header:not([data-hidden]) {
+  margin: -16px -16px 14px;
+  padding: 12px 16px 11px;
+  border-radius: var(--theme-panel-r) var(--theme-panel-r) 0 0;
+  background: linear-gradient(100deg, color-mix(in oklab, var(--p-accent) 22%, transparent), transparent 72%);
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-panel-header:not([data-hidden]) .bar-panel-title::before {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  margin-right: 9px;
+  border-radius: 2px;
+  background: var(--p-accent);
+  transform: skewX(-14deg);
+  vertical-align: -1px;
+  content: "";
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-panel-subtitle { padding-left: 16px; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-today {
+  margin: -16px -16px 10px;
+  padding: 14px 16px 12px;
+  background: linear-gradient(100deg, color-mix(in oklab, var(--p-accent) 22%, transparent), transparent 72%);
+}
+.bar-preset[data-skin="ember"] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge) { border-radius: 1px; }
+.bar-preset[data-skin="ember"] .bar-panel :is(.bar-app-track, .bar-ai-meter, .bar-device-gauge) :is(i, .bar-ai-fill, span:not(.bar-ai-pace, .bar-ai-unlimited)) {
+  border-radius: 0;
+  -webkit-mask: repeating-linear-gradient(104deg, #000 0 4px, transparent 4px 6px);
+  mask: repeating-linear-gradient(104deg, #000 0 4px, transparent 4px 6px);
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-ai-pace { inline-size: 3px; margin-inline-start: -1.5px; transform: skewX(-14deg); box-shadow: none; }
+.bar-preset[data-skin="ember"] .bar-panel :is(.bar-chip, .bar-ai-plan, .bar-ai-stale, .bar-overview-badge, .bar-btn) { border-radius: 3px; }
+.bar-preset[data-skin="ember"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
+  background: var(--p-accent);
+  box-shadow: 0 0 14px -4px var(--p-accent);
+  color: var(--p-on-accent);
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-card[aria-current] { box-shadow: inset 0 0 0 1.5px var(--p-accent); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-hero { font-weight: 700; letter-spacing: -.03em; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-core > span { background: var(--p-ink-2); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-bad); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-fill-top { stop-color: var(--p-bad); stop-opacity: .35; }
+
+/* Panels from a side bar open sideways and from a bottom bar upward, so
+   Ember's wipe follows the edge the panel grows from. */
+.bar-preset[data-skin="ember"] .bar-panel { animation-name: ember-panel-wipe-top; animation-timing-function: cubic-bezier(.2, .9, .15, 1); }
+.bar-preset[data-skin="ember"][data-side="bottom"] .bar-panel { animation-name: ember-panel-wipe-bottom; }
+.bar-preset[data-skin="ember"][data-side="left"] .bar-panel { animation-name: ember-panel-wipe-left; }
+.bar-preset[data-skin="ember"][data-side="right"] .bar-panel { animation-name: ember-panel-wipe-right; }
+@keyframes ember-panel-wipe-top { from { clip-path: inset(-40px -40px 100% -40px); } to { clip-path: inset(-40px); } }
+@keyframes ember-panel-wipe-bottom { from { clip-path: inset(100% -40px -40px -40px); } to { clip-path: inset(-40px); } }
+@keyframes ember-panel-wipe-left { from { clip-path: inset(-40px 100% -40px -40px); } to { clip-path: inset(-40px); } }
+@keyframes ember-panel-wipe-right { from { clip-path: inset(-40px -40px -40px 100%); } to { clip-path: inset(-40px); } }
+@media (prefers-reduced-motion: reduce) {
+  .bar-preset[data-skin="ember"] .bar-panel { animation: none; }
+}
+
+/* Bench progress and the layout notice hang from the camera, so they stay
+   black under a notch. Floating, they take the theme's panel surface:
+   Monolith's smoked glass, Ember's warm block with a slanted plate. */
+.bar-preset[data-skin] .bar-bench-floating .bar-bench-surface {
+  background: var(--theme-dark-panel);
+  color: var(--theme-dark-ink);
+}
+@media (prefers-color-scheme: light) {
+  .bar-preset[data-skin] .bar-bench-floating .bar-bench-surface {
+    background: var(--theme-light-panel);
+    color: var(--theme-light-ink);
+  }
+}
+/* The floating card's words follow its surface's ink, so they stay legible
+   on the light panel too. */
+.bar-preset[data-skin] .bar-bench-floating :is(.bar-bench, .bar-bench-name, .bar-bench-title:not(.ok, .warn, .bad), .bar-bench-ring-center:not(.ok)) { color: inherit; }
+.bar-preset[data-skin] .bar-bench-floating :is(.bar-bench-mode:not(.sw), .bar-bench-ratio:not(.ok, .warn, .bad), .bar-bench-sub) { color: color-mix(in oklab, currentColor 62%, transparent); }
+.bar-preset[data-skin] .bar-bench-floating .bar-bench-ring-track { stroke: color-mix(in oklab, currentColor 14%, transparent); }
+.bar-preset[data-skin] .bar-bench-floating .bar-bench-details { border-color: color-mix(in oklab, currentColor 22%, transparent); background: color-mix(in oklab, currentColor 8%, transparent); color: inherit; }
+.bar-preset[data-skin="monolith"] .bar-bench-floating .bar-bench-surface {
+  -webkit-backdrop-filter: blur(var(--theme-panel-blur));
+  backdrop-filter: blur(var(--theme-panel-blur));
+}
+.bar-preset[data-skin="ember"] .bar-bench-floating .bar-bench-surface { border-radius: var(--theme-panel-r); }
+.bar-preset[data-skin="ember"] .bar-bench-plate { border-radius: 3px; transform: skewX(-14deg); }
+.bar-preset[data-skin="ember"] .bar-bench-plate > * { transform: skewX(14deg); }
+.bar-preset[data-skin="ember"] .bar-bench-ring-arc { stroke: var(--bar-accent); }
+.bar-preset[data-skin="ember"] .bar-bench-details { border-radius: 3px; }
+.bar-preset[data-skin="monolith"] .bar-bench-ring-arc { stroke: #ecedef; }
+.bar-preset[data-skin] .bar-bench[data-problem] .bar-bench-icon-tile { color: var(--theme-warn); }
+
+/* At the top of a display the theme's Bench card hangs under the bar, in a
+   thin frame, as Monolith's tile-35 draws it: the Workspace digits and the
+   clock stay in view above it, and at a notch Ember's card no longer covers
+   the Workspaces either side of the camera. Monolith's sleeve at a notch
+   still opens round the camera. The bar window is 124 px tall while Bench
+   progress shows, so the card is a little shorter here, and shorter still
+   under a tall notch so its 4 px frame stays inside the window. */
+.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]))[data-side="top"] {
+  --bench-under: calc(max(calc(var(--preset-margin, 0px) + var(--preset-thickness, 0px)), var(--notch-height, 0px)) + 5px);
+}
+.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]))[data-side="top"] .bar-bench-floating {
+  --notch-height: 0px;
+  --bar-camera-width: 0px;
+  --bench-notch-h: min(80px, calc(124px - var(--bench-under) - 4px));
+  top: var(--bench-under);
+}
+.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench {
+  grid-template-rows: 30px 1fr;
+}
+.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-shell {
+  border-radius: var(--bench-card-r);
+  outline-width: 1px;
+  outline-style: solid;
+  outline-color: var(--theme-dark-line);
+  outline-offset: 3px;
+}
+.bar-preset[data-skin="monolith"] { --bench-card-r: 14px; }
+.bar-preset[data-skin="ember"] { --bench-card-r: var(--theme-panel-r); }
+/* Under the bar the card is a plain rounded block that unrolls downwards,
+   with no notch flare. */
+.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-surface {
+  inset: 0;
+  padding-inline: 0;
+  border-radius: inherit;
+  clip-path: inset(0 0 100% 0 round var(--bench-card-r));
+  animation-name: bar-bench-unroll;
+}
+.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-shell[data-open] > .bar-bench-surface {
+  clip-path: inset(0 round var(--bench-card-r));
+}
+.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-surface::after {
+  inset: 0;
+  border-radius: inherit;
+}
+@keyframes bar-bench-unroll {
+  from { clip-path: inset(0 0 100% 0 round var(--bench-card-r)); }
+}
+@media (prefers-color-scheme: light) {
+  .bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-shell {
+    outline-color: var(--theme-light-line);
+  }
+}
+
+.bar-preset[data-skin="ember"] .bar-notice-marker { border-radius: 3px; background: var(--bar-accent); transform: skewX(-14deg); }
+.bar-preset[data-skin="ember"] .bar-notice-label { font-family: var(--theme-font); }
+.bar-preset[data-skin="monolith"] .bar-notice-marker { border-radius: 999px; background: #ecedef; }
+
+/* Monolith tones its AI meters by signal: ok green, then amber and red,
+   and tints each percentage to match. */
+.bar-preset[data-skin="monolith"] .bar-panel .bar-ai-limit:not([data-tone="warn"], [data-tone="bad"], [data-behind]) .bar-ai-fill { background: var(--p-good); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-ai-limit[data-tone="ok"]:not([data-behind]) > strong { color: var(--p-good); }
+
+/* Monolith's memory breakdown: monochrome steps of ink, so apps, wired,
+   compressed and cached stay apart without colour. */
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-card [data-part="apps"] { --memory-part: color-mix(in oklab, var(--p-ink) 96%, transparent); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-card [data-part="wired"] { --memory-part: color-mix(in oklab, var(--p-ink) 62%, transparent); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-card [data-part="compressed"] { --memory-part: color-mix(in oklab, var(--p-ink) 40%, transparent); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-card [data-part="cached"] { --memory-part: color-mix(in oklab, var(--p-ink) 24%, transparent); }
+@media (prefers-color-scheme: light) {
+  .bar-preset[data-skin="monolith"] .bar-panel .bar-system-card [data-part="apps"] { --memory-part: color-mix(in oklab, var(--p-ink) 92%, transparent); }
+  .bar-preset[data-skin="monolith"] .bar-panel .bar-system-card [data-part="wired"] { --memory-part: color-mix(in oklab, var(--p-ink) 60%, transparent); }
+  .bar-preset[data-skin="monolith"] .bar-panel .bar-system-card [data-part="compressed"] { --memory-part: color-mix(in oklab, var(--p-ink) 38%, transparent); }
+  .bar-preset[data-skin="monolith"] .bar-panel .bar-system-card [data-part="cached"] { --memory-part: color-mix(in oklab, var(--p-ink) 22%, transparent); }
+}
+/* Monolith's per-core bars are ink, only hot cores amber; Ember's legend
+   swatches take its warm tones. */
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-core > span { background: var(--p-ink); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-chip { background: color-mix(in oklab, var(--p-good) 16%, transparent); color: var(--p-good); border-radius: 999px; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-chip[data-level="warning"] { background: color-mix(in oklab, var(--p-warn) 16%, transparent); color: var(--p-warn); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-chip[data-level="critical"] { background: color-mix(in oklab, var(--p-bad) 16%, transparent); color: var(--p-bad); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-chip::before { content: none; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-footer { padding-top: 10px; border-top: 1px solid var(--p-line); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-footer button { padding: 7px 12px; border: 1px solid var(--p-line); border-radius: 6px; }
+/* Monolith's Sound: the current output a full-width highlighted row. */
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-output[aria-pressed="true"] { background: var(--p-fill-2); border-radius: 6px; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-output-icon { background: none; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-output[aria-pressed="true"] .bar-device-output-icon { background: none; color: var(--p-ink); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-volume-row { padding: 10px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--p-line); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-battery-card { box-shadow: inset 0 0 0 1px var(--p-line); }
+/* Both themes' calendars head the weeks "Wk Mo Tu", not in capitals. */
+.bar-preset[data-skin] .bar-panel .bar-device-month-grid th { letter-spacing: 0; text-transform: none; }
+
+/* Bench progress in the notch: the sleeve's Workspaces step aside while it
+   shows, so nothing shows through its ears, and the ears are wide enough
+   for the Bench name and mode in full. */
+.bar-preset[data-skin]:has(.bar-bench-shell[data-open]) .bar-theme-sleeve .bar-workspace-row {
+  opacity: 0;
+  pointer-events: none;
+}
+.workspace-bar.bar-preset[data-skin] {
+  --bench-notch-w: max(440px, calc(var(--bar-camera-width, 0px) + 320px));
+}
+.bar-preset[data-skin] .bar-bench-name { flex: 0 1 auto; font-size: 14px; }
+.bar-preset[data-skin] .bar-bench-mode { position: static; flex: none; -webkit-backdrop-filter: none; backdrop-filter: none; background: none; }
+
+/* Monolith: the hero's secondary text sits inline beside the big number,
+   charts and history bars sit in a hairline frame, the display headings in
+   the Overview are sans, and the display-awake note is a card. */
+.bar-preset[data-skin="monolith"] .bar-panel .bar-hero { justify-content: flex-start; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-hero > span { text-align: left; }
+.bar-preset[data-skin="monolith"] .bar-panel :is(.bar-system-chart-frame, .bar-device-history-bars) { padding: 6px; box-shadow: inset 0 0 0 1px var(--p-line); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-overview h3 { font-family: var(--theme-font); letter-spacing: 0; text-transform: none; }
+.bar-preset[data-skin] .bar-panel .bar-device-awake { border-radius: 6px; background: var(--p-fill); box-shadow: inset 0 0 0 1px var(--p-line); }
+.bar-preset[data-skin] .bar-panel .bar-device-awake svg { color: var(--p-warn); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-awake { border-radius: 4px; }
+
+/* Ember says how to inspect the CPU and memory charts until a point is
+   picked. */
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-readout:empty::before {
+  color: var(--p-ink-2);
+  content: "Point at the chart or use the arrow keys";
+}
+
+/* Both themes list battery health as four rows, name left and value right,
+   with Maximum capacity's bar after its value. */
+.bar-preset[data-skin] .bar-panel .bar-device-facts { grid-template-columns: 1fr; gap: 2px; border-top: 0; }
+.bar-preset[data-skin] .bar-panel .bar-device-facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border: 0;
+}
+.bar-preset[data-skin] .bar-panel .bar-device-facts dt { font-size: 12.5px; }
+.bar-preset[data-skin] .bar-panel .bar-device-facts dd { display: inline-flex; align-items: center; gap: 10px; }
+.bar-preset[data-skin] .bar-panel .bar-device-facts dd[data-condition]::before { content: none; }
+.bar-preset[data-skin] .bar-panel .bar-device-facts .bar-device-mini { width: 88px; height: 4px; margin: 0; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-battery-card { padding: 12px; }
+/* Both themes draw the hero charge as a slim 6 px rail in the power colour. */
+.bar-preset[data-skin] .bar-panel .bar-device-battery-card .bar-device-gauge { height: 6px; padding: 0; border-radius: 3px; box-shadow: none; overflow: hidden; }
+.bar-preset[data-skin] .bar-panel .bar-device-battery-card .bar-device-gauge i { border-radius: inherit; background: var(--pc); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-battery-card { gap: 12px; }
+/* Ember (opus-ember pBat): the hero in a filled box with the status under
+   the number, and a "Health" list ruled between rows. */
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-battery-card { gap: 12px; padding: 14px; border-radius: 4px; background: var(--p-fill); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-battery-card .bar-device-gauge { border-radius: 1px; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-battery-card .bar-hero { flex-direction: column; align-items: flex-start; gap: 6px; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-battery-card .bar-hero > span { font-size: 12.5px; text-align: left; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-facts-heading {
+  display: block;
+  margin: 4px 0 0;
+  color: var(--p-ink-2);
+  font: 500 10.5px/1.2 var(--theme-font);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-facts { gap: 0; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-facts > div { min-height: 28px; border-bottom: 1px solid var(--p-line); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-facts > div:last-child { border-bottom: 0; }
+
+/* Both themes' calendars: a divider under the time, a plain "Wk" heading,
+   bordered Today and month buttons. */
+.bar-preset[data-skin] .bar-panel .bar-device-today { padding-bottom: 12px; border-bottom: 1px solid var(--p-line); }
+.bar-preset[data-skin] .bar-panel .bar-device-month-grid abbr { text-decoration: none; }
+.bar-preset[data-skin] .bar-panel .bar-device-month-header .bar-btn { background: none; box-shadow: inset 0 0 0 1px var(--p-line); }
+/* Ember's month buttons: Today on a plain fill, Previous and Next bare chevrons. */
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-month-header .bar-btn { background: var(--p-fill); box-shadow: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-month-header .bar-btn-square { background: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-month-header .bar-btn-square:hover { background: var(--p-fill); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-month-grid td[aria-current] > span { border-radius: 6px; }
+
+/* CPU and Memory charts. Monolith frames the plot under a header row
+   (scale · now · peak) with no labels inside it; Ember keeps a bare plot
+   in its own orange with the peak above the line. Both take the theme's
+   chart colour and ink-based or warm core swatches. */
+.bar-preset[data-skin] .bar-panel .bar-system-history {
+  --chart-top: var(--p-chart);
+  --chart-mid: var(--p-chart);
+  --chart-bottom: var(--p-chart);
+}
+.bar-preset[data-skin] .bar-panel .bar-system-peak > i { background: var(--p-chart); box-shadow: 0 0 0 3px color-mix(in oklab, var(--p-chart) 22%, transparent); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-history { grid-template-areas: "head" "chart" "x" "readout"; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-chart-head {
+  grid-area: head;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  color: var(--p-ink-2);
+  font-size: 11.5px;
+}
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-chart-head > strong { color: var(--p-ink); font: 600 11px/1 var(--bar-mono); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-chart-head > span:last-child { text-align: right; }
+.bar-preset[data-skin="monolith"] .bar-panel :is(.bar-system-axis-y, .bar-system-peak) { display: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history[data-variant="cpu"] .bar-system-axis-y { display: none; }
+/* Ember's Memory names the installed size in small type above the plot. */
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history[data-variant="memory"] { grid-template-areas: "y" "chart" "x" "readout"; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history[data-variant="memory"] .bar-system-axis-y {
+  grid-area: y;
+  position: static;
+  height: auto;
+  margin-bottom: 8px;
+  text-align: right;
+  font: 500 10.5px/1.2 var(--theme-font);
+  opacity: 1;
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history[data-variant="memory"] .bar-system-axis-y > span { position: static; transform: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history .bar-system-peak {
+  flex-direction: column-reverse;
+  gap: 3px;
+  color: var(--p-ink-2);
+  font-weight: 500;
+  transform: translate(-50%, calc(-100% + 3px));
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history .bar-system-peak[data-end] { transform: translate(calc(-100% + 3px), calc(-100% + 3px)); align-items: flex-end; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history .bar-system-peak[data-start] { transform: translate(-3px, calc(-100% + 3px)); align-items: flex-start; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-readout:empty { display: block; padding: 0; background: none; position: static; }
+.bar-preset[data-skin] .bar-panel .bar-system-cores { --cc-p: var(--p-ink); --cc-e: var(--p-ink-2); --cc-hot: var(--p-warn); }
+/* Monolith names the core groups in plain ink caps under the bars, with no swatch. */
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-cores { column-gap: 20px; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-core-label { color: var(--p-ink-2); font-size: 10.5px; font-weight: 600; letter-spacing: .08em; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-core-label::before { content: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-cores { --cc-p: var(--p-chart); --cc-e: color-mix(in oklab, var(--p-chart) 55%, var(--p-ink-2)); --cc-hot: var(--p-bad); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-footer { padding-top: 10px; border-top: 1px solid var(--p-line); justify-content: flex-start; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-footer button { padding: 8px 12px; border-radius: 3px; background: var(--p-fill); color: var(--p-ink); }
+.bar-preset[data-skin] .bar-panel .bar-ai-hero:not([data-tone="warn"], [data-tone="bad"], [data-behind]) .bar-ai-fill { background: var(--p-meter); }
+
+/* Overview: the layout picker is one segmented tray with the current
+   layout's name at its right; each card reads "1 Code" with its key chip
+   at the top right and the badge after the window count. */
+.bar-preset[data-skin] .bar-panel .bar-overview-layout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 5px;
+  border-radius: 8px;
+  background: var(--p-fill);
+  box-shadow: inset 0 0 0 1px var(--p-line);
+}
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+  color: var(--p-ink-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-key > kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--p-line);
+  border-radius: 4px;
+  color: var(--p-ink);
+  font: 500 10.5px/1.4 var(--bar-mono, ui-monospace, monospace);
+}
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-options { gap: 2px; }
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-options button { border-color: transparent; background: none; color: var(--p-ink-2); }
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-options button[aria-pressed="true"] { color: var(--p-cur-ink); }
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-detail { flex-wrap: nowrap; min-height: 0; margin-inline-start: auto; padding-inline-end: 6px; }
+.bar-preset[data-skin] .bar-panel .bar-overview-card { grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 6px; padding: 8px; }
+.bar-preset[data-skin] .bar-panel .bar-overview-thumbnail { grid-column: 1 / -1; }
+.bar-preset[data-skin] .bar-panel .bar-overview-name { grid-area: 2 / 1 / 3 / 4; font-weight: 600; }
+.bar-preset[data-skin] .bar-panel .bar-overview-number { display: inline; }
+.bar-preset[data-skin] .bar-panel .bar-overview-details { display: contents; }
+.bar-preset[data-skin] .bar-panel .bar-overview-details > span:first-child { grid-row: 3; grid-column: 1; align-self: center; color: var(--p-ink-2); font-size: 11px; white-space: nowrap; }
+.bar-preset[data-skin] .bar-panel .bar-overview-details > .bar-overview-badge { grid-row: 3; grid-column: 2 / 4; justify-self: start; align-self: center; padding: 2px 6px; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.bar-preset[data-skin] .bar-panel .bar-overview-card[aria-current] .bar-overview-badge { background: var(--p-ink); color: var(--p-cur-ink); }
+.bar-preset[data-skin] .bar-panel .bar-overview-details > kbd {
+  grid-area: 2 / 4;
+  align-self: center;
+  margin: 0;
+  padding: 2px 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--p-line);
+  color: var(--p-ink);
+  font-size: 10px;
+}
+
+/* Ember's picker (opus-ember pOv): a "Layout for <Workspace>" caption over
+   four equal pictured buttons, then "Now: Tiles" with Use default layout at
+   the right. Its cards drop the number and stack name and key, the window
+   count, then the badge. */
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout { display: block; margin-bottom: 14px; padding: 12px; border-radius: 4px; box-shadow: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-label {
+  display: block;
+  color: var(--p-ink-2);
+  font: 500 10.5px/1.2 var(--theme-font);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-options button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: 3px;
+  font: 500 12.5px/1 var(--theme-font);
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-options button:not([aria-pressed="true"]):hover { background: var(--p-fill-2); color: var(--p-ink); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-glyph { width: 22px; height: 18px; flex: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-glyph rect { fill: currentColor; opacity: .85; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-detail { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; margin: 0; padding: 0; color: var(--p-ink-2); font-size: 12px; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-detail b { color: var(--p-ink); font-weight: 500; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-detail button { padding: 6px 10px; border: 0; border-radius: 3px; background: var(--p-fill); color: var(--p-ink); font-size: 12px; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-number { display: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-card { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-name { grid-area: 2 / 1; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-details > kbd { grid-area: 2 / 2; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-details > span:first-child { grid-area: 3 / 1 / 4 / -1; font-size: 11.5px; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-details > .bar-overview-badge { grid-area: 4 / 1 / 5 / -1; font-size: 10.5px; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview h3 {
+  margin: 16px 0 8px;
+  color: var(--p-ink-2);
+  font: 500 10.5px/1.2 var(--theme-font);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}

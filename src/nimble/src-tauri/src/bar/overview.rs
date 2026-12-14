@@ -4,8 +4,11 @@ use crate::tiling::Rect;
 use serde::Serialize;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Overview {
     pub displays: Vec<OverviewDisplay>,
+    /// The direct key bound to Choose Workspace layout, for the header hint.
+    pub layout_chord: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

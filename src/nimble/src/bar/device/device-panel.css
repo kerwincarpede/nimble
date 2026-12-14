@@ -48,6 +48,7 @@
 .bar-device-history-bars i[data-state="none"] { background: var(--p-track); opacity: 1; }
 @keyframes bar-rise { from { transform: scaleY(0); } }
 .bar-device-history figcaption { display: flex; justify-content: space-between; color: var(--p-ink-2); font: 500 9.5px/1 var(--bar-mono); }
+.bar-device-facts-heading { display: none; }
 .bar-device-facts { display: grid; grid-template-columns: 1fr 1fr; margin: 0; border-top: 1px solid var(--p-line); }
 .bar-device-facts > div { display: grid; gap: 3px; padding: 9px 0; border-bottom: 1px solid var(--p-line); }
 .bar-device-facts > div:nth-child(odd) { padding-right: 10px; }

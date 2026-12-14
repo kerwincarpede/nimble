@@ -36,6 +36,8 @@
   }
 }
 
+.bar-system-chart-head { display: none; }
+
 .bar-system-history[data-variant="memory"] {
   --chart-top: var(--p-accent);
   --chart-mid: var(--p-accent);

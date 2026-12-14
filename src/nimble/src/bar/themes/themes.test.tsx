@@ -7,7 +7,11 @@ import { DEFAULT_PRESET, storedPreset } from "../preset";
 import { presetStyle } from "../presetStyle";
 import { DeviceReadings } from "../device/deviceReadings";
 import { DeviceReadingsContext } from "../device/useDeviceReading";
+import { PanelHost } from "../panels/PanelHost";
 import { SampleReadings } from "../SampleReadings";
+import { AiUsageReadings } from "../ai-usage/AiUsageWidget";
+import type { BenchNotchState } from "../bench/useBenchNotch";
+import { usage } from "../ai-usage/fixtures";
 import { THEMES, themeOf, themeTokens, themeTokensWith, type ThemeId } from "./themes";
 
 afterEach(cleanup);
@@ -151,6 +155,63 @@ describe("Workspace bar themes", () => {
     draw(themed(skin, "top", 4, false));
     expect(screen.getByRole("img", { name: /Window management is off/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Workspace 1/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["monolith", "left", 1], ["monolith", "top", 4], ["ember", "right", 1], ["ember", "top", 4],
+    [null, "left", 5], [null, "top", 5],
+  ] as const)("limits AI usage By provider to %s's room on the %s edge, and every other theme shows each account", (skin, side, shown) => {
+    const balance = (id: string, percent: number) => ({ id, provider: id, name: id, percent, tone: "ok" as const, stale: false, ageMinutes: null, limit: "Weekly" });
+    const balances = [balance("claude", 64), balance("codex", 50), balance("copilot", 40), balance("gemini", 30), balance("zed", 20)];
+    const state = themed(skin ?? "monolith", side);
+    state.display.shape = { ...state.display.shape!, end: [...state.display.shape!.end, "ai"] };
+    state.display.widgets = [...state.display.widgets, { id: "ai", enabled: true }];
+    if (skin === null) state.display.preset = storedPreset(DEFAULT_PRESET);
+    const bar = render(
+      <SampleReadings>
+        <AiUsageReadings value={usage({ display: "byProvider", summary: { ...usage().summary, balances } })}>
+          <BarFace state={state} failure={null} />
+        </AiUsageReadings>
+      </SampleReadings>,
+    ).container.querySelector("main")!;
+    const reading = within(bar).getByRole("button", { name: /^AI usage: claude.*zed/ });
+    expect(reading.querySelectorAll(".bar-ai-provider-balance")).toHaveLength(shown);
+    const more = reading.querySelector(".bar-ai-more");
+    if (shown < 5) expect(more).toHaveTextContent(`+${5 - shown}`);
+    else expect(more).toBeNull();
+  });
+
+  it.each([
+    ["ember", 32, true], ["ember", 0, true], ["monolith", 0, true], ["monolith", 32, false],
+  ] as const)("hangs %s's Bench card under the top bar (notch %i px) in a frame, clear of the Workspaces: %s", (skin, notch, under) => {
+    const removeCss = applyCss("src/bar/bench/bench.css", "src/bar/themes/theme-panels.css");
+    try {
+      const bench: BenchNotchState = {
+        shown: {
+          id: 1, sequence: 1, profileId: "dev", profileName: "Dev", mode: "activate", state: "running",
+          settled: 1, total: 3, failed: 0, unplaced: 0, unavailable: 0, layoutIssue: false, durationMs: 900,
+        },
+        open: true, fastFlash: 0, nodeRef: { current: null },
+        onPointerEnter: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {}, closeNow: () => {},
+      };
+      const state = themed(skin, "top", 5);
+      state.display = { ...state.display, notchWidth: notch ? 180 : 0, notchHeight: notch };
+      const bar = render(<SampleReadings><BarFace state={state} failure={null} bench={bench} /></SampleReadings>).container.querySelector("main")!;
+      const floating = bar.querySelector<HTMLElement>(".bar-bench-floating")!;
+      expect(within(floating).getByRole("status", { name: /^Dev: / })).toBeInTheDocument();
+      const style = getComputedStyle(floating);
+      const shell = getComputedStyle(floating.querySelector(".bar-bench-shell")!);
+      if (under) {
+        expect(style.top).toBe("var(--bench-under)");
+        expect(style.getPropertyValue("--bar-camera-width").trim()).toBe("0px");
+        expect(shell.outlineStyle).toBe("solid");
+      } else {
+        expect(style.top).not.toBe("var(--bench-under)");
+        expect(shell.outlineStyle).not.toBe("solid");
+      }
+    } finally {
+      removeCss();
+    }
   });
 
   it("wraps a notched display's camera in Monolith's sleeve, the Workspaces split either side", () => {
@@ -369,5 +430,79 @@ describe("Workspace bar themes", () => {
     const bar = draw(themed("ember", "left"), "The Workspace bar could not take the keyboard.");
     const alert = within(bar).getByRole("alert");
     expect(alert.querySelector(".visually-hidden")).toHaveTextContent("The Workspace bar could not take the keyboard.");
+  });
+
+  it("gives panels the theme's surface, chart, meter, tone and pace tokens, leaving the original themes alone", () => {
+    for (const id of ["monolith", "ember"] as const) {
+      const tokens = themeTokens(id);
+      for (const appearance of ["dark", "light"] as const) {
+        const palette = THEMES[id].palettes[appearance];
+        for (const [name, value] of [["panel", palette.panel], ["chart", palette.chart], ["meter", palette.meter], ["pace", palette.pace], ["track", palette.track], ["line", palette.line], ["ok", palette.ok], ["warn", palette.warn], ["bad", palette.bad]]) {
+          expect(tokens[`--theme-${appearance}-${name}`]).toBe(value);
+        }
+      }
+    }
+    const removeCss = applyCss("src/bar/panels/panels.css", "src/bar/themes/theme-panels.css");
+    try {
+      const plain = render(<main className="workspace-bar bar-preset"><section className="bar-panel" /></main>).container.querySelector(".bar-panel")!;
+      expect(getComputedStyle(plain).getPropertyValue("--p-surface").trim()).toBe("");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it.each([
+    ["monolith", "top"], ["monolith", "bottom"], ["monolith", "left"], ["monolith", "right"],
+    ["ember", "top"], ["ember", "bottom"], ["ember", "left"], ["ember", "right"],
+  ] as const)("opens %s's panels from the %s edge in the theme's panel colours", async (skin, side) => {
+    const removeCss = applyCss("src/bar/panels/panels.css", "src/bar/themes/theme-panels.css");
+    try {
+      const state = themed(skin, side);
+      const detail = (
+        <PanelHost panel={{ id: "clock", session: 1, width: 312, height: 400, inset: 24, lastStart: 0, overview: null }}
+          displayId="local" layout={state.display.layout} trigger={null} onSwitch={() => {}} />
+      );
+      const bar = render(<SampleReadings><BarFace state={state} failure={null} detail={detail} /></SampleReadings>).container.querySelector("main")!;
+      const panel = await within(bar).findByRole("dialog");
+      expect(bar).toHaveAttribute("data-side", side);
+      const style = getComputedStyle(panel);
+      expect(style.getPropertyValue("--p-surface").trim()).toBe("var(--theme-dark-panel)");
+      expect(style.getPropertyValue("--p-pace").trim()).toBe("var(--theme-dark-pace)");
+      expect(style.getPropertyValue("--chart-top").trim()).toBe("var(--p-chart)");
+      if (skin === "ember") expect(style.animationName).toBe(`ember-panel-wipe-${side}`);
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("marks a narrow themed bar so the AI capsule drops its extras", () => {
+    const state = themed("monolith", "top");
+    state.display = { ...state.display, narrow: true };
+    expect(draw(state)).toHaveAttribute("data-narrow");
+    cleanup();
+    expect(draw(themed("monolith", "top"))).not.toHaveAttribute("data-narrow");
+  });
+
+  it("turns a behind-pace AI meter amber under a theme, and keeps Monolith's memory parts apart", () => {
+    const removeCss = applyCss("src/bar/ai-usage/ai-usage-panel.css", "src/bar/themes/theme-panels.css");
+    try {
+      const { container } = render(
+        <main className="workspace-bar bar-preset" data-skin="monolith">
+          <section className="bar-panel">
+            <ul><li className="bar-ai-limit" data-tone="ok" data-behind="true"><span className="bar-ai-fill" /></li>
+              <li className="bar-ai-limit" data-tone="ok"><span className="bar-ai-fill" /></li></ul>
+            <div className="bar-system-card">{["apps", "wired", "compressed", "cached"].map((part) => <span key={part} data-part={part} />)}</div>
+          </section>
+        </main>,
+      );
+      const [behind, keeping] = container.querySelectorAll(".bar-ai-fill");
+      expect(getComputedStyle(behind).background || getComputedStyle(behind).backgroundColor).toContain("var(--p-warn)");
+      expect(getComputedStyle(keeping).background || getComputedStyle(keeping).backgroundColor).toContain("var(--p-good)");
+      const parts = Array.from(container.querySelectorAll("[data-part]"), (part) => getComputedStyle(part).getPropertyValue("--memory-part").trim());
+      expect(new Set(parts).size).toBe(4);
+      expect(parts.every((part) => part.includes("var(--p-ink)"))).toBe(true);
+    } finally {
+      removeCss();
+    }
   });
 });

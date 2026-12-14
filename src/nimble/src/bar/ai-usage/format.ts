@@ -1,5 +1,5 @@
 import type { Platform } from "../../runtime/types";
-import type { AiBalance, AiSummary, AiWarning } from "./api";
+import type { AiBalance, AiLimit, AiProvider, AiSummary, AiWarning } from "./api";
 
 export function ageText(minutes: number): string {
   if (minutes < 1) return "just now";
@@ -82,4 +82,82 @@ export function balanceText(balance: AiBalance): string {
   if (balance.percent === null) return `${balance.name}: no reading`;
   const age = balance.stale && balance.ageMinutes !== null ? `, ${ageText(balance.ageMinutes)} old` : balance.stale ? ", stale" : "";
   return `${balance.name}: ${balance.percent}% left${balance.limit ? ` (${balance.limit})` : ""}${age}`;
+}
+
+/** A clock time such as "11:20" for a Unix time in seconds. */
+export function clockText(at: number): string {
+  return new Date(at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+/** The compact reset used in the bar, such as "2h 10m", "42m" or "3d 4h". */
+export function shortResetText(minutes: number | null): string | null {
+  const long = resetsInText(minutes);
+  return long === null ? null : long.replace(/ (h|d|min)\b/g, (_, unit: string) => unit === "min" ? "m" : unit);
+}
+
+/** A limit's short name, such as "5 h" for a 5-hour session. */
+export function shortLimitName(name: string): string {
+  const hours = /^(\d+)-hour$/.exec(name);
+  return hours ? `${hours[1]} h` : name;
+}
+
+/** The two lines of the behind-pace note: "12% behind pace" and when it runs out. */
+export function paceNote(warning: AiWarning, resetsAt: number | null, now: Date = new Date()): { head: string; detail: string | null } {
+  const head = `${warning.behind}% behind pace`;
+  if (warning.runsOutAt === null) return { head, detail: null };
+  const out = runsOutText(warning.runsOutAt, now);
+  if (resetsAt === null || resetsAt <= warning.runsOutAt) return { head, detail: `Runs out ${out}.` };
+  const early = Math.round((resetsAt - warning.runsOutAt) / 60);
+  const reset = sameDay(new Date(resetsAt * 1000), now) ? `the ${clockText(resetsAt)} reset` : "the reset";
+  return { head, detail: `Runs out ${out}, ${resetsInText(early)} before ${reset}.` };
+}
+
+const isSession = (name: string) => name === "Session" || /^\d+-hour$/.test(name);
+
+/**
+ * The limit a reading shows, by the same rule as the backend's shown_limit:
+ * one that has reached 0, else the lowest session limit, else the lowest.
+ */
+export function shownLimit(provider: AiProvider): AiLimit | null {
+  const lowest = (limits: AiLimit[]) => limits.reduce<AiLimit | null>((low, limit) => low === null || limit.remaining < low.remaining ? limit : low, null);
+  return provider.limits.find((limit) => limit.remaining === 0)
+    ?? lowest(provider.limits.filter((limit) => isSession(limit.name)))
+    ?? lowest(provider.limits);
+}
+
+export const qualifiedName = (limit: AiLimit) => limit.group ? `${limit.group} · ${limit.name}` : limit.name;
+
+/** The shown limit's own pace: behind only when that limit is, and its run-out only when the warning is for it. */
+export function shownPace(provider: AiProvider): { limit: AiLimit; behind: number | null; runsOutAt: number | null } | null {
+  const limit = shownLimit(provider);
+  if (!limit) return null;
+  const warning = provider.warning;
+  const runsOutAt = warning && limit.behind && warning.limit === qualifiedName(limit) ? warning.runsOutAt : null;
+  return { limit, behind: limit.behind && limit.behind > 0 ? limit.behind : null, runsOutAt };
+}
+
+export type AccountState = "live" | "stale" | "waiting" | "signin" | "error" | "none";
+
+/** How an account's reading stands: a 429 wait, a lost sign-in and an error each read apart from plain stale. */
+export function accountState(provider: AiProvider | undefined, percent: number | null, stale: boolean): AccountState {
+  if (provider?.retryAt) return "waiting";
+  if (provider?.signIn) return "signin";
+  if (percent === null) return provider?.message ? "error" : "none";
+  if (provider?.status === "stale" && provider.message) return "error";
+  return stale ? "stale" : "live";
+}
+
+/** The provider's short name for the bar, such as "Codex" for "Codex · Work". */
+export const shortAccountName = (name: string) => name.split(" · ")[0];
+
+export interface Closest { provider: AiProvider; limit: AiLimit }
+
+/** The lowest balance across accounts: the one the bar hints its reset for. */
+export function closestLimit(providers: AiProvider[] | null | undefined): Closest | null {
+  let best: Closest | null = null;
+  for (const provider of providers ?? []) {
+    const limit = shownLimit(provider);
+    if (limit && (best === null || limit.remaining < best.limit.remaining)) best = { provider, limit };
+  }
+  return best;
 }

@@ -856,9 +856,6 @@ pub(super) fn fit_detail(
                 workspace_rows(&registry),
             )
         };
-        if open.id == PanelId::Overview {
-            return;
-        }
         lock(&FITTED).insert(open.id, height);
         let detail = desktop(|desktop| {
             let bar = desktop.bars.get_mut(&label)?;
@@ -871,6 +868,11 @@ pub(super) fn fit_detail(
                 rows,
                 Some(height),
             );
+            // A fit changes the size only; the Overview keeps the cards it has.
+            let detail = OpenPanel {
+                overview: open.overview.clone(),
+                ..detail
+            };
             if detail == open {
                 return None;
             }

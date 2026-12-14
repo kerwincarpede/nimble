@@ -1608,10 +1608,6 @@ fn fit_open_detail(app: &AppHandle, label: &str, session: u64, height: f64) -> R
             rows,
         )
     };
-    // The Overview keeps its fixed height here; only Windows fits it.
-    if open.id == PanelId::Overview {
-        return Ok(());
-    }
     FITTED.with_borrow_mut(|fitted| fitted.insert(open.id, height));
     let detail = DESKTOP.with_borrow_mut(|desktop| {
         let panel = desktop.panels.get_mut(label)?;
@@ -1626,6 +1622,11 @@ fn fit_open_detail(app: &AppHandle, label: &str, session: u64, height: f64) -> R
             rows,
             Some(height),
         );
+        // A fit changes the size only; the Overview keeps the cards it has.
+        let detail = OpenPanel {
+            overview: open.overview.clone(),
+            ..detail
+        };
         if detail == open {
             return None;
         }
