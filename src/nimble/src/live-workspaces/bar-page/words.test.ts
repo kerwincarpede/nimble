@@ -19,6 +19,9 @@ describe("capsuleGroups", () => {
     expect(labels(capsuleGroups(rows, { preset: "nimble", side: "right", notched: false }))).toEqual([
       ["Tab at the top", ["workspaces"]], ["Down the side", ["frontApp", "cpu", "clock"]],
     ]);
+    expect(labels(capsuleGroups(rows, { preset: "pill", side: "top", notched: true }))).toEqual([
+      ["In the pill", ["frontApp", "workspaces", "cpu", "clock"]],
+    ]);
   });
 });
 

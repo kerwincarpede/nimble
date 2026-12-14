@@ -93,6 +93,7 @@ const ZONES: CapsuleZone[] = ["start", "centre", "end"];
 export function capsuleGroups(rows: WhatShows[], { preset, side, notched }: { preset: string; side: BarSide; notched: boolean }): CapsuleGroup[] {
   const across = side === "top" || side === "bottom";
   const of = (...zones: CapsuleZone[]) => zones.flatMap((zone) => rows.filter((row) => row.zone === zone));
+  if (preset === "pill") return [{ label: "In the pill", rows: of("start", "centre", "end") }].filter((group) => group.rows.length > 0);
   const groups: CapsuleGroup[] = preset === "nimble" && !across
     ? [{ label: "Tab at the top", rows: of("centre") }, { label: "Down the side", rows: of("start", "end") }]
     : ZONES.map((zone) => ({

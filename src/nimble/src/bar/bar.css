@@ -559,6 +559,41 @@
 .bar-preset[data-length="fit"][data-align="end"] .bar-preset-surface { right: var(--preset-margin); }
 .bar-preset[data-length="fit"][data-align="centre"] .bar-preset-surface { left: 50%; transform: translateX(-50%); }
 
+/* Pill: one small pill fitted to its content, its readings parted by small
+   dots, the current Workspace marked by a dot under its number. */
+.bar-preset[data-length="fit"]:is([data-side="top"], [data-side="bottom"]) { --preset-pad: 8px; --preset-pad-end: 12px; }
+.bar-preset[data-length="fit"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty) {
+  position: relative;
+  margin-inline-start: 10px;
+}
+.bar-preset[data-length="fit"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty)::before {
+  position: absolute;
+  top: calc(50% - 1.5px);
+  left: -8.5px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--bar-ink) 35%, transparent);
+  content: "";
+}
+.bar-preset[data-length="fit"] .bar-workspace:not([aria-current]) { color: color-mix(in oklab, var(--bar-ink) 62%, transparent); }
+.bar-preset[data-length="fit"] .bar-workspace:not([aria-current], [data-occupied]) { color: color-mix(in oklab, var(--bar-ink) 36%, transparent); }
+.bar-preset[data-length="fit"][data-marker="dot"] .bar-workspace { padding-bottom: 5px; }
+.bar-preset[data-length="fit"][data-marker="dot"] .bar-workspace[aria-current]::after { bottom: 2px; }
+/* One dot only, the current one: the others' brightness says which hold windows. */
+.bar-preset[data-length="fit"][data-marker="dot"] .bar-workspace:not([aria-current])::after { content: none; }
+
+/* Round a camera the pill is centred on it, its two halves as wide as each
+   other, with the camera in the gap between them. */
+.bar-preset[data-length="fit"][data-notch] .bar-preset-surface {
+  display: grid;
+  grid-template-columns: 1fr calc(var(--bar-camera-width) + 20px) 1fr;
+  left: calc(50% + var(--bar-camera-offset));
+  width: max-content;
+}
+.bar-preset[data-length="fit"][data-notch] .bar-preset-surface > .bar-preset-start { grid-column: 1; justify-self: end; max-width: none; }
+.bar-preset[data-length="fit"][data-notch] .bar-preset-surface > .bar-preset-end { grid-column: 3; justify-self: start; max-width: none; }
+
 /* Islands: no bar surface, each zone floats as its own group. */
 .bar-preset[data-length="islands"] { --preset-gap: 6px; --preset-pad: 6px; --preset-pad-end: 6px; }
 .bar-preset[data-length="islands"] .bar-preset-island:has(> .bar-preset-zone:empty) { display: none; }

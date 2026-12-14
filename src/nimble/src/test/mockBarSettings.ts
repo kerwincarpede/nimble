@@ -59,6 +59,15 @@ const STYLES: Record<string, FakeStyle> = {
     zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : id === "clock" ? "centre" : "end",
     look: { theme: "glass", ink: "auto", tint: 20, ptint: 40, cur: "pill", curFill: "accent", capR: 1700, slot: 2400, slotH: 2400, slotR: 1200, size: 1300, weight: 55000, dividers: false },
   },
+  pill: {
+    summary: shipped({
+      id: "pill", name: "Pill", blurb: "One small pill",
+      positions: ["top", "bottom"], defaultPosition: "top",
+      defaultCapsules: ["workspaces", "clock", "ai"],
+    }),
+    zone: () => "centre",
+    look: { theme: "glass", ink: "light", tint: 76, ptint: 70, shadow: 80, cur: "dot", capR: 1600, slot: 2100, slotH: 2800, slotR: 1000, size: 1300, weight: 60000, dividers: false, effects: "morph" },
+  },
   rail: {
     summary: shipped({
       id: "rail", name: "Rail", blurb: "A column down one side",
@@ -210,15 +219,21 @@ function barDisplay(display: FakeDisplay, style: FakeStyle, shows: WhatShows[], 
 const FLOATING: Record<string, Pick<BarShape, "length" | "thickness" | "margin" | "radius" | "align">> = {
   card: { length: "floating", thickness: 36, margin: 8, radius: 12, align: "centre" },
   islands: { length: "islands", thickness: 34, margin: 8, radius: 17, align: "centre" },
+  pill: { length: "fit", thickness: 32, margin: 6, radius: 16, align: "centre" },
 };
 
 function shape(side: BarSide, thickness: number, shows: WhatShows[], floating?: (typeof FLOATING)[string], notched = false): BarShape {
   const zone = (name: CapsuleZone) => shows.filter((entry) => entry.enabled && entry.zone === name).map(({ id }) => id);
   // As the backend does: nothing under a camera, so the middle leads the end.
   const atCamera = notched && side === "top";
+  // A pill wraps the camera: its first half to the left, the rest to the right.
+  const left = Math.min(zone("centre").length, Math.max(1, Math.floor(zone("centre").length / 2)));
+  const pill = atCamera && floating?.length === "fit";
   return {
     side, length: "full", thickness, margin: 0, radius: 0, align: "start", finish: "plain", ...floating,
-    start: zone("start"), centre: atCamera ? [] : zone("centre"), end: atCamera ? [...zone("centre"), ...zone("end")] : zone("end"),
+    start: pill ? [...zone("start"), ...zone("centre").slice(0, left)] : zone("start"),
+    centre: atCamera ? [] : zone("centre"),
+    end: pill ? [...zone("centre").slice(left), ...zone("end")] : atCamera ? [...zone("centre"), ...zone("end")] : zone("end"),
   };
 }
 

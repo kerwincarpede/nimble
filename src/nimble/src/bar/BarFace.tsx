@@ -170,7 +170,7 @@ export function BarFace({
       );
     }
     if (id === "battery" || id === "volume" || id === "clock") {
-      return <DeviceWidget key={id} kind={id} showDate={!display.narrow && !rail} stacked={rail}
+      return <DeviceWidget key={id} kind={id} showDate={!display.narrow && !rail && display.shape?.length !== "fit"} stacked={rail}
         expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "frontApp") {

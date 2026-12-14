@@ -47,7 +47,7 @@
 
 .bp-deck > .bp-preset { grid-column: span 2; }
 .bp-choices { display: grid; gap: 8px; container: bp-choices / inline-size; }
-.bp-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; }
+.bp-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 @container bp-choices (min-width: 880px) { .bp-gallery { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 @container bp-choices (max-width: 460px) { .bp-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
@@ -87,6 +87,14 @@
 .bp-add .bp-thumb > .i { width: 18px; height: 18px; color: var(--ink-3); }
 .bp-add .bp-thumb b { font-weight: 600; color: var(--ink); }
 .bp-add .bp-line { color: var(--accent); }
+/* Among the shipped presets, Your own is one dashed row under the tiles, so
+   six presets fill whole rows at any width. */
+.bp-gallery > .bp-add { grid-column: 1 / -1; }
+.bp-gallery > .bp-add > button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 9px 12px; }
+.bp-gallery > .bp-add .bp-thumb { display: flex; flex: 1 1 240px; align-items: center; gap: 10px; aspect-ratio: auto; padding: 0; background: none; font-size: 12.5px; text-align: start; }
+.bp-gallery > .bp-add .bp-thumb > .i { flex: none; width: 16px; height: 16px; }
+.bp-gallery > .bp-add .bp-name { padding: 0; }
+.bp-gallery > .bp-add .bp-line { margin: 0; padding: 0; font-size: 12.5px; }
 
 .bp-pos { display: inline-flex; align-items: center; gap: 10px; }
 .bp-pos > span:first-child { color: var(--ink-2); font-size: 12.5px; font-weight: 600; }

@@ -126,14 +126,15 @@ describe("the Workspace bar page", () => {
     expect(await screen.findByText(`${STUDIO.name} uses the default again.`)).toBeInTheDocument();
   });
 
-  it("shows every shipped preset with its line, and Card and Islands at the top or bottom", async () => {
+  it("shows every shipped preset with its line, and Card, Islands and Pill at the top or bottom", async () => {
     const user = userEvent.setup();
     const { bar } = backend(ownerSetup());
     open({ kind: "bar", display: HISENSE.id });
     const group = await presets(HISENSE.name);
     const tiles = within(group).getAllByRole("radio").filter((radio) => !radio.textContent?.startsWith("Use the default"));
-    expect(tiles.map((tile) => tile.getAttribute("aria-label"))).toEqual(["Nimble", "Strip", "Card", "Islands", "Rail"]);
+    expect(tiles.map((tile) => tile.getAttribute("aria-label"))).toEqual(["Nimble", "Strip", "Card", "Islands", "Pill", "Rail"]);
     expect(within(group).getByRole("radio", { name: "Card" })).toHaveAccessibleDescription("One floating glass card");
+    expect(within(group).getByRole("radio", { name: "Pill" })).toHaveAccessibleDescription("One small pill");
     expect(within(group).getByRole("radio", { name: "Islands" })).toHaveAccessibleDescription("Three glass islands");
     await user.click(within(group).getByRole("radio", { name: "Islands" }));
     await waitFor(() => expect(bar.requests).toContainEqual({ display: { id: HISENSE.id, preset: "islands" } }));

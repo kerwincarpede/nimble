@@ -274,6 +274,42 @@ describe("Preset bars", () => {
     }
   });
 
+  it("wraps Pill round a notched display's camera: Workspaces left of it, the rest right, the pill centred on it", () => {
+    const removeCss = applyCss("src/bar/bar.css", ...BAR_MOTION_CSS);
+    try {
+      const state = presetState("capsules", { side: "top", length: "fit", thickness: 32, margin: 6, radius: 16, start: ["workspaces"], centre: [], end: ["clock", "ai"] }, { cur: "dot", effects: "morph" });
+      const bar = drawPreset({ ...state, display: { ...state.display, notchWidth: 192, notchHeight: 32, notchOffset: -10 } });
+      expect(bar).toHaveAttribute("data-effects", "morph");
+      const surface = getComputedStyle(bar.querySelector(".bar-preset-surface")!);
+      expect(surface.display).toBe("grid");
+      expect(surface.gridTemplateColumns).toContain("var(--bar-camera-width)");
+      expect(surface.left).toContain("var(--bar-camera-offset)");
+      const start = getComputedStyle(bar.querySelector(".bar-preset-start")!);
+      const end = getComputedStyle(bar.querySelector(".bar-preset-end")!);
+      expect([start.gridColumn, start.justifySelf, start.maxWidth]).toEqual(["1", "end", "none"]);
+      expect([end.gridColumn, end.justifySelf, end.maxWidth]).toEqual(["3", "start", "none"]);
+      expect(within(bar.querySelector<HTMLElement>(".bar-preset-start")!).getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("parts Pill's readings with small dots, and puts a dot under the current number", () => {
+    const removeCss = applyCss("src/bar/bar.css", ...BAR_MOTION_CSS);
+    try {
+      const bar = drawPreset(presetState("capsules", { side: "top", length: "fit", thickness: 32, margin: 6, radius: 16, start: [], centre: ["workspaces", "clock", "ai"], end: [] }, { cur: "dot", effects: "morph" }));
+      const caps = [...bar.querySelectorAll(".bar-preset-centre > .bar-cap")].filter((cap) => cap.childElementCount > 0);
+      expect(caps.map((cap) => cap.textContent === "" ? "?" : cap.querySelector("[aria-label]")?.getAttribute("aria-label")?.split(":")[0])).toEqual(["Workspace Code", "Clock", "AI usage"]);
+      expect(getComputedStyle(caps[0]).marginInlineStart).not.toBe("10px");
+      expect(caps.slice(1).map((cap) => getComputedStyle(cap).marginInlineStart)).toEqual(["10px", "10px"]);
+      for (const empty of bar.querySelectorAll(".bar-preset-centre > .bar-cap:empty")) expect(getComputedStyle(empty).marginInlineStart).not.toBe("10px");
+      expect(getComputedStyle(within(bar).getByRole("button", { current: true })).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+      expect(within(bar).getByRole("button", { name: /^Clock/ })).not.toHaveTextContent(/Jun|Mon|Tue/);
+    } finally {
+      removeCss();
+    }
+  });
+
   it("leaves a bottom preset bar on a notched display, and every bar without a notch, as it was", () => {
     const state = presetState("bottom", { side: "bottom", length: "floating" });
     const bottom = drawPreset({ ...state, display: { ...state.display, notchWidth: 192, notchHeight: 32 } });
