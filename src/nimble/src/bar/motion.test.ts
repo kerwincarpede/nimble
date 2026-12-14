@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { applyCss } from "../test/css";
+import { BAR_MOTION_CSS } from "../test/barCss";
 import { DEFAULT_PRESET, storedPreset } from "./preset";
 import { presetStyle } from "./presetStyle";
 
 const css = readFileSync("src/bar/motion.css", "utf8");
+const every = BAR_MOTION_CSS.map((file) => readFileSync(file, "utf8")).join("\n");
 
 it("scales every bar duration by the preset's speed", () => {
   for (const token of ["--motion-fast", "--motion-base", "--motion-slow"]) {
@@ -22,7 +24,7 @@ it("makes every bar animation and transition instant under Reduce motion", () =>
   const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
   expect(reduced).toContain("animation: none !important");
   expect(reduced).toContain("transition: none !important");
-  const animated = [...css.matchAll(/transition: (\w[\w-]*)/g)].map((match) => match[1]);
+  const animated = [...every.matchAll(/transition: (\w[\w-]*)/g)].map((match) => match[1]);
   expect(animated.every((property) => property === "transform" || property === "none")).toBe(true);
 });
 
@@ -39,7 +41,7 @@ function reducedBlock(text: string): string {
 }
 
 it("stills every element of a preset bar under Reduce motion, its surface and capsules too", () => {
-  const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");
+  const removeCss = applyCss("src/bar/bar.css", ...BAR_MOTION_CSS);
   const reduce = document.createElement("style");
   reduce.textContent = reducedBlock(css);
   document.head.append(reduce);
@@ -62,7 +64,7 @@ it("stills every element of a preset bar under Reduce motion, its surface and ca
 });
 
 it("animates only transform, opacity and clip-path in every bar keyframe", () => {
-  const sheets = ["src/bar/motion.css", "src/bar/bar.css"].map((file) => readFileSync(file, "utf8")).join("\n");
+  const sheets = [...BAR_MOTION_CSS, "src/bar/bar.css"].map((file) => readFileSync(file, "utf8")).join("\n");
   const frames = [...sheets.matchAll(/@keyframes [\w-]+ \{([\s\S]*?)\n\}/g)].map((match) => match[1]);
   expect(frames.length).toBeGreaterThan(4);
   const properties = frames.flatMap((body) => [...body.matchAll(/([a-z-]+):/g)].map((match) => match[1]));

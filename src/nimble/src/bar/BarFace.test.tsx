@@ -2,6 +2,7 @@ import { mockWindows } from "@tauri-apps/api/mocks";
 import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { applyCss } from "../test/css";
+import { BAR_MOTION_CSS } from "../test/barCss";
 import { mockCommands } from "../test/mockCommands";
 import { glassSelector } from "./glass";
 import { usage } from "./ai-usage/fixtures";
@@ -109,7 +110,7 @@ describe("Bar face", () => {
     ["full", { layout: "full" }],
     ["bottom", { layout: "bottom", notchWidth: 0, notchHeight: 0 }],
   ] as const)("keeps Nimble's %s markup, motion and glass exactly as it was", (_, change) => {
-    const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");
+    const removeCss = applyCss("src/bar/bar.css", ...BAR_MOTION_CSS);
     try {
       const state = ownerState();
       const { container } = render(
@@ -167,7 +168,7 @@ const drawPreset = (state: BarState) => {
 
 describe("Preset bars", () => {
   it("groups a Strip's readings into capsules that open, settle and divide as Nimble's do", () => {
-    const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");
+    const removeCss = applyCss("src/bar/bar.css", ...BAR_MOTION_CSS);
     try {
       const bar = drawPreset(presetState("full", { side: "top", length: "full", thickness: 28, margin: 0, radius: 0 }));
       const end = bar.querySelector(".bar-preset-end")!;
@@ -193,7 +194,7 @@ describe("Preset bars", () => {
     ["an accent-filled Strip", "full", { side: "top", length: "full", thickness: 28, margin: 0, radius: 0 }, { curFill: "accent" }, "var(--bar-accent)"],
     ["Card", "bottom", { side: "bottom", length: "floating" }, { cur: "ring" }, "rgba(0, 0, 0, 0)"],
   ] as const)("draws the %s marker from its look, whatever layout the window has", (_, layout, shape, look, background) => {
-    const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");
+    const removeCss = applyCss("src/bar/bar.css", ...BAR_MOTION_CSS);
     try {
       const bar = drawPreset(presetState(layout, shape, look));
       const current = within(bar).getByRole("button", { current: true });
@@ -208,7 +209,7 @@ describe("Preset bars", () => {
   });
 
   it("grows a preset bar's panel from its capsule and colours segments from the look", () => {
-    const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");
+    const removeCss = applyCss("src/bar/bar.css", ...BAR_MOTION_CSS);
     try {
       const state = presetState("bottom", { side: "bottom", length: "full", finish: "segments", thickness: 28, margin: 0, radius: 0 });
       const { container } = render(
