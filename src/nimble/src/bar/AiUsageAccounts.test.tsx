@@ -152,6 +152,19 @@ it("names, pauses and reconnects one account without touching the other", async 
   expect(within(screen.getByRole("dialog", { name: "Work" })).queryByText("Sign-in expired")).not.toBeInTheDocument();
 });
 
+it("shows each account's provider mark beside its name", async () => {
+  resetSettings({ aiUsage: { accounts: [{ id: "claude", provider: "claude" }, { id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity }] } });
+  setup({});
+  render(<AiUsageChoices />);
+  const rows = within(screen.getByRole("list", { name: "Tracked accounts" })).getAllByRole("listitem");
+  for (const row of rows) {
+    const mark = row.querySelector("strong > .bar-ai-mark");
+    expect(mark).not.toBeNull();
+    expect(mark).toHaveAttribute("aria-hidden", "true");
+  }
+  expect(within(rows[0]).getByText("Claude", { selector: "strong" })).toBeInTheDocument();
+});
+
 it("never reuses a removed account's id, so Undo brings it back beside the new one", async () => {
   const user = userEvent.setup();
   const first = { id: "codex", provider: "codex", name: personal.name, profile: personal.profile, identity: personal.identity };

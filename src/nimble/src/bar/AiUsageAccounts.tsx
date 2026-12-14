@@ -13,6 +13,7 @@ import {
   aiUsage, aiUsageProfile, aiUsageReconnected, aiUsageSignIn, aiUsageSignInCancel,
   type AiAccount, type AiConnected, type AiDisplay,
 } from "./ai-usage/api";
+import { ProviderMark } from "./ai-usage/ProviderMark";
 import { AI_DISPLAYS, AI_INTERVALS, AI_PROVIDERS, accountName, aiUsageSettings, distinctName, newId, providerOf, type AiUsageSettings } from "./aiAccounts";
 
 function connection(account: AiAccount): string {
@@ -212,7 +213,7 @@ export function AiUsageChoices() {
           const expired = attention.has(account.id);
           const state = expired ? <span className="ws-warn">Needs sign-in</span> : account.paused ? "Paused" : providerOf(account.provider).name;
           return (
-            <RowSplit key={account.id} as="li" title={name} hint={state}>
+            <RowSplit key={account.id} as="li" title={<><ProviderMark id={account.provider} name={providerOf(account.provider).name} />{name}</>} hint={state}>
               <span className="ws-actions">
                 {expired && account.provider === "codex" && <button type="button" className="btn sm ink" aria-label={`Reconnect ${name}`} onClick={(event) => openFrom(event, { kind: "codex", reconnect: account })}>Reconnect</button>}
                 <button type="button" className="btn sm" aria-label={`Configure ${name}`} onClick={(event) => openFrom(event, { kind: "account", id: account.id })}>Configure</button>
