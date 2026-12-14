@@ -238,7 +238,7 @@ export function BarFace({
       : capsuleGroups(run, group).map((members) => capsule(members, side, index++)));
   };
   const problem = failure && (
-    <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> {rail ? <span className="visually-hidden">{failure}</span> : failure}</span>
+    <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );
   const className = `workspace-bar bar-${display.layout}${notchTab || display.layout === "bottom" ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
 

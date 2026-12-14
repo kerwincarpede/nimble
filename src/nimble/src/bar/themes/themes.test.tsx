@@ -5,6 +5,8 @@ import type { BarShape, BarState } from "../api";
 import { BarFace } from "../BarFace";
 import { DEFAULT_PRESET, storedPreset } from "../preset";
 import { presetStyle } from "../presetStyle";
+import { DeviceReadings } from "../device/deviceReadings";
+import { DeviceReadingsContext } from "../device/useDeviceReading";
 import { SampleReadings } from "../SampleReadings";
 import { THEMES, themeOf, themeTokens, themeTokensWith, type ThemeId } from "./themes";
 
@@ -261,6 +263,67 @@ describe("Workspace bar themes", () => {
     }
     const top = draw(themed("monolith", "top"));
     expect(top.querySelector(".bar-preset-centre")).toContainElement(within(top).getByRole("navigation", { name: "Workspaces" }));
+  });
+
+  it.each([
+    ["monolith", "left"], ["monolith", "right"], ["ember", "left"], ["ember", "right"],
+  ] as const)("gives %s's bar error icon its full size on the %s rail", (skin, side) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const alert = within(draw(themed(skin, side), "Window management is off.")).getByRole("alert");
+      const icon = getComputedStyle(alert.querySelector(".i")!);
+      expect(icon.flexShrink).toBe("0");
+      expect(icon.width).toBe("16px");
+      expect(icon.height).toBe("16px");
+      // The rail's own width, not a share of it, bounds the capsule.
+      expect(getComputedStyle(alert).maxWidth).toBe("none");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it.each([
+    ["monolith", "top"], ["monolith", "bottom"], ["ember", "top"], ["ember", "bottom"],
+  ] as const)("ends %s's long bar error on the %s edge in an ellipsis, the whole of it in the tooltip", (skin, side) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const failure = "Window management is off.";
+      const alert = within(draw(themed(skin, side), failure)).getByRole("alert");
+      expect(alert).toHaveAttribute("title", failure);
+      expect(getComputedStyle(alert.querySelector(".i")!).flexShrink).toBe("0");
+      const text = alert.querySelector(".bar-error-text")!;
+      expect(text).toHaveTextContent(failure);
+      const style = getComputedStyle(text);
+      expect(style.textOverflow).toBe("ellipsis");
+      expect(style.overflow).toBe("hidden");
+      expect(style.whiteSpace).toBe("nowrap");
+      expect(style.minWidth).toBe("0px");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it.each(["monolith", "ember"] as const)("draws a low battery's value in %s's bad tone with its icon", (skin) => {
+    const removeCss = applyCss("src/bar/device/device.css", "src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const readings = new DeviceReadings();
+      readings.observe({
+        revision: 1,
+        clock: { time: "9:41", minuteMs: Date.UTC(2026, 5, 9, 9, 41), offsetSeconds: 0, firstWeekday: 1 },
+        battery: { percent: 15, power: { kind: "discharging", minutes: 40 } },
+        audio: null,
+        displayAwake: null,
+      });
+      const bar = render(
+        <SampleReadings><DeviceReadingsContext.Provider value={readings}><BarFace state={themed(skin, "top")} failure={null} /></DeviceReadingsContext.Provider></SampleReadings>,
+      ).container.querySelector("main")!;
+      const battery = within(bar).getByRole("button", { name: /^Battery/ });
+      expect(battery).toHaveAttribute("data-power", "low");
+      expect(battery).toHaveTextContent("15%");
+      expect(getComputedStyle(battery).color).toBe("var(--theme-bad)");
+    } finally {
+      removeCss();
+    }
   });
 
   it("hides a side bar's error text but keeps it for screen readers", () => {

@@ -313,10 +313,21 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: min(240px, 20vw);
   padding-inline: 6px;
+}
+/* The icon keeps its full size; the message gives way, ending in an ellipsis,
+   with the whole of it in the tooltip. */
+.workspace-bar.bar-preset[data-skin] .bar-error-cap .bar-error > .i { flex: none; width: 16px; height: 16px; }
+.workspace-bar.bar-preset[data-skin] .bar-error-cap .bar-error-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .workspace-bar.bar-preset[data-skin]:is([data-side="left"], [data-side="right"]) .bar-error-cap .bar-error {
   justify-content: center;
+  max-width: none;
   padding: 4px 0;
 }
 
@@ -324,6 +335,8 @@
    full, bad when low. Down a rail each value sits centred under its icon,
    with no room kept for digits it does not have. */
 .bar-preset[data-skin="monolith"] .bar-device-battery:is([data-power="charging"], [data-power="full"]) { color: var(--theme-ok); }
+/* Both themes draw a low battery's value in the bad tone with its icon. */
+.workspace-bar.bar-preset[data-skin] .bar-device-battery[data-power="low"] { color: var(--theme-bad); }
 .bar-preset[data-skin="monolith"]:is([data-side="left"], [data-side="right"]) .bar-system-glyph-clip[data-blank] { display: none; }
 .bar-preset[data-skin="monolith"]:is([data-side="left"], [data-side="right"]) :is(.bar-system-reading, .bar-device-widget) {
   align-items: center;
