@@ -780,6 +780,7 @@ mod widget_tests {
         let setting = |id: &str, enabled| WidgetSetting {
             id: id.into(),
             enabled,
+            zone: None,
         };
         assert!(shows_workspaces(&[]));
         assert!(shows_workspaces(&[setting("clock", false)]));

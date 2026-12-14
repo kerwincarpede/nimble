@@ -259,8 +259,22 @@ pub(super) fn shows_front_app(display: &Display) -> bool {
 }
 
 pub(super) fn shows_workspaces_panel(display: &Display) -> bool {
-    !Layout::from_name(display.layout).is_some_and(Layout::is_rail)
+    (!Layout::from_name(display.layout).is_some_and(Layout::is_rail)
+        || display.shape.is_some()
+        || workspaces_in_rail(display))
         && super::shows_workspaces(&display.widgets)
+}
+
+/// Whether Nimble's rail draws the Workspaces at its top or bottom, where
+/// the display moved them, instead of in the tab beside it.
+pub(super) fn workspaces_in_rail(display: &Display) -> bool {
+    display.widgets.iter().any(|widget| {
+        widget.id == "workspaces"
+            && matches!(
+                widget.zone,
+                Some(super::styles::Zone::Start | super::styles::Zone::End)
+            )
+    })
 }
 
 pub(super) fn shows_bench_progress(display: &Display) -> bool {
@@ -503,6 +517,7 @@ pub(super) fn has_workspace_tab(display: &Display) -> bool {
     display.bar == 0
         && display.shape.is_none()
         && Layout::parse(display.layout).is_some_and(Layout::is_rail)
+        && !workspaces_in_rail(display)
         && super::shows_workspaces(&display.widgets)
 }
 
@@ -702,6 +717,7 @@ mod tests {
         registry.panels.get_mut(&label).unwrap().display.widgets = vec![settings::WidgetSetting {
             id: "workspaces".into(),
             enabled: false,
+            zone: None,
         }];
         assert!(!registry.workspace_tabs_changed(&before));
     }
@@ -826,6 +842,7 @@ mod tests {
             bar.display.widgets.push(settings::WidgetSetting {
                 id: "battery".into(),
                 enabled: false,
+                zone: None,
             });
             (label, bar)
         };
@@ -902,6 +919,7 @@ mod tests {
             .map(|id| settings::WidgetSetting {
                 id: id.into(),
                 enabled: false,
+                zone: None,
             })
             .to_vec();
         let (b, other) = panel("b", true, 32);
@@ -936,6 +954,7 @@ mod tests {
         disabled_bar.display.widgets.push(settings::WidgetSetting {
             id: "memory".into(),
             enabled: false,
+            zone: None,
         });
         let registry = Registry {
             panels: BTreeMap::from([
@@ -1095,26 +1114,32 @@ mod tests {
                 WidgetSetting {
                     id: "cpu".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "memory".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "ai".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "clock".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "battery".into(),
                     enabled: true,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "volume".into(),
                     enabled: true,
+                    zone: None,
                 },
             ],
             preset: Preset::default(),
@@ -1244,6 +1269,7 @@ mod tests {
                     vec![WidgetSetting {
                         id: "frontApp".into(),
                         enabled: false,
+                        zone: None,
                     }],
                 ),
                 reservation: Reservation::default(),

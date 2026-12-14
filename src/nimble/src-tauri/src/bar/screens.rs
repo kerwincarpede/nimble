@@ -467,30 +467,46 @@ pub(super) fn choose(
             row: None,
             capsule_row: None,
             shape: None,
-            widgets: settings::with_ai_default(choice.widgets.clone(), ai_configured),
+            widgets: nimble_widgets(
+                settings::with_ai_default(choice.widgets.clone(), ai_configured),
+                style,
+            ),
             extras: Vec::new(),
             main_display_readings: false,
             kind: rule_kind,
         },
         Source::Shipped(style) => {
-            let shown: Vec<String> = settings::what_shows(&choice.widgets, style, ai_configured)
-                .into_iter()
-                .filter(|widget| widget.enabled)
-                .map(|widget| widget.id)
-                .collect();
+            let template = style.bar(resolved.position, &[]);
+            let at_camera =
+                notched && side_of(template.edge, template.fallback, screen, others) == Side::Top;
+            let shown: Vec<(String, styles::Zone)> =
+                settings::what_shows(&choice.widgets, style, ai_configured)
+                    .into_iter()
+                    .filter(|widget| widget.enabled)
+                    .map(|widget| {
+                        let zone = style.place(&widget.id, widget.zone, at_camera);
+                        (widget.id, zone)
+                    })
+                    .collect();
             from_bars(
                 style.id,
-                &[style.bar(resolved.position, &shown)],
+                &[style.bar_placed(resolved.position, &shown)],
                 style.look(&active),
                 &display,
             )
         }
-        Source::File(entry) => from_bars(
-            &entry.id,
-            &file_bars(&entry.preset.bars, &choice.widgets),
-            entry.preset.style.clone(),
-            &display,
-        ),
+        Source::File(entry) => {
+            let at_camera = notched
+                && entry.preset.bars.first().is_some_and(|bar| {
+                    side_of(bar.edge, bar.fallback, screen, others) == Side::Top
+                });
+            from_bars(
+                &entry.id,
+                &file_bars(&entry.preset.bars, &choice.widgets, at_camera),
+                entry.preset.style.clone(),
+                &display,
+            )
+        }
     };
     if fallback.is_some() {
         chosen.fallback = fallback;
@@ -508,6 +524,23 @@ struct Here<'a> {
 
 fn side_of(position: Edge, fallback: Fallback, screen: Rect, others: &[Rect]) -> Side {
     geometry::resolve_side(position, fallback, screen, others)
+}
+
+/// The display's capsules for Nimble's own bar: a zone Nimble cannot hold a
+/// capsule in is dropped, so the bar keeps that capsule in its own place.
+fn nimble_widgets(
+    widgets: Vec<settings::WidgetSetting>,
+    style: &styles::Style,
+) -> Vec<settings::WidgetSetting> {
+    widgets
+        .into_iter()
+        .map(|mut widget| {
+            widget.zone = widget
+                .zone
+                .filter(|zone| style.zones_for(&widget.id, false).contains(zone));
+            widget
+        })
+        .collect()
 }
 
 fn nimble_layout(resolved: &Resolved<'_>, screen: Rect, others: &[Rect]) -> Layout {
@@ -561,14 +594,30 @@ fn at_the_top<'a>(
     )
 }
 
+/// A preset file's bars as a display shows them: without the capsules it
+/// switched off, with any other capsule it switched on in the first bar, and
+/// with each capsule it moved to a zone the first bar has in that zone.
 pub(super) fn file_bars(
     bars: &[bar_presets::Bar],
     widgets: &[settings::WidgetSetting],
+    at_camera: bool,
 ) -> Vec<bar_presets::Bar> {
+    let moved: Vec<(String, styles::Zone)> = widgets
+        .iter()
+        .filter(|widget| widget.enabled && styles::CAPSULES.contains(&widget.id.as_str()))
+        .filter_map(|widget| {
+            widget
+                .zone
+                .filter(|zone| styles::surface_zones(at_camera).contains(zone))
+                .map(|zone| (widget.id.clone(), zone))
+        })
+        .collect();
     let off = |id: &String| {
-        widgets
-            .iter()
-            .any(|widget| !widget.enabled && widget.id == window_id(id))
+        let id = window_id(id);
+        moved.iter().any(|(moved, _)| moved == id)
+            || widgets
+                .iter()
+                .any(|widget| !widget.enabled && widget.id == id)
     };
     let mut bars: Vec<bar_presets::Bar> = bars
         .iter()
@@ -589,18 +638,28 @@ pub(super) fn file_bars(
         .iter()
         .filter(|widget| widget.enabled && styles::CAPSULES.contains(&widget.id.as_str()))
         .filter(|widget| !listed.contains(&widget.id))
+        .filter(|widget| !moved.iter().any(|(id, _)| id == &widget.id))
         .map(|widget| widget.id.clone())
         .collect();
     if let Some(first) = bars.first_mut() {
         for id in added {
-            match styles::nimble().zone(&id) {
-                styles::Zone::Start => first.start.push(id),
-                styles::Zone::Centre => first.centre.push(id),
-                styles::Zone::End => first.end.push(id),
-            }
+            first.zone_mut(styles::nimble().zone(&id)).push(id);
+        }
+        for (id, zone) in moved {
+            first.zone_mut(zone).push(id);
         }
     }
     bars
+}
+
+/// The capsules `bar` draws in each zone on `side`, after the camera of a
+/// notched display moves them aside.
+pub(super) fn drawn(bar: &bar_presets::Bar, side: Side, notched: bool) -> [Vec<String>; 3] {
+    let camera = if notched { 1.0 } else { 0.0 };
+    Shape::of(bar, side, camera).map_or_else(
+        || [bar.start.clone(), bar.centre.clone(), bar.end.clone()],
+        |shape| [shape.start, shape.centre, shape.end],
+    )
 }
 
 fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>) -> Chosen {
@@ -701,6 +760,7 @@ fn capsules(bar: &bar_presets::Bar) -> Vec<settings::WidgetSetting> {
             shown.push(settings::WidgetSetting {
                 id: id.to_owned(),
                 enabled: true,
+                zone: None,
             });
         }
     }
@@ -709,6 +769,7 @@ fn capsules(bar: &bar_presets::Bar) -> Vec<settings::WidgetSetting> {
             shown.push(settings::WidgetSetting {
                 id: id.into(),
                 enabled: false,
+                zone: None,
             });
         }
     }
@@ -1201,14 +1262,17 @@ mod tests {
             settings::WidgetSetting {
                 id: "clock".into(),
                 enabled: true,
+                zone: None,
             },
             settings::WidgetSetting {
                 id: "cpu".into(),
                 enabled: false,
+                zone: None,
             },
             settings::WidgetSetting {
                 id: "battery".into(),
                 enabled: true,
+                zone: None,
             },
         ];
         let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
@@ -1485,6 +1549,197 @@ mod tests {
             screen_of(&screens, HISENSE).display.layout,
             Layout::RailRight.name()
         );
+    }
+
+    fn move_capsules(saved: &mut BarSettings, id: &str, moves: &[(&str, styles::Zone)]) {
+        let display = saved.displays.entry(id.into()).or_default();
+        for (capsule, zone) in moves {
+            if let Some(widget) = display.widgets.iter_mut().find(|w| w.id == *capsule) {
+                widget.zone = Some(*zone);
+            } else {
+                display.widgets.push(settings::WidgetSetting {
+                    id: (*capsule).into(),
+                    enabled: true,
+                    zone: Some(*zone),
+                });
+            }
+        }
+    }
+
+    fn zone_in(screen: &Screen, id: &str) -> Option<styles::Zone> {
+        screen
+            .display
+            .widgets
+            .iter()
+            .find(|widget| widget.id == id)
+            .and_then(|widget| widget.zone)
+    }
+
+    #[test]
+    fn nimble_tells_its_bar_where_a_moved_capsule_sits_and_drops_a_zone_it_cannot_hold() {
+        use styles::Zone::{Centre, End, Start};
+        let mut saved = owner_settings();
+        move_capsules(
+            &mut saved,
+            MACBOOK,
+            &[
+                ("clock", Start),
+                ("frontApp", End),
+                ("cpu", Centre),
+                ("workspaces", End),
+            ],
+        );
+        let screens = plan_for(owner_desk(), &saved);
+        let macbook = screen_of(&screens, MACBOOK);
+        assert_eq!(macbook.display.layout, Layout::Capsules.name());
+        assert_eq!(zone_in(macbook, "clock"), Some(Start));
+        assert_eq!(zone_in(macbook, "frontApp"), Some(End));
+        assert_eq!(zone_in(macbook, "workspaces"), Some(End));
+        assert_eq!(
+            zone_in(macbook, "cpu"),
+            None,
+            "only the Workspaces sit at the notch; CPU keeps Nimble's place"
+        );
+        let untouched = plan_for(owner_desk(), &owner_settings());
+        assert!(
+            screen_of(&untouched, MACBOOK)
+                .display
+                .widgets
+                .iter()
+                .all(|widget| widget.zone.is_none()),
+            "a display that moved nothing tells its bar nothing new"
+        );
+    }
+
+    #[test]
+    fn nimble_s_rail_draws_moved_workspaces_itself_and_drops_its_tab() {
+        let mut saved = owner_settings();
+        let hisense = saved.displays.get_mut(HISENSE).unwrap();
+        hisense.preset = Some("nimble".into());
+        hisense.position = Some("left".into());
+        move_capsules(&mut saved, HISENSE, &[("workspaces", styles::Zone::End)]);
+        let areas: Vec<_> = owner_desk().into_iter().take(2).collect();
+        let screens = plan_for(areas.clone(), &saved);
+        let mine: Vec<_> = screens
+            .iter()
+            .filter(|screen| screen.display.id == HISENSE)
+            .map(|screen| screen.display.layout)
+            .collect();
+        assert_eq!(
+            mine,
+            [Layout::RailLeft.name()],
+            "no Workspace tab beside it"
+        );
+        let rail = &screen_of(&screens, HISENSE).display;
+        assert!(crate::bar::registry::shows_workspaces_panel(rail));
+        move_capsules(&mut saved, HISENSE, &[("workspaces", styles::Zone::Centre)]);
+        let screens = plan_for(areas, &saved);
+        assert_eq!(
+            screens
+                .iter()
+                .filter(|screen| screen.display.id == HISENSE)
+                .count(),
+            2,
+            "at the middle, the Workspaces keep their tab"
+        );
+    }
+
+    #[test]
+    fn a_moved_capsule_lands_in_its_new_zone_in_every_preset_that_draws_its_own_shape() {
+        use styles::Zone::{Centre, End, Start};
+        for (preset, position) in [
+            ("strip", "top"),
+            ("strip", "bottom"),
+            ("card", "top"),
+            ("islands", "top"),
+            ("pill", "bottom"),
+            ("rail", "left"),
+            ("rail", "right"),
+        ] {
+            let mut saved = owner_settings();
+            let hisense = saved.displays.get_mut(HISENSE).unwrap();
+            hisense.preset = Some(preset.into());
+            hisense.position = Some(position.into());
+            hisense.widgets.clear();
+            move_capsules(
+                &mut saved,
+                HISENSE,
+                &[("clock", Start), ("workspaces", End), ("frontApp", Centre)],
+            );
+            let screens = plan_for(owner_desk(), &saved);
+            let display = &screen_of(&screens, HISENSE).display;
+            assert!(
+                crate::bar::registry::shows_workspaces_panel(display),
+                "{preset} at {position} draws the Workspaces itself, so it gets them"
+            );
+            let shape = display.shape.clone().unwrap();
+            assert_eq!(
+                shape.start.first().map(String::as_str),
+                Some("clock"),
+                "{preset}"
+            );
+            assert!(shape.end.contains(&"workspaces".into()), "{preset}");
+            assert!(!shape.start.contains(&"workspaces".into()), "{preset}");
+            assert_eq!(
+                shape.centre.first().map(String::as_str),
+                Some("frontApp"),
+                "{preset} at {position}"
+            );
+            if preset != "pill" {
+                assert_eq!(shape.centre, ["frontApp"], "{preset} at {position}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_zone_a_preset_cannot_hold_on_a_display_leaves_the_capsule_in_its_own_place() {
+        use styles::Zone::{Centre, Start};
+        let mut saved = owner_settings();
+        let macbook = saved.displays.get_mut(MACBOOK).unwrap();
+        macbook.preset = Some("strip".into());
+        macbook.layout.clear();
+        move_capsules(&mut saved, MACBOOK, &[("cpu", Centre), ("clock", Start)]);
+        let screens = plan_for(owner_desk(), &saved);
+        let shape = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
+        assert!(shape.centre.is_empty(), "nothing sits under the camera");
+        assert!(shape.end.contains(&"cpu".into()), "CPU keeps Strip's place");
+        assert!(shape.start.contains(&"clock".into()));
+    }
+
+    #[test]
+    fn a_preset_file_puts_a_moved_capsule_in_its_first_bar_s_zone() {
+        let catalogue = file(
+            "mine",
+            vec![bar_presets::Bar {
+                start: vec!["workspaces".into()],
+                end: vec!["clock".into(), "cpu".into()],
+                ..bar_presets::Bar::default()
+            }],
+        );
+        let mut saved = BarSettings::default();
+        saved.displays.insert(
+            "d".into(),
+            settings::DisplaySettings {
+                preset: Some("mine".into()),
+                widgets: vec![settings::WidgetSetting {
+                    id: "clock".into(),
+                    enabled: true,
+                    zone: Some(styles::Zone::Start),
+                }],
+                ..settings::DisplaySettings::default()
+            },
+        );
+        let screens = plan_in(
+            vec![area("d", false, true)],
+            982.0,
+            &saved,
+            &catalogue,
+            false,
+            |_, _, _| None,
+        );
+        let shape = screen_of(&screens, "d").display.shape.clone().unwrap();
+        assert_eq!(shape.start, ["workspaces", "clock"]);
+        assert_eq!(shape.end, ["cpu"]);
     }
 
     #[test]

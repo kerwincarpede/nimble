@@ -872,46 +872,84 @@
       "whatShows": [
         {
           "enabled": true,
-          "id": "cpu",
-          "zone": "end"
-        },
-        {
-          "enabled": true,
-          "id": "workspaces",
-          "zone": "centre"
-        },
-        {
-          "enabled": true,
           "id": "frontApp",
-          "zone": "start"
-        },
-        {
-          "enabled": true,
-          "id": "memory",
-          "zone": "end"
+          "zone": "start",
+          "zones": [
+            "start",
+            "end"
+          ]
         },
         {
           "enabled": true,
           "id": "ai",
-          "zone": "start"
+          "zone": "start",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
+          "enabled": true,
+          "id": "workspaces",
+          "zone": "centre",
+          "zones": [
+            "start",
+            "centre",
+            "end"
+          ]
+        },
+        {
+          "enabled": true,
+          "id": "cpu",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
+          "enabled": true,
+          "id": "memory",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
         },
         {
           "enabled": true,
           "id": "battery",
-          "zone": "end"
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
         },
         {
           "enabled": true,
           "id": "volume",
-          "zone": "end"
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
         },
         {
           "enabled": true,
           "id": "clock",
-          "zone": "end"
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
         }
       ],
-      "whatShowsDiffers": true
+      "whatShowsDiffers": false,
+      "zones": [
+        "start",
+        "centre",
+        "end"
+      ]
     },
     {
       "bars": [
@@ -1708,45 +1746,83 @@
         {
           "enabled": true,
           "id": "frontApp",
-          "zone": "start"
-        },
-        {
-          "enabled": true,
-          "id": "workspaces",
-          "zone": "centre"
-        },
-        {
-          "enabled": true,
-          "id": "cpu",
-          "zone": "end"
-        },
-        {
-          "enabled": true,
-          "id": "memory",
-          "zone": "end"
-        },
-        {
-          "enabled": true,
-          "id": "battery",
-          "zone": "end"
-        },
-        {
-          "enabled": true,
-          "id": "volume",
-          "zone": "end"
-        },
-        {
-          "enabled": true,
-          "id": "clock",
-          "zone": "end"
+          "zone": "start",
+          "zones": [
+            "start",
+            "end"
+          ]
         },
         {
           "enabled": true,
           "id": "ai",
-          "zone": "start"
+          "zone": "start",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
+          "enabled": true,
+          "id": "workspaces",
+          "zone": "centre",
+          "zones": [
+            "start",
+            "centre",
+            "end"
+          ]
+        },
+        {
+          "enabled": true,
+          "id": "cpu",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
+          "enabled": true,
+          "id": "memory",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
+          "enabled": true,
+          "id": "battery",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
+          "enabled": true,
+          "id": "volume",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
+          "enabled": true,
+          "id": "clock",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
         }
       ],
-      "whatShowsDiffers": false
+      "whatShowsDiffers": false,
+      "zones": [
+        "start",
+        "centre",
+        "end"
+      ]
     }
   ],
   "enabled": true,

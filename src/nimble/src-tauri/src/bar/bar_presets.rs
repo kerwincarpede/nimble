@@ -105,6 +105,15 @@ impl Bar {
         self.radius = self.radius.min(30);
         self
     }
+
+    /// The capsules in one zone, in order.
+    pub fn zone_mut(&mut self, zone: super::styles::Zone) -> &mut Vec<String> {
+        match zone {
+            super::styles::Zone::Start => &mut self.start,
+            super::styles::Zone::Centre => &mut self.centre,
+            super::styles::Zone::End => &mut self.end,
+        }
+    }
 }
 
 /// One preset file. Tables Nimble no longer reads, such as `[overrides]`

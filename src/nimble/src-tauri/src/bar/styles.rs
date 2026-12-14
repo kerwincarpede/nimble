@@ -12,12 +12,36 @@ pub enum Renderer {
     Surface,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Zone {
     Start,
     Centre,
     End,
+}
+
+/// Every zone, in bar order: left to right, or top to bottom on a side.
+pub const ZONES: [Zone; 3] = [Zone::Start, Zone::Centre, Zone::End];
+
+/// The ends of a bar, where every capsule may sit.
+const ENDS: [Zone; 2] = [Zone::Start, Zone::End];
+
+/// The zones a bar that draws its own shape has: no middle at the top of a
+/// notched display, where the camera sits.
+pub fn surface_zones(at_camera: bool) -> &'static [Zone] {
+    if at_camera { &ENDS } else { &ZONES }
+}
+
+impl Zone {
+    /// A saved zone's name; anything else is no choice at all.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "start" => Some(Self::Start),
+            "centre" | "center" => Some(Self::Centre),
+            "end" => Some(Self::End),
+            _ => None,
+        }
+    }
 }
 
 pub const CAPSULES: [&str; 8] = [
@@ -77,18 +101,47 @@ impl Style {
         (self.zone)(capsule)
     }
 
+    /// The zones this preset draws on a display, in bar order. A preset that
+    /// draws its own shape has no middle at the top of a notched display,
+    /// where the camera sits; Nimble's middle is the notch, or the sleeve
+    /// that stands in for it, at every position.
+    pub fn zones(&self, at_camera: bool) -> &'static [Zone] {
+        surface_zones(self.renderer == Renderer::Surface && at_camera)
+    }
+
+    /// The zones `capsule` may sit in: every zone this preset draws, except
+    /// that Nimble's notch holds only the Workspaces.
+    pub fn zones_for(&self, capsule: &str, at_camera: bool) -> &'static [Zone] {
+        if self.renderer == Renderer::Nimble && capsule != "workspaces" {
+            &ENDS
+        } else {
+            self.zones(at_camera)
+        }
+    }
+
+    /// Where `capsule` sits: the display's `saved` zone when this preset can
+    /// hold it there, else the preset's own place for it.
+    pub fn place(&self, capsule: &str, saved: Option<Zone>, at_camera: bool) -> Zone {
+        saved
+            .filter(|zone| self.zones_for(capsule, at_camera).contains(zone))
+            .unwrap_or_else(|| self.zone(capsule))
+    }
+
     pub fn shows_by_default(&self, capsule: &str) -> bool {
         self.default_capsules.contains(&capsule)
     }
 
     pub fn bar(&self, position: Edge, shown: &[String]) -> Bar {
+        let placed: Vec<(String, Zone)> =
+            shown.iter().map(|id| (id.clone(), self.zone(id))).collect();
+        self.bar_placed(position, &placed)
+    }
+
+    /// The bar at `position` with each capsule in the zone given with it.
+    pub fn bar_placed(&self, position: Edge, shown: &[(String, Zone)]) -> Bar {
         let mut bar = (self.template)(position);
-        for id in shown {
-            match self.zone(id) {
-                Zone::Start => bar.start.push(id.clone()),
-                Zone::Centre => bar.centre.push(id.clone()),
-                Zone::End => bar.end.push(id.clone()),
-            }
+        for (id, zone) in shown {
+            bar.zone_mut(*zone).push(id.clone());
         }
         bar
     }

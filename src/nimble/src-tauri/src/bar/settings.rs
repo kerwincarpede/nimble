@@ -202,10 +202,27 @@ pub struct WidgetSetting {
     pub id: String,
     #[serde(default = "shown")]
     pub enabled: bool,
+    /// Where the display puts this capsule. Missing, or anything but
+    /// `start`, `centre` or `end`, leaves it in the preset's own place.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_zone"
+    )]
+    #[schemars(with = "Option<String>")]
+    pub zone: Option<styles::Zone>,
 }
 
 fn shown() -> bool {
     true
+}
+
+fn lenient_zone<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<styles::Zone>, D::Error> {
+    Ok(lenient_text(deserializer)?
+        .as_deref()
+        .and_then(styles::Zone::parse))
 }
 
 pub(super) fn with_ai_default(
@@ -216,6 +233,7 @@ pub(super) fn with_ai_default(
         widgets.push(WidgetSetting {
             id: "ai".into(),
             enabled: true,
+            zone: None,
         });
     }
     widgets
@@ -233,6 +251,7 @@ pub fn what_shows(
             .map(|id| WidgetSetting {
                 id: (*id).into(),
                 enabled: true,
+                zone: None,
             })
             .collect()
     } else {
@@ -249,6 +268,7 @@ pub fn what_shows(
             shown.push(WidgetSetting {
                 id: id.into(),
                 enabled: style.shows_by_default(id),
+                zone: None,
             });
         }
     }
@@ -286,7 +306,10 @@ pub struct DefaultChoice {
 pub struct Shows {
     pub id: String,
     pub enabled: bool,
+    /// Where it sits now.
     pub zone: styles::Zone,
+    /// Where it may sit under this preset on this display.
+    pub zones: Vec<styles::Zone>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
@@ -337,6 +360,8 @@ pub(super) struct Place {
 
 pub(super) struct Described {
     pub kind: &'static str,
+    /// The zones the preset draws on this display, in bar order.
+    pub zones: Vec<styles::Zone>,
     pub own: Option<OwnChoice>,
     pub using: Using,
     pub rule: String,
@@ -385,48 +410,189 @@ fn enabled_ids(shows: &[Shows]) -> Vec<&str> {
         .collect()
 }
 
-fn file_shows(entry: &Entry, widgets: &[WidgetSetting]) -> Vec<Shows> {
-    let bars = super::screens::file_bars(&entry.preset.bars, widgets);
-    let mut shows: Vec<Shows> = Vec::new();
-    for bar in &bars {
-        for (zone, ids) in [
+fn enabled_places(shows: &[Shows]) -> Vec<(&str, styles::Zone)> {
+    shows
+        .iter()
+        .filter(|shown| shown.enabled)
+        .map(|shown| (shown.id.as_str(), shown.zone))
+        .collect()
+}
+
+/// One capsule as the page lists it, with the zone it was given before the
+/// camera moved it, so a list sorts into bar order.
+struct Listed {
+    shown: Shows,
+    given: styles::Zone,
+}
+
+/// `listed` zone by zone, in bar order within each.
+fn in_bar_order(mut listed: Vec<Listed>) -> Vec<Shows> {
+    listed.sort_by_key(|listed| (listed.shown.zone, listed.given));
+    listed.into_iter().map(|listed| listed.shown).collect()
+}
+
+/// Where the camera moves a capsule given `zone` at the top of a notched
+/// display: nothing sits under it, so the middle leads the end. A pill wraps
+/// the camera instead, which `drawn` reports for the capsules it shows.
+fn beside_camera(zone: styles::Zone, at_camera: bool) -> styles::Zone {
+    if at_camera && zone == styles::Zone::Centre {
+        styles::Zone::End
+    } else {
+        zone
+    }
+}
+
+/// The zone each capsule of `bar` is drawn in on `side`.
+fn drawn_zone(drawn: &[Vec<String>; 3], id: &str) -> Option<styles::Zone> {
+    styles::ZONES
+        .into_iter()
+        .zip(drawn)
+        .find(|(_, ids)| ids.iter().any(|shown| shown == id))
+        .map(|(zone, _)| zone)
+}
+
+fn file_zones(at_camera: bool) -> Vec<styles::Zone> {
+    styles::surface_zones(at_camera).to_vec()
+}
+
+fn file_shows(
+    entry: &Entry,
+    widgets: &[WidgetSetting],
+    side: super::geometry::Side,
+    notched: bool,
+) -> Vec<Shows> {
+    let at_camera = notched && side == super::geometry::Side::Top;
+    let bars = super::screens::file_bars(&entry.preset.bars, widgets, at_camera);
+    let zones = file_zones(at_camera);
+    let mut listed: Vec<Listed> = Vec::new();
+    for (index, bar) in bars.iter().enumerate() {
+        let drawn = (index == 0).then(|| super::screens::drawn(bar, side, notched));
+        for (given, ids) in [
             (styles::Zone::Start, &bar.start),
             (styles::Zone::Centre, &bar.centre),
             (styles::Zone::End, &bar.end),
         ] {
             for id in ids {
                 let id = super::screens::window_id(id);
-                if styles::draws(id) && !shows.iter().any(|shown| shown.id == id) {
-                    shows.push(Shows {
-                        id: id.to_owned(),
-                        enabled: true,
-                        zone,
+                if styles::draws(id) && !listed.iter().any(|seen| seen.shown.id == id) {
+                    listed.push(Listed {
+                        shown: Shows {
+                            id: id.to_owned(),
+                            enabled: true,
+                            zone: drawn
+                                .as_ref()
+                                .and_then(|drawn| drawn_zone(drawn, id))
+                                .unwrap_or(given),
+                            zones: zones.clone(),
+                        },
+                        given,
                     });
                 }
             }
         }
     }
     for id in styles::CAPSULES {
-        if styles::draws(id) && !shows.iter().any(|shown| shown.id == id) {
-            shows.push(Shows {
-                id: id.to_owned(),
-                enabled: false,
-                zone: styles::nimble().zone(id),
+        if styles::draws(id) && !listed.iter().any(|seen| seen.shown.id == id) {
+            let given = styles::nimble().zone(id);
+            listed.push(Listed {
+                shown: Shows {
+                    id: id.to_owned(),
+                    enabled: false,
+                    zone: beside_camera(given, at_camera),
+                    zones: zones.clone(),
+                },
+                given,
             });
         }
     }
-    shows
+    in_bar_order(listed)
 }
 
-fn style_shows(widgets: &[WidgetSetting], style: &Style, ai_configured: bool) -> Vec<Shows> {
-    what_shows(widgets, style, ai_configured)
+/// Where Nimble draws the Workspaces when the display has not moved them:
+/// leading the left when its look says so (`Left`, or `Left if no notch` on
+/// a display without one) in a top bar, else at the notch, or in the tab
+/// beside a rail.
+fn nimble_workspaces(look: &Preset, layout: Layout, notched: bool) -> styles::Zone {
+    let leads = layout == Layout::Capsules
+        && (look.ws_place == "left" || (look.ws_place == "auto" && !notched));
+    if leads {
+        styles::Zone::Start
+    } else {
+        styles::Zone::Centre
+    }
+}
+
+fn nimble_shows(
+    widgets: &[WidgetSetting],
+    style: &Style,
+    ai_configured: bool,
+    workspaces: styles::Zone,
+) -> Vec<Shows> {
+    let listed = what_shows(widgets, style, ai_configured)
         .into_iter()
-        .map(|widget| Shows {
-            zone: style.zone(&widget.id),
-            id: widget.id,
-            enabled: widget.enabled,
+        .map(|widget| {
+            let given = if widget.id == "workspaces" {
+                widget
+                    .zone
+                    .filter(|zone| style.zones_for(&widget.id, false).contains(zone))
+                    .unwrap_or(workspaces)
+            } else {
+                style.place(&widget.id, widget.zone, false)
+            };
+            Listed {
+                shown: Shows {
+                    zones: style.zones_for(&widget.id, false).to_vec(),
+                    zone: given,
+                    id: widget.id,
+                    enabled: widget.enabled,
+                },
+                given,
+            }
         })
-        .collect()
+        .collect();
+    in_bar_order(listed)
+}
+
+fn style_shows(
+    widgets: &[WidgetSetting],
+    style: &Style,
+    ai_configured: bool,
+    (position, side, notched): (Edge, super::geometry::Side, bool),
+) -> Vec<Shows> {
+    let at_camera = notched && side == super::geometry::Side::Top;
+    let shows = what_shows(widgets, style, ai_configured);
+    let placed: Vec<(String, styles::Zone)> = shows
+        .iter()
+        .filter(|widget| widget.enabled)
+        .map(|widget| {
+            (
+                widget.id.clone(),
+                style.place(&widget.id, widget.zone, at_camera),
+            )
+        })
+        .collect();
+    let drawn = super::screens::drawn(&style.bar_placed(position, &placed), side, notched);
+    let listed = shows
+        .into_iter()
+        .map(|widget| {
+            let given = style.place(&widget.id, widget.zone, at_camera);
+            let zone = widget
+                .enabled
+                .then(|| drawn_zone(&drawn, &widget.id))
+                .flatten()
+                .unwrap_or_else(|| beside_camera(given, at_camera));
+            Listed {
+                shown: Shows {
+                    zones: style.zones_for(&widget.id, at_camera).to_vec(),
+                    zone,
+                    id: widget.id,
+                    enabled: widget.enabled,
+                },
+                given,
+            }
+        })
+        .collect();
+    in_bar_order(listed)
 }
 
 fn rule_value(source: &Source<'_>, position: Edge) -> String {
@@ -438,11 +604,12 @@ fn rule_value(source: &Source<'_>, position: Edge) -> String {
 
 pub(super) fn describe(
     choice: &DisplaySettings,
-    rules: &Rules,
+    saved: &BarSettings,
     catalogue: &Catalogue,
     place: &Place,
     ai_configured: bool,
 ) -> Described {
+    let rules = &saved.rules;
     let kind = display_kind(place.built_in, place.notched);
     let resolved = resolve_display(choice, kind, place.size, rules, catalogue);
     let fallback = match resolved.source {
@@ -458,34 +625,43 @@ pub(super) fn describe(
     };
     let side =
         super::geometry::resolve_side(resolved.position, fallback, place.screen, &place.others);
-    let (what_shows, defaults) = match resolved.source {
-        Source::Shipped(style) => (
-            style_shows(&choice.widgets, style, ai_configured),
-            style_shows(&[], style, ai_configured),
-        ),
-        Source::File(entry) => (file_shows(entry, &choice.widgets), file_shows(entry, &[])),
-    };
-    // A preset's own shape at the top of a notched display leaves nothing
-    // under the camera: its middle capsules lead the end.
-    let at_camera = place.notched
-        && side == super::geometry::Side::Top
-        && !matches!(resolved.source, Source::Shipped(style) if style.renderer == styles::Renderer::Nimble);
-    let beside_camera = |mut shows: Vec<Shows>| {
-        if at_camera {
-            for shown in shows
-                .iter_mut()
-                .filter(|shown| shown.zone == styles::Zone::Centre)
-            {
-                shown.zone = styles::Zone::End;
-            }
+    let (zones, what_shows, defaults) = match resolved.source {
+        Source::Shipped(style) if style.renderer == styles::Renderer::Nimble => {
+            let layout = resolved.arrangement.unwrap_or(match side {
+                super::geometry::Side::Left => Layout::RailLeft,
+                super::geometry::Side::Right => Layout::RailRight,
+                _ => Layout::Capsules,
+            });
+            let workspaces =
+                nimble_workspaces(&style.look(&saved.active_preset()), layout, place.notched);
+            (
+                style.zones(false).to_vec(),
+                nimble_shows(&choice.widgets, style, ai_configured, workspaces),
+                nimble_shows(&[], style, ai_configured, workspaces),
+            )
         }
-        shows
+        Source::Shipped(style) => {
+            let here = (resolved.position, side, place.notched);
+            (
+                style
+                    .zones(place.notched && side == super::geometry::Side::Top)
+                    .to_vec(),
+                style_shows(&choice.widgets, style, ai_configured, here),
+                style_shows(&[], style, ai_configured, here),
+            )
+        }
+        Source::File(entry) => (
+            file_zones(place.notched && side == super::geometry::Side::Top),
+            file_shows(entry, &choice.widgets, side, place.notched),
+            file_shows(entry, &[], side, place.notched),
+        ),
     };
-    let (what_shows, defaults) = (beside_camera(what_shows), beside_camera(defaults));
-    let differs = !choice.widgets.is_empty() && enabled_ids(&what_shows) != enabled_ids(&defaults);
+    let differs =
+        !choice.widgets.is_empty() && enabled_places(&what_shows) != enabled_places(&defaults);
     let (default_source, default_position) = default_for(kind, place.size, rules, catalogue);
     Described {
         kind: display_kind_name(kind, place.size),
+        zones,
         own: own_choice(choice),
         rule: rule_value(&resolved.source, resolved.position),
         using: Using {
@@ -563,10 +739,15 @@ pub(super) fn preset_summaries(catalogue: &Catalogue, top_only: bool) -> Vec<Pre
             source: "file",
             positions: vec![styles::position_name(edge)],
             default_position: styles::position_name(edge),
-            default_capsules: enabled_ids(&file_shows(entry, &[]))
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
+            default_capsules: enabled_ids(&file_shows(
+                entry,
+                &[],
+                super::geometry::Side::Top,
+                false,
+            ))
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
             placeable: placeable(&[edge], top_only),
             fixed_position: true,
         }
@@ -657,7 +838,7 @@ pub(super) fn display_parts(inputs: &Inputs<'_>) -> DisplayParts {
     } = *inputs;
     let place = &inputs.place;
     let choice = saved.choice(id, connected);
-    let mut described = describe(&choice, &saved.rules, catalogue, place, ai_configured);
+    let mut described = describe(&choice, saved, catalogue, place, ai_configured);
     if desk.is_some_and(|desk| desk.top_only) {
         described.using.side = "top";
     }
@@ -737,6 +918,8 @@ pub struct DisplayStatus {
     pub built_in: bool,
     pub size: [f64; 2],
     pub kind: &'static str,
+    /// The zones this display's preset draws, in bar order.
+    pub zones: Vec<styles::Zone>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub own: Option<OwnChoice>,
     pub using: Using,
@@ -1060,7 +1243,7 @@ pub(crate) async fn bar_settings(
                     let choice = settings.choice(&change.id, &connected);
                     let described = describe(
                         &choice,
-                        &settings.rules,
+                        &settings,
                         &catalogue,
                         &place(&change.id),
                         ai_configured,
@@ -1070,13 +1253,8 @@ pub(crate) async fn bar_settings(
                 }
                 if let Some(id) = &set_default {
                     let choice = settings.choice(id, &connected);
-                    let described = describe(
-                        &choice,
-                        &settings.rules,
-                        &catalogue,
-                        &place(id),
-                        ai_configured,
-                    );
+                    let described =
+                        describe(&choice, &settings, &catalogue, &place(id), ai_configured);
                     let key = settings
                         .saved_key(id, &connected)
                         .map_or_else(|| id.clone(), str::to_owned);
@@ -1192,6 +1370,7 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
                 built_in: parts.built_in,
                 size: parts.size,
                 kind: parts.described.kind,
+                zones: parts.described.zones,
                 own: parts.described.own,
                 using: parts.described.using,
                 default_choice: parts.described.default_choice,
@@ -1489,6 +1668,7 @@ mod tests {
             widgets: Some(vec![WidgetSetting {
                 id: "cpu".into(),
                 enabled: false,
+                zone: None,
             }]),
             ..DisplayChange::default()
         });
@@ -1543,14 +1723,17 @@ mod tests {
             WidgetSetting {
                 id: "clock".into(),
                 enabled: true,
+                zone: None,
             },
             WidgetSetting {
                 id: "cpu".into(),
                 enabled: false,
+                zone: None,
             },
             WidgetSetting {
                 id: "network".into(),
                 enabled: true,
+                zone: None,
             },
         ];
         let listed = ids(what_shows(&own, strip, false));
@@ -1639,7 +1822,7 @@ mod tests {
         let place = place_of(id, false, Some(desk), &[]);
         describe(
             &bar.choice(id, &connected),
-            &bar.rules,
+            bar,
             &Catalogue::default(),
             &place,
             true,
@@ -1666,18 +1849,25 @@ mod tests {
             .map(|shown| shown.id.as_str())
             .collect();
         let chosen = styles::drawn(&[
-            "cpu",
-            "workspaces",
             "frontApp",
-            "memory",
             "ai",
+            "workspaces",
+            "cpu",
+            "memory",
             "battery",
             "volume",
             "clock",
         ]);
-        assert_eq!(&order[..chosen.len()], chosen);
+        assert_eq!(
+            &order[..chosen.len()],
+            chosen,
+            "zone by zone, in the order the bar draws them"
+        );
         assert!(macbook.what_shows.iter().all(|shown| shown.enabled));
-        assert!(macbook.differs, "the MacBook switched AI usage on");
+        assert!(
+            !macbook.differs,
+            "the MacBook's list draws the same bar as Nimble's own capsules"
+        );
         let hisense = described(&bar, HISENSE, &desk);
         assert_eq!(hisense.own, None);
         assert_eq!(
@@ -1727,6 +1917,195 @@ mod tests {
             Some(styles::Zone::Centre),
             "without a notch the clock keeps the middle island"
         );
+    }
+
+    #[test]
+    fn a_capsule_s_zone_loads_leniently_and_a_list_without_zones_saves_unchanged() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(folder.path());
+        settings::save(
+            &store,
+            "bar",
+            json!({
+                "enabled": true,
+                "displays": { "dell": { "widgets": [
+                    { "id": "clock", "enabled": true, "zone": "start" },
+                    { "id": "cpu", "enabled": true, "zone": 7 },
+                    { "id": "memory", "enabled": true, "zone": "sideways" },
+                    { "id": "battery", "enabled": true, "zone": { "side": "left" } },
+                    { "id": "volume", "enabled": false, "zone": " Center " },
+                    { "id": "frontApp", "enabled": true }
+                ] } }
+            }),
+        )
+        .unwrap();
+        let value = settings::resolve(&store, "bar").unwrap();
+        assert!(settings::check_settings(&json!({ "bar": value.clone() })).is_ok());
+        let loaded: BarSettings = serde_json::from_value(value).unwrap();
+        assert!(
+            loaded.enabled,
+            "a zone Nimble cannot read never turns the bar off"
+        );
+        let zones: Vec<_> = loaded.displays["dell"]
+            .widgets
+            .iter()
+            .map(|widget| (widget.id.as_str(), widget.zone))
+            .collect();
+        assert_eq!(
+            zones,
+            [
+                ("clock", Some(styles::Zone::Start)),
+                ("cpu", None),
+                ("memory", None),
+                ("battery", None),
+                ("volume", Some(styles::Zone::Centre)),
+                ("frontApp", None),
+            ]
+        );
+        let old = json!([{ "id": "cpu", "enabled": true }, { "id": "ai", "enabled": false }]);
+        let widgets: Vec<WidgetSetting> = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&widgets).unwrap(), old);
+        let moved = json!([{ "id": "clock", "enabled": true, "zone": "end" }]);
+        let widgets: Vec<WidgetSetting> = serde_json::from_value(moved.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&widgets).unwrap(), moved);
+    }
+
+    fn zones_of(described: &Described) -> Vec<(&str, styles::Zone, Vec<styles::Zone>)> {
+        described
+            .what_shows
+            .iter()
+            .map(|shown| (shown.id.as_str(), shown.zone, shown.zones.clone()))
+            .collect()
+    }
+
+    fn moved(bar: &mut BarSettings, id: &str, moves: &[(&str, styles::Zone)]) {
+        let display = bar.displays.entry(id.into()).or_default();
+        for (capsule, zone) in moves {
+            if let Some(widget) = display.widgets.iter_mut().find(|w| w.id == *capsule) {
+                widget.zone = Some(*zone);
+            } else {
+                display.widgets.push(WidgetSetting {
+                    id: (*capsule).into(),
+                    enabled: true,
+                    zone: Some(*zone),
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn the_page_learns_which_zones_each_preset_has_and_which_each_capsule_may_take() {
+        use styles::Zone::{Centre, End, Start};
+        let mut bar = owner_bar();
+        let desk = owner_desk();
+        let macbook = described(&bar, MACBOOK, &desk);
+        assert_eq!(
+            macbook.zones,
+            [Start, Centre, End],
+            "Nimble's middle is the notch"
+        );
+        for (id, zone, zones) in zones_of(&macbook) {
+            if id == "workspaces" {
+                assert_eq!((zone, zones), (Centre, vec![Start, Centre, End]));
+            } else {
+                assert_eq!(
+                    zones,
+                    [Start, End],
+                    "only the Workspaces sit at the notch: {id}"
+                );
+            }
+        }
+        let hisense = described(&bar, HISENSE, &desk);
+        assert_eq!(
+            hisense.zones,
+            [Start, Centre, End],
+            "the sleeve stands in for a notch"
+        );
+        bar.displays.get_mut(MACBOOK).unwrap().layout = "rail-left".into();
+        let rail = described(&bar, MACBOOK, &desk);
+        assert_eq!(rail.zones, [Start, Centre, End], "top, the tab, and bottom");
+        for (preset, macbook_zones, hisense_zones) in [
+            ("strip", vec![Start, End], vec![Start, Centre, End]),
+            ("card", vec![Start, End], vec![Start, Centre, End]),
+            ("islands", vec![Start, End], vec![Start, Centre, End]),
+            ("pill", vec![Start, End], vec![Start, Centre, End]),
+        ] {
+            for (id, wanted) in [(MACBOOK, &macbook_zones), (HISENSE, &hisense_zones)] {
+                let display = bar.displays.entry(id.into()).or_default();
+                display.preset = Some(preset.into());
+                display.layout.clear();
+                let described = described(&bar, id, &desk);
+                assert_eq!(&described.zones, wanted, "{preset} on {id}");
+                for (capsule, _, zones) in zones_of(&described) {
+                    assert_eq!(&zones, wanted, "{preset} {capsule} on {id}");
+                }
+            }
+        }
+        let display = bar.displays.get_mut(HISENSE).unwrap();
+        display.preset = Some("rail".into());
+        assert_eq!(described(&bar, HISENSE, &desk).zones, [Start, Centre, End]);
+    }
+
+    #[test]
+    fn a_moved_capsule_is_listed_where_it_now_sits_and_a_zone_it_cannot_take_falls_back() {
+        use styles::Zone::{Centre, End, Start};
+        let mut bar = owner_bar();
+        let desk = owner_desk();
+        moved(
+            &mut bar,
+            MACBOOK,
+            &[("clock", Start), ("frontApp", End), ("cpu", Centre)],
+        );
+        let macbook = described(&bar, MACBOOK, &desk);
+        let places: Vec<_> = zones_of(&macbook)
+            .into_iter()
+            .filter(|(id, _, _)| styles::draws(id))
+            .map(|(id, zone, _)| (id, zone))
+            .collect();
+        assert_eq!(
+            places,
+            styles::drawn(&[
+                "ai",
+                "clock",
+                "workspaces",
+                "cpu",
+                "frontApp",
+                "memory",
+                "battery",
+                "volume",
+            ])
+            .into_iter()
+            .map(|id| (
+                id,
+                match id {
+                    "ai" | "clock" => Start,
+                    "workspaces" => Centre,
+                    _ => End,
+                }
+            ))
+            .collect::<Vec<_>>(),
+            "zone by zone in the display's order; CPU cannot sit at the notch"
+        );
+        assert!(macbook.differs, "a moved capsule is not Nimble's own place");
+        let display = bar.displays.get_mut(MACBOOK).unwrap();
+        display.preset = Some("islands".into());
+        display.layout.clear();
+        moved(&mut bar, MACBOOK, &[("clock", Centre), ("cpu", Start)]);
+        let islands = described(&bar, MACBOOK, &desk);
+        let zone = |id: &str| {
+            islands
+                .what_shows
+                .iter()
+                .find(|shown| shown.id == id)
+                .map(|shown| shown.zone)
+        };
+        assert_eq!(zone("cpu"), Some(Start));
+        assert_eq!(
+            zone("clock"),
+            Some(End),
+            "no middle island under the camera: the clock keeps Islands' place, beside it"
+        );
+        assert_eq!(described(&bar, HISENSE, &desk).zones, [Start, Centre, End]);
     }
 
     #[test]
@@ -1784,6 +2163,33 @@ mod tests {
         bar.change(reset);
         assert!(bar.displays[MACBOOK].widgets.is_empty());
         assert_eq!(bar.displays[MACBOOK].layout, "capsules", "the choice stays");
+    }
+
+    #[test]
+    fn the_page_saves_each_capsule_s_zone_with_the_list_and_resetting_clears_them() {
+        let mut bar = owner_bar();
+        let save: DisplayChange = serde_json::from_value(json!({
+            "id": MACBOOK,
+            "widgets": [
+                { "id": "clock", "enabled": true, "zone": "start" },
+                { "id": "frontApp", "enabled": true },
+                { "id": "workspaces", "enabled": true, "zone": "end" }
+            ]
+        }))
+        .unwrap();
+        bar.change(save);
+        assert_eq!(
+            serde_json::to_value(&bar.displays[MACBOOK].widgets).unwrap(),
+            json!([
+                { "id": "clock", "enabled": true, "zone": "start" },
+                { "id": "frontApp", "enabled": true },
+                { "id": "workspaces", "enabled": true, "zone": "end" }
+            ])
+        );
+        let reset: DisplayChange =
+            serde_json::from_value(json!({ "id": MACBOOK, "resetWidgets": true })).unwrap();
+        bar.change(reset);
+        assert!(bar.displays[MACBOOK].widgets.is_empty());
     }
 
     #[test]
@@ -2116,6 +2522,7 @@ mod tests {
         let chosen = vec![WidgetSetting {
             id: "ai".into(),
             enabled: false,
+            zone: None,
         }];
         assert_eq!(ai(&with_ai_default(chosen, true)), Some(false));
     }
@@ -2132,10 +2539,12 @@ mod tests {
                 WidgetSetting {
                     id: "clock".into(),
                     enabled: false,
+                    zone: None,
                 },
                 WidgetSetting {
                     id: "workspaces".into(),
                     enabled: true,
+                    zone: None,
                 },
             ]),
             ..DisplayChange::default()

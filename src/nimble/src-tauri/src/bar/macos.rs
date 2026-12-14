@@ -2103,6 +2103,7 @@ mod tests {
         ring_bar.display.widgets = vec![settings::WidgetSetting {
             id: "ai".into(),
             enabled: true,
+            zone: None,
         }];
         let (open, open_bar) = panel("open", true, 32);
         let plain = panel("plain", true, 32);
