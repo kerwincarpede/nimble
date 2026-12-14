@@ -84,6 +84,10 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   const show = (display: BarDisplayStatus, id: CapsuleId, enabled: boolean) => {
     change({ display: { id: display.id, widgets: display.whatShows.map((row) => ({ id: row.id, enabled: row.id === id ? enabled : row.enabled })) } });
   };
+  const reorder = (display: BarDisplayStatus, order: CapsuleId[]) => {
+    const rows = order.flatMap((id) => display.whatShows.filter((row) => row.id === id));
+    change({ display: { id: display.id, widgets: rows.map(({ id, enabled }) => ({ id, enabled })) } });
+  };
   const reset = (display: BarDisplayStatus) => {
     change({ display: { id: display.id, resetWidgets: true } },
       `${display.name} shows ${presetName(presets, display.using.preset)}’s capsules again.`,
@@ -128,7 +132,7 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
             onChoose={(preset) => choose(selected, preset)} onDefault={() => followDefault(selected)} onPosition={(position) => place(selected, position)}
             onEveryDisplay={() => everyDisplay(selected)} onFolder={folder} />
           <WhatShowsCard display={selected} capsules={status?.capsules ?? []} presetName={presetName(presets, selected.using.preset)}
-            onChange={(id, enabled) => show(selected, id, enabled)} onReset={() => reset(selected)} />
+            onChange={(id, enabled) => show(selected, id, enabled)} onReorder={(order) => reorder(selected, order)} onReset={() => reset(selected)} />
         </div>
       </section>}
       {status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}

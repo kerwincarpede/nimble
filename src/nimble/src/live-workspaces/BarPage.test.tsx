@@ -222,6 +222,74 @@ describe("the Workspace bar page", () => {
     await waitFor(() => expect(bar.setup().displays[0].widgets?.find(({ id }) => id === "cpu")).toEqual({ id: "cpu", enabled: false }));
   });
 
+  it("moves a capsule within its place from the keyboard, says where it went, and keeps the order on reopening", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    const view = open();
+    const list = await capsules(MACBOOK.name);
+    const grip = within(list).getByRole("button", { name: "Move Memory" });
+    expect(grip).toHaveAccessibleDescription("In the order they appear. Drag a handle to move one within its place, or focus it and press the Up or Down arrow key.");
+    grip.focus();
+    await user.keyboard("{ArrowUp}");
+    await waitFor(() => expect(bar.setup().displays[0].widgets?.map(({ id }) => id)).toEqual(
+      ["memory", "workspaces", "frontApp", "cpu", "ai", "battery", "volume", "clock"]));
+    expect(await screen.findByText("Memory moved above CPU.")).toBeInTheDocument();
+    await waitFor(() => expect(within(list).getByRole("button", { name: "Move Memory" })).toHaveFocus());
+    await reopen(view);
+    expect(within(await capsules(MACBOOK.name)).getAllByRole("switch").map((control) => control.getAttribute("aria-label"))).toEqual(
+      ["Front app", "AI usage", "Workspaces", "Memory", "CPU", "Battery", "Volume", "Clock"].map((name) => `Show ${name} on ${MACBOOK.name}`));
+  });
+
+  it("moves a capsule by dragging its handle, and leaves the order alone when the drag is cancelled", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    open();
+    const list = await capsules(MACBOOK.name);
+    const grip = within(list).getByRole("button", { name: "Move Battery" });
+    await user.pointer([{ keys: "[MouseLeft>]", target: grip, coords: { clientY: 0 } }, { target: grip, coords: { clientY: -10 } }]);
+    await user.keyboard("{Escape}");
+    await user.pointer({ keys: "[/MouseLeft]", target: grip });
+    expect(bar.requests.filter((request) => request.display?.widgets)).toHaveLength(0);
+    await user.pointer([{ keys: "[MouseLeft>]", target: grip, coords: { clientY: 0 } }, { target: grip, coords: { clientY: -10 } }]);
+    expect(within(list).getAllByRole("switch").slice(3).map((control) => control.getAttribute("aria-label"))).toEqual(
+      ["Battery", "CPU", "Memory", "Volume", "Clock"].map((name) => `Show ${name} on ${MACBOOK.name}`));
+    await user.pointer({ keys: "[/MouseLeft]", target: grip });
+    await waitFor(() => expect(bar.setup().displays[0].widgets?.map(({ id }) => id)).toEqual(
+      ["battery", "workspaces", "frontApp", "cpu", "ai", "memory", "volume", "clock"]));
+    expect(await screen.findByText("Battery moved above CPU.")).toBeInTheDocument();
+  });
+
+  it("keeps a capsule in its place: the first and last in a place go no further", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    open();
+    const list = await capsules(MACBOOK.name);
+    within(list).getByRole("button", { name: "Move CPU" }).focus();
+    await user.keyboard("{ArrowUp}");
+    expect(await screen.findByText("CPU is already first in Right.")).toBeInTheDocument();
+    within(list).getByRole("button", { name: "Move AI usage" }).focus();
+    await user.keyboard("{ArrowDown}");
+    expect(await screen.findByText("AI usage is already last in Left.")).toBeInTheDocument();
+    expect(within(list).queryByRole("button", { name: "Move Workspaces" })).toBeNull();
+    expect(bar.requests.filter((request) => request.display?.widgets)).toHaveLength(0);
+  });
+
+  it("keeps a capsule's place in the order when it is switched off and on", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    open();
+    const list = await capsules(MACBOOK.name);
+    within(list).getByRole("button", { name: "Move Clock" }).focus();
+    await user.keyboard("{ArrowUp}");
+    const order = ["cpu", "workspaces", "frontApp", "memory", "ai", "battery", "clock", "volume"];
+    await waitFor(() => expect(bar.setup().displays[0].widgets?.map(({ id }) => id)).toEqual(order));
+    await user.click(within(list).getByRole("switch", { name: `Show Clock on ${MACBOOK.name}` }));
+    await waitFor(() => expect(bar.setup().displays[0].widgets?.find(({ id }) => id === "clock")?.enabled).toBe(false));
+    await user.click(within(list).getByRole("switch", { name: `Show Clock on ${MACBOOK.name}` }));
+    await waitFor(() => expect(bar.setup().displays[0].widgets?.find(({ id }) => id === "clock")?.enabled).toBe(true));
+    expect(bar.setup().displays[0].widgets?.map(({ id }) => id)).toEqual(order);
+  });
+
   it("opens AI usage in a dialog that hands focus back on Escape", async () => {
     const user = userEvent.setup();
     backend(ownerSetup());

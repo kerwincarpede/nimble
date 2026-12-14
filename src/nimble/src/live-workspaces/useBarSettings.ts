@@ -14,7 +14,8 @@ export interface BarSettings {
 function changed(entry: BarDisplayStatus, { preset, position, widgets }: BarDisplayRequest, presets: PresetSummary[]): BarDisplayStatus {
   let next = entry;
   if (widgets) {
-    next = { ...next, whatShows: next.whatShows.map((row) => ({ ...row, enabled: widgets.find(({ id }) => id === row.id)?.enabled ?? row.enabled })) };
+    const listed = widgets.flatMap(({ id, enabled }) => next.whatShows.filter((row) => row.id === id).map((row) => ({ ...row, enabled })));
+    next = { ...next, whatShows: [...listed, ...next.whatShows.filter((row) => !widgets.some(({ id }) => id === row.id))] };
   }
   if (preset === "") return { ...next, own: undefined, using: { ...next.using, ...next.defaultChoice, explicit: false } };
   if (preset === undefined && position === undefined) return next;
