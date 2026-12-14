@@ -112,12 +112,43 @@ export function paceNote(warning: AiWarning, resetsAt: number | null, now: Date 
   return { head, detail: `Runs out ${out}, ${resetsInText(early)} before ${reset}.` };
 }
 
-/** The limit a reading shows: the shortest, unless another has reached 0. */
-function shownLimit(provider: AiProvider): AiLimit | null {
-  const spent = provider.limits.find((limit) => limit.remaining === 0);
-  if (spent) return spent;
-  return provider.limits.reduce<AiLimit | null>((low, limit) => low === null || limit.remaining < low.remaining ? limit : low, null);
+const isSession = (name: string) => name === "Session" || /^\d+-hour$/.test(name);
+
+/**
+ * The limit a reading shows, by the same rule as the backend's shown_limit:
+ * one that has reached 0, else the lowest session limit, else the lowest.
+ */
+export function shownLimit(provider: AiProvider): AiLimit | null {
+  const lowest = (limits: AiLimit[]) => limits.reduce<AiLimit | null>((low, limit) => low === null || limit.remaining < low.remaining ? limit : low, null);
+  return provider.limits.find((limit) => limit.remaining === 0)
+    ?? lowest(provider.limits.filter((limit) => isSession(limit.name)))
+    ?? lowest(provider.limits);
 }
+
+export const qualifiedName = (limit: AiLimit) => limit.group ? `${limit.group} · ${limit.name}` : limit.name;
+
+/** The shown limit's own pace: behind only when that limit is, and its run-out only when the warning is for it. */
+export function shownPace(provider: AiProvider): { limit: AiLimit; behind: number | null; runsOutAt: number | null } | null {
+  const limit = shownLimit(provider);
+  if (!limit) return null;
+  const warning = provider.warning;
+  const runsOutAt = warning && limit.behind && warning.limit === qualifiedName(limit) ? warning.runsOutAt : null;
+  return { limit, behind: limit.behind && limit.behind > 0 ? limit.behind : null, runsOutAt };
+}
+
+export type AccountState = "live" | "stale" | "waiting" | "signin" | "error" | "none";
+
+/** How an account's reading stands: a 429 wait, a lost sign-in and an error each read apart from plain stale. */
+export function accountState(provider: AiProvider | undefined, percent: number | null, stale: boolean): AccountState {
+  if (provider?.retryAt) return "waiting";
+  if (provider?.signIn) return "signin";
+  if (percent === null) return provider?.message ? "error" : "none";
+  if (provider?.status === "stale" && provider.message) return "error";
+  return stale ? "stale" : "live";
+}
+
+/** The provider's short name for the bar, such as "Codex" for "Codex · Work". */
+export const shortAccountName = (name: string) => name.split(" · ")[0];
 
 export interface Closest { provider: AiProvider; limit: AiLimit }
 

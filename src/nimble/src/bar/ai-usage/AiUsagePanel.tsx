@@ -1,16 +1,28 @@
-import { useContext, useState, type CSSProperties } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useHost } from "../../app/platform";
 import { barOpenPage } from "../api";
 import { PanelHeader, RefreshGlyph } from "../panels/PanelHeader";
 import { aiUsageRefresh, type AiLimit, type AiProvider, type AiRefresh } from "./api";
-import { checkedText, clockText, closestLimit, limitName, nextCheckText, paceNote, providerRank, resetsInText, shortLimitName, signInPlace } from "./format";
+import { ageText, checkedText, clockText, closestLimit, limitName, nextCheckText, paceNote, providerRank, resetsInText, runsOutText, shortLimitName, shownPace, signInPlace } from "./format";
 import { AiUsagePanelContext } from "./useAiUsage";
 import { ProviderMark } from "./ProviderMark";
 import "./ai-usage-panel.css";
 
+const UNLIMITED = / · Unlimited$/;
+
 function LimitRow({ limit, index }: { limit: AiLimit; index: number }) {
   const reset = resetsInText(limit.resetsInMinutes);
   const name = limit.group ? `${limit.group} · ${limit.name}` : limit.name;
+  if (UNLIMITED.test(limit.name)) {
+    return (
+      <li className="bar-ai-limit" data-unlimited>
+        <span className="bar-ai-limit-name" title={name}>{limit.name.replace(UNLIMITED, "")}</span>
+        <div className="bar-ai-meter" role="img" aria-label={`${name.replace(UNLIMITED, "")}: unlimited`}><span className="bar-ai-unlimited">Unlimited</span></div>
+        <strong>—</strong>
+        <span className="bar-ai-reset" />
+      </li>
+    );
+  }
   const { main, window } = limitName(limit.name, limit.group);
   const label = `${name}: ${limit.remaining}% left${limit.behind ? `, ${limit.behind}% behind pace` : ""}`;
   return (
@@ -48,8 +60,9 @@ function ClockGlyph() {
   );
 }
 
-function Provider({ provider, first, onOpenPage }: { provider: AiProvider; first: number; onOpenPage: () => void }) {
+function Provider({ provider, first, onOpenPage, inList = true }: { provider: AiProvider; first: number; onOpenPage: () => void; inList?: boolean }) {
   const stale = provider.status === "stale";
+  const waiting = Boolean(provider.retryAt);
   const resets = provider.resets;
   const behindAt = provider.warning ? provider.limits.findIndex((limit) => limit.behind === provider.warning?.behind) : -1;
   const noteAt = behindAt < 0 ? provider.limits.length - 1 : behindAt;
@@ -57,9 +70,14 @@ function Provider({ provider, first, onOpenPage }: { provider: AiProvider; first
     <section className="bar-ai-provider" aria-label={provider.name} data-provider={provider.provider ?? provider.id} data-status={provider.status}>
       <header className="bar-ai-provider-head">
         <span className="bar-ai-tile"><ProviderMark id={provider.provider ?? provider.id} name={provider.name} /></span>
-        <h3>{provider.name}</h3>
+        <h3 title={provider.name}>{provider.name}</h3>
         {provider.detail && <span className="bar-ai-plan">{provider.detail}</span>}
-        {stale && <span className="bar-ai-stale" title={checkedText(provider.ageMinutes)}>Stale</span>}
+        {waiting && <span className="bar-ai-stale" data-tone="warn">Waiting · 429</span>}
+        {stale && !waiting && (
+          <span className="bar-ai-stale" title={checkedText(provider.ageMinutes)}>
+            Stale{provider.ageMinutes !== null ? ` · ${ageText(provider.ageMinutes)} ago` : ""}
+          </span>
+        )}
         {provider.signIn && <span className="bar-ai-stale" data-tone="warn">Needs sign-in</span>}
         {resets != null && (
           <span className="bar-ai-resets" data-available={resets > 0 || undefined} title="Limit resets you can use now">
@@ -81,10 +99,12 @@ function Provider({ provider, first, onOpenPage }: { provider: AiProvider; first
               const rows = group && group !== provider.limits[index - 1]?.group
                 ? [<li key={`group:${group}:${index}`} className="bar-ai-group">{group}</li>, row]
                 : [row];
-              return index === noteAt ? [...rows, <PaceNote key="pace" provider={provider} />] : rows;
+              return inList && index === noteAt ? [...rows, <PaceNote key="pace" provider={provider} />] : rows;
             })}
           </ul>
-          {provider.message && <p className="bar-ai-note">{provider.message}{provider.retryAt ? ` ${nextCheckText(provider.retryAt)}` : ""}</p>}
+          {provider.message && (waiting
+            ? <p className="bar-ai-alert" role="alert">{provider.message} {nextCheckText(provider.retryAt!)}</p>
+            : <p className="bar-ai-note">{provider.message}</p>)}
         </>
       )}
     </section>
@@ -110,6 +130,13 @@ export function AiUsagePanel() {
   const usage = useContext(AiUsagePanelContext);
   const { platform } = useHost();
   const { failure, refresh, openPage } = useRefresh();
+  const root = useRef<HTMLDivElement>(null);
+  const [skin, setSkin] = useState<string | null>(null);
+  const loaded = usage !== null;
+  useLayoutEffect(() => {
+    // The theme is fixed while a panel is open, so it is read once.
+    setSkin(root.current?.closest<HTMLElement>("[data-skin]")?.dataset.skin ?? null);
+  }, [loaded]);
   if (!usage) return null;
   const { configured, running }: AiRefresh = usage.refresh;
   const providers = [...(usage.providers ?? [])].sort((a, b) => providerRank(a.provider ?? a.id) - providerRank(b.provider ?? b.id));
@@ -117,16 +144,37 @@ export function AiUsagePanel() {
   const shown = providers.some((provider) => provider.limits.length > 0);
   const firsts = providers.map((_, at) => providers.slice(0, at).reduce((count, other) => count + other.limits.length, 0));
   const closest = closestLimit(providers);
+  const pace = closest ? shownPace(closest.provider) : null;
   return (
-    <>
-      <PanelHeader title="AI usage" subtitle={ages.length > 0 ? checkedText(Math.min(...ages)) : undefined}>
+    <div ref={root} className="bar-ai-panel" data-skin={skin ?? undefined}>
+      <PanelHeader title="AI usage" subtitle={running ? "Checking accounts…" : ages.length > 0 ? checkedText(Math.min(...ages)) : undefined}>
         {configured && (
           <button type="button" className="bar-btn" aria-disabled={running || undefined} onClick={running ? undefined : refresh}>
             <RefreshGlyph />{running ? "Checking…" : "Refresh"}
           </button>
         )}
       </PanelHeader>
-      {closest && (
+      {closest && skin === "ember" && (
+        <section className="bar-ai-hero" aria-label="Closest to its limit" data-tone={closest.limit.tone} data-behind={pace?.behind ? true : undefined}>
+          <span className="bar-panel-caps">Closest to its limit</span>
+          <span className="bar-ai-hero-name">{closest.provider.name} · {shortLimitName(closest.limit.name)}</span>
+          <strong className="bar-ai-hero-value">{closest.limit.remaining}%</strong>
+          <span className="bar-ai-meter" aria-hidden="true">
+            <span className="bar-ai-fill" style={{ inlineSize: `${closest.limit.remaining}%` }} />
+            {closest.limit.pace !== null && <span className="bar-ai-pace" style={{ insetInlineStart: `${closest.limit.pace}%` }} />}
+          </span>
+          {pace?.behind
+            ? <span className="bar-ai-hero-note">{pace.behind}% behind pace{pace.runsOutAt !== null ? ` · runs out ${runsOutText(pace.runsOutAt)}` : ""}</span>
+            : closest.limit.resetsAt !== null && <span className="bar-ai-hero-note">Resets {clockText(closest.limit.resetsAt)}</span>}
+        </section>
+      )}
+      {closest && skin === "monolith" && pace?.behind && (
+        <p className="bar-ai-banner" role="note">
+          <span>{pace.behind}% behind pace{pace.runsOutAt !== null ? ` · runs out ${runsOutText(pace.runsOutAt)}` : ""}</span>
+          <span className="bar-ai-banner-key"><i aria-hidden="true" />even pace</span>
+        </p>
+      )}
+      {closest && skin === null && (
         <p className="bar-ai-closest">
           Closest · {closest.provider.name} {shortLimitName(closest.limit.name)} · {closest.limit.remaining}% left
           {closest.limit.resetsAt !== null ? ` · resets ${clockText(closest.limit.resetsAt)}` : ""}
@@ -138,13 +186,19 @@ export function AiUsagePanel() {
         </div>
       )}
       <div className="bar-ai-providers-list">
-        {providers.map((provider, at) => <Provider key={provider.id} provider={provider} first={firsts[at]} onOpenPage={openPage} />)}
+        {providers.map((provider, at) => <Provider key={provider.id} provider={provider} first={firsts[at]} onOpenPage={openPage} inList={skin !== "monolith"} />)}
       </div>
       {!configured && (
         <p className="bar-ai-note">Add accounts to check on the{" "}
           <button type="button" className="bar-ai-link" onClick={openPage}>Workspace bar page</button>.{signInPlace(platform)}</p>
       )}
+      {shown && skin === "ember" && (
+        <p className="bar-ai-key">
+          <span><i className="bar-ai-key-pace" aria-hidden="true" />Pace: what would be left now with even use until the reset</span>
+          <span><i className="bar-ai-key-behind" aria-hidden="true" />Behind pace</span>
+        </p>
+      )}
       {failure && <p className="bar-ai-error" role="alert">{failure}</p>}
-    </>
+    </div>
   );
 }

@@ -130,7 +130,7 @@ it("dims a stale provider and shows its age, and says a provider has no reading"
   panel();
   const gemini = await screen.findByRole("region", { name: "Gemini" });
   expect(gemini).toHaveAttribute("data-status", "stale");
-  expect(within(gemini).getByText("Stale")).toHaveAttribute("title", "Checked 33 min ago");
+  expect(within(gemini).getByText("Stale · 33 min ago")).toHaveAttribute("title", "Checked 33 min ago");
   expect(within(gemini).getByRole("img", { name: "Pro models · Daily: 35% left" })).toBeInTheDocument();
   expect(within(gemini).getByText("Gemini is rate limiting usage checks.")).toBeInTheDocument();
   expect(within(gemini).queryByText(/Next check at/)).not.toBeInTheDocument();
@@ -236,4 +236,78 @@ it("says No resets when a provider reports none", async () => {
   mockCommands({ ai_usage: () => usage({ providers: [provider({ resets: 0 })] }) });
   panel();
   expect(await screen.findByText("No resets")).toBeInTheDocument();
+});
+
+it("shows a 429 wait as a badge and an alert, not as Stale", async () => {
+  const retryAt = Date.UTC(2026, 11, 5, 14, 20) / 1000;
+  mockCommands({ ai_usage: () => usage({ providers: [provider({ status: "stale", ageMinutes: 12, message: "Claude is limiting usage checks, so Nimble is waiting.", retryAt })] }) });
+  panel();
+  const claude = await screen.findByRole("region", { name: "Claude" });
+  expect(within(claude).getByText("Waiting · 429")).toBeInTheDocument();
+  expect(within(claude).queryByText(/^Stale/)).not.toBeInTheDocument();
+  expect(within(claude).getByRole("alert")).toHaveTextContent("Claude is limiting usage checks, so Nimble is waiting. Next check at");
+});
+
+it("says Checking accounts… while a check runs", async () => {
+  mockCommands({ ai_usage: () => usage({ refresh: { configured: true, running: true }, providers: [provider()] }) });
+  panel();
+  expect(await screen.findByText("Checking accounts…")).toBeInTheDocument();
+  expect(screen.queryByText("Checked 1 min ago")).not.toBeInTheDocument();
+});
+
+it("draws an unlimited limit as Unlimited with no balance", async () => {
+  mockCommands({ ai_usage: () => usage({ providers: [provider({ id: "copilot", name: "Copilot", limits: [limit({ name: "Premium interactions", remaining: 94 }), limit({ name: "Completions · Unlimited", remaining: 100 })] })] }) });
+  panel();
+  const meter = await screen.findByRole("img", { name: "Completions: unlimited" });
+  expect(meter).toHaveTextContent("Unlimited");
+  expect(meter.closest("li")).toHaveTextContent("Completions");
+  expect(meter.closest("li")?.querySelector("strong")).toHaveTextContent("—");
+  expect(screen.queryByText("100%")).not.toBeInTheDocument();
+});
+
+it("shows a plan as its own chip beside a one-line account name", async () => {
+  mockCommands({ ai_usage: () => usage({ providers: [provider({ id: "codex", name: "Codex · Work · alex@example.com", detail: "Plus" })] }) });
+  panel();
+  const codex = await screen.findByRole("region", { name: "Codex · Work · alex@example.com" });
+  expect(within(codex).getByRole("heading", { name: "Codex · Work · alex@example.com" })).toHaveAttribute("title", "Codex · Work · alex@example.com");
+  expect(within(codex).getByText("Plus")).toHaveClass("bar-ai-plan");
+});
+
+function themedPanel(skin: "monolith" | "ember") {
+  render(
+    <main className="workspace-bar bar-preset" data-skin={skin}>
+      <AiUsageReadings>
+        <PanelHost panel={{ id: "aiUsage", session: 1, width: 400, height: 520, inset: 24, lastStart: 900, overview: null }}
+          displayId="local" layout="full" trigger={null} onSwitch={() => {}} />
+      </AiUsageReadings>
+    </main>,
+  );
+}
+
+const behindUsage = () => usage({
+  providers: [provider({
+    limits: [limit({ name: "5-hour", remaining: 58, pace: 70, behind: 12, resetsInMinutes: 130 }), limit({ name: "Weekly", remaining: 72, pace: 45 })],
+    warning: { limit: "5-hour", behind: 12, runsOutAt: null },
+  })],
+});
+
+it("gives Ember a Closest to its limit card and a pace key", async () => {
+  mockCommands({ ai_usage: behindUsage });
+  themedPanel("ember");
+  const hero = await screen.findByRole("region", { name: "Closest to its limit" });
+  expect(hero).toHaveTextContent("Claude · 5 h");
+  expect(hero).toHaveTextContent("58%");
+  expect(hero).toHaveTextContent("12% behind pace");
+  expect(screen.getByText("Pace: what would be left now with even use until the reset")).toBeInTheDocument();
+  expect(screen.queryByText(/^Closest ·/)).not.toBeInTheDocument();
+});
+
+it("gives Monolith a one-line behind-pace banner and no Closest line", async () => {
+  mockCommands({ ai_usage: behindUsage });
+  themedPanel("monolith");
+  const banner = await screen.findByRole("note");
+  expect(banner).toHaveClass("bar-ai-banner");
+  expect(banner).toHaveTextContent("12% behind paceeven pace");
+  expect(screen.queryByText(/^Closest/)).not.toBeInTheDocument();
+  expect(screen.getAllByRole("note")).toHaveLength(1);
 });

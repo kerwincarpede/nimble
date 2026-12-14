@@ -352,7 +352,7 @@ export function BarFace({
       ...(readable ? { "--glass-tint": String(READABLE_TINT) } : {}),
     } as CSSProperties;
     return (
-      <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle}
+      <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle} data-narrow={display.narrow || undefined}
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-notch={atCamera || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>

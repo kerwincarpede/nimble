@@ -414,4 +414,35 @@ describe("Workspace bar themes", () => {
       removeCss();
     }
   });
+
+  it("marks a narrow themed bar so the AI capsule drops its extras", () => {
+    const state = themed("monolith", "top");
+    state.display = { ...state.display, narrow: true };
+    expect(draw(state)).toHaveAttribute("data-narrow");
+    cleanup();
+    expect(draw(themed("monolith", "top"))).not.toHaveAttribute("data-narrow");
+  });
+
+  it("turns a behind-pace AI meter amber under a theme, and keeps Monolith's memory parts apart", () => {
+    const removeCss = applyCss("src/bar/ai-usage/ai-usage-panel.css", "src/bar/themes/theme-panels.css");
+    try {
+      const { container } = render(
+        <main className="workspace-bar bar-preset" data-skin="monolith">
+          <section className="bar-panel">
+            <ul><li className="bar-ai-limit" data-tone="ok" data-behind="true"><span className="bar-ai-fill" /></li>
+              <li className="bar-ai-limit" data-tone="ok"><span className="bar-ai-fill" /></li></ul>
+            <div className="bar-system-card">{["apps", "wired", "compressed", "cached"].map((part) => <span key={part} data-part={part} />)}</div>
+          </section>
+        </main>,
+      );
+      const [behind, keeping] = container.querySelectorAll(".bar-ai-fill");
+      expect(getComputedStyle(behind).background || getComputedStyle(behind).backgroundColor).toContain("var(--p-warn)");
+      expect(getComputedStyle(keeping).background || getComputedStyle(keeping).backgroundColor).toContain("var(--p-good)");
+      const parts = Array.from(container.querySelectorAll("[data-part]"), (part) => getComputedStyle(part).getPropertyValue("--memory-part").trim());
+      expect(new Set(parts).size).toBe(4);
+      expect(parts.every((part) => part.includes("var(--p-ink)"))).toBe(true);
+    } finally {
+      removeCss();
+    }
+  });
 });

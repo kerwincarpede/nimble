@@ -1,6 +1,6 @@
 import { memo, useContext, type MouseEventHandler, type ReactNode } from "react";
-import type { AiBalance, AiProvider, AiUsage, AiWarning } from "./api";
-import { balanceText, closestLimit, runsOutText, shortLimitName, shortResetText, summaryText, type Closest } from "./format";
+import type { AiBalance, AiLimit, AiProvider, AiUsage } from "./api";
+import { accountState, balanceText, runsOutText, shortAccountName, shortLimitName, shortResetText, shownPace, summaryText, type AccountState } from "./format";
 import { AiDisplayContext, AiSummaryContext, AiUsagePanelContext, useAiUsage } from "./useAiUsage";
 import { ProviderMark } from "./ProviderMark";
 import "./ai-usage.css";
@@ -20,19 +20,32 @@ export function AiUsageReadings({ enabled = true, value, children }: { enabled?:
   );
 }
 
-function behindText(warning: AiWarning | null): string {
-  if (!warning) return "";
-  return `, ${warning.behind}% behind pace${warning.runsOutAt === null ? "" : `, runs out ${runsOutText(warning.runsOutAt)}`}`;
+type Pace = NonNullable<ReturnType<typeof shownPace>>;
+
+function behindText(pace: Pace | null): string {
+  if (!pace?.behind) return "";
+  return `, ${pace.behind}% behind pace${pace.runsOutAt === null ? "" : `, runs out ${runsOutText(pace.runsOutAt)}`}`;
 }
 
-function Hint({ closest }: { closest: Closest }) {
-  const reset = shortResetText(closest.limit.resetsInMinutes);
+function Hint({ limit }: { limit: AiLimit }) {
+  const reset = shortResetText(limit.resetsInMinutes);
   return reset === null ? null : (
-    <small className="bar-ai-hint" aria-hidden="true"><span>{shortLimitName(closest.limit.name)} · </span>{reset}</small>
+    <small className="bar-ai-hint" aria-hidden="true"><span>{shortLimitName(limit.name)} · </span>{reset}</small>
   );
 }
 
 const Behind = () => <b className="bar-ai-behind" aria-hidden="true">↘</b>;
+
+const STATE_WORDS: Partial<Record<AccountState, string>> = {
+  waiting: ", waiting to check again",
+  signin: ", needs sign-in",
+  error: ", last check failed",
+};
+
+/** The lowest balance across accounts, as the backend's summary picked it. */
+function lowestAccount(balances: AiBalance[]): AiBalance | null {
+  return balances.reduce<AiBalance | null>((low, balance) => balance.percent !== null && (low === null || balance.percent < (low.percent ?? 101)) ? balance : low, null);
+}
 
 function ProviderBalances({ balances, providers, expanded, onClick }: {
   balances: AiBalance[];
@@ -41,20 +54,26 @@ function ProviderBalances({ balances, providers, expanded, onClick }: {
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
-  const closest = closestLimit(providers);
-  const description = `AI usage: ${balances.map((balance) => balanceText(balance) + behindText(byId.get(balance.id)?.warning ?? null)).join("; ")}`;
+  const lowest = lowestAccount(balances);
+  const paces = new Map(balances.map((balance) => {
+    const provider = byId.get(balance.id);
+    return [balance.id, provider ? shownPace(provider) : null] as const;
+  }));
+  const states = new Map(balances.map((balance) => [balance.id, accountState(byId.get(balance.id), balance.percent, balance.stale)] as const));
+  const description = `AI usage: ${balances.map((balance) => balanceText(balance) + behindText(paces.get(balance.id) ?? null) + (STATE_WORDS[states.get(balance.id)!] ?? "")).join("; ")}`;
   return (
     <button type="button" className="bar-slot bar-ai-reading bar-ai-providers" aria-label={description}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={onClick}>
       {balances.map((balance) => {
-        const state = balance.percent === null ? "none" : balance.stale ? "stale" : "live";
-        const behind = Boolean(byId.get(balance.id)?.warning);
+        const pace = paces.get(balance.id) ?? null;
+        const behind = Boolean(pace?.behind);
         return (
           <span key={balance.id} className="bar-ai-provider-balance" data-provider={balance.provider ?? balance.id} data-account={balance.id}
-            data-state={state} data-tone={behind ? "warn" : balance.tone} data-behind={behind || undefined}>
+            data-state={states.get(balance.id)} data-tone={balance.tone} data-behind={behind || undefined}>
             <ProviderMark id={balance.provider ?? balance.id} name={balance.name} />
             <span className="bar-ai-value" aria-hidden="true">{behind && <Behind />}{balance.percent === null ? "—" : `${balance.percent}%`}</span>
-            {closest?.provider.id === balance.id && <Hint closest={closest} />}
+            {lowest?.id === balance.id && pace && <Hint limit={pace.limit} />}
+            {balance.percent !== null && <span className="bar-ai-health" aria-hidden="true"><i style={{ inlineSize: `${balance.percent}%` }} /></span>}
           </span>
         );
       })}
@@ -73,24 +92,30 @@ export const AiUsageWidget = memo(function AiUsageWidget({ expanded, onClick }: 
     return <ProviderBalances balances={summary.balances} providers={providers} expanded={expanded} onClick={onClick} />;
   }
   const percent = summary?.percent ?? null;
-  const closest = percent === null ? null : closestLimit(providers);
-  const warning = closest?.provider.warning ?? null;
-  const description = summary ? summaryText(summary) + behindText(warning) : "AI usage: no reading";
-  const state = percent === null ? "none" : summary?.stale ? "stale" : "live";
+  const lowest = percent === null ? null : lowestAccount(summary?.balances ?? []);
+  const provider = lowest ? providers.find((each) => each.id === lowest.id) : providers.length === 1 ? providers[0] : undefined;
+  const pace = provider && percent !== null ? shownPace(provider) : null;
+  const state = accountState(provider, percent, Boolean(summary?.stale));
+  const name = lowest?.name ?? summary?.provider ?? null;
+  const description = summary ? summaryText(summary) + behindText(pace) + (STATE_WORDS[state] ?? "") : "AI usage: no reading";
+  const angle = pace?.limit.pace == null ? null : (pace.limit.pace / 100) * 2 * Math.PI;
   return (
     <button type="button" className="bar-slot bar-ai-reading" aria-label={description}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger
-      data-state={state} data-tone={warning ? "warn" : summary?.tone ?? "ok"} data-behind={warning ? true : undefined} onClick={onClick}>
+      data-state={state} data-tone={summary?.tone ?? "ok"} data-behind={pace?.behind ? true : undefined} onClick={onClick}>
       <svg className="bar-ai-ring" viewBox="0 0 16 16" aria-hidden="true">
         <circle className="bar-ai-track" cx="8" cy="8" r={RADIUS} />
         {percent !== null && (
           <circle className="bar-ai-arc" cx="8" cy="8" r={RADIUS}
             strokeDasharray={`${(percent / 100) * CIRCUMFERENCE} ${CIRCUMFERENCE}`} />
         )}
+        {angle !== null && pace?.behind && (
+          <circle className="bar-ai-pip" cx={8 + RADIUS * Math.cos(angle)} cy={8 + RADIUS * Math.sin(angle)} r="1.6" />
+        )}
       </svg>
-      {closest && <span className="bar-ai-name" aria-hidden="true">{closest.provider.name}</span>}
-      <span className="bar-ai-value" aria-hidden="true">{warning && <Behind />}{percent === null ? "AI —" : `${percent}%`}</span>
-      {closest && <Hint closest={closest} />}
+      {name && percent !== null && <span className="bar-ai-name" aria-hidden="true">{shortAccountName(name)}</span>}
+      <span className="bar-ai-value" aria-hidden="true">{pace?.behind ? <Behind /> : null}{percent === null ? "AI —" : `${percent}%`}</span>
+      {pace && <Hint limit={pace.limit} />}
     </button>
   );
 });

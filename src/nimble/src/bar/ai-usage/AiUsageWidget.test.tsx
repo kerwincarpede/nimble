@@ -161,7 +161,7 @@ it("flags a balance behind pace with an arrow and hints when the lowest one rese
   const button = await screen.findByRole("button", { name: "AI usage: Claude: 58% left (5-hour), 12% behind pace; Codex: 81% left (Weekly)" });
   const [claude, codex] = Array.from(button.querySelectorAll<HTMLElement>(".bar-ai-provider-balance"));
   expect(claude).toHaveAttribute("data-behind", "true");
-  expect(claude).toHaveAttribute("data-tone", "warn");
+  expect(claude).toHaveAttribute("data-tone", "ok");
   expect(claude.querySelector(".bar-ai-behind")).toHaveTextContent("↘");
   expect(claude.querySelector(".bar-ai-hint")).toHaveTextContent("5 h · 2h 10m");
   expect(codex.querySelector(".bar-ai-behind")).toBeNull();
@@ -181,4 +181,85 @@ it("names the lowest balance's account and hints its reset in Lowest balance mod
   expect(button.querySelector(".bar-ai-name")).toHaveTextContent("Claude");
   expect(button.querySelector(".bar-ai-hint")).toHaveTextContent("Weekly · 42m");
   expect(button).not.toHaveAttribute("data-behind");
+});
+
+const twoAccounts = (display: "lowest" | "byProvider") => usage({
+  display,
+  summary: { ...noSummary, percent: 50, provider: "Codex", limit: "5-hour", balances: [
+    { id: "claude", provider: "claude", name: "Claude", percent: 80, tone: "ok", stale: false, ageMinutes: null, limit: "5-hour" },
+    { id: "codex", provider: "codex", name: "Codex · Work", percent: 50, tone: "ok", stale: false, ageMinutes: null, limit: "5-hour" },
+  ] },
+  providers: [
+    provider({
+      limits: [limit({ name: "5-hour", remaining: 80, behind: 5, pace: 85, resetsInMinutes: 100 }), limit({ name: "Weekly", remaining: 20, behind: 20, pace: 40, resetsInMinutes: 4560 })],
+      warning: { limit: "Weekly", behind: 20, runsOutAt: 1 },
+    }),
+    provider({ id: "codex", name: "Codex · Work", limits: [limit({ name: "5-hour", remaining: 50, resetsInMinutes: 42 })] }),
+  ],
+});
+
+it("describes the limit the backend shows, session first, across accounts with several limits", async () => {
+  mockCommands({ ai_usage: () => twoAccounts("lowest") });
+  ring();
+  const button = await screen.findByRole("button", { name: "AI usage: 50% left (Codex 5-hour)" });
+  expect(button.querySelector(".bar-ai-name")).toHaveTextContent(/^Codex$/);
+  expect(button.querySelector(".bar-ai-hint")).toHaveTextContent("5 h · 42m");
+  expect(button).not.toHaveAttribute("data-behind");
+  expect(button.querySelector(".bar-ai-pip")).toBeNull();
+});
+
+it("flags only the shown limit's own pace By provider, with no run-out from another limit", async () => {
+  mockCommands({ ai_usage: () => twoAccounts("byProvider") });
+  ring();
+  const button = await screen.findByRole("button", { name: "AI usage: Claude: 80% left (5-hour), 5% behind pace; Codex · Work: 50% left (5-hour)" });
+  const [claude, codex] = Array.from(button.querySelectorAll<HTMLElement>(".bar-ai-provider-balance"));
+  expect(claude.querySelector(".bar-ai-behind")).not.toBeNull();
+  expect(claude.querySelector(".bar-ai-hint")).toBeNull();
+  expect(codex.querySelector(".bar-ai-hint")).toHaveTextContent("5 h · 42m");
+  expect(claude.querySelector(".bar-ai-health > i")).toHaveStyle({ inlineSize: "80%" });
+});
+
+it("keeps the ring's tone by threshold and marks behind pace with a pip", async () => {
+  mockCommands({
+    ai_usage: () => usage({
+      summary: { ...usage().summary, percent: 58, tone: "ok", limit: "5-hour" },
+      providers: [provider({ limits: [limit({ name: "5-hour", remaining: 58, behind: 12, pace: 70, resetsInMinutes: 130 })], warning: { limit: "5-hour", behind: 12, runsOutAt: null } })],
+    }),
+  });
+  ring();
+  const button = await screen.findByRole("button", { name: "AI usage: 58% left (Claude 5-hour), 12% behind pace" });
+  expect(button).toHaveAttribute("data-tone", "ok");
+  expect(button.querySelector(".bar-ai-pip")).not.toBeNull();
+});
+
+it("tells a 429 wait and a lost sign-in apart from stale", async () => {
+  mockCommands({
+    ai_usage: () => usage({
+      display: "byProvider",
+      summary: { ...usage().summary, balances: [
+        { id: "claude", provider: "claude", name: "Claude", percent: 40, tone: "ok", stale: true, ageMinutes: 12, limit: "Weekly" },
+        { id: "codex", provider: "codex", name: "Codex", percent: null, tone: "ok", stale: true, ageMinutes: null, limit: null },
+      ] },
+      providers: [
+        provider({ status: "stale", retryAt: 1, message: "Claude is limiting usage checks, so Nimble is waiting.", limits: [limit({ remaining: 40 })] }),
+        provider({ id: "codex", name: "Codex", status: "none", signIn: true, limits: [] }),
+      ],
+    }),
+  });
+  ring();
+  const button = await screen.findByRole("button", { name: /waiting to check again.*needs sign-in/ });
+  const [claude, codex] = Array.from(button.querySelectorAll<HTMLElement>(".bar-ai-provider-balance"));
+  expect(claude).toHaveAttribute("data-state", "waiting");
+  expect(codex).toHaveAttribute("data-state", "signin");
+});
+
+it("hides the hint, name and health bars on a narrow preset bar", () => {
+  const removeCss = applyCss("src/bar/ai-usage/ai-usage.css");
+  try {
+    const { container } = render(<main className="workspace-bar bar-preset" data-narrow><small className="bar-ai-hint">5 h</small><span className="bar-ai-name">Claude</span></main>);
+    expect(getComputedStyle(container.querySelector(".bar-ai-hint")!).display).toBe("none");
+    expect(getComputedStyle(container.querySelector(".bar-ai-name")!).display).toBe("none");
+  } finally {
+    removeCss();
+  }
 });
