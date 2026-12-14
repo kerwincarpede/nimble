@@ -252,7 +252,7 @@ describe("Preset bars", () => {
     ["Strip", "full", { side: "top", length: "full", thickness: 32, margin: 0, radius: 0 }],
     ["Card", "capsules", { side: "top", length: "floating" }],
     ["Islands", "capsules", { side: "top", length: "islands", thickness: 34, radius: 17, end: ["clock", "cpu", "memory"] }],
-  ] as const)("draws %s's own shape round a notched display's camera, with each end kept clear of it", (_, layout, shape) => {
+  ] satisfies [string, BarLayout, Partial<BarShape> & Pick<BarShape, "side" | "length">][])("draws %s's own shape round a notched display's camera, with each end kept clear of it", (_, layout, shape) => {
     const removeCss = applyCss("src/bar/bar.css");
     try {
       const state = presetState(layout, shape);
