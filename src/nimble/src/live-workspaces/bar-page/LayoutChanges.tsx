@@ -73,7 +73,7 @@ export default function LayoutChanges({ value, onChange }: { value: LayoutNotice
         </div>
         <div className="bp-notice-side" hidden={!value.enabled}>
           <StaysFor value={value.stayMs} onChange={(stayMs) => onChange({ ...value, stayMs })} />
-          <small className="ws-muted">Shows on displays whose preset has a notch or a tab, such as Nimble.</small>
+          <small className="ws-muted">Shows on a bar at the top or bottom, not on one down the side.</small>
         </div>
       </div>
     </Card>
