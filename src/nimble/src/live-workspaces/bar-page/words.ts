@@ -63,7 +63,7 @@ export function barSummary(status: BarSettingsStatus | null): string {
   if (!status.enabled) return "Off";
   const used = [...new Set(status.displays.map((display) => display.using.preset))];
   if (used.length === 1) return `On · ${presetName(status.presets, used[0])}`;
-  return used.length ? `On · ${used.length} presets` : "On";
+  return used.length ? `On · ${used.length} themes` : "On";
 }
 
 export function placeableAt(preset: PresetSummary, position: BarPosition): boolean {

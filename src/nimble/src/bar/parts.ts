@@ -2,25 +2,47 @@ import { useEffect, type RefObject } from "react";
 import { barPartsPlace, type BarShape } from "./api";
 import { animating } from "./glass";
 
-/** The surfaces a preset bar draws, one surface or its islands, and its failure alert beside them. */
-const PARTS = ".bar-preset-surface, .bar-preset-island, .bar-error";
+/**
+ * The surfaces a preset bar draws, one surface or its islands, and its
+ * failure alert beside them. Monolith draws no surface, only its capsules
+ * and the sleeve round the camera, so clicks in the gaps between them pass.
+ */
+const PARTS = ".bar-preset-surface, .bar-preset-island, .bar-preset-zone > .bar-cap, .bar-theme-sleeve, .bar-error";
+
+const MONOLITH = ".bar-preset[data-skin=monolith]";
+
+/** Whether a candidate is drawn as a part of its own: a capsule on Monolith, or a surface or island elsewhere. */
+function drawnAlone(element: Element): boolean {
+  const surface = element.matches(".bar-preset-surface, .bar-preset-island");
+  const capsule = !surface && element.matches(".bar-preset-zone > .bar-cap");
+  if (!surface && !capsule) return true;
+  return (element.closest(MONOLITH) !== null) === capsule;
+}
+
+/** What can change a part's size or bring a part in or out: the parts, and the zones that hold them. */
+const WATCHED = `${PARTS}, .bar-preset-zone`;
 
 /** Room kept round each part, in points, so its shadow edge and a hover lift still take clicks. */
 const PAD = 2;
 
-/** Which bars tell their window where they are drawn: a preset bar along the top or bottom that leaves room beside it. */
+/** Which bars tell their window where they are drawn: a preset bar on any edge that leaves room beside it. */
 export function partsKey(shape: Pick<BarShape, "side" | "length"> | undefined): string | null {
-  if (!shape || shape.length === "full" || (shape.side !== "top" && shape.side !== "bottom")) return null;
+  if (!shape || shape.length === "full") return null;
   return `${shape.side}:${shape.length}`;
 }
 
-/** Each drawn part's span across the window, `[left, right]` in points, left to right. */
-export function drawnParts(root: HTMLElement): [number, number][] {
+/**
+ * Each drawn part's span along the bar in points, in order: `[left, right]`
+ * across a top or bottom bar, or `[top, bottom]` down a rail on a side.
+ */
+export function drawnParts(root: HTMLElement, vertical = false): [number, number][] {
   const parts: [number, number][] = [];
   for (const element of root.querySelectorAll<HTMLElement>(PARTS)) {
+    if (!drawnAlone(element)) continue;
     const box = element.getBoundingClientRect();
     if (box.width < 1 || box.height < 1) continue;
-    parts.push([Math.floor(box.left) - PAD, Math.ceil(box.right) + PAD]);
+    const [start, end] = vertical ? [box.top, box.bottom] : [box.left, box.right];
+    parts.push([Math.floor(start) - PAD, Math.ceil(end) + PAD]);
   }
   return parts.sort((a, b) => a[0] - b[0]);
 }
@@ -55,11 +77,11 @@ export function useDrawnParts(root: RefObject<HTMLElement | null>, key: string |
     const measure = () => {
       frame = 0;
       if (animating(element, PARTS)) return;
-      send(drawnParts(element));
+      send(drawnParts(element, key.startsWith("left:") || key.startsWith("right:")));
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
-    for (const part of element.querySelectorAll(PARTS)) resize?.observe(part);
+    for (const part of element.querySelectorAll(WATCHED)) resize?.observe(part);
     element.addEventListener("animationend", schedule);
     window.addEventListener("resize", schedule);
     schedule();

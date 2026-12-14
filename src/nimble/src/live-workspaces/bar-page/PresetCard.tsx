@@ -57,7 +57,7 @@ function FolderTile({ others, onFolder }: { others: boolean; onFolder: () => voi
       <button type="button" aria-label="Open presets folder" aria-describedby={`${id}-hint`} onClick={onFolder}>
         <span className="bp-thumb">
           <Icon name="folder" />
-          <span id={`${id}-hint`}>{others ? <>Put another preset file in the <b>presets</b> folder.</> : <>Put a preset file in the <b>presets</b> folder and it shows here.</>}</span>
+          <span id={`${id}-hint`}>{others ? <>Put another theme file in the <b>presets</b> folder.</> : <>Put a theme file in the <b>presets</b> folder and it shows here.</>}</span>
         </span>
         <span className="bp-name"><span>Your own</span></span>
         <span className="bp-line">Open presets folder</span>
@@ -90,10 +90,10 @@ export default function PresetCard({ display, presets, problems, many, onChoose,
   const inheritId = useId();
   const sameAsDefault = using.preset === defaultChoice.preset && using.position === defaultChoice.position;
   return (
-    <Card id="ws-bar-preset" title="Preset" className="bp-preset"
+    <Card id="ws-bar-preset" title="Theme" className="bp-preset"
       tools={<PositionChoice preset={current} value={shownPosition(display, many)} many={many} onChange={onPosition} />}>
       {display.fallback && <p className="notice warn" role="status"><Icon name="warn" /><span>{display.fallback}</span></p>}
-      <div className="bp-choices" role="radiogroup" aria-label={`Preset for ${display.name}`} onKeyDown={moveRadio}
+      <div className="bp-choices" role="radiogroup" aria-label={`Theme for ${display.name}`} onKeyDown={moveRadio}
         onPointerLeave={() => onPreview(null)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onPreview(null); }}>
         <button type="button" role="radio" className="bp-inherit" aria-checked={!using.explicit} tabIndex={using.explicit && anyChosen ? -1 : 0}
           aria-labelledby={`${inheritId}-name`} aria-describedby={`${inheritId}-kind`} onClick={onDefault} onPointerEnter={() => onPreview(null)}>
@@ -106,7 +106,7 @@ export default function PresetCard({ display, presets, problems, many, onChoose,
           <FolderTile others={files.length + problems.length > 0} onFolder={onFolder} />
         </div>
         {(files.length > 0 || problems.length > 0) && <>
-          <div className="wp-sub-h"><h3>Your presets</h3></div>
+          <div className="wp-sub-h"><h3>Your themes</h3></div>
           <div className="bp-gallery">
             {files.map(tile)}
             {problems.map((problem) => <ProblemTile key={problem.file} problem={problem} />)}
@@ -115,7 +115,7 @@ export default function PresetCard({ display, presets, problems, many, onChoose,
       </div>
       {using.explicit && !sameAsDefault && <p className="bp-own">
         <Icon name="info" />
-        <span>{display.name} has its own preset. Other {kind.many} use {presetName(presets, defaultChoice.preset)}.</span>
+        <span>{display.name} has its own theme. Other {kind.many} use {presetName(presets, defaultChoice.preset)}.</span>
         {!(current && unplaceable(current, many)) && <button type="button" className="link-btn" onClick={onEveryDisplay}>
           Use {presetName(presets, using.preset)} on every {kind.one}
         </button>}

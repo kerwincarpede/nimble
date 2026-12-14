@@ -113,8 +113,8 @@ struct Bar {
     /// Where the page drew the Workspace tab, `(left, width, height)` in
     /// points, so the rest of the tab's window lets clicks through.
     tab: std::cell::Cell<Option<(f64, f64, f64)>>,
-    /// The parts of a top or bottom bar the page drew, `(left, right)` in
-    /// points, so the row beside a pill or between islands lets clicks
+    /// The parts of the bar the page drew, spans along it in points
+    /// (`(top, bottom)` on a rail), so the row beside a pill or between islands lets clicks
     /// through. Empty when the whole row takes clicks.
     parts: std::cell::RefCell<Vec<(f64, f64)>>,
     /// The parts of the window that take clicks, relative to the window;
@@ -1026,7 +1026,11 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
     let hits = match (bar.layout, bar.tab.get()) {
         (Layout::NotchTab, Some(tab)) => hits.map(|rects| appbar::tab_hits(rects, tab, bar.scale)),
         (layout, _) if appbar::narrows_to_parts(layout) => {
-            hits.map(|rects| appbar::part_hits(rects, &bar.parts.borrow(), bar.scale))
+            let parts = bar.parts.borrow();
+            // A closed rail has no hit rects of its own; its parts still narrow it.
+            let hits =
+                hits.or_else(|| (layout.is_rail() && !parts.is_empty()).then(|| vec![window]));
+            hits.map(|rects| appbar::part_hits(rects, &parts, bar.scale, layout.is_rail()))
         }
         _ => hits,
     };

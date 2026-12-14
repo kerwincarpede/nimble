@@ -21,6 +21,7 @@ import { closeIntoCapsule, useMarkerGlide } from "./barMotion";
 import { partsKey, useDrawnParts } from "./parts";
 import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel } from "./hover";
 import "./bar.css";
+import "./themes/themes.css";
 import "./motion.css";
 import "./effects/nimble.css";
 import "./effects/quiet.css";
@@ -395,7 +396,7 @@ function Bar() {
     };
   }, []);
 
-  useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null);
+  useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null, state?.display.preset?.skin);
   useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep, glideAxis, active.effects);
   const partsShape = state && !parked ? partsKey(state.display.shape) : null;
   useDrawnParts(bar, partsShape && failure ? `${partsShape}:failed` : partsShape);

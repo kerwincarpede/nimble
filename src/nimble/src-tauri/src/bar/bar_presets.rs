@@ -410,6 +410,49 @@ curFill = "glitter"
     }
 
     #[test]
+    fn a_theme_file_gives_its_palettes_wallpaper_and_panel_tokens() {
+        let folder = tempfile::tempdir().unwrap();
+        write(
+            folder.path(),
+            "dusk.toml",
+            r##"
+type = "bar"
+name = "Dusk"
+
+[[bars]]
+edge = "left"
+length = "full"
+thickness = 44
+finish = "segments"
+
+[style]
+skin = "ember"
+wallpaper = "ember-dusk"
+panelR = 600
+panelBlur = 0
+
+[style.dark]
+accent = "#ffb000"
+surface = "#120c09"
+
+[style.light]
+ink = "#1e140e"
+"##,
+        );
+        let catalogue = load(folder.path());
+        assert!(catalogue.problems.is_empty(), "{:?}", catalogue.problems);
+        let style = &catalogue.get("dusk").unwrap().preset.style;
+        assert_eq!(
+            (style.skin.as_str(), style.wallpaper.as_str()),
+            ("ember", "ember-dusk")
+        );
+        assert_eq!(style.dark["accent"], "#ffb000");
+        assert_eq!(style.dark["surface"], "#120c09");
+        assert_eq!(style.light["ink"], "#1e140e");
+        assert_eq!(style.panel_r, 600);
+    }
+
+    #[test]
     fn other_types_are_left_alone_and_untyped_or_broken_files_are_reported() {
         let folder = tempfile::tempdir().unwrap();
         write(folder.path(), "glow.toml", "type = \"highlight\"\n");

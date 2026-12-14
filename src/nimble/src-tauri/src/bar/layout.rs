@@ -103,15 +103,23 @@ pub(super) fn checked_parts(parts: Vec<(f64, f64)>) -> Result<Vec<(f64, f64)>, S
 }
 
 /// Whether the pointer is over a resting bar's window but beside the parts
-/// the page drew, each `(left, right)` in points from the window's left
-/// edge, so a click there should reach the window beneath. With no parts the
-/// whole window takes clicks.
+/// the page drew, so a click there should reach the window beneath. Each
+/// part is a span along the bar in points: `(left, right)` from the window's
+/// left edge on a top or bottom bar, or `(top, bottom)` from its top edge on
+/// a side rail, a window taller than it is wide. Frames and the pointer use
+/// AppKit's origin at the bottom left. With no parts the whole window takes
+/// clicks.
 pub(super) fn beside_parts(closed: Frame, parts: &[(f64, f64)], pointer: (f64, f64)) -> bool {
+    let along = if closed.height > closed.width {
+        closed.y + closed.height - pointer.1
+    } else {
+        pointer.0 - closed.x
+    };
     !parts.is_empty()
         && contains(closed, pointer)
         && !parts
             .iter()
-            .any(|&(left, right)| pointer.0 >= closed.x + left && pointer.0 < closed.x + right)
+            .any(|&(start, end)| along >= start && along < end)
 }
 
 pub(super) fn contains(frame: Frame, pointer: (f64, f64)) -> bool {
@@ -667,6 +675,27 @@ mod tests {
         assert!(
             !beside_parts(window, &[], (300.0, 1420.0)),
             "no parts: it all takes clicks"
+        );
+        // A left rail 48 points wide on a 1440-point-tall display: parts run
+        // down from its top.
+        let rail = Frame {
+            x: 8.0,
+            y: 8.0,
+            width: 48.0,
+            height: 1424.0,
+        };
+        let capsules = [(0.0, 160.0), (1200.0, 1424.0)];
+        assert!(
+            !beside_parts(rail, &capsules, (30.0, 1400.0)),
+            "on the top capsule"
+        );
+        assert!(
+            beside_parts(rail, &capsules, (30.0, 800.0)),
+            "in the empty run of the rail"
+        );
+        assert!(
+            !beside_parts(rail, &capsules, (30.0, 100.0)),
+            "on the bottom capsule"
         );
         assert_eq!(checked_parts(pill.to_vec()), Ok(pill.to_vec()));
         assert!(checked_parts(vec![(10.0, 5.0)]).is_err());

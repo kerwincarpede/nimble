@@ -228,6 +228,9 @@ pub(super) fn plan_in(
                     frame: relative(frame, screen.full),
                     layout: Layout::NotchTab.name(),
                     wing_limit: None,
+                    // The tab is drawn as Nimble's, never as the shape of
+                    // the bar it belongs to.
+                    shape: None,
                     ..screen.display.clone()
                 },
                 name: screen.name.clone(),
@@ -1533,6 +1536,41 @@ mod tests {
     }
 
     #[test]
+    fn monolith_away_from_the_top_of_a_notched_display_keeps_a_workspace_tab_round_the_camera() {
+        let areas: Vec<_> = owner_desk().into_iter().take(2).collect();
+        for (preset, position, display, tab) in [
+            ("monolith", "left", MACBOOK, true),
+            ("monolith", "right", MACBOOK, true),
+            ("monolith", "bottom", MACBOOK, true),
+            ("monolith", "top", MACBOOK, false),
+            ("monolith", "left", HISENSE, false),
+            ("ember", "left", MACBOOK, false),
+            ("ember", "bottom", MACBOOK, false),
+        ] {
+            let mut saved = owner_settings();
+            let chosen = saved.displays.get_mut(display).unwrap();
+            chosen.preset = Some(preset.into());
+            chosen.position = Some(position.into());
+            let screens = plan(areas.clone(), 982.0, &saved, false, |_, _, _| None);
+            let tabs: Vec<_> = screens
+                .iter()
+                .filter(|screen| {
+                    screen.display.id == display && screen.display.layout == Layout::NotchTab.name()
+                })
+                .collect();
+            assert_eq!(
+                tabs.len(),
+                usize::from(tab),
+                "{preset} {position} on {display}"
+            );
+            for tab in tabs {
+                assert_eq!(tab.display.shape, None, "the tab is drawn as Nimble's");
+                assert_eq!(tab.display.preset.skin, "monolith");
+            }
+        }
+    }
+
+    #[test]
     fn nimble_on_a_side_draws_main_s_rail_and_its_workspace_tab() {
         let mut saved = owner_settings();
         let hisense = saved.displays.get_mut(HISENSE).unwrap();
@@ -2485,10 +2523,9 @@ style = "all"
                         .map(|bar| {
                             (
                                 bar.display.layout,
-                                bar.display
-                                    .shape
-                                    .as_ref()
-                                    .map(|shape| (shape.side, shape.length)),
+                                bar.display.shape.as_ref().map(|shape| {
+                                    (shape.side, shape.length, shape.thickness, shape.finish)
+                                }),
                             )
                         })
                         .collect();

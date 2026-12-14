@@ -1,4 +1,5 @@
 import { presetValues, type StoredPreset } from "./preset";
+import { themeOf, themeTokensWith } from "./themes/themes";
 
 const FONTS = {
   geist: '"Geist Variable", system-ui, sans-serif',
@@ -15,8 +16,10 @@ const pt = (value: number) => `${value}px`;
 
 export function presetStyle(stored: StoredPreset | undefined): PresetStyle {
   const p = presetValues(stored);
+  const theme = themeOf(stored?.skin);
   return {
     style: {
+      ...(theme ? themeTokensWith(theme.id, { dark: stored?.dark, light: stored?.light, panelBlur: stored?.panelBlur }) : {}),
       "--cap-h": pt(p.capH),
       "--cap-r": pt(p.capR),
       "--cap-gap": pt(p.gap),
@@ -48,6 +51,8 @@ export function presetStyle(stored: StoredPreset | undefined): PresetStyle {
       "--motion-bounce": String(p.bounce),
       "--motion-stagger": `${p.stagger}ms`,
       "--motion-spring": `cubic-bezier(.34, ${(1 + 0.56 * p.bounce).toFixed(2)}, .64, 1)`,
+      // A theme's own face wins over the look's.
+      ...(theme ? { "--bar-ui": theme.font } : {}),
     },
     data: {
       "data-bar-theme": p.theme,
@@ -66,6 +71,7 @@ export function presetStyle(stored: StoredPreset | undefined): PresetStyle {
       "data-intro": p.intro ? "" : undefined,
       // Nimble's motion is the default, so its bar carries no profile.
       "data-effects": p.effects === "nimble" ? undefined : p.effects,
+      "data-skin": theme?.id,
     },
   };
 }

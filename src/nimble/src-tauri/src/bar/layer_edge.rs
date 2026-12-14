@@ -110,25 +110,38 @@ pub(super) fn local(surface: Frame, frame: Frame) -> (i32, i32, i32, i32) {
 }
 
 /// The parts of a closed bar's reserved strip that take clicks: the parts
-/// the page drew, each `(left, right)` in points from the bar's left edge,
-/// or the whole strip when the page reported none.
+/// the page drew, or the whole strip when the page reported none. Each part
+/// is a span along the bar in points: `(left, right)` from the bar's left
+/// edge, or `(top, bottom)` from its top edge on a side rail, a bar taller
+/// than it is wide. Frames here have their origin at the bottom left.
 pub(super) fn drawn(strip: Frame, closed: Frame, parts: &[(f64, f64)]) -> Vec<Frame> {
     if parts.is_empty() {
         return vec![strip];
     }
+    let vertical = closed.height > closed.width;
     parts
         .iter()
-        .map(|&(left, right)| {
-            let x = (closed.x + left).max(strip.x);
-            let end = (closed.x + right).min(strip.x + strip.width);
-            Frame {
-                x,
-                y: strip.y,
-                width: end - x,
-                height: strip.height,
+        .map(|&(start, end)| {
+            if vertical {
+                let top = closed.y + closed.height;
+                let y = (top - end).max(strip.y);
+                let end = (top - start).min(strip.y + strip.height);
+                Frame {
+                    y,
+                    height: end - y,
+                    ..strip
+                }
+            } else {
+                let x = (closed.x + start).max(strip.x);
+                let end = (closed.x + end).min(strip.x + strip.width);
+                Frame {
+                    x,
+                    width: end - x,
+                    ..strip
+                }
             }
         })
-        .filter(|part| part.width > 0.0)
+        .filter(|part| part.width > 0.0 && part.height > 0.0)
         .collect()
 }
 
@@ -182,6 +195,22 @@ mod tests {
         let low = super::strip(full, bottom, Edge::Bottom, 46);
         let parts = drawn(low, bottom, &[(1080.0, 1480.0)]);
         assert_eq!((parts[0].y, parts[0].height), (low.y, low.height));
+        // A left rail's capsules run down it from its top.
+        let rail = Frame {
+            x: 8.0,
+            y: 8.0,
+            width: 48.0,
+            height: 1424.0,
+        };
+        let left = super::strip(full, rail, Edge::Left, 56);
+        let capsules = drawn(left, rail, &[(0.0, 160.0), (1200.0, 1424.0)]);
+        assert_eq!(
+            capsules
+                .iter()
+                .map(|part| (part.x, part.y, part.height))
+                .collect::<Vec<_>>(),
+            vec![(left.x, 1272.0, 160.0), (left.x, 8.0, 224.0)]
+        );
     }
 
     const FULL: Frame = Frame {

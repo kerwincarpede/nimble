@@ -86,8 +86,9 @@ pub(in crate::bar) struct Shape<'a> {
     pub card_start: Option<f64>,
     pub bench: bool,
     pub tab: Option<(f64, f64, f64)>,
-    /// The parts of a top or bottom bar the page drew, `(left, right)` in
-    /// points; empty when the whole row takes clicks.
+    /// The parts of the bar the page drew, spans along it in points:
+    /// `(left, right)`, or `(top, bottom)` on a rail; empty when the whole
+    /// row takes clicks.
     pub parts: &'a [(f64, f64)],
 }
 
@@ -111,7 +112,7 @@ pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
     let rects = match shape.tab.filter(|_| shape.layout == Layout::NotchTab) {
         Some(tab) => appbar::tab_hits(rects, tab, shape.scale),
         None if appbar::narrows_to_parts(shape.layout) => {
-            appbar::part_hits(rects, shape.parts, shape.scale)
+            appbar::part_hits(rects, shape.parts, shape.scale, shape.layout.is_rail())
         }
         None => rects,
     };

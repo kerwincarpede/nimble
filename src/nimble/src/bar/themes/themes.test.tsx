@@ -1,0 +1,373 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { applyCss } from "../../test/css";
+import type { BarShape, BarState } from "../api";
+import { BarFace } from "../BarFace";
+import { DEFAULT_PRESET, storedPreset } from "../preset";
+import { presetStyle } from "../presetStyle";
+import { DeviceReadings } from "../device/deviceReadings";
+import { DeviceReadingsContext } from "../device/useDeviceReading";
+import { SampleReadings } from "../SampleReadings";
+import { THEMES, themeOf, themeTokens, themeTokensWith, type ThemeId } from "./themes";
+
+afterEach(cleanup);
+
+// The sizes the backend's styles.rs gives each theme on each edge; its
+// monolith_and_ember_sit_on_every_edge test checks the same numbers.
+const EDGES = {
+  monolith: [{ thickness: 30, margin: 4, radius: 9 }, { thickness: 48, margin: 8, radius: 10 }],
+  ember: [{ thickness: 28, margin: 1, radius: 0 }, { thickness: 44, margin: 1, radius: 0 }],
+} as const;
+
+function themed(skin: ThemeId, side: BarShape["side"], rows = 4, managing = true): BarState {
+  const vertical = side === "left" || side === "right";
+  const edge = EDGES[skin][vertical ? 1 : 0];
+  const shape: BarShape = {
+    side, length: skin === "ember" ? "full" : "floating", ...edge, align: "centre",
+    finish: skin === "ember" ? "segments" : "plain",
+    start: ["frontApp"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "clock"],
+  };
+  return {
+    revision: 1,
+    frontApp: { pid: 7, name: "Ghostty", bundleId: "com.mitchellh.ghostty", icon: null },
+    panel: null,
+    platform: "macos",
+    display: {
+      id: "local", notchWidth: 0, notchHeight: 0, notchOffset: 0,
+      layout: vertical ? (side === "left" ? "rail-left" : "rail-right") : side === "bottom" ? "bottom" : "capsules",
+      narrow: false, shape,
+      widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
+      preset: { ...storedPreset({ ...DEFAULT_PRESET, curFill: skin === "ember" ? "accent" : "ink" }), skin },
+    },
+    workspaces: {
+      managing,
+      rows: Array.from({ length: rows }, (_, index) => ({
+        name: String(index + 1), displayId: "local", focused: index === 0, showing: index === 0, windows: index < 2 ? 2 : 0,
+      })),
+    },
+  };
+}
+
+/** A selector list's selectors, split only at top-level commas. */
+function selectors(list: string): string[] {
+  const parts = [""];
+  let depth = 0;
+  for (const char of list) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) parts.push("");
+    else parts[parts.length - 1] += char;
+  }
+  return parts;
+}
+
+const draw = (state: BarState, failure: string | null = null) =>
+  render(<SampleReadings><BarFace state={state} failure={failure} /></SampleReadings>).container.querySelector("main")!;
+
+describe("Workspace bar themes", () => {
+  it("works out each theme's tokens once and keeps them", () => {
+    for (const id of ["monolith", "ember"] as const) {
+      const tokens = themeTokens(id);
+      expect(themeTokens(id)).toBe(tokens);
+      expect(Object.isFrozen(tokens)).toBe(true);
+      expect(tokens["--theme-dark-ink"]).toBe(THEMES[id].palettes.dark.ink);
+      expect(tokens["--theme-light-ink"]).toBe(THEMES[id].palettes.light.ink);
+      expect(THEMES[id].wallpapers.map((wallpaper) => wallpaper.appearance).sort()).toEqual(["dark", "light"]);
+    }
+  });
+
+  it("draws a preset without a theme, or with an unknown one, as it always has", () => {
+    for (const skin of [undefined, "", "neon", 3]) {
+      const look = presetStyle({ ...storedPreset(DEFAULT_PRESET), skin } as never);
+      expect(look.data["data-skin"]).toBeUndefined();
+      expect(Object.keys(look.style).some((key) => key.startsWith("--theme-"))).toBe(false);
+    }
+    expect(themeOf("ember")?.name).toBe("Ember");
+    expect(themeOf("toString")).toBeNull();
+  });
+
+  it("does no token work when the current Workspace changes", () => {
+    const before = presetStyle(themed("ember", "top").display.preset).style;
+    const after = presetStyle(themed("ember", "top", 5).display.preset).style;
+    expect(after["--theme-dark-surface"]).toBe(before["--theme-dark-surface"]);
+    expect(themeTokens("ember")).toBe(themeTokens("ember"));
+  });
+
+  it.each([
+    ["monolith", "top"], ["monolith", "bottom"], ["monolith", "left"], ["monolith", "right"],
+    ["ember", "top"], ["ember", "bottom"], ["ember", "left"], ["ember", "right"],
+  ] as const)("draws %s on the %s edge with its own current Workspace", (skin, side) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const bar = draw(themed(skin, side));
+      expect(bar).toHaveAttribute("data-skin", skin);
+      expect(bar).toHaveAttribute("data-side", side);
+      const current = within(bar).getByRole("button", { current: true });
+      const style = getComputedStyle(current);
+      if (skin === "ember") expect(style.background || style.backgroundColor).toContain("var(--bar-accent)");
+      else expect(style.background || style.backgroundColor).toContain("var(--bar-ink)");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it.each([["top", "inset 0 -2px 0"], ["left", "inset 2px 0 0"]] as const)("draws Ember's group lines in full colour on the %s edge", (side, line) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const state = themed("ember", side);
+      state.display.shape = { ...state.display.shape!, start: ["frontApp", "ai"] };
+      state.display.widgets = [...state.display.widgets, { id: "ai", enabled: true }];
+      const bar = draw(state);
+      const segment = (selector: string) => bar.querySelector(selector)!.closest(".bar-preset-zone > *")!;
+      // jsdom computes no pseudo-elements, so read the ::before rules that reach each segment.
+      const before = (element: Element, property: string) => Array.from(document.styleSheets)
+        .flatMap((sheet) => Array.from(sheet.cssRules))
+        .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.selectorText.includes("::before"))
+        .filter((rule) => selectors(rule.selectorText).some((part) => {
+          const [target, pseudo] = part.trim().split("::");
+          return pseudo === "before" && element.matches(/[>+~ ]$/.test(target) ? `${target}*` : target);
+        }))
+        .map((rule) => rule.style.getPropertyValue(property))
+        .filter(Boolean)
+        .pop();
+      for (const [reading, colour] of [[".bar-system-cpu", "--ember-rust"], [".bar-device-battery", "--ember-sage"], [".bar-ai-reading", "--ember-amber"]]) {
+        const group = segment(reading);
+        expect(getComputedStyle(group).getPropertyValue("--ember-line").trim()).toBe(`var(${colour})`);
+        expect(before(group, "box-shadow")).toBe(`${line} var(--ember-line)`);
+      }
+      expect(before(segment(".bar-device-clock"), "background")).toBe("var(--theme-segment-high)");
+      expect(before(segment(".bar-front-app"), "box-shadow")).toBeUndefined();
+      expect(bar.querySelector(".bar-system-cpu")!.matches("[aria-expanded='true']")).toBe(false);
+    } finally {
+      removeCss();
+    }
+  });
+
+  it.each(["monolith", "ember"] as const)("shows %s's +N overflow, management off and bar error", (skin) => {
+    const bar = draw(themed(skin, "top", 12), "Window management is off.");
+    expect(within(bar).getByRole("button", { name: "3 more Workspaces" })).toHaveTextContent("+3");
+    expect(within(bar).getByRole("alert")).toHaveTextContent("Window management is off.");
+    cleanup();
+    draw(themed(skin, "top", 4, false));
+    expect(screen.getByRole("img", { name: /Window management is off/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Workspace 1/ })).not.toBeInTheDocument();
+  });
+
+  it("wraps a notched display's camera in Monolith's sleeve, the Workspaces split either side", () => {
+    const state = themed("monolith", "top", 5);
+    state.display = { ...state.display, notchWidth: 180, notchHeight: 32 };
+    const bar = draw(state);
+    const sleeve = within(bar).getByRole("navigation", { name: "Workspaces" });
+    expect(sleeve).toHaveClass("bar-theme-sleeve");
+    const [left, right] = sleeve.querySelectorAll(".bar-workspace-row");
+    expect(Array.from(left.querySelectorAll("button"), (button) => button.getAttribute("aria-label"))).toEqual(["Workspace 1", "Workspace 2", "Workspace 3"]);
+    expect(Array.from(right.querySelectorAll("button"), (button) => button.getAttribute("aria-label"))).toEqual(["Workspace 4", "Workspace 5"]);
+    expect(bar.style.getPropertyValue("--sleeve-slots")).toBe("3");
+    expect(bar.querySelector(".bar-preset-surface .bar-preset-workspaces")).toBeNull();
+  });
+
+  it("breaks Ember's Workspace segment round a notched display's camera, the readings at the ends", () => {
+    const state = themed("ember", "top", 6);
+    // The backend moves the middle zone to lead the end at the camera.
+    state.display = {
+      ...state.display, notchWidth: 180, notchHeight: 32,
+      shape: { ...state.display.shape!, start: ["frontApp"], centre: [], end: ["workspaces", "cpu", "memory", "battery", "volume", "clock"] },
+    };
+    const bar = draw(state);
+    const left = within(bar).getByRole("navigation", { name: "Workspaces, left of the camera" });
+    const right = within(bar).getByRole("navigation", { name: "Workspaces, right of the camera" });
+    expect(left.closest(".bar-preset-start")).not.toBeNull();
+    expect(right.closest(".bar-preset-end")).not.toBeNull();
+    const labels = (nav: HTMLElement) => Array.from(nav.querySelectorAll("button"), (button) => button.getAttribute("aria-label"));
+    expect(labels(left)).toEqual(["Workspace 1", "Workspace 2", "Workspace 3"]);
+    expect(labels(right)).toEqual(["Workspace 4", "Workspace 5", "Workspace 6"]);
+    const start = bar.querySelector(".bar-preset-start")!;
+    expect(start.firstElementChild).not.toBe(left);
+    expect(start.lastElementChild).toBe(left);
+    expect(bar.querySelector(".bar-preset-end")!.firstElementChild).toBe(right);
+  });
+
+  it("draws no Monolith sleeve when the display turned the Workspaces off", () => {
+    const state = themed("monolith", "top", 5);
+    state.display = {
+      ...state.display, notchWidth: 180, notchHeight: 32,
+      shape: { ...state.display.shape!, centre: [] },
+      widgets: state.display.widgets.map((widget) => widget.id === "workspaces" ? { ...widget, enabled: false } : widget),
+    };
+    const bar = draw(state);
+    expect(bar.querySelector(".bar-theme-sleeve")).toBeNull();
+    expect(within(bar).queryByRole("navigation", { name: /Workspaces/ })).not.toBeInTheDocument();
+  });
+
+  it("draws Ember in its own face, not the look's", () => {
+    const look = presetStyle(themed("ember", "top").display.preset);
+    expect(look.style["--bar-ui"]).toBe(THEMES.ember.font);
+    expect(look.style["--bar-ui"]).toContain("Geist Mono");
+    const bar = draw(themed("ember", "top"));
+    expect(bar.style.getPropertyValue("--bar-ui")).toBe(THEMES.ember.font);
+  });
+
+  it("takes a theme file's colours and panel blur over the theme's, and ignores what it cannot use", () => {
+    const stored = {
+      ...themed("ember", "top").display.preset!,
+      dark: { accent: "#ffb000", ink: "url(evil)", nonsense: "#000" },
+      light: { surface: "rgb(240 230 220)" },
+      panelBlur: 1200,
+    };
+    const style = presetStyle(stored).style;
+    expect(style["--theme-dark-accent"]).toBe("#ffb000");
+    expect(style["--theme-dark-ink"]).toBe(THEMES.ember.palettes.dark.ink);
+    expect(style["--theme-light-surface"]).toBe("rgb(240 230 220)");
+    expect(style["--theme-panel-blur"]).toBe("12px");
+    expect(Object.keys(style).some((key) => key.includes("nonsense"))).toBe(false);
+    expect(themeTokensWith("ember", { dark: { accent: "#ffb000" } })).toBe(themeTokensWith("ember", { dark: { accent: "#ffb000" } }));
+    expect(themeTokensWith("ember", {})).toBe(themeTokens("ember"));
+  });
+
+  it.each(["left", "right", "bottom"] as const)("leaves Monolith's Workspaces to its notch tab on the %s edge of a notched display", (side) => {
+    const state = themed("monolith", side);
+    state.display = { ...state.display, notchWidth: 180, notchHeight: 32 };
+    const bar = draw(state);
+    expect(within(bar).queryByRole("navigation", { name: "Workspaces" })).not.toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: /^CPU/ })).toBeInTheDocument();
+    cleanup();
+    const tab = themed("monolith", side);
+    tab.display = { ...tab.display, notchWidth: 180, notchHeight: 32, layout: "notch-tab", shape: undefined };
+    const drawn = draw(tab);
+    expect(within(drawn).getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["monolith", "top"], ["monolith", "bottom"], ["monolith", "left"], ["monolith", "right"],
+    ["ember", "top"], ["ember", "bottom"], ["ember", "left"], ["ember", "right"],
+  ] as const)("draws %s's bar error on the %s edge in a capsule of its own at the end of the bar", (skin, side) => {
+    const bar = draw(themed(skin, side), "Window management is off.");
+    const alert = within(bar).getByRole("alert");
+    expect(alert).toHaveAttribute("title", "Window management is off.");
+    const capsule = alert.parentElement!;
+    expect(capsule).toHaveClass("bar-cap", "bar-error-cap");
+    expect(capsule.parentElement).toHaveClass("bar-preset-zone", "bar-preset-end");
+    expect(capsule).toBe(capsule.parentElement!.lastElementChild);
+    expect(alert.querySelector("svg, .i")).toBeTruthy();
+  });
+
+  it("leads Monolith's rail with the Workspaces on a display without a camera, above the front app", () => {
+    for (const side of ["left", "right"] as const) {
+      const bar = draw(themed("monolith", side));
+      const start = bar.querySelector(".bar-preset-start")!;
+      const [first, second] = Array.from(start.children);
+      expect(first).toHaveAccessibleName("Workspaces");
+      expect(second.querySelector(".bar-front-app")).toBeTruthy();
+      expect(bar.querySelector(".bar-preset-centre nav")).toBeNull();
+      cleanup();
+    }
+    const top = draw(themed("monolith", "top"));
+    expect(top.querySelector(".bar-preset-centre")).toContainElement(within(top).getByRole("navigation", { name: "Workspaces" }));
+  });
+
+  it.each([
+    ["monolith", "left"], ["monolith", "right"], ["ember", "left"], ["ember", "right"],
+  ] as const)("gives %s's bar error icon its full size on the %s rail", (skin, side) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const alert = within(draw(themed(skin, side), "Window management is off.")).getByRole("alert");
+      const icon = getComputedStyle(alert.querySelector(".i")!);
+      expect(icon.flexShrink).toBe("0");
+      expect(icon.width).toBe("16px");
+      expect(icon.height).toBe("16px");
+      // The rail's own width, not a share of it, bounds the capsule.
+      expect(getComputedStyle(alert).maxWidth).toBe("none");
+    } finally {
+      removeCss();
+    }
+  });
+
+  // jsdom lays nothing out, so this checks the rules that keep the zones
+  // apart at 1440 pt: the end zone has only the room the centred Workspaces
+  // leave it, and the error capsule is the one part of it that shrinks.
+  it.each([
+    ["monolith", "top"], ["monolith", "bottom"], ["ember", "top"], ["ember", "bottom"],
+  ] as const)("keeps %s's end zone off the Workspaces on the %s edge while the bar error shows", (skin, side) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const bar = draw(themed(skin, side, 6), "Window management is off because another window manager is running.");
+      bar.style.width = "1440px";
+      const surface = bar.querySelector(".bar-preset-surface")!;
+      const surfaceStyle = getComputedStyle(surface);
+      expect(surfaceStyle.display).toBe("grid");
+      expect(surfaceStyle.gridTemplateColumns).toBe("minmax(0, 1fr) auto minmax(0, 1fr)");
+
+      const centre = getComputedStyle(surface.querySelector(".bar-preset-centre")!);
+      expect(centre.position).toBe("static");
+      expect(centre.gridColumn).toBe("2");
+      expect(within(surface.querySelector<HTMLElement>(".bar-preset-centre")!).getAllByRole("button", { name: /^Workspace \d/ })).toHaveLength(6);
+
+      const end = surface.querySelector(".bar-preset-end")!;
+      const endStyle = getComputedStyle(end);
+      expect(endStyle.gridColumn).toBe("3");
+      expect(endStyle.maxWidth).toBe("100%");
+      expect(getComputedStyle(surface.querySelector(".bar-preset-start")!).gridColumn).toBe("1");
+
+      const caps = Array.from(end.children);
+      const problem = caps[caps.length - 1];
+      expect(problem).toHaveClass("bar-error-cap");
+      for (const cap of caps.slice(0, -1)) expect(getComputedStyle(cap).flexShrink).toBe("0");
+      const problemStyle = getComputedStyle(problem);
+      expect(problemStyle.flexShrink).toBe("1");
+      expect(problemStyle.minWidth).toMatch(/^calc\(var\(--error-least\) \+ \d+px\)$/);
+      expect(getComputedStyle(problem.querySelector(".bar-error")!).minWidth).toBe("0px");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it.each([
+    ["monolith", "top"], ["monolith", "bottom"], ["ember", "top"], ["ember", "bottom"],
+  ] as const)("ends %s's long bar error on the %s edge in an ellipsis, the whole of it in the tooltip", (skin, side) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const failure = "Window management is off.";
+      const alert = within(draw(themed(skin, side), failure)).getByRole("alert");
+      expect(alert).toHaveAttribute("title", failure);
+      expect(getComputedStyle(alert.querySelector(".i")!).flexShrink).toBe("0");
+      const text = alert.querySelector(".bar-error-text")!;
+      expect(text).toHaveTextContent(failure);
+      const style = getComputedStyle(text);
+      expect(style.textOverflow).toBe("ellipsis");
+      expect(style.overflow).toBe("hidden");
+      expect(style.whiteSpace).toBe("nowrap");
+      expect(style.minWidth).toBe("0px");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it.each(["monolith", "ember"] as const)("draws a low battery's value in %s's bad tone with its icon", (skin) => {
+    const removeCss = applyCss("src/bar/device/device.css", "src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const readings = new DeviceReadings();
+      readings.observe({
+        revision: 1,
+        clock: { time: "9:41", minuteMs: Date.UTC(2026, 5, 9, 9, 41), offsetSeconds: 0, firstWeekday: 1 },
+        battery: { percent: 15, power: { kind: "discharging", minutes: 40 } },
+        audio: null,
+        displayAwake: null,
+      });
+      const bar = render(
+        <SampleReadings><DeviceReadingsContext.Provider value={readings}><BarFace state={themed(skin, "top")} failure={null} /></DeviceReadingsContext.Provider></SampleReadings>,
+      ).container.querySelector("main")!;
+      const battery = within(bar).getByRole("button", { name: /^Battery/ });
+      expect(battery).toHaveAttribute("data-power", "low");
+      expect(battery).toHaveTextContent("15%");
+      expect(getComputedStyle(battery).color).toBe("var(--theme-bad)");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("hides a side bar's error text but keeps it for screen readers", () => {
+    const bar = draw(themed("ember", "left"), "The Workspace bar could not take the keyboard.");
+    const alert = within(bar).getByRole("alert");
+    expect(alert.querySelector(".visually-hidden")).toHaveTextContent("The Workspace bar could not take the keyboard.");
+  });
+});

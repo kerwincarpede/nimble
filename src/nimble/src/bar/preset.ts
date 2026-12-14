@@ -64,7 +64,17 @@ export interface PresetValues {
   effects: PresetEffects;
 }
 
-export type StoredPreset = PresetValues;
+/** A saved look, with the theme it draws over it when it has one. */
+export type StoredPreset = PresetValues & {
+  skin?: string;
+  /** The theme wallpaper the look was made for. */
+  wallpaper?: string;
+  /** Colours that replace the theme's dark and light palettes. */
+  dark?: Record<string, string>;
+  light?: Record<string, string>;
+  /** The panels' blur in hundredths of a point. */
+  panelBlur?: number;
+};
 
 export type NumberKey = { [K in keyof PresetValues]: PresetValues[K] extends number ? K : never }[keyof PresetValues];
 type ChoiceKey = { [K in keyof PresetValues]: PresetValues[K] extends string ? K : never }[keyof PresetValues];

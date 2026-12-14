@@ -11,9 +11,9 @@ const glyphRows = (glyphs: string) => Array.from(glyphs, (glyph) => <span key={g
 const digitRows = glyphRows(digits);
 const suffixRows = glyphRows("%—");
 
-function GlyphStrip({ rows, row }: { rows: ReactNode; row: number }) {
+function GlyphStrip({ rows, row, blank }: { rows: ReactNode; row: number; blank?: boolean }) {
   return (
-    <span className="bar-system-glyph-clip">
+    <span className="bar-system-glyph-clip" data-blank={blank || undefined}>
       <span className="bar-system-glyph-strip" style={{ transform: `translate3d(0, ${-row}em, 0)` }}>
         {rows}
       </span>
@@ -25,7 +25,7 @@ function PercentGlyphs({ percent }: { percent: number | null }) {
   const paddedDigits = (percent === null ? "" : String(percent)).padStart(3, " ");
   return (
     <span className="bar-system-value" aria-hidden="true">
-      {Array.from(paddedDigits, (digit, place) => <GlyphStrip key={place} rows={digitRows} row={digits.indexOf(digit)} />)}
+      {Array.from(paddedDigits, (digit, place) => <GlyphStrip key={place} rows={digitRows} row={digits.indexOf(digit)} blank={digit === " "} />)}
       <GlyphStrip rows={suffixRows} row={percent === null ? 1 : 0} />
     </span>
   );

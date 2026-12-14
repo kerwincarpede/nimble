@@ -114,13 +114,16 @@ pub(super) fn tab_hits(
 }
 
 /// Narrows the bar row's hit area to the parts of a bar the page drew, such
-/// as a pill or three islands, each `(left, right)` in points from the
-/// window's left edge, so a click in the empty row beside or between them
-/// reaches the window beneath. No parts leaves the row as it is.
+/// as a pill, three islands or a rail's capsules, so a click in the empty row
+/// beside or between them reaches the window beneath. Each part is a span
+/// along the bar in points: `(left, right)` from the window's left edge, or
+/// `(top, bottom)` from its top edge when `vertical`, on a side rail. No
+/// parts leaves the row as it is.
 pub(super) fn part_hits(
     mut rects: Vec<ScreenRect>,
     parts: &[(f64, f64)],
     scale: f64,
+    vertical: bool,
 ) -> Vec<ScreenRect> {
     #[allow(clippy::cast_possible_truncation)]
     let px = |value: f64| (value * scale).round() as i32;
@@ -130,20 +133,32 @@ pub(super) fn part_hits(
     let row = rects.remove(0);
     let drawn = parts
         .iter()
-        .map(|&(left, right)| ScreenRect {
-            left: px(left).max(row.left),
-            top: row.top,
-            right: px(right).min(row.right),
-            bottom: row.bottom,
+        .map(|&(start, end)| {
+            if vertical {
+                ScreenRect {
+                    top: px(start).max(row.top),
+                    bottom: px(end).min(row.bottom),
+                    ..row
+                }
+            } else {
+                ScreenRect {
+                    left: px(start).max(row.left),
+                    right: px(end).min(row.right),
+                    ..row
+                }
+            }
         })
-        .filter(|part| part.right > part.left);
+        .filter(|part| part.right > part.left && part.bottom > part.top);
     drawn.chain(rects).collect()
 }
 
 /// Whether a bar in `layout` lets the page narrow its row to the parts it
-/// drew: a row along the top or bottom, not a rail or the Workspace tab.
+/// drew: a row along the top or bottom, or a rail, not the Workspace tab.
 pub(super) const fn narrows_to_parts(layout: Layout) -> bool {
-    matches!(layout, Layout::Capsules | Layout::Bottom)
+    matches!(
+        layout,
+        Layout::Capsules | Layout::Bottom | Layout::RailLeft | Layout::RailRight
+    )
 }
 
 /// The window style a bar keeps: every caption, frame and system-menu bit
@@ -648,7 +663,7 @@ mod tests {
             right: 1460,
             bottom: 400,
         };
-        let pill = part_hits(vec![row, card], &[(1080.0, 1480.0)], 1.0);
+        let pill = part_hits(vec![row, card], &[(1080.0, 1480.0)], 1.0, false);
         assert_eq!(
             pill,
             vec![
@@ -673,19 +688,40 @@ mod tests {
             vec![wide],
             &[(8.0, 380.0), (1180.0, 1380.0), (2200.0, 2570.0)],
             1.5,
+            false,
         );
         assert_eq!(islands.len(), 3);
         assert_eq!((islands[1].left, islands[1].right), (1770, 2070));
         assert!(!inside_hits((1350, 20), &islands), "between two islands");
         assert_eq!(islands[2].right, 3840, "kept inside the row");
         assert_eq!(
-            part_hits(vec![row], &[], 1.0),
+            part_hits(vec![row], &[], 1.0, false),
             vec![row],
             "no parts: the whole row"
         );
-        assert!(part_hits(vec![row], &[(3000.0, 3100.0)], 1.0).is_empty());
+        assert!(part_hits(vec![row], &[(3000.0, 3100.0)], 1.0, false).is_empty());
+        // A left rail's capsules run down it; the gap between them passes.
+        let rail = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 48,
+            bottom: 1424,
+        };
+        let capsules = part_hits(vec![rail], &[(0.0, 160.0), (1200.0, 1424.0)], 1.0, true);
+        assert_eq!(
+            capsules
+                .iter()
+                .map(|part| (part.top, part.bottom))
+                .collect::<Vec<_>>(),
+            vec![(0, 160), (1200, 1424)]
+        );
+        assert!(inside_hits((30, 100), &capsules), "on the top capsule");
+        assert!(
+            !inside_hits((30, 400), &capsules),
+            "in the rail's empty run"
+        );
         assert!(narrows_to_parts(Layout::Capsules) && narrows_to_parts(Layout::Bottom));
-        assert!(!narrows_to_parts(Layout::NotchTab) && !narrows_to_parts(Layout::RailLeft));
+        assert!(!narrows_to_parts(Layout::NotchTab) && narrows_to_parts(Layout::RailLeft));
         assert!(!narrows_to_parts(Layout::Full));
     }
 

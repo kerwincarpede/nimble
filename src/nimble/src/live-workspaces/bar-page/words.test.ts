@@ -10,7 +10,7 @@ describe("the words for a choice", () => {
     expect(listed(["CPU", "Memory", "Clock"])).toBe("CPU, Memory and Clock");
     expect(barSummary(null)).toBe("");
     expect(barSummary(barStatus(ownerSetup()))).toBe("On · Nimble");
-    expect(barSummary(barStatus(threeDisplaySetup()))).toBe("On · 2 presets");
+    expect(barSummary(barStatus(threeDisplaySetup()))).toBe("On · 2 themes");
     expect(barSummary(barStatus({ ...ownerSetup(), enabled: false }))).toBe("Off");
   });
 

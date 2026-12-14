@@ -254,6 +254,132 @@
             ]
           }
         ],
+        "ember": [
+          {
+            "display": {
+              "barPreset": "ember",
+              "id": "37D8832A-2D66-02CA-B9F7-8F30A301B230",
+              "layout": "full",
+              "narrow": false,
+              "notchHeight": 32.0,
+              "notchOffset": -10.0,
+              "notchWidth": 192.0,
+              "preset": {
+                "blur": 3200,
+                "bounce": 0,
+                "camPad": 800,
+                "capAlign": "edges",
+                "capH": 3200,
+                "capPad": 300,
+                "capR": 300,
+                "cur": "pill",
+                "curFill": "accent",
+                "dividers": false,
+                "edge": 2800,
+                "edgeA": 22,
+                "effects": "quiet",
+                "extCam": false,
+                "extH": 3200,
+                "flare": 1000,
+                "font": "geist",
+                "gap": 600,
+                "group": "grouped",
+                "ink": "auto",
+                "inset": 600,
+                "intro": true,
+                "itemGap": 300,
+                "nums": "tabular",
+                "open": "grow",
+                "panelR": 600,
+                "pblur": 4000,
+                "ptint": 100,
+                "railAlign": "centre",
+                "rim": 55,
+                "sat": 145,
+                "shadow": 70,
+                "size": 1200,
+                "skin": "ember",
+                "sleeve": "black",
+                "sleevePad": 700,
+                "sleeveR": 1200,
+                "slot": 2600,
+                "slotH": 2000,
+                "slotR": 300,
+                "spec": 50,
+                "speed": 150,
+                "stagger": 4000,
+                "sweep": true,
+                "theme": "black",
+                "tint": 100,
+                "tracking": 0,
+                "weight": 50000,
+                "wsPlace": "notch"
+              },
+              "shape": {
+                "align": "centre",
+                "centre": [],
+                "end": [
+                  "workspaces",
+                  "cpu",
+                  "memory",
+                  "battery",
+                  "volume",
+                  "clock"
+                ],
+                "finish": "segments",
+                "length": "full",
+                "margin": 0,
+                "radius": 0,
+                "side": "top",
+                "start": [
+                  "frontApp",
+                  "ai"
+                ],
+                "thickness": 32
+              },
+              "widgets": [
+                {
+                  "enabled": true,
+                  "id": "frontApp"
+                },
+                {
+                  "enabled": true,
+                  "id": "ai"
+                },
+                {
+                  "enabled": true,
+                  "id": "workspaces"
+                },
+                {
+                  "enabled": true,
+                  "id": "cpu"
+                },
+                {
+                  "enabled": true,
+                  "id": "memory"
+                },
+                {
+                  "enabled": true,
+                  "id": "battery"
+                },
+                {
+                  "enabled": true,
+                  "id": "volume"
+                },
+                {
+                  "enabled": true,
+                  "id": "clock"
+                }
+              ]
+            },
+            "frame": [
+              0.0,
+              0.0,
+              1512.0,
+              32.0
+            ]
+          }
+        ],
         "islands": [
           {
             "display": {
@@ -375,6 +501,132 @@
               0.0,
               1512.0,
               74.0
+            ]
+          }
+        ],
+        "monolith": [
+          {
+            "display": {
+              "barPreset": "monolith",
+              "id": "37D8832A-2D66-02CA-B9F7-8F30A301B230",
+              "layout": "capsules",
+              "narrow": false,
+              "notchHeight": 32.0,
+              "notchOffset": -10.0,
+              "notchWidth": 192.0,
+              "preset": {
+                "blur": 2800,
+                "bounce": 100,
+                "camPad": 800,
+                "capAlign": "edges",
+                "capH": 3200,
+                "capPad": 300,
+                "capR": 900,
+                "cur": "pill",
+                "curFill": "ink",
+                "dividers": false,
+                "edge": 2800,
+                "edgeA": 22,
+                "effects": "nimble",
+                "extCam": false,
+                "extH": 3200,
+                "flare": 1000,
+                "font": "geist",
+                "gap": 600,
+                "group": "grouped",
+                "ink": "auto",
+                "inset": 600,
+                "intro": true,
+                "itemGap": 300,
+                "nums": "tabular",
+                "open": "grow",
+                "panelR": 1000,
+                "pblur": 4000,
+                "ptint": 92,
+                "railAlign": "centre",
+                "rim": 55,
+                "sat": 135,
+                "shadow": 70,
+                "size": 1300,
+                "skin": "monolith",
+                "sleeve": "black",
+                "sleevePad": 700,
+                "sleeveR": 1200,
+                "slot": 2600,
+                "slotH": 2200,
+                "slotR": 1100,
+                "spec": 50,
+                "speed": 150,
+                "stagger": 4000,
+                "sweep": true,
+                "theme": "glass",
+                "tint": 90,
+                "tracking": 0,
+                "weight": 50000,
+                "wsPlace": "notch"
+              },
+              "shape": {
+                "align": "centre",
+                "centre": [],
+                "end": [
+                  "workspaces",
+                  "cpu",
+                  "memory",
+                  "battery",
+                  "volume",
+                  "clock"
+                ],
+                "finish": "plain",
+                "length": "floating",
+                "margin": 4,
+                "radius": 9,
+                "side": "top",
+                "start": [
+                  "frontApp",
+                  "ai"
+                ],
+                "thickness": 30
+              },
+              "widgets": [
+                {
+                  "enabled": true,
+                  "id": "frontApp"
+                },
+                {
+                  "enabled": true,
+                  "id": "ai"
+                },
+                {
+                  "enabled": true,
+                  "id": "workspaces"
+                },
+                {
+                  "enabled": true,
+                  "id": "cpu"
+                },
+                {
+                  "enabled": true,
+                  "id": "memory"
+                },
+                {
+                  "enabled": true,
+                  "id": "battery"
+                },
+                {
+                  "enabled": true,
+                  "id": "volume"
+                },
+                {
+                  "enabled": true,
+                  "id": "clock"
+                }
+              ]
+            },
+            "frame": [
+              0.0,
+              0.0,
+              1512.0,
+              66.0
             ]
           }
         ],
@@ -1155,6 +1407,133 @@
             ]
           }
         ],
+        "ember": [
+          {
+            "display": {
+              "barPreset": "ember",
+              "id": "151BBE7A-68EF-486A-B31D-04D4DAAE1B2E",
+              "layout": "full",
+              "narrow": false,
+              "notchHeight": 0.0,
+              "notchOffset": 0.0,
+              "notchWidth": 0.0,
+              "preset": {
+                "blur": 3200,
+                "bounce": 0,
+                "camPad": 800,
+                "capAlign": "edges",
+                "capH": 3200,
+                "capPad": 300,
+                "capR": 300,
+                "cur": "pill",
+                "curFill": "accent",
+                "dividers": false,
+                "edge": 2800,
+                "edgeA": 22,
+                "effects": "quiet",
+                "extCam": false,
+                "extH": 3200,
+                "flare": 1000,
+                "font": "geist",
+                "gap": 600,
+                "group": "grouped",
+                "ink": "auto",
+                "inset": 600,
+                "intro": true,
+                "itemGap": 300,
+                "nums": "tabular",
+                "open": "grow",
+                "panelR": 600,
+                "pblur": 4000,
+                "ptint": 100,
+                "railAlign": "centre",
+                "rim": 55,
+                "sat": 145,
+                "shadow": 70,
+                "size": 1200,
+                "skin": "ember",
+                "sleeve": "black",
+                "sleevePad": 700,
+                "sleeveR": 1200,
+                "slot": 2600,
+                "slotH": 2000,
+                "slotR": 300,
+                "spec": 50,
+                "speed": 150,
+                "stagger": 4000,
+                "sweep": true,
+                "theme": "black",
+                "tint": 100,
+                "tracking": 0,
+                "weight": 50000,
+                "wsPlace": "notch"
+              },
+              "shape": {
+                "align": "centre",
+                "centre": [
+                  "workspaces"
+                ],
+                "end": [
+                  "cpu",
+                  "memory",
+                  "battery",
+                  "volume",
+                  "clock"
+                ],
+                "finish": "segments",
+                "length": "full",
+                "margin": 0,
+                "radius": 0,
+                "side": "top",
+                "start": [
+                  "frontApp",
+                  "ai"
+                ],
+                "thickness": 28
+              },
+              "widgets": [
+                {
+                  "enabled": true,
+                  "id": "frontApp"
+                },
+                {
+                  "enabled": true,
+                  "id": "ai"
+                },
+                {
+                  "enabled": true,
+                  "id": "workspaces"
+                },
+                {
+                  "enabled": true,
+                  "id": "cpu"
+                },
+                {
+                  "enabled": true,
+                  "id": "memory"
+                },
+                {
+                  "enabled": true,
+                  "id": "battery"
+                },
+                {
+                  "enabled": true,
+                  "id": "volume"
+                },
+                {
+                  "enabled": true,
+                  "id": "clock"
+                }
+              ]
+            },
+            "frame": [
+              0.0,
+              0.0,
+              3840.0,
+              28.0
+            ]
+          }
+        ],
         "islands": [
           {
             "display": {
@@ -1277,6 +1656,133 @@
               0.0,
               3840.0,
               74.0
+            ]
+          }
+        ],
+        "monolith": [
+          {
+            "display": {
+              "barPreset": "monolith",
+              "id": "151BBE7A-68EF-486A-B31D-04D4DAAE1B2E",
+              "layout": "capsules",
+              "narrow": false,
+              "notchHeight": 0.0,
+              "notchOffset": 0.0,
+              "notchWidth": 0.0,
+              "preset": {
+                "blur": 2800,
+                "bounce": 100,
+                "camPad": 800,
+                "capAlign": "edges",
+                "capH": 3200,
+                "capPad": 300,
+                "capR": 900,
+                "cur": "pill",
+                "curFill": "ink",
+                "dividers": false,
+                "edge": 2800,
+                "edgeA": 22,
+                "effects": "nimble",
+                "extCam": false,
+                "extH": 3200,
+                "flare": 1000,
+                "font": "geist",
+                "gap": 600,
+                "group": "grouped",
+                "ink": "auto",
+                "inset": 600,
+                "intro": true,
+                "itemGap": 300,
+                "nums": "tabular",
+                "open": "grow",
+                "panelR": 1000,
+                "pblur": 4000,
+                "ptint": 92,
+                "railAlign": "centre",
+                "rim": 55,
+                "sat": 135,
+                "shadow": 70,
+                "size": 1300,
+                "skin": "monolith",
+                "sleeve": "black",
+                "sleevePad": 700,
+                "sleeveR": 1200,
+                "slot": 2600,
+                "slotH": 2200,
+                "slotR": 1100,
+                "spec": 50,
+                "speed": 150,
+                "stagger": 4000,
+                "sweep": true,
+                "theme": "glass",
+                "tint": 90,
+                "tracking": 0,
+                "weight": 50000,
+                "wsPlace": "notch"
+              },
+              "shape": {
+                "align": "centre",
+                "centre": [
+                  "workspaces"
+                ],
+                "end": [
+                  "cpu",
+                  "memory",
+                  "battery",
+                  "volume",
+                  "clock"
+                ],
+                "finish": "plain",
+                "length": "floating",
+                "margin": 4,
+                "radius": 9,
+                "side": "top",
+                "start": [
+                  "frontApp",
+                  "ai"
+                ],
+                "thickness": 30
+              },
+              "widgets": [
+                {
+                  "enabled": true,
+                  "id": "frontApp"
+                },
+                {
+                  "enabled": true,
+                  "id": "ai"
+                },
+                {
+                  "enabled": true,
+                  "id": "workspaces"
+                },
+                {
+                  "enabled": true,
+                  "id": "cpu"
+                },
+                {
+                  "enabled": true,
+                  "id": "memory"
+                },
+                {
+                  "enabled": true,
+                  "id": "battery"
+                },
+                {
+                  "enabled": true,
+                  "id": "volume"
+                },
+                {
+                  "enabled": true,
+                  "id": "clock"
+                }
+              ]
+            },
+            "frame": [
+              0.0,
+              0.0,
+              3840.0,
+              66.0
             ]
           }
         ],
@@ -2003,6 +2509,80 @@
       "positions": [
         "top",
         "bottom"
+      ],
+      "source": "shipped"
+    },
+    {
+      "blurb": "Obsidian and smoked glass",
+      "defaultCapsules": [
+        "frontApp",
+        "workspaces",
+        "cpu",
+        "memory",
+        "battery",
+        "volume",
+        "clock"
+      ],
+      "defaultPosition": "top",
+      "fixedPosition": false,
+      "id": "monolith",
+      "name": "Monolith",
+      "placeable": {
+        "bottom": {
+          "ok": true
+        },
+        "left": {
+          "ok": true
+        },
+        "right": {
+          "ok": true
+        },
+        "top": {
+          "ok": true
+        }
+      },
+      "positions": [
+        "top",
+        "bottom",
+        "left",
+        "right"
+      ],
+      "source": "shipped"
+    },
+    {
+      "blurb": "Warm slanted segments",
+      "defaultCapsules": [
+        "frontApp",
+        "workspaces",
+        "cpu",
+        "memory",
+        "battery",
+        "volume",
+        "clock"
+      ],
+      "defaultPosition": "top",
+      "fixedPosition": false,
+      "id": "ember",
+      "name": "Ember",
+      "placeable": {
+        "bottom": {
+          "ok": true
+        },
+        "left": {
+          "ok": true
+        },
+        "right": {
+          "ok": true
+        },
+        "top": {
+          "ok": true
+        }
+      },
+      "positions": [
+        "top",
+        "bottom",
+        "left",
+        "right"
       ],
       "source": "shipped"
     }
