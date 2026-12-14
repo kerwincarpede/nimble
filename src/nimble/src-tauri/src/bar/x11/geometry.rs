@@ -200,6 +200,40 @@ mod tests {
         assert_eq!(strut[0], 0, "and not the side facing the west display");
     }
 
+    #[test]
+    fn a_top_and_a_bottom_bar_on_one_display_each_reserve_their_own_edge() {
+        let one = Rect {
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 800,
+        };
+        let top = strut_for(
+            one,
+            &[],
+            (1280, 800),
+            Reservation {
+                top: Some(32),
+                ..Reservation::default()
+            },
+        )
+        .expect("the top bar reserves the top");
+        assert_eq!((top[2], top[3]), (32, 0));
+        assert_eq!((top[8], top[9]), (0, 1279));
+        let bottom = strut_for(
+            one,
+            &[],
+            (1280, 800),
+            Reservation {
+                bottom: Some(800 - 60),
+                ..Reservation::default()
+            },
+        )
+        .expect("the bottom bar reserves the bottom");
+        assert_eq!((bottom[2], bottom[3]), (0, 60));
+        assert_eq!((bottom[10], bottom[11]), (0, 1279));
+    }
+
     const LEFT: Rect = Rect {
         x: 0,
         y: 0,
