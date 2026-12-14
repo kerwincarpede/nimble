@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { barsFor, barStatus, HISENSE, MACBOOK, ownerSetup } from "../../test/mockBarSettings";
-import { barShapes, SHAPE_VIEW } from "./barShape";
+import { barShapes, SHAPE_VIEW } from "./shapeGeometry";
 
 const [W, H] = SHAPE_VIEW;
 const kinds = (parts: ReturnType<typeof barShapes>, kind: string) => parts.filter((part) => part.kind === kind);

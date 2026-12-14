@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
 import type { BarPreview } from "../../bar/api";
-import { barShapes, SHAPE_VIEW } from "./barShape";
+import { barShapes, SHAPE_VIEW } from "./shapeGeometry";
 
 export const BarShape = memo(function BarShape({ size, bars }: { size: [number, number]; bars: BarPreview[] }) {
   const parts = useMemo(() => barShapes(size, bars), [size, bars]);
