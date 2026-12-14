@@ -9,7 +9,8 @@ import { Card } from "../PageParts";
 
 const NO_TARGETS: WallpaperTargets = { canSet: false, displays: [] };
 
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** What went wrong, without a closing full stop, so it reads inside a sentence. */
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error)).trim().replace(/[.。]+$/, "");
 
 /**
  * The theme's own wallpapers. Use wallpaper draws one for each display and
@@ -89,7 +90,7 @@ export default function WallpaperCard({ theme, size }: { theme: Theme; size: [nu
               <span className="bp-line">{wallpaper.description}</span>
               {problem && <p className="notice warn" role="status"><Icon name="warn" /><span>Couldn’t set it: {problem}. Save the image and set it yourself.</span></p>}
               <span className="bp-wall-actions">
-                {canSet && <button type="button" className="btn" disabled={busy !== null} aria-busy={working || undefined}
+                {canSet && <button type="button" className="btn" disabled={busy !== null || targets === null} aria-busy={working || undefined}
                   aria-describedby={`${wallpaper.id}-name`} onClick={() => void use(wallpaper)}>Use wallpaper</button>}
                 {(!canSet || problem) && <button type="button" className="btn" disabled={busy !== null}
                   aria-describedby={`${wallpaper.id}-name`} onClick={() => void save(wallpaper)}>Save image</button>}

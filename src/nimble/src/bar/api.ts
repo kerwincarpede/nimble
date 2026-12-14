@@ -332,6 +332,8 @@ export interface PresetSummary {
   placeable: Partial<Record<BarPosition, PresetPlacement>>;
   /** Files set their own position. */
   fixedPosition: boolean;
+  /** The theme the look is drawn in, such as `monolith`; missing for none. */
+  skin?: string;
 }
 
 export interface BarPreview {

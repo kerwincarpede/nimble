@@ -108,6 +108,8 @@ export interface FakePresetFile {
   id: string;
   name: string;
   position: BarPosition;
+  /** The theme the file draws its look in. */
+  skin?: string;
 }
 
 export interface FakeBarSettings {
@@ -132,6 +134,7 @@ function fileStyle(file: FakePresetFile): FakeStyle {
     summary: {
       id: file.id, name: file.name, blurb: "", source: "file", positions: [file.position], defaultPosition: file.position,
       defaultCapsules: STYLES.nimble.summary.defaultCapsules, placeable: { [file.position]: { ok: true } }, fixedPosition: true,
+      ...(file.skin ? { skin: file.skin } : {}),
     },
     zone: STYLES.nimble.zone,
     look: { tint: 90, size: 1200 },

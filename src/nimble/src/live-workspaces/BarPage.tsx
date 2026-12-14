@@ -53,8 +53,9 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   const displays = status?.displays ?? [];
   const many = displays.length > 1;
   const selected = displays.find((display) => display.id === chosen) ?? displays.find((display) => display.main) ?? displays[0];
-  const theme = selected ? themeOf(selected.using.preset) : null;
   const presets = status?.presets ?? [];
+  // A user preset drawn in Monolith or Ember offers that theme's wallpapers too.
+  const theme = selected ? themeOf(presets.find((preset) => preset.id === selected.using.preset)?.skin ?? selected.using.preset) : null;
 
   const change = (request: BarSettingsRequest, said?: string, undo?: BarSettingsRequest[]) => {
     void save(request).then((next) => {

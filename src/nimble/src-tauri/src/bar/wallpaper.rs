@@ -117,7 +117,9 @@ pub fn image_size(path: &Path) -> Option<(u32, u32)> {
 }
 
 /// The image for a display of this size: the one drawn for it, or else the
-/// largest, which the system scales to fill.
+/// largest, which the system scales to fill. Only macOS sets a picture per
+/// display.
+#[cfg(any(target_os = "macos", test))]
 pub fn image_for(images: &[PathBuf], size: (u32, u32)) -> Option<&PathBuf> {
     images
         .iter()
@@ -246,8 +248,9 @@ pub fn theme_wallpaper_targets<R: Runtime>(app: AppHandle<R>) -> WallpaperTarget
 }
 
 /// Keeps a PNG the frontend drew. The body is the image; the header names it.
+/// An image can be tens of megabytes, so it is written off the main thread.
 #[tauri::command]
-pub fn theme_wallpaper_write<R: Runtime>(
+pub async fn theme_wallpaper_write<R: Runtime>(
     app: AppHandle<R>,
     request: tauri::ipc::Request<'_>,
 ) -> Result<String, String> {
@@ -265,9 +268,17 @@ pub fn theme_wallpaper_write<R: Runtime>(
         return Err("The wallpaper image isn’t a PNG".into());
     }
     let dir = folder(&app)?;
-    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || keep(&dir, &name, &bytes))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Writes a wallpaper image into the folder and returns its path.
+pub fn keep(dir: &Path, name: &str, png: &[u8]) -> Result<String, String> {
+    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     let path = dir.join(format!("{name}.png"));
-    std::fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    std::fs::write(&path, png).map_err(|error| error.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
 
@@ -581,6 +592,15 @@ mod tests {
             missing.starts_with("Couldn’t run nimble-no-such-program"),
             "{missing}"
         );
+    }
+
+    #[test]
+    fn keeps_each_image_in_the_wallpapers_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path().join("wallpapers");
+        let path = keep(&dir, "ember-dusk-10x10", b"\x89PNG").unwrap();
+        assert_eq!(PathBuf::from(&path), dir.join("ember-dusk-10x10.png"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"\x89PNG");
     }
 
     #[test]

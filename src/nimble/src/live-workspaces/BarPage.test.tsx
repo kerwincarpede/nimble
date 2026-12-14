@@ -238,6 +238,18 @@ describe("the Workspace bar page", () => {
     expect(bar.requests).toHaveLength(before);
   });
 
+  it("offers a theme's wallpapers for a preset file drawn in that theme", async () => {
+    const user = userEvent.setup();
+    backend({ ...ownerSetup(), files: [{ id: "dusk", name: "Dusk", position: "top", skin: "ember" }, { id: "night", name: "Night", position: "top" }] });
+    open();
+    const group = await presets(MACBOOK.name);
+    expect(screen.queryByRole("list", { name: "Ember wallpapers" })).toBeNull();
+    await user.click(within(group).getByRole("radio", { name: "Dusk" }));
+    expect(await screen.findByRole("list", { name: "Ember wallpapers" })).toBeInTheDocument();
+    await user.click(within(group).getByRole("radio", { name: "Night" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Ember wallpapers" })).toBeNull());
+  });
+
   it("lists preset files with Open presets folder, and the files Nimble skipped", async () => {
     const user = userEvent.setup();
     const { bar } = backend({

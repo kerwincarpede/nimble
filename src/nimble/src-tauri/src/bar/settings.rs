@@ -391,6 +391,9 @@ pub struct PresetSummary {
     pub default_capsules: Vec<String>,
     pub placeable: BTreeMap<&'static str, Placeable>,
     pub fixed_position: bool,
+    /// The theme the look is drawn in, such as `monolith`; missing for none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub skin: String,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -787,6 +790,7 @@ pub(super) fn preset_summaries(catalogue: &Catalogue, top_only: bool) -> Vec<Pre
                 .collect(),
             placeable: placeable(&positions, top_only),
             fixed_position: false,
+            skin: style.look(&Preset::default()).skin,
         }
     });
     let files = catalogue.presets.iter().map(|entry| {
@@ -809,6 +813,7 @@ pub(super) fn preset_summaries(catalogue: &Catalogue, top_only: bool) -> Vec<Pre
             .collect(),
             placeable: placeable(&[edge], top_only),
             fixed_position: true,
+            skin: entry.preset.style.skin.clone(),
         }
     });
     shipped.chain(files).collect()
@@ -2469,7 +2474,10 @@ mod tests {
                         end: vec!["aiUsage".into(), "clock".into()],
                         ..bar_presets::Bar::default()
                     }],
-                    ..bar_presets::BarPreset::default()
+                    style: crate::bar::preset::Preset {
+                        skin: "monolith".into(),
+                        ..crate::bar::preset::Preset::default()
+                    },
                 },
             }],
             problems: Vec::new(),
@@ -2500,7 +2508,13 @@ mod tests {
             json!(["top", "bottom", "left", "right"])
         );
         assert_eq!(ember["name"], "Ember");
+        assert_eq!(ember["skin"], "ember");
+        assert!(
+            card.get("skin").is_none(),
+            "a look without a theme has no skin"
+        );
         let studio = serde_json::to_value(&all[8]).unwrap();
+        assert_eq!(studio["skin"], "monolith", "a file names its theme");
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));

@@ -45,6 +45,15 @@ describe("Theme wallpapers on the Workspace bar page", () => {
     expect(within(tile("Obsidian Monolith")).queryByRole("button", { name: "Save image" })).toBeNull();
   });
 
+  it("waits for the display sizes before offering Use wallpaper", async () => {
+    let found: (targets: { canSet: boolean; displays: typeof DISPLAYS }) => void = () => {};
+    show({ theme_wallpaper_targets: () => new Promise((done) => { found = done; }) });
+    const use = within(tile("Sandstone")).getByRole("button", { name: "Use wallpaper" });
+    expect(use).toBeDisabled();
+    found({ canSet: true, displays: DISPLAYS });
+    await vi.waitFor(() => expect(use).toBeEnabled());
+  });
+
   it("sets the wallpaper on every display, drawn for each one, and the bar ink follows it", async () => {
     const user = userEvent.setup();
     const { calls, toast } = show({ theme_wallpaper_targets: () => ({ canSet: true, displays: DISPLAYS }), theme_wallpaper_use: () => null });
@@ -61,11 +70,11 @@ describe("Theme wallpapers on the Workspace bar page", () => {
     const user = userEvent.setup();
     const { calls, toast } = show({
       theme_wallpaper_targets: () => ({ canSet: true, displays: DISPLAYS }),
-      theme_wallpaper_use: () => { throw new Error("hyprctl failed: hyprpaper isn't running"); },
+      theme_wallpaper_use: () => { throw new Error("hyprctl failed: hyprpaper isn't running."); },
       theme_wallpaper_save: () => "/Users/a/Pictures/Dusk dunes 3024x1964.png",
     });
     await user.click(await within(tile("Dusk dunes")).findByRole("button", { name: "Use wallpaper" }));
-    expect(await within(tile("Dusk dunes")).findByRole("status")).toHaveTextContent("Couldn’t set it: hyprctl failed: hyprpaper isn't running.");
+    expect(await within(tile("Dusk dunes")).findByRole("status")).toHaveTextContent(/^Couldn’t set it: hyprctl failed: hyprpaper isn't running\. Save the image/);
     expect(chosenWallpaper()).toBeNull();
     await user.click(within(tile("Dusk dunes")).getByRole("button", { name: "Save image" }));
     await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("Saved Dusk dunes. Set it as your wallpaper in your system settings.", "ok"));

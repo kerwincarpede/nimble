@@ -13,6 +13,7 @@
   --bar-ink-muted: var(--theme-dark-ink-muted);
   --bar-accent: var(--theme-dark-accent);
   --bar-on-accent: var(--theme-dark-on-accent);
+  --theme-panel: var(--theme-dark-panel);
   --glass-rgb: 18 20 24;
   --bar-ui: var(--theme-font);
 }
@@ -31,6 +32,7 @@
     --bar-ink-muted: var(--theme-light-ink-muted);
     --bar-accent: var(--theme-light-accent);
     --bar-on-accent: var(--theme-light-on-accent);
+    --theme-panel: var(--theme-light-panel);
     --glass-rgb: 255 255 255;
   }
 }
@@ -44,6 +46,7 @@
   --bar-ink-muted: var(--theme-light-ink-muted);
   --bar-accent: var(--theme-light-accent);
   --bar-on-accent: var(--theme-light-on-accent);
+  --theme-panel: var(--theme-light-panel);
   --glass-rgb: 255 255 255;
 }
 
@@ -58,15 +61,28 @@
 .workspace-bar.bar-preset[data-skin] .bar-error { color: var(--theme-bad); }
 .workspace-bar.bar-preset[data-skin] .bar-status { color: var(--bar-ink-muted); }
 
-/* Panels take the same ink as their bar. */
-.workspace-bar.bar-preset[data-skin] .bar-panel {
+/* Panels take their bar's whole palette, so they follow the chosen
+   wallpaper's appearance as the bar does. [data-panel] outranks the glass
+   panel's own system-appearance rules. */
+.workspace-bar.bar-preset[data-skin] .bar-panel[data-panel] {
   --p-ink: var(--bar-ink);
   --p-ink-2: var(--bar-ink-muted);
+  --p-line: color-mix(in oklab, var(--bar-ink) 14%, transparent);
+  --p-fill: color-mix(in oklab, var(--bar-ink) 7%, transparent);
+  --p-fill-2: color-mix(in oklab, var(--bar-ink) 13%, transparent);
+  --p-track: color-mix(in oklab, var(--bar-ink) 13%, transparent);
   --p-good: var(--theme-ok);
   --p-warn: var(--theme-warn);
   --p-bad: var(--theme-bad);
   --p-accent: var(--bar-accent);
   --p-on-accent: var(--bar-on-accent);
+  --p-cur-ink: var(--bar-on-accent);
+  --p-edge: color-mix(in oklab, var(--bar-ink) 10%, transparent);
+}
+/* A glass panel takes its tint from --glass-rgb, which follows the same
+   appearance; a solid one takes the theme's panel surface. */
+.workspace-bar.bar-preset[data-skin]:not([data-bar-theme="glass"]) .bar-panel[data-panel] {
+  background: var(--theme-panel);
 }
 
 /* Monolith (gemini-monolith): Nimble's layout in smoked glass. Each group of
