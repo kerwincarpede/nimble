@@ -107,6 +107,7 @@ fn strip_look(_: &Preset) -> Preset {
         size: 1200,
         weight: 50000,
         dividers: false,
+        effects: "quiet".into(),
         ..Preset::default()
     }
 }
@@ -117,6 +118,7 @@ fn rail_look(_: &Preset) -> Preset {
         ptint: 100,
         size: 1200,
         dividers: false,
+        effects: "slide".into(),
         ..Preset::default()
     }
 }
@@ -133,6 +135,7 @@ fn card_look(_: &Preset) -> Preset {
         size: 1300,
         weight: 50000,
         dividers: false,
+        effects: "rise".into(),
         ..Preset::default()
     }
 }
@@ -150,6 +153,7 @@ fn islands_look(_: &Preset) -> Preset {
         size: 1300,
         weight: 55000,
         dividers: false,
+        effects: "spread".into(),
         ..Preset::default()
     }
 }
@@ -492,6 +496,27 @@ mod tests {
             (2200, 2000),
             "Strip's box keeps the design's size at any thickness"
         );
+    }
+
+    #[test]
+    fn each_preset_moves_its_own_way_and_nimble_keeps_the_saved_motion() {
+        let active = Preset::default();
+        let profiles: Vec<_> = shipped()
+            .iter()
+            .map(|style| (style.id, style.look(&active).effects))
+            .collect();
+        for (id, effects) in &profiles {
+            assert!(super::super::preset::EFFECTS.contains(&effects.as_str()), "{id}");
+        }
+        let mut distinct: Vec<_> = profiles.iter().map(|(_, effects)| effects.clone()).collect();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), profiles.len(), "no two presets share a motion");
+        assert_eq!(nimble().look(&active).effects, "nimble");
+        assert_eq!(get("strip").unwrap().look(&active).effects, "quiet");
+        assert_eq!(get("rail").unwrap().look(&active).effects, "slide");
+        assert_eq!(get("card").unwrap().look(&active).effects, "rise");
+        assert_eq!(get("islands").unwrap().look(&active).effects, "spread");
     }
 
     #[test]

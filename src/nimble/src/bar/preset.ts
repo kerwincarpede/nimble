@@ -10,6 +10,8 @@ export type PresetOpen = "grow" | "drop";
 export type PresetRailAlign = "centre" | "top";
 export type PresetWorkspacesPlace = "notch" | "auto" | "left";
 export type PresetCapsuleAlign = "edges" | "notch";
+/** A preset's motion profile: how its bar opens, switches Workspaces and answers hover. */
+export type PresetEffects = "nimble" | "quiet" | "slide" | "rise" | "spread" | "morph";
 
 export interface PresetValues {
   theme: PresetTheme;
@@ -59,6 +61,7 @@ export interface PresetValues {
   railAlign: PresetRailAlign;
   wsPlace: PresetWorkspacesPlace;
   capAlign: PresetCapsuleAlign;
+  effects: PresetEffects;
 }
 
 export type StoredPreset = PresetValues;
@@ -74,7 +77,7 @@ export const DEFAULT_PRESET: PresetValues = {
   flare: 10, sleeveR: 12, sleevePad: 7, camPad: 8, slot: 26, slotH: 22, slotR: 6, cur: "pill", curFill: "ink", extH: 32, extCam: false,
   font: "geist", size: 13, weight: 500, tracking: 0, nums: "tabular",
   speed: 1.5, bounce: 1, stagger: 40, open: "grow", sweep: true, intro: true,
-  railAlign: "centre", wsPlace: "notch", capAlign: "edges",
+  railAlign: "centre", wsPlace: "notch", capAlign: "edges", effects: "nimble",
 };
 
 export const DEFAULT_PRESET_NAME = "Default";
@@ -154,6 +157,7 @@ export const PRESET_SECTIONS: { title: string; fields: PresetField[] }[] = [
     choice("open", "Panels open", [["grow", "From capsule"], ["drop", "Drop"]]),
     toggle("sweep", "Notch sweep", "Light runs along the notch on switch"),
     toggle("intro", "Opening", "Play when the bar appears"),
+    choice("effects", "Profile", [["nimble", "Drop and glide"], ["quiet", "Quiet"], ["slide", "Slide"], ["rise", "Rise"], ["spread", "Spread"], ["morph", "Morph"]]),
   ] },
 ];
 

@@ -56,6 +56,27 @@ pub struct Preset {
     pub rail_align: String,
     pub ws_place: String,
     pub cap_align: String,
+    /// The motion profile: how the bar opens, switches Workspaces and answers
+    /// hover. Any value Nimble does not know, of any type, loads as `nimble`.
+    #[serde(deserialize_with = "effects")]
+    #[schemars(with = "String")]
+    pub effects: String,
+}
+
+/// The motion profiles the bar draws.
+pub const EFFECTS: [&str; 6] = ["nimble", "quiet", "slide", "rise", "spread", "morph"];
+
+fn effects<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Loose {
+        Text(String),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Loose::deserialize(deserializer)? {
+        Loose::Text(name) if EFFECTS.contains(&name.trim()) => name.trim().to_owned(),
+        Loose::Text(_) | Loose::Other(_) => EFFECTS[0].to_owned(),
+    })
 }
 
 pub const SHADOW_ROOM: f64 = 8.0;
@@ -134,6 +155,7 @@ impl Default for Preset {
             rail_align: "centre".into(),
             ws_place: "notch".into(),
             cap_align: "edges".into(),
+            effects: EFFECTS[0].into(),
         }
     }
 }
@@ -169,6 +191,7 @@ mod tests {
         studio["inset"] = json!(6);
         studio["capAlign"] = json!("edges");
         studio["curFill"] = json!("ink");
+        studio["effects"] = json!("nimble");
         let ours = serde_json::to_value(Preset::default()).unwrap();
         let studio = studio.as_object().unwrap();
         let ours = ours.as_object().unwrap();
@@ -218,6 +241,20 @@ mod tests {
         assert_eq!(parsed.theme, "black");
         assert_eq!(parsed.cap_h, 2800);
         assert_eq!(parsed.ws_place, Preset::default().ws_place);
+    }
+
+    #[test]
+    fn a_look_without_effects_or_with_an_unknown_one_moves_as_nimble() {
+        let old: Preset = toml::from_str("theme = \"black\"").unwrap();
+        assert_eq!(old.effects, "nimble");
+        let known: Preset = toml::from_str("effects = \"morph\"").unwrap();
+        assert_eq!(known.effects, "morph");
+        for odd in ["effects = \"wobble\"", "effects = 3", "effects = [\"quiet\"]"] {
+            let parsed: Preset = toml::from_str(odd).unwrap_or_else(|error| panic!("{odd}: {error}"));
+            assert_eq!(parsed.effects, "nimble", "{odd}");
+        }
+        let json: Preset = serde_json::from_value(json!({"effects": null, "theme": "black"})).unwrap();
+        assert_eq!((json.effects.as_str(), json.theme.as_str()), ("nimble", "black"));
     }
 
     #[test]
