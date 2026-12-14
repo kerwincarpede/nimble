@@ -3,7 +3,7 @@ import { Icon } from "../../app/icons";
 import { moveRadio } from "../../app/radioGroup";
 import type { BarDisplayStatus, BarPosition, PresetProblem, PresetSummary } from "../../bar/api";
 import { Card } from "../PageParts";
-import { BarMiniature } from "./BarMiniature";
+import { BarShape } from "./BarShape";
 import PositionChoice from "./PositionChoice";
 import { KIND, POSITION_NAME, presetName, shownPosition, unplaceable } from "./words";
 
@@ -25,7 +25,7 @@ function Tile({ preset, display, checked, focusable, isDefault, many, onChoose, 
       <button type="button" role="radio" aria-checked={checked} aria-disabled={blocked ? true : undefined} tabIndex={focusable ? 0 : -1}
         aria-label={preset.name} aria-describedby={`${id}-line${isDefault ? ` ${id}-badge` : ""}`} title={blocked ?? undefined}
         onClick={blocked ? undefined : onChoose} onPointerEnter={() => onPreview(blocked ? null : preset.id)} onFocus={() => onPreview(blocked ? null : preset.id)}>
-        <span className="bp-thumb"><BarMiniature size={display.size} bars={blocked ? [] : display.previews[preset.id] ?? []} band /></span>
+        <span className="bp-thumb"><BarShape size={display.size} bars={blocked ? [] : display.previews[preset.id] ?? []} /></span>
         <span className="bp-name">
           <span>{preset.name}</span>
           {isDefault && <span id={`${id}-badge`} className="badge">Default</span>}

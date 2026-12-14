@@ -61,14 +61,14 @@ describe("the Workspace bar page with the backend's status for the owner's displ
     expect(PRESET_NAMES.length).toBeGreaterThan(0);
     for (const name of PRESET_NAMES) {
       const tile = within(macbook).getByRole("radio", { name });
-      expect(tile.querySelector("main.workspace-bar"), name).not.toBeNull();
+      expect(tile.querySelector("svg.bp-shape rect"), name).not.toBeNull();
     }
     await user.click(screen.getByRole("button", { name: HISENSE.name }));
     const hisense = await presets(HISENSE.name);
     expect(within(hisense).getByRole("radio", { name: "Use the default · Nimble, Top" })).toBeChecked();
     expect(within(hisense).getByRole("radio", { name: "Nimble" })).not.toBeChecked();
     for (const name of PRESET_NAMES) {
-      expect(within(hisense).getByRole("radio", { name }).querySelector("main.workspace-bar"), name).not.toBeNull();
+      expect(within(hisense).getByRole("radio", { name }).querySelector("svg.bp-shape rect"), name).not.toBeNull();
     }
   });
 });

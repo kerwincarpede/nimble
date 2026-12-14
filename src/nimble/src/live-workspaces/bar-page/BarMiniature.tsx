@@ -6,7 +6,7 @@ import { BarFace } from "../../bar/BarFace";
 import { SampleReadings } from "../../bar/SampleReadings";
 import { sampleBarState } from "../../bar/sampleState";
 import "../../bar/bar.css";
-import { BAND_CANVAS, BAND_VIEW, bandEdge, bandWindow, edgeOf, fitCanvas, placeBand, placeIn, TILE_ASPECT } from "./miniature";
+import { edgeOf, fitCanvas, placeIn, TILE_ASPECT } from "./miniature";
 import "./bar-page.css";
 
 const ORIGINS = { top: "50% 0", bottom: "50% 100%", left: "0 50%", right: "100% 50%" } as const;
@@ -29,14 +29,13 @@ const BarWindowPicture = memo(function BarWindowPicture({ bar, magnify, compact 
   );
 });
 
-export function BarMiniature({ size, bars, crop = false, band = false, wallpaper = true, magnify = 1 }: {
+export function BarMiniature({ size, bars, crop = false, wallpaper = true, magnify = 1 }: {
   /** The display's width and height in points. */
   size: [number, number];
   /** The bar windows to draw: a display's `bars`, or one preset's `previews`. */
   bars: BarPreview[];
   /** Fills a 16:10 tile, keeping the bar's edge in view, and draws the display on a 720 by 450 point canvas so the bar reads at tile size. */
   crop?: boolean;
-  band?: boolean;
   /** Draws the sample wallpaper behind the bars; without it the miniature fills its parent, as on the display map. */
   wallpaper?: boolean;
   /** Draws each bar this many times thicker from its own edge, keeping its length, so a small map still shows it. */
@@ -55,13 +54,11 @@ export function BarMiniature({ size, bars, crop = false, band = false, wallpaper
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const canvas = useMemo(() => band ? fitCanvas(size, bars, BAND_CANVAS) : crop ? fitCanvas(size, bars) : { size, bars }, [band, crop, size, bars]);
+  const canvas = useMemo(() => crop ? fitCanvas(size, bars) : { size, bars }, [crop, size, bars]);
   const [width, height] = canvas.size;
   const notch = bars.find(({ display }) => display.notchHeight > 0 && display.notchWidth > 0)?.display;
   const edge = crop && bars.length ? edgeOf(bars[0].display) : null;
-  const { scale, x, y } = band ? placeBand(measured, canvas.size, bandEdge(bars)) : placeIn(measured, canvas.size, edge);
-  const app = band && bars.length ? bandWindow(canvas.size, canvas.bars) : null;
-  const aspect = band ? `${BAND_VIEW[0]} / ${BAND_VIEW[1]}` : crop ? `${TILE_ASPECT[0]} / ${TILE_ASPECT[1]}` : `${width} / ${height}`;
+  const { scale, x, y } = placeIn(measured, canvas.size, edge);
   const screen = {
     width: `${width}px`,
     height: `${height}px`,
@@ -69,16 +66,13 @@ export function BarMiniature({ size, bars, crop = false, band = false, wallpaper
   } as CSSProperties;
   return (
     <div ref={box} className={wallpaper ? "bar-mini" : "bar-mini bar-mini-bare"} aria-hidden="true" inert data-edge={edge ?? undefined}
-      data-band={band ? bandEdge(bars) : undefined} style={wallpaper ? { aspectRatio: aspect } : undefined}>
+      style={wallpaper ? { aspectRatio: crop ? `${TILE_ASPECT[0]} / ${TILE_ASPECT[1]}` : `${width} / ${height}` } : undefined}>
       <div className="bar-mini-screen" style={screen}>
-        {app && app.width > 0 && app.height > 0 && <span className="bar-mini-app" style={{
-          left: `${app.x}px`, top: `${app.y}px`, width: `${app.width}px`, height: `${app.height}px`,
-        }}><i /><i /><i /></span>}
         {notch && <span className="bar-mini-notch" style={{
           width: `${notch.notchWidth}px`, height: `${notch.notchHeight}px`, left: `${(width - notch.notchWidth) / 2 + notch.notchOffset}px`,
         }} />}
         <SampleReadings>
-          {canvas.bars.map((bar, index) => <BarWindowPicture key={`${index}:${bar.display.layout}`} bar={bar} magnify={magnify} compact={crop || band} />)}
+          {canvas.bars.map((bar, index) => <BarWindowPicture key={`${index}:${bar.display.layout}`} bar={bar} magnify={magnify} compact={crop} />)}
         </SampleReadings>
       </div>
     </div>
