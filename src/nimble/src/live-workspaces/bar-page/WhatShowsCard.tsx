@@ -254,7 +254,7 @@ export default function WhatShowsCard({ display, capsules, presetName, onChange,
     <Card id="ws-bar-shows" title="What shows" className="bp-shows"
       tools={display.whatShowsDiffers && <button type="button" className="btn sm ghost" onClick={onReset}>Use {presetName}’s capsules</button>}>
       <div ref={board} role="group" aria-label={`What shows on ${display.name}`} aria-describedby={`${id}-help`}
-        className={`bp-zones${drag ? " sorting" : ""}`} style={{ "--zones": columns.length } as CSSProperties}
+        className={`bp-zones${drag ? " sorting" : ""}`} style={{ gridTemplateColumns: columns.map((column) => only(column) ? "minmax(168px, .6fr)" : "minmax(0, 1fr)").join(" ") } as CSSProperties}
         onPointerMove={movePointer} onPointerUp={(event) => endPointer(event, true)} onPointerCancel={(event) => endPointer(event, false)}>
         {columns.map((column) => {
           const refuse = draggedRow && !zonesOf(draggedRow).includes(column.zone);
@@ -283,8 +283,8 @@ export default function WhatShowsCard({ display, capsules, presetName, onChange,
                         {menu === row.id && <MoveMenu label={`Move ${label}`} items={menuFor(row.id)} onClose={closeMenu} />}
                       </span>
                       <span className="bp-cic" aria-hidden="true"><Icon name={CAPSULE_ICON[row.id]} /></span>
-                      <span className="bp-nm"><span>{label}</span>{row.id === "ai" && <small><span>Uses the network</span> · <button type="button" className="link-btn"
-                        aria-label="Configure AI usage" onClick={() => setConfiguring(true)}>Configure…</button></small>}</span>
+                      <span className="bp-nm"><span>{label}{row.id === "ai" && <button type="button" className="icon-btn bp-configure" aria-label="Configure AI usage"
+                        title="Configure…" onClick={() => setConfiguring(true)}><Icon name="gear" /></button>}</span>{row.id === "ai" && <small>Uses the network</small>}</span>
                       <Switch label={`Show ${label} on ${display.name}`} checked={row.enabled} onChange={(enabled) => onChange(row.id, enabled)} />
                     </li>
                   );
@@ -296,7 +296,7 @@ export default function WhatShowsCard({ display, capsules, presetName, onChange,
             </section>
           );
         })}
-        {drag && draggedRow && <div className="bp-ghost" aria-hidden="true" style={{ left: drag.ghost.left, top: drag.ghost.top, width: drag.ghost.width }}>
+        {drag && draggedRow && <div className="bp-ghost" aria-hidden="true" style={{ left: drag.ghost.left, top: drag.ghost.top }}>
           <Grip /><span className="bp-cic"><Icon name={CAPSULE_ICON[drag.id]} /></span><span>{name(drag.id)}</span>
         </div>}
       </div>
