@@ -325,6 +325,43 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Along the top or bottom the zones never overlap: the start and end zones
+   each get half the room the centre leaves, and when the end runs short the
+   failure gives way first, down to its icon alone, so the Workspaces stay
+   whole. */
+.workspace-bar.bar-preset[data-skin]:is([data-side="top"], [data-side="bottom"]):not([data-notch]):not([data-length="fit"]) .bar-preset-surface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: var(--preset-gap, 4px);
+}
+.workspace-bar.bar-preset[data-skin]:is([data-side="top"], [data-side="bottom"]):not([data-notch]):not([data-length="fit"]) .bar-preset-surface > .bar-preset-start {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+  max-width: 100%;
+}
+.workspace-bar.bar-preset[data-skin]:is([data-side="top"], [data-side="bottom"]):not([data-notch]):not([data-length="fit"]) .bar-preset-surface > .bar-preset-centre {
+  position: static;
+  grid-column: 2;
+  grid-row: 1;
+  transform: none;
+}
+.workspace-bar.bar-preset[data-skin]:is([data-side="top"], [data-side="bottom"]):not([data-notch]):not([data-length="fit"]) .bar-preset-surface > .bar-preset-end {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  max-width: 100%;
+}
+/* The failure's least width is its icon: 16 pt, the 4 pt gap and its 6 pt
+   sides, inside its capsule's own sides. */
+.workspace-bar.bar-preset[data-skin]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-error-cap {
+  --error-least: 32px;
+  flex: 0 1 auto;
+  min-width: var(--error-least);
+}
+.workspace-bar.bar-preset[data-skin="monolith"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-error-cap { min-width: calc(var(--error-least) + 8px); }
+.workspace-bar.bar-preset[data-skin="ember"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-error-cap { min-width: calc(var(--error-least) + 20px); }
+.workspace-bar.bar-preset[data-skin]:is([data-side="top"], [data-side="bottom"]) .bar-error-cap .bar-error { flex: 0 1 auto; min-width: 0; }
 .workspace-bar.bar-preset[data-skin]:is([data-side="left"], [data-side="right"]) .bar-error-cap .bar-error {
   justify-content: center;
   max-width: none;

@@ -282,6 +282,45 @@ describe("Workspace bar themes", () => {
     }
   });
 
+  // jsdom lays nothing out, so this checks the rules that keep the zones
+  // apart at 1440 pt: the end zone has only the room the centred Workspaces
+  // leave it, and the error capsule is the one part of it that shrinks.
+  it.each([
+    ["monolith", "top"], ["monolith", "bottom"], ["ember", "top"], ["ember", "bottom"],
+  ] as const)("keeps %s's end zone off the Workspaces on the %s edge while the bar error shows", (skin, side) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const bar = draw(themed(skin, side, 6), "Window management is off because another window manager is running.");
+      bar.style.width = "1440px";
+      const surface = bar.querySelector(".bar-preset-surface")!;
+      const surfaceStyle = getComputedStyle(surface);
+      expect(surfaceStyle.display).toBe("grid");
+      expect(surfaceStyle.gridTemplateColumns).toBe("minmax(0, 1fr) auto minmax(0, 1fr)");
+
+      const centre = getComputedStyle(surface.querySelector(".bar-preset-centre")!);
+      expect(centre.position).toBe("static");
+      expect(centre.gridColumn).toBe("2");
+      expect(within(surface.querySelector<HTMLElement>(".bar-preset-centre")!).getAllByRole("button", { name: /^Workspace \d/ })).toHaveLength(6);
+
+      const end = surface.querySelector(".bar-preset-end")!;
+      const endStyle = getComputedStyle(end);
+      expect(endStyle.gridColumn).toBe("3");
+      expect(endStyle.maxWidth).toBe("100%");
+      expect(getComputedStyle(surface.querySelector(".bar-preset-start")!).gridColumn).toBe("1");
+
+      const caps = Array.from(end.children);
+      const problem = caps[caps.length - 1];
+      expect(problem).toHaveClass("bar-error-cap");
+      for (const cap of caps.slice(0, -1)) expect(getComputedStyle(cap).flexShrink).toBe("0");
+      const problemStyle = getComputedStyle(problem);
+      expect(problemStyle.flexShrink).toBe("1");
+      expect(problemStyle.minWidth).toMatch(/^calc\(var\(--error-least\) \+ \d+px\)$/);
+      expect(getComputedStyle(problem.querySelector(".bar-error")!).minWidth).toBe("0px");
+    } finally {
+      removeCss();
+    }
+  });
+
   it.each([
     ["monolith", "top"], ["monolith", "bottom"], ["ember", "top"], ["ember", "bottom"],
   ] as const)("ends %s's long bar error on the %s edge in an ellipsis, the whole of it in the tooltip", (skin, side) => {
