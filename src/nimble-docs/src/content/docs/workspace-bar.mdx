@@ -85,7 +85,7 @@ Hover over a reading for a quick look, or click it to keep the panel open as you
 | **Battery** | See charge, estimated time left or charging status, and the last 12 hours of charge history. On supported hardware, check maximum capacity, cycle count, condition and temperature. |
 | **Volume** | Drag the slider, mute or unmute, and choose an output in the **Sound** panel when you have more than one. Some outputs set their volume on the device itself. |
 | **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months, and **Today** to come back. Weeks start on Monday. |
-| **AI usage** | Check remaining usage by provider and limit, see reset times and refresh the readings. |
+| **AI usage** | Check remaining usage by provider and limit, see which limit is closest to running out and when it resets, get a warning when a limit is running out before its reset, and refresh the readings. |
 
 ### Keep the display awake
 
@@ -113,7 +113,9 @@ These settings apply on every display. Adding your first account turns the **AI 
 
 Choose **Configure** beside an account to give it a nickname, pause its checks, see its connection details or remove it. Removing an account stops tracking it and offers **Undo**; it keeps the sign-in, and the profile folder of a Codex account signed in through Nimble. If a Codex sign-in expires, the account shows **Needs sign-in** with **Reconnect** beside it. Any other account that shows **Needs sign-in** needs you to sign in again in its own tool, such as Claude Code or the GitHub CLI.
 
-Open the panel to see usage by limit and reset time where available. A mark on each meter shows how much you'd have left if you used it evenly until the reset, so a meter that stops short of its mark is running out early. Rings turn amber below 30% left and red below 10%. A reading shows as **Stale** when the last check failed or it's more than 15 minutes old. Use **Refresh** to check now; Claude needs two minutes between checks. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
+On the bar, the lowest balance also shows its limit and when it resets, such as **5 h · 2h 10m**; with **Lowest balance**, the provider's name sits beside the ring. An amber **↘** before a reading means that limit is running out before it resets. On a narrow display or down a side, the bar shows the reading alone.
+
+Open the panel to see usage by limit and reset time where available. The top line names the closest limit, such as **Closest · Claude 5 h · 58% left · resets 11:51**. The tick on each meter, under **Even pace**, shows how much you'd have left if you used it evenly until the reset, so a meter that stops short of its tick is running out early. When a limit is behind pace, a note under it says by how much and when it runs out, such as **12% behind pace. Runs out at 11:20, 31 min before the 11:51 reset.** Readings turn amber below 30% left or when behind pace, and red below 10%. An account whose sign-in has expired shows **Needs sign-in** with **Open Workspace bar page ↗** to reconnect it. A reading shows as **Stale** when the last check failed or it's more than 15 minutes old. Use **Refresh** to check now; Claude needs two minutes between checks. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
 
 ## See what changed at the notch
 
@@ -150,7 +152,7 @@ Choose a theme under **Theme** and the display uses it at once. A message says w
 | **Monolith** | Nimble's layout in smoked glass: the front app and readings in separate 30 pt capsules, the Workspaces in a glass tab hanging from the edge, and the current Workspace drawn in inverted ink. At the top of a display with a notch, the Workspaces sit in a black sleeve round the camera. At the bottom or down a side there, a small black tab round the camera holds them. Down a side, a 48 pt column of capsules. | Top, Bottom, Left, Right | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
 | **Ember** | A solid warm strip, 28 pt high, with its capsules on slanted segments in a monospaced face. The front app leads, the Workspaces sit in the middle, the current one a glowing amber block, and each reading has its own colour. At the top of a display with a notch, the Workspace segment breaks round the camera. Down a side, a 44 pt column. | Top, Bottom, Left, Right | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
 
-Monolith and Ember follow your system's light or dark appearance.
+Monolith and Ember follow your system's light or dark appearance. Their panels, Bench progress and layout notices take the theme's look too: Monolith's smoked glass under a black collar, and Ember's warm panels with an amber header and slanted meters.
 
 Each theme moves its own way. Nimble's capsules drop in one after another as its sleeve unrolls. Strip fades in, Card rises from its edge, Islands spread out from the middle, Pill grows from its centre, Rail slides in from its edge, Monolith drops in like Nimble and Ember's amber block snaps into place. When your system asks for less motion, the bar doesn't animate.
 

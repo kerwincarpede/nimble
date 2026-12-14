@@ -186,3 +186,33 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+.bar-ai-closest {
+  margin: 0 0 12px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--p-fill);
+  font-weight: 550;
+}
+.bar-ai-columns-pace { justify-self: center; }
+.bar-ai-pace-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-block: 2px 4px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--p-warn) 12%, transparent);
+  color: var(--p-ink);
+  font-size: 12px;
+  list-style: none;
+}
+.bar-ai-pace-note strong { color: var(--p-warn); }
+.bar-ai-pace-glyph { flex: none; inline-size: 14px; block-size: 14px; margin-block-start: 1px; color: var(--p-warn); }
+.bar-ai-limit[data-behind] .bar-ai-fill { background: var(--p-warn); }
+.bar-ai-stale[data-tone="warn"] { color: var(--p-warn); }
+.bar-ai-sign-in { margin-block-start: 8px; }
+/* A stale reading hatches its meter so it never reads as current. */
+.bar-ai-provider[data-status="stale"] .bar-ai-fill {
+  background-image: repeating-linear-gradient(115deg, transparent 0 3px, rgb(0 0 0 / 35%) 3px 5px);
+}

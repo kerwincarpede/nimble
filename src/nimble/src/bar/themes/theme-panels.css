@@ -1,0 +1,183 @@
+/* Panels, Bench progress and the layout notice under a theme. Each theme's
+   panel palette comes from themes.ts as --theme-{dark,light}-*; the system
+   appearance picks between them here and feeds the panels' own --p-*
+   tokens, so every panel, state and chart follows without its own rules.
+   The six original themes carry no data-skin and keep today's panels. */
+.workspace-bar.bar-preset[data-skin] .bar-panel {
+  --p-ink: var(--theme-dark-ink);
+  --p-ink-2: var(--theme-dark-ink-muted);
+  --p-line: var(--theme-dark-line);
+  --p-fill: var(--theme-dark-fill);
+  --p-fill-2: color-mix(in oklab, var(--theme-dark-fill), var(--theme-dark-ink) 8%);
+  --p-track: var(--theme-dark-track);
+  --p-good: var(--theme-dark-ok);
+  --p-warn: var(--theme-dark-warn);
+  --p-bad: var(--theme-dark-bad);
+  --p-accent: var(--theme-dark-accent);
+  --p-on-accent: var(--theme-dark-on-accent);
+  --p-cur-ink: var(--theme-dark-on-accent);
+  --p-edge: var(--theme-dark-line);
+  --p-chart: var(--theme-dark-chart);
+  --p-meter: var(--theme-dark-meter);
+  --p-pace: var(--theme-dark-pace);
+  --p-surface: var(--theme-dark-panel);
+  --chart-top: var(--p-chart);
+  --chart-mid: var(--p-chart);
+  --chart-bottom: var(--p-chart);
+  border-radius: var(--theme-panel-r);
+  background: var(--p-surface);
+  color: var(--p-ink);
+  font-family: var(--theme-font);
+}
+
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset[data-skin] .bar-panel {
+    --p-ink: var(--theme-light-ink);
+    --p-ink-2: var(--theme-light-ink-muted);
+    --p-line: var(--theme-light-line);
+    --p-fill: var(--theme-light-fill);
+    --p-fill-2: color-mix(in oklab, var(--theme-light-fill), var(--theme-light-ink) 8%);
+    --p-track: var(--theme-light-track);
+    --p-good: var(--theme-light-ok);
+    --p-warn: var(--theme-light-warn);
+    --p-bad: var(--theme-light-bad);
+    --p-accent: var(--theme-light-accent);
+    --p-on-accent: var(--theme-light-on-accent);
+    --p-cur-ink: var(--theme-light-on-accent);
+    --p-edge: var(--theme-light-line);
+    --p-chart: var(--theme-light-chart);
+    --p-meter: var(--theme-light-meter);
+    --p-pace: var(--theme-light-pace);
+    --p-surface: var(--theme-light-panel);
+  }
+}
+
+/* Meters fill with the theme's meter colour until a reading turns warn or
+   bad, which keep their own tones. */
+.bar-preset[data-skin] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge) { background-color: var(--p-track); }
+.bar-preset[data-skin] .bar-panel .bar-ai-limit:not([data-tone="warn"], [data-tone="bad"]) .bar-ai-fill { background: var(--p-meter); }
+.bar-preset[data-skin] .bar-panel .bar-ai-pace { background: var(--p-pace); box-shadow: 0 0 0 1px var(--p-surface); }
+
+/* Monolith (gemini-monolith): a smoked-glass slab under an obsidian
+   collar, square-cut 6 pt cards and 2 pt meters, the current choice an
+   inverted ink pill, colour only for signals. */
+.bar-preset[data-skin="monolith"] .bar-panel {
+  -webkit-backdrop-filter: blur(var(--theme-panel-blur)) saturate(1.35);
+  backdrop-filter: blur(var(--theme-panel-blur)) saturate(1.35);
+  border-top: 3px solid #040507;
+  padding-top: 13px;
+  box-shadow:
+    inset 0 0 0 1px var(--p-line),
+    0 18px 40px -18px rgb(0 0 0 / 60%);
+}
+.bar-preset[data-skin="monolith"] .bar-panel :is(
+  .bar-system-card, .bar-device-card, .bar-device-battery-card, .bar-overview-card, .bar-overview-layout button,
+  .bar-btn, .bar-system-chart-frame, .bar-device-history-bars, .bar-device-output, .bar-ai-provider
+) { border-radius: 6px; }
+.bar-preset[data-skin="monolith"] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge, .bar-system-core > span) { border-radius: 2px; }
+.bar-preset[data-skin="monolith"] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge) :is(i, span) { border-radius: 1px; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-chip { border-radius: 4px; letter-spacing: .02em; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-panel-title { font-weight: 600; letter-spacing: -.01em; }
+.bar-preset[data-skin="monolith"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
+  border-radius: 999px;
+  background: var(--p-ink);
+  color: var(--p-cur-ink);
+}
+.bar-preset[data-skin="monolith"] .bar-panel .bar-overview-card[aria-current] { box-shadow: inset 0 0 0 1.5px var(--p-ink); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
+
+/* Ember (opus-ember): an opaque warm panel with an amber wash header and a
+   slanted amber tab before the title, hatched meters at -14°, a slanted
+   pace tick and 3 pt chips. */
+.bar-preset[data-skin="ember"] .bar-panel {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--p-accent) 16%, transparent),
+    0 20px 44px -18px rgb(0 0 0 / 80%);
+  font-size: 12px;
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-panel-header:not([data-hidden]) {
+  margin: -16px -16px 14px;
+  padding: 12px 16px 11px;
+  border-radius: var(--theme-panel-r) var(--theme-panel-r) 0 0;
+  background: linear-gradient(100deg, color-mix(in oklab, var(--p-accent) 22%, transparent), transparent 72%);
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-panel-header:not([data-hidden]) .bar-panel-title::before {
+  display: inline-block;
+  width: 7px;
+  height: 13px;
+  margin-right: 9px;
+  border-radius: 2px;
+  background: var(--p-accent);
+  transform: skewX(-14deg);
+  vertical-align: -1px;
+  content: "";
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-panel-subtitle { padding-left: 16px; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-device-today {
+  margin: -16px -16px 10px;
+  padding: 14px 16px 12px;
+  background: linear-gradient(100deg, color-mix(in oklab, var(--p-accent) 22%, transparent), transparent 72%);
+}
+.bar-preset[data-skin="ember"] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge) { border-radius: 1px; }
+.bar-preset[data-skin="ember"] .bar-panel :is(.bar-app-track, .bar-ai-meter, .bar-device-gauge) :is(i, .bar-ai-fill, span:not(.bar-ai-pace)) {
+  border-radius: 0;
+  -webkit-mask: repeating-linear-gradient(104deg, #000 0 4px, transparent 4px 6px);
+  mask: repeating-linear-gradient(104deg, #000 0 4px, transparent 4px 6px);
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-ai-pace { inline-size: 3px; margin-inline-start: -1.5px; transform: skewX(-14deg); box-shadow: none; }
+.bar-preset[data-skin="ember"] .bar-panel :is(.bar-chip, .bar-ai-plan, .bar-ai-stale, .bar-overview-badge, .bar-btn) { border-radius: 3px; }
+.bar-preset[data-skin="ember"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
+  background: var(--p-accent);
+  box-shadow: 0 0 14px -4px var(--p-accent);
+  color: var(--p-on-accent);
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-overview-card[aria-current] { box-shadow: inset 0 0 0 1.5px var(--p-accent); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-hero { font-weight: 700; letter-spacing: -.03em; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-core > span { background: var(--p-ink-2); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-bad); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-fill-top { stop-color: var(--p-bad); stop-opacity: .35; }
+
+/* Panels from a side bar open sideways and from a bottom bar upward, so
+   Ember's wipe follows the edge the panel grows from. */
+.bar-preset[data-skin="ember"] .bar-panel { animation-name: ember-panel-wipe-top; animation-timing-function: cubic-bezier(.2, .9, .15, 1); }
+.bar-preset[data-skin="ember"][data-side="bottom"] .bar-panel { animation-name: ember-panel-wipe-bottom; }
+.bar-preset[data-skin="ember"][data-side="left"] .bar-panel { animation-name: ember-panel-wipe-left; }
+.bar-preset[data-skin="ember"][data-side="right"] .bar-panel { animation-name: ember-panel-wipe-right; }
+@keyframes ember-panel-wipe-top { from { clip-path: inset(-40px -40px 100% -40px); } to { clip-path: inset(-40px); } }
+@keyframes ember-panel-wipe-bottom { from { clip-path: inset(100% -40px -40px -40px); } to { clip-path: inset(-40px); } }
+@keyframes ember-panel-wipe-left { from { clip-path: inset(-40px 100% -40px -40px); } to { clip-path: inset(-40px); } }
+@keyframes ember-panel-wipe-right { from { clip-path: inset(-40px -40px -40px 100%); } to { clip-path: inset(-40px); } }
+@media (prefers-reduced-motion: reduce) {
+  .bar-preset[data-skin="ember"] .bar-panel { animation: none; }
+}
+
+/* Bench progress and the layout notice hang from the camera, so they stay
+   black under a notch. Floating, they take the theme's panel surface:
+   Monolith's smoked glass, Ember's warm block with a slanted plate. */
+.bar-preset[data-skin] .bar-bench-floating .bar-bench-surface {
+  background: var(--theme-dark-panel);
+  color: var(--theme-dark-ink);
+}
+@media (prefers-color-scheme: light) {
+  .bar-preset[data-skin] .bar-bench-floating .bar-bench-surface {
+    background: var(--theme-light-panel);
+    color: var(--theme-light-ink);
+  }
+}
+.bar-preset[data-skin="monolith"] .bar-bench-floating .bar-bench-surface {
+  -webkit-backdrop-filter: blur(var(--theme-panel-blur));
+  backdrop-filter: blur(var(--theme-panel-blur));
+}
+.bar-preset[data-skin="ember"] .bar-bench-floating .bar-bench-surface { border-radius: var(--theme-panel-r); }
+.bar-preset[data-skin="ember"] .bar-bench-plate { border-radius: 3px; transform: skewX(-14deg); }
+.bar-preset[data-skin="ember"] .bar-bench-plate > * { transform: skewX(14deg); }
+.bar-preset[data-skin="ember"] .bar-bench-ring-arc { stroke: var(--bar-accent); }
+.bar-preset[data-skin="ember"] .bar-bench-details { border-radius: 3px; }
+.bar-preset[data-skin="monolith"] .bar-bench-ring-arc { stroke: #ecedef; }
+.bar-preset[data-skin] .bar-bench[data-problem] .bar-bench-icon-tile { color: var(--theme-warn); }
+
+.bar-preset[data-skin="ember"] .bar-notice-marker { border-radius: 3px; background: var(--bar-accent); transform: skewX(-14deg); }
+.bar-preset[data-skin="ember"] .bar-notice-label { font-family: var(--theme-font); }
+.bar-preset[data-skin="monolith"] .bar-notice-marker { border-radius: 999px; background: #ecedef; }

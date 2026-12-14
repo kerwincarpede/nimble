@@ -23,6 +23,18 @@ export interface ThemePalette {
   bad: string;
   /** The panel's surface. */
   panel: string;
+  /** Hairlines and dividers in a panel. */
+  line: string;
+  /** The empty part of a meter or gauge. */
+  track: string;
+  /** A card or button resting on the panel. */
+  fill: string;
+  /** History chart line and area. */
+  chart: string;
+  /** A meter's fill when nothing is wrong. */
+  meter: string;
+  /** The AI usage even-pace tick. */
+  pace: string;
 }
 
 export interface ThemeWallpaper { id: string; name: string; appearance: Appearance; description: string }
@@ -48,10 +60,14 @@ export const THEMES: Record<ThemeId, Theme> = {
       dark: {
         surface: "rgb(20 22 27 / 90%)", segment: "#000", segmentHigh: "#000", ink: "#ecedef", inkMuted: "rgb(236 237 239 / 52%)",
         accent: "#ecedef", onAccent: "#0b0c10", ok: "#5cd6a0", warn: "#f0b470", bad: "#ec7a80", panel: "rgb(20 22 27 / 90%)",
+        line: "rgb(255 255 255 / 14%)", track: "rgb(255 255 255 / 12%)", fill: "rgb(255 255 255 / 8%)",
+        chart: "#ecedef", meter: "#ecedef", pace: "#ecedef",
       },
       light: {
         surface: "rgb(255 255 255 / 92%)", segment: "#000", segmentHigh: "#000", ink: "#0e1014", inkMuted: "rgb(14 16 20 / 55%)",
         accent: "#0e1014", onAccent: "#fff", ok: "#15804f", warn: "#9c5412", bad: "#b8283e", panel: "rgb(255 255 255 / 95%)",
+        line: "rgb(17 19 24 / 14%)", track: "rgb(17 19 24 / 10%)", fill: "rgb(17 19 24 / 6%)",
+        chart: "#111318", meter: "#111318", pace: "#111318",
       },
     },
     panel: { radius: 10, blur: 28 },
@@ -69,10 +85,14 @@ export const THEMES: Record<ThemeId, Theme> = {
       dark: {
         surface: "#15100d", segment: "#34271f", segmentHigh: "#413128", ink: "#f3e6d8", inkMuted: "rgb(243 230 216 / 48%)",
         accent: "#f4a259", onAccent: "#15100d", ok: "#8ab17d", warn: "#f4a259", bad: "#e76f51", panel: "#1d1612",
+        line: "rgb(244 162 89 / 12%)", track: "rgb(244 162 89 / 10%)", fill: "rgb(244 162 89 / 7%)",
+        chart: "#f4a259", meter: "#f4a259", pace: "#ffe1bf",
       },
       light: {
         surface: "#f3e9da", segment: "#e6d3ba", segmentHigh: "#dcc5a7", ink: "#2a1d14", inkMuted: "rgb(42 29 20 / 52%)",
         accent: "#e48f3a", onAccent: "#1e140e", ok: "#4f7a43", warn: "#a8590f", bad: "#c4512f", panel: "#f8f0e4",
+        line: "rgb(199 116 31 / 16%)", track: "rgb(199 116 31 / 13%)", fill: "rgb(199 116 31 / 7%)",
+        chart: "#c4692a", meter: "#d9822b", pace: "#2b1e16",
       },
     },
     panel: { radius: 6, blur: 0 },
@@ -90,6 +110,7 @@ export function themeOf(skin: unknown): Theme | null {
 export const PALETTE_KEYS: [keyof ThemePalette, string][] = [
   ["surface", "surface"], ["segment", "segment"], ["segmentHigh", "segment-high"], ["ink", "ink"], ["inkMuted", "ink-muted"], ["accent", "accent"],
   ["onAccent", "on-accent"], ["ok", "ok"], ["warn", "warn"], ["bad", "bad"], ["panel", "panel"],
+  ["line", "line"], ["track", "track"], ["fill", "fill"], ["chart", "chart"], ["meter", "meter"], ["pace", "pace"],
 ];
 
 export type ThemeTokens = Readonly<Record<`--${string}`, string>>;

@@ -48,20 +48,57 @@ it("lists each provider's limits with balance, reset time and pace line", async 
   expect(commands).not.toContain("ai_usage_refresh");
 });
 
-it("says a limit is behind pace in its meter, not in a sentence", async () => {
+it("warns when a limit is behind pace and says when it runs out before the reset", async () => {
+  const now = new Date();
+  const at = (hours: number, minutes: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes).getTime() / 1000;
+  const time = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const runsOutAt = at(23, 20);
+  const resetsAt = at(23, 51);
   mockCommands({
     ai_usage: () => usage({
       providers: [provider({
-        limits: [limit({ name: "Weekly", remaining: 40, tone: "warn", pace: 58, behind: 18 })],
-        warning: { limit: "Weekly", behind: 18, runsOutAt: null },
+        limits: [
+          limit({ name: "5-hour", remaining: 58, tone: "ok", pace: 70, behind: 12, resetsAt, resetsInMinutes: 130 }),
+          limit({ name: "Weekly", remaining: 72, pace: 45, resetsInMinutes: 4560 }),
+        ],
+        warning: { limit: "5-hour", behind: 12, runsOutAt },
       })],
     }),
   });
   panel();
-  expect(await screen.findByRole("img", { name: "Weekly: 40% left, 18% behind pace" })).toBeInTheDocument();
-  expect(screen.queryByText(/behind pace\./)).not.toBeInTheDocument();
-  expect(screen.getByRole("img", { name: "Weekly: 40% left, 18% behind pace" })).toBeInTheDocument();
-  expect(screen.getByText("40%").closest("li")).toHaveAttribute("data-tone", "warn");
+  const meter = await screen.findByRole("img", { name: "5-hour: 58% left, 12% behind pace" });
+  expect(meter.closest("li")).toHaveAttribute("data-behind", "true");
+  const note = screen.getByRole("note");
+  expect(note).toHaveTextContent(`12% behind pace`);
+  expect(note).toHaveTextContent(`Runs out at ${time(runsOutAt)}, 31 min before the ${time(resetsAt)} reset.`);
+  expect(meter.closest("li")?.nextElementSibling).toBe(note);
+  expect(screen.getByText(`Closest · Claude 5 h · 58% left · resets ${time(resetsAt)}`)).toBeInTheDocument();
+  expect(screen.getByText("Even pace")).toBeInTheDocument();
+});
+
+it("shows no pace warning while every limit keeps pace", async () => {
+  mockCommands({ ai_usage: () => usage({ providers: [provider({ limits: [limit({ remaining: 80, pace: 50 })] })] }) });
+  panel();
+  await screen.findByRole("region", { name: "Claude" });
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  expect(screen.getByText("Closest · Claude Weekly · 80% left")).toBeInTheDocument();
+});
+
+it("asks an account that needs signing in to reconnect on the Workspace bar page", async () => {
+  const user = userEvent.setup();
+  const calls = mockCommands({
+    ai_usage: () => usage({
+      providers: [provider({ status: "none", limits: [], signIn: true, ageMinutes: null, message: "Sign in with Claude Code to check limits." })],
+    }),
+    bar_open_page: () => null,
+  });
+  panel();
+  const claude = await screen.findByRole("region", { name: "Claude" });
+  expect(within(claude).getByText("Needs sign-in")).toBeInTheDocument();
+  expect(within(claude).getByText("No reading. Sign in with Claude Code to check limits.")).toBeInTheDocument();
+  expect(screen.queryByText(/^Closest/)).not.toBeInTheDocument();
+  await user.click(within(claude).getByRole("button", { name: "Open Workspace bar page ↗" }));
+  expect(calls.map(({ cmd }) => cmd)).toContain("bar_open_page");
 });
 
 it("says when a provider that is limiting checks is tried again", async () => {

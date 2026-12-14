@@ -97,3 +97,26 @@
 .bar-ai-monogram { display: inline-grid; place-items: center; border-radius: 3px; background: color-mix(in oklab, currentColor 18%, transparent); font-size: 9px; font-weight: 700; }
 .bar-rail .bar-slot.bar-ai-providers { height: auto; padding-block: 4px; gap: 4px; }
 .bar-rail .bar-ai-provider-balance { flex-direction: column; gap: 1px; font-size: 10px; }
+
+/* "AI usage, rethought": an amber arrow flags a limit likely to run out
+   before it resets, and the lowest balance hints when it resets. */
+.bar-ai-behind {
+  margin-inline-end: 2px;
+  color: var(--warn, #f4a95c);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.bar-ai-reading[data-behind] .bar-ai-value,
+.bar-ai-provider-balance[data-behind] .bar-ai-value { color: var(--warn, #f4a95c); }
+.bar-ai-hint {
+  margin-inline-start: 4px;
+  color: var(--bar-ink-muted, currentColor);
+  font-size: 0.85em;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.bar-ai-name { margin-inline-end: 4px; }
+/* Narrow displays and rails keep the reading and drop the extras. */
+.workspace-bar:is(.bar-narrow, .bar-rail) :is(.bar-ai-hint, .bar-ai-name) { display: none; }
+.workspace-bar.bar-rail .bar-ai-behind { margin: 0; font-size: 10px; }

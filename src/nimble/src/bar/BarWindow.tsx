@@ -22,6 +22,7 @@ import { partsKey, useDrawnParts } from "./parts";
 import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel } from "./hover";
 import "./bar.css";
 import "./themes/themes.css";
+import "./themes/theme-panels.css";
 import "./motion.css";
 import "./effects/nimble.css";
 import "./effects/quiet.css";

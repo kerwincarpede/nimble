@@ -7,6 +7,7 @@ import { DEFAULT_PRESET, storedPreset } from "../preset";
 import { presetStyle } from "../presetStyle";
 import { DeviceReadings } from "../device/deviceReadings";
 import { DeviceReadingsContext } from "../device/useDeviceReading";
+import { PanelHost } from "../panels/PanelHost";
 import { SampleReadings } from "../SampleReadings";
 import { THEMES, themeOf, themeTokens, themeTokensWith, type ThemeId } from "./themes";
 
@@ -369,5 +370,48 @@ describe("Workspace bar themes", () => {
     const bar = draw(themed("ember", "left"), "The Workspace bar could not take the keyboard.");
     const alert = within(bar).getByRole("alert");
     expect(alert.querySelector(".visually-hidden")).toHaveTextContent("The Workspace bar could not take the keyboard.");
+  });
+
+  it("gives panels the theme's surface, chart, meter, tone and pace tokens, leaving the original themes alone", () => {
+    for (const id of ["monolith", "ember"] as const) {
+      const tokens = themeTokens(id);
+      for (const appearance of ["dark", "light"] as const) {
+        const palette = THEMES[id].palettes[appearance];
+        for (const [name, value] of [["panel", palette.panel], ["chart", palette.chart], ["meter", palette.meter], ["pace", palette.pace], ["track", palette.track], ["line", palette.line], ["ok", palette.ok], ["warn", palette.warn], ["bad", palette.bad]]) {
+          expect(tokens[`--theme-${appearance}-${name}`]).toBe(value);
+        }
+      }
+    }
+    const removeCss = applyCss("src/bar/panels/panels.css", "src/bar/themes/theme-panels.css");
+    try {
+      const plain = render(<main className="workspace-bar bar-preset"><section className="bar-panel" /></main>).container.querySelector(".bar-panel")!;
+      expect(getComputedStyle(plain).getPropertyValue("--p-surface").trim()).toBe("");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it.each([
+    ["monolith", "top"], ["monolith", "bottom"], ["monolith", "left"], ["monolith", "right"],
+    ["ember", "top"], ["ember", "bottom"], ["ember", "left"], ["ember", "right"],
+  ] as const)("opens %s's panels from the %s edge in the theme's panel colours", async (skin, side) => {
+    const removeCss = applyCss("src/bar/panels/panels.css", "src/bar/themes/theme-panels.css");
+    try {
+      const state = themed(skin, side);
+      const detail = (
+        <PanelHost panel={{ id: "clock", session: 1, width: 312, height: 400, inset: 24, lastStart: 0, overview: null }}
+          displayId="local" layout={state.display.layout} trigger={null} onSwitch={() => {}} />
+      );
+      const bar = render(<SampleReadings><BarFace state={state} failure={null} detail={detail} /></SampleReadings>).container.querySelector("main")!;
+      const panel = await within(bar).findByRole("dialog");
+      expect(bar).toHaveAttribute("data-side", side);
+      const style = getComputedStyle(panel);
+      expect(style.getPropertyValue("--p-surface").trim()).toBe("var(--theme-dark-panel)");
+      expect(style.getPropertyValue("--p-pace").trim()).toBe("var(--theme-dark-pace)");
+      expect(style.getPropertyValue("--chart-top").trim()).toBe("var(--p-chart)");
+      if (skin === "ember") expect(style.animationName).toBe(`ember-panel-wipe-${side}`);
+    } finally {
+      removeCss();
+    }
   });
 });

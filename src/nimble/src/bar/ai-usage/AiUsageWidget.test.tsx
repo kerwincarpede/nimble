@@ -7,7 +7,7 @@ import { applyCss } from "../../test/css";
 import { mockCommands } from "../../test/mockCommands";
 import { aiUsageEvent } from "./api";
 import { AiUsageReadings, AiUsageWidget } from "./AiUsageWidget";
-import { noSummary, usage } from "./fixtures";
+import { limit, noSummary, provider, usage } from "./fixtures";
 
 beforeEach(() => mockWindows("bar-local"));
 
@@ -141,4 +141,44 @@ it("names two Codex accounts apart in both display modes", async () => {
   expect(button.querySelectorAll("svg.bar-ai-mark")).toHaveLength(2);
   await act(() => emit(aiUsageEvent("bar-local"), usage({ revision: 2, display: "lowest", summary })));
   expect(await screen.findByRole("button", { name: "AI usage: 20% left (Work 5-hour)" })).toBeInTheDocument();
+});
+
+it("flags a balance behind pace with an arrow and hints when the lowest one resets, By provider", async () => {
+  mockCommands({
+    ai_usage: () => usage({
+      display: "byProvider",
+      summary: { ...usage().summary, balances: [
+        { id: "claude", provider: "claude", name: "Claude", percent: 58, tone: "ok", stale: false, ageMinutes: 1, limit: "5-hour" },
+        { id: "codex", provider: "codex", name: "Codex", percent: 81, tone: "ok", stale: false, ageMinutes: 1, limit: "Weekly" },
+      ] },
+      providers: [
+        provider({ limits: [limit({ name: "5-hour", remaining: 58, behind: 12, pace: 70, resetsInMinutes: 130 })], warning: { limit: "5-hour", behind: 12, runsOutAt: null } }),
+        provider({ id: "codex", name: "Codex", limits: [limit({ remaining: 81, resetsInMinutes: 7320 })] }),
+      ],
+    }),
+  });
+  ring();
+  const button = await screen.findByRole("button", { name: "AI usage: Claude: 58% left (5-hour), 12% behind pace; Codex: 81% left (Weekly)" });
+  const [claude, codex] = Array.from(button.querySelectorAll<HTMLElement>(".bar-ai-provider-balance"));
+  expect(claude).toHaveAttribute("data-behind", "true");
+  expect(claude).toHaveAttribute("data-tone", "warn");
+  expect(claude.querySelector(".bar-ai-behind")).toHaveTextContent("↘");
+  expect(claude.querySelector(".bar-ai-hint")).toHaveTextContent("5 h · 2h 10m");
+  expect(codex.querySelector(".bar-ai-behind")).toBeNull();
+  expect(codex.querySelector(".bar-ai-hint")).toBeNull();
+});
+
+it("names the lowest balance's account and hints its reset in Lowest balance mode", async () => {
+  mockCommands({
+    ai_usage: () => usage({
+      summary: { ...usage().summary, percent: 7, tone: "bad", limit: "Weekly" },
+      providers: [provider({ limits: [limit({ remaining: 7, resetsInMinutes: 42 })] })],
+    }),
+  });
+  ring();
+  const button = await screen.findByRole("button", { name: "AI usage: 7% left (Claude Weekly)" });
+  expect(button).toHaveAttribute("data-tone", "bad");
+  expect(button.querySelector(".bar-ai-name")).toHaveTextContent("Claude");
+  expect(button.querySelector(".bar-ai-hint")).toHaveTextContent("Weekly · 42m");
+  expect(button).not.toHaveAttribute("data-behind");
 });
