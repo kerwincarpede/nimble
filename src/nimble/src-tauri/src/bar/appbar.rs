@@ -62,11 +62,12 @@ pub(super) fn strip_for(
         Layout::NotchTab => Some((Edge::Top, window.bottom - monitor.top)),
         Layout::RailLeft => Some((Edge::Left, window.width())),
         Layout::RailRight => Some((Edge::Right, window.width())),
-        // A bottom bar keeps its shadow room above its row.
+        // A bottom bar keeps its shadow room above its row. Its window
+        // already sits above the taskbar, so the strip is only the row.
         Layout::Bottom => {
             #[allow(clippy::cast_possible_truncation)]
             let room = ((SHADOW_BELOW * scale).round() as i32).min(window.height());
-            Some((Edge::Bottom, monitor.bottom - window.top - room))
+            Some((Edge::Bottom, window.height() - room))
         }
         _ => {
             let room = if layout == Layout::Capsules {
@@ -326,6 +327,9 @@ pub(super) fn without_own(monitor: ScreenRect, work: ScreenRect, own: &[ScreenRe
             let down = strip.top < monitor.bottom && strip.bottom > monitor.top;
             if across && strip.top < area.top && strip.bottom == area.top {
                 area.top = strip.top.max(monitor.top);
+            }
+            if across && strip.bottom > area.bottom && strip.top == area.bottom {
+                area.bottom = strip.bottom.min(monitor.bottom);
             }
             if down && strip.left < area.left && strip.right == area.left {
                 area.left = strip.left.max(monitor.left);
@@ -787,6 +791,42 @@ mod tests {
             ..MONITOR
         };
         assert_eq!(without_own(MONITOR, both, &[first, right]), MONITOR);
+    }
+
+    #[test]
+    fn a_bottom_bar_sits_on_the_taskbar_and_asks_for_the_same_strip_again() {
+        let taskbar = 48;
+        // The shell keeps a strip on the bottom edge above the taskbar.
+        let shell = |asked: ScreenRect| ScreenRect {
+            top: asked.top - taskbar,
+            bottom: asked.bottom - taskbar,
+            ..asked
+        };
+        let place = |work: ScreenRect, own: &[ScreenRect]| {
+            let visible = without_own(MONITOR, work, own);
+            let window = window(visible.bottom - 102, visible.bottom);
+            let (edge, thickness) = strip_for(Layout::Bottom, window, MONITOR, 1.5).unwrap();
+            let asked = request_edge(MONITOR, edge, thickness);
+            let strip = settle_edge(MONITOR, edge, shell(asked), thickness);
+            (strip, shift(window, edge, strip))
+        };
+        let beside_taskbar = ScreenRect {
+            bottom: MONITOR.bottom - taskbar,
+            ..MONITOR
+        };
+        let (first, moved) = place(beside_taskbar, &[]);
+        assert_eq!(
+            (first.top, first.bottom),
+            (MONITOR.bottom - taskbar - 66, MONITOR.bottom - taskbar),
+            "only the row, right on the taskbar"
+        );
+        assert_eq!(moved, (0, 0));
+        let narrowed = ScreenRect {
+            bottom: first.top,
+            ..MONITOR
+        };
+        assert_eq!(without_own(MONITOR, narrowed, &[first]), beside_taskbar);
+        assert_eq!(place(narrowed, &[first]).0, first);
     }
 
     #[test]

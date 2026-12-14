@@ -121,6 +121,53 @@ impl System {
         }))
     }
 
+    /// The taskbar's frame while it keeps its space. An auto-hide taskbar
+    /// keeps none, so it counts as no taskbar.
+    pub fn taskbar(&self) -> Option<Frame> {
+        use windows::Win32::UI::Shell::{
+            ABM_GETSTATE, ABM_GETTASKBARPOS, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
+        };
+        let mut data = APPBARDATA {
+            cbSize: size_of::<APPBARDATA>() as u32,
+            ..APPBARDATA::default()
+        };
+        unsafe {
+            if SHAppBarMessage(ABM_GETSTATE, &raw mut data) & ABS_AUTOHIDE as usize != 0
+                || SHAppBarMessage(ABM_GETTASKBARPOS, &raw mut data) == 0
+            {
+                return None;
+            }
+        }
+        let rc = data.rc;
+        Some(Frame {
+            x: rc.left,
+            y: rc.top,
+            width: rc.right - rc.left,
+            height: rc.bottom - rc.top,
+        })
+    }
+
+    /// The primary monitor's work area: what the taskbar and app bars leave.
+    pub fn work_area(&self) -> Result<Frame, String> {
+        use windows::Win32::UI::WindowsAndMessaging::SPI_GETWORKAREA;
+        let mut work = RECT::default();
+        unsafe {
+            SystemParametersInfoW(
+                SPI_GETWORKAREA,
+                0,
+                Some((&raw mut work).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+        }
+        .map_err(text)?;
+        Ok(Frame {
+            x: work.left,
+            y: work.top,
+            width: work.right - work.left,
+            height: work.bottom - work.top,
+        })
+    }
+
     /// Makes the window cover its whole monitor without a frame, the way a
     /// fullscreen game or video does.
     pub fn cover_monitor(&self, title: &str) -> Result<(), String> {

@@ -192,6 +192,46 @@ pub const CASES: &[(&str, Case)] = &[
         "Workspace bar on Outer rail reserves a side of the display, not the top",
         outer_rail_reserves_a_side,
     ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar Strip at the bottom keeps clear of the taskbar and the tiles",
+        strip_at_the_bottom,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar Rail on the left keeps clear of the taskbar and the tiles",
+        rail_on_the_left,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar Rail on the right keeps clear of the taskbar and the tiles",
+        rail_on_the_right,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar Card at the top keeps clear of the taskbar and the tiles",
+        card_at_the_top,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar Card at the bottom keeps clear of the taskbar and the tiles",
+        card_at_the_bottom,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar Islands at the top keeps clear of the taskbar and the tiles",
+        islands_at_the_top,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar Islands at the bottom keeps clear of the taskbar and the tiles",
+        islands_at_the_bottom,
+    ),
+    #[cfg(target_os = "windows")]
+    (
+        "Workspace bar settings measure displays and draw previews with the bar off",
+        bar_settings_with_the_bar_off,
+    ),
     #[cfg(target_os = "linux")]
     (
         "bringing windows back leaves other virtual desktops alone",
@@ -1970,6 +2010,173 @@ fn outer_rail_reserves_a_side() -> Result<(), String> {
     }
     nimble.stop()?;
     Ok(())
+}
+
+/// Whether `value` offers or shows the AI usage capsule, which Windows never
+/// draws: in a list of capsule ids, or as a widget turned on. A widget kept
+/// turned off draws nothing.
+#[cfg(target_os = "windows")]
+fn mentions_ai(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(|item| item == "ai" || mentions_ai(item)),
+        Value::Object(fields) if fields.get("id") == Some(&json!("ai")) => {
+            fields.get("enabled") != Some(&json!(false))
+        }
+        Value::Object(fields) => fields.values().any(mentions_ai),
+        _ => false,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn bar_settings_with_the_bar_off() -> Result<(), String> {
+    let mut nimble = Nimble::start()?;
+    let status = nimble.request(&json!({ "probe": "barSettingsStatus" }))?;
+    if status["enabled"] != false {
+        return Err(format!("The bar is on in a new home: {status}"));
+    }
+    let displays = status["displays"].as_array().cloned().unwrap_or_default();
+    if displays.is_empty() {
+        return Err(format!("Settings measured no display: {status}"));
+    }
+    for display in &displays {
+        let size = |index: usize| display["size"][index].as_f64().unwrap_or_default();
+        if size(0) <= 0.0 || size(1) <= 0.0 {
+            return Err(format!("A display has no size: {display}"));
+        }
+        if display["bars"].as_array().is_none_or(Vec::is_empty) {
+            return Err(format!("A display has no bar to preview: {display}"));
+        }
+        let previews = display["previews"].as_object().cloned().unwrap_or_default();
+        for preset in ["nimble", "strip", "rail", "card", "islands"] {
+            if previews
+                .get(preset)
+                .and_then(Value::as_array)
+                .is_none_or(Vec::is_empty)
+            {
+                return Err(format!("A display has no {preset} preview: {display}"));
+            }
+        }
+    }
+    if mentions_ai(&status) {
+        return Err(format!(
+            "Settings offer the AI usage capsule on Windows: {status}"
+        ));
+    }
+    nimble.stop()
+}
+
+#[cfg(target_os = "windows")]
+fn strip_at_the_bottom() -> Result<(), String> {
+    preset_beside_taskbar("strip:bottom", "bottom")
+}
+
+#[cfg(target_os = "windows")]
+fn rail_on_the_left() -> Result<(), String> {
+    preset_beside_taskbar("rail:left", "rail-left")
+}
+
+#[cfg(target_os = "windows")]
+fn rail_on_the_right() -> Result<(), String> {
+    preset_beside_taskbar("rail:right", "rail-right")
+}
+
+#[cfg(target_os = "windows")]
+fn card_at_the_top() -> Result<(), String> {
+    preset_beside_taskbar("card:top", "capsules")
+}
+
+#[cfg(target_os = "windows")]
+fn card_at_the_bottom() -> Result<(), String> {
+    preset_beside_taskbar("card:bottom", "bottom")
+}
+
+#[cfg(target_os = "windows")]
+fn islands_at_the_top() -> Result<(), String> {
+    preset_beside_taskbar("islands:top", "capsules")
+}
+
+#[cfg(target_os = "windows")]
+fn islands_at_the_bottom() -> Result<(), String> {
+    preset_beside_taskbar("islands:bottom", "bottom")
+}
+
+#[cfg(target_os = "windows")]
+fn corners(frame: Frame) -> [i64; 4] {
+    let (x, y) = (i64::from(frame.x), i64::from(frame.y));
+    [
+        x,
+        y,
+        x + i64::from(frame.width),
+        y + i64::from(frame.height),
+    ]
+}
+
+#[cfg(target_os = "windows")]
+fn overlaps(a: [i64; 4], b: [i64; 4]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+/// The bar holds its own edge as an app bar: its strip and window stay off
+/// the taskbar, the work area leaves the strip out, and tiles keep clear of
+/// both.
+#[cfg(target_os = "windows")]
+fn preset_beside_taskbar(preset: &str, layout: &str) -> Result<(), String> {
+    let system = &System::open()?;
+    let rules = format!(
+        "[bar.rules]\nnotched = \"{preset}\"\nbuiltin = \"{preset}\"\nexternal = \"{preset}\"\nultrawide = \"{preset}\"\n"
+    );
+    let mut nimble = Nimble::start_managed_with_bar_settings(&rules)?;
+    let state = shown_bars(&mut nimble)?;
+    if state["leftover"] != false {
+        return Err(format!("Space is reserved that no bar holds: {state}"));
+    }
+    let panel = state["panels"]
+        .as_array()
+        .and_then(|panels| {
+            panels
+                .iter()
+                .find(|panel| panel["primary"] == true && panel["layout"] != "notch-tab")
+        })
+        .cloned()
+        .ok_or_else(|| format!("The primary display shows no bar: {state}"))?;
+    if panel["layout"] != layout {
+        return Err(format!(
+            "The bar showed as {}, not {layout}: {panel}",
+            panel["layout"]
+        ));
+    }
+    let rect = |value: &Value| -> Result<[i64; 4], String> {
+        let side = |index: usize| value[index].as_i64();
+        match (side(0), side(1), side(2), side(3)) {
+            (Some(left), Some(top), Some(right), Some(bottom)) => Ok([left, top, right, bottom]),
+            _ => Err(format!("The bar has no strip or window: {panel}")),
+        }
+    };
+    let (strip, window) = (rect(&panel["strip"])?, rect(&panel["window"])?);
+    let taskbar = system.taskbar().map(corners);
+    if let Some(taskbar) = taskbar
+        && (overlaps(strip, taskbar) || overlaps(window, taskbar))
+    {
+        return Err(format!(
+            "The bar's strip {strip:?} or window {window:?} overlaps the taskbar {taskbar:?}."
+        ));
+    }
+    let work = corners(system.work_area()?);
+    if overlaps(strip, work) {
+        return Err(format!(
+            "The work area {work:?} includes the bar's strip {strip:?}."
+        ));
+    }
+    let _windows = nimble.open_windows(system, 2)?;
+    for tile in settled_tiles(system)? {
+        let tile = corners(tile);
+        if overlaps(tile, strip) || taskbar.is_some_and(|taskbar| overlaps(tile, taskbar)) {
+            return Err(format!(
+                "A tile {tile:?} overlaps the bar's strip {strip:?} or the taskbar {taskbar:?}."
+            ));
+        }
+    }
+    nimble.stop()
 }
 
 #[cfg(target_os = "windows")]

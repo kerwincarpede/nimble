@@ -648,6 +648,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                         && monitor.bounds.left <= strip.left
                         && monitor.bounds.right >= strip.right
                         && (monitor.work.top >= strip.bottom
+                            || monitor.work.bottom <= strip.top
                             || monitor.work.left >= strip.right
                             || monitor.work.right <= strip.left)
                 })
@@ -682,6 +683,29 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         "error": LAST_ERROR.lock().unwrap_or_else(|poison| poison.into_inner()).clone(),
         "panels": panels,
     })
+}
+
+/// What Settings shows on the Workspace bar page, built the way
+/// `bar_settings` builds it, so a desktop test can read it with the bar off.
+#[cfg(feature = "desktop-tests")]
+pub(super) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {
+    let connected = connected(app);
+    let desk = desk(app)
+        .filter(|desk| !desk.areas.is_empty())
+        .or_else(super::registry::last_desk);
+    let saved = settings::load(app);
+    let status = settings::build_status(&settings::StatusInputs {
+        saved: &saved,
+        connected: &connected,
+        showing: &super::registry::showing(app),
+        desk: desk.as_ref(),
+        windows: &super::registry::windows(app),
+        workspaces: &super::registry::workspaces(app),
+        catalogue: &super::bar_presets::current(),
+        ai_configured: false,
+        menu_bar_auto_hide: false,
+    });
+    serde_json::to_value(status).unwrap_or_default()
 }
 
 /// The taskbar's strip when it sits at the top and keeps its space. An

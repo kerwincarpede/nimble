@@ -751,6 +751,18 @@ impl Nimble {
         Self::managed(BAR_ON, WORKSPACES, false, &[])
     }
 
+    /// Starts Nimble managing two Workspaces with the bar on and `more`
+    /// settings after `[bar]`, such as a `[bar.rules]` table.
+    #[cfg(target_os = "windows")]
+    pub fn start_managed_with_bar_settings(more: &str) -> Result<Self, String> {
+        Self::managed(
+            &format!("\n[bar]\nenabled = true\n\n{more}"),
+            WORKSPACES,
+            false,
+            &[],
+        )
+    }
+
     #[cfg(target_os = "linux")]
     pub fn start_managed_scrolling_with_bar() -> Result<Self, String> {
         Self::managed(BAR_ON, &scrolling(), false, &[])

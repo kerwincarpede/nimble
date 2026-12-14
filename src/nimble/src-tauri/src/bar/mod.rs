@@ -437,6 +437,11 @@ pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
 }
 
 #[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {
+    windows::probe_settings_status(app)
+}
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
 pub(crate) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
     windows::probe_expand(app, expanded)
 }
