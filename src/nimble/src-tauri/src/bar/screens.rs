@@ -1769,7 +1769,7 @@ mod tests {
         let screens = plan_for(owner_desk(), &saved);
         assert_eq!(
             shown(screen_of(&screens, MACBOOK)),
-            styles::drawn(&[
+            [
                 "cpu",
                 "workspaces",
                 "frontApp",
@@ -1778,7 +1778,7 @@ mod tests {
                 "battery",
                 "volume",
                 "clock"
-            ]),
+            ],
             "Nimble keeps the eight capsules the owner arranged"
         );
         let pill = preview(
