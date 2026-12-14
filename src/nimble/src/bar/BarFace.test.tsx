@@ -7,6 +7,7 @@ import { mockCommands } from "../test/mockCommands";
 import { glassSelector } from "./glass";
 import { usage } from "./ai-usage/fixtures";
 import type { BarLayout, BarShape, BarState } from "./api";
+import type { BenchNotchState } from "./bench/useBenchNotch";
 import { DEFAULT_PRESET, storedPreset, type PresetValues } from "./preset";
 import type { Platform } from "../runtime/types";
 import { BarFace } from "./BarFace";
@@ -167,6 +168,27 @@ const drawPreset = (state: BarState) => {
 };
 
 describe("Preset bars", () => {
+  it.each([
+    ["a Card at the top", "capsules", { side: "top", length: "floating" }, true],
+    ["a Strip at the top", "full", { side: "top", length: "full", thickness: 28, margin: 0, radius: 0 }, true],
+    ["Islands", "capsules", { side: "top", length: "islands", thickness: 34, radius: 17 }, true],
+    ["a Pill at the bottom", "bottom", { side: "bottom", length: "fit" }, true],
+    ["a Rail", "rail-left", { side: "left", length: "full", thickness: 44, margin: 0, radius: 0 }, false],
+  ] as const)("shows a running Bench's progress on %s only where Nimble's bar would", (_, layout, shape, shows) => {
+    const bench: BenchNotchState = {
+      shown: {
+        id: 1, sequence: 1, profileId: "dev", profileName: "Dev", mode: "activate", state: "running",
+        settled: 1, total: 3, failed: 0, unplaced: 0, unavailable: 0, layoutIssue: false, durationMs: 900,
+      },
+      open: false, fastFlash: 0, nodeRef: { current: null },
+      onPointerEnter: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {}, closeNow: () => {},
+    };
+    const { container } = render(<SampleReadings><BarFace state={presetState(layout, shape)} bench={bench} /></SampleReadings>);
+    const progress = within(container).queryByRole("status", { name: /^Dev: / });
+    if (shows) expect(progress).toBeInTheDocument();
+    else expect(progress).not.toBeInTheDocument();
+  });
+
   it("groups a Strip's readings into capsules that open, settle and divide as Nimble's do", () => {
     const removeCss = applyCss("src/bar/bar.css", ...BAR_MOTION_CSS);
     try {

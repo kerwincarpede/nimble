@@ -242,7 +242,9 @@ export function BarFace({
   );
   const className = `workspace-bar bar-${display.layout}${notchTab || display.layout === "bottom" ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
 
-  const floatingBench = (workspacesLeft || centreWing || !groups.centre.includes("workspaces") || !workspaceContent) && bench.shown ? (
+  const benchFloats = display.shape ? !rail
+    : workspacesLeft || centreWing || !groups.centre.includes("workspaces") || !workspaceContent;
+  const floatingBench = benchFloats && bench.shown ? (
     <div className="bar-bench-floating">
       <NotchBenchProgress
         bench={bench.shown}
