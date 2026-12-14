@@ -149,7 +149,8 @@
 }
 .bar-ai-provider-balance[data-state="error"] .bar-ai-value,
 .bar-ai-reading[data-state="error"] .bar-ai-value { color: var(--bad, #ff7f88); }
-.bar-ai-reading[data-state="waiting"] .bar-ai-arc { stroke-dasharray: 1 2 !important; }
+/* A 429 wait dots the empty track; the arc keeps the last reading. */
+.bar-ai-reading[data-state="waiting"] .bar-ai-track { stroke-dasharray: 1 2; }
 .bar-ai-hint {
   margin-inline-start: 4px;
   color: var(--bar-ink-muted, currentColor);

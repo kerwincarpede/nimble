@@ -20,12 +20,14 @@ export interface PanelHostProps {
 
 const keepsFocus = new Set<BarPanelId>(["overview", "volume", "clock", "battery"]);
 
-export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, showHeader, children }: {
+export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, showHeader, headerEnd, children }: {
   panel: BarPanel;
   layout: BarLayout;
   trigger: HTMLButtonElement | null;
   title: string;
   showHeader?: boolean;
+  /** Drawn at the end of the shown header. */
+  headerEnd?: ReactNode;
   children: ReactNode;
 }) {
   const [trigger] = useState(openedBy);
@@ -115,7 +117,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     <section ref={element} className="bar-panel" role="dialog" aria-labelledby={titleId} data-panel={panel.id} style={{ width, maxHeight: height }}>
       <PanelTitleContext value={title}>
         <div ref={body} className="bar-panel-body">
-          {showHeader && <PanelHeader title={heading} />}
+          {showHeader && <PanelHeader title={heading}>{headerEnd}</PanelHeader>}
           {children}
         </div>
       </PanelTitleContext>
@@ -123,9 +125,10 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   );
 }
 
-const OverviewPanel = lazy(() => import("./Overview").then(({ Overview }) => ({
+const OverviewPanel = lazy(() => import("./Overview").then(({ Overview, LayoutKey }) => ({
   default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, focusLayout }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} title="Workspaces overview" showHeader>
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} title="Workspaces overview" showHeader
+      headerEnd={<LayoutKey chord={panel.overview?.layoutChord ?? null} platform={platform ?? "macos"} />}>
       <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />
     </PanelFrame>
   ),

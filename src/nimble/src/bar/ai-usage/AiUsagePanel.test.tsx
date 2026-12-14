@@ -260,7 +260,7 @@ it("draws an unlimited limit as Unlimited with no balance", async () => {
   panel();
   const meter = await screen.findByRole("img", { name: "Completions: unlimited" });
   expect(meter).toHaveTextContent("Unlimited");
-  expect(meter.closest("li")).toHaveTextContent("Completions");
+  expect(meter.closest("li")?.querySelector(".bar-ai-limit-name")).toHaveTextContent(/^Completions$/);
   expect(meter.closest("li")?.querySelector("strong")).toHaveTextContent("—");
   expect(screen.queryByText("100%")).not.toBeInTheDocument();
 });
@@ -310,4 +310,24 @@ it("gives Monolith a one-line behind-pace banner and no Closest line", async () 
   expect(banner).toHaveTextContent("12% behind paceeven pace");
   expect(screen.queryByText(/^Closest/)).not.toBeInTheDocument();
   expect(screen.getAllByRole("note")).toHaveLength(1);
+});
+
+it.each(["monolith", "ember"] as const)("keeps %s's note for a behind limit that is not the closest", async (skin) => {
+  mockCommands({
+    ai_usage: () => usage({
+      providers: [
+        provider({ limits: [limit({ name: "5-hour", remaining: 40, pace: 40, resetsInMinutes: 130 })] }),
+        provider({
+          id: "codex", provider: "codex", name: "Codex",
+          limits: [limit({ name: "Weekly", remaining: 70, pace: 90, behind: 20, resetsInMinutes: 4000 })],
+          warning: { limit: "Weekly", behind: 20, runsOutAt: null },
+        }),
+      ],
+    }),
+  });
+  themedPanel(skin);
+  const codex = await screen.findByRole("region", { name: "Codex" });
+  expect(within(codex).getByRole("note")).toHaveTextContent("20% behind pace");
+  expect(within(screen.getByRole("region", { name: "Claude" })).queryByRole("note")).not.toBeInTheDocument();
+  expect(document.querySelector(".bar-ai-banner")).toBeNull();
 });

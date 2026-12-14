@@ -858,6 +858,15 @@ impl Manager {
         let tiler = self.tiler.lock().unwrap();
         let config = &effective(&state.tiling_config, "", screens, &known);
         let mut keys = std::collections::BTreeMap::new();
+        let layout_chord = config
+            .shortcuts
+            .direct
+            .iter()
+            .find(|(_, binding)| {
+                matches!(binding, ShortcutValue::Command(text)
+                    if Action::parse(text) == Some(Action::ChooseLayout))
+            })
+            .map(|(chord, _)| chord.clone());
         for (chord, binding) in &config.shortcuts.direct {
             if let ShortcutValue::Command(text) = binding
                 && let Some(command) = DeskCommand::parse(text)
@@ -902,7 +911,10 @@ impl Manager {
                 windows: row.windows,
             });
         }
-        Overview { displays }
+        Overview {
+            displays,
+            layout_chord,
+        }
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -5211,12 +5223,14 @@ mod tests {
                 "shortcuts": {"direct": {
                     "Alt+1": "desk-send Code",
                     "Alt+2": "workspace-switch Code",
-                    "Alt+3": "desk-send Empty"
+                    "Alt+3": "desk-send Empty",
+                    "Alt+Shift+T": "choose-layout"
                 }}
             })))
         });
 
         let data = manager.bar_overview();
+        assert_eq!(data.layout_chord.as_deref(), Some("Alt+Shift+T"));
         let [external, internal] = data.displays.as_slice() else {
             panic!("expected two display groups, got {:?}", data.displays);
         };

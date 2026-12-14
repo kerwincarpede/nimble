@@ -121,6 +121,7 @@ it("lets By provider grow to fit its providers on a rail", async () => {
     expect(shape.height).toBe("auto");
     expect(shape.flexDirection).toBe("column");
     expect(button.querySelectorAll(".bar-ai-provider-balance")).toHaveLength(4);
+    expect(button.querySelector(".bar-ai-more")).toBeNull();
     expect(getComputedStyle(button.querySelector(".bar-ai-provider-balance") as Element).flexDirection).toBe("column");
   } finally {
     removeCss();
@@ -272,6 +273,28 @@ it("hides the hint, name and health bars on a narrow preset bar", () => {
     const { container } = render(<main className="workspace-bar bar-preset" data-narrow><small className="bar-ai-hint">5 h</small><span className="bar-ai-name">Claude</span></main>);
     expect(getComputedStyle(container.querySelector(".bar-ai-hint")!).display).toBe("none");
     expect(getComputedStyle(container.querySelector(".bar-ai-name")!).display).toBe("none");
+  } finally {
+    removeCss();
+  }
+});
+
+it("keeps the ring's reading during a 429 wait and dots only its empty track", async () => {
+  const removeCss = applyCss("src/bar/ai-usage/ai-usage.css");
+  try {
+    mockCommands({
+      ai_usage: () => usage({
+        summary: { ...usage().summary, percent: 40, stale: true, balances: [{ id: "claude", provider: "claude", name: "Claude", percent: 40, tone: "ok", stale: true, ageMinutes: 12, limit: "Weekly" }] },
+        providers: [provider({ status: "stale", retryAt: 1, message: "Claude is limiting usage checks, so Nimble is waiting.", limits: [limit({ remaining: 40 })] })],
+      }),
+    });
+    ring();
+    const button = await screen.findByRole("button", { name: /waiting to check again/ });
+    expect(button).toHaveAttribute("data-state", "waiting");
+    expect(button.querySelector(".bar-ai-value")).toHaveTextContent("40%");
+    const arc = button.querySelector(".bar-ai-arc")!;
+    expect(arc.getAttribute("stroke-dasharray")).toMatch(/^15\.\d+ /);
+    expect(getComputedStyle(arc).strokeDasharray).not.toBe("1 2");
+    expect(getComputedStyle(button.querySelector(".bar-ai-track")!).strokeDasharray).toBe("1 2");
   } finally {
     removeCss();
   }

@@ -129,6 +129,13 @@ function CurrentLayout({ workspace, onLayout }: {
   );
 }
 
+/** The Choose Workspace layout key, as themes show it in the header; nothing when no key is bound. */
+export function LayoutKey({ chord, platform }: { chord: string | null; platform: Platform }) {
+  if (!chord) return null;
+  const key = keyLabel(chord, platform);
+  return <span className="bar-overview-layout-key" title="Choose Workspace layout">Layout <kbd>{key}</kbd></span>;
+}
+
 export function Overview({ data, displayId, platform = "macos", onSwitch, onLayout, focusLayout }: {
   data: BarOverview | null;
   displayId: string;

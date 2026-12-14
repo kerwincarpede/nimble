@@ -3,7 +3,7 @@ import { useHost } from "../../app/platform";
 import { barOpenPage } from "../api";
 import { PanelHeader, RefreshGlyph } from "../panels/PanelHeader";
 import { aiUsageRefresh, type AiLimit, type AiProvider, type AiRefresh } from "./api";
-import { ageText, checkedText, clockText, closestLimit, limitName, nextCheckText, paceNote, providerRank, resetsInText, runsOutText, shortLimitName, shownPace, signInPlace } from "./format";
+import { ageText, checkedText, clockText, closestLimit, limitName, nextCheckText, paceNote, providerRank, qualifiedName, resetsInText, runsOutText, shortLimitName, shownPace, signInPlace } from "./format";
 import { AiUsagePanelContext } from "./useAiUsage";
 import { ProviderMark } from "./ProviderMark";
 import "./ai-usage-panel.css";
@@ -16,7 +16,7 @@ function LimitRow({ limit, index }: { limit: AiLimit; index: number }) {
   if (UNLIMITED.test(limit.name)) {
     return (
       <li className="bar-ai-limit" data-unlimited>
-        <span className="bar-ai-limit-name" title={name}>{limit.name}</span>
+        <span className="bar-ai-limit-name" title={name.replace(UNLIMITED, "")}>{limit.name.replace(UNLIMITED, "")}</span>
         <div className="bar-ai-meter" role="img" aria-label={`${name.replace(UNLIMITED, "")}: unlimited`}><span className="bar-ai-unlimited">Unlimited</span></div>
         <strong>—</strong>
         <span className="bar-ai-reset" />
@@ -145,6 +145,9 @@ export function AiUsagePanel() {
   const firsts = providers.map((_, at) => providers.slice(0, at).reduce((count, other) => count + other.limits.length, 0));
   const closest = closestLimit(providers);
   const pace = closest ? shownPace(closest.provider) : null;
+  // Monolith's banner and Ember's hero already say how far the closest limit
+  // is behind and when it runs out; every other behind limit keeps its note.
+  const told = skin !== null && closest && pace?.behind && closest.provider.warning?.limit === qualifiedName(pace.limit) ? closest.provider : null;
   return (
     <div ref={root} className="bar-ai-panel" data-skin={skin ?? undefined}>
       <PanelHeader title="AI usage" subtitle={running ? "Checking accounts…" : ages.length > 0 ? checkedText(Math.min(...ages)) : undefined}>
@@ -189,7 +192,7 @@ export function AiUsagePanel() {
         </div>
       )}
       <div className="bar-ai-providers-list">
-        {providers.map((provider, at) => <Provider key={provider.id} provider={provider} first={firsts[at]} onOpenPage={openPage} inList={skin === null} />)}
+        {providers.map((provider, at) => <Provider key={provider.id} provider={provider} first={firsts[at]} onOpenPage={openPage} inList={provider !== told} />)}
       </div>
       {!configured && (
         <p className="bar-ai-note">Add accounts to check on the{" "}

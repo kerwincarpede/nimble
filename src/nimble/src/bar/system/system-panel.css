@@ -18,7 +18,7 @@
   --chart-bottom: #5fd4c4;
   position: relative;
   display: grid;
-  grid-template-areas: "head" "chart" "x" "readout";
+  grid-template-areas: "chart" "x" "readout";
   row-gap: 4px;
 }
 

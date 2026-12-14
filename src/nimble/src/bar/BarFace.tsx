@@ -169,9 +169,11 @@ export function BarFace({
       );
     }
     if (id === "ai") {
+      // Only Monolith and Ember trade accounts for a +N cue; the original
+      // themes keep every reading they always showed.
       return (
         <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"}
-          most={rail ? 1 : display.narrow ? 2 : 4} onClick={actions.aiUsage} />
+          most={look.data["data-skin"] ? (rail ? 1 : display.narrow ? 2 : 4) : undefined} onClick={actions.aiUsage} />
       );
     }
     if (id === "battery" || id === "volume" || id === "clock") {

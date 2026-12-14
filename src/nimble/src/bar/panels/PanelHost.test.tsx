@@ -85,3 +85,21 @@ it("tells the window where the card sits under its widget", async () => {
   expect(place?.payload).toMatchObject({ session: 1 });
   expect((place?.payload as { start: number }).start).toBeGreaterThanOrEqual(panel.inset);
 });
+
+it.each([
+  ["Alt+Shift+T", "⌥⇧T"],
+  [null, null],
+] as const)("shows the Choose Workspace layout key %s in the Overview header, and nothing without one", async (chord, label) => {
+  mockCommands({ bar_panel_fit: () => null });
+  const overview = {
+    layoutChord: chord,
+    displays: [{ id: "local", name: "Retina", workspaces: [{ name: "Code", showing: true, windows: 1, chord: null, tiles: [], layout: "tiles" as const }] }],
+  };
+  render(
+    <PanelHost panel={{ ...panel, id: "overview", overview }} displayId="local" layout="capsules" platform="macos" trigger={null} onSwitch={() => {}} />,
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Workspaces overview" });
+  const header = dialog.querySelector(".bar-panel-header")!;
+  if (label) expect(header).toHaveTextContent(`Layout ${label}`);
+  else expect(header.querySelector(".bar-overview-layout-key")).toBeNull();
+});

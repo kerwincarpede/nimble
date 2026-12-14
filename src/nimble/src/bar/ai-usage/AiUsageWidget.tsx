@@ -88,9 +88,9 @@ function ProviderBalances({ balances, providers, expanded, most, onClick }: {
   );
 }
 
-export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = 4, onClick }: {
+export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = Infinity, onClick }: {
   expanded: boolean;
-  /** How many accounts By provider shows before a +N cue. */
+  /** How many accounts By provider shows before a +N cue; every one by default. */
   most?: number;
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
