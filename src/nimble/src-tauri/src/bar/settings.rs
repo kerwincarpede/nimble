@@ -1533,13 +1533,10 @@ mod tests {
             "Strip leaves battery off"
         );
         assert!(listed.contains(&("memory".into(), true)));
-        #[cfg(not(target_os = "windows"))]
-        assert!(ids(what_shows(&[], strip, true)).contains(&("ai".into(), true)));
-        #[cfg(target_os = "windows")]
-        assert!(
-            !ids(what_shows(&[], strip, true))
-                .iter()
-                .any(|(id, _)| id == "ai")
+        assert_eq!(
+            ids(what_shows(&[], strip, true)).contains(&("ai".into(), true)),
+            styles::draws("ai"),
+            "AI usage shows once providers are added, where the bar draws it"
         );
     }
 
@@ -1639,19 +1636,17 @@ mod tests {
             .iter()
             .map(|shown| shown.id.as_str())
             .collect();
-        assert_eq!(
-            &order[..8],
-            [
-                "cpu",
-                "workspaces",
-                "frontApp",
-                "memory",
-                "ai",
-                "battery",
-                "volume",
-                "clock"
-            ]
-        );
+        let chosen = styles::drawn(&[
+            "cpu",
+            "workspaces",
+            "frontApp",
+            "memory",
+            "ai",
+            "battery",
+            "volume",
+            "clock",
+        ]);
+        assert_eq!(&order[..chosen.len()], chosen);
         assert!(macbook.what_shows.iter().all(|shown| shown.enabled));
         assert!(macbook.differs, "the MacBook switched AI usage on");
         let hisense = described(&bar, HISENSE, &desk);
@@ -1673,7 +1668,10 @@ mod tests {
             .map(|shown| (shown.id.as_str(), shown.zone))
             .collect();
         assert!(zones.contains(&("workspaces", styles::Zone::Centre)));
-        assert!(zones.contains(&("ai", styles::Zone::Start)));
+        assert_eq!(
+            zones.contains(&("ai", styles::Zone::Start)),
+            styles::draws("ai")
+        );
     }
 
     #[test]
@@ -1811,10 +1809,9 @@ mod tests {
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
-        #[cfg(not(target_os = "windows"))]
         assert_eq!(
             studio["defaultCapsules"],
-            json!(["workspaces", "ai", "clock"])
+            json!(styles::drawn(&["workspaces", "ai", "clock"]))
         );
         let gnome = preset_summaries(&catalogue, true);
         assert!(gnome[0].placeable["top"].ok);
@@ -1946,8 +1943,9 @@ mod tests {
             json!({ "preset": "nimble", "position": "top" })
         );
         assert!(value["displays"][1].get("own").is_none());
-        #[cfg(not(target_os = "windows"))]
-        {
+        // The fixture is the owner's Mac; a platform that draws no AI usage
+        // lists fewer capsules.
+        if styles::draws("ai") {
             let saved: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             assert!(

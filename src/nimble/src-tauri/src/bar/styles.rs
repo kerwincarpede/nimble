@@ -35,6 +35,13 @@ pub fn draws(capsule: &str) -> bool {
     CAPSULES.contains(&capsule) && (capsule != "ai" || cfg!(not(target_os = "windows")))
 }
 
+/// The capsules among `ids` this platform draws, in their order, so a test's
+/// expectations hold on every platform.
+#[cfg(test)]
+pub fn drawn<'a>(ids: &[&'a str]) -> Vec<&'a str> {
+    ids.iter().copied().filter(|id| draws(id)).collect()
+}
+
 #[derive(Debug)]
 pub struct Style {
     pub id: &'static str,

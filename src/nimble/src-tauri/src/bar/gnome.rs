@@ -350,15 +350,20 @@ fn observe(app: &AppHandle, worker: &mut Worker) -> bool {
     ready
 }
 
-fn areas(displays: &[model::Display]) -> (Vec<DisplayArea>, f64) {
-    let clear = |display: &model::Display| -> Rect {
-        display.clear_area.unwrap_or(display.work_area).into()
-    };
-    let desktop_height = displays
+fn clear(display: &model::Display) -> Rect {
+    display.clear_area.unwrap_or(display.work_area).into()
+}
+
+fn desktop_height(displays: &[model::Display]) -> i32 {
+    displays
         .iter()
         .map(|display| Rect::from(display.frame).bottom())
         .max()
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+fn areas(displays: &[model::Display]) -> (Vec<DisplayArea>, f64) {
+    let desktop_height = desktop_height(displays);
     let frame = |bounds| to_frame(bounds, desktop_height, 1.0);
     let areas = displays
         .iter()
@@ -396,6 +401,7 @@ pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
 
 fn plan(displays: &[model::Display], saved: &BarSettings, ai_configured: bool) -> Vec<Plan> {
     let (areas, top) = areas(displays);
+    let desktop_height = desktop_height(displays);
     let saved = layer_shell::top_only(saved);
     screens::plan(areas, top, &saved, ai_configured, |_, _, _| None)
         .into_iter()

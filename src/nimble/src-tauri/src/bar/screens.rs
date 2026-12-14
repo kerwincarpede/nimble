@@ -1149,14 +1149,14 @@ mod tests {
         assert_eq!(shape.start, ["workspaces", "frontApp"]);
         assert_eq!(
             shape.end,
-            ["cpu", "memory", "volume", "clock", "ai"],
+            styles::drawn(&["cpu", "memory", "volume", "clock", "ai"]),
             "Strip's capsules, and AI usage once providers are added"
         );
         assert_eq!(screen.display.preset.tint, 100, "Strip is solid");
         assert_eq!(screen.frame.height, 28.0);
         assert_eq!(
             shown(screen),
-            [
+            styles::drawn(&[
                 "workspaces",
                 "frontApp",
                 "cpu",
@@ -1164,7 +1164,7 @@ mod tests {
                 "volume",
                 "clock",
                 "ai"
-            ]
+            ])
         );
 
         let hisense = saved.displays.get_mut(HISENSE).unwrap();
@@ -1230,7 +1230,7 @@ mod tests {
         assert_eq!(screen.display.preset.tint, 100);
         let mut own = shown(screen);
         own.sort();
-        let mut owner = vec![
+        let mut owner = styles::drawn(&[
             "ai",
             "battery",
             "clock",
@@ -1239,7 +1239,7 @@ mod tests {
             "memory",
             "volume",
             "workspaces",
-        ];
+        ]);
         owner.sort_unstable();
         assert_eq!(own, owner, "every capsule the display chose");
         assert!(
@@ -1276,7 +1276,7 @@ mod tests {
             own.sort_unstable();
             assert_eq!(
                 own,
-                [
+                styles::drawn(&[
                     "ai",
                     "battery",
                     "clock",
@@ -1285,7 +1285,7 @@ mod tests {
                     "memory",
                     "volume",
                     "workspaces"
-                ],
+                ]),
                 "{id}: the display's own capsules"
             );
             assert!(
