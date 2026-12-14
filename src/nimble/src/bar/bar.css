@@ -458,7 +458,8 @@
   --bar-accent: var(--accent, #8297ff);
   --bar-on-accent: #0b0c10;
   --preset-gap: 4px;
-  --preset-pad: max(6px, calc(var(--preset-radius) / 2));
+  --preset-pad: 8px;
+  --preset-pad-end: 4px;
   --preset-glass: linear-gradient(180deg,
     rgb(var(--glass-rgb, 18 20 24) / calc(var(--glass-tint, 0.6) * (0.9 + 0.1 * var(--glass-tint, 0.6)))),
     rgb(var(--glass-rgb, 18 20 24) / var(--glass-tint, 0.6)));
@@ -480,7 +481,7 @@
   align-items: center;
   gap: var(--preset-gap);
   box-sizing: border-box;
-  padding-inline: var(--preset-pad);
+  padding-inline: var(--preset-pad) var(--preset-pad-end);
   border-radius: var(--preset-radius);
   background: var(--preset-glass);
   box-shadow:
@@ -490,7 +491,9 @@
 }
 
 /* A full-length bar is flush with its edge: no shadow, one hairline where it
-   meets the windows. */
+   meets the windows. Readings end as far from the edge as the Workspaces
+   start, since each reading carries its own padding. */
+.bar-preset[data-length="full"] { --preset-pad: 6px; --preset-pad-end: 2px; }
 .bar-preset[data-length="full"] .bar-preset-surface { box-shadow: inset 0 -1px 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
 .bar-preset[data-length="full"][data-side="bottom"] .bar-preset-surface { box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
 .bar-preset[data-length="full"][data-side="left"] .bar-preset-surface { box-shadow: inset -1px 0 0 rgb(255 255 255 / calc(var(--glass-edge, 0.22) * .35)); }
@@ -540,6 +543,13 @@
   pointer-events: none;
 }
 
+.bar-preset:is([data-side="left"], [data-side="right"])[data-dividers] .bar-cap:not(.bar-workspaces-capsule) > * + *::before {
+  inset-block: calc(var(--preset-gap, 4px) / -2 - 0.25px) auto;
+  inset-inline: 25%;
+  width: auto;
+  height: 0.5px;
+}
+
 .bar-preset .bar-front-app { font-weight: inherit; }
 
 /* Fit to content: one pill as wide as its capsules, at its alignment. */
@@ -550,7 +560,7 @@
 .bar-preset[data-length="fit"][data-align="centre"] .bar-preset-surface { left: 50%; transform: translateX(-50%); }
 
 /* Islands: no bar surface, each zone floats as its own group. */
-.bar-preset[data-length="islands"] { --preset-gap: 6px; }
+.bar-preset[data-length="islands"] { --preset-gap: 6px; --preset-pad: 6px; --preset-pad-end: 6px; }
 .bar-preset[data-length="islands"] .bar-preset-island:has(> .bar-preset-zone:empty) { display: none; }
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="start"] { left: var(--preset-margin); }
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="centre"] { left: 50%; transform: translateX(-50%); }
@@ -582,7 +592,12 @@
 /* The current Workspace's marker, from the look: the look's ink as a box or
    pill, an outline for Ring, the accent for Islands, and on a side bar a soft
    box with an accent bar on the screen's edge. */
-.bar-preset .bar-workspace { padding-inline: 4px; font-weight: 600; }
+.bar-preset .bar-workspace {
+  min-width: min(var(--slot-w, 26px), calc(var(--preset-thickness) - 6px));
+  height: min(var(--slot-h, 22px), calc(var(--preset-thickness) - 8px));
+  padding-inline: 4px;
+  font-weight: 600;
+}
 .bar-preset[data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
   border-color: transparent;
   background: var(--bar-ink);
