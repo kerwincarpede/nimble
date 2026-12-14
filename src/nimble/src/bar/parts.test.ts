@@ -49,7 +49,7 @@ it("tells the window where its pill is, again when it changes size, and gives th
   expect(sent).toHaveLength(1);
   rerender({ key: null });
   await flush();
-  expect(sent.at(-1)).toEqual([]);
+  expect(sent[sent.length - 1]).toEqual([]);
 });
 
 it("never sends anything for a bar that spans its edge", async () => {
