@@ -95,13 +95,14 @@ enabled = true
 name = "Studio Display"
 preset = "rail"
 position = "outer"
-widgets = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", enabled = false }]
+widgets = [{ id = "cpu" }, { id = "clock" }]
+shows.rail = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", enabled = false }]
 
 [settings.bar.rules]
 external = "rail:outer"
 ```
 
-Nimble matches a display by the `name` you give, or by its ID in place of `studio`. `preset` is `"nimble"`, `"strip"`, `"card"`, `"islands"`, `"pill"`, `"rail"` or [your own](/nimble/config-files/#bar-presets). `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`. The capsules in `widgets` are `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"battery"`, `"volume"`, `"clock"` and `"ai"`, and a capsule's `zone` is `"start"`, `"centre"` or `"end"`. `[settings.bar.rules]` sets the default for `notched`, `builtin`, `external` and `ultrawide` displays. [Workspace bar presets and positions](/nimble/config-files/#workspace-bar-presets-and-positions) explains each key, and [Layout changes in the bar](/nimble/config-files/#layout-changes-in-the-bar) covers `layoutNotice`. AI usage settings are under `[settings.aiUsage]`.
+Nimble matches a display by the `name` you give, or by its ID in place of `studio`. `preset` is `"nimble"`, `"strip"`, `"card"`, `"islands"`, `"pill"`, `"rail"` or [your own](/nimble/config-files/#bar-presets). `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`. `widgets` lists Nimble's capsules and `shows.<preset>` each other preset's. The capsules in them are `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"battery"`, `"volume"`, `"clock"` and `"ai"`, and a capsule's `zone` is `"start"`, `"centre"` or `"end"`. `[settings.bar.rules]` sets the default for `notched`, `builtin`, `external` and `ultrawide` displays. [Workspace bar presets and positions](/nimble/config-files/#workspace-bar-presets-and-positions) explains each key, and [Layout changes in the bar](/nimble/config-files/#layout-changes-in-the-bar) covers `layoutNotice`. AI usage settings are under `[settings.aiUsage]`.
 
 ## Layouts and spacing
 

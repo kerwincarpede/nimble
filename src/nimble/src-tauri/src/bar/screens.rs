@@ -468,7 +468,7 @@ pub(super) fn choose(
             capsule_row: None,
             shape: None,
             widgets: nimble_widgets(
-                settings::with_ai_default(choice.widgets.clone(), ai_configured),
+                settings::with_ai_default(choice.widgets_for(style.id).to_vec(), ai_configured),
                 style,
             ),
             extras: Vec::new(),
@@ -480,7 +480,7 @@ pub(super) fn choose(
             let at_camera =
                 notched && side_of(template.edge, template.fallback, screen, others) == Side::Top;
             let shown: Vec<(String, styles::Zone)> =
-                settings::what_shows(&choice.widgets, style, ai_configured)
+                settings::what_shows(choice.widgets_for(style.id), style, ai_configured)
                     .into_iter()
                     .filter(|widget| widget.enabled)
                     .map(|widget| {
@@ -502,7 +502,7 @@ pub(super) fn choose(
                 });
             from_bars(
                 &entry.id,
-                &file_bars(&entry.preset.bars, &choice.widgets, at_camera),
+                &file_bars(&entry.preset.bars, choice.widgets_for(&entry.id), at_camera),
                 entry.preset.style.clone(),
                 &display,
             )
@@ -1258,23 +1258,26 @@ mod tests {
         );
 
         let hisense = saved.displays.get_mut(HISENSE).unwrap();
-        hisense.widgets = vec![
-            settings::WidgetSetting {
-                id: "clock".into(),
-                enabled: true,
-                zone: None,
-            },
-            settings::WidgetSetting {
-                id: "cpu".into(),
-                enabled: false,
-                zone: None,
-            },
-            settings::WidgetSetting {
-                id: "battery".into(),
-                enabled: true,
-                zone: None,
-            },
-        ];
+        hisense.shows.insert(
+            "strip".into(),
+            vec![
+                settings::WidgetSetting {
+                    id: "clock".into(),
+                    enabled: true,
+                    zone: None,
+                },
+                settings::WidgetSetting {
+                    id: "cpu".into(),
+                    enabled: false,
+                    zone: None,
+                },
+                settings::WidgetSetting {
+                    id: "battery".into(),
+                    enabled: true,
+                    zone: None,
+                },
+            ],
+        );
         let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
         let shape = screen_of(&screens, HISENSE).display.shape.clone().unwrap();
         assert_eq!(
@@ -1313,6 +1316,9 @@ mod tests {
         let macbook = saved.displays.get_mut(MACBOOK).unwrap();
         macbook.preset = Some("strip".into());
         macbook.layout.clear();
+        macbook
+            .shows
+            .insert("strip".into(), macbook.widgets.clone());
         let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
         let screen = screen_of(&screens, MACBOOK);
         assert_eq!(screen.display.layout, Layout::Full.name());
@@ -1358,6 +1364,7 @@ mod tests {
             let macbook = saved.displays.get_mut(MACBOOK).unwrap();
             macbook.preset = Some(id.into());
             macbook.layout.clear();
+            macbook.shows.insert(id.into(), macbook.widgets.clone());
             let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
             let screen = screen_of(&screens, MACBOOK);
             assert_eq!(screen.display.bar_preset, id);
@@ -1551,13 +1558,20 @@ mod tests {
         );
     }
 
+    /// Moves capsules in the list of the preset the display chose.
     fn move_capsules(saved: &mut BarSettings, id: &str, moves: &[(&str, styles::Zone)]) {
         let display = saved.displays.entry(id.into()).or_default();
+        let preset = display.preset.clone().unwrap_or_else(|| "nimble".into());
+        let list = if preset == "nimble" {
+            &mut display.widgets
+        } else {
+            display.shows.entry(preset).or_default()
+        };
         for (capsule, zone) in moves {
-            if let Some(widget) = display.widgets.iter_mut().find(|w| w.id == *capsule) {
+            if let Some(widget) = list.iter_mut().find(|w| w.id == *capsule) {
                 widget.zone = Some(*zone);
             } else {
-                display.widgets.push(settings::WidgetSetting {
+                list.push(settings::WidgetSetting {
                     id: (*capsule).into(),
                     enabled: true,
                     zone: Some(*zone),
@@ -1721,11 +1735,15 @@ mod tests {
             "d".into(),
             settings::DisplaySettings {
                 preset: Some("mine".into()),
-                widgets: vec![settings::WidgetSetting {
-                    id: "clock".into(),
-                    enabled: true,
-                    zone: Some(styles::Zone::Start),
-                }],
+                shows: [(
+                    "mine".to_owned(),
+                    vec![settings::WidgetSetting {
+                        id: "clock".into(),
+                        enabled: true,
+                        zone: Some(styles::Zone::Start),
+                    }],
+                )]
+                .into(),
                 ..settings::DisplaySettings::default()
             },
         );
@@ -1740,6 +1758,102 @@ mod tests {
         let shape = screen_of(&screens, "d").display.shape.clone().unwrap();
         assert_eq!(shape.start, ["workspaces", "clock"]);
         assert_eq!(shape.end, ["cpu"]);
+    }
+
+    #[test]
+    fn the_owner_s_nimble_list_stays_nimble_s_and_pill_previews_its_own_capsules() {
+        let desk = owner_desk_record(false);
+        let saved = owner_settings();
+        let catalogue = Catalogue::default();
+        let workspaces = Workspaces::default();
+        let screens = plan_for(owner_desk(), &saved);
+        assert_eq!(
+            shown(screen_of(&screens, MACBOOK)),
+            styles::drawn(&[
+                "cpu",
+                "workspaces",
+                "frontApp",
+                "memory",
+                "ai",
+                "battery",
+                "volume",
+                "clock"
+            ]),
+            "Nimble keeps the eight capsules the owner arranged"
+        );
+        let pill = preview(
+            &desk,
+            &saved,
+            &catalogue,
+            true,
+            &workspaces,
+            MACBOOK,
+            "pill",
+        );
+        let shape = pill[0].display.shape.clone().unwrap();
+        let mut ids: Vec<_> = shape
+            .start
+            .iter()
+            .chain(&shape.centre)
+            .chain(&shape.end)
+            .map(String::as_str)
+            .collect();
+        ids.sort_unstable();
+        let mut wanted = styles::drawn(&["workspaces", "clock", "ai"]);
+        wanted.sort_unstable();
+        assert_eq!(
+            ids, wanted,
+            "a preset never customised shows its own defaults"
+        );
+    }
+
+    #[test]
+    fn a_preset_file_reads_the_display_s_list_for_that_file() {
+        let catalogue = file(
+            "mine",
+            vec![bar_presets::Bar {
+                start: vec!["workspaces".into()],
+                end: vec!["clock".into()],
+                ..bar_presets::Bar::default()
+            }],
+        );
+        let mut saved = BarSettings::default();
+        let mut display = settings::DisplaySettings {
+            preset: Some("mine".into()),
+            widgets: vec![settings::WidgetSetting {
+                id: "workspaces".into(),
+                enabled: false,
+                zone: None,
+            }],
+            ..settings::DisplaySettings::default()
+        };
+        display.shows.insert(
+            "mine".into(),
+            vec![settings::WidgetSetting {
+                id: "clock".into(),
+                enabled: false,
+                zone: None,
+            }],
+        );
+        saved.displays.insert("d".into(), display);
+        let screens = plan_in(
+            vec![area("d", false, true)],
+            982.0,
+            &saved,
+            &catalogue,
+            false,
+            |_, _, _| None,
+        );
+        let shape = screen_of(&screens, "d").display.shape.clone().unwrap();
+        assert_eq!(
+            shape.start,
+            ["workspaces"],
+            "Nimble's list is not the file's"
+        );
+        assert!(
+            shape.end.is_empty(),
+            "the file's own list switched Clock off"
+        );
     }
 
     #[test]
@@ -1802,10 +1916,10 @@ mod tests {
         let saved: BarSettings = serde_json::from_value(serde_json::json!({
             "displays": { "left": {
                 "preset": "studio",
-                "widgets": [
+                "shows": { "studio": [
                     { "id": "cpu", "enabled": false },
                     { "id": "battery", "enabled": true }
-                ]
+                ] }
             } }
         }))
         .unwrap();

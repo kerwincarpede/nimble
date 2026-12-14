@@ -44,6 +44,61 @@ pub struct DisplaySettings {
     )]
     #[schemars(with = "Option<String>")]
     pub position: Option<String>,
+    /// What shows for each preset other than Nimble, by preset ID. Nimble's
+    /// list is `widgets`, as on main. A preset without an entry shows its
+    /// own capsules.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "lenient_shows"
+    )]
+    #[schemars(with = "BTreeMap<String, Vec<WidgetSetting>>")]
+    pub shows: BTreeMap<String, Vec<WidgetSetting>>,
+}
+
+/// Reads `shows` without ever failing: a value that isn't a table, an entry
+/// that isn't a list and a capsule Nimble can't read are left out.
+fn lenient_shows<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Vec<WidgetSetting>>, D::Error> {
+    let serde_json::Value::Object(table) = serde_json::Value::deserialize(deserializer)? else {
+        return Ok(BTreeMap::new());
+    };
+    Ok(table
+        .into_iter()
+        .filter_map(|(preset, list)| match list {
+            serde_json::Value::Array(items) => Some((
+                preset,
+                items
+                    .into_iter()
+                    .filter_map(|item| serde_json::from_value(item).ok())
+                    .collect(),
+            )),
+            _ => None,
+        })
+        .collect())
+}
+
+impl DisplaySettings {
+    /// What this display shows under `preset`, as it arranged it: `widgets`
+    /// for Nimble, else that preset's own entry, empty when it has none.
+    pub fn widgets_for(&self, preset: &str) -> &[WidgetSetting] {
+        if preset == styles::NIMBLE {
+            &self.widgets
+        } else {
+            self.shows.get(preset).map_or(&[], Vec::as_slice)
+        }
+    }
+
+    fn set_widgets_for(&mut self, preset: &str, widgets: Vec<WidgetSetting>) {
+        if preset == styles::NIMBLE {
+            self.widgets = widgets;
+        } else if widgets.is_empty() {
+            self.shows.remove(preset);
+        } else {
+            self.shows.insert(preset.to_owned(), widgets);
+        }
+    }
 }
 
 fn lenient_text<'de, D: serde::Deserializer<'de>>(
@@ -625,6 +680,7 @@ pub(super) fn describe(
     };
     let side =
         super::geometry::resolve_side(resolved.position, fallback, place.screen, &place.others);
+    let own = choice.widgets_for(resolved.source.id());
     let (zones, what_shows, defaults) = match resolved.source {
         Source::Shipped(style) if style.renderer == styles::Renderer::Nimble => {
             let layout = resolved.arrangement.unwrap_or(match side {
@@ -636,7 +692,7 @@ pub(super) fn describe(
                 nimble_workspaces(&style.look(&saved.active_preset()), layout, place.notched);
             (
                 style.zones(false).to_vec(),
-                nimble_shows(&choice.widgets, style, ai_configured, workspaces),
+                nimble_shows(own, style, ai_configured, workspaces),
                 nimble_shows(&[], style, ai_configured, workspaces),
             )
         }
@@ -646,18 +702,17 @@ pub(super) fn describe(
                 style
                     .zones(place.notched && side == super::geometry::Side::Top)
                     .to_vec(),
-                style_shows(&choice.widgets, style, ai_configured, here),
+                style_shows(own, style, ai_configured, here),
                 style_shows(&[], style, ai_configured, here),
             )
         }
         Source::File(entry) => (
             file_zones(place.notched && side == super::geometry::Side::Top),
-            file_shows(entry, &choice.widgets, side, place.notched),
+            file_shows(entry, own, side, place.notched),
             file_shows(entry, &[], side, place.notched),
         ),
     };
-    let differs =
-        !choice.widgets.is_empty() && enabled_places(&what_shows) != enabled_places(&defaults);
+    let differs = !own.is_empty() && enabled_places(&what_shows) != enabled_places(&defaults);
     let (default_source, default_position) = default_for(kind, place.size, rules, catalogue);
     Described {
         kind: display_kind_name(kind, place.size),
@@ -1046,8 +1101,11 @@ impl BarSettings {
 
     fn change(&mut self, change: DisplayChange) {
         let entry = self.displays.entry(change.id).or_default();
+        // A list belongs to the preset the display uses now; choosing
+        // another preset in the same request touches no list.
+        let using = change.using.unwrap_or_else(|| styles::NIMBLE.into());
         if let Some(widgets) = change.widgets {
-            entry.widgets = widgets;
+            entry.set_widgets_for(&using, widgets);
         }
         if let Some(preset) = change.preset {
             entry.layout.clear();
@@ -1056,13 +1114,13 @@ impl BarSettings {
         }
         if let Some(position) = change.position.as_deref().and_then(styles::parse_position) {
             if entry.preset.is_none() {
-                entry.preset = Some(change.using.unwrap_or_else(|| styles::NIMBLE.into()));
+                entry.preset = Some(using.clone());
             }
             entry.layout.clear();
             entry.position = Some(styles::position_name(position).into());
         }
         if change.reset_widgets == Some(true) {
-            entry.widgets.clear();
+            entry.set_widgets_for(&using, Vec::new());
         }
     }
 
@@ -1094,6 +1152,7 @@ impl BarSettings {
                 !connected.contains(&id.as_str())
                     && (!choice.layout.is_empty()
                         || !choice.widgets.is_empty()
+                        || !choice.shows.is_empty()
                         || choice.preset.is_some()
                         || choice.name.is_some())
             })
@@ -1978,13 +2037,20 @@ mod tests {
             .collect()
     }
 
+    /// Moves capsules in the list of the preset the display chose.
     fn moved(bar: &mut BarSettings, id: &str, moves: &[(&str, styles::Zone)]) {
         let display = bar.displays.entry(id.into()).or_default();
+        let preset = display.preset.clone().unwrap_or_else(|| "nimble".into());
+        let list = if preset == "nimble" {
+            &mut display.widgets
+        } else {
+            display.shows.entry(preset).or_default()
+        };
         for (capsule, zone) in moves {
-            if let Some(widget) = display.widgets.iter_mut().find(|w| w.id == *capsule) {
+            if let Some(widget) = list.iter_mut().find(|w| w.id == *capsule) {
                 widget.zone = Some(*zone);
             } else {
-                display.widgets.push(WidgetSetting {
+                list.push(WidgetSetting {
                     id: (*capsule).into(),
                     enabled: true,
                     zone: Some(*zone),
@@ -2163,6 +2229,121 @@ mod tests {
         bar.change(reset);
         assert!(bar.displays[MACBOOK].widgets.is_empty());
         assert_eq!(bar.displays[MACBOOK].layout, "capsules", "the choice stays");
+    }
+
+    fn ask(bar: &mut BarSettings, using: &str, request: serde_json::Value) {
+        let mut change: DisplayChange = serde_json::from_value(request).unwrap();
+        change.using = Some(using.into());
+        bar.change(change);
+    }
+
+    #[test]
+    fn each_preset_keeps_its_own_arrangement_when_the_display_tries_another() {
+        let mut bar = owner_bar();
+        let nimble = bar.displays[MACBOOK].widgets.clone();
+        ask(
+            &mut bar,
+            "nimble",
+            json!({ "id": MACBOOK, "preset": "strip" }),
+        );
+        assert_eq!(
+            bar.displays[MACBOOK].widgets, nimble,
+            "choosing touches no list"
+        );
+        ask(
+            &mut bar,
+            "strip",
+            json!({ "id": MACBOOK, "widgets": [{ "id": "clock", "enabled": true, "zone": "start" }] }),
+        );
+        assert_eq!(bar.displays[MACBOOK].widgets, nimble);
+        ask(
+            &mut bar,
+            "strip",
+            json!({ "id": MACBOOK, "preset": "nimble" }),
+        );
+        ask(
+            &mut bar,
+            "nimble",
+            json!({ "id": MACBOOK, "preset": "strip" }),
+        );
+        let display = &bar.displays[MACBOOK];
+        assert_eq!(display.widgets, nimble);
+        assert_eq!(
+            serde_json::to_value(display.widgets_for("strip")).unwrap(),
+            json!([{ "id": "clock", "enabled": true, "zone": "start" }])
+        );
+        let strip = described(&bar, MACBOOK, &owner_desk());
+        assert_eq!(strip.using.preset, "strip");
+        let clock = strip
+            .what_shows
+            .iter()
+            .find(|shown| shown.id == "clock")
+            .unwrap();
+        assert_eq!(clock.zone, styles::Zone::Start);
+        assert!(strip.differs);
+        ask(
+            &mut bar,
+            "strip",
+            json!({ "id": MACBOOK, "resetWidgets": true }),
+        );
+        assert!(bar.displays[MACBOOK].widgets_for("strip").is_empty());
+        assert_eq!(
+            bar.displays[MACBOOK].widgets, nimble,
+            "reset clears only Strip's list"
+        );
+        ask(
+            &mut bar,
+            "nimble",
+            json!({ "id": MACBOOK, "preset": "nimble" }),
+        );
+        ask(
+            &mut bar,
+            "nimble",
+            json!({ "id": MACBOOK, "resetWidgets": true }),
+        );
+        assert!(bar.displays[MACBOOK].widgets.is_empty());
+    }
+
+    #[test]
+    fn a_shows_table_nimble_cannot_read_loads_and_keeps_the_bar_on() {
+        for shows in [
+            json!("pill"),
+            json!(7),
+            json!({ "nonsense": [{ "id": "clock" }], "pill": 3, "card": [{ "id": "cpu", "enabled": "no" }, { "id": "clock", "zone": "end" }] }),
+        ] {
+            let loaded: BarSettings = serde_json::from_value(json!({
+                "enabled": true,
+                "displays": { "d": { "layout": "rail-left", "widgets": [{ "id": "cpu", "enabled": false }], "shows": shows } }
+            }))
+            .unwrap();
+            assert!(loaded.enabled);
+            let display = &loaded.displays["d"];
+            assert_eq!(display.widgets.len(), 1, "main's list is Nimble's");
+            assert!(display.widgets_for("pill").is_empty());
+        }
+        let loaded: BarSettings = serde_json::from_value(json!({
+            "displays": { "d": { "shows": { "card": [{ "id": "cpu", "enabled": "no" }, { "id": "clock", "zone": "end" }] } } }
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(loaded.displays["d"].widgets_for("card")).unwrap(),
+            json!([{ "id": "clock", "enabled": true, "zone": "end" }])
+        );
+        assert_eq!(
+            serde_json::to_value(&loaded.displays["d"]).unwrap(),
+            json!({ "layout": "", "widgets": [], "shows": { "card": [{ "id": "clock", "enabled": true, "zone": "end" }] } })
+        );
+        let old: BarSettings = serde_json::from_value(json!({
+            "displays": { "d": { "layout": "capsules", "widgets": [{ "id": "cpu", "enabled": true }] } }
+        }))
+        .unwrap();
+        assert!(
+            !serde_json::to_value(&old).unwrap()["displays"]["d"]
+                .as_object()
+                .unwrap()
+                .contains_key("shows"),
+            "a file from main saves without a shows table"
+        );
     }
 
     #[test]

@@ -195,10 +195,10 @@
                 "end": [
                   "cpu",
                   "memory",
-                  "ai",
                   "battery",
                   "volume",
-                  "clock"
+                  "clock",
+                  "ai"
                 ],
                 "finish": "plain",
                 "length": "floating",
@@ -230,10 +230,6 @@
                 },
                 {
                   "enabled": true,
-                  "id": "ai"
-                },
-                {
-                  "enabled": true,
                   "id": "battery"
                 },
                 {
@@ -243,6 +239,10 @@
                 {
                   "enabled": true,
                   "id": "clock"
+                },
+                {
+                  "enabled": true,
+                  "id": "ai"
                 }
               ]
             },
@@ -321,9 +321,8 @@
                   "clock",
                   "cpu",
                   "memory",
-                  "ai",
-                  "battery",
-                  "volume"
+                  "volume",
+                  "ai"
                 ],
                 "finish": "plain",
                 "length": "islands",
@@ -359,15 +358,15 @@
                 },
                 {
                   "enabled": true,
+                  "id": "volume"
+                },
+                {
+                  "enabled": true,
                   "id": "ai"
                 },
                 {
-                  "enabled": true,
+                  "enabled": false,
                   "id": "battery"
-                },
-                {
-                  "enabled": true,
-                  "id": "volume"
                 }
               ]
             },
@@ -546,10 +545,8 @@
                 "align": "centre",
                 "centre": [],
                 "end": [
-                  "ai",
-                  "battery",
-                  "volume",
-                  "clock"
+                  "clock",
+                  "ai"
                 ],
                 "finish": "plain",
                 "length": "fit",
@@ -557,45 +554,42 @@
                 "radius": 16,
                 "side": "top",
                 "start": [
-                  "cpu",
-                  "workspaces",
-                  "frontApp",
-                  "memory"
+                  "workspaces"
                 ],
                 "thickness": 32
               },
               "widgets": [
                 {
                   "enabled": true,
-                  "id": "cpu"
-                },
-                {
-                  "enabled": true,
                   "id": "workspaces"
                 },
                 {
                   "enabled": true,
-                  "id": "frontApp"
-                },
-                {
-                  "enabled": true,
-                  "id": "memory"
+                  "id": "clock"
                 },
                 {
                   "enabled": true,
                   "id": "ai"
                 },
                 {
-                  "enabled": true,
+                  "enabled": false,
+                  "id": "frontApp"
+                },
+                {
+                  "enabled": false,
+                  "id": "cpu"
+                },
+                {
+                  "enabled": false,
+                  "id": "memory"
+                },
+                {
+                  "enabled": false,
                   "id": "battery"
                 },
                 {
-                  "enabled": true,
+                  "enabled": false,
                   "id": "volume"
-                },
-                {
-                  "enabled": true,
-                  "id": "clock"
                 }
               ]
             },
@@ -675,10 +669,9 @@
                 "end": [
                   "cpu",
                   "memory",
-                  "ai",
-                  "battery",
                   "volume",
-                  "clock"
+                  "clock",
+                  "ai"
                 ],
                 "finish": "plain",
                 "length": "full",
@@ -709,19 +702,19 @@
                 },
                 {
                   "enabled": true,
-                  "id": "ai"
-                },
-                {
-                  "enabled": true,
-                  "id": "battery"
-                },
-                {
-                  "enabled": true,
                   "id": "volume"
                 },
                 {
                   "enabled": true,
                   "id": "clock"
+                },
+                {
+                  "enabled": true,
+                  "id": "ai"
+                },
+                {
+                  "enabled": false,
+                  "id": "battery"
                 }
               ]
             },
@@ -799,10 +792,9 @@
                 "end": [
                   "cpu",
                   "memory",
-                  "ai",
-                  "battery",
                   "volume",
-                  "clock"
+                  "clock",
+                  "ai"
                 ],
                 "finish": "plain",
                 "length": "full",
@@ -834,19 +826,19 @@
                 },
                 {
                   "enabled": true,
-                  "id": "ai"
-                },
-                {
-                  "enabled": true,
-                  "id": "battery"
-                },
-                {
-                  "enabled": true,
                   "id": "volume"
                 },
                 {
                   "enabled": true,
                   "id": "clock"
+                },
+                {
+                  "enabled": true,
+                  "id": "ai"
+                },
+                {
+                  "enabled": false,
+                  "id": "battery"
                 }
               ]
             },
