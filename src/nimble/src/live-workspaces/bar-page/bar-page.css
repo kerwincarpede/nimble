@@ -115,7 +115,7 @@
 .bp-zones { position: relative; display: grid; gap: 10px; align-items: stretch; }
 .bp-zones.sorting { cursor: grabbing; user-select: none; }
 @container bp-shows (max-width: 620px) { .bp-zones { grid-template-columns: minmax(0, 1fr) !important; } }
-.bp-zone { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; align-content: start; align-items: center; gap: 6px 10px; min-width: 0; padding: 10px 12px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--sunk); transition: border-color var(--d1) var(--ease), background var(--d1) var(--ease), opacity var(--d1) var(--ease); }
+.bp-zone { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto 1fr; align-content: stretch; align-items: center; gap: 6px 10px; min-width: 0; padding: 10px 12px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--sunk); transition: border-color var(--d1) var(--ease), background var(--d1) var(--ease), opacity var(--d1) var(--ease); }
 .bp-zone-h { margin: 0; color: var(--ink-3); font: 500 10.5px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; }
 .bp-zone-glyph { display: flex; gap: 2px; width: 28px; height: 6px; }
 .bp-zone-glyph.down { flex-direction: column; width: 6px; height: 18px; margin-block: -6px; }
