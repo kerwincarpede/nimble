@@ -25,7 +25,7 @@ it("makes every bar animation and transition instant under Reduce motion", () =>
   expect(reduced).toContain("animation: none !important");
   expect(reduced).toContain("transition: none !important");
   const animated = [...every.matchAll(/transition: (\w[\w-]*)/g)].map((match) => match[1]);
-  expect(animated.every((property) => property === "transform" || property === "none")).toBe(true);
+  expect(new Set(animated)).toEqual(new Set(["transform", "opacity", "none"]));
 });
 
 function reducedBlock(text: string): string {
@@ -40,7 +40,7 @@ function reducedBlock(text: string): string {
   return text.slice(start, end - 1);
 }
 
-it("stills every element of a preset bar under Reduce motion, its surface and capsules too", () => {
+it("stills every element of a preset bar under Reduce motion, its surface and capsules too, in every profile", () => {
   const removeCss = applyCss("src/bar/bar.css", ...BAR_MOTION_CSS);
   const reduce = document.createElement("style");
   reduce.textContent = reducedBlock(css);
@@ -52,9 +52,13 @@ it("stills every element of a preset bar under Reduce motion, its surface and ca
   bar.innerHTML = '<div class="bar-preset-surface"><div class="bar-preset-zone"><div class="bar-cap"><button class="bar-slot" aria-current="true"></button></div></div></div>';
   document.body.append(bar);
   try {
-    for (const element of [bar, ...bar.querySelectorAll("*")]) {
-      expect(getComputedStyle(element).animation).toBe("none");
-      expect(getComputedStyle(element).transition).toBe("none");
+    for (const effects of [null, "quiet", "slide", "rise", "spread", "morph"]) {
+      if (effects) bar.dataset.effects = effects;
+      bar.dataset.hover = "";
+      for (const element of [bar, ...bar.querySelectorAll("*")]) {
+        expect(getComputedStyle(element).animation, `${effects}`).toBe("none");
+        expect(getComputedStyle(element).transition, `${effects}`).toBe("none");
+      }
     }
   } finally {
     bar.remove();

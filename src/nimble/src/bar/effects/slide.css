@@ -1,0 +1,26 @@
+/* Rail, "slide": the column slides in from its screen edge, then its groups
+   fade in one after another; the marker glides up or down (barMotion.ts) and
+   a reading's backing fades up on hover (quiet.css). */
+.bar-preset[data-effects="slide"][data-intro] .bar-preset-surface {
+  animation: fx-slide-in 220ms cubic-bezier(.2, .8, .2, 1) both;
+}
+.bar-preset[data-effects="slide"][data-side="right"][data-intro] .bar-preset-surface { animation-name: fx-slide-in-right; }
+
+.bar-preset[data-effects="slide"][data-intro] .bar-preset-zone {
+  animation: fx-slide-group 140ms linear both;
+  animation-delay: 80ms;
+}
+.bar-preset[data-effects="slide"][data-intro] .bar-preset-zone:nth-child(2) { animation-delay: 110ms; }
+.bar-preset[data-effects="slide"][data-intro] .bar-preset-zone:nth-child(3) { animation-delay: 140ms; }
+
+@keyframes fx-slide-in {
+  from { transform: translateX(-100%); }
+}
+
+@keyframes fx-slide-in-right {
+  from { transform: translateX(100%); }
+}
+
+@keyframes fx-slide-group {
+  from { opacity: 0; }
+}

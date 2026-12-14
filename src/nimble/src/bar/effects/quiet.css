@@ -1,0 +1,24 @@
+/* Strip, "quiet": the panel fades in, 120 ms, and nothing moves. The box
+   crossfades to the new number (barMotion.ts) and a reading's backing fades
+   up on hover. No bounce anywhere. */
+.bar-preset[data-effects="quiet"][data-intro] .bar-preset-surface {
+  animation: fx-quiet-in 120ms linear both;
+}
+
+@keyframes fx-quiet-in {
+  from { opacity: 0; }
+}
+
+/* The hover backing as a layer that fades, since only opacity may move. */
+.bar-preset:is([data-effects="quiet"], [data-effects="slide"])[data-hover] .bar-cap .bar-slot:not([aria-current]):hover { background: transparent; }
+.bar-preset:is([data-effects="quiet"], [data-effects="slide"]) .bar-cap .bar-slot:not([aria-current])::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--bar-ink) 12%, transparent);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms linear;
+}
+.bar-preset:is([data-effects="quiet"], [data-effects="slide"])[data-hover] .bar-cap .bar-slot:not([aria-current]):hover::before { opacity: 1; }

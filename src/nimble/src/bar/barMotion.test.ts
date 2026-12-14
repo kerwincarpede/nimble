@@ -123,3 +123,53 @@ it.each([
   await closeIntoCapsule(bar, 1);
   expect(animate.mock.calls[0][0][1].clipPath).toBe(clip);
 });
+
+it.each([
+  {
+    effects: "quiet", axis: "x", to: { left: 37, top: 40 },
+    call: [[{ opacity: 0.35 }, { opacity: 1 }], { duration: 120, easing: "linear" }],
+  },
+  {
+    effects: "slide", axis: "y", to: { left: 7, top: 70 },
+    call: [[{ transform: "translateY(-30px)" }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2, .8, .2, 1)" }],
+  },
+  {
+    effects: "rise", axis: "x", to: { left: 37, top: 40 },
+    call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2, .8, .2, 1)" }],
+  },
+  {
+    effects: "spread", axis: "x", to: { left: 37, top: 40 },
+    call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 280, easing: "cubic-bezier(.34, 1.45, .64, 1)" }],
+  },
+  {
+    effects: "morph", axis: "x", to: { left: 37, top: 40 },
+    call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.34, 1.45, .64, 1)", pseudoElement: "::after" }],
+  },
+] as const)("moves the $effects marker its own way, in under 300 ms, and not at all under Reduce motion", ({ effects, axis, to, call }) => {
+  const { root, moveTo } = railWithMarker();
+  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, true, axis, effects), { initialProps: { current: "Code" } });
+  moveTo(to);
+  rerender({ current: "Design" });
+  expect(animate).toHaveBeenCalledTimes(1);
+  expect(animate).toHaveBeenCalledWith(...call);
+  expect(call[1].duration).toBeLessThan(300);
+
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  animate.mockClear();
+  moveTo({ left: 70, top: 100 });
+  rerender({ current: "Plan" });
+  expect(animate).not.toHaveBeenCalled();
+});
+
+it("keeps Nimble's glide and sweep, scaled by the look's speed", () => {
+  const { root, moveTo } = railWithMarker();
+  const light = document.createElement("span");
+  light.className = "bar-sweep";
+  light.append(document.createElement("i"));
+  root.current.append(light);
+  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, true, "x", "nimble"), { initialProps: { current: "Code" } });
+  moveTo({ left: 37, top: 40 });
+  rerender({ current: "Design" });
+  expect(animate).toHaveBeenCalledTimes(2);
+  expect(animate.mock.calls[0][1]).toEqual({ duration: 210, easing: "cubic-bezier(.3, .7, .1, 1)" });
+});

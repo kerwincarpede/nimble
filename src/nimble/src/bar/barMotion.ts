@@ -13,8 +13,25 @@ function canAnimate(element: Element | null | undefined): element is HTMLElement
   return Boolean(element) && !reducedMotion() && typeof Element.prototype.animate === "function";
 }
 
-/** Glides the current Workspace's marker from its old slot: across a top or bottom bar, down or up a side bar. */
-export function useMarkerGlide(root: RefObject<HTMLElement | null>, current: string | null, enabled: boolean, speed: number, sweep = false, axis: "x" | "y" = "x") {
+const EASE_OUT = "cubic-bezier(.2, .8, .2, 1)";
+const OVERSHOOT = "cubic-bezier(.34, 1.45, .64, 1)";
+
+/** How a profile moves the current Workspace's marker on a switch: Nimble glides the whole slot at the look's speed, the others at their own fixed pace, each under 300 ms. */
+type MarkerMove =
+  | { mode: "glide"; ms: number; easing: string }
+  | { mode: "fade"; ms: number; easing: string }
+  | { mode: "dot"; ms: number; easing: string };
+
+const MARKER: Record<string, MarkerMove> = {
+  quiet: { mode: "fade", ms: 120, easing: "linear" },
+  slide: { mode: "glide", ms: 220, easing: EASE_OUT },
+  rise: { mode: "glide", ms: 260, easing: EASE_OUT },
+  spread: { mode: "glide", ms: 280, easing: OVERSHOOT },
+  morph: { mode: "dot", ms: 240, easing: OVERSHOOT },
+};
+
+/** Moves the current Workspace's marker from its old slot, the way the look's motion profile does: a glide across a top or bottom bar or down a side bar, a crossfade, or the dot alone sliding under the new number. */
+export function useMarkerGlide(root: RefObject<HTMLElement | null>, current: string | null, enabled: boolean, speed: number, sweep = false, axis: "x" | "y" = "x", effects = "nimble") {
   const last = useRef<DOMRect | null>(null);
   useLayoutEffect(() => {
     const marker = root.current?.querySelector<HTMLElement>("nav [aria-current]");
@@ -24,7 +41,16 @@ export function useMarkerGlide(root: RefObject<HTMLElement | null>, current: str
     if (!enabled || !before || !now || !canAnimate(marker)) return;
     const distance = axis === "y" ? before.top - now.top : before.left - now.left;
     if (Math.abs(distance) < 0.5) return;
-    marker.animate([{ transform: axis === "y" ? `translateY(${distance}px)` : `translateX(${distance}px)` }, { transform: "none" }], {
+    const start = { transform: axis === "y" ? `translateY(${distance}px)` : `translateX(${distance}px)` };
+    const own = MARKER[effects];
+    if (own) {
+      const timing = { duration: own.ms, easing: own.easing };
+      if (own.mode === "fade") marker.animate([{ opacity: 0.35 }, { opacity: 1 }], timing);
+      else if (own.mode === "dot") marker.animate([start, { transform: "none" }], { ...timing, pseudoElement: "::after" });
+      else marker.animate([start, { transform: "none" }], timing);
+      return;
+    }
+    marker.animate([start, { transform: "none" }], {
       duration: BASE_MS.fast * speed,
       easing: MOVE_EASE,
     });
@@ -37,7 +63,7 @@ export function useMarkerGlide(root: RefObject<HTMLElement | null>, current: str
         { transform: `translateX(${to})`, opacity: 0 },
       ], { duration: BASE_MS.base * speed, easing: MOVE_EASE });
     }
-  }, [root, current, enabled, speed, sweep, axis]);
+  }, [root, current, enabled, speed, sweep, axis, effects]);
 }
 
 export const PANEL_MOVING = "bar-panel-moving";

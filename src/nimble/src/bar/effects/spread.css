@@ -1,0 +1,20 @@
+/* Islands, "spread": the middle island appears, then the side islands spread
+   out from it; the accent marker slides and settles with a small overshoot
+   (barMotion.ts), and an island lifts a point on hover. The middle island is
+   centred with a transform, which every move here keeps in --fx-at. */
+.bar-preset[data-effects="spread"] .bar-preset-island[data-zone="centre"] { --fx-at: translateX(-50%); }
+
+.bar-preset[data-effects="spread"][data-intro] .bar-preset-island {
+  animation: fx-spread 240ms cubic-bezier(.34, 1.45, .64, 1) both;
+}
+.bar-preset[data-effects="spread"][data-intro] .bar-preset-island[data-zone="start"] { --fx-from: 32px; animation-delay: 60ms; }
+.bar-preset[data-effects="spread"][data-intro] .bar-preset-island[data-zone="end"] { --fx-from: -32px; animation-delay: 60ms; }
+/* Round a camera there is no middle island, so the sides spread at once. */
+.bar-preset[data-effects="spread"][data-notch][data-intro] .bar-preset-island { animation-delay: 0ms; }
+
+@keyframes fx-spread {
+  from { opacity: 0; transform: var(--fx-at, translateX(0)) translateX(var(--fx-from, 0px)) scale(.96); }
+}
+
+.bar-preset[data-effects="spread"] .bar-preset-island { transition: transform 120ms cubic-bezier(.2, .8, .2, 1); }
+.bar-preset[data-effects="spread"][data-hover] .bar-preset-island:hover { transform: var(--fx-at, translateX(0)) translateY(-1px); }
