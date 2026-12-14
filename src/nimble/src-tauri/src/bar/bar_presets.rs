@@ -280,10 +280,25 @@ pub enum DisplayKind {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Rules {
+    #[serde(deserialize_with = "lenient_rule")]
+    #[schemars(with = "String")]
     pub notched: String,
+    #[serde(deserialize_with = "lenient_rule")]
+    #[schemars(with = "String")]
     pub builtin: String,
+    #[serde(deserialize_with = "lenient_rule")]
+    #[schemars(with = "String")]
     pub external: String,
+    #[serde(deserialize_with = "lenient_rule")]
+    #[schemars(with = "String")]
     pub ultrawide: String,
+}
+
+fn lenient_rule<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::String(rule) => rule,
+        _ => super::styles::NIMBLE.into(),
+    })
 }
 
 impl Default for Rules {

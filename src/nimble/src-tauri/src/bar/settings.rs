@@ -36,7 +36,11 @@ pub struct DisplaySettings {
     pub name: Option<String>,
     pub layout: String,
     pub widgets: Vec<WidgetSetting>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_text"
+    )]
+    #[schemars(with = "Option<String>")]
     pub preset: Option<String>,
     #[serde(
         skip_serializing_if = "Option::is_none",
@@ -2791,6 +2795,21 @@ mod tests {
         assert!(
             settings::check_settings(&json!({"bar": {"displays": {"x": {"layout": 3}}}})).is_err()
         );
+    }
+
+    #[test]
+    fn a_hand_edited_preset_or_rule_that_is_not_text_leaves_the_bar_on() {
+        let loaded: BarSettings = serde_json::from_value(json!({
+            "enabled": true,
+            "displays": { "d": { "preset": 1, "position": "left" } },
+            "rules": { "external": 3, "notched": "rail" }
+        }))
+        .unwrap();
+        assert!(loaded.enabled);
+        assert_eq!(loaded.displays["d"].preset, None);
+        assert_eq!(loaded.displays["d"].position.as_deref(), Some("left"));
+        assert_eq!(loaded.rules.external, styles::NIMBLE);
+        assert_eq!(loaded.rules.notched, "rail");
     }
 
     #[test]
