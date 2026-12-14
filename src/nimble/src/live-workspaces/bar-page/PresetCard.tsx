@@ -110,10 +110,10 @@ export default function PresetCard({ display, presets, problems, many, onChoose,
           </div>
         </>}
       </div>
-      {using.explicit && <p className="bp-own">
+      {using.explicit && !sameAsDefault && <p className="bp-own">
         <Icon name="info" />
         <span>{display.name} has its own preset. Other {kind.many} use {presetName(presets, defaultChoice.preset)}.</span>
-        {!sameAsDefault && !(current && unplaceable(current, many)) && <button type="button" className="link-btn" onClick={onEveryDisplay}>
+        {!(current && unplaceable(current, many)) && <button type="button" className="link-btn" onClick={onEveryDisplay}>
           Use {presetName(presets, using.preset)} on every {kind.one}
         </button>}
       </p>}

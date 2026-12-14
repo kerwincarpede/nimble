@@ -93,6 +93,21 @@ describe("the Workspace bar page", () => {
     await waitFor(() => expect(bar.setup().displays.find(({ id }) => id === HISENSE.id)?.own).toEqual({ preset: "strip" }));
   });
 
+  it("says a display has its own preset only when it differs from the default for its kind", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    open({ kind: "bar", display: MACBOOK.id });
+    const card = await presets(MACBOOK.name);
+    await user.click(within(card).getByRole("radio", { name: "Nimble" }));
+    await waitFor(() => expect(bar.setup().displays.find(({ id }) => id === MACBOOK.id)?.own).toMatchObject({ preset: "nimble" }));
+    expect(within(card).getByRole("radio", { name: "Nimble" })).toBeChecked();
+    expect(screen.queryByText(/has its own preset/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Use Nimble on every/ })).not.toBeInTheDocument();
+    await user.click(within(card).getByRole("radio", { name: "Card" }));
+    expect(await screen.findByText(`${MACBOOK.name} has its own preset. Other built-in displays with a notch use Nimble.`)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use Card on every built-in display with a notch" })).toBeInTheDocument();
+  });
+
   it("goes back to the default and makes a display's choice the default for its kind", async () => {
     const user = userEvent.setup();
     const { bar } = backend(threeDisplaySetup());

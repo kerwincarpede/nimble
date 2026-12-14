@@ -1938,6 +1938,70 @@ style = "all"
     }
 
     #[test]
+    fn the_gallery_draws_every_shipped_preset_differently_on_every_kind_of_display() {
+        let mut areas = owner_desk();
+        areas.push(DisplayArea {
+            id: "plain".into(),
+            full: Frame {
+                x: 0.0,
+                y: 982.0,
+                width: 1440.0,
+                height: 900.0,
+            },
+            visible: Frame {
+                x: 0.0,
+                y: 982.0,
+                width: 1440.0,
+                height: 875.0,
+            },
+            built_in: true,
+            primary: false,
+            ..area("plain", false, false)
+        });
+        let desk = Desk {
+            areas,
+            desktop_top: 982.0,
+            top_only: false,
+        };
+        let saved = owner_settings();
+        let workspaces = Workspaces::default();
+        for id in [MACBOOK, HISENSE, ULTRAWIDE, "plain"] {
+            let looks: Vec<_> = styles::shipped()
+                .iter()
+                .map(|style| {
+                    let bars = preview(
+                        &desk,
+                        &saved,
+                        &Catalogue::default(),
+                        true,
+                        &workspaces,
+                        id,
+                        style.id,
+                    );
+                    let silhouette: Vec<_> = bars
+                        .iter()
+                        .map(|bar| {
+                            (
+                                bar.display.layout,
+                                bar.display
+                                    .shape
+                                    .as_ref()
+                                    .map(|shape| (shape.side, shape.length)),
+                            )
+                        })
+                        .collect();
+                    (style.id, silhouette)
+                })
+                .collect();
+            for (index, (one, silhouette)) in looks.iter().enumerate() {
+                for (other, theirs) in &looks[index + 1..] {
+                    assert_ne!(silhouette, theirs, "{one} and {other} look alike on {id}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_preview_is_the_plan_after_really_choosing_that_preset_and_saves_nothing() {
         let desk = owner_desk_record(false);
         let saved = owner_settings();
