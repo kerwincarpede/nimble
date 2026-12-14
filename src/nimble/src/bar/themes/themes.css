@@ -41,36 +41,86 @@
 .workspace-bar.bar-preset[data-skin] .bar-error { color: var(--theme-bad); }
 .workspace-bar.bar-preset[data-skin] .bar-status { color: var(--bar-ink-muted); }
 
-/* Monolith (gemini-monolith): smoked-glass wings, the Workspaces in an
-   obsidian well, the current one an inverted ink pill. */
+/* Monolith (gemini-monolith): Nimble's layout in smoked glass. Each group of
+   readings is its own 30 pt capsule with clear gaps between them; there is
+   no bar slab. The Workspaces hang in a 34 pt glass tab from the screen's
+   edge, or sit in the black sleeve round a camera. */
 .bar-preset[data-skin="monolith"] {
-  --preset-glass: var(--theme-surface);
-  --preset-gap: 6px;
+  --preset-glass: none;
+  --monolith-glass: linear-gradient(180deg, var(--theme-surface), color-mix(in oklab, var(--theme-surface) 92%, #000));
+  --monolith-edge: color-mix(in oklab, var(--bar-ink) 14%, transparent);
 }
 .bar-preset[data-skin="monolith"] :is(.bar-preset-surface, .bar-preset-island) {
+  padding-inline: 6px;
+  background: none;
+  box-shadow: none;
+}
+.bar-preset[data-skin="monolith"] .bar-preset-zone { gap: 6px; }
+.workspace-bar.bar-preset[data-skin="monolith"] .bar-preset-zone > .bar-cap {
+  height: var(--preset-thickness);
+  padding-inline: 4px;
+  gap: 2px;
+  border-radius: var(--preset-radius);
+  background: var(--monolith-glass);
+  box-shadow:
+    inset 0 0 0 1px var(--monolith-edge),
+    0 8px 20px -12px rgb(0 0 0 / 55%);
   -webkit-backdrop-filter: blur(28px) saturate(1.35);
   backdrop-filter: blur(28px) saturate(1.35);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklab, var(--bar-ink) 12%, transparent),
-    0 10px 24px -12px rgb(0 0 0 / 55%);
 }
-/* The obsidian well is black in both appearances, so it keeps light ink. */
-.bar-preset[data-skin="monolith"] .bar-preset-workspaces {
-  --bar-ink: #ecedef;
-  --bar-ink-muted: rgb(236 237 239 / 52%);
-  padding: 3px;
-  border-radius: 8px;
-  background: var(--theme-segment);
-  color: var(--bar-ink);
+.bar-preset[data-skin="monolith"] .bar-front-app { max-width: 160px; }
+.bar-preset[data-skin="monolith"] .bar-device-date { color: var(--bar-ink-muted); }
+.bar-preset[data-skin="monolith"] .bar-device-date + span { font-weight: 650; }
+
+/* The Workspaces tab hangs from the top edge, or rises from the bottom. */
+.workspace-bar.bar-preset[data-skin="monolith"][data-side="top"] .bar-preset-centre > .bar-preset-workspaces {
+  align-self: flex-start;
+  height: calc(var(--preset-thickness) + var(--preset-margin));
+  margin-block-start: calc(-1 * var(--preset-margin));
+  padding-inline: 6px;
+  border-radius: 0 0 11px 11px;
 }
-.bar-preset[data-skin="monolith"][data-side][data-marker] .bar-preset-workspaces :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
-  border-radius: 11px;
-  background: #ecedef;
-  color: #0b0c10;
+.workspace-bar.bar-preset[data-skin="monolith"][data-side="bottom"] .bar-preset-centre > .bar-preset-workspaces {
+  align-self: flex-end;
+  height: calc(var(--preset-thickness) + var(--preset-margin));
+  margin-block-end: calc(-1 * var(--preset-margin));
+  padding-inline: 6px;
+  border-radius: 11px 11px 0 0;
 }
-.bar-preset[data-skin="monolith"] .bar-workspace[data-showing-elsewhere] { border-color: rgb(236 237 239 / 40%); }
-.bar-preset[data-skin="monolith"] .bar-overflow { border-color: rgb(236 237 239 / 28%); color: #ecedef; }
-.bar-preset[data-skin="monolith"] :is(.bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)) { color: var(--bar-ink); }
+.workspace-bar.bar-preset[data-skin="monolith"]:is([data-side="left"], [data-side="right"]) .bar-preset-zone > .bar-cap {
+  width: calc(var(--preset-thickness) - 8px);
+  height: auto;
+  padding-block: 4px;
+  padding-inline: 0;
+}
+
+/* Workspace slots: 28 pt, a 6 pt tile; current is inverted ink, showing
+   elsewhere an outline, occupied a short dash, empty dim. */
+.bar-preset[data-skin="monolith"] .bar-workspace,
+.bar-theme-sleeve .bar-workspace {
+  min-width: 28px;
+  height: 22px;
+  padding-inline: 4px;
+  border-radius: 6px;
+}
+.bar-preset[data-skin="monolith"] .bar-workspace[data-occupied]::after,
+.bar-theme-sleeve .bar-workspace[data-occupied]::after {
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 1.5px;
+  border-radius: 1px;
+}
+.bar-preset[data-skin="monolith"][data-side][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  border-color: transparent;
+  background: var(--bar-ink);
+  color: color-mix(in oklab, var(--bar-ink) 4%, #000 96%);
+}
+@media (prefers-color-scheme: light) {
+  .bar-preset[data-skin="monolith"][data-side][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) { color: #fff; }
+}
+.bar-preset[data-skin="monolith"][data-side][data-marker] .bar-slot[aria-current]::before { content: none; }
+.bar-preset[data-skin="monolith"] .bar-workspace[data-showing-elsewhere] { border-color: color-mix(in oklab, var(--bar-ink) 55%, transparent); }
+.bar-preset[data-skin="monolith"] .bar-overflow { border-color: var(--monolith-edge); color: var(--bar-ink); }
 
 /* Ember (opus-ember): an opaque strip of warm segments slanted at -14°, the
    current Workspace a hot amber block, each reading its own colour. */
@@ -152,12 +202,16 @@
   position: relative;
 }
 .bar-preset[data-skin="ember"] .bar-ai-reading { --ember-reading: var(--bar-accent); }
-.bar-preset[data-skin="ember"] .bar-system-reading { --ember-reading: var(--theme-bad); }
+.bar-preset[data-skin="ember"] .bar-system-cpu { --ember-reading: var(--theme-bad); }
+.bar-preset[data-skin="ember"] .bar-system-memory { --ember-reading: var(--bar-accent); }
+.bar-preset[data-skin="ember"] .bar-device-volume { --ember-reading: var(--theme-ok); }
+/* Each reading's icon wears its colour. */
+.bar-preset[data-skin="ember"] :is(.bar-system-cpu .i, .bar-system-memory .i, .bar-device-volume .bar-device-icon) { color: var(--ember-reading); }
 .bar-preset[data-skin="ember"]:is([data-side="top"], [data-side="bottom"]) :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)::after {
   position: absolute;
   inset-inline: 6px;
   bottom: 0;
-  height: 1.5px;
+  height: 2px;
   background: color-mix(in oklab, var(--ember-reading) 30%, transparent);
   content: "";
   pointer-events: none;
@@ -168,19 +222,18 @@
 }
 .bar-preset[data-skin="ember"] .bar-device-date { color: var(--bar-accent); text-transform: uppercase; }
 
-/* At the top of a notched display the camera reads as one more segment: a
-   slanted ember block behind it, 10 pt clear either side. */
-.bar-preset[data-skin="ember"][data-notch] .bar-preset-surface::after {
+/* At the top of a notched display the Workspace segment breaks round the
+   camera, its halves' slanted ends facing it, 10 pt clear either side. */
+.bar-preset[data-skin="ember"][data-notch] { --camera-clear: calc(var(--bar-camera-width) / 2 + 10px); }
+.bar-preset[data-skin="ember"][data-notch] .bar-preset-surface > :is(.bar-preset-start, .bar-preset-end) {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(50% + var(--bar-camera-offset) - var(--bar-camera-width) / 2 - 10px);
-  width: calc(var(--bar-camera-width) + 20px);
-  background: #2a1d14;
-  transform: skewX(var(--ember-skew));
-  content: "";
-  pointer-events: none;
+  inset-block: 0;
+  max-width: none;
 }
+.bar-preset[data-skin="ember"][data-notch] .bar-preset-surface > .bar-preset-start { left: 0; right: auto; width: calc(50% + var(--bar-camera-offset) - var(--camera-clear)); padding-inline-start: 8px; }
+.bar-preset[data-skin="ember"][data-notch] .bar-preset-surface > .bar-preset-end { right: 0; left: auto; width: calc(50% - var(--bar-camera-offset) - var(--camera-clear)); padding-inline-end: 8px; }
+.bar-preset[data-skin="ember"][data-notch] [data-half="left"] { margin-inline-start: auto; }
+.bar-preset[data-skin="ember"][data-notch] [data-half="right"] + * { margin-inline-start: auto; }
 
 /* Monolith's sleeve: at the top of a notched display a black sleeve hangs
    from the top edge round the camera, the Workspaces split either side of
@@ -205,7 +258,6 @@
 }
 .bar-theme-sleeve .bar-workspace-row:first-child { justify-content: flex-end; }
 .bar-theme-sleeve .bar-workspace-row:nth-child(2) { grid-column: 3; }
-.bar-theme-sleeve .bar-workspace { min-width: 26px; height: 22px; border-radius: 11px; }
 .bar-theme-sleeve :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
   border-color: transparent;
   background: #ecedef;
@@ -224,7 +276,7 @@
 }
 .bar-theme-sleeve::before { right: 100%; background: radial-gradient(circle at bottom left, transparent 69%, #000 72%); }
 .bar-theme-sleeve::after { left: 100%; background: radial-gradient(circle at bottom right, transparent 69%, #000 72%); }
-/* The wings stop short of the sleeve, not just the camera. */
+/* The capsules stop short of the sleeve, not just the camera. */
 .bar-preset[data-skin="monolith"][data-notch]:has(.bar-theme-sleeve) {
-  --camera-clear: calc(var(--bar-camera-width) / 2 + var(--cam-pad, 8px) + var(--sleeve-slots, 3) * 28px + var(--sleeve-pad, 7px) + 16px);
+  --camera-clear: calc(var(--bar-camera-width) / 2 + var(--cam-pad, 8px) + var(--sleeve-slots, 3) * 30px + var(--sleeve-pad, 7px) + 16px);
 }

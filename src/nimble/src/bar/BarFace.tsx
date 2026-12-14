@@ -51,11 +51,11 @@ const NO_BENCH: BenchNotchState = {
 const NO_NOTICE: LayoutNoticeState = { shown: null, open: false };
 
 /** A zone's capsules split at Workspaces, which is always a capsule of its own. */
-function zoneRuns(ids: string[]): ("workspaces" | string[])[] {
-  const runs: ("workspaces" | string[])[] = [];
+function zoneRuns(ids: string[]): (string | string[])[] {
+  const runs: (string | string[])[] = [];
   for (const id of ids) {
     const last = runs[runs.length - 1];
-    if (id === "workspaces") runs.push(id);
+    if (id === "workspaces" || id.startsWith("workspaces:")) runs.push(id);
     else if (Array.isArray(last)) last.push(id);
     else runs.push([id]);
   }
@@ -233,8 +233,8 @@ export function BarFace({
   const sideCapsules = (ids: string[], side: string) => {
     if (!ids.includes("workspaces")) return capsules(ids, side);
     let index = 0;
-    return zoneRuns(ids).flatMap((run) => run === "workspaces"
-      ? [widget(run)]
+    return zoneRuns(ids).flatMap((run) => typeof run === "string"
+      ? [widget("workspaces")]
       : capsuleGroups(run, group).map((members) => capsule(members, side, index++)));
   };
   const problem = failure && (
@@ -279,15 +279,22 @@ export function BarFace({
   if (display.shape) {
     const shape = display.shape;
     let capIndex = 0;
-    const presetWorkspaces = () => workspaceContent && (
-      <nav key="workspaces" data-panel-owner aria-label="Workspaces"
-        className="bar-cap bar-workspaces-capsule bar-preset-workspaces" style={{ "--cap-index": capIndex++ } as CSSProperties}>
-        {workspaces.managing ? [...left, ...right] : <ManagementOff />}
-      </nav>
-    );
+    const [halfLeft, halfRight] = splitSlots(buttons, true);
+    // One Workspaces capsule, or one half of it either side of the camera.
+    const presetWorkspaces = (run: string) => {
+      if (!workspaceContent) return null;
+      const half = run === "workspaces:left" ? "left" : run === "workspaces:right" ? "right" : null;
+      const slots = half === "left" ? halfLeft : half === "right" ? halfRight : [...left, ...right];
+      return (
+        <nav key={run} data-panel-owner aria-label={half ? `Workspaces, ${half} of the camera` : "Workspaces"} data-half={half ?? undefined}
+          className="bar-cap bar-workspaces-capsule bar-preset-workspaces" style={{ "--cap-index": capIndex++ } as CSSProperties}>
+          {workspaces.managing ? slots : half !== "right" && <ManagementOff />}
+        </nav>
+      );
+    };
     const zone = (ids: string[], name: string) => (
       <div className={`bar-preset-zone bar-preset-${name}`} data-panel-owner>
-        {zoneRuns(ids).map((run) => run === "workspaces" ? presetWorkspaces() : capsuleGroups(run, group).map((members) => (
+        {zoneRuns(ids).map((run) => typeof run === "string" ? presetWorkspaces(run) : capsuleGroups(run, group).map((members) => (
           <div key={members.join(",")} className="bar-cap" style={{ "--cap-index": capIndex++ } as CSSProperties}>
             {members.map((id) => id === "cup" ? cup : widget(id))}
           </div>
@@ -298,17 +305,27 @@ export function BarFace({
     const atCamera = notched && shape.side === "top";
     // Monolith wraps the camera in its obsidian sleeve, the Workspaces split
     // either side of it, as Nimble's notch does.
-    const monolith = look.data["data-skin"] === "monolith";
-    const sleeve = atCamera && monolith && workspaceContent;
+    const skin = look.data["data-skin"];
+    const monolith = skin === "monolith";
+    const shown = [...shape.start, ...shape.centre, ...shape.end].includes("workspaces");
+    const sleeve = atCamera && monolith && shown && workspaceContent;
     // Away from the top of a notched display, Monolith's Workspaces sit in
     // its own tab round the camera, a window of their own.
     const tabbed = monolith && display.notchHeight > 0 && shape.side !== "top";
-    const zones = withCup(sleeve || tabbed ? {
-      start: shape.start.filter((id) => id !== "workspaces"),
-      centre: shape.centre.filter((id) => id !== "workspaces"),
-      end: shape.end.filter((id) => id !== "workspaces"),
+    // Ember breaks its Workspace segment round the camera: half at the end of
+    // the left zone, half at the start of the right.
+    const broken = atCamera && skin === "ember" && shown;
+    const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
+    const zones = withCup(broken ? {
+      start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],
+      centre: [],
+      end: ["workspaces:right", ...without(shape.end)],
+    } : sleeve || tabbed ? {
+      start: without(shape.start),
+      centre: without(shape.centre),
+      end: without(shape.end),
     } : shape);
-    const [sleeveLeft, sleeveRight] = splitSlots(buttons, true);
+    const [sleeveLeft, sleeveRight] = [halfLeft, halfRight];
     const platform = state.platform ?? "macos";
     // Only macOS draws native glass behind the surface; elsewhere the CSS
     // tint alone has to keep the readings legible over any wallpaper.

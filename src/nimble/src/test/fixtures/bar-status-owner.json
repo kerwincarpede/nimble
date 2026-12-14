@@ -319,12 +319,12 @@
                 "align": "centre",
                 "centre": [],
                 "end": [
+                  "workspaces",
                   "cpu",
                   "memory",
                   "battery",
                   "volume",
-                  "clock",
-                  "ai"
+                  "clock"
                 ],
                 "finish": "segments",
                 "length": "full",
@@ -332,19 +332,23 @@
                 "radius": 0,
                 "side": "top",
                 "start": [
-                  "workspaces",
-                  "frontApp"
+                  "frontApp",
+                  "ai"
                 ],
                 "thickness": 32
               },
               "widgets": [
                 {
                   "enabled": true,
-                  "id": "workspaces"
+                  "id": "frontApp"
                 },
                 {
                   "enabled": true,
-                  "id": "frontApp"
+                  "id": "ai"
+                },
+                {
+                  "enabled": true,
+                  "id": "workspaces"
                 },
                 {
                   "enabled": true,
@@ -365,10 +369,6 @@
                 {
                   "enabled": true,
                   "id": "clock"
-                },
-                {
-                  "enabled": true,
-                  "id": "ai"
                 }
               ]
             },
@@ -1470,14 +1470,15 @@
               },
               "shape": {
                 "align": "centre",
-                "centre": [],
+                "centre": [
+                  "workspaces"
+                ],
                 "end": [
                   "cpu",
                   "memory",
                   "battery",
                   "volume",
-                  "clock",
-                  "ai"
+                  "clock"
                 ],
                 "finish": "segments",
                 "length": "full",
@@ -1485,19 +1486,23 @@
                 "radius": 0,
                 "side": "top",
                 "start": [
-                  "workspaces",
-                  "frontApp"
+                  "frontApp",
+                  "ai"
                 ],
                 "thickness": 28
               },
               "widgets": [
                 {
                   "enabled": true,
-                  "id": "workspaces"
+                  "id": "frontApp"
                 },
                 {
                   "enabled": true,
-                  "id": "frontApp"
+                  "id": "ai"
+                },
+                {
+                  "enabled": true,
+                  "id": "workspaces"
                 },
                 {
                   "enabled": true,
@@ -1518,10 +1523,6 @@
                 {
                   "enabled": true,
                   "id": "clock"
-                },
-                {
-                  "enabled": true,
-                  "id": "ai"
                 }
               ]
             },
@@ -2551,8 +2552,8 @@
     {
       "blurb": "Warm slanted segments",
       "defaultCapsules": [
-        "workspaces",
         "frontApp",
+        "workspaces",
         "cpu",
         "memory",
         "battery",

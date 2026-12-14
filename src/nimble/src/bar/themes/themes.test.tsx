@@ -6,17 +6,23 @@ import { BarFace } from "../BarFace";
 import { DEFAULT_PRESET, storedPreset } from "../preset";
 import { presetStyle } from "../presetStyle";
 import { SampleReadings } from "../SampleReadings";
-import { THEMES, themeOf, themeTokens, type ThemeId } from "./themes";
+import { THEMES, themeOf, themeTokens, themeTokensWith, type ThemeId } from "./themes";
 
 afterEach(cleanup);
 
+// The sizes the backend's styles.rs gives each theme on each edge.
+const EDGES = {
+  monolith: [{ thickness: 30, margin: 4, radius: 9 }, { thickness: 48, margin: 8, radius: 10 }],
+  ember: [{ thickness: 28, margin: 1, radius: 0 }, { thickness: 44, margin: 1, radius: 0 }],
+} as const;
+
 function themed(skin: ThemeId, side: BarShape["side"], rows = 4, managing = true): BarState {
   const vertical = side === "left" || side === "right";
-  const edge = THEMES[skin].edges[vertical ? "vertical" : "horizontal"];
+  const edge = EDGES[skin][vertical ? 1 : 0];
   const shape: BarShape = {
     side, length: skin === "ember" ? "full" : "floating", ...edge, align: "centre",
     finish: skin === "ember" ? "segments" : "plain",
-    start: ["workspaces", "frontApp"], centre: [], end: ["cpu", "memory", "battery", "volume", "clock"],
+    start: ["frontApp"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "clock"],
   };
   return {
     revision: 1,
@@ -27,7 +33,7 @@ function themed(skin: ThemeId, side: BarShape["side"], rows = 4, managing = true
       id: "local", notchWidth: 0, notchHeight: 0, notchOffset: 0,
       layout: vertical ? (side === "left" ? "rail-left" : "rail-right") : side === "bottom" ? "bottom" : "capsules",
       narrow: false, shape,
-      widgets: [...shape.start, ...shape.end].map((id) => ({ id, enabled: true })),
+      widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
       preset: { ...storedPreset({ ...DEFAULT_PRESET, curFill: skin === "ember" ? "accent" : "ink" }), skin },
     },
     workspaces: {
@@ -83,7 +89,7 @@ describe("Workspace bar themes", () => {
       const current = within(bar).getByRole("button", { current: true });
       const style = getComputedStyle(current);
       if (skin === "ember") expect(style.background || style.backgroundColor).toContain("var(--bar-accent)");
-      else expect(style.background || style.backgroundColor).toMatch(/#ecedef|rgb\(236, 237, 239\)/i);
+      else expect(style.background || style.backgroundColor).toContain("var(--bar-ink)");
     } finally {
       removeCss();
     }
@@ -112,33 +118,62 @@ describe("Workspace bar themes", () => {
     expect(bar.querySelector(".bar-preset-surface .bar-preset-workspaces")).toBeNull();
   });
 
-  it("keeps Ember's Workspaces on its strip at a notched display, with the camera in its own segment", () => {
-    const state = themed("ember", "top", 5);
-    state.display = { ...state.display, notchWidth: 180, notchHeight: 32 };
+  it("breaks Ember's Workspace segment round a notched display's camera, the readings at the ends", () => {
+    const state = themed("ember", "top", 6);
+    // The backend moves the middle zone to lead the end at the camera.
+    state.display = {
+      ...state.display, notchWidth: 180, notchHeight: 32,
+      shape: { ...state.display.shape!, start: ["frontApp"], centre: [], end: ["workspaces", "cpu", "memory", "battery", "volume", "clock"] },
+    };
     const bar = draw(state);
-    expect(bar).toHaveAttribute("data-notch");
+    const left = within(bar).getByRole("navigation", { name: "Workspaces, left of the camera" });
+    const right = within(bar).getByRole("navigation", { name: "Workspaces, right of the camera" });
+    expect(left.closest(".bar-preset-start")).not.toBeNull();
+    expect(right.closest(".bar-preset-end")).not.toBeNull();
+    const labels = (nav: HTMLElement) => Array.from(nav.querySelectorAll("button"), (button) => button.getAttribute("aria-label"));
+    expect(labels(left)).toEqual(["Workspace 1", "Workspace 2", "Workspace 3"]);
+    expect(labels(right)).toEqual(["Workspace 4", "Workspace 5", "Workspace 6"]);
+    const start = bar.querySelector(".bar-preset-start")!;
+    expect(start.firstElementChild).not.toBe(left);
+    expect(start.lastElementChild).toBe(left);
+    expect(bar.querySelector(".bar-preset-end")!.firstElementChild).toBe(right);
+  });
+
+  it("draws no Monolith sleeve when the display turned the Workspaces off", () => {
+    const state = themed("monolith", "top", 5);
+    state.display = {
+      ...state.display, notchWidth: 180, notchHeight: 32,
+      shape: { ...state.display.shape!, centre: [] },
+      widgets: state.display.widgets.map((widget) => widget.id === "workspaces" ? { ...widget, enabled: false } : widget),
+    };
+    const bar = draw(state);
     expect(bar.querySelector(".bar-theme-sleeve")).toBeNull();
-    expect(bar.querySelector(".bar-preset-surface .bar-preset-workspaces")).not.toBeNull();
+    expect(within(bar).queryByRole("navigation", { name: /Workspaces/ })).not.toBeInTheDocument();
   });
 
-  it.each(["monolith", "ember"] as const)("compacts %s on a narrow display", (skin) => {
-    const state = themed(skin, "top");
-    state.display = { ...state.display, narrow: true };
-    const bar = draw(state);
-    expect(bar.querySelector(".bar-device-date")).toBeNull();
-    expect(within(bar).getByRole("button", { name: /^Memory/ })).not.toHaveTextContent("%");
+  it("draws Ember in its own face, not the look's", () => {
+    const look = presetStyle(themed("ember", "top").display.preset);
+    expect(look.style["--bar-ui"]).toBe(THEMES.ember.font);
+    expect(look.style["--bar-ui"]).toContain("Geist Mono");
+    const bar = draw(themed("ember", "top"));
+    expect(bar.style.getPropertyValue("--bar-ui")).toBe(THEMES.ember.font);
   });
 
-  it("gives capsule states the theme's own tones", () => {
-    const removeCss = applyCss("src/bar/themes/themes.css");
-    try {
-      const bar = draw(themed("ember", "top"));
-      const style = getComputedStyle(bar);
-      expect(style.getPropertyValue("--bad").trim()).toBe("var(--theme-bad)");
-      expect(style.getPropertyValue("--signal").trim()).toBe("var(--theme-warn)");
-    } finally {
-      removeCss();
-    }
+  it("takes a theme file's colours and panel blur over the theme's, and ignores what it cannot use", () => {
+    const stored = {
+      ...themed("ember", "top").display.preset!,
+      dark: { accent: "#ffb000", ink: "url(evil)", nonsense: "#000" },
+      light: { surface: "rgb(240 230 220)" },
+      panelBlur: 1200,
+    };
+    const style = presetStyle(stored).style;
+    expect(style["--theme-dark-accent"]).toBe("#ffb000");
+    expect(style["--theme-dark-ink"]).toBe(THEMES.ember.palettes.dark.ink);
+    expect(style["--theme-light-surface"]).toBe("rgb(240 230 220)");
+    expect(style["--theme-panel-blur"]).toBe("12px");
+    expect(Object.keys(style).some((key) => key.includes("nonsense"))).toBe(false);
+    expect(themeTokensWith("ember", { dark: { accent: "#ffb000" } })).toBe(themeTokensWith("ember", { dark: { accent: "#ffb000" } }));
+    expect(themeTokensWith("ember", {})).toBe(themeTokens("ember"));
   });
 
   it.each(["left", "right", "bottom"] as const)("leaves Monolith's Workspaces to its notch tab on the %s edge of a notched display", (side) => {

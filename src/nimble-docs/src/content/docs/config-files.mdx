@@ -239,6 +239,29 @@ effects = "slide"
 | `intro` | `false` to show the bar without its opening motion |
 | `effects` | The motion: `"nimble"`, `"quiet"` (Strip), `"rise"` (Card), `"spread"` (Islands), `"morph"` (Pill) or `"slide"` (Rail) |
 | `skin` | Draws a shipped theme's colours, type and segments over the file's bars: `"monolith"` or `"ember"`. Both follow the system's light or dark appearance. Leave it out, or give a value Nimble doesn't know, for the look alone. |
+| `wallpaper` | The theme wallpaper the file was made for, such as `"ember-dusk"` |
+| `panelR`, `panelBlur` | The panels' corner radius and blur, in hundredths: `panelBlur = 2800` is 28 pt. `0` keeps the theme's blur |
+| `[style.dark]`, `[style.light]` | Colours that replace the theme's dark or light palette: `surface`, `segment`, `ink`, `inkMuted`, `accent`, `onAccent`, `ok`, `warn`, `bad` and `panel`, each a hex colour or an `rgb()`, `hsl()`, `oklch()` or `oklab()` value. Nimble ignores other names and values. |
+
+A theme's size on each edge comes from the file's `[[bars]]`: `thickness`, `margin` and `radius`. For example, a file that draws Ember down the left with a brighter amber:
+
+```toml
+type = "bar"
+name = "Dusk"
+
+[[bars]]
+edge = "left"
+length = "full"
+thickness = 44
+finish = "segments"
+
+[style]
+skin = "ember"
+wallpaper = "ember-dusk"
+
+[style.dark]
+accent = "#ffb000"
+```
 
 ## Workspace bar presets and positions
 

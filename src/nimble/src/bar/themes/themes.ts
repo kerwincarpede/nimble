@@ -23,8 +23,6 @@ export interface ThemePalette {
   panel: string;
 }
 
-export interface ThemeEdge { thickness: number; margin: number; radius: number }
-
 export interface ThemeWallpaper { id: string; name: string; appearance: Appearance; description: string }
 
 export interface Theme {
@@ -32,7 +30,9 @@ export interface Theme {
   name: string;
   font: string;
   palettes: Record<Appearance, ThemePalette>;
-  edges: { horizontal: ThemeEdge; vertical: ThemeEdge };
+  /** The panels' corner radius and blur. The bar's thickness, margin and
+   * radius on each edge come from the backend's bar shape, so they have one
+   * source. */
   panel: { radius: number; blur: number };
   wallpapers: ThemeWallpaper[];
 }
@@ -52,7 +52,6 @@ export const THEMES: Record<ThemeId, Theme> = {
         accent: "#0e1014", onAccent: "#fff", ok: "#15804f", warn: "#9c5412", bad: "#b8283e", panel: "rgb(255 255 255 / 95%)",
       },
     },
-    edges: { horizontal: { thickness: 30, margin: 4, radius: 9 }, vertical: { thickness: 48, margin: 8, radius: 10 } },
     panel: { radius: 10, blur: 28 },
     wallpapers: [
       { id: "monolith-obsidian", name: "Obsidian Monolith", appearance: "dark", description: "Raking silver-grey light planes over deep slate obsidian." },
@@ -62,18 +61,18 @@ export const THEMES: Record<ThemeId, Theme> = {
   ember: {
     id: "ember",
     name: "Ember",
-    font: '"JetBrains Mono", "Geist Mono Variable", ui-monospace, monospace',
+    // JetBrains Mono is not bundled, so Ember uses the bundled Geist Mono (D1).
+    font: '"Geist Mono Variable", ui-monospace, monospace',
     palettes: {
       dark: {
-        surface: "#15100d", segment: "#34271f", ink: "#f3e9da", inkMuted: "rgb(243 233 218 / 48%)",
+        surface: "#15100d", segment: "#34271f", ink: "#f3e6d8", inkMuted: "rgb(243 230 216 / 48%)",
         accent: "#f4a259", onAccent: "#15100d", ok: "#8ab17d", warn: "#f4a259", bad: "#e76f51", panel: "#1d1612",
       },
       light: {
         surface: "#f3e9da", segment: "#e6d3ba", ink: "#2a1d14", inkMuted: "rgb(42 29 20 / 52%)",
-        accent: "#a8590f", onAccent: "#f8f0e4", ok: "#4f7a43", warn: "#a8590f", bad: "#c4512f", panel: "#f8f0e4",
+        accent: "#e48f3a", onAccent: "#1e140e", ok: "#4f7a43", warn: "#a8590f", bad: "#c4512f", panel: "#f8f0e4",
       },
     },
-    edges: { horizontal: { thickness: 28, margin: 0, radius: 0 }, vertical: { thickness: 44, margin: 0, radius: 0 } },
     panel: { radius: 6, blur: 0 },
     wallpapers: [
       { id: "ember-dusk", name: "Dusk", appearance: "dark", description: "Dunes at dusk on the same slant as the segments." },
@@ -86,7 +85,7 @@ export function themeOf(skin: unknown): Theme | null {
   return typeof skin === "string" && Object.prototype.hasOwnProperty.call(THEMES, skin) ? THEMES[skin as ThemeId] : null;
 }
 
-const KEYS: [keyof ThemePalette, string][] = [
+export const PALETTE_KEYS: [keyof ThemePalette, string][] = [
   ["surface", "surface"], ["segment", "segment"], ["ink", "ink"], ["inkMuted", "ink-muted"], ["accent", "accent"],
   ["onAccent", "on-accent"], ["ok", "ok"], ["warn", "warn"], ["bad", "bad"], ["panel", "panel"],
 ];
@@ -111,9 +110,47 @@ export function themeTokens(id: ThemeId): ThemeTokens {
     "--theme-panel-blur": `${theme.panel.blur}px`,
   };
   for (const appearance of ["dark", "light"] as const) {
-    for (const [key, name] of KEYS) tokens[`--theme-${appearance}-${name}`] = theme.palettes[appearance][key];
+    for (const [key, name] of PALETTE_KEYS) tokens[`--theme-${appearance}-${name}`] = theme.palettes[appearance][key];
   }
   const frozen = Object.freeze(tokens);
   cache.set(id, frozen);
   return frozen;
+}
+
+/** A theme file's own colours and panel blur over its theme's. */
+export interface ThemeOverrides {
+  dark?: Partial<Record<string, unknown>>;
+  light?: Partial<Record<string, unknown>>;
+  panelBlur?: unknown;
+}
+
+// A colour a theme file may give: hex, or an rgb(), hsl() or oklch() call.
+const COLOUR = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab)\([0-9a-z.,%/ +-]*\))$/i;
+
+const overridden = new Map<string, ThemeTokens>();
+
+/**
+ * The theme's tokens with a theme file's colours and panel blur in place of
+ * its own. Unknown names and values that are not colours are ignored. Kept
+ * per theme and overrides, so redrawing the bar does no token work.
+ */
+export function themeTokensWith(id: ThemeId, overrides: ThemeOverrides): ThemeTokens {
+  const blur = typeof overrides.panelBlur === "number" && overrides.panelBlur > 0 ? overrides.panelBlur / 100 : null;
+  const changes: [string, string][] = [];
+  for (const appearance of ["dark", "light"] as const) {
+    const given = overrides[appearance];
+    if (!given || typeof given !== "object") continue;
+    for (const [key, name] of PALETTE_KEYS) {
+      const value = given[key];
+      if (typeof value === "string" && COLOUR.test(value.trim())) changes.push([`--theme-${appearance}-${name}`, value.trim()]);
+    }
+  }
+  if (blur !== null) changes.push(["--theme-panel-blur", `${blur}px`]);
+  if (changes.length === 0) return themeTokens(id);
+  const key = `${id}|${JSON.stringify(changes)}`;
+  const cached = overridden.get(key);
+  if (cached) return cached;
+  const tokens = Object.freeze({ ...themeTokens(id), ...Object.fromEntries(changes) }) as ThemeTokens;
+  overridden.set(key, tokens);
+  return tokens;
 }

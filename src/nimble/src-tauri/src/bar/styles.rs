@@ -534,8 +534,8 @@ static SHIPPED: [Style; 8] = [
         positions: &[Edge::Top, Edge::Bottom, Edge::Left, Edge::Right],
         default_position: Edge::Top,
         default_capsules: &[
-            "workspaces",
             "frontApp",
+            "workspaces",
             "cpu",
             "memory",
             "battery",
@@ -544,7 +544,7 @@ static SHIPPED: [Style; 8] = [
         ],
         look: ember_look,
         template: ember_template,
-        zone: strip_zone,
+        zone: nimble_zone,
     },
 ];
 
@@ -829,6 +829,13 @@ mod tests {
         assert_eq!(ember.bar(Edge::Left, &all()).finish, Finish::Segments);
         let monolith = get("monolith").unwrap();
         assert_eq!(monolith.bar(Edge::Top, &all()).centre, ["workspaces"]);
+        let strip = ember.bar(Edge::Top, &all());
+        assert_eq!(strip.start, ["frontApp", "ai"], "front app and AI lead");
+        assert_eq!(
+            strip.centre,
+            ["workspaces"],
+            "the Workspaces sit in the middle"
+        );
         assert_eq!(monolith.look(&active).effects, "nimble");
         assert_eq!(
             ember.look(&active).bounce,

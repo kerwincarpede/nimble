@@ -67,6 +67,27 @@ pub struct Preset {
     /// empty.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub skin: String,
+    /// The theme wallpaper this look was made for, such as `ember-dusk`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub wallpaper: String,
+    /// Colours that replace the theme's dark palette, by token name
+    /// (`surface`, `segment`, `ink`, `inkMuted`, `accent`, `onAccent`, `ok`,
+    /// `warn`, `bad`, `panel`). The bar ignores names and values it does not
+    /// know.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dark: BTreeMap<String, String>,
+    /// Colours that replace the theme's light palette, as `dark` does.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub light: BTreeMap<String, String>,
+    /// The panels' blur in hundredths of a point; zero keeps the theme's
+    /// own. Their radius is `panel_r`.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub panel_blur: i32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(value: &i32) -> bool {
+    *value == 0
 }
 
 /// The themes that draw their own palettes and tokens over a look.
@@ -167,6 +188,10 @@ impl Default for Preset {
             cap_align: "edges".into(),
             effects: EFFECTS[0].into(),
             skin: String::new(),
+            wallpaper: String::new(),
+            dark: BTreeMap::new(),
+            light: BTreeMap::new(),
+            panel_blur: 0,
         }
     }
 }
@@ -286,6 +311,17 @@ mod tests {
             written.get("skin").is_none(),
             "older readers see no new field"
         );
+        let file: Preset = toml::from_str(
+            "skin = \"ember\"\nwallpaper = \"ember-dusk\"\npanelBlur = 1200\n[dark]\naccent = \"#ff9900\"\n[light]\nink = \"#101010\"\n",
+        )
+        .unwrap();
+        assert_eq!(file.wallpaper, "ember-dusk");
+        assert_eq!(file.dark.get("accent").map(String::as_str), Some("#ff9900"));
+        assert_eq!(file.light.get("ink").map(String::as_str), Some("#101010"));
+        assert_eq!(file.panel_blur, 1200);
+        let written = serde_json::to_value(&file).unwrap();
+        assert_eq!(written["dark"]["accent"], "#ff9900");
+        assert_eq!(written["panelBlur"], 1200);
         let ember: Preset = toml::from_str("skin = \"ember\"").unwrap();
         assert_eq!(ember.skin, "ember");
         assert!(super::SKINS.contains(&ember.skin.as_str()));
