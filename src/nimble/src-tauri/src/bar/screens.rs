@@ -2054,6 +2054,89 @@ mod tests {
         );
     }
 
+    /// One 1280 by 800 display, as the X11 and Sway desktop suites set up.
+    fn lone() -> Vec<DisplayArea> {
+        let frame = Frame {
+            x: 0.0,
+            y: 0.0,
+            width: 1280.0,
+            height: 800.0,
+        };
+        vec![DisplayArea {
+            full: frame,
+            visible: frame,
+            primary: true,
+            ..placed("ONE", "ONE", 0.0, 1280.0)
+        }]
+    }
+
+    /// The bars `lone` shows with `saved` and `catalogue`, without any
+    /// Workspace tab.
+    fn lone_bars(saved: &BarSettings, catalogue: &Catalogue) -> Vec<Screen> {
+        plan_in(lone(), 800.0, saved, catalogue, false, |_, _, _| None)
+            .into_iter()
+            .filter(|screen| screen.display.layout != Layout::NotchTab.name())
+            .collect()
+    }
+
+    #[test]
+    fn the_old_top_and_bottom_rule_draws_one_strip_so_two_bars_need_a_preset_file() {
+        let mut saved = top_bars();
+        saved.rules.external = "top-and-bottom".into();
+        let strip = lone_bars(&saved, &Catalogue::default());
+        assert_eq!(strip.len(), 1, "Strip is one bar along the top");
+        assert_eq!(strip[0].display.bar_preset, "strip");
+        assert!(strip[0].reservation.bottom.is_none());
+
+        let folder = tempfile::tempdir().unwrap();
+        let presets = bar_presets::folder(folder.path());
+        std::fs::create_dir_all(&presets).unwrap();
+        // The file the X11 desktop suite writes for its top and bottom bars.
+        std::fs::write(
+            presets.join("two-bars.toml"),
+            "type = \"bar\"\nname = \"Two bars\"\n\n\
+             [[bars]]\nedge = \"top\"\nlength = \"full\"\nthickness = 32\n\
+             start = [\"frontApp\"]\nend = [\"clock\"]\n\n\
+             [[bars]]\nedge = \"bottom\"\nlength = \"fit\"\nthickness = 52\n\
+             centre = [\"workspaces\"]\n",
+        )
+        .unwrap();
+        let catalogue = bar_presets::load(folder.path());
+        assert!(catalogue.problems.is_empty(), "{:?}", catalogue.problems);
+        saved.rules.external = "two-bars".into();
+        let bars = lone_bars(&saved, &catalogue);
+        let layouts: Vec<_> = bars.iter().map(|screen| screen.display.layout).collect();
+        assert_eq!(layouts, [Layout::Full.name(), Layout::Bottom.name()]);
+        let (top, bottom) = (bars[0].reservation, bars[1].reservation);
+        assert!(
+            top.top.is_some_and(|edge| edge > 0 && edge < 100) && top.bottom.is_none(),
+            "the top bar reserves only the top: {top:?}"
+        );
+        assert!(
+            bottom.bottom.is_some_and(|edge| edge > 700 && edge < 800) && bottom.top.is_none(),
+            "the bottom bar reserves only the bottom: {bottom:?}"
+        );
+    }
+
+    #[test]
+    fn a_lone_display_draws_at_the_top_by_default_and_an_outer_rail_on_its_left() {
+        let top = lone_bars(&top_bars(), &Catalogue::default());
+        assert_eq!(top.len(), 1);
+        assert!(top[0].reservation.top.is_some());
+        assert!(top[0].reservation.left.is_none() && top[0].reservation.right.is_none());
+
+        let rail = lone_bars(&outer_rails(), &Catalogue::default());
+        assert_eq!(rail.len(), 1);
+        assert_eq!(rail[0].display.layout, Layout::RailLeft.name());
+        let reserved = rail[0].reservation;
+        assert!(
+            reserved.left.is_some_and(|edge| (30..=80).contains(&edge))
+                && reserved.top.is_none()
+                && reserved.right.is_none(),
+            "with no display beside it the rail takes the left side: {reserved:?}"
+        );
+    }
+
     #[test]
     fn a_second_bar_on_an_edge_the_first_holds_is_left_out() {
         let catalogue = file(

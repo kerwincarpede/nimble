@@ -1011,14 +1011,32 @@ impl Nimble {
     /// as a `[bar.rules]` table choosing each kind of display's preset.
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn start_with_bar_settings(more: &str, env: &[(&str, &str)]) -> Result<Self, String> {
+        Self::start_with_bar_presets(more, &[], env)
+    }
+
+    /// Starts Nimble like `start_with_bar_settings`, with each `(id, text)`
+    /// in `presets` saved as a bar preset file that a rule can name.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub fn start_with_bar_presets(
+        more: &str,
+        presets: &[(&str, &str)],
+        env: &[(&str, &str)],
+    ) -> Result<Self, String> {
         let home = new_home()?;
-        let settings = home.join(".config").join("nimble").join("settings.toml");
+        let folder = home.join(".config").join("nimble");
+        let settings = folder.join("settings.toml");
         let current = fs::read_to_string(&settings).map_err(|error| error.to_string())?;
         fs::write(
             &settings,
             format!("[bar]\nenabled = true\n\n{more}\n{current}"),
         )
         .map_err(|error| error.to_string())?;
+        for (id, text) in presets {
+            let presets = folder.join("presets");
+            fs::create_dir_all(&presets)
+                .and_then(|()| fs::write(presets.join(format!("{id}.toml")), text))
+                .map_err(|error| format!("Could not write the {id} preset. {error}"))?;
+        }
         Self::start_home(home, env)
     }
 

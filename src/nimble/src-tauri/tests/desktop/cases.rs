@@ -3436,15 +3436,26 @@ fn x11_outer_rails() -> Result<(), String> {
     })
 }
 
-/// A display shows both bars of Top and bottom, each in its own window with
-/// its own strut, so tiled windows keep clear of both.
+/// A bar preset file with a full-length bar along the top and a bar fitted
+/// to its Workspaces along the bottom. The shipped `top-and-bottom` ID is an
+/// old alias for Strip, one bar, so two bars need a file of their own.
+#[cfg(target_os = "linux")]
+const TWO_BARS: &str = "type = \"bar\"\nname = \"Two bars\"\n\n\
+    [[bars]]\nedge = \"top\"\nlength = \"full\"\nthickness = 32\n\
+    start = [\"frontApp\"]\nend = [\"clock\"]\n\n\
+    [[bars]]\nedge = \"bottom\"\nlength = \"fit\"\nthickness = 52\n\
+    centre = [\"workspaces\"]\n";
+
+/// A display shows both bars of a top and bottom preset, each in its own
+/// window with its own strut, so tiled windows keep clear of both.
 #[cfg(target_os = "linux")]
 fn x11_top_and_bottom_bars() -> Result<(), String> {
     const TOP: usize = 2;
     const BOTTOM: usize = 3;
     let system = System::open()?;
-    let mut nimble = Nimble::start_with_bar_settings(
-        "[bar.rules]\nexternal = \"top-and-bottom\"\n",
+    let mut nimble = Nimble::start_with_bar_presets(
+        "[bar.rules]\nexternal = \"two-bars\"\n",
+        &[("two-bars", TWO_BARS)],
         &[("NIMBLE_TEST_X11_DISPLAYS", "ONE=1280x800+0+0")],
     )?;
     wait_until("the display shows a top bar and a bottom bar", || {

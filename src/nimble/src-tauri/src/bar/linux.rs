@@ -823,6 +823,16 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_headless_output_takes_the_top_by_default_and_the_left_for_an_outer_rail() {
+        let headless = || vec![monitor("HEADLESS-1", 0.0, 0.0)];
+        let (edge, _) = zones(&headless(), BarSettings::default())[0];
+        assert_eq!(edge, Edge::Top, "every kind of display starts with Nimble");
+        let mut rails = BarSettings::default();
+        rails.rules.external = "outer-rail".into();
+        assert_eq!(zones(&headless(), rails), [(Edge::Left, 52)]);
+    }
+
+    #[test]
     fn the_closed_bar_takes_clicks_only_on_its_reserved_row_not_its_shadow() {
         let full = Frame {
             x: 0.0,
