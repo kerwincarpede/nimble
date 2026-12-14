@@ -1,4 +1,5 @@
 import { presetValues, type StoredPreset } from "./preset";
+import { themeOf, themeTokens } from "./themes/themes";
 
 const FONTS = {
   geist: '"Geist Variable", system-ui, sans-serif',
@@ -15,8 +16,10 @@ const pt = (value: number) => `${value}px`;
 
 export function presetStyle(stored: StoredPreset | undefined): PresetStyle {
   const p = presetValues(stored);
+  const theme = themeOf(stored?.skin);
   return {
     style: {
+      ...(theme ? themeTokens(theme.id) : {}),
       "--cap-h": pt(p.capH),
       "--cap-r": pt(p.capR),
       "--cap-gap": pt(p.gap),
@@ -66,6 +69,7 @@ export function presetStyle(stored: StoredPreset | undefined): PresetStyle {
       "data-intro": p.intro ? "" : undefined,
       // Nimble's motion is the default, so its bar carries no profile.
       "data-effects": p.effects === "nimble" ? undefined : p.effects,
+      "data-skin": theme?.id,
     },
   };
 }

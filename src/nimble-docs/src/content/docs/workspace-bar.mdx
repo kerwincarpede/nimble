@@ -1,6 +1,6 @@
 ---
 title: Workspace bar
-description: Try the Workspace bar, switch layouts, check your computer's readings and pick a preset for each display.
+description: Try the Workspace bar, switch layouts, check your computer's readings and pick a theme for each display.
 ---
 
 import WorkspaceBarDemo from '../../components/WorkspaceBarDemo.astro';
@@ -22,7 +22,7 @@ Choose **2** to switch to Writing and see its windows. Choose **2** again to ope
 
 If you see an icon where the Workspace numbers usually sit, window management is off. Use **Turn on** in [Workspaces](/nimble/workspaces/) to bring the numbers back.
 
-The bar shows on every display, each with its own [preset](#choose-a-preset). Turning the bar off keeps each display's preset and what it shows.
+The bar shows on every display, each with its own [theme](#choose-a-theme). Turning the bar off keeps each display's theme and what it shows.
 
 On Windows the bar sits beside the taskbar, and Windows keeps other windows out of its space. The bar steps aside while a fullscreen app, game or video fills that display. Windows has no **AI usage** capsule, so **What shows** leaves it out.
 
@@ -133,13 +133,13 @@ Notices show on bars along the top or bottom of a display, and in Nimble's tab w
 
 When the bar can show Bench progress, the notch expands to show which [Bench](/nimble/benches/) is running, its mode, which item is in progress and how many are done. It shows the result when the run finishes. If something needs attention, choose **Details** to open the Bench. Very quick runs can show a brief rim flash. Like layout changes, Bench progress doesn't show on a Rail.
 
-## Choose a preset
+## Choose a theme
 
-A preset is a finished look for the bar: its shape, glass, type, motion and where each capsule sits. Each display has its own. Open **Workspaces → Workspace bar** to see your displays where they sit, each drawing its bar with its windows tiled around it and the name of its preset underneath. With more than one display, select one on the map to change it.
+A theme is a finished look for the bar: its shape, colours, type, motion and where each capsule sits. Each display has its own. Open **Workspaces → Workspace bar** to see your displays where they sit, each drawing its bar with its windows tiled around it and the name of its theme underneath. With more than one display, select one on the map to change it.
 
-Choose a preset under **Preset** and the display uses it at once. A message says what changed, with **Undo**. Each tile draws the preset on the selected display, notch included.
+Choose a theme under **Theme** and the display uses it at once. A message says what changed, with **Undo**. Each tile draws the theme on the selected display, notch included. Earlier versions called themes presets; every display keeps the one it had.
 
-| Preset | What you see | Positions | Shows at first |
+| Theme | What you see | Positions | Shows at first |
 | --- | --- | --- | --- |
 | **Nimble** | Glass capsules, with the Workspaces in a black sleeve round the notch, or in a tab at the top centre of a display without one. Down a side, a tab at the top holds the Workspaces and the capsules run down the side. | Top, Left, Right, Outer side | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
 | **Strip** | A solid panel from edge to edge, 28 pt high, with a filled box on the current Workspace. | Top, Bottom | Workspaces, Front app, CPU, Memory, Volume, Clock |
@@ -147,20 +147,24 @@ Choose a preset under **Preset** and the display uses it at once. A message says
 | **Islands** | Three glass islands: the Workspaces and front app, the clock, and the readings. The current Workspace has an accent pill. | Top, Bottom | Workspaces, Front app, Clock, CPU, Memory, Volume |
 | **Pill** | One small centred pill with everything in it, and a dot under the current Workspace. | Top, Bottom | Workspaces, Clock, AI usage |
 | **Rail** | A solid column down one side, 44 pt wide, with the Workspaces at its top, the front app in the middle and the readings at the bottom. | Left, Right, Outer side | Workspaces, Front app, CPU, Memory, Volume, Clock |
+| **Monolith** | Smoked glass, 30 pt high and 4 pt from the edge, with the Workspaces in an obsidian well and the current one an inverted pill. At the top of a display with a notch, the Workspaces sit in a black sleeve round the camera; with Monolith at the bottom or down a side there, a small black tab round the camera holds them. Down a side, a 48 pt column. | Top, Bottom, Left, Right | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
+| **Ember** | A solid warm strip, 28 pt high, its capsules on slanted segments and the current Workspace a glowing amber block. Down a side, a 44 pt column. At the top of a display with a notch, the camera sits in a segment of its own. | Top, Bottom, Left, Right | Workspaces, Front app, CPU, Memory, Battery, Volume, Clock |
 
-Each preset moves its own way. Nimble's capsules drop in one after another as its sleeve unrolls. Strip fades in, Card rises from its edge, Islands spread out from the middle, Pill grows from its centre and Rail slides in from its edge. When your system asks for less motion, the bar doesn't animate.
+Monolith and Ember follow your system's light or dark appearance.
+
+Each theme moves its own way. Nimble's capsules drop in one after another as its sleeve unrolls. Strip fades in, Card rises from its edge, Islands spread out from the middle, Pill grows from its centre, Rail slides in from its edge, Monolith drops in like Nimble and Ember's amber block snaps into place. When your system asks for less motion, the bar doesn't animate.
 
 ### Position
 
-**Position**, beside the card's title, lists the places the chosen preset offers: **Top**, **Bottom**, **Left**, **Right** and **Outer side**. Choosing one moves the bar at once. When you choose another preset, the display keeps its position if the new preset offers it, or else takes the preset's own.
+**Position**, beside the card's title, lists the places the chosen theme offers: **Top**, **Bottom**, **Left**, **Right** and **Outer side**. Choosing one moves the bar at once. When you choose another theme, the display keeps its position if the new theme offers it, or else takes the theme's own.
 
 **Outer side** is the side away from your other displays, so a Rail on a display to the left of your laptop sits on its left edge. It appears only when you have more than one display. With displays on both sides, the bar takes the left side.
 
 ### Defaults for each kind of display
 
-A display uses the default for its kind until you choose a preset for it. **Use the default** at the top of the list names it, such as **Use the default · Nimble, Top**, with the kind beside it: **Built-in displays with a notch**, **Built-in displays**, **External displays** or **Ultrawide displays**. A display at least 21:9 wide counts as ultrawide. The default's tile has a **Default** badge. Every kind starts with Nimble at the top.
+A display uses the default for its kind until you choose a theme for it. **Use the default** at the top of the list names it, such as **Use the default · Nimble, Top**, with the kind beside it: **Built-in displays with a notch**, **Built-in displays**, **External displays** or **Ultrawide displays**. A display at least 21:9 wide counts as ultrawide. The default's tile has a **Default** badge. Every kind starts with Nimble at the top.
 
-Choosing a preset or a position gives the display its own, and a line under the presets says so: "Studio Display has its own preset. Other external displays use Nimble." Choose the link beside it, such as **Use Rail on every external display**, to make this display's preset and position the default for its kind. Every display of that kind that uses the default changes with it. Choose **Use the default** to send a display back to its kind's default.
+Choosing a theme or a position gives the display its own, and a line under the themes says so: "Studio Display has its own theme. Other external displays use Nimble." Choose the link beside it, such as **Use Rail on every external display**, to make this display's theme and position the default for its kind. Every display of that kind that uses the default changes with it. Choose **Use the default** to send a display back to its kind's default.
 
 Nimble remembers each display's choice while it's unplugged, and uses it again when it returns.
 
@@ -179,8 +183,8 @@ Nimble at the top wraps the notch: the Workspaces sit in a black sleeve round th
 
 Until you change a display's list, it shows what each preset shows at first. Once you change it, the display keeps it when you choose another preset: the capsules you turned on or off stay that way, in the order you gave them, and the new preset decides their groups.
 
-### Your own presets
+### Your own themes
 
-Put a preset file in the `presets` folder of your [config folder](/nimble/config-files/#find-or-move-your-configuration) and it appears under **Your presets**, ready to choose like any other. The **Your own** tile opens the folder, and creates it when there isn't one. Nimble reloads the presets when a file changes. [Config files](/nimble/config-files/#bar-presets) describes the format.
+Put a theme file in the `presets` folder of your [config folder](/nimble/config-files/#find-or-move-your-configuration) and it appears under **Your themes**, ready to choose like any other. The **Your own** tile opens the folder, and creates it when there isn't one. Nimble reloads the themes when a file changes. [Config files](/nimble/config-files/#bar-presets) describes the format.
 
-A preset file sets its own position, so **Position** says **Set in the file**. If Nimble can't read a file, a note at the top of the page names it and the reason, and the file shows as **Can't be read** under **Your presets**.
+A theme file sets its own position, so **Position** says **Set in the file**. If Nimble can't read a file, a note at the top of the page names it and the reason, and the file shows as **Can't be read** under **Your themes**.

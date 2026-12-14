@@ -37,7 +37,7 @@ function serve() {
   return render(<HostContext.Provider value={MAC}><ToastProvider><WorkspacesPage start={{ kind: "bar" }} /></ToastProvider></HostContext.Provider>);
 }
 
-const presets = (name: string) => screen.findByRole("radiogroup", { name: `Preset for ${name}` });
+const presets = (name: string) => screen.findByRole("radiogroup", { name: `Theme for ${name}` });
 
 describe("the Workspace bar page with the backend's status for the owner's displays", () => {
   beforeEach(() => {

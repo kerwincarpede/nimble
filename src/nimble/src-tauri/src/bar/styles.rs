@@ -2,7 +2,7 @@ use serde::Serialize;
 
 #[cfg(test)]
 use super::bar_presets::Align;
-use super::bar_presets::{Bar, Edge, Fallback, Length};
+use super::bar_presets::{Bar, Edge, Fallback, Finish, Length};
 use super::preset::Preset;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -232,6 +232,86 @@ fn pill_look(_: &Preset) -> Preset {
     }
 }
 
+/// Monolith: an obsidian, smoked-glass bar grown from Nimble, its current
+/// Workspace an inverted ink pill (`gemini-monolith`).
+fn monolith_look(_: &Preset) -> Preset {
+    Preset {
+        theme: "glass".into(),
+        sleeve: "black".into(),
+        tint: 90,
+        ptint: 92,
+        blur: h(28),
+        sat: 135,
+        cur: "pill".into(),
+        cap_r: h(9),
+        slot: h(26),
+        slot_h: h(22),
+        slot_r: h(11),
+        size: h(13),
+        weight: h(500),
+        panel_r: h(10),
+        dividers: false,
+        effects: "nimble".into(),
+        skin: "monolith".into(),
+        ..Preset::default()
+    }
+}
+
+/// Ember: warm terminal segments slanted across a solid strip, the current
+/// Workspace a hot amber block (`opus-ember`).
+fn ember_look(_: &Preset) -> Preset {
+    Preset {
+        theme: "black".into(),
+        tint: 100,
+        ptint: 100,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: h(3),
+        slot: h(26),
+        slot_h: h(20),
+        slot_r: h(3),
+        size: h(12),
+        weight: h(500),
+        panel_r: h(6),
+        bounce: 0,
+        dividers: false,
+        effects: "quiet".into(),
+        skin: "ember".into(),
+        ..Preset::default()
+    }
+}
+
+const fn h(whole: i32) -> i32 {
+    whole * 100
+}
+
+fn side(position: Edge) -> bool {
+    matches!(position, Edge::Left | Edge::Right | Edge::Outer)
+}
+
+fn monolith_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Floating,
+        thickness: if side(position) { 48 } else { 30 },
+        margin: if side(position) { 8 } else { 4 },
+        radius: if side(position) { 10 } else { 9 },
+        ..Bar::default()
+    }
+}
+
+fn ember_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Full,
+        thickness: if side(position) { 44 } else { 28 },
+        margin: 1,
+        radius: 0,
+        finish: Finish::Segments,
+        ..Bar::default()
+    }
+}
+
 fn nimble_template(position: Edge) -> Bar {
     Bar {
         edge: position,
@@ -337,7 +417,7 @@ fn rail_zone(capsule: &str) -> Zone {
     }
 }
 
-static SHIPPED: [Style; 6] = [
+static SHIPPED: [Style; 8] = [
     Style {
         id: NIMBLE,
         name: "Nimble",
@@ -426,6 +506,46 @@ static SHIPPED: [Style; 6] = [
         template: pill_template,
         zone: pill_zone,
     },
+    Style {
+        id: "monolith",
+        name: "Monolith",
+        blurb: "Obsidian and smoked glass",
+        renderer: Renderer::Surface,
+        positions: &[Edge::Top, Edge::Bottom, Edge::Left, Edge::Right],
+        default_position: Edge::Top,
+        default_capsules: &[
+            "frontApp",
+            "workspaces",
+            "cpu",
+            "memory",
+            "battery",
+            "volume",
+            "clock",
+        ],
+        look: monolith_look,
+        template: monolith_template,
+        zone: nimble_zone,
+    },
+    Style {
+        id: "ember",
+        name: "Ember",
+        blurb: "Warm slanted segments",
+        renderer: Renderer::Surface,
+        positions: &[Edge::Top, Edge::Bottom, Edge::Left, Edge::Right],
+        default_position: Edge::Top,
+        default_capsules: &[
+            "workspaces",
+            "frontApp",
+            "cpu",
+            "memory",
+            "battery",
+            "volume",
+            "clock",
+        ],
+        look: ember_look,
+        template: ember_template,
+        zone: strip_zone,
+    },
 ];
 
 pub fn shipped() -> &'static [Style] {
@@ -507,7 +627,12 @@ mod tests {
     #[test]
     fn shipped_presets_have_unique_ids_and_offer_their_default_position() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
-        assert_eq!(ids, ["nimble", "strip", "rail", "card", "islands", "pill"]);
+        assert_eq!(
+            ids,
+            [
+                "nimble", "strip", "rail", "card", "islands", "pill", "monolith", "ember"
+            ]
+        );
         for style in shipped() {
             assert!(style.offers(style.default_position), "{}", style.id);
             assert!(!style.blurb.is_empty());
@@ -612,12 +737,12 @@ mod tests {
     }
 
     #[test]
-    fn only_nimble_draws_dividers_and_only_islands_fills_its_marker_with_the_accent() {
+    fn only_nimble_draws_dividers_and_only_islands_and_ember_fill_their_marker_with_the_accent() {
         let active = Preset::default();
         for style in shipped() {
             let look = style.look(&active);
             assert_eq!(look.dividers, style.id == NIMBLE, "{}", style.id);
-            let fill = if style.id == "islands" {
+            let fill = if ["islands", "ember"].contains(&style.id) {
                 "accent"
             } else {
                 "ink"
@@ -647,20 +772,80 @@ mod tests {
         }
         let mut distinct: Vec<_> = profiles
             .iter()
+            .filter(|(id, _)| !["monolith", "ember"].contains(id))
             .map(|(_, effects)| effects.clone())
             .collect();
         distinct.sort();
         distinct.dedup();
         assert_eq!(
             distinct.len(),
-            profiles.len(),
-            "no two presets share a motion"
+            6,
+            "no two of the six presets share a motion"
         );
         assert_eq!(nimble().look(&active).effects, "nimble");
         assert_eq!(get("strip").unwrap().look(&active).effects, "quiet");
         assert_eq!(get("rail").unwrap().look(&active).effects, "slide");
         assert_eq!(get("card").unwrap().look(&active).effects, "rise");
         assert_eq!(get("islands").unwrap().look(&active).effects, "spread");
+    }
+
+    #[test]
+    fn monolith_and_ember_sit_on_every_edge_with_their_own_theme_and_sizes() {
+        let active = Preset {
+            theme: "black".into(),
+            ..Preset::default()
+        };
+        for (id, top, sides) in [
+            ("monolith", (30, 4, 9), (48, 8, 10)),
+            ("ember", (28, 1, 0), (44, 1, 0)),
+        ] {
+            let style = get(id).unwrap();
+            assert_eq!(style.renderer, Renderer::Surface, "{id}");
+            assert_eq!(
+                style.positions,
+                [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right],
+                "{id}"
+            );
+            assert_eq!(style.look(&active).skin, id, "{id} draws its own theme");
+            for position in [Edge::Top, Edge::Bottom] {
+                let bar = style.bar(position, &all());
+                assert_eq!(
+                    (bar.thickness, bar.margin, bar.radius),
+                    top,
+                    "{id} {position:?}"
+                );
+            }
+            for position in [Edge::Left, Edge::Right] {
+                let bar = style.bar(position, &all());
+                assert_eq!(
+                    (bar.thickness, bar.margin, bar.radius),
+                    sides,
+                    "{id} {position:?}"
+                );
+            }
+        }
+        let ember = get("ember").unwrap();
+        assert_eq!(ember.bar(Edge::Top, &all()).length, Length::Full);
+        assert_eq!(ember.bar(Edge::Left, &all()).finish, Finish::Segments);
+        let monolith = get("monolith").unwrap();
+        assert_eq!(monolith.bar(Edge::Top, &all()).centre, ["workspaces"]);
+        assert_eq!(monolith.look(&active).effects, "nimble");
+        assert_eq!(
+            ember.look(&active).bounce,
+            0,
+            "the amber block snaps without overshoot"
+        );
+        for style in shipped()
+            .iter()
+            .filter(|style| !["monolith", "ember"].contains(&style.id))
+        {
+            assert_eq!(
+                style.look(&active).skin,
+                "",
+                "{} keeps today's look",
+                style.id
+            );
+        }
     }
 
     #[test]

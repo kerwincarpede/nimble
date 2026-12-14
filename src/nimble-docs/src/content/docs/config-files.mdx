@@ -238,6 +238,7 @@ effects = "slide"
 | `dividers` | `true` for hairlines between readings |
 | `intro` | `false` to show the bar without its opening motion |
 | `effects` | The motion: `"nimble"`, `"quiet"` (Strip), `"rise"` (Card), `"spread"` (Islands), `"morph"` (Pill) or `"slide"` (Rail) |
+| `skin` | Draws a shipped theme's colours, type and segments over the file's bars: `"monolith"` or `"ember"`. Both follow the system's light or dark appearance. Leave it out, or give a value Nimble doesn't know, for the look alone. |
 
 ## Workspace bar presets and positions
 
@@ -251,7 +252,7 @@ widgets = [{ id = "workspaces" }, { id = "clock" }]
 shows.rail = [{ id = "workspaces" }, { id = "clock", zone = "start" }, { id = "cpu", enabled = false }]
 ```
 
-- `preset` is `"nimble"`, `"strip"`, `"card"`, `"islands"`, `"pill"`, `"rail"` or the ID of your own preset file. Leave it out to use the default for the display's kind.
+- `preset` is the theme: `"nimble"`, `"strip"`, `"card"`, `"islands"`, `"pill"`, `"rail"`, `"monolith"`, `"ember"` or the ID of your own preset file. Leave it out to use the default for the display's kind.
 - `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`, the side away from your other displays. Nimble leaves it out when it's the preset's own position, and uses the preset's own position when the preset doesn't offer the one you give.
 - `widgets` is **What shows** for Nimble, in order. A capsule is shown unless it has `enabled = false`. Capsules you leave out follow the preset. Without `widgets`, the display shows what Nimble shows at first.
 - `shows` keeps **What shows** for every other preset, one list per preset ID, such as `shows.rail` or `shows.my-preset` for your own file. Each list works like `widgets`. A preset without a list shows its own capsules, so trying a preset never changes another preset's list.

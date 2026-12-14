@@ -64,7 +64,8 @@ export interface PresetValues {
   effects: PresetEffects;
 }
 
-export type StoredPreset = PresetValues;
+/** A saved look, with the theme it draws over it when it has one. */
+export type StoredPreset = PresetValues & { skin?: string };
 
 export type NumberKey = { [K in keyof PresetValues]: PresetValues[K] extends number ? K : never }[keyof PresetValues];
 type ChoiceKey = { [K in keyof PresetValues]: PresetValues[K] extends string ? K : never }[keyof PresetValues];

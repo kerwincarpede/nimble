@@ -2479,7 +2479,7 @@ mod tests {
         assert_eq!(
             ids,
             [
-                "nimble", "strip", "rail", "card", "islands", "pill", "studio"
+                "nimble", "strip", "rail", "card", "islands", "pill", "monolith", "ember", "studio"
             ]
         );
         let value = serde_json::to_value(&all[2]).unwrap();
@@ -2494,7 +2494,13 @@ mod tests {
         let pill = serde_json::to_value(&all[5]).unwrap();
         assert_eq!(pill["blurb"], "One small pill");
         assert_eq!(pill["defaultPosition"], "top");
-        let studio = serde_json::to_value(&all[6]).unwrap();
+        let ember = serde_json::to_value(&all[7]).unwrap();
+        assert_eq!(
+            ember["positions"],
+            json!(["top", "bottom", "left", "right"])
+        );
+        assert_eq!(ember["name"], "Ember");
+        let studio = serde_json::to_value(&all[8]).unwrap();
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
@@ -2548,7 +2554,9 @@ mod tests {
             let ids: Vec<_> = parts.previews.keys().map(String::as_str).collect();
             assert_eq!(
                 ids,
-                ["card", "islands", "nimble", "pill", "rail", "strip"],
+                [
+                    "card", "ember", "islands", "monolith", "nimble", "pill", "rail", "strip"
+                ],
                 "{id}"
             );
             assert!(parts.previews.values().all(|bars| !bars.is_empty()), "{id}");

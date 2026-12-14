@@ -294,9 +294,21 @@ export function BarFace({
         )))}
       </div>
     );
-    const zones = withCup(shape);
     // At the top of a notched display each end keeps clear of the camera.
     const atCamera = notched && shape.side === "top";
+    // Monolith wraps the camera in its obsidian sleeve, the Workspaces split
+    // either side of it, as Nimble's notch does.
+    const monolith = look.data["data-skin"] === "monolith";
+    const sleeve = atCamera && monolith && workspaceContent;
+    // Away from the top of a notched display, Monolith's Workspaces sit in
+    // its own tab round the camera, a window of their own.
+    const tabbed = monolith && display.notchHeight > 0 && shape.side !== "top";
+    const zones = withCup(sleeve || tabbed ? {
+      start: shape.start.filter((id) => id !== "workspaces"),
+      centre: shape.centre.filter((id) => id !== "workspaces"),
+      end: shape.end.filter((id) => id !== "workspaces"),
+    } : shape);
+    const [sleeveLeft, sleeveRight] = splitSlots(buttons, true);
     const platform = state.platform ?? "macos";
     // Only macOS draws native glass behind the surface; elsewhere the CSS
     // tint alone has to keep the readings legible over any wallpaper.
@@ -306,6 +318,7 @@ export function BarFace({
       "--preset-thickness": `${shape.thickness}px`,
       "--preset-margin": `${shape.margin}px`,
       "--preset-radius": `${shape.radius}px`,
+      ...(sleeve ? { "--sleeve-slots": String(sleeveLeft.length) } : {}),
       ...(readable ? { "--glass-tint": String(READABLE_TINT) } : {}),
     } as CSSProperties;
     return (
@@ -317,6 +330,12 @@ export function BarFace({
         {shape.length === "islands"
           ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)
           : <div className="bar-preset-surface">{zones.map(([ids, name]) => <Fragment key={name}>{zone(ids, name)}</Fragment>)}</div>}
+        {sleeve && (
+          <nav data-panel-owner aria-label="Workspaces" className="bar-theme-sleeve">
+            <div className="bar-workspace-row">{workspaces.managing ? sleeveLeft : <ManagementOff />}</div>
+            <div className="bar-workspace-row">{workspaces.managing && sleeveRight}</div>
+          </nav>
+        )}
         {problem}
         {floatingBench}
         {detail}

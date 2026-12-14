@@ -515,10 +515,26 @@ pub(super) fn tab_label(id: &str) -> String {
 
 pub(super) fn has_workspace_tab(display: &Display) -> bool {
     display.bar == 0
-        && display.shape.is_none()
+        && (nimble_rail(display) || monolith_away_from_notch(display))
+        && super::shows_workspaces(&display.widgets)
+}
+
+fn nimble_rail(display: &Display) -> bool {
+    display.shape.is_none()
         && Layout::parse(display.layout).is_some_and(Layout::is_rail)
         && !workspaces_in_rail(display)
-        && super::shows_workspaces(&display.widgets)
+}
+
+/// Monolith on the bottom or a side of a notched display keeps a small black
+/// tab round the camera for the Workspaces, Bench progress and notices, as
+/// its design asks; its bar down the edge holds the readings.
+fn monolith_away_from_notch(display: &Display) -> bool {
+    display.notch_height > 0.0
+        && display.preset.skin == "monolith"
+        && display
+            .shape
+            .as_ref()
+            .is_some_and(|shape| shape.side != "top")
 }
 
 pub(super) fn label_for(display: &Display) -> String {

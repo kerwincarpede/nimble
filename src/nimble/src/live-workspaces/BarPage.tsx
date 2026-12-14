@@ -105,7 +105,7 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
     tag: on && display.fallback ? (status?.topOnly ? "Shown at the top" : "Shown differently") : undefined,
   }]));
   const sub = !status ? "Loading…" : !on ? "Off. Windows use the full height of each display."
-    : many ? "Choose a preset for each display. Tiled windows leave room for the bar." : "Choose how the bar looks. Tiled windows leave room for it.";
+    : many ? "Choose a theme for each display. Tiled windows leave room for the bar." : "Choose how the bar looks. Tiled windows leave room for it.";
 
   return (
     <div className="wp-page bp-page">
@@ -126,7 +126,7 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
       </p>)}
       {status && !on && <p className="notice info bp-off">
         <Icon name="info" />
-        <span><b>The Workspace bar is off.</b> Turn it on to show Workspaces, the front app and readings on each display. Your presets and what each display shows are kept.</span>
+        <span><b>The Workspace bar is off.</b> Turn it on to show Workspaces, the front app and readings on each display. Your themes and what each display shows are kept.</span>
         <button type="button" className="btn sm ink" onClick={() => change({ enabled: true })}>Turn on</button>
       </p>}
       {status && map(selected?.id ?? null, { onSelect: setChosen, labels, off: !on, preview })}

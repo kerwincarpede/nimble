@@ -35,7 +35,7 @@ function open(start: Page = { kind: "bar" }, host: Host = MAC) {
   return render(<HostContext.Provider value={host}><ToastProvider><WorkspacesPage start={start} /></ToastProvider></HostContext.Provider>);
 }
 
-const presets = (name: string) => screen.findByRole("radiogroup", { name: `Preset for ${name}` });
+const presets = (name: string) => screen.findByRole("radiogroup", { name: `Theme for ${name}` });
 const capsules = (name: string) => screen.findByRole("group", { name: `What shows on ${name}` });
 const column = (shows: HTMLElement, name: string) => within(shows).getByRole("list", { name });
 const names = (list: HTMLElement) => within(list).getAllByRole("switch").map((control) => control.getAttribute("aria-label")!.replace(/^Show (.+) on .+$/, "$1"));
@@ -66,7 +66,7 @@ describe("the Workspace bar page", () => {
     backend(ownerSetup());
     open();
     expect(await screen.findByRole("heading", { name: MACBOOK.name, level: 2 })).toBeInTheDocument();
-    expect(screen.getByText("Choose a preset for each display. Tiled windows leave room for the bar.")).toBeInTheDocument();
+    expect(screen.getByText("Choose a theme for each display. Tiled windows leave room for the bar.")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: HISENSE.name }));
     expect(await screen.findByRole("heading", { name: HISENSE.name, level: 2 })).toBeInTheDocument();
     expect(within(await presets(HISENSE.name)).getByRole("radio", { name: "Use the default · Nimble, Top" })).toBeChecked();
@@ -98,7 +98,7 @@ describe("the Workspace bar page", () => {
     expect(await screen.findByText(`${HISENSE.name} uses Strip.`)).toBeInTheDocument();
     await reopen(view, { kind: "bar", display: HISENSE.id });
     expect(within(await presets(HISENSE.name)).getByRole("radio", { name: "Strip" })).toBeChecked();
-    expect(screen.getByText(`${HISENSE.name} has its own preset. Other external displays use Nimble.`)).toBeInTheDocument();
+    expect(screen.getByText(`${HISENSE.name} has its own theme. Other external displays use Nimble.`)).toBeInTheDocument();
     await user.click(within(await presets(HISENSE.name)).getByRole("radio", { name: "Rail" }));
     expect(await screen.findByText(`${HISENSE.name} uses Rail, on the outer side.`)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Undo" }));
@@ -130,10 +130,10 @@ describe("the Workspace bar page", () => {
     await user.click(within(card).getByRole("radio", { name: "Nimble" }));
     await waitFor(() => expect(bar.setup().displays.find(({ id }) => id === MACBOOK.id)?.own).toMatchObject({ preset: "nimble" }));
     expect(within(card).getByRole("radio", { name: "Nimble" })).toBeChecked();
-    expect(screen.queryByText(/has its own preset/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/has its own theme/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Use Nimble on every/ })).not.toBeInTheDocument();
     await user.click(within(card).getByRole("radio", { name: "Card" }));
-    expect(await screen.findByText(`${MACBOOK.name} has its own preset. Other built-in displays with a notch use Nimble.`)).toBeInTheDocument();
+    expect(await screen.findByText(`${MACBOOK.name} has its own theme. Other built-in displays with a notch use Nimble.`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use Card on every built-in display with a notch" })).toBeInTheDocument();
   });
 
@@ -259,7 +259,7 @@ describe("the Workspace bar page", () => {
     const user = userEvent.setup();
     const { bar } = backend(ownerSetup());
     open();
-    expect(await screen.findByText(/Put a preset file in the/)).toHaveTextContent("Put a preset file in the presets folder and it shows here.");
+    expect(await screen.findByText(/Put a theme file in the/)).toHaveTextContent("Put a theme file in the presets folder and it shows here.");
     await user.click(screen.getByRole("button", { name: "Open presets folder" }));
     await waitFor(() => expect(bar.requests).toContainEqual({ revealPresetsFolder: true }));
   });
@@ -461,7 +461,7 @@ describe("the Workspace bar page", () => {
     backend(ownerSetup());
     open();
     await presets(MACBOOK.name);
-    const cards = ["Preset", "What shows", "Layout changes"].map((name) => screen.getByRole("region", { name }));
+    const cards = ["Theme", "What shows", "Layout changes"].map((name) => screen.getByRole("region", { name }));
     for (const card of cards) expect(card.closest(".wp-deck")).toBeNull();
     expect(cards[0].compareDocumentPosition(cards[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(cards[1].compareDocumentPosition(cards[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -546,7 +546,7 @@ describe("the Workspace bar page", () => {
   it("names the preset each display shows in the menu", async () => {
     backend(threeDisplaySetup());
     open();
-    expect(await screen.findByText("On · 2 presets")).toBeInTheDocument();
+    expect(await screen.findByText("On · 2 themes")).toBeInTheDocument();
   });
 });
 

@@ -1,0 +1,230 @@
+/* Workspace bar themes drawn over a preset's shape. Each theme's palettes
+   come from themes.ts as --theme-dark-* and --theme-light-*, set once when
+   the theme is chosen; the system appearance picks between them here. */
+.workspace-bar.bar-preset[data-skin] {
+  --theme-surface: var(--theme-dark-surface);
+  --theme-segment: var(--theme-dark-segment);
+  --theme-ok: var(--theme-dark-ok);
+  --theme-warn: var(--theme-dark-warn);
+  --theme-bad: var(--theme-dark-bad);
+  --bar-ink: var(--theme-dark-ink);
+  --bar-ink-muted: var(--theme-dark-ink-muted);
+  --bar-accent: var(--theme-dark-accent);
+  --bar-on-accent: var(--theme-dark-on-accent);
+  --glass-rgb: 18 20 24;
+  --bar-ui: var(--theme-font);
+}
+
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset[data-skin] {
+    --theme-surface: var(--theme-light-surface);
+    --theme-segment: var(--theme-light-segment);
+    --theme-ok: var(--theme-light-ok);
+    --theme-warn: var(--theme-light-warn);
+    --theme-bad: var(--theme-light-bad);
+    --bar-ink: var(--theme-light-ink);
+    --bar-ink-muted: var(--theme-light-ink-muted);
+    --bar-accent: var(--theme-light-accent);
+    --bar-on-accent: var(--theme-light-on-accent);
+    --glass-rgb: 255 255 255;
+  }
+}
+
+/* Capsule states take the theme's tones: low battery and errors bad, AI
+   warnings warn, charging and full ok, the display awake cup the signal. */
+.workspace-bar.bar-preset[data-skin] {
+  --ok: var(--theme-ok);
+  --warn: var(--theme-warn);
+  --bad: var(--theme-bad);
+  --signal: var(--theme-warn);
+}
+.workspace-bar.bar-preset[data-skin] .bar-error { color: var(--theme-bad); }
+.workspace-bar.bar-preset[data-skin] .bar-status { color: var(--bar-ink-muted); }
+
+/* Monolith (gemini-monolith): smoked-glass wings, the Workspaces in an
+   obsidian well, the current one an inverted ink pill. */
+.bar-preset[data-skin="monolith"] {
+  --preset-glass: var(--theme-surface);
+  --preset-gap: 6px;
+}
+.bar-preset[data-skin="monolith"] :is(.bar-preset-surface, .bar-preset-island) {
+  -webkit-backdrop-filter: blur(28px) saturate(1.35);
+  backdrop-filter: blur(28px) saturate(1.35);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--bar-ink) 12%, transparent),
+    0 10px 24px -12px rgb(0 0 0 / 55%);
+}
+/* The obsidian well is black in both appearances, so it keeps light ink. */
+.bar-preset[data-skin="monolith"] .bar-preset-workspaces {
+  --bar-ink: #ecedef;
+  --bar-ink-muted: rgb(236 237 239 / 52%);
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--theme-segment);
+  color: var(--bar-ink);
+}
+.bar-preset[data-skin="monolith"][data-side][data-marker] .bar-preset-workspaces :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  border-radius: 11px;
+  background: #ecedef;
+  color: #0b0c10;
+}
+.bar-preset[data-skin="monolith"] .bar-workspace[data-showing-elsewhere] { border-color: rgb(236 237 239 / 40%); }
+.bar-preset[data-skin="monolith"] .bar-overflow { border-color: rgb(236 237 239 / 28%); color: #ecedef; }
+.bar-preset[data-skin="monolith"] :is(.bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)) { color: var(--bar-ink); }
+
+/* Ember (opus-ember): an opaque strip of warm segments slanted at -14°, the
+   current Workspace a hot amber block, each reading its own colour. */
+.bar-preset[data-skin="ember"] {
+  --preset-glass: var(--theme-surface);
+  --ember-skew: -14deg;
+  --bar-size: 12px;
+  font-weight: 500;
+}
+.bar-preset[data-skin="ember"] .bar-preset-surface {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  padding-inline: 8px;
+  box-shadow: inset 0 -1px 0 color-mix(in oklab, var(--bar-accent) 24%, transparent);
+}
+.bar-preset[data-skin="ember"][data-side="bottom"] .bar-preset-surface { box-shadow: inset 0 1px 0 color-mix(in oklab, var(--bar-accent) 24%, transparent); }
+.bar-preset[data-skin="ember"][data-side="left"] .bar-preset-surface { box-shadow: inset -1px 0 0 color-mix(in oklab, var(--bar-accent) 24%, transparent); }
+.bar-preset[data-skin="ember"][data-side="right"] .bar-preset-surface { box-shadow: inset 1px 0 0 color-mix(in oklab, var(--bar-accent) 24%, transparent); }
+
+/* Each segment is a parallelogram behind its capsule, 20 pt tall. */
+.bar-preset[data-skin="ember"][data-finish="segments"] .bar-preset-zone { gap: 6px; }
+.bar-preset[data-skin="ember"][data-finish="segments"] .bar-preset-zone > * {
+  position: relative;
+  isolation: isolate;
+  padding-inline: 10px;
+  background: none;
+  clip-path: none;
+}
+.bar-preset[data-skin="ember"][data-finish="segments"] .bar-preset-zone > ::before {
+  position: absolute;
+  z-index: -1;
+  inset-block: calc(50% - 10px);
+  inset-inline: 0;
+  border-radius: 3px;
+  background: var(--theme-segment);
+  transform: skewX(var(--ember-skew));
+  content: "";
+  pointer-events: none;
+}
+.bar-preset[data-skin="ember"][data-finish="segments"]:is([data-side="left"], [data-side="right"]) .bar-preset-zone > * {
+  padding-block: 8px;
+  padding-inline: 0;
+}
+.bar-preset[data-skin="ember"][data-finish="segments"]:is([data-side="left"], [data-side="right"]) .bar-preset-zone > ::before {
+  inset-block: 0;
+  inset-inline: 4px;
+  transform: skewY(var(--ember-skew));
+}
+
+/* Workspaces: dim when empty, cream with an amber dot when occupied, an
+   amber outline when showing elsewhere, and a glowing amber block when
+   current. The block snaps into place without overshoot. */
+.bar-preset[data-skin="ember"] .bar-workspace {
+  min-width: 26px;
+  border-radius: 3px;
+  color: var(--bar-ink-muted);
+  transition: background-color calc(200ms / var(--motion-speed, 1)) cubic-bezier(.2, .9, .15, 1);
+}
+.bar-preset[data-skin="ember"] .bar-workspace[data-occupied] { color: var(--bar-ink); }
+.bar-preset[data-skin="ember"] .bar-workspace[data-occupied]::after { background: var(--bar-accent); }
+.bar-preset[data-skin="ember"] .bar-workspace[data-showing-elsewhere] { border: 1.5px solid var(--bar-accent); color: var(--bar-ink); }
+.bar-preset[data-skin="ember"][data-side][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  border-color: transparent;
+  background: var(--bar-accent);
+  box-shadow: 0 0 10px color-mix(in oklab, var(--bar-accent) 55%, transparent);
+  color: var(--bar-on-accent);
+  font-weight: 700;
+}
+.bar-preset[data-skin="ember"][data-hover] .bar-workspace:not([aria-current]):hover {
+  background: color-mix(in oklab, var(--bar-accent) 14%, transparent);
+  color: var(--bar-ink);
+}
+.bar-preset[data-skin="ember"] .bar-overflow { border: 1.5px solid color-mix(in oklab, var(--bar-accent) 60%, transparent); color: var(--bar-ink); }
+
+/* Per-reading colours: a 30% underline on each reading, full while it is
+   hovered or its panel is open, so the strip stays calm. */
+.bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget) {
+  --ember-reading: var(--theme-ok);
+  position: relative;
+}
+.bar-preset[data-skin="ember"] .bar-ai-reading { --ember-reading: var(--bar-accent); }
+.bar-preset[data-skin="ember"] .bar-system-reading { --ember-reading: var(--theme-bad); }
+.bar-preset[data-skin="ember"]:is([data-side="top"], [data-side="bottom"]) :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)::after {
+  position: absolute;
+  inset-inline: 6px;
+  bottom: 0;
+  height: 1.5px;
+  background: color-mix(in oklab, var(--ember-reading) 30%, transparent);
+  content: "";
+  pointer-events: none;
+}
+.bar-preset[data-skin="ember"][data-hover] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):hover::after,
+.bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::after {
+  background: var(--ember-reading);
+}
+.bar-preset[data-skin="ember"] .bar-device-date { color: var(--bar-accent); text-transform: uppercase; }
+
+/* At the top of a notched display the camera reads as one more segment: a
+   slanted ember block behind it, 10 pt clear either side. */
+.bar-preset[data-skin="ember"][data-notch] .bar-preset-surface::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% + var(--bar-camera-offset) - var(--bar-camera-width) / 2 - 10px);
+  width: calc(var(--bar-camera-width) + 20px);
+  background: #2a1d14;
+  transform: skewX(var(--ember-skew));
+  content: "";
+  pointer-events: none;
+}
+
+/* Monolith's sleeve: at the top of a notched display a black sleeve hangs
+   from the top edge round the camera, the Workspaces split either side of
+   it, ceil(n/2) on the left. It is black in both appearances. */
+.bar-theme-sleeve {
+  --ink: #ecedef;
+  --bar-ink: #ecedef;
+  --bar-ink-muted: rgb(236 237 239 / 52%);
+  position: absolute;
+  top: 0;
+  left: calc(50% + var(--bar-camera-offset));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(var(--bar-camera-width) + 2 * var(--cam-pad, 8px)) minmax(0, 1fr);
+  align-items: center;
+  box-sizing: border-box;
+  height: max(var(--notch-height), 38px);
+  padding-inline: var(--sleeve-pad, 7px);
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(180deg, #000, #06070a);
+  color: var(--bar-ink);
+  transform: translateX(-50%);
+}
+.bar-theme-sleeve .bar-workspace-row:first-child { justify-content: flex-end; }
+.bar-theme-sleeve .bar-workspace-row:nth-child(2) { grid-column: 3; }
+.bar-theme-sleeve .bar-workspace { min-width: 26px; height: 22px; border-radius: 11px; }
+.bar-theme-sleeve :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  border-color: transparent;
+  background: #ecedef;
+  color: #0b0c10;
+}
+.bar-theme-sleeve .bar-workspace[data-showing-elsewhere] { border-color: rgb(236 237 239 / 40%); }
+.bar-theme-sleeve .bar-overflow { border-color: rgb(236 237 239 / 28%); color: #ecedef; }
+.bar-theme-sleeve::before,
+.bar-theme-sleeve::after {
+  position: absolute;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  content: "";
+}
+.bar-theme-sleeve::before { right: 100%; background: radial-gradient(circle at bottom left, transparent 69%, #000 72%); }
+.bar-theme-sleeve::after { left: 100%; background: radial-gradient(circle at bottom right, transparent 69%, #000 72%); }
+/* The wings stop short of the sleeve, not just the camera. */
+.bar-preset[data-skin="monolith"][data-notch]:has(.bar-theme-sleeve) {
+  --camera-clear: calc(var(--bar-camera-width) / 2 + var(--cam-pad, 8px) + var(--sleeve-slots, 3) * 28px + var(--sleeve-pad, 7px) + 16px);
+}
