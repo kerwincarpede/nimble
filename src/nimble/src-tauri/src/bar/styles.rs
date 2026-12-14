@@ -1,6 +1,8 @@
 use serde::Serialize;
 
 use super::bar_presets::{Bar, Edge, Fallback, Length};
+#[cfg(test)]
+use super::bar_presets::Align;
 use super::preset::Preset;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -158,6 +160,25 @@ fn islands_look(_: &Preset) -> Preset {
     }
 }
 
+fn pill_look(_: &Preset) -> Preset {
+    Preset {
+        ink: "light".into(),
+        tint: 76,
+        ptint: 70,
+        shadow: 80,
+        cur: "dot".into(),
+        cap_r: 1600,
+        slot: 2100,
+        slot_h: 2800,
+        slot_r: 1000,
+        size: 1300,
+        weight: 60000,
+        dividers: false,
+        effects: "morph".into(),
+        ..Preset::default()
+    }
+}
+
 fn nimble_template(position: Edge) -> Bar {
     Bar {
         edge: position,
@@ -210,6 +231,17 @@ fn islands_template(position: Edge) -> Bar {
     }
 }
 
+fn pill_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Fit,
+        thickness: 32,
+        margin: 6,
+        radius: 16,
+        ..Bar::default()
+    }
+}
+
 fn nimble_zone(capsule: &str) -> Zone {
     match capsule {
         "frontApp" | "ai" => Zone::Start,
@@ -240,6 +272,10 @@ fn islands_zone(capsule: &str) -> Zone {
     }
 }
 
+fn pill_zone(_: &str) -> Zone {
+    Zone::Centre
+}
+
 fn rail_zone(capsule: &str) -> Zone {
     match capsule {
         "workspaces" => Zone::Start,
@@ -248,7 +284,7 @@ fn rail_zone(capsule: &str) -> Zone {
     }
 }
 
-static SHIPPED: [Style; 5] = [
+static SHIPPED: [Style; 6] = [
     Style {
         id: NIMBLE,
         name: "Nimble",
@@ -324,6 +360,18 @@ static SHIPPED: [Style; 5] = [
         look: islands_look,
         template: islands_template,
         zone: islands_zone,
+    },
+    Style {
+        id: "pill",
+        name: "Pill",
+        blurb: "One small pill",
+        renderer: Renderer::Surface,
+        positions: &[Edge::Top, Edge::Bottom],
+        default_position: Edge::Top,
+        default_capsules: &["workspaces", "clock", "ai"],
+        look: pill_look,
+        template: pill_template,
+        zone: pill_zone,
     },
 ];
 
@@ -406,7 +454,7 @@ mod tests {
     #[test]
     fn shipped_presets_have_unique_ids_and_offer_their_default_position() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
-        assert_eq!(ids, ["nimble", "strip", "rail", "card", "islands"]);
+        assert_eq!(ids, ["nimble", "strip", "rail", "card", "islands", "pill"]);
         for style in shipped() {
             assert!(style.offers(style.default_position), "{}", style.id);
             assert!(!style.blurb.is_empty());
@@ -475,6 +523,36 @@ mod tests {
         assert_eq!(bar.end, ["cpu", "memory", "ai", "battery", "volume"]);
         assert!(!islands.shows_by_default("ai"), "AI usage stays opt-in");
         assert!(!islands.shows_by_default("battery"));
+    }
+
+    #[test]
+    fn pill_is_one_small_dark_glass_pill_fitted_to_its_content() {
+        let pill = get("pill").unwrap();
+        assert_eq!(
+            (pill.name, pill.blurb, pill.renderer),
+            ("Pill", "One small pill", Renderer::Surface)
+        );
+        assert_eq!(pill.positions, [Edge::Top, Edge::Bottom]);
+        assert_eq!(pill.default_position, Edge::Top);
+        assert_eq!(pill.default_capsules, ["workspaces", "clock", "ai"]);
+        let look = pill.look(&Preset::default());
+        assert_eq!(
+            (look.theme.as_str(), look.ink.as_str(), look.cur.as_str()),
+            ("glass", "light", "dot"),
+            "dark glass, light text, a dot under the current number"
+        );
+        assert!(look.tint >= 70, "dark glass that reads over any wallpaper");
+        assert_eq!((look.size, look.weight), (1300, 60000), "Geist 13/600");
+        assert_eq!(look.effects, "morph");
+        assert!(!look.dividers);
+        let bar = pill.bar(Edge::Bottom, &all());
+        assert_eq!(
+            (bar.edge, bar.length, bar.align, bar.thickness, bar.radius),
+            (Edge::Bottom, Length::Fit, Align::Centre, 32, 16),
+            "centred, 32 pt, full pill corners"
+        );
+        assert!(bar.start.is_empty() && bar.end.is_empty(), "everything is in the pill");
+        assert_eq!(bar.centre.len(), CAPSULES.len());
     }
 
     #[test]
@@ -589,7 +667,10 @@ mod tests {
             alias("islands").map(|(s, p)| (s.id, p)),
             Some(("islands", Edge::Top))
         );
-        assert!(alias("centre-pill").is_none(), "Pill has not shipped yet");
+        assert_eq!(
+            alias("centre-pill").map(|(s, p)| (s.id, p)),
+            Some(("pill", Edge::Top))
+        );
         assert!(is_reserved("islands") && is_reserved("card"));
         assert!(alias("studio").is_none());
         assert!(!is_reserved("studio"));

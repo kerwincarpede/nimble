@@ -1326,8 +1326,15 @@ mod tests {
         let wide = resolved(&bar, &catalogue, json!({}), kind, (5120.0, 1440.0));
         assert_eq!(
             named(&wide),
+            ("pill".into(), Edge::Top, false),
+            "the old Centre pill is Pill at the top"
+        );
+        bar.rules.ultrawide = "neon".into();
+        let wide = resolved(&bar, &catalogue, json!({}), kind, (5120.0, 1440.0));
+        assert_eq!(
+            named(&wide),
             ("rail".into(), Edge::Outer, false),
-            "Pill has not shipped, so the external rule applies"
+            "an unknown preset falls through to the external rule"
         );
         bar.rules.external = "strip:bottom".into();
         let strip = resolved(&bar, &catalogue, json!({}), kind, size);
@@ -1384,8 +1391,13 @@ mod tests {
         );
         assert_eq!(
             pick(json!({"preset": "centre-pill", "layout": ""})),
+            ("pill".into(), Edge::Top, true),
+            "the old Centre pill is Pill at the top"
+        );
+        assert_eq!(
+            pick(json!({"preset": "neon", "layout": ""})),
             ("nimble".into(), Edge::Top, false),
-            "a preset that has not shipped follows the default"
+            "a preset that does not exist follows the default"
         );
         assert_eq!(
             pick(json!({"preset": "bottom-bar"})),
@@ -1837,7 +1849,7 @@ mod tests {
         let ids: Vec<_> = all.iter().map(|summary| summary.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["nimble", "strip", "rail", "card", "islands", "studio"]
+            ["nimble", "strip", "rail", "card", "islands", "pill", "studio"]
         );
         let value = serde_json::to_value(&all[2]).unwrap();
         assert_eq!(value["positions"], json!(["left", "right", "outer"]));
@@ -1848,7 +1860,10 @@ mod tests {
         let card = serde_json::to_value(&all[3]).unwrap();
         assert_eq!(card["positions"], json!(["top", "bottom"]));
         assert_eq!(card["blurb"], "One floating glass card");
-        let studio = serde_json::to_value(&all[5]).unwrap();
+        let pill = serde_json::to_value(&all[5]).unwrap();
+        assert_eq!(pill["blurb"], "One small pill");
+        assert_eq!(pill["defaultPosition"], "top");
+        let studio = serde_json::to_value(&all[6]).unwrap();
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
@@ -1900,7 +1915,11 @@ mod tests {
             assert_eq!(parts.bars[0].display.layout, "capsules");
             assert_eq!(parts.bars[0].display.bar_preset, "nimble");
             let ids: Vec<_> = parts.previews.keys().map(String::as_str).collect();
-            assert_eq!(ids, ["card", "islands", "nimble", "rail", "strip"], "{id}");
+            assert_eq!(
+                ids,
+                ["card", "islands", "nimble", "pill", "rail", "strip"],
+                "{id}"
+            );
             assert!(parts.previews.values().all(|bars| !bars.is_empty()), "{id}");
             assert!(parts.size[0] > 0.0 && parts.size[1] > 0.0);
         }

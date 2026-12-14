@@ -330,13 +330,31 @@ impl Shape {
             zone.iter().map(|id| window_id(id).to_owned()).collect()
         };
         let at_camera = notch_height > 0.0 && side == Side::Top;
-        let (centre, end) = if at_camera {
+        let (start, centre, end) = if at_camera && bar.length == Length::Fit {
+            // A pill wraps the camera: its first half to the left, the rest to
+            // the right.
+            let centre = ids(&bar.centre);
+            let left = (centre.len() / 2).max(1).min(centre.len());
             (
+                ids(&bar.start)
+                    .into_iter()
+                    .chain(centre[..left].iter().cloned())
+                    .collect(),
+                Vec::new(),
+                centre[left..]
+                    .iter()
+                    .cloned()
+                    .chain(ids(&bar.end))
+                    .collect(),
+            )
+        } else if at_camera {
+            (
+                ids(&bar.start),
                 Vec::new(),
                 ids(&bar.centre).into_iter().chain(ids(&bar.end)).collect(),
             )
         } else {
-            (ids(&bar.centre), ids(&bar.end))
+            (ids(&bar.start), ids(&bar.centre), ids(&bar.end))
         };
         // Whole points: a camera is never taller than a few dozen.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -370,7 +388,7 @@ impl Shape {
             } else {
                 bar_presets::Finish::Plain
             },
-            start: ids(&bar.start),
+            start,
             centre,
             end,
         })
@@ -1331,6 +1349,38 @@ mod tests {
             assert_eq!(shape.side, "bottom", "{id}");
             assert_eq!(bottom.display.layout, Layout::Bottom.name());
         }
+    }
+
+    #[test]
+    fn pill_on_a_notched_display_wraps_the_camera_with_its_capsules_either_side() {
+        let mut saved = owner_settings();
+        let macbook = saved.displays.get_mut(MACBOOK).unwrap();
+        macbook.preset = Some("pill".into());
+        macbook.layout.clear();
+        macbook.widgets.clear();
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let screen = screen_of(&screens, MACBOOK);
+        let shape = screen.display.shape.clone().unwrap();
+        assert_eq!((shape.side, shape.length), ("top", Length::Fit));
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(shape.start, ["workspaces"], "Workspaces left of the camera");
+        assert_eq!(
+            shape.end,
+            styles::drawn(&["clock", "ai"]),
+            "the rest to its right"
+        );
+        assert_eq!(screen.display.layout, Layout::Capsules.name());
+
+        saved.displays.get_mut(MACBOOK).unwrap().position = Some("bottom".into());
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let bottom = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
+        assert_eq!(bottom.side, "bottom");
+        assert_eq!(
+            bottom.centre,
+            styles::drawn(&["workspaces", "clock", "ai"]),
+            "one pill at the bottom, away from the camera"
+        );
+        assert!(bottom.start.is_empty() && bottom.end.is_empty());
     }
 
     #[test]
