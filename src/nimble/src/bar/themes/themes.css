@@ -308,7 +308,9 @@
   height: auto;
   transform: none;
 }
-.bar-preset[data-skin="ember"] .bar-device-date { color: var(--bar-accent); text-transform: uppercase; }
+/* The date takes the prototype's text amber, which is the warn tone, so it
+   reads on the clock's lighter segment in both appearances. */
+.bar-preset[data-skin="ember"] .bar-device-date { color: var(--theme-warn); text-transform: uppercase; }
 
 /* At the top of a notched display the Workspace segment breaks round the
    camera, its halves' slanted ends facing it, 10 pt clear either side. */
@@ -346,10 +348,13 @@
 }
 .bar-theme-sleeve .bar-workspace-row:first-child { justify-content: flex-end; }
 .bar-theme-sleeve .bar-workspace-row:nth-child(2) { grid-column: 3; }
-.bar-theme-sleeve :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+/* The sleeve is black whatever the wallpaper, so its current Workspace keeps
+   gemini-monolith's dark-sleeve pill: this outranks Monolith's light-ink
+   current-slot rules above. */
+.workspace-bar.bar-preset[data-skin="monolith"][data-side][data-marker] .bar-theme-sleeve :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
   border-color: transparent;
-  background: #ecedef;
-  color: #0b0c10;
+  background: #f4f5f8;
+  color: #090a0d;
 }
 .bar-theme-sleeve .bar-workspace[data-showing-elsewhere] { border-color: rgb(236 237 239 / 40%); }
 .bar-theme-sleeve .bar-overflow { border-color: rgb(236 237 239 / 28%); color: #ecedef; }

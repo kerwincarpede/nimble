@@ -98,6 +98,36 @@ describe("Bar ink and the chosen wallpaper", () => {
     }
   });
 
+  it("draws Ember's date in the theme's text amber, which reads on the clock segment in both appearances", () => {
+    const removeCss = applyCss("src/bar/themes/themes.css");
+    try {
+      for (const appearance of ["light", "dark"] as const) {
+        const date = main(bar("ember"), appearance).querySelector(".bar-device-date")!;
+        expect(date).not.toBeNull();
+        expect(getComputedStyle(date).color).toBe("var(--theme-warn)");
+      }
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("keeps the dark-sleeve current Workspace on Monolith's black sleeve under a light wallpaper", () => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      for (const appearance of ["light", "dark"] as const) {
+        const state = bar("monolith");
+        state.display = { ...state.display, notchWidth: 180, notchHeight: 32 };
+        const sleeve = main(state, appearance).querySelector(".bar-theme-sleeve")!;
+        expect(sleeve).not.toBeNull();
+        const current = getComputedStyle(sleeve.querySelector(".bar-slot[aria-current]")!);
+        expect(current.backgroundColor.replace(/\s/g, "")).toBe("rgb(244,245,248)");
+        expect(current.color.replace(/\s/g, "")).toBe("rgb(9,10,13)");
+      }
+    } finally {
+      removeCss();
+    }
+  });
+
   it("sets the same tokens for a light wallpaper as for a light system, and as the dark default", () => {
     const css = readFileSync("src/bar/themes/themes.css", "utf8");
     const tokens = (block: string) => [...block.matchAll(/(--[\w-]+):/g)].map((m) => m[1]).sort();
