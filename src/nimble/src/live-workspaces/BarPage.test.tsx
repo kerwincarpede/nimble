@@ -406,6 +406,40 @@ describe("the Workspace bar page", () => {
     await waitFor(async () => expect(within(await capsules(MACBOOK.name)).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Left", "Right"]));
   });
 
+  it("keeps each preset's own arrangement on a display when switching presets and back", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    open({ kind: "bar", display: HISENSE.id });
+    const group = await presets(HISENSE.name);
+    await user.click(within(group).getByRole("radio", { name: "Strip" }));
+    await waitFor(async () => expect(within(await capsules(HISENSE.name)).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Left", "Centre", "Right"]));
+    const shows = await capsules(HISENSE.name);
+    within(shows).getByRole("button", { name: "Move Clock" }).focus();
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    await waitFor(() => expect(bar.setup().displays[1].shows?.strip?.find(({ id }) => id === "clock")?.zone).toBe("start"));
+    expect(bar.setup().displays[1].widgets).toBeUndefined();
+    await user.click(within(group).getByRole("radio", { name: "Nimble" }));
+    await waitFor(() => expect(names(column(shows, "Right"))).toContain("Clock"));
+    await user.click(within(group).getByRole("radio", { name: "Strip" }));
+    await waitFor(() => expect(names(column(shows, "Left"))).toContain("Clock"));
+  });
+
+  it("brings back the previous preset with its own capsules when a choice is undone", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    open();
+    const group = await presets(MACBOOK.name);
+    await user.click(within(group).getByRole("radio", { name: "Pill" }));
+    expect(await screen.findByText(`${MACBOOK.name} uses Pill.`)).toBeInTheDocument();
+    const shows = await capsules(MACBOOK.name);
+    await waitFor(() => expect(within(shows).getAllByRole("switch").filter((control) => (control as HTMLInputElement).checked || control.getAttribute("aria-checked") === "true")
+      .map((control) => control.getAttribute("aria-label"))).toEqual(["Workspaces", "Clock", "AI usage"].map((name) => `Show ${name} on ${MACBOOK.name}`)));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(bar.setup().displays[0].own?.preset).toBe("nimble"));
+    expect(bar.setup().displays[0].widgets).toEqual(MACBOOK.widgets);
+    await waitFor(() => expect(names(column(shows, "Right"))).toEqual(["CPU", "Memory", "Battery", "Volume", "Clock"]));
+  });
+
   it("stacks Preset, What shows and Layout changes in one column, with no cards side by side", async () => {
     backend(ownerSetup());
     open();

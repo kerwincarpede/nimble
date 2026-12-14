@@ -91,6 +91,7 @@ export interface FakeDisplay {
   kind: DisplayKind;
   own?: { preset: string; position?: BarPosition };
   widgets?: FakeWidget[];
+  shows?: Record<string, FakeWidget[]>;
 }
 
 export interface FakeWidget {
@@ -218,8 +219,20 @@ function zonesFor(style: FakeStyle, zones: CapsuleZone[], id: CapsuleId, notched
   return zones.filter((zone) => zone !== "centre" || style.summary.id !== "nimble" || !notched || id === "workspaces");
 }
 
+function listFor(display: FakeDisplay | undefined, preset: string): FakeWidget[] | undefined {
+  return preset === "nimble" ? display?.widgets : display?.shows?.[preset];
+}
+
+function withList(display: FakeDisplay, preset: string, list: FakeWidget[] | undefined): FakeDisplay {
+  if (preset === "nimble") return { ...display, widgets: list };
+  const shows = { ...display.shows };
+  if (list) shows[preset] = list;
+  else delete shows[preset];
+  return { ...display, shows };
+}
+
 function whatShows(display: FakeDisplay | undefined, style: FakeStyle, place: { notched: boolean; side: BarSide }, capsules: CapsuleId[] = CAPSULES, aiConfigured = false): FakeWhatShows[] {
-  const own: FakeWidget[] = display?.widgets ?? style.summary.defaultCapsules.map((id) => ({ id, enabled: true }));
+  const own: FakeWidget[] = listFor(display, style.summary.id) ?? style.summary.defaultCapsules.map((id) => ({ id, enabled: true }));
   const listed = withAi(own, aiConfigured).filter(({ id }) => capsules.includes(id));
   const rest: FakeWidget[] = capsules.filter((id) => !listed.some((entry) => entry.id === id))
     .map((id) => ({ id, enabled: style.summary.defaultCapsules.includes(id) }));
@@ -320,7 +333,7 @@ function displayStatus(setup: FakeBarSettings, display: FakeDisplay): FakeDispla
     defaultChoice: rule,
     zones: zonesOf(style, place.notched, place.side),
     whatShows: shows,
-    whatShowsDiffers: !!display.widgets && enabled !== defaults,
+    whatShowsDiffers: !!listFor(display, style.summary.id) && enabled !== defaults,
     fallback: lands && position !== "top" ? `This desktop shows the Workspace bar only at the top, so this display uses ${lands} at the top.` : undefined,
     bars: barsFor(setup, display, style.summary.id, position),
     previews: Object.fromEntries(stylesOf(setup).map(({ summary }) => [
@@ -364,8 +377,9 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
       if (preset === "") edited = { ...edited, own: undefined };
       else if (preset !== undefined) edited = { ...edited, own: { preset } };
       if (position !== undefined) edited = { ...edited, own: { preset: edited.own?.preset ?? chosen(next, edited).style.summary.id, position } };
-      if (widgets) edited = { ...edited, widgets };
-      if (resetWidgets) edited = { ...edited, widgets: undefined };
+      const using = chosen(next, edited).style.summary.id;
+      if (widgets) edited = withList(edited, using, widgets);
+      if (resetWidgets) edited = withList(edited, using, undefined);
       return edited;
     });
   }
