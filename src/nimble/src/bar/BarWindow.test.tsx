@@ -1572,6 +1572,25 @@ describe("Capsule motion", () => {
     expect(animate).not.toHaveBeenCalled();
   });
 
+  it("glides a Rail preset's marker down its column", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const base = displayState(4, false, "rail-left", [{ id: "workspaces", enabled: true }]);
+    const state: BarState = {
+      ...base,
+      display: {
+        ...base.display,
+        shape: { side: "left", length: "full", thickness: 44, margin: 0, radius: 0, align: "centre", finish: "plain", start: ["workspaces"], centre: [], end: [] },
+      },
+    };
+    mockCommands({ bar_state: () => state });
+    render(<BarWindow />);
+    await screen.findByRole("button", { name: "Workspace Code" });
+    const moved = { ...state, revision: 2, workspaces: { ...state.workspaces, rows: state.workspaces.rows.map((row) => ({ ...row, showing: row.name === "1", displayId: row.name === "1" ? "local" : row.displayId })) } };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(7, 100, 30, 28));
+    await act(() => emit(BAR_STATE_EVENT, moved));
+    expect(animate).toHaveBeenCalledWith([{ transform: "translateY(-100px)" }, { transform: "none" }], expect.objectContaining({ duration: 210 }));
+  });
+
   it("runs the notch sweep the way the marker went, and leaves it out when Notch sweep is off", async () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     const state = displayState(4);

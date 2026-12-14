@@ -13,7 +13,8 @@ function canAnimate(element: Element | null | undefined): element is HTMLElement
   return Boolean(element) && !reducedMotion() && typeof Element.prototype.animate === "function";
 }
 
-export function useMarkerGlide(root: RefObject<HTMLElement | null>, current: string | null, enabled: boolean, speed: number, sweep = false) {
+/** Glides the current Workspace's marker from its old slot: across a top or bottom bar, down or up a side bar. */
+export function useMarkerGlide(root: RefObject<HTMLElement | null>, current: string | null, enabled: boolean, speed: number, sweep = false, axis: "x" | "y" = "x") {
   const last = useRef<DOMRect | null>(null);
   useLayoutEffect(() => {
     const marker = root.current?.querySelector<HTMLElement>("nav [aria-current]");
@@ -21,22 +22,22 @@ export function useMarkerGlide(root: RefObject<HTMLElement | null>, current: str
     const before = last.current;
     last.current = now;
     if (!enabled || !before || !now || !canAnimate(marker)) return;
-    const dx = before.left - now.left;
-    if (Math.abs(dx) < 0.5) return;
-    marker.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], {
+    const distance = axis === "y" ? before.top - now.top : before.left - now.left;
+    if (Math.abs(distance) < 0.5) return;
+    marker.animate([{ transform: axis === "y" ? `translateY(${distance}px)` : `translateX(${distance}px)` }, { transform: "none" }], {
       duration: BASE_MS.fast * speed,
       easing: MOVE_EASE,
     });
-    const light = sweep ? root.current?.querySelector<HTMLElement>(".bar-sweep > i") : null;
+    const light = sweep && axis === "x" ? root.current?.querySelector<HTMLElement>(".bar-sweep > i") : null;
     if (light) {
-      const [from, to] = dx > 0 ? ["250%", "-100%"] : ["-100%", "250%"];
+      const [from, to] = distance > 0 ? ["250%", "-100%"] : ["-100%", "250%"];
       light.animate([
         { transform: `translateX(${from})`, opacity: 0 },
         { opacity: 1, offset: 0.4 },
         { transform: `translateX(${to})`, opacity: 0 },
       ], { duration: BASE_MS.base * speed, easing: MOVE_EASE });
     }
-  }, [root, current, enabled, speed, sweep]);
+  }, [root, current, enabled, speed, sweep, axis]);
 }
 
 export const PANEL_MOVING = "bar-panel-moving";
@@ -85,12 +86,16 @@ function announce(element: HTMLElement) {
 
 export const MOTION_EVENT = "bar:motion";
 
+/** The inset a closing panel shrinks to: back towards the bar on its edge. */
+const CLOSED: Record<string, string> = { top: "0 0 70% 0", bottom: "70% 0 0 0", left: "0 70% 0 0", right: "0 0 0 70%" };
+
 export function closeIntoCapsule(bar: HTMLElement | null, speed: number): Promise<void> | null {
   const panel = bar?.querySelector<HTMLElement>(".bar-panel");
   if (!canAnimate(panel)) return null;
+  const towards = CLOSED[bar?.getAttribute("data-side") ?? "top"] ?? CLOSED.top;
   const animation = panel.animate([
     { opacity: 1, transform: "none", clipPath: "inset(0 0 0 0 round var(--panel-r, 16px))" },
-    { opacity: 0, transform: "scale(.92)", clipPath: "inset(0 0 70% 0 round var(--panel-r, 16px))" },
+    { opacity: 0, transform: "scale(.92)", clipPath: `inset(${towards} round var(--panel-r, 16px))` },
   ], { duration: BASE_MS.fast * speed, easing: "cubic-bezier(.3, .7, .1, 1)", fill: "forwards" });
   holdGlass(panel, animation);
   announce(panel);

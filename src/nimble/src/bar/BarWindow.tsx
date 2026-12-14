@@ -95,7 +95,8 @@ function Bar() {
   const active = presetValues(state?.display.preset);
   const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
   const failure = failed?.workspace === currentName ? failed.message : null;
-  const capsuleMotion = state?.display.layout === "capsules" || state?.display.layout === "notch-tab";
+  const capsuleMotion = state?.display.layout === "capsules" || state?.display.layout === "notch-tab" || Boolean(state?.display.shape);
+  const glideAxis = state?.display.shape?.side === "left" || state?.display.shape?.side === "right" ? "y" : "x";
   const paired = state?.display.layout === "notch-tab" || state?.display.layout === "rail-left" || state?.display.layout === "rail-right";
   const panelSession = panel?.session ?? null;
   const [pointerSession, setPointerSession] = useState<number | null | undefined>(undefined);
@@ -388,7 +389,7 @@ function Bar() {
   }, []);
 
   useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null);
-  useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep);
+  useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep, glideAxis);
 
   const [isTabWindow] = useState(() => getCurrentWindow().label.endsWith("-tab"));
   const activeState = state && !parked ? state : null;
