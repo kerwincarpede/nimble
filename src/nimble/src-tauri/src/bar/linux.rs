@@ -813,9 +813,11 @@ mod tests {
 
     #[test]
     fn side_by_side_displays_get_outer_rails_that_reserve_their_own_sides() {
+        let mut rails = BarSettings::default();
+        rails.rules.external = "rail".into();
         let zones = zones(
             &[monitor("DP-1", 0.0, 0.0), monitor("DP-2", 1920.0, 0.0)],
-            BarSettings::default(),
+            rails,
         );
         assert_eq!(zones, [(Edge::Left, 52), (Edge::Right, 52)]);
     }
