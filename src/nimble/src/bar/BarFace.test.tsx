@@ -1,7 +1,9 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
+import { applyCss } from "../test/css";
 import { mockCommands } from "../test/mockCommands";
+import { glassSelector } from "./glass";
 import { usage } from "./ai-usage/fixtures";
 import type { BarState } from "./api";
 import { BarFace } from "./BarFace";
@@ -31,6 +33,24 @@ function ownerState(): BarState {
       })),
     },
   };
+}
+
+/** Every element's tag, classes, data attributes, glass and computed motion, one per line. */
+function drawing(element: Element, glass: Set<Element>, depth = 0): string {
+  const data = Array.from(element.attributes)
+    .filter(({ name }) => name.startsWith("data-") || name === "aria-current" || (depth === 0 && name === "style"))
+    .map(({ name, value }) => `${name}=${value}`)
+    .sort();
+  const style = getComputedStyle(element);
+  const motion = [style.animation && `animation: ${style.animation}`, style.transition && `transition: ${style.transition}`]
+    .filter(Boolean);
+  const line = [
+    `${"  ".repeat(depth)}${element.tagName.toLowerCase()}${Array.from(element.classList, (name) => `.${name}`).join("")}`,
+    ...data.map((attribute) => `[${attribute}]`),
+    glass.has(element) ? "{glass}" : "",
+    ...motion.map((rule) => `{${rule}}`),
+  ].filter(Boolean).join(" ");
+  return [line, ...Array.from(element.children, (child) => drawing(child, glass, depth + 1))].join("\n");
 }
 
 const capsules = (side: Element) => Array.from(side.querySelectorAll(".bar-cap"), (capsule) =>
@@ -76,6 +96,32 @@ describe("Bar face", () => {
       ["Let the display sleep", "Battery", "Volume"],
       ["Clock"],
     ]);
+  });
+
+  it.each([
+    ["notched capsules", { layout: "capsules" }],
+    ["capsules without a notch", { layout: "capsules", notchWidth: 0, notchHeight: 0 }],
+    ["notch tab", { layout: "notch-tab", notchWidth: 0, notchHeight: 0 }],
+    ["left rail", { layout: "rail-left", notchWidth: 0, notchHeight: 0 }],
+    ["right rail", { layout: "rail-right", notchWidth: 0, notchHeight: 0 }],
+    ["full", { layout: "full" }],
+    ["bottom", { layout: "bottom", notchWidth: 0, notchHeight: 0 }],
+  ] as const)("keeps Nimble's %s markup, motion and glass exactly as it was", (_, change) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");
+    try {
+      const state = ownerState();
+      const { container } = render(
+        <SampleReadings>
+          <BarFace state={{ ...state, display: { ...state.display, ...change } }}
+            detail={<section className="bar-panel" role="dialog" aria-label="Panel" />} />
+        </SampleReadings>,
+      );
+      const bar = container.querySelector("main")!;
+      const glass = new Set(bar.querySelectorAll(glassSelector("glass", "black")));
+      expect(drawing(bar, glass)).toMatchSnapshot();
+    } finally {
+      removeCss();
+    }
   });
 
   it("draws sample readings without asking the backend for anything", () => {
