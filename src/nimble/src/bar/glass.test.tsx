@@ -1,8 +1,12 @@
-import { act, render } from "@testing-library/react";
+import { mockWindows } from "@tauri-apps/api/mocks";
+import { act, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mockCommands } from "../test/mockCommands";
+import type { BarState } from "./api";
 import { MOTION_EVENT } from "./barMotion";
+import BarWindow from "./BarWindow";
+import { DEFAULT_PRESET, storedPreset } from "./preset";
 import { animating, clipInsets, glassRects, glassSelector, sameGlassRects, useGlass } from "./glass";
 
 let frames: FrameRequestCallback[] = [];
@@ -21,7 +25,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 it("asks for glass behind capsules and panels under Glass, and the sleeve when it is glass", () => {
-  expect(glassSelector("glass", "black")).toBe(".bar-cap, .bar-panel");
+  expect(glassSelector("glass", "black")).toBe(".bar-cap:not(.bar-preset .bar-cap), .bar-panel, .bar-preset-surface, .bar-preset-island");
   expect(glassSelector("black", "glass")).toBe(".bar-capsules .bar-centre");
   expect(glassSelector("black", "black")).toBe(":not(*)");
 });
@@ -155,4 +159,43 @@ it("ignores interior slot animations, skips target requery on style-only mutatio
   await act(async () => {});
   await flush();
   expect(querySpy).not.toHaveBeenCalled();
+});
+
+it("puts glass behind a preset bar's surface and islands, and not behind the flat capsules on them", () => {
+  const root = document.createElement("main");
+  root.className = "workspace-bar bar-preset";
+  root.innerHTML = '<div class="bar-preset-island"><div class="bar-cap"></div></div><div class="bar-preset-island"></div>';
+  document.body.append(root);
+  const [first, second] = root.querySelectorAll<HTMLElement>(".bar-preset-island");
+  first.getBoundingClientRect = () => new DOMRect(8, 8, 300, 34);
+  second.getBoundingClientRect = () => new DOMRect(1200, 8, 200, 34);
+  root.querySelector<HTMLElement>(".bar-cap")!.getBoundingClientRect = () => new DOMRect(20, 12, 80, 26);
+  expect(glassRects(root, "glass", "black").map(({ x, width }) => [x, width])).toEqual([[8, 300], [1200, 200]]);
+  expect(glassRects(root, "black", "black")).toEqual([]);
+  root.remove();
+});
+
+it("reports a Card bar's surface to the native glass", async () => {
+  mockWindows("bar-local");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.matches(".bar-preset-surface") ? new DOMRect(8, 8, 1496, 36) : new DOMRect(0, 0, 0, 0);
+  });
+  const card: BarState = {
+    revision: 1,
+    frontApp: null,
+    panel: null,
+    workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", focused: true, showing: true, windows: 1 }] },
+    display: {
+      id: "local", notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: "capsules", narrow: false,
+      widgets: [{ id: "workspaces", enabled: true }],
+      preset: storedPreset({ ...DEFAULT_PRESET, theme: "glass", tint: 0.45, cur: "ring", capR: 12 }),
+      shape: { side: "top", length: "floating", thickness: 36, margin: 8, radius: 12, align: "centre", finish: "plain", start: ["workspaces"], centre: [], end: [] },
+    },
+  };
+  const calls = mockCommands({ bar_state: () => card, bar_glass_update: () => null });
+  render(<BarWindow />);
+  await screen.findByRole("button", { name: "Workspace Code" });
+  await flush();
+  const rects = calls.filter(({ cmd }) => cmd === "bar_glass_update").map(({ payload }) => (payload as { rects: unknown[] }).rects);
+  expect(rects.at(-1)).toEqual([{ x: 8, y: 8, width: 1496, height: 36, radius: 0, topRadius: 0, alpha: 1 }]);
 });
