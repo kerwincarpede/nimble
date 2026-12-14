@@ -14,6 +14,7 @@ import WorkspacesPage from "./WorkspacesPage";
 const STATUS = owner as unknown as BarSettingsStatus;
 const MAC: Host = { platform: "macos", wayland: false };
 const [MACBOOK, HISENSE] = STATUS.displays;
+const PRESET_NAMES = STATUS.presets.map(({ name }) => name);
 
 function serve() {
   const snapshot: WorkspaceSnapshot = {
@@ -57,7 +58,8 @@ describe("the Workspace bar page with the backend's status for the owner's displ
     expect(switches.map((control) => control.getAttribute("aria-label"))).toEqual(
       ["Front app", "AI usage", "Workspaces", "CPU", "Memory", "Battery", "Volume", "Clock"].map((name) => `Show ${name} on ${MACBOOK.name}`));
     for (const control of switches) expect(control).toBeChecked();
-    for (const name of ["Nimble", "Strip", "Rail"]) {
+    expect(PRESET_NAMES.length).toBeGreaterThan(0);
+    for (const name of PRESET_NAMES) {
       const tile = within(macbook).getByRole("radio", { name });
       expect(tile.querySelector("main.workspace-bar"), name).not.toBeNull();
     }
@@ -65,7 +67,7 @@ describe("the Workspace bar page with the backend's status for the owner's displ
     const hisense = await presets(HISENSE.name);
     expect(within(hisense).getByRole("radio", { name: "Use the default · Nimble, Top" })).toBeChecked();
     expect(within(hisense).getByRole("radio", { name: "Nimble" })).not.toBeChecked();
-    for (const name of ["Nimble", "Strip", "Rail"]) {
+    for (const name of PRESET_NAMES) {
       expect(within(hisense).getByRole("radio", { name }).querySelector("main.workspace-bar"), name).not.toBeNull();
     }
   });
