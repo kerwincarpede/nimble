@@ -1,0 +1,665 @@
+/* The twelve designs. Each sets its tokens for a dark desktop, then for a
+   light one, then adds the touches that give it its character. */
+
+/* ================================================================ Graphite */
+.d-graphite {
+  --f: "Geist", system-ui, sans-serif; --fs: 12.5px; --fw: 500;
+  --ink: #edeef0; --ink2: #9a9ea7; --ink3: #6b707a;
+  --surface: rgb(22 23 27 / .55);
+  --bf: blur(24px) saturate(1.4);
+  --surface-shadow: inset 0 0 0 .5px rgb(255 255 255 / .11), inset 0 1px 0 rgb(255 255 255 / .05);
+  --th: 32px; --inset: 3px; --edge: 8px; --cap-h: 26px; --cap-r: 8px; --cap-pad: 2px; --cap-gap: 6px;
+  --rd-h: 22px; --rd-pad: 7px; --rd-r: 6px; --rd-gap: 6px; --ic: 14px; --ggap: 3px;
+  --app-w: auto;
+  --notch-w: 180px; --sleeve: #000; --sleeve-r: 10px; --flare: 6px; --ear-r-w: 121px; --ear-r-w-tab: 64px;
+  --slot-w: 22px; --slot-h: 32px; --slot-r: 6px; --tile-y: 5px;
+  --ws-cur: #0b0c0e; --ws-occ: #d4d6db; --ws-emp: #5a5e66; --mark: #fff;
+  --od-o: 1; --od-b: 7px;
+  --panel-bg: rgb(24 25 29 / .84); --panel-r: 12px; --panel-accent: #eceef1; --panel-on-accent: #0b0c0e;
+  --win-r: 10px; --win-focus: rgb(255 255 255 / .3);
+}
+.d-graphite[data-mode="light"] {
+  --ink: #121418; --ink2: #5b606a; --ink3: #8f949d;
+  --surface: rgb(255 255 255 / .62);
+  --surface-shadow: inset 0 0 0 .5px rgb(0 0 0 / .08), inset 0 1px 0 rgb(255 255 255 / .7), 0 1px 2px rgb(0 0 0 / .04);
+  --panel-bg: rgb(250 250 251 / .88); --panel-accent: #121418; --panel-on-accent: #fff;
+  --win-focus: rgb(0 0 0 / .24);
+}
+/* The sleeve is black on every desktop, so it keeps light ink. */
+.d-graphite .sleeve { --ink: #eceef1; --ink2: #9a9ea7; --hover: rgb(255 255 255 / .09); --ws-occ: #d4d6db; --ws-emp: #5a5e66; color: var(--ink); }
+.d-graphite .L-nimble .z-right .grp:first-of-type .rd + .rd::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--ink);
+  opacity: .22;
+}
+.d-graphite .app-ic { color: var(--ink); }
+.d-graphite .ws-name-t { font-weight: 500; }
+/* Slots, readings and the front app run to the top of the screen, so a
+   pointer thrown at the edge still lands; the tiles stay drawn at 22 px. */
+.d-graphite .ws-mark::before { inset: 5px 0; }
+.d-graphite { --hit-y: 5px; }
+.d-graphite .L-nimble[data-variant="tab"] .ws-name { width: 100%; justify-content: center; }
+/* The name sits in the middle of its ear, balancing the five figures. */
+.d-graphite .ear-r .ws-name { width: 100%; justify-content: center; }
+
+/* ================================================================= Aurora */
+.d-aurora {
+  --f: "Geist", system-ui, sans-serif; --fs: 12.5px; --fw: 500;
+  --ink: #f1f2fa; --ink2: #a8adc8; --ink3: #6c7392;
+  --surface: linear-gradient(180deg, rgb(26 29 56 / .64), rgb(14 16 34 / .58));
+  --bf: blur(30px) saturate(1.8);
+  --surface-shadow: inset 0 1px 0 rgb(255 255 255 / .14), inset 0 0 0 1px rgb(255 255 255 / .07), 0 6px 18px -8px rgb(0 0 0 / .45);
+  --hover: rgb(255 255 255 / .09); --hover-2: rgb(255 255 255 / .14);
+  --th: 32px; --inset: 2px; --edge: 10px; --cap-h: 28px; --cap-r: 14px; --cap-pad: 3px; --cap-gap: 6px;
+  --rd-h: 22px; --rd-pad: 8px; --rd-r: 11px; --rd-gap: 6px; --ic: 14px; --ggap: 0px;
+  --app-w: auto; --fw-strong: 600;
+  --notch-w: 180px; --sleeve: #000; --sleeve-r: 12px; --flare: 8px; --ear-r-w: 121px; --ear-r-w-tab: 84px;
+  --slot-w: 22px; --slot-h: 32px; --slot-r: 11px; --tile-y: 5px; --ws-ic: 14px; --cd: 260ms; --hit-y: 5px;
+  --ws-cur: #0a0b17; --ws-emp: rgb(241 242 250 / .3);
+  --mark: var(--hue);
+  --bolt-c: #a3e635;
+  --focus: #b6c2ff;
+  --panel-bg: rgb(16 18 38 / .86); --panel-r: 16px; --panel-accent: var(--hue); --panel-on-accent: #0a0b17;
+  --panel-shadow: 0 0 0 1px rgb(255 255 255 / .08), inset 0 1px 0 rgb(255 255 255 / .1), 0 24px 50px -18px rgb(0 0 0 / .75);
+  --w-bg: #0d1021; --w-bar: #12152c; --w-ph: #22264a; --w-ph2: #191c38; --win-r: 12px; --win-focus: var(--hue);
+  --c-a: #a3b1ff; --c-g: #7ff0c8; --c-m: #f38fc4; --c-k: #c4a7ff; --c-s: #f4c17e; --c-n: #6fdcef;
+}
+.d-aurora[data-mode="light"] {
+  --ink: #161a33; --ink2: #575d80; --ink3: #8a90ad;
+  --surface: linear-gradient(180deg, rgb(255 255 255 / .7), rgb(255 255 255 / .58));
+  --surface-shadow: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 0 0 1px rgb(22 26 51 / .07), 0 6px 18px -10px rgb(40 50 110 / .35);
+  --hover: rgb(22 26 51 / .06); --hover-2: rgb(22 26 51 / .1);
+  --bolt-c: #4d8a12;
+  --focus: #4d63e8;
+  --panel-bg: rgb(251 251 255 / .88); --panel-accent: var(--hue-ink);
+  --panel-shadow: 0 0 0 .5px rgb(22 26 51 / .1), 0 24px 50px -20px rgb(40 50 110 / .35);
+  --w-bg: #fff; --w-bar: #f5f6fb; --w-ph: #e5e7f2; --w-ph2: #eef0f7;
+  --c-a: #4d63e8; --c-g: #12835f; --c-m: #c2407f; --c-k: #7c4dd6; --c-s: #a8661a; --c-n: #12819a;
+}
+.d-aurora .sleeve { --ink: #f1f2fa; --ink2: #a8adc8; --hover: rgb(255 255 255 / .1); color: var(--ink); }
+.d-aurora .slot[data-n="1"] { --h: #8297ff; } .d-aurora .slot[data-n="2"] { --h: #f4b35e; }
+.d-aurora .slot[data-n="3"] { --h: #4fd0e6; } .d-aurora .slot[data-n="4"] { --h: #f382bb; }
+.d-aurora .slot[data-n="5"] { --h: #9fe270; }
+.d-aurora .slot[data-s="occ"] { color: var(--h); }
+.d-aurora .slot:not([data-s="cur"]):hover { color: var(--h); }
+.d-aurora .ws-mark::before { inset: 5px 0; box-shadow: 0 0 12px -2px var(--hue); transition: background-color 300ms ease, box-shadow 300ms ease; }
+/* The light under the notch follows the current Workspace. */
+.d-aurora .ws-mark::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  top: 100%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--hue);
+  box-shadow: 0 0 6px 1px var(--hue), 0 2px 16px 3px color-mix(in oklab, var(--hue) 55%, transparent);
+  transition: background-color 300ms ease, box-shadow 300ms ease;
+}
+.d-aurora .ws-name-t { color: var(--pv, var(--hue)); transition: color 300ms ease; }
+.d-aurora .ws-name .ws-num { display: inline; }
+/* Colour means Workspace: readings stay in muted ink, and only the charging
+   bolt keeps its lime. */
+.d-aurora .rd-bat .rd-ic { --bolt: var(--bolt-c); }
+.d-aurora .L-nimble[data-variant="tab"] .ws-name { width: 100%; justify-content: center; }
+.d-aurora .app-ic { color: var(--hue); transition: color 300ms ease; }
+.d-aurora[data-mode="light"] .app-ic { color: var(--hue-ink); }
+.d-aurora .ck-t { font-weight: 650; }
+.d-aurora .L-nimble .z-left .grp:hover, .d-aurora .L-nimble .z-right .grp:hover {
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), inset 0 0 0 1px rgb(255 255 255 / .12), 0 8px 20px -8px rgb(0 0 0 / .5);
+}
+.d-aurora[data-mode="light"] .L-nimble .z-left .grp:hover, .d-aurora[data-mode="light"] .L-nimble .z-right .grp:hover {
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgb(22 26 51 / .12), 0 8px 20px -10px rgb(40 50 110 / .4);
+}
+.d-aurora .L-nimble { --intro-ease: cubic-bezier(.34,1.45,.64,1); }
+.d-aurora .win.focus { box-shadow: 0 0 0 1.5px var(--hue), 0 0 28px -6px color-mix(in oklab, var(--hue) 70%, transparent), 0 22px 50px -22px rgb(0 0 0 / .6); transition: box-shadow 300ms ease; }
+.d-aurora .panel { background-image: linear-gradient(180deg, color-mix(in oklab, var(--hue) 12%, transparent), transparent 60%); }
+
+/* ================================================================= Ledger */
+.d-ledger {
+  --f: "Geist", system-ui, sans-serif; --fm: "Geist Mono", ui-monospace, monospace; --fs: 12.5px; --fw: 500;
+  --ink: #e8e9ec; --ink2: #8d929b; --ink3: #7f848d;
+  --surface: #0f1013; --edge-line: rgb(255 255 255 / .07); --rule: rgb(255 255 255 / .1);
+  --accent: #8297ff;
+  --th: 28px; --pad: 6px; --zgap: 10px;
+  --hover: rgb(255 255 255 / .06); --hover-2: rgb(255 255 255 / .1);
+  --slot-w: 26px; --slot-h: 28px; --slot-r: 4px; --tile-y: 4px; --tile-x: 2px;
+  --ws-f: var(--fm); --ws-fs: 12px; --ws-fw: 500;
+  --ws-cur: #e8e9ec; --ws-occ: #8d929b; --ws-emp: #4a4e56;
+  --mark: transparent; --od-o: 1; --od-b: 4px;
+  --rd-h: 22px; --rd-pad: 7px; --rd-r: 4px; --rd-gap: 6px; --ggap: 5px; --hit-y: 3px;
+  --app-w: auto; --fw-strong: 550;
+  --panel-bg: #131418; --panel-r: 0 0 8px 8px; --panel-blur: 0px; --panel-accent: #e8e9ec; --panel-on-accent: #0f1013;
+  --panel-shadow: inset 0 0 0 1px rgb(255 255 255 / .07), 0 18px 40px -18px rgb(0 0 0 / .7);
+  --win-r: 4px; --win-focus: rgb(255 255 255 / .22); --win-bw: 1px;
+}
+.d-ledger[data-mode="light"] {
+  --ink: #16181c; --ink2: #6a6f78; --ink3: #6a6f78;
+  --surface: #f5f5f2; --edge-line: rgb(0 0 0 / .09); --rule: rgb(0 0 0 / .12);
+  --accent: #4d63e8; --focus: #4d63e8;
+  --ws-cur: #16181c; --ws-occ: #6a6f78; --ws-emp: #9a9ea6;
+  --panel-bg: #fafaf8; --panel-accent: #16181c; --panel-on-accent: #fff;
+  --panel-shadow: inset 0 0 0 1px rgb(0 0 0 / .08), 0 18px 40px -20px rgb(0 0 0 / .25);
+  --win-focus: rgb(0 0 0 / .26);
+}
+/* The one accent: an 18 px underline under the current Workspace. */
+.d-ledger .ws-mark::before { inset: auto 4px 0; height: 2px; border-radius: 1px 1px 0 0; background: var(--accent); }
+.d-ledger .rd-l { font: 500 10px/1 var(--fm); letter-spacing: .06em; }
+.d-ledger .rd-v, .d-ledger .ck-t, .d-ledger .ck-d { font-family: var(--fm); font-size: 12px; font-weight: 500; }
+.d-ledger .app-ic { display: none; }
+/* Ruled like a ledger: the same 1 × 12 px rule between the left groups and
+   between the readings. */
+.d-ledger .z-left .grp + .grp::before { content: ""; width: 1px; height: 12px; margin-right: 8px; background: var(--rule); }
+.d-ledger .z-right .grp { --ggap: 9px; }
+.d-ledger .z-right .rd + .rd::before { content: ""; position: absolute; left: -5px; top: 5px; width: 1px; height: 12px; background: var(--rule); }
+/* Readings, the clock and the front app draw their keyboard ring inside the
+   strip, clear of the screen edge and of the hairline under it. */
+.d-ledger .rd:focus-visible, .d-ledger .app:focus-visible { outline-offset: -1px; }
+.d-ledger .ck-d { color: var(--ink2); }
+.d-ledger .panel { --pw: 248px; }
+
+/* ================================================================== Ember */
+.d-ember {
+  --f: "JetBrains Mono", "Geist Mono", ui-monospace, monospace; --fs: 12px; --fw: 500;
+  --ink: #f3e6d8; --ink2: #a48f7e; --ink3: #7a6758;
+  --surface: #15100d; --edge-line: rgb(244 162 89 / .24);
+  --seg: #34271f; --seg-hover: #413128;
+  --amber: #f4a259; --rust: #e76f51; --sage: #8ab17d;
+  --th: 28px; --pad: 10px; --zgap: 12px;
+  --hover: transparent; --hover-2: transparent;
+  --slot-w: 26px; --slot-h: 28px; --slot-r: 3px; --slot-gap: 3px; --tile-y: 4px;
+  --ws-fw: 600;
+  --ws-cur: #1c120c; --ws-occ: #f3e6d8; --ws-emp: #7a6758;
+  --mark: var(--amber); --od-o: .8; --od-c: var(--amber-ink, var(--amber)); --od-b: 4px; --od: 3px;
+  --rd-h: 28px; --rd-pad: 10px; --rd-r: 3px; --rd-gap: 7px; --ic: 14px; --ggap: 8px;
+  --app-w: auto; --fw-strong: 700;
+  --focus: #f4a259;
+  --panel-bg: #1d1612; --panel-r: 6px; --panel-blur: 0px; --panel-accent: var(--amber); --panel-on-accent: #1c120c;
+  --panel-chip: rgb(244 162 89 / .12); --panel-line: rgb(244 162 89 / .14);
+  --panel-shadow: inset 0 0 0 1px rgb(244 162 89 / .16), 0 20px 44px -18px rgb(0 0 0 / .8);
+  --w-bg: #1a1410; --w-bar: #211914; --w-ph: #33281f; --w-ph2: #261d17; --w-line: rgb(244 162 89 / .1);
+  --win-r: 6px; --win-focus: #f4a259;
+  --c-a: #f4a259; --c-g: #a9c99a; --c-m: #e76f51; --c-k: #e76f51; --c-s: #e9c46a; --c-n: #f4a259; --c-f: #f3c79d; --c-t: #a9c99a; --c-d: #8a7464; --c-c: #7a6758;
+}
+.d-ember[data-mode="light"] {
+  --ink: #2b1e16; --ink2: #7a6656; --ink3: #9d8775;
+  --surface: #f3e9da; --edge-line: rgb(199 116 31 / .3);
+  --seg: #e3cfb5; --seg-hover: #d8c1a3;
+  --amber: #e48f3a; --amber-ink: #a8590f; --rust: #c4512f; --sage: #4f7a43;
+  --ws-cur: #1e140e; --ws-occ: #2b1e16; --ws-emp: #8a7059;
+  --focus: #b8661c;
+  --panel-bg: #f8f0e4; --panel-chip: rgb(199 116 31 / .12); --panel-line: rgb(199 116 31 / .16);
+  --panel-shadow: inset 0 0 0 1px rgb(199 116 31 / .2), 0 20px 44px -20px rgb(80 40 10 / .3);
+  --w-bg: #fffaf3; --w-bar: #f6ecdf; --w-ph: #eadccb; --w-ph2: #f1e6d7; --w-line: rgb(120 70 20 / .12);
+  --win-focus: #d9822b;
+  --c-a: #b8661c; --c-g: #4f7a43; --c-m: #b2472b; --c-k: #b2472b; --c-s: #9a6b10; --c-n: #b8661c; --c-f: #8a4b1c; --c-t: #4f7a43; --c-d: #9d8775; --c-c: #9d8775;
+}
+/* Every capsule is a slanted segment, drawn 20 px tall inside a 28 px
+   target that reaches the screen edge. */
+.d-ember .ws { padding: 0 6px; isolation: isolate; }
+.d-ember .ws::before,
+.d-ember .rd::before,
+.d-ember .app::before {
+  content: "";
+  position: absolute;
+  inset: 4px 0;
+  z-index: -1;
+  border-radius: 3px;
+  background: var(--seg);
+  transform: skewX(-14deg);
+  transition: background-color 100ms ease, box-shadow 100ms ease;
+}
+.d-ember .rd, .d-ember .app { isolation: isolate; }
+.d-ember .rd:hover, .d-ember .app:hover, .d-ember .rd[aria-expanded="true"], .d-ember .app[aria-expanded="true"] { background: none; }
+.d-ember .rd:hover::before, .d-ember .app:hover::before { background: var(--seg-hover); }
+/* Each reading has a 2 px base line in its own colour. */
+.d-ember .rd-cpu { --line: var(--rust); } .d-ember .rd-mem { --line: var(--amber-ink, var(--amber)); } .d-ember .rd-vol { --line: var(--sage); }
+.d-ember .rd-cpu::before, .d-ember .rd-mem::before, .d-ember .rd-vol::before { box-shadow: inset 0 -2px 0 var(--line); }
+.d-ember .rd[aria-expanded="true"]::before, .d-ember .app[aria-expanded="true"]::before { background: var(--seg-hover); box-shadow: inset 0 -2px 0 var(--amber); }
+.d-ember .rd:focus-visible, .d-ember .app:focus-visible { outline: none; }
+.d-ember .rd:focus-visible::before, .d-ember .app:focus-visible::before { box-shadow: 0 0 0 2px var(--focus); }
+.d-ember .ws-mark::before { inset: 4px 0; transform: skewX(-14deg); border-radius: 3px; box-shadow: 0 0 18px -2px var(--amber); }
+.d-ember[data-mode="light"] .ws-mark::before { box-shadow: 0 0 14px -3px rgb(228 143 58 / .8); }
+.d-ember .slot::before { transform: skewX(-14deg); border-radius: 3px; }
+/* Focus on the amber block: a 2 px gap of strip colour, then the ring. */
+.d-ember .slot[data-s="cur"]:focus-visible::before { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus); }
+/* On a phone the left piece gives the sample title room to finish. */
+.d-ember .split .L-strip { --pad: 6px; }
+.d-ember .slot:not([data-s="cur"]):hover { color: var(--amber-ink, var(--amber)); }
+.d-ember .slot:not([data-s="cur"]):hover::before { background: none; }
+.d-ember .rd-cpu .rd-ic { color: var(--rust); } .d-ember .rd-mem .rd-ic { color: var(--amber-ink, var(--amber)); } .d-ember .rd-vol .rd-ic { color: var(--sage); }
+.d-ember .app-ic { color: var(--amber-ink, var(--amber)); }
+.d-ember .app:hover .app-name { color: var(--amber-ink, var(--amber)); }
+.d-ember .ck-d { color: var(--amber-ink, var(--amber)); font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+.d-ember .ck-t { font-weight: 700; }
+.d-ember .L-strip.intro { animation: none; }
+.d-ember .L-strip.intro .grp { animation: i-wipe 320ms cubic-bezier(.2,.9,.15,1) backwards; animation-delay: calc(var(--i, 0) * 60ms); }
+.d-ember .L-strip.intro .z-centre .grp { animation-delay: 120ms; }
+.d-ember .L-strip.intro .z-right .grp { animation-delay: 180ms; }
+@keyframes i-wipe { from { opacity: 0; transform: translateX(-12px); clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -20px 0 -20px); } }
+.d-ember .panel .p-h { margin: -14px -14px 12px; padding: 10px 14px; border-radius: 6px 6px 0 0; background: linear-gradient(100deg, rgb(244 162 89 / .2), transparent 70%); }
+
+/* ============================================================== Porcelain */
+.d-porcelain {
+  --f: "Geist", system-ui, sans-serif; --fs: 13px; --fw: 500;
+  --ink: #ecedf0; --ink2: #999da6; --ink3: #6c717a;
+  --surface: rgb(28 29 33 / .62);
+  --bf: blur(28px) saturate(1.5);
+  --surface-shadow: inset 0 0 0 .5px rgb(255 255 255 / .11), inset 0 1px 0 rgb(255 255 255 / .14), 0 10px 30px -14px rgb(0 0 0 / .5);
+  --piece-shadow: inset 0 0 0 .5px rgb(255 255 255 / .11), inset 0 1px 0 rgb(255 255 255 / .14);
+  --th: 36px; --m: 8px; --r: 12px; --pad: 5px; --zgap: 10px;
+  --slot-w: 26px; --slot-h: 26px; --slot-r: 8px;
+  --ws-cur: #f4f5f7; --ws-occ: #b3b7bf; --ws-emp: #5a5e67;
+  --mark: rgb(255 255 255 / .16); --od-o: 1; --od-b: 3px;
+  --rd-h: 26px; --rd-pad: 8px; --rd-r: 8px; --rd-gap: 6px; --ic: 15px; --ggap: 0px;
+  --app-w: auto;
+  --hover: rgb(255 255 255 / .08); --hover-2: rgb(255 255 255 / .12);
+  --panel-bg: rgb(30 31 35 / .84); --panel-accent: #f4f5f7; --panel-on-accent: #121316;
+  --win-r: 12px; --win-focus: rgb(255 255 255 / .28);
+}
+.d-porcelain[data-mode="light"] {
+  --ink: #15171b; --ink2: #60656f; --ink3: #8f949c;
+  --surface: rgb(252 252 253 / .7);
+  --surface-shadow: inset 0 0 0 .5px rgb(0 0 0 / .07), inset 0 1px 0 rgb(255 255 255 / .9), 0 10px 30px -16px rgb(60 50 40 / .3);
+  --piece-shadow: inset 0 0 0 .5px rgb(0 0 0 / .07), inset 0 1px 0 rgb(255 255 255 / .9);
+  --ws-cur: #15171b; --ws-occ: #50555e; --ws-emp: #a2a6ad;
+  --mark: #fff;
+  --panel-bg: rgb(252 252 253 / .9); --panel-accent: #15171b; --panel-on-accent: #fff;
+  --win-focus: rgb(0 0 0 / .22);
+}
+/* The tile is glazed: lit along its top edge, resting on a small shadow. */
+.d-porcelain .ws-mark::before { box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), inset 0 0 0 .5px rgb(255 255 255 / .08), 0 1px 3px rgb(0 0 0 / .3); }
+.d-porcelain[data-mode="light"] .ws-mark::before { box-shadow: 0 0 0 .5px rgb(0 0 0 / .07), 0 1px 3px rgb(60 50 40 / .14), 0 2px 6px -2px rgb(60 50 40 / .1); }
+.d-porcelain .slot[data-s="cur"] { font-weight: 600; }
+.d-porcelain .app-ic { color: var(--ink); }
+.d-porcelain .clock { gap: 7px; }
+
+/* =================================================================== Tide */
+.d-tide {
+  --f: "Geist", system-ui, sans-serif; --fs: 12.5px; --fw: 500;
+  --ink: #e6f1fa; --ink2: #86a0b8; --ink3: #5d7a92;
+  --surface: rgb(8 18 31 / .74);
+  --bf: blur(24px) saturate(1.6);
+  --surface-shadow: 0 12px 32px -12px rgb(2 10 20 / .8);
+  --piece-shadow: inset 0 0 0 1px rgb(94 234 212 / .3);
+  --teal: #2dd4bf; --blue: #60a5fa; --indigo: #818cf8; --violet: #a78bfa;
+  --th: 36px; --m: 8px; --r: 18px; --pad: 5px; --zgap: 8px;
+  --slot-w: 26px; --slot-h: 26px; --slot-r: 13px; --slot-gap: 2px; --ws-ic: 14px;
+  --ws-cur: #04121f; --ws-occ: #d5e6f3; --ws-emp: #4d6276;
+  --mark: linear-gradient(135deg, #2dd4bf, #60a5fa);
+  --rd-h: 28px; --rd-pad: 7px; --rd-r: 14px; --rd-gap: 6px; --ggap: 0px;
+  --ring-t: rgb(255 255 255 / .07);
+  --app-w: auto; --app-max: 380px; --fw-strong: 600; --sep: rgb(255 255 255 / .14);
+  --hover: rgb(45 212 191 / .1); --hover-2: rgb(45 212 191 / .17);
+  --focus: #5eead4;
+  --panel-bg: rgb(7 17 30 / .88); --panel-r: 16px; --panel-accent: #2dd4bf; --panel-on-accent: #04121f;
+  --panel-chip: rgb(45 212 191 / .12); --panel-track: rgb(255 255 255 / .09);
+  --panel-shadow: inset 0 0 0 1px rgb(94 234 212 / .22), 0 24px 50px -18px rgb(2 10 20 / .9);
+  --w-bg: #081523; --w-bar: #0c1d2f; --w-ph: #16304a; --w-ph2: #0f2438; --w-line: rgb(94 234 212 / .1);
+  --win-r: 14px; --win-focus: #2dd4bf;
+  --c-a: #60a5fa; --c-g: #5eead4; --c-m: #a78bfa; --c-k: #a78bfa; --c-s: #5eead4; --c-n: #93c5fd; --c-f: #7dd3fc; --c-t: #2dd4bf; --c-d: #5d7a92; --c-c: #4d6a82;
+}
+.d-tide[data-mode="light"] {
+  --ink: #0b2236; --ink2: #4f6b82; --ink3: #7891a6;
+  --surface: rgb(255 255 255 / .72);
+  --surface-shadow: 0 12px 32px -14px rgb(14 60 90 / .35);
+  --piece-shadow: inset 0 0 0 1px rgb(14 147 132 / .3);
+  --teal: #0e9384; --blue: #2b6fd6; --indigo: #5458d8; --violet: #7c5ad9; --sep: rgb(11 34 54 / .14);
+  --ws-occ: #23415a; --ws-emp: #9fb2c2;
+  --ring-t: rgb(11 34 54 / .08);
+  --hover: rgb(14 147 132 / .09); --hover-2: rgb(14 147 132 / .15);
+  --focus: #0e9384;
+  --panel-bg: rgb(250 253 255 / .9); --panel-accent: #0e9384; --panel-on-accent: #fff; --panel-chip: rgb(14 147 132 / .1); --panel-track: rgb(11 34 54 / .08);
+  --panel-shadow: inset 0 0 0 1px rgb(14 147 132 / .22), 0 24px 50px -20px rgb(14 60 90 / .35);
+  --w-bg: #fff; --w-bar: #f2f8fb; --w-ph: #e0ebf2; --w-ph2: #edf4f8; --w-line: rgb(11 34 54 / .08);
+  --win-focus: #0e9384;
+  --c-a: #2b6fd6; --c-g: #0e9384; --c-m: #7c5ad9; --c-k: #7c5ad9; --c-s: #0e7d70; --c-n: #2b6fd6; --c-f: #1b6fa8; --c-t: #0e9384; --c-d: #7891a6; --c-c: #8aa0b2;
+}
+.d-tide .L-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--teal), var(--blue) 50%, var(--violet));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: .8;
+  pointer-events: none;
+}
+.d-tide .ws-mark::before { box-shadow: 0 0 16px -2px rgb(45 212 191 / .75); }
+.d-tide[data-mode="light"] .ws-mark::before { box-shadow: 0 0 14px -3px rgb(45 160 200 / .7); }
+.d-tide .slot[data-s="occ"] { background: rgb(255 255 255 / .06); }
+.d-tide[data-mode="light"] .slot[data-s="occ"] { background: rgb(11 34 54 / .06); }
+.d-tide .rd-cpu { --ring-c: var(--teal); } .d-tide .rd-mem { --ring-c: var(--blue); }
+.d-tide .rd-bat { --ring-c: var(--indigo); } .d-tide .rd-vol { --ring-c: var(--violet); }
+.d-tide .rd:hover .ring-t { stroke: rgb(255 255 255 / .16); }
+.d-tide[data-mode="light"] .rd:hover .ring-t { stroke: rgb(11 34 54 / .16); }
+/* The front-app chip leads with the Workspace's number and name. */
+.d-tide .ws-lead .ws-name-t { color: var(--ink); }
+/* Just wide enough for "2 Writing", so the label never pushes the app chip
+   while it previews another Workspace; shorter names leave their slack
+   before the divider. */
+.d-tide .ws-lead { width: 57px; justify-content: flex-start; }
+/* On a phone the piece reads "1 Code | Ghostty" whole, without a stub of a
+   title. */
+.d-tide .split .app-title { display: none; }
+.d-tide .app { gap: 8px; padding-left: 9px; }
+.d-tide .app-ic { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 11px; background: rgb(45 212 191 / .16); color: var(--teal); }
+.d-tide .app-ic .i { width: 13px; height: 13px; }
+.d-tide .app-ic.is-empty { background: none; color: var(--ink3); }
+.d-tide .ck-t { font-size: 14px; font-weight: 650; }
+.d-tide .clock { gap: 7px; padding-inline: 10px; }
+.d-tide .L-card.intro { animation-timing-function: cubic-bezier(.34,1.35,.64,1); }
+
+/* ================================================================ Pebbles */
+.d-pebbles {
+  --f: "Geist", system-ui, sans-serif; --fs: 12.5px; --fw: 500;
+  --ink: #eeeff1; --ink2: #9ea2aa; --ink3: #6f737c;
+  --surface: rgb(20 21 24 / .52);
+  --bf: blur(20px) saturate(1.4);
+  --surface-shadow: inset 0 0 0 .5px rgb(255 255 255 / .11), inset 0 1px 0 rgb(255 255 255 / .05), 0 6px 16px -8px rgb(0 0 0 / .35);
+  --lift-shadow: inset 0 0 0 .5px rgb(255 255 255 / .14), inset 0 1px 0 rgb(255 255 255 / .06), 0 10px 22px -8px rgb(0 0 0 / .45);
+  --th: 30px; --m: 8px; --r: 15px; --pad: 4px; --zgap: 6px;
+  --slot-w: 22px; --slot-h: 30px; --slot-r: 11px; --tile-y: 4px;
+  --ws-cur: #eeeff1; --ws-occ: rgb(238 239 241 / .8); --ws-emp: rgb(238 239 241 / .45); --ws-rev: #17181b;
+  --mark: transparent; --pip: 6px; --pip-e: 7px; --pip-sw: 1.5px;
+  --rd-h: 22px; --rd-pad: 7px; --rd-r: 11px; --rd-gap: 5px; --ic: 14px; --ggap: 0px; --hit-y: 4px;
+  --app-w: auto;
+  --panel-bg: rgb(24 25 28 / .82); --panel-r: 16px; --panel-accent: #eeeff1; --panel-on-accent: #141518;
+  --win-r: 12px; --win-focus: rgb(255 255 255 / .28);
+}
+.d-pebbles[data-mode="light"] {
+  --ink: #141619; --ink2: #5d626b; --ink3: #8f949b;
+  --surface: rgb(255 255 255 / .58);
+  --surface-shadow: inset 0 0 0 .5px rgb(0 0 0 / .07), inset 0 1px 0 rgb(255 255 255 / .8), 0 6px 16px -8px rgb(0 0 0 / .14);
+  --lift-shadow: inset 0 0 0 .5px rgb(0 0 0 / .09), inset 0 1px 0 rgb(255 255 255 / .8), 0 10px 22px -8px rgb(0 0 0 / .2);
+  --ws-cur: #141619; --ws-occ: rgb(20 22 25 / .78); --ws-emp: rgb(20 22 25 / .42); --ws-rev: #fff;
+  --panel-bg: rgb(252 252 252 / .88); --panel-accent: #141619; --panel-on-accent: #fff;
+  --win-focus: rgb(0 0 0 / .22);
+}
+.d-pebbles .ws { padding: 0 2px; }
+.d-pebbles .ws-mark::before { inset: auto 3px; top: 12px; height: 6px; border-radius: 3px; background: var(--ink); transition: top 180ms cubic-bezier(.3,.7,.1,1), height 180ms cubic-bezier(.3,.7,.1,1), left 180ms cubic-bezier(.3,.7,.1,1), right 180ms cubic-bezier(.3,.7,.1,1), border-radius 180ms; }
+.d-pebbles .slot .fig { font-size: 11px; font-weight: 600; }
+/* Point at the island or tab into it and the dots become numbers; the bar
+   swells into a pill behind the current one. */
+.d-pebbles .z-left:is(:hover, :focus-within) .ws-mark::before { top: 5px; height: 20px; left: 1px; right: 1px; border-radius: 10px; }
+.d-pebbles .z-left:is(:hover, :focus-within) .pip { opacity: 0; }
+.d-pebbles .z-left:is(:hover, :focus-within) .fig { opacity: 1; }
+.d-pebbles .slot[data-s="cur"] .fig { color: var(--ws-rev); }
+.d-pebbles .slot:not([data-s="cur"]):hover::before { background: none; }
+.d-pebbles .L-islands .zone:hover { transform: translateY(-1px); box-shadow: var(--lift-shadow); }
+.d-pebbles .app-ic { color: var(--ink); }
+.d-pebbles .z-left .grp + .grp::before { content: ""; width: 1px; height: 12px; margin: 0 4px 0 0; background: var(--ink); opacity: .14; }
+.d-pebbles .clock { padding-inline: 10px; }
+
+/* ================================================================= Orchid */
+.d-orchid {
+  --f: "Geist", system-ui, sans-serif; --fd: "Space Grotesk", "Geist", sans-serif; --fs: 12.5px; --fw: 500;
+  --ink: #ede6f8; --ink2: #a497bd; --ink3: #7a6f94;
+  --surface: rgb(31 26 46 / .82);
+  --bf: blur(16px) saturate(1.3);
+  --surface-shadow: inset 0 0 0 1px rgb(255 255 255 / .08), inset 0 1px 0 rgb(255 255 255 / .06), 0 8px 22px -10px rgb(13 7 22 / .9);
+  --lift-shadow: inset 0 0 0 1px rgb(255 255 255 / .12), inset 0 1px 0 rgb(255 255 255 / .08), 0 12px 26px -10px rgb(13 7 22 / .95);
+  --mauve: #c9a7f9; --rose: #f7a8cb; --peach: #fdba8c; --sky: #8dcbf6; --mint: #9ee3c2;
+  --th: 34px; --m: 10px; --r: 17px; --pad: 4px; --zgap: 4px;
+  --slot-w: 26px; --slot-h: 26px; --slot-r: 13px;
+  --ws-f: var(--fd); --ws-fs: 13px; --ws-fw: 600;
+  --ws-cur: #1a1426; --ws-occ: #ede6f8; --ws-emp: #625877;
+  --mark: var(--mauve); --od-o: 1; --od-c: var(--rose); --od: 4px; --od-b: 2px;
+  --rd-h: 26px; --rd-pad: 8px; --rd-r: 13px; --rd-gap: 6px; --ic: 14px; --ggap: 0px;
+  --app-w: auto;
+  --hover: rgb(201 167 249 / .12); --hover-2: rgb(201 167 249 / .2);
+  --focus: #f7a8cb;
+  --panel-bg: rgb(33 27 50 / .92); --panel-r: 18px; --panel-blur: 18px; --panel-accent: var(--mauve); --panel-on-accent: #1a1426;
+  --panel-chip: rgb(201 167 249 / .14); --panel-track: rgb(255 255 255 / .09);
+  --panel-shadow: inset 0 0 0 1px rgb(255 255 255 / .08), 0 24px 50px -18px rgb(13 7 22 / .95);
+  --w-bg: #1b1628; --w-bar: #221c32; --w-ph: #2f2745; --w-ph2: #261f38; --w-line: rgb(201 167 249 / .1);
+  --win-r: 14px; --win-focus: var(--mauve); --win-bw: 2px;
+  --c-a: #c9a7f9; --c-g: #9ee3c2; --c-m: #f7a8cb; --c-k: #c9a7f9; --c-s: #fdba8c; --c-n: #8dcbf6; --c-f: #f7a8cb; --c-t: #9ee3c2; --c-d: #7a6f94; --c-c: #6e6487;
+}
+.d-orchid[data-mode="light"] {
+  --ink: #3a2d52; --ink2: #7a6c93; --ink3: #a092b8;
+  --surface: rgb(251 246 253 / .86);
+  --surface-shadow: inset 0 0 0 1px rgb(255 255 255 / .8), 0 0 0 .5px rgb(58 45 82 / .08), 0 8px 22px -12px rgb(90 50 120 / .35);
+  --lift-shadow: inset 0 0 0 1px #fff, 0 0 0 .5px rgb(58 45 82 / .1), 0 12px 26px -12px rgb(90 50 120 / .45);
+  --mauve: #8a5cf0; --rose: #db2777; --peach: #e8772e; --sky: #2f86c9; --mint: #0f9b6e;
+  --ws-cur: #fff; --ws-occ: #3a2d52; --ws-emp: #b6a9cb;
+  --hover: rgb(138 92 240 / .09); --hover-2: rgb(138 92 240 / .15);
+  --focus: #db2777;
+  --panel-bg: rgb(252 248 254 / .94); --panel-on-accent: #fff; --panel-chip: rgb(138 92 240 / .1); --panel-track: rgb(58 45 82 / .09);
+  --panel-shadow: 0 0 0 .5px rgb(58 45 82 / .1), 0 24px 50px -20px rgb(90 50 120 / .4);
+  --w-bg: #fff; --w-bar: #faf5fd; --w-ph: #eee6f6; --w-ph2: #f6f0fb; --w-line: rgb(58 45 82 / .08);
+  --c-a: #8a5cf0; --c-g: #0f9b6e; --c-m: #db2777; --c-k: #8a5cf0; --c-s: #c45f1f; --c-n: #2f86c9; --c-f: #db2777; --c-t: #0f9b6e; --c-d: #a092b8; --c-c: #a092b8;
+}
+.d-orchid .L-islands .zone:hover { transform: translateY(-1px); box-shadow: var(--lift-shadow); }
+.d-orchid .ws-mark::before { box-shadow: 0 2px 10px -2px rgb(201 167 249 / .6); }
+.d-orchid[data-mode="light"] .ws-mark::before { box-shadow: 0 2px 10px -3px rgb(138 92 240 / .6); }
+.d-orchid .chip { width: 26px; height: 26px; border-radius: 13px; transition: filter 140ms ease; }
+/* The mark chip is neutral and smaller, so the mauve pill is the only
+   'selected' shape on the island. */
+.d-orchid .chip-logo { width: 22px; height: 22px; border-radius: 11px; margin: 0 4px 0 2px; background: rgb(255 255 255 / .08); color: var(--ink2); --mark-tile: var(--ink); }
+.d-orchid .chip-logo .mark { width: 14px; height: 14px; }
+.d-orchid[data-mode="light"] .chip-logo { background: rgb(58 45 82 / .07); }
+.d-orchid .chip-clock { width: 22px; height: 22px; border-radius: 11px; margin: 0 1px 0 -4px; background: var(--peach); color: #2a1a10; }
+.d-orchid[data-mode="light"] .chip-clock { color: #fff; }
+.d-orchid .chip-clock .i { width: 13px; height: 13px; stroke-width: 1.75; }
+.d-orchid .zone:hover .chip { filter: brightness(1.08) saturate(1.1); }
+.d-orchid .rd-cpu .rd-ic { color: var(--mauve); } .d-orchid .rd-mem .rd-ic { color: var(--rose); } .d-orchid .rd-vol .rd-ic { color: var(--peach); }
+.d-orchid .app-ic { color: var(--ink2); align-self: center; }
+.d-orchid .app-face { align-items: baseline; line-height: 16px; }
+.d-orchid .app-name, .d-orchid .ck-t { font-family: var(--fd); font-size: 13px; font-weight: 600; }
+/* Every figure is Space Grotesk; every word is Geist. */
+.d-orchid .rd-v, .d-orchid .ck-d { font-family: var(--fd); font-size: 13px; font-weight: 500; }
+.d-orchid .clock { padding-left: 8px; }
+.d-orchid .panel::before { content: ""; position: absolute; left: 18px; right: 18px; top: 0; height: 2px; border-radius: 0 0 2px 2px; background: linear-gradient(90deg, var(--mauve), var(--rose), var(--peach)); }
+
+/* =================================================================== Bead */
+.d-bead {
+  --f: "Geist", system-ui, sans-serif; --fs: 12.5px; --fw: 500;
+  --ink: #f0f1f3; --ink2: #9195a0; --ink3: #6b6f79;
+  --surface: rgb(11 11 13 / .86);
+  --bf: blur(20px) saturate(1.3);
+  --surface-shadow: inset 0 0 0 .5px rgb(255 255 255 / .13), 0 8px 20px -10px rgb(0 0 0 / .5);
+  --th: 28px; --m: 6px; --r: 14px; --pad: 4px; --sep: rgb(255 255 255 / .12); --sep-m: 3px;
+  --slot-w: 18px; --slot-h: 28px; --slot-r: 9px; --tile-y: 5px; --pip: 5px; --pip-e: 6px; --pip-sw: 1.5px;
+  --ws-cur: #f0f1f3; --ws-occ: rgb(240 241 243 / .62); --ws-emp: rgb(240 241 243 / .45);
+  --mark: transparent;
+  --rd-h: 20px; --rd-pad: 7px; --rd-r: 10px; --rd-gap: 5px; --ggap: 0px; --hit-y: 4px;
+  --ring-t: rgb(255 255 255 / .2); --ring-c: #f0f1f3;
+  --hover: rgb(255 255 255 / .09); --hover-2: rgb(255 255 255 / .13);
+  --panel-bg: rgb(16 16 19 / .9); --panel-r: 18px; --panel-accent: #f0f1f3; --panel-on-accent: #0b0b0d;
+  --win-r: 12px; --win-focus: rgb(255 255 255 / .28);
+}
+.d-bead[data-mode="light"] {
+  --ink: #15171b; --ink2: #626771; --ink3: #8d929b;
+  --surface: rgb(255 255 255 / .78);
+  --surface-shadow: inset 0 0 0 .5px rgb(0 0 0 / .08), 0 8px 20px -10px rgb(0 0 0 / .2);
+  --sep: rgb(0 0 0 / .1);
+  --ws-cur: #15171b; --ws-occ: rgb(21 23 27 / .6); --ws-emp: rgb(21 23 27 / .42);
+  --ring-t: rgb(0 0 0 / .12); --ring-c: #15171b;
+  --panel-bg: rgb(253 253 253 / .9); --panel-accent: #15171b; --panel-on-accent: #fff;
+  --win-focus: rgb(0 0 0 / .22);
+}
+.d-bead .ws { padding: 0 3px 0 5px; }
+.d-bead .ws-mark::before { inset: auto 2px; top: 11px; height: 6px; border-radius: 3px; background: var(--ink); }
+.d-bead .slot:not([data-s="cur"]):hover::before { background: none; }
+/* The Claude spark inside the ring says what it measures. */
+.d-bead .rd-ai { --rg: 8px; --ring-g: var(--ink2); }
+.d-bead .rd-ai .rd-v, .d-bead .ck-t { font-weight: 550; }
+.d-bead .panel { --pw: 240px; }
+
+/* =================================================================== Halo */
+@property --turn { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+.d-halo {
+  --f: "Geist", system-ui, sans-serif; --fm: "Geist Mono", ui-monospace, monospace; --fs: 12.5px; --fw: 500;
+  --ink: #f4f4fa; --ink2: #9c9cb4; --ink3: #70708a;
+  --surface: rgb(9 9 15 / .9);
+  --bf: blur(20px) saturate(1.4);
+  --surface-shadow: -10px 0 22px -10px rgb(130 151 255 / .55), 10px 0 22px -10px rgb(244 179 94 / .45), 0 8px 22px -10px rgb(243 130 187 / .5), 0 -6px 18px -10px rgb(94 234 212 / .35);
+  --th: 32px; --m: 8px; --r: 16px; --pad: 5px; --sep: rgb(255 255 255 / .1); --sep-m: 4px;
+  --slot-w: 24px; --slot-h: 32px; --slot-r: 11px; --tile-y: 5px;
+  --ws-f: var(--fm); --ws-fs: 12px; --ws-fw: 600;
+  --ws-cur: #fff; --ws-occ: #e8e8f2; --ws-emp: #5c5c74;
+  --mark: linear-gradient(135deg, #8297ff, #c084fc); --od-o: .8; --od-b: 6.5px;
+  --rd-h: 22px; --rd-pad: 8px; --rd-r: 11px; --rd-gap: 6px; --ggap: 0px; --hit-y: 5px;
+  --ring-t: rgb(255 255 255 / .12); --ring-c: #c084fc;
+  --hover: rgb(255 255 255 / .1); --hover-2: rgb(255 255 255 / .15);
+  --focus: #c4b5ff;
+  --panel-bg: rgb(11 11 18 / .92); --panel-r: 20px; --panel-accent: #a78bfa; --panel-on-accent: #fff;
+  --panel-shadow: 0 24px 50px -18px rgb(0 0 0 / .9), -12px 0 28px -16px rgb(130 151 255 / .5), 12px 0 28px -16px rgb(243 130 187 / .45);
+  --w-bg: #0c0c14; --w-bar: #12121c; --w-ph: #222232; --w-ph2: #1a1a28; --w-line: rgb(255 255 255 / .07);
+  --win-r: 14px; --win-focus: #a78bfa;
+  --c-a: #a3b1ff; --c-g: #5eead4; --c-m: #f382bb; --c-k: #c084fc; --c-s: #f4b35e; --c-n: #8fd3ff; --c-f: #a3b1ff;
+  --g1: #8297ff; --g2: #c084fc;
+  transition: --turn 450ms cubic-bezier(.3,.7,.1,1);
+}
+.d-halo[data-mode="light"] {
+  --ink: #16162a; --ink2: #6b6b85; --ink3: #8f8fa8;
+  --surface: rgb(255 255 255 / .86);
+  --surface-shadow: -10px 0 22px -12px rgb(130 151 255 / .5), 10px 0 22px -12px rgb(244 179 94 / .45), 0 8px 22px -12px rgb(243 130 187 / .45), 0 -6px 18px -12px rgb(94 234 212 / .35);
+  --sep: rgb(0 0 0 / .1);
+  --ws-occ: #2a2a40; --ws-emp: #b4b4c8;
+  --ring-t: rgb(0 0 0 / .1); --ring-c: #9b5cf6; --g1: #5a6fe0; --g2: #9b5cf6;
+  --hover: rgb(22 22 42 / .06); --hover-2: rgb(22 22 42 / .1);
+  --focus: #7c5ad9;
+  --panel-bg: rgb(255 255 255 / .92); --panel-accent: #7c5ad9;
+  --panel-shadow: 0 0 0 .5px rgb(0 0 0 / .08), 0 24px 50px -20px rgb(60 40 120 / .35), -12px 0 28px -18px rgb(130 151 255 / .5), 12px 0 28px -18px rgb(243 130 187 / .45);
+  --w-bg: #fff; --w-bar: #f6f5fa; --w-ph: #e7e6f0; --w-ph2: #f1f0f6; --w-line: rgb(22 22 42 / .08);
+  --win-focus: #9b7cf0;
+  --c-a: #5a6fe0; --c-g: #0e9384; --c-m: #c2407f; --c-k: #7c4dd6; --c-s: #a8661a; --c-n: #12819a; --c-f: #5a6fe0;
+}
+.d-halo .L-pill .z-centre { position: relative; }
+.d-halo .L-pill .z-centre::before,
+.d-halo .panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(from calc(200deg + var(--turn)), #8297ff, #c084fc, #f382bb, #f4b35e, #5eead4, #8297ff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+.d-halo .panel::after { padding: 1px; opacity: .8; }
+.d-halo .ws-mark::before { inset: 5px 0; box-shadow: 0 0 14px -2px rgb(192 132 252 / .7); }
+.d-halo .slot[data-s="cur"] { text-shadow: 0 1px 1px rgb(40 20 90 / .4); }
+.d-halo .rd-ai { --rg: 9px; --ring-g: #f4b35e; }
+.d-halo[data-mode="light"] .rd-ai { --ring-g: #c47a16; }
+.d-halo .p-bar.is-ai i { background: linear-gradient(90deg, var(--g1), var(--g2)); }
+.d-halo .ck-t { font-weight: 650; }
+.d-halo .rd-ai .rd-v { font-weight: 600; }
+
+/* ================================================================== Spine */
+.d-spine {
+  --f: "Geist", system-ui, sans-serif; --fs: 12.5px; --fw: 500;
+  --ink: #e9eaed; --ink2: #8c919a; --ink3: #6d727b;
+  --surface: #0e0f12; --edge-line: rgb(255 255 255 / .07);
+  --th: 44px; --pad: 8px; --zgap: 10px;
+  --slot-w: 32px; --slot-h: 30px; --slot-r: 8px; --slot-gap: 2px;
+  --ws-fs: 13px; --ws-fw: 600;
+  --ws-cur: #e9eaed; --ws-occ: #8c919a; --ws-emp: #4b4f57;
+  --mark: rgb(255 255 255 / .08); --od-o: 1; --od-b: 3px;
+  --rd-w: 36px; --rd-r: 8px; --ic: 15px; --ggap: 2px;
+  --panel-bg: #141519; --panel-r: 12px; --panel-blur: 0px; --panel-accent: #e9eaed; --panel-on-accent: #0e0f12;
+  --panel-shadow: inset 0 0 0 1px rgb(255 255 255 / .07), 0 20px 44px -18px rgb(0 0 0 / .8);
+  --win-r: 8px; --win-focus: rgb(255 255 255 / .26);
+}
+.d-spine[data-mode="light"] {
+  --ink: #16181c; --ink2: #6a6f78; --ink3: #8f949c;
+  --surface: #f3f3f1; --edge-line: rgb(0 0 0 / .09);
+  --ws-cur: #16181c; --ws-occ: #6a6f78; --ws-emp: #b1b5bb;
+  --mark: rgb(0 0 0 / .06);
+  --panel-bg: #fbfbfa; --panel-accent: #16181c; --panel-on-accent: #fff;
+  --panel-shadow: inset 0 0 0 1px rgb(0 0 0 / .08), 0 20px 44px -20px rgb(0 0 0 / .25);
+  --win-focus: rgb(0 0 0 / .24);
+}
+.d-spine .ws-mark::after { content: ""; position: absolute; left: -6px; top: 8px; bottom: 8px; width: 2px; border-radius: 0 2px 2px 0; background: var(--ink); }
+.d-spine .app-ic { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--hover); color: var(--ink); box-shadow: inset 0 0 0 .5px var(--edge-line); }
+.d-spine .app-ic .i { width: 16px; height: 16px; }
+.d-spine .app:hover { background: none; }
+.d-spine .app:hover .app-ic { background: var(--hover-2); }
+.d-spine .rd-ic { color: var(--ink2); }
+.d-spine .z-bottom .grp + .grp { margin-top: 4px; padding-top: 8px; box-shadow: inset 0 1px 0 var(--edge-line); }
+
+/* ================================================================ Verdant */
+.d-verdant {
+  --f: "Space Grotesk", "Geist", sans-serif; --fd: "Space Grotesk", "Geist", sans-serif; --fs: 12px; --fw: 500;
+  --ink: #eaf3e4; --ink2: #8fa898; --ink3: #6a8576;
+  --surface: rgb(12 26 20 / .8);
+  --bf: blur(20px) saturate(1.5);
+  --surface-shadow: inset 0 0 0 1px rgb(181 232 106 / .13), inset 0 1px 0 rgb(255 255 255 / .06), 0 16px 40px -16px rgb(2 8 5 / .9);
+  --lime: #b5e86a; --mint: #7fe0c0; --amber: #f2c46b;
+  --th: 44px; --m: 8px; --r: 16px; --pad: 6px; --zgap: 10px;
+  --slot-w: 32px; --slot-h: 32px; --slot-r: 10px; --slot-gap: 2px; --ws-ic: 16px;
+  --ws-cur: #0c1a14; --ws-occ: #7fe0c0; --ws-emp: rgb(234 243 228 / .32);
+  --mark: var(--lime); --od-o: 1; --od-c: var(--mint);
+  --rd-w: 36px; --rd-r: 10px; --ggap: 2px;
+  --ring-t: rgb(255 255 255 / .1);
+  --hover: rgb(181 232 106 / .09); --hover-2: rgb(181 232 106 / .16);
+  --focus: #d4f59a;
+  --ck-fs: 17px; --ck-fw: 700;
+  --panel-bg: rgb(13 28 21 / .92); --panel-r: 16px; --panel-accent: var(--lime); --panel-on-accent: #0c1a14;
+  --panel-chip: rgb(181 232 106 / .12); --panel-track: rgb(255 255 255 / .09); --panel-line: rgb(181 232 106 / .12);
+  --panel-shadow: inset 0 0 0 1px rgb(181 232 106 / .18), 0 24px 50px -18px rgb(2 8 5 / .95);
+  --w-bg: #0d1a14; --w-bar: #12221a; --w-ph: #1f3529; --w-ph2: #172a20; --w-line: rgb(181 232 106 / .09);
+  --win-r: 12px; --win-focus: var(--lime);
+  --c-a: #b5e86a; --c-g: #7fe0c0; --c-m: #f2c46b; --c-k: #b5e86a; --c-s: #f2c46b; --c-n: #7fe0c0; --c-f: #d9f0a0; --c-t: #7fe0c0; --c-d: #6a8576; --c-c: #5a7364;
+}
+.d-verdant[data-mode="light"] {
+  --ink: #16301f; --ink2: #4f6b58; --ink3: #7a9483;
+  --surface: rgb(245 249 239 / .84);
+  --surface-shadow: inset 0 0 0 1px rgb(78 138 28 / .18), inset 0 1px 0 #fff, 0 16px 40px -18px rgb(30 60 30 / .35);
+  --lime: #4e8a1c; --mint: #1d8a68; --amber: #b7791f;
+  --ws-cur: #f5f9ef; --ws-occ: #1d7a5c; --ws-emp: rgb(22 48 31 / .4);
+  --ring-t: rgb(22 48 31 / .12);
+  --hover: rgb(78 138 28 / .08); --hover-2: rgb(78 138 28 / .14);
+  --focus: #3c7a12;
+  --panel-bg: rgb(248 251 244 / .94); --panel-on-accent: #fff; --panel-chip: rgb(78 138 28 / .1); --panel-track: rgb(22 48 31 / .08); --panel-line: rgb(78 138 28 / .14);
+  --panel-shadow: inset 0 0 0 1px rgb(78 138 28 / .2), 0 24px 50px -20px rgb(30 60 30 / .35);
+  --w-bg: #fff; --w-bar: #f4f8ef; --w-ph: #e2ebdc; --w-ph2: #eef4e9; --w-line: rgb(22 48 31 / .08);
+  --c-a: #4e8a1c; --c-g: #1d8a68; --c-m: #b7791f; --c-k: #4e8a1c; --c-s: #a86a12; --c-n: #1d8a68; --c-f: #2f6b10; --c-t: #1d8a68; --c-d: #7a9483; --c-c: #7a9483;
+}
+.d-verdant .ws-mark::before { box-shadow: 0 4px 14px -4px rgb(181 232 106 / .6); }
+.d-verdant[data-mode="light"] .ws-mark::before { box-shadow: 0 4px 12px -4px rgb(78 138 28 / .5); }
+.d-verdant .slot::after { left: -4px; top: 50%; bottom: auto; margin: -1.5px 0 0; }
+.d-verdant .rd-ring { width: 26px; height: 26px; }
+.d-verdant .rd-cpu { --ring-c: var(--lime); } .d-verdant .rd-mem { --ring-c: var(--mint); } .d-verdant .rd-vol { --ring-c: var(--amber); }
+/* Glyph in the ring, figure under it: nothing to learn. */
+.d-verdant .L-rail .rd:not(.clock) { padding: 6px 0 5px; gap: 4px; }
+.d-verdant .L-rail .rd-v { font-size: 10.5px; font-weight: 700; color: var(--ink); }
+.d-verdant .L-rail .rd-v .pc { font-weight: 600; color: var(--ink2); }
+/* Each glyph tile carries its number in the top-right corner. */
+.d-verdant .ws-n { position: absolute; top: 3px; right: 4px; font: 700 8.5px/1 var(--fd); color: var(--ink); opacity: .55; }
+.d-verdant .slot[data-s="cur"] .ws-n { color: var(--ws-cur); opacity: .6; }
+.d-verdant .app-ic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: linear-gradient(160deg, var(--mint), color-mix(in oklab, var(--mint) 55%, var(--lime))); color: #0c1a14; }
+.d-verdant[data-mode="light"] .app-ic { color: #fff; }
+.d-verdant .app-ic .i { width: 17px; height: 17px; stroke-width: 1.7; }
+.d-verdant .app-ic.is-empty { background: none; color: var(--ink3); box-shadow: inset 0 0 0 1px var(--hover-2); }
+.d-verdant .app:hover { background: none; }
+.d-verdant .app:hover .app-ic { filter: brightness(1.08); }
+.d-verdant .L-rail .app-name { color: var(--mint); font-family: var(--fd); font-weight: 600; }
+.d-verdant .L-rail .app-name.is-empty { color: var(--ink3); }
+.d-verdant .ck-h, .d-verdant .ck-m { font-family: var(--fd); }
+.d-verdant .ck-m { color: var(--lime); }
+.d-verdant .L-rail .ck-d { font-size: 9.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--ink2); }
+/* "MON" over "14", well clear of the rail's rounded foot. */
+.d-verdant .L-rail .ck-d { width: min-content; white-space: normal; text-align: center; line-height: 1.15; letter-spacing: 0; }
+.d-verdant .z-bottom .grp + .grp { margin-top: 2px; }
+
+/* ==================================================== Optical centring
+   Measured from 2x pixels: these labels' cap height sat 0.75 to 1 px above
+   the middle of their surface, so they drop one whole pixel. */
+.d-ledger, .d-ember, .d-pebbles, .d-bead, .d-halo { --ty: 1px; }
+.d-porcelain .clock { --ty: 1px; }
+.d-tide :is(.rd:not(.clock), .app) { --ty: 1px; }
+.d-orchid :is(.clock, .app) { --ty: 1px; }

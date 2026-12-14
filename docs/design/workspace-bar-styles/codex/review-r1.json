@@ -1,0 +1,263 @@
+{
+  "round": 1,
+  "designer": "codex",
+  "designs": [
+    {
+      "id": "codex-nimble-minimal",
+      "layout": "Nimble",
+      "style": "Minimal",
+      "name": "Eclipse",
+      "scores": { "visualAppeal": 8.5, "polish": 8.5, "cohesiveness": 9, "cleanliness": 9, "usability": 9, "easeOfUse": 9 },
+      "min": 8.5,
+      "verdict": "Calm and correct, with clean motion, but it reads as a tidier version of today's bar and the sleeve is lopsided around the camera.",
+      "fixes": [
+        "Visual appeal: it is close to the baseline bar. Give it one expensive detail, for example a 1 px inner top highlight on the capsules (inset 0 1px 0 #ffffff14) and a softer two-layer shadow (0 1px 2px #0004, 0 8px 24px #0003) instead of the single 0 5px 14px #0002.",
+        "Polish: the sleeve's right wing is off the slot grid. `.camera{margin-right:16px}` plus `.sleeve{padding-right:24px}` puts numeral 3 about 90 px from the lens and numeral 4 about 106 px. Make 3 and 4 equidistant from the lens (`.camera{margin-right:0}`, `.sleeve{padding-right:40px}`), or centre the pair in its wing (20 px each side); 16/24 is neither.",
+        "Polish: the keyboard focus ring is an 8 px rounded square drawn round a 24 px circle. Set `.Eclipse .slots button{border-radius:50%}` with `width:var(--slot);height:var(--slot)` for the outline so ring and disc share a shape.",
+        "Polish: the battery glyph (broken outline plus bolt) is busier than the other 1.8 px icons at 16 px. Redraw it as a closed battery body with a 2 px terminal and a smaller bolt, or a fill level, so it matches the CPU and memory glyphs in weight.",
+        "Polish: reading buttons are 66.06 px wide, so every icon after the first sits on a fractional x. Give readings a whole-pixel width (`min-width:66px` or `width:4ch`-based) so icons land on whole pixels.",
+        "Cohesiveness: the details panel is the same generic card as every other design. Give it the sleeve language: black `#050508` fill, 15 px bottom radii, the white disc as the meter thumb.",
+        "Cleanliness: fine on both wallpapers; drop the capsule hairline from 19% to about 12% ink on the light wallpaper, where the dark capsules already separate by value.",
+        "Usability: on the empty Workspace 5 the front app capsule says \"Music · No windows\" with a music icon, as if an app were in front. Show an empty state instead (dimmed \"No windows\", no app icon).",
+        "Ease of use: the current Workspace loses its occupied dot while it is current, so you cannot tell whether 1 has windows. Keep the dot under the disc or state in the spec that current implies occupied."
+      ]
+    },
+    {
+      "id": "codex-nimble-riced",
+      "layout": "Nimble",
+      "style": "Riced",
+      "name": "Firefly",
+      "scores": { "visualAppeal": 8.5, "polish": 8, "cohesiveness": 8.5, "cleanliness": 8.5, "usability": 8.5, "easeOfUse": 8.5 },
+      "min": 8,
+      "verdict": "Handsome indigo glass with a glowing key, but the capsules and sleeve do not share a bottom edge and the key shoots out of the sleeve when it travels.",
+      "fixes": [
+        "Visual appeal: for a Riced Nimble it is restrained. Push the glass: a real gradient border (linear-gradient 135deg #b3bef5 to transparent, 1 px mask) on the capsules and a faint periwinkle glow under the sleeve lip would make it screenshot material.",
+        "Polish: capsules are 34 px at a 6 px margin, so they end at y=40 while the sleeve ends at y=38. Either set `--h:32px` or make the sleeve `height:calc(var(--m) + var(--h))` so both share one bottom edge.",
+        "Polish: on a 1 to 5 switch the key overshoots by 35 px and pokes 10 px outside the black sleeve. The WAAPI `scale:['1','1.12 .82','1']` in `moveMarker` multiplies the translate distance. Animate the squash on an inner element (or `::after` via `pseudoElement`) so only the key's shape changes, and keep the spring overshoot under 3 px.",
+        "Polish: 12 px icons inside the 24 px dials turn to mud at 1x (the CPU glyph loses its pins). Use 14 px glyphs with 1.6 px stroke in a 26 px dial, or drop the inner glyph and put a 14 px icon beside the dial.",
+        "Polish: same lopsided right wing as Eclipse; make numerals 3 and 4 equidistant from the lens (`.camera{margin-right:0}`, `.sleeve{padding-right:40px}`).",
+        "Cohesiveness: mint and periwinkle alternate with no meaning (CPU and Battery mint, Memory and Volume periwinkle, time mint). Pick a rule, for example periwinkle for Workspaces and identity, mint for live values only, and apply it to the dials, the time and the panel track.",
+        "Cleanliness: each reading is encoded three times (dial, glyph, number). Drop the glyph inside the dial or shrink the capsule padding so the wings are shorter; the left wing is 357 px before the sleeve.",
+        "Usability: Workspaces are icons only, so nothing matches the 1 to 5 shortcuts. Add a 10 px numeral on hover and keyboard focus, or a small numeral at the key's corner for the current Workspace.",
+        "Usability: on the empty Workspace the front app capsule shows \"Music · No windows\"; show a dimmed empty state instead.",
+        "Ease of use: fix the overshoot above so the key lands where you tapped without leaving the sleeve; the motion should answer and stop."
+      ]
+    },
+    {
+      "id": "codex-strip-minimal",
+      "layout": "Strip",
+      "style": "Minimal",
+      "name": "Folio",
+      "scores": { "visualAppeal": 8.5, "polish": 8, "cohesiveness": 9, "cleanliness": 8.5, "usability": 8.5, "easeOfUse": 9 },
+      "min": 8,
+      "verdict": "A confident editorial strip with a clean ink tab, let down by occupied dots that collide with the names and by a cream slab that glares over dark desktops.",
+      "fixes": [
+        "Visual appeal: on the dark wallpaper an opaque #f5f3ee strip above dark windows is the brightest thing on screen. Ship a dark ink variant (base #262522, ink #f5f3ee, tab #f5f3ee with ink text) chosen by wallpaper or theme, and show both.",
+        "Polish: the 3 px occupied dot and the 4 px empty ring sit at `bottom:3px`, under the baseline of 13 px text in a 28 px strip, so they touch descenders: the ring overlaps the \"s\" of Music and the dot touches the \"g\" of Writing. Move the marker out of the text: a 4 px dot before the name (`::before`, 6 px gap, vertically centred), with the same reserved space inside the ink tab.",
+        "Polish: at 390 px the left zone is centred, leaving an 11 px cream sliver left of the ink tab that the real strip does not have. Keep `.Folio .crop .left{justify-content:flex-start}` on phones.",
+        "Polish: reading widths are fractional (66.06 px), so icons land between pixels; use whole-pixel widths.",
+        "Cleanliness: same dark-wallpaper glare; the dark variant above fixes it. Also thin the Clock glyph or remove it: the date and bold time already say \"clock\".",
+        "Usability: names only, so nothing matches the number shortcuts. Add a small tabular numeral before each name (\"1 Code\") at 72% ink, or show it on hover.",
+        "Usability: on the empty Workspace the front app reads \"Music · No windows\"; show a dimmed empty state.",
+        "Cohesiveness: give the details panel the paper language (square corners already, add a 2 px ink top rule and the ink tab as the meter fill) rather than the shared generic card."
+      ]
+    },
+    {
+      "id": "codex-strip-riced",
+      "layout": "Strip",
+      "style": "Riced",
+      "name": "Overdrive",
+      "scores": { "visualAppeal": 9, "polish": 8, "cohesiveness": 8.5, "cleanliness": 8.5, "usability": 9, "easeOfUse": 9 },
+      "min": 8,
+      "verdict": "The strongest character in the set, a proper powerline rice, but the front app floats 137 px off centre and the hover, focus and panel ignore the slant.",
+      "fixes": [
+        "Visual appeal: close. Carry the slant through one more element (a slanted divider before the readings, or slanted ends on the hover state) so the whole strip, not just two blocks, is on the angle.",
+        "Polish: the front app is neither centred nor anchored. `.Overdrive .middle{position:relative}` leaves it at x=491 to 675 on a 1440 px display (centre 583, display centre 720). Remove Overdrive from the `:is(.Sakura,.Overdrive) .middle` rule so it centres absolutely; there is room (left zone ends at 203, right starts at 963).",
+        "Polish: three angles on one strip: wedge skew 17deg, meters 14deg, clock clip about 16.7deg. Use one angle (17deg) for the wedge, `.meter{transform:skew(-17deg)}` and the clock's clip-path (9 px over 30 px is right).",
+        "Polish: the meter fill cuts through a segment (23% lights 1.84 of 8 bars; 40% lights 3.2). Quantise `--fill` to whole segments (round to the nearest 12.5%) since the spec calls it `meterSteps`.",
+        "Polish: reading widths are fractional (107.06 px); use whole pixels.",
+        "Cohesiveness: hover and keyboard focus draw upright rectangles over a skewed wedge. Skew the hover wash and the focus outline to the same 17deg (`.Overdrive .slots button::before{transform:skew(-17deg)}`, and draw focus as a skewed 2 px inset shadow on the same pseudo-element).",
+        "Cohesiveness: the panel is Geist sans with a rounded smooth track, while the bar is Geist Mono with slanted segmented meters. Set the panel to `var(--mono)` 12 px and reuse the `.meter` segments for its track.",
+        "Cleanliness: three meters, three percentages and an amber clock block compete with the wedge. Dim the unlit meter segments from #54473e to about 40% and lower the readings' number weight to 500 so the wedge and clock stay the two accents.",
+        "Usability: on the empty Workspace the front app reads \"Music — No windows\"; show a dimmed empty state.",
+        "Ease of use: nothing to fix in the motion (clean 165 ms, no overshoot); make the Clock block's hover (#ffc06c) match the readings' wash so both read as the same kind of control."
+      ]
+    },
+    {
+      "id": "codex-card-minimal",
+      "layout": "Card",
+      "style": "Minimal",
+      "name": "Porcelain",
+      "scores": { "visualAppeal": 8.5, "polish": 8.5, "cohesiveness": 9, "cleanliness": 8.5, "usability": 8.5, "easeOfUse": 8.5 },
+      "min": 8.5,
+      "verdict": "Refined on a light desktop, but the hovered slot looks more selected than the current one and the card becomes a white slab on a dark desktop.",
+      "fixes": [
+        "Visual appeal: on the dark wallpaper the 86% white card over dark windows is the loudest element. Add a smoked-glass dark variant (base #1b2529 at 70%, ink #fafcfb, ring #fafcfb) and pick by wallpaper.",
+        "Polish: the ring is `inset 0 0 0 1.5px`, which blurs on a 1x display. Use 1 px at #293a40 or a crisp 2 px.",
+        "Polish: occupied dots sit at `bottom:3px`, straddling the bottom edge of the 28 px key area and floating between icon and number. Move them inside the key (`bottom:6px`) or place a 4 px dot after the numeral so it belongs to something.",
+        "Polish: keyboard focus draws a second outline round the ink ring (two concentric rings). When the focused slot is current, thicken the ring to 2 px instead of adding an outline.",
+        "Polish: reading widths are fractional (66.06 px); use whole pixels.",
+        "Cleanliness: icon plus number for every Workspace doubles the slot width to 64 px (320 px for five). Keep the numeral and show the icon only for the current Workspace, or drop the numerals; one identifier per slot.",
+        "Usability: the hover wash (13% ink fill) is visually heavier than the current marker (an outline). Lower hover to 6% and give the current slot a 5% ink fill inside the ring so current always outranks hover.",
+        "Usability: on the empty Workspace the front app reads \"Music · No windows\"; show a dimmed empty state.",
+        "Ease of use: same hierarchy fix; after it, tapping a slot should move the ring and leave no stronger shape behind under the pointer."
+      ]
+    },
+    {
+      "id": "codex-card-riced",
+      "layout": "Card",
+      "style": "Riced",
+      "name": "Sakura",
+      "scores": { "visualAppeal": 9, "polish": 8, "cohesiveness": 9, "cleanliness": 8.5, "usability": 8.5, "easeOfUse": 8.5 },
+      "min": 8,
+      "verdict": "Charming and the most r/unixporn of the set, but the title group drifts with display width and the key hops out of the card on long switches.",
+      "fixes": [
+        "Visual appeal: nearly there. The petal branch is cramped (46 x 28 in a 38 px card, touching the top highlight); shrink it to 38 x 22 or let one blossom overlap the card's top edge on purpose.",
+        "Polish: the petals-and-title group is unanchored. With `.Sakura .middle{position:relative}` it sits at x=460 to 684 on a 1440 px display (centre 572, not 720) and somewhere else at other widths. Anchor it: either true centre (it fits: left ends at 212, right starts at 932) or directly after the Workspaces with a 12 px gap.",
+        "Polish: the key leaves its row when it travels. `rotate:['0deg','-7deg','0deg']` in `moveMarker` rotates the translate vector, so on a 1 to 5 switch the key rises 18 px and 14 px out of the card, and `scale` adds a 13 px overshoot. Apply the tilt and squash to an inner element so the key stays on its line.",
+        "Polish: the Workspace icons are 17 px, landing on half pixels (132.5, 408.08). Use 16 or 18 px.",
+        "Polish: reading widths are fractional (106.06 and 66.06 px); use whole pixels.",
+        "Cleanliness: ornament, sparklines, alternating rose and lilac glyphs and a rose time all want attention. Keep rose for the key and the time, set every reading glyph and sparkline to one colour (lilac at 85%), and let the petals be the only decoration.",
+        "Usability: Workspaces are icons only; add a 10 px numeral on hover and focus so the slots match the number shortcuts.",
+        "Usability: Battery and Volume have no sparkline, so the right group has two rhythms (106 px, 106 px, 66 px, 66 px). Either give all four the same width or separate the two pairs with the 1 px rule.",
+        "Usability: on the empty Workspace the front app reads \"Music · No windows\"; show a dimmed empty state.",
+        "Ease of use: after the motion fix the key should travel in a straight line and settle within 260 ms without leaving the card."
+      ]
+    },
+    {
+      "id": "codex-islands-minimal",
+      "layout": "Islands",
+      "style": "Minimal",
+      "name": "Pebble",
+      "scores": { "visualAppeal": 8.5, "polish": 8.5, "cohesiveness": 9, "cleanliness": 9.5, "usability": 8, "easeOfUse": 8.5 },
+      "min": 8,
+      "verdict": "The cleanest design here, but five near-identical 6 px marks carry all the Workspace information and the dash flies over its neighbours.",
+      "fixes": [
+        "Visual appeal: it is a well-made standard Waybar pill set. Add one signature detail, for example the dash inheriting a faint wallpaper tint or the islands sharing a 1 px top highlight (inset 0 1px 0 #ffffff12).",
+        "Polish: on a 1 to 5 switch the dash overshoots by 45 px, 43 px past the last slot and across the divider. `scale:['1','1.45 .86','1']` multiplies the translate distance; put the stretch on an inner element so the dash stretches in place while it travels.",
+        "Polish: the front app button is a fixed 100 px, so the left island has about 14 px more padding after \"Ghostty\" than before the dash. Size it to content with a max-width and animate the island width, or right-pad to match the 7 px left padding.",
+        "Polish: reading widths are fractional (66.06 px); use whole pixels.",
+        "Usability: occupied (6 px filled dot) and empty (6 px 1 px ring at 72%) differ by a few pixels at real size. Make empty clearly different: a 4 px dot at 35% ink, or a 2 px dot, and keep occupied at 6 px full ink.",
+        "Usability: there are no numbers or names anywhere. Show the Workspace number or name beside the dash for the current one (\"— 1\" or the name in the front app island), or reveal numerals on hover and focus.",
+        "Usability: slots are 28 px wide; widen to 32 px (`--slot:32px`) so targets match the other designs.",
+        "Usability: on the empty Workspace the front app reads \"Music\" with a music icon; show a dimmed empty state.",
+        "Ease of use: fix the overshoot so the dash stops on the tapped slot; with five identical marks, a marker that passes two neighbours makes it unclear where it landed."
+      ]
+    },
+    {
+      "id": "codex-islands-riced",
+      "layout": "Islands",
+      "style": "Riced",
+      "name": "Lagoon",
+      "scores": { "visualAppeal": 9, "polish": 8.5, "cohesiveness": 9, "cleanliness": 8.5, "usability": 8.5, "easeOfUse": 8.5 },
+      "min": 8.5,
+      "verdict": "Bold and screenshot-worthy, with a memorable mint clock, though the clock outshouts the Workspaces and the small parts are not yet crisp.",
+      "fixes": [
+        "Visual appeal: on its own dark wallpaper the mint clock island sits on the mint moon and loses its edge; on the light wallpaper it is mint on mint. Give the island a 1 px #0b3037 at 25% outline and a deeper shadow (0 8px 22px #00182066), or move the wallpaper's moon away from centre.",
+        "Polish: the current marker is 32 x 28 with a clamped radius, neither a circle nor a pill. Make it a 28 px circle or a clear 36 x 28 pill.",
+        "Polish: on a 1 to 5 switch the lozenge overshoots by 23 px into the divider. `scale:['1','1.18 .81','1']` multiplies the translate distance; animate the squash on an inner element.",
+        "Polish: 12 px glyphs inside 24 px dials are muddy at 1x. Use 14 px glyphs at 1.6 px stroke in a 26 px dial, or put the glyph beside the dial.",
+        "Polish: reading widths are fractional (74.06 px); use whole pixels.",
+        "Cleanliness: the filled mint clock is the loudest element on the desktop, louder than the current Workspace. Either tone the island to sea glass with only the time pill in mint, or shrink the wave glyph to 16 px and drop the date's weight to 500.",
+        "Usability: Workspaces are icons only; add a 10 px numeral on hover and focus.",
+        "Usability: the window title is dropped from the front app island; allow it up to about 140 px with an ellipsis, since Islands has the room.",
+        "Usability: on the empty Workspace the front app reads \"Music\" with a music icon; show a dimmed empty state.",
+        "Ease of use: fix the overshoot so the lozenge lands on the tapped slot and stops."
+      ]
+    },
+    {
+      "id": "codex-pill-minimal",
+      "layout": "Pill",
+      "style": "Minimal",
+      "name": "Pinpoint",
+      "scores": { "visualAppeal": 8.5, "polish": 8, "cohesiveness": 9, "cleanliness": 9, "usability": 8.5, "easeOfUse": 8.5 },
+      "min": 8,
+      "verdict": "A tidy, quiet pill whose underline, the one moving part, flies 89 px past its target and across the clock on a long switch.",
+      "fixes": [
+        "Visual appeal: on the dark wallpaper the #f5f6f2 pill is a bright lozenge over dark windows. Offer a dark variant (base #222824 at 90%, ink #f5f6f2) and choose by wallpaper.",
+        "Polish: on a 1 to 5 switch the underline overshoots by 89 px, 83 px outside the Workspace group and under the clock. `scale:['1','1.8 1','1']` multiplies the translate distance; stretch an inner element (or `::after`) instead, with `transform-origin` at the trailing edge.",
+        "Polish: the 12 px Claude burst inside the 24 px usage ring is a dark blot at 1x. Use the ring alone with the burst at 14 px beside it, or thin the burst to 1.4 px stroke.",
+        "Polish: reading and clock widths are fractional (55.17 and 68.06 px); use whole pixels.",
+        "Cleanliness: fine. Keep the two 1 px rules at 14 px but align their tops with the numeral cap height.",
+        "Usability: the current marker (16 x 2 px underline) sits where the occupied dots sit, so current versus occupied is a 2 px line versus a 3 px dot. Raise the weight: a 20 x 2 px underline at `bottom:4px` plus the numeral at 700, and dots at 55% ink.",
+        "Usability: nothing says the 42% is Claude's 5-hour limit until you tap it. Add a `title`-style tooltip on hover (already in `title`) drawn in the design, or a small \"5h\" suffix at 72% ink.",
+        "Usability: the pill drops the date; add it to the panel only is fine, but say so in the spec.",
+        "Ease of use: fix the overshoot so the underline moves to the tapped numeral and stops within 175 ms."
+      ]
+    },
+    {
+      "id": "codex-pill-riced",
+      "layout": "Pill",
+      "style": "Riced",
+      "name": "Solstice",
+      "scores": { "visualAppeal": 9, "polish": 7, "cohesiveness": 8.5, "cleanliness": 8.5, "usability": 8, "easeOfUse": 7.5 },
+      "min": 7,
+      "verdict": "A lovely idea, a sun among stars, with broken motion: the sun swings 123 px out of the pill and then teleports to its slot.",
+      "fixes": [
+        "Visual appeal: the concept is right. Draw the rays as eight 1.5 px SVG strokes instead of `repeating-conic-gradient` plus a mask, which renders as uneven aliased ticks at 1x.",
+        "Polish: the switch motion is broken. `rotate:['0deg','108deg']` in `moveMarker` rotates the translate vector, so on a 1 to 5 switch the sun arcs 123 px below its row, 114 px outside the pill, then jumps 227 px in one frame when the animation ends. Rotate an inner element (the rays) in place and let the sun travel in a straight line; end the rotation on a multiple of 45deg so nothing snaps.",
+        "Polish: the sun is 17 px in a 32 px slot, so it rests half a pixel off centre on both axes. Make it 18 px (rays inset -4 px).",
+        "Polish: the usage control is a 24 px ring of dashes round a 12 px burst, which reads as a fuzzy orange ball. Use ticks or the burst, not both: 20 ticks with 8 lit in #ffd287 and the rest at 25%, with the number beside it.",
+        "Polish: reading and clock widths are fractional (61.17 and 68.06 px); use whole pixels.",
+        "Cohesiveness: the lilac clock pill is a flat UI chip in a sky scene. Tie it in: make it a crescent-edged or softly glowing lilac (0 0 10px #dbc4ff55) and give the panel the same night palette with the sun as its meter thumb.",
+        "Cleanliness: three accent shapes (sun, lilac clock, orange usage dial) in a 317 px pill. Keep the sun as the one warm element and draw the usage dial in lilac.",
+        "Usability: three identical stars and a ring give position only. Show the numeral in place of the star on hover and focus (11 px, 650), and put the current number or name in the panel title.",
+        "Usability: the empty ring is 8 px at 72%; fine, but make occupied stars 14 px and full lilac so the two differ at a glance.",
+        "Ease of use: fix the motion first; a marker that leaves the bar and reappears makes the result of a tap unclear. After the fix the sun should reach the tapped slot in 265 ms with at most a 2 px settle."
+      ]
+    },
+    {
+      "id": "codex-rail-minimal",
+      "layout": "Rail",
+      "style": "Minimal",
+      "name": "Margin",
+      "scores": { "visualAppeal": 8.5, "polish": 8.5, "cohesiveness": 9, "cleanliness": 9, "usability": 9, "easeOfUse": 8.5 },
+      "min": 8.5,
+      "verdict": "A sober, readable rail with good rhythm; the side rule and its highlight move at different speeds and the rule runs past the last slot.",
+      "fixes": [
+        "Visual appeal: an ivory column on a dark desktop is a bright stripe. Offer a dark variant (base #202127, ink #f2f2f2) chosen by wallpaper, and show it.",
+        "Polish: on a 1 to 5 switch the side rule overshoots by 44 px, 40 px below the last slot. `scale:['1','1 1.35','1']` multiplies the translate distance; stretch an inner element instead.",
+        "Polish: two current markers move differently: the grey highlight (`[aria-pressed=true]{background:#1f213012}`) jumps instantly while the 3 px rule slides for 185 ms. Make the highlight part of the moving marker (one element: 38 x 36 wash plus the 3 px rule) so they travel together.",
+        "Polish: the spec says \"Geist 13 px\" but the readings are 12 px and the clock 19 px; correct the Type row.",
+        "Cohesiveness: give the panel the ledger language (square corners, a 3 px ink rule down its left edge) instead of the shared card.",
+        "Cleanliness: fine. The 22 px divider above the clock is the only rule on the rail; either add the same rule under the Workspaces or remove it.",
+        "Usability: on the empty Workspace the front app slot shows a music icon as if an app were in front; show a dimmed empty mark.",
+        "Ease of use: fix the overshoot and the two-speed marker so one shape moves to the tapped slot and stops."
+      ]
+    },
+    {
+      "id": "codex-rail-riced",
+      "layout": "Rail",
+      "style": "Riced",
+      "name": "Transit",
+      "scores": { "visualAppeal": 9, "polish": 8, "cohesiveness": 9, "cleanliness": 8.5, "usability": 8.5, "easeOfUse": 8.5 },
+      "min": 8,
+      "verdict": "A distinctive route-map rail with real personality; a CSS specificity slip makes the clock block touch both edges and the station marker is not a true circle.",
+      "fixes": [
+        "Visual appeal: close. Let the route line continue faintly (25%) from the last station to the front app so the rail reads as one line, not two groups.",
+        "Polish: the lime clock block is 48 px wide, touching both rail edges. `.Transit [data-panel=Clock]{width:36px}` loses to `.Rail button[data-panel]{width:100%}`. Use `.Transit .bar button[data-panel=Clock]{width:36px;align-self:center}` so it sits 6 px in from each edge.",
+        "Polish: the station marker is 34 x 36, a slight oval. Set `.Transit .marker{width:36px;height:36px}`.",
+        "Polish: occupied dots at `bottom:6px;right:4px` float beside the icons like stray pixels, 9 px from the rail edge. Put them on the route: a 4 px filled node on the line under each occupied station and a hollow 4 px node for empty.",
+        "Polish: on a 1 to 5 switch the marker overshoots by 21 px, 20 px below the last station; `scale:['1','.82 1.13','1']` multiplies the translate distance. Animate the squash on an inner element.",
+        "Cleanliness: lime marker, lime app icon, lime memory dial and a lime clock block: four lime elements down a 48 px column. Keep lime for the station marker and the clock; draw the app icon in ink and the dials in cyan.",
+        "Usability: Workspaces are icons only; add a 10 px numeral on hover and focus, or small stop numbers on the route.",
+        "Usability: on the empty Workspace the front app slot shows a music icon; show a dimmed empty mark.",
+        "Ease of use: fix the overshoot so the station marker stops on the tapped stop."
+      ]
+    }
+  ],
+  "page": {
+    "scores": { "visualAppeal": 9, "polish": 8.5, "cohesiveness": 9, "cleanliness": 9.5, "usability": 9, "easeOfUse": 9 },
+    "fixes": [
+      "Shared motion bug (8 of 12 designs): `moveMarker` animates the individual `scale` and `rotate` properties on `.marker`, which compose outside `transform: translate(...)` and so scale or rotate the travel distance. Measured on a 1 to 5 switch: Solstice 123 px off its row with a 227 px one-frame jump, Pinpoint 89 px overshoot, Pebble 45, Margin 44, Firefly 35 (10 px outside the sleeve), Lagoon 23, Transit 21, Sakura 18 px above its row. Eclipse, Folio, Overdrive and Porcelain are clean. Split the marker into a positioned wrapper and an inner shape and animate only the inner shape.",
+      "One details panel serves all 12 designs: Geist sans, 246 px, rounded smooth track. It takes each palette and radius but not each design's language (Overdrive's mono type and segmented meters, Transit's route, Folio's paper). Give each design's panel its marker, meter style and type.",
+      "Empty Workspace: the front app shows \"Music · No windows\" with a music icon. Show a real empty state. Also Workspaces 2 to 4 use the Workspace name as the app name (\"Web · Type specimen\"); use app names (for example Safari, iA Writer, Slack).",
+      "Whole-pixel alignment: readings are sized by their text (66.06, 74.06, 106.06, 107.06 px), so every icon after the first sits on a fractional x. Give readings whole-pixel widths.",
+      "Light and dark: the four light designs (Folio, Porcelain, Pinpoint, Margin) keep a light surface on the dark wallpaper, and the dark designs stay dark on light. Text stays legible, but the Minimal ones stop being quiet on dark desktops. Add a second palette per design and switch it with the wallpaper toggle.",
+      "Spec tables are thin for a preset: add marker size, hover and press values, icon size and stroke, hairline and shadow values, and supported positions (Top and Bottom, Left and Right); only Top and Left are shown. The Type row says \"Geist 13 px\" for the Rails, whose readings are 12 px and clock 19 px. \"New fields\" lists names without types or values.",
+      "The current Workspace never shows whether it is occupied; say so in each Markers row or keep the dot.",
+      "Coverage is the minimum: one Minimal and one Riced per layout, no third option. Nav, sticky header, wallpaper toggle, phone layout (no horizontal page scroll at 390 px), keyboard arrows, focus return, Escape, reduced motion and the enlarged desktop view all work."
+    ]
+  },
+  "summary": "All six layouts have a Minimal and a Riced design, the page works well on phone and desktop, and every interaction responds, so nothing is off-brief. No design reaches 9.5 in every category: minimum scores run from 7 (Solstice, broken sun motion) to 8.5 (Eclipse, Porcelain, Lagoon, Margin). The biggest single fix is the shared marker animation, which overshoots in eight designs; after that come anchoring (Overdrive and Sakura titles, the Nimble sleeve), small-size crispness (dials, dots, the Transit clock) and dark variants for the four light designs."
+}
