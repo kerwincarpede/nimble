@@ -5,7 +5,9 @@ import { applyCss } from "../test/css";
 import { mockCommands } from "../test/mockCommands";
 import { glassSelector } from "./glass";
 import { usage } from "./ai-usage/fixtures";
-import type { BarState } from "./api";
+import type { BarLayout, BarShape, BarState } from "./api";
+import { DEFAULT_PRESET, storedPreset, type PresetValues } from "./preset";
+import type { Platform } from "../runtime/types";
 import { BarFace } from "./BarFace";
 import BarWindow from "./BarWindow";
 import { SampleReadings } from "./SampleReadings";
@@ -132,5 +134,54 @@ describe("Bar face", () => {
     expect(screen.getByRole("button", { name: /^Battery: \d+%/ })).toHaveTextContent(/\d+%/);
     expect(screen.getByRole("button", { name: /^AI usage: / })).toBeInTheDocument();
     expect(calls).toEqual([]);
+  });
+});
+
+function presetState(
+  layout: BarLayout,
+  shape: Partial<BarShape> & Pick<BarShape, "side" | "length">,
+  look: Partial<PresetValues> = {},
+  platform: Platform = "macos",
+): BarState {
+  const state = ownerState();
+  const full: BarShape = {
+    thickness: 36, margin: 8, radius: 12, align: "centre", finish: "plain",
+    start: ["workspaces", "frontApp"], centre: [], end: ["cpu", "memory", "battery", "volume", "clock"], ...shape,
+  };
+  const shown = [...full.start, ...full.centre, ...full.end];
+  return {
+    ...state,
+    platform,
+    display: {
+      ...state.display, layout, notchWidth: 0, notchHeight: 0, shape: full,
+      widgets: shown.map((id) => ({ id, enabled: true })),
+      preset: storedPreset({ ...DEFAULT_PRESET, ...look }),
+    },
+  };
+}
+
+const drawPreset = (state: BarState) => {
+  const { container } = render(<SampleReadings><BarFace state={state} /></SampleReadings>);
+  return container.querySelector("main")!;
+};
+
+describe("Preset bars", () => {
+  it("groups a Strip's readings into capsules that open, settle and divide as Nimble's do", () => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/motion.css");
+    try {
+      const bar = drawPreset(presetState("full", { side: "top", length: "full", thickness: 28, margin: 0, radius: 0 }));
+      const end = bar.querySelector(".bar-preset-end")!;
+      expect(capsules(end)).toEqual([["CPU", "Memory"], ["Battery", "Volume"], ["Clock"]]);
+      const start = bar.querySelector(".bar-preset-start")!;
+      expect(within(start as HTMLElement).getByRole("navigation", { name: "Workspaces" })).toHaveClass("bar-cap");
+      for (const capsule of bar.querySelectorAll(".bar-cap")) {
+        expect(getComputedStyle(capsule).animation).toContain("bar-cap-in");
+        expect(getComputedStyle(capsule).transition).toContain("transform");
+      }
+      expect(Array.from(bar.querySelectorAll<HTMLElement>(".bar-cap"), (capsule) => capsule.style.getPropertyValue("--cap-index")))
+        .toEqual(["0", "1", "2", "3", "4"]);
+    } finally {
+      removeCss();
+    }
   });
 });

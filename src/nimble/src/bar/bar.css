@@ -484,8 +484,33 @@
   justify-content: space-between;
 }
 
-.bar-preset-zone { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.bar-preset-zone { display: flex; align-items: center; gap: var(--preset-gap, 4px); min-width: 0; }
 .bar-preset-zone:empty { display: none; }
+
+/* A preset's capsules group its readings as Nimble's do, so they open, settle
+   and divide the same way, but sit flat on the preset's own surface. */
+.workspace-bar.bar-preset .bar-cap {
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  gap: var(--preset-gap, 4px);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.workspace-bar.bar-preset .bar-cap::before { content: none; }
+
+.bar-preset[data-dividers] .bar-cap:not(.bar-workspaces-capsule) > * + * { position: relative; }
+.bar-preset[data-dividers] .bar-cap:not(.bar-workspaces-capsule) > * + *::before {
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-start: calc(var(--preset-gap, 4px) / -2 - 0.25px);
+  width: 0.5px;
+  background: color-mix(in oklab, var(--bar-ink) 16%, transparent);
+  content: "";
+  pointer-events: none;
+}
 .bar-preset-surface > .bar-preset-centre {
   position: absolute;
   left: 50%;

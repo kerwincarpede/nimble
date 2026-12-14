@@ -47,6 +47,35 @@ const NO_BENCH: BenchNotchState = {
 
 const NO_NOTICE: LayoutNoticeState = { shown: null, open: false };
 
+/** A zone's capsules split at Workspaces, which is always a capsule of its own. */
+function zoneRuns(ids: string[]): ("workspaces" | string[])[] {
+  const runs: ("workspaces" | string[])[] = [];
+  for (const id of ids) {
+    const last = runs[runs.length - 1];
+    if (id === "workspaces") runs.push(id);
+    else if (Array.isArray(last)) last.push(id);
+    else runs.push([id]);
+  }
+  return runs;
+}
+
+const ZONES = ["start", "centre", "end"] as const;
+
+/** The zones in order, with the Display awake cup before the battery, as Nimble places it. */
+function withCup(shape: { start: string[]; centre: string[]; end: string[] }): [string[], string][] {
+  const zones: [string[], string][] = ZONES.map((name) => [shape[name], name]);
+  for (const target of ["battery", "volume", "clock"]) {
+    const found = zones.find(([ids]) => ids.includes(target));
+    if (found) {
+      const at = found[0].indexOf(target);
+      found[0] = [...found[0].slice(0, at), "cup", ...found[0].slice(at)];
+      return zones;
+    }
+  }
+  zones[2][0] = [...zones[2][0], "cup"];
+  return zones;
+}
+
 const SteadyWorkspaceButton = memo(function SteadyWorkspaceButton(props: WorkspaceButtonProps) {
   return <WorkspaceButton {...props} />;
 }, (previous, next) => sameSlot(previous.slot, next.slot)
@@ -229,17 +258,23 @@ export function BarFace({
 
   if (display.shape) {
     const shape = display.shape;
-    const zone = (ids: string[], name: string) => (
-      <div className={`bar-preset-zone bar-preset-${name}`} data-panel-owner>
-        {ids.map((id) => id === "workspaces" ? presetWorkspaces(id) : widget(id))}
-      </div>
-    );
-    const presetWorkspaces = (id: string) => workspaceContent && (
-      <nav key={id} data-panel-owner aria-label="Workspaces" className="bar-preset-workspaces">
+    let capIndex = 0;
+    const presetWorkspaces = () => workspaceContent && (
+      <nav key="workspaces" data-panel-owner aria-label="Workspaces"
+        className="bar-cap bar-workspaces-capsule bar-preset-workspaces" style={{ "--cap-index": capIndex++ } as CSSProperties}>
         {workspaces.managing ? [...left, ...right] : <ManagementOff />}
       </nav>
     );
-    const zones = [zone(shape.start, "start"), zone(shape.centre, "centre"), zone(shape.end, "end")];
+    const zone = (ids: string[], name: string) => (
+      <div className={`bar-preset-zone bar-preset-${name}`} data-panel-owner>
+        {zoneRuns(ids).map((run) => run === "workspaces" ? presetWorkspaces() : capsuleGroups(run, group).map((members) => (
+          <div key={members.join(",")} className="bar-cap" style={{ "--cap-index": capIndex++ } as CSSProperties}>
+            {members.map((id) => id === "cup" ? cup : widget(id))}
+          </div>
+        )))}
+      </div>
+    );
+    const zones = withCup(shape).map(([ids, name]) => zone(ids, name));
     const shapeStyle = {
       ...geometry,
       "--preset-thickness": `${shape.thickness}px`,
