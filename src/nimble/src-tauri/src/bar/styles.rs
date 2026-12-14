@@ -1,8 +1,8 @@
 use serde::Serialize;
 
-use super::bar_presets::{Bar, Edge, Fallback, Length};
 #[cfg(test)]
 use super::bar_presets::Align;
+use super::bar_presets::{Bar, Edge, Fallback, Length};
 use super::preset::Preset;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -551,7 +551,10 @@ mod tests {
             (Edge::Bottom, Length::Fit, Align::Centre, 32, 16),
             "centred, 32 pt, full pill corners"
         );
-        assert!(bar.start.is_empty() && bar.end.is_empty(), "everything is in the pill");
+        assert!(
+            bar.start.is_empty() && bar.end.is_empty(),
+            "everything is in the pill"
+        );
         assert_eq!(bar.centre.len(), CAPSULES.len());
     }
 
@@ -584,12 +587,22 @@ mod tests {
             .map(|style| (style.id, style.look(&active).effects))
             .collect();
         for (id, effects) in &profiles {
-            assert!(super::super::preset::EFFECTS.contains(&effects.as_str()), "{id}");
+            assert!(
+                super::super::preset::EFFECTS.contains(&effects.as_str()),
+                "{id}"
+            );
         }
-        let mut distinct: Vec<_> = profiles.iter().map(|(_, effects)| effects.clone()).collect();
+        let mut distinct: Vec<_> = profiles
+            .iter()
+            .map(|(_, effects)| effects.clone())
+            .collect();
         distinct.sort();
         distinct.dedup();
-        assert_eq!(distinct.len(), profiles.len(), "no two presets share a motion");
+        assert_eq!(
+            distinct.len(),
+            profiles.len(),
+            "no two presets share a motion"
+        );
         assert_eq!(nimble().look(&active).effects, "nimble");
         assert_eq!(get("strip").unwrap().look(&active).effects, "quiet");
         assert_eq!(get("rail").unwrap().look(&active).effects, "slide");

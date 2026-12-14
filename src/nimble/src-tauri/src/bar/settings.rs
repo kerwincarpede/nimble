@@ -1849,7 +1849,9 @@ mod tests {
         let ids: Vec<_> = all.iter().map(|summary| summary.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["nimble", "strip", "rail", "card", "islands", "pill", "studio"]
+            [
+                "nimble", "strip", "rail", "card", "islands", "pill", "studio"
+            ]
         );
         let value = serde_json::to_value(&all[2]).unwrap();
         assert_eq!(value["positions"], json!(["left", "right", "outer"]));

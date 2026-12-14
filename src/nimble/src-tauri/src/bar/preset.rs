@@ -249,12 +249,21 @@ mod tests {
         assert_eq!(old.effects, "nimble");
         let known: Preset = toml::from_str("effects = \"morph\"").unwrap();
         assert_eq!(known.effects, "morph");
-        for odd in ["effects = \"wobble\"", "effects = 3", "effects = [\"quiet\"]"] {
-            let parsed: Preset = toml::from_str(odd).unwrap_or_else(|error| panic!("{odd}: {error}"));
+        for odd in [
+            "effects = \"wobble\"",
+            "effects = 3",
+            "effects = [\"quiet\"]",
+        ] {
+            let parsed: Preset =
+                toml::from_str(odd).unwrap_or_else(|error| panic!("{odd}: {error}"));
             assert_eq!(parsed.effects, "nimble", "{odd}");
         }
-        let json: Preset = serde_json::from_value(json!({"effects": null, "theme": "black"})).unwrap();
-        assert_eq!((json.effects.as_str(), json.theme.as_str()), ("nimble", "black"));
+        let json: Preset =
+            serde_json::from_value(json!({"effects": null, "theme": "black"})).unwrap();
+        assert_eq!(
+            (json.effects.as_str(), json.theme.as_str()),
+            ("nimble", "black")
+        );
     }
 
     #[test]
