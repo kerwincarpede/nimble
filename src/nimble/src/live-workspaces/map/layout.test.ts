@@ -102,9 +102,9 @@ describe("freeArea", () => {
 
   it("draws bars thicker only where they would be too thin to see", () => {
     const rail: BarPreview = { frame: [0, 0, 44, 2160], display: { id: "A", layout: "rail-left", notchWidth: 0, notchHeight: 0, notchOffset: 0, narrow: false, widgets: [] } };
-    expect(barMagnify([rail], { width: 3840, height: 2160 }, 0.2)).toBe(1);
-    expect(barMagnify([rail], { width: 3840, height: 2160 }, 0.1)).toBeCloseTo(6 / 4.4);
-    expect(barMagnify([rail], { width: 3840, height: 2160 }, 0.01)).toBe(3);
+    expect(barMagnify([rail], { width: 3840, height: 2160 }, 0.25)).toBe(1);
+    expect(barMagnify([rail], { width: 3840, height: 2160 }, 0.1)).toBeCloseTo(10 / 4.4);
+    expect(barMagnify([rail], { width: 3840, height: 2160 }, 0.01)).toBe(4);
     expect(barMagnify([], { width: 3840, height: 2160 }, 0.01)).toBe(1);
   });
 });

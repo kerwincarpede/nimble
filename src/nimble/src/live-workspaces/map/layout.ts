@@ -44,8 +44,8 @@ export function barRoom({ frame: [x, y, width, height], display }: BarPreview, s
   }
 }
 
-const MIN_BAR_PIXELS = 6;
-const MAX_MAGNIFY = 3;
+const MIN_BAR_PIXELS = 10;
+const MAX_MAGNIFY = 4;
 
 function thickness(bar: BarPreview, size: Size): number {
   const room = barRoom(bar, size);

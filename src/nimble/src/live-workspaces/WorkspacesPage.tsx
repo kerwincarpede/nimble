@@ -53,6 +53,8 @@ import "./pages.css";
 import "./scrolling.css";
 
 const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
+/** The bar page keeps its map short, so the deck below it stays in view. */
+const BAR_MAP_TALLEST = 220;
 const SHOW_AWAY_KEY = "nimble.workspaces.showDisconnectedDisplays";
 const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"] };
 
@@ -431,7 +433,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       } : undefined} {...options} />
   );
   const barMap = (selected: string | null, { onSelect, labels, off }: BarMapOptions) => map(selected, undefined, {
-    away: [], onShowAway: undefined, onMove: undefined, shelf: false, labels, bareWhenOff: off, fitPage: false,
+    away: [], onShowAway: undefined, onMove: undefined, shelf: false, labels, bareWhenOff: off, fitPage: false, tallest: BAR_MAP_TALLEST,
     onOpen: (next) => next.kind === "displays" && next.display ? onSelect(next.display) : openFromMap(next),
   });
   const displaysPage = (selected: string | null) => {

@@ -31,6 +31,8 @@ export interface DesktopMapProps {
   shelf?: boolean;
   bareWhenOff?: boolean;
   fitPage?: boolean;
+  /** The most pixels tall the tallest display may be drawn. */
+  tallest?: number;
 }
 
 const DEFAULT_ROOM = { board: 900, page: 700, limit: Infinity };
@@ -118,7 +120,7 @@ function Bar({ display, on, bare, bars, magnify, onOpen }: {
 }
 
 export default function DesktopMap({
-  status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove, labels, shelf = true, bareWhenOff = false, fitPage = true,
+  status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove, labels, shelf = true, bareWhenOff = false, fitPage = true, tallest = Infinity,
 }: DesktopMapProps) {
   const away = showAway ? remembered : [];
   const board = useRef<HTMLElement>(null);
@@ -151,7 +153,7 @@ export default function DesktopMap({
 
   const displays = inOrder(status.displays);
   const sizes = [...displays.map(displaySize), ...away.map(() => AWAY_SIZE)];
-  const { gap, widths, room: each, height: drawnHeight } = fitDisplays(sizes, room.board, room.page, room.limit);
+  const { gap, widths, room: each, height: drawnHeight } = fitDisplays(sizes, room.board, room.page, Math.min(room.limit, tallest));
   useLayoutEffect(() => {
     drawn.current = drawnHeight;
     const watch = watching.current;
@@ -204,7 +206,8 @@ export default function DesktopMap({
       </li>
     );
   };
-  const frame = (index: number): CSSProperties => ({ maxWidth: Math.max(widths[index], each) });
+  const spare = Math.max(0, each * sizes.length - widths.reduce((sum, width) => sum + width, 0)) / Math.max(1, sizes.length);
+  const frame = (index: number): CSSProperties => ({ maxWidth: Math.floor(widths[index] + spare) });
   const mark = (id: string) => `${many ? (id === selected ? " on" : " dim") : ""}${over === id ? " drop" : ""}`;
 
   return (

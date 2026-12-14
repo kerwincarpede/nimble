@@ -49,6 +49,22 @@ function ProblemTile({ problem }: { problem: PresetProblem }) {
   );
 }
 
+function FolderTile({ others, onFolder }: { others: boolean; onFolder: () => void }) {
+  const id = useId();
+  return (
+    <div className="bp-tile bp-add">
+      <button type="button" aria-label="Open presets folder" aria-describedby={`${id}-hint`} onClick={onFolder}>
+        <span className="bp-thumb">
+          <Icon name="folder" />
+          <span id={`${id}-hint`}>{others ? <>Put another preset file in the <b>presets</b> folder.</> : <>Put a preset file in the <b>presets</b> folder and it shows here.</>}</span>
+        </span>
+        <span className="bp-name"><span>Your own</span></span>
+        <span className="bp-line">Open presets folder</span>
+      </button>
+    </div>
+  );
+}
+
 export default function PresetCard({ display, presets, problems, many, onChoose, onDefault, onPosition, onEveryDisplay, onFolder }: {
   display: BarDisplayStatus;
   presets: PresetSummary[];
@@ -82,21 +98,17 @@ export default function PresetCard({ display, presets, problems, many, onChoose,
           <strong id={`${inheritId}-name`}>Use the default · {presetName(presets, defaultChoice.preset)}, {POSITION_NAME[defaultChoice.position]}</strong>
           <small id={`${inheritId}-kind`}>{kind.title}</small>
         </button>
-        <div className="bp-gallery">{shipped.map(tile)}</div>
-        <div className="wp-sub-h">
-          <h3>Your presets</h3>
-          {(files.length > 0 || problems.length > 0) && <button type="button" className="btn sm ghost" onClick={onFolder}><Icon name="folder" />Open presets folder</button>}
+        <div className="bp-gallery">
+          {shipped.map(tile)}
+          <FolderTile others={files.length + problems.length > 0} onFolder={onFolder} />
         </div>
-        {files.length > 0 || problems.length > 0
-          ? <div className="bp-gallery">
+        {(files.length > 0 || problems.length > 0) && <>
+          <div className="wp-sub-h"><h3>Your presets</h3></div>
+          <div className="bp-gallery">
             {files.map(tile)}
             {problems.map((problem) => <ProblemTile key={problem.file} problem={problem} />)}
           </div>
-          : <div className="bp-empty">
-            <Icon name="folder" />
-            <span>Put a preset file in the <b>presets</b> folder and it shows here.</span>
-            <button type="button" className="btn sm" onClick={onFolder}>Open presets folder</button>
-          </div>}
+        </>}
       </div>
       {using.explicit && <p className="bp-own">
         <Icon name="info" />
