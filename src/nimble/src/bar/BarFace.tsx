@@ -292,6 +292,9 @@ export function BarFace({
         </nav>
       );
     };
+    // A theme draws the bar's failure as a capsule of its own at the end of
+    // the bar, so it never sits under or behind the theme's capsules.
+    const themedProblem = Boolean(look.data["data-skin"]) && problem;
     const zone = (ids: string[], name: string) => (
       <div className={`bar-preset-zone bar-preset-${name}`} data-panel-owner>
         {zoneRuns(ids).map((run) => typeof run === "string" ? presetWorkspaces(run) : capsuleGroups(run, group).map((members) => (
@@ -299,6 +302,9 @@ export function BarFace({
             {members.map((id) => id === "cup" ? cup : widget(id))}
           </div>
         )))}
+        {themedProblem && name === "end" && (
+          <div key="problem" className="bar-cap bar-error-cap" style={{ "--cap-index": capIndex++ } as CSSProperties}>{problem}</div>
+        )}
       </div>
     );
     // At the top of a notched display each end keeps clear of the camera.
@@ -316,7 +322,14 @@ export function BarFace({
     // the left zone, half at the start of the right.
     const broken = atCamera && skin === "ember" && shown;
     const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
-    const zones = withCup(broken ? {
+    // Down a side of a display without a camera, Monolith's Workspaces lead
+    // the rail, above the front app and AI.
+    const railTop = monolith && rail && !tabbed && shape.centre.includes("workspaces");
+    const zones = withCup(railTop ? {
+      start: ["workspaces", ...shape.start],
+      centre: without(shape.centre),
+      end: shape.end,
+    } : broken ? {
       start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],
       centre: [],
       end: ["workspaces:right", ...without(shape.end)],
@@ -353,7 +366,7 @@ export function BarFace({
             <div className="bar-workspace-row">{workspaces.managing && sleeveRight}</div>
           </nav>
         )}
-        {problem}
+        {!themedProblem && problem}
         {floatingBench}
         {detail}
       </main>

@@ -166,9 +166,9 @@ struct Panel {
     fold: Fold,
     shown: bool,
     shadow_room: f64,
-    /// The parts of a top or bottom bar the page drew, `(left, right)` in
-    /// points from the window's left edge; a click beside them passes
-    /// through. Empty when the whole row takes clicks.
+    /// The parts of the bar the page drew, spans along it in points from
+    /// the window's left edge, or its top edge on a rail; a click beside
+    /// them passes through. Empty when the whole row takes clicks.
     parts: Vec<(f64, f64)>,
     bench_expanded: bool,
     notice_expanded: bool,

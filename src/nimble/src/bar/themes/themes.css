@@ -306,3 +306,26 @@
 .bar-preset[data-skin="monolith"][data-notch]:has(.bar-theme-sleeve) {
   --camera-clear: calc(var(--bar-camera-width) / 2 + var(--cam-pad, 8px) + var(--sleeve-slots, 3) * 30px + var(--sleeve-pad, 7px) + 16px);
 }
+
+/* A theme draws the bar's failure as a capsule of its own: the warn icon and
+   the message, or the icon alone down a rail, the message in its tooltip. */
+.workspace-bar.bar-preset[data-skin] .bar-error-cap .bar-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 6px;
+}
+.workspace-bar.bar-preset[data-skin]:is([data-side="left"], [data-side="right"]) .bar-error-cap .bar-error {
+  justify-content: center;
+  padding: 4px 0;
+}
+
+/* Monolith tints the battery's value with its icon: ok when charging or
+   full, bad when low. Down a rail each value sits centred under its icon,
+   with no room kept for digits it does not have. */
+.bar-preset[data-skin="monolith"] .bar-device-battery:is([data-power="charging"], [data-power="full"]) { color: var(--theme-ok); }
+.bar-preset[data-skin="monolith"]:is([data-side="left"], [data-side="right"]) .bar-system-glyph-clip[data-blank] { display: none; }
+.bar-preset[data-skin="monolith"]:is([data-side="left"], [data-side="right"]) :is(.bar-system-reading, .bar-device-widget) {
+  align-items: center;
+  text-align: center;
+}

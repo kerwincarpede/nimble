@@ -24,18 +24,36 @@ function bar(boxes: [number, number][], kind = "bar-preset-island") {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 40));
 
-it("reports only bars that leave room beside them: a pill, a card or islands along the top or bottom", () => {
+it("reports only bars that leave room beside them: a pill, a card, islands or a rail of capsules on any edge", () => {
   expect(partsKey({ side: "top", length: "fit" })).toBe("top:fit");
   expect(partsKey({ side: "bottom", length: "islands" })).toBe("bottom:islands");
   expect(partsKey({ side: "top", length: "floating" })).toBe("top:floating");
   expect(partsKey({ side: "top", length: "full" })).toBeNull();
-  expect(partsKey({ side: "left", length: "fit" })).toBeNull();
+  expect(partsKey({ side: "left", length: "floating" })).toBe("left:floating");
+  expect(partsKey({ side: "right", length: "full" })).toBeNull();
   expect(partsKey(undefined)).toBeNull();
 });
 
 it("measures each drawn part, a little wider than it looks, and skips the hidden ones", () => {
   const main = bar([[1080.4, 399.2], [0, 0], [8, 372]]);
   expect(drawnParts(main)).toEqual([[6, 382], [1078, 1482]]);
+});
+
+it("measures a rail's capsules down its length, so a click in the empty run between them passes", async () => {
+  const main = document.createElement("main");
+  main.className = "workspace-bar bar-preset";
+  main.dataset.skin = "monolith";
+  main.innerHTML = '<div class="bar-preset-surface"><div class="bar-preset-zone"><div class="bar-cap"></div></div>'
+    + '<div class="bar-preset-zone"><div class="bar-cap"></div></div></div>';
+  document.body.append(main);
+  main.querySelector<HTMLElement>(".bar-preset-surface")!.getBoundingClientRect = () => new DOMRect(0, 0, 48, 1424);
+  const [top, bottom] = main.querySelectorAll<HTMLElement>(".bar-cap");
+  top.getBoundingClientRect = () => new DOMRect(4, 8, 40, 150);
+  bottom.getBoundingClientRect = () => new DOMRect(4, 1200, 40, 216);
+  expect(drawnParts(main, true)).toEqual([[6, 160], [1198, 1418]]);
+  renderHook(() => useDrawnParts({ current: main }, "left:floating"));
+  await flush();
+  expect(sent[sent.length - 1]).toEqual([[6, 160], [1198, 1418]]);
 });
 
 it("measures the failure alert drawn beside the parts, so it still takes the pointer", async () => {

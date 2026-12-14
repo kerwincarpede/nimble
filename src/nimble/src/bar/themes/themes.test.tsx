@@ -235,6 +235,34 @@ describe("Workspace bar themes", () => {
     expect(within(drawn).getByRole("navigation", { name: "Workspaces" })).toBeInTheDocument();
   });
 
+  it.each([
+    ["monolith", "top"], ["monolith", "bottom"], ["monolith", "left"], ["monolith", "right"],
+    ["ember", "top"], ["ember", "bottom"], ["ember", "left"], ["ember", "right"],
+  ] as const)("draws %s's bar error on the %s edge in a capsule of its own at the end of the bar", (skin, side) => {
+    const bar = draw(themed(skin, side), "Window management is off.");
+    const alert = within(bar).getByRole("alert");
+    expect(alert).toHaveAttribute("title", "Window management is off.");
+    const capsule = alert.parentElement!;
+    expect(capsule).toHaveClass("bar-cap", "bar-error-cap");
+    expect(capsule.parentElement).toHaveClass("bar-preset-zone", "bar-preset-end");
+    expect(capsule).toBe(capsule.parentElement!.lastElementChild);
+    expect(alert.querySelector("svg, .i")).toBeTruthy();
+  });
+
+  it("leads Monolith's rail with the Workspaces on a display without a camera, above the front app", () => {
+    for (const side of ["left", "right"] as const) {
+      const bar = draw(themed("monolith", side));
+      const start = bar.querySelector(".bar-preset-start")!;
+      const [first, second] = Array.from(start.children);
+      expect(first).toHaveAccessibleName("Workspaces");
+      expect(second.querySelector(".bar-front-app")).toBeTruthy();
+      expect(bar.querySelector(".bar-preset-centre nav")).toBeNull();
+      cleanup();
+    }
+    const top = draw(themed("monolith", "top"));
+    expect(top.querySelector(".bar-preset-centre")).toContainElement(within(top).getByRole("navigation", { name: "Workspaces" }));
+  });
+
   it("hides a side bar's error text but keeps it for screen readers", () => {
     const bar = draw(themed("ember", "left"), "The Workspace bar could not take the keyboard.");
     const alert = within(bar).getByRole("alert");
