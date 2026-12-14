@@ -2,8 +2,8 @@ import { useEffect, type RefObject } from "react";
 import { barPartsPlace, type BarShape } from "./api";
 import { animating } from "./glass";
 
-/** The surfaces a preset bar draws: one surface, or its islands. */
-const PARTS = ".bar-preset-surface, .bar-preset-island";
+/** The surfaces a preset bar draws, one surface or its islands, and its failure alert beside them. */
+const PARTS = ".bar-preset-surface, .bar-preset-island, .bar-error";
 
 /** Room kept round each part, in points, so its shadow edge and a hover lift still take clicks. */
 const PAD = 2;

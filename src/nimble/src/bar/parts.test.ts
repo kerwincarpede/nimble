@@ -38,6 +38,21 @@ it("measures each drawn part, a little wider than it looks, and skips the hidden
   expect(drawnParts(main)).toEqual([[6, 382], [1078, 1482]]);
 });
 
+it("measures the failure alert drawn beside the parts, so it still takes the pointer", async () => {
+  const main = bar([[1080, 400]], "bar-preset-surface");
+  const root = { current: main };
+  const { rerender } = renderHook(({ key }) => useDrawnParts(root, key), { initialProps: { key: "top:fit" } });
+  await flush();
+  const alert = document.createElement("span");
+  alert.className = "bar-error";
+  alert.setAttribute("role", "alert");
+  alert.getBoundingClientRect = () => new DOMRect(0, 0, 120, 16);
+  main.append(alert);
+  rerender({ key: "top:fit:failed" });
+  await flush();
+  expect(sent[sent.length - 1]).toEqual([[-2, 122], [1078, 1482]]);
+});
+
 it("tells the window where its pill is, again when it changes size, and gives the row back when the bar spans it", async () => {
   const main = bar([[1080, 400]], "bar-preset-surface");
   const root = { current: main };

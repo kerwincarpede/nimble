@@ -397,7 +397,8 @@ function Bar() {
 
   useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null);
   useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep, glideAxis, active.effects);
-  useDrawnParts(bar, state && !parked ? partsKey(state.display.shape) : null);
+  const partsShape = state && !parked ? partsKey(state.display.shape) : null;
+  useDrawnParts(bar, partsShape && failure ? `${partsShape}:failed` : partsShape);
 
   const [isTabWindow] = useState(() => getCurrentWindow().label.endsWith("-tab"));
   const activeState = state && !parked ? state : null;
