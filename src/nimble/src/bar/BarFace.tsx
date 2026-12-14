@@ -12,7 +12,7 @@ import { AiUsageWidget } from "./ai-usage/AiUsageWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
 import { limitSlots, sameSlot, splitSlots, workspaceSlots } from "./workspaces";
-import { widgetGroups } from "./widgets";
+import { widgetGroups, workspacesZone } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { presetStyle } from "./presetStyle";
@@ -116,8 +116,13 @@ export function BarFace({
   const group = rail && preset.group === "tabs" ? "grouped" : preset.group;
   const notchTab = display.layout === "notch-tab";
   const capsuleLayout = display.layout === "capsules" || display.layout === "bottom" || notchTab;
-  const workspacesLeft = display.layout === "capsules" && (wsPlace === "left" || (wsPlace === "auto" && !notched));
-  const split = (notched || (capsuleLayout && preset.extCam)) && !workspacesLeft;
+  // A display that moved the Workspaces puts them where it chose; otherwise the
+  // look decides whether they lead the left of a top bar.
+  const workspacesLeft = !workspacesZone(display.widgets)
+    && display.layout === "capsules" && (wsPlace === "left" || (wsPlace === "auto" && !notched));
+  // Drawn as a capsule among the others, not in the notch's sleeve.
+  const inline = workspacesLeft || groups.left.includes("workspaces") || groups.right.includes("workspaces");
+  const split = (notched || (capsuleLayout && preset.extCam)) && !inline;
   const slots = workspaceSlots(workspaces.rows, display.id);
   const workspaceContent = !workspaces.managing || slots.length > 0;
   const visible = limitSlots(slots);
@@ -177,13 +182,13 @@ export function BarFace({
       return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail} />;
     }
     if (id !== "workspaces" || !workspaceContent) return null;
-    const benchInCentre = !workspacesLeft && Boolean(bench.shown);
+    const benchInCentre = !inline && Boolean(bench.shown);
     const benchOpen = benchInCentre && bench.open;
     return (
       <nav key={id} data-panel-owner aria-label="Workspaces"
         data-bench={benchOpen ? "open" : undefined}
         data-bench-fast={bench.fastFlash > 0 || undefined}
-        className={workspacesLeft ? "bar-cap bar-workspaces-capsule" : `bar-centre${split ? " bar-split" : ""}`}>
+        className={inline ? "bar-cap bar-workspaces-capsule" : `bar-centre${split ? " bar-split" : ""}`}>
         <div className="bar-workspace-row" inert={benchOpen || undefined}>
           {workspaces.managing ? left : <ManagementOff />}
         </div>
@@ -203,7 +208,7 @@ export function BarFace({
         {bench.fastFlash > 0 && (
           <span key={bench.fastFlash} className="bar-bench-fast-rim" aria-hidden="true" />
         )}
-        {capsuleLayout && !workspacesLeft && preset.sweep && <span className="bar-sweep" aria-hidden="true"><i /></span>}
+        {capsuleLayout && !inline && preset.sweep && <span className="bar-sweep" aria-hidden="true"><i /></span>}
       </nav>
     );
   };
@@ -216,12 +221,22 @@ export function BarFace({
   const rightIds = cupBefore
     ? groups.right.flatMap((id) => id === cupBefore ? ["cup", id] : [id])
     : [...groups.right, "cup"];
-  const capsules = (ids: string[], side: string) => capsuleGroups(ids, group).map((members, index) => (
+  const capsule = (members: string[], side: string, index: number) => (
     <div key={`${side}:${members.join(",")}`} className={`bar-cap${group === "tabs" ? " bar-tab" : ""}`}
       style={{ "--cap-index": index } as CSSProperties}>
       {members.map((id) => id === "cup" ? cup : widget(id))}
     </div>
-  ));
+  );
+  const capsules = (ids: string[], side: string) => capsuleGroups(ids, group).map((members, index) => capsule(members, side, index));
+  // One side's capsules, with the Workspaces where the display moved them
+  // among the others, each kind still joined into shared capsules.
+  const sideCapsules = (ids: string[], side: string) => {
+    if (!ids.includes("workspaces")) return capsules(ids, side);
+    let index = 0;
+    return zoneRuns(ids).flatMap((run) => run === "workspaces"
+      ? [widget(run)]
+      : capsuleGroups(run, group).map((members) => capsule(members, side, index++)));
+  };
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> {rail ? <span className="visually-hidden">{failure}</span> : failure}</span>
   );
@@ -336,13 +351,13 @@ export function BarFace({
       <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         <div className="bar-rail-top" data-panel-owner>
-          {capsules(groups.left, "left")}
+          {sideCapsules(groups.left, "left")}
         </div>
         <hr className="bar-divider" />
         <div className="bar-rail-middle">{groups.centre.filter((id) => id !== "workspaces").map(widget)}</div>
         <div className="bar-rail-bottom" data-panel-owner>
           {problem}
-          {capsules(rightIds, "right")}
+          {sideCapsules(rightIds, "right")}
         </div>
         {detail}
       </main>
@@ -368,13 +383,13 @@ export function BarFace({
         {layoutChange}
         <div className="bar-leading" data-panel-owner>
           {workspacesLeft && groups.centre.map(widget)}
-          {capsules(groups.left, "left")}
+          {sideCapsules(groups.left, "left")}
           {problem}
         </div>
         {!workspacesLeft && groups.centre.map(widget)}
         {barFastFlash}
         <div className="bar-trailing-track">
-          <div className="bar-trailing" data-panel-owner>{capsules(rightIds, "right")}</div>
+          <div className="bar-trailing" data-panel-owner>{sideCapsules(rightIds, "right")}</div>
         </div>
         {floatingBench}
         {detail}

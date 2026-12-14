@@ -8,6 +8,8 @@ export type BarLayout = "capsules" | "centre-wing" | "full" | "rail-left" | "rai
 export interface BarWidgetSetting {
   id: string;
   enabled: boolean;
+  /** Where the display moved this capsule; missing keeps the preset's own place. */
+  zone?: CapsuleZone;
 }
 
 export interface BarDisplay {
@@ -350,7 +352,10 @@ export interface BarDisplayUsing {
 export interface WhatShows {
   id: CapsuleId;
   enabled: boolean;
+  /** Where it sits now. */
   zone: CapsuleZone;
+  /** Where it may sit under this preset on this display: always the start and the end. */
+  zones?: CapsuleZone[];
 }
 
 export interface PresetProblem {
@@ -372,8 +377,11 @@ export interface BarDisplayStatus {
   using: BarDisplayUsing;
   /** What "Use the default" gives. */
   defaultChoice: { preset: string; position: BarPosition };
+  /** Zone by zone, in bar order within each. */
   whatShows: WhatShows[];
   whatShowsDiffers: boolean;
+  /** The zones this display's preset draws, in bar order; a rail's run top to bottom. */
+  zones?: CapsuleZone[];
   /** Why the bar shows something other than the choice, if so. */
   fallback?: string;
   /** The bar windows shown on this display now. */
@@ -387,7 +395,8 @@ export interface BarDisplayRequest {
   /** A preset ID, or "" to use the default again. */
   preset?: string;
   position?: BarPosition;
-  widgets?: { id: CapsuleId; enabled: boolean }[];
+  /** The whole list in order; a capsule without a zone keeps the preset's own place. */
+  widgets?: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[];
   /** Clears the list, so the preset's default capsules apply. */
   resetWidgets?: boolean;
 }

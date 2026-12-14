@@ -247,12 +247,13 @@ Under `[settings]`, give one display its own preset and what it shows:
 [settings.bar.displays."DELL U2723QE 1"]
 preset = "rail"
 position = "right"
-widgets = [{ id = "workspaces" }, { id = "clock" }, { id = "cpu", enabled = false }]
+widgets = [{ id = "workspaces" }, { id = "clock", zone = "start" }, { id = "cpu", enabled = false }]
 ```
 
 - `preset` is `"nimble"`, `"strip"`, `"card"`, `"islands"`, `"pill"`, `"rail"` or the ID of your own preset file. Leave it out to use the default for the display's kind.
 - `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`, the side away from your other displays. Nimble leaves it out when it's the preset's own position, and uses the preset's own position when the preset doesn't offer the one you give.
 - `widgets` is **What shows**, in order. A capsule is shown unless it has `enabled = false`. Capsules you leave out follow the preset. Without `widgets`, the display shows what its preset shows at first.
+- `zone` puts one capsule at the `"start"` of the bar, its `"centre"` or its `"end"`: left, middle and right on a top or bottom bar, and top, middle and bottom on a side bar. Every capsule can go at the start or the end. Nimble's middle is the notch, or the sleeve or tab that stands in for it, and only `"workspaces"` fits there. Other presets have no middle at the top of a display with a camera notch. Leave `zone` out, or give one the preset can't use there, and the capsule keeps the preset's own place.
 
 Choose the default for each kind of display:
 

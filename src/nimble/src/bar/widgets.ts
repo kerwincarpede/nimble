@@ -1,4 +1,4 @@
-import type { BarWidgetSetting } from "./api";
+import type { BarWidgetSetting, CapsuleZone } from "./api";
 
 export type WidgetGroup = "left" | "centre" | "right";
 
@@ -22,6 +22,8 @@ export const WIDGETS: WidgetDefinition[] = [
 
 export interface WidgetChoice extends WidgetDefinition {
   enabled: boolean;
+  /** Where the display moved it, if it did. */
+  zone?: CapsuleZone;
 }
 
 export function arrangeWidgets(saved: BarWidgetSetting[], available: WidgetDefinition[] = WIDGETS): WidgetChoice[] {
@@ -29,11 +31,11 @@ export function arrangeWidgets(saved: BarWidgetSetting[], available: WidgetDefin
   const rank = new Map(available.map((widget, index) => [widget.id, index]));
   const seen = new Set<string>();
   const choices: WidgetChoice[] = [];
-  for (const { id, enabled } of saved) {
+  for (const { id, enabled, zone } of saved) {
     const widget = known.get(id);
     if (!widget || seen.has(id)) continue;
     seen.add(id);
-    choices.push({ ...widget, enabled });
+    choices.push(zone ? { ...widget, enabled, zone } : { ...widget, enabled });
   }
   available.forEach((widget, index) => {
     if (seen.has(widget.id)) return;
@@ -45,12 +47,26 @@ export function arrangeWidgets(saved: BarWidgetSetting[], available: WidgetDefin
   return choices;
 }
 
+/** Where Nimble draws a capsule: the zone the display moved it to, or its own group. Only the Workspaces sit at the notch. */
+function placedGroup(widget: WidgetChoice): WidgetGroup {
+  if (widget.zone === "start") return "left";
+  if (widget.zone === "end") return "right";
+  if (widget.zone === "centre" && widget.id === "workspaces") return "centre";
+  return widget.group;
+}
+
 export function widgetGroups(saved: BarWidgetSetting[], available: WidgetDefinition[] = WIDGETS): Record<WidgetGroup, string[]> {
   const groups: Record<WidgetGroup, string[]> = { left: [], centre: [], right: [] };
   for (const widget of arrangeWidgets(saved, available)) {
-    if (widget.enabled) groups[widget.group].push(widget.id);
+    if (widget.enabled) groups[placedGroup(widget)].push(widget.id);
   }
   return groups;
+}
+
+/** The zone the display gave the Workspaces, if it moved them. */
+export function workspacesZone(saved: BarWidgetSetting[]): CapsuleZone | undefined {
+  const zone = saved.find((widget) => widget.id === "workspaces")?.zone;
+  return zone === "start" || zone === "centre" || zone === "end" ? zone : undefined;
 }
 
 export const WIDGET_GROUPS: { group: WidgetGroup; label: string }[] = [

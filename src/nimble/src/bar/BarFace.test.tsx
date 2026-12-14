@@ -1,5 +1,5 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { applyCss } from "../test/css";
 import { BAR_MOTION_CSS } from "../test/barCss";
@@ -326,5 +326,76 @@ describe("Preset bars", () => {
     } finally {
       removeCss();
     }
+  });
+});
+
+describe("Capsules a display moved", () => {
+  const moved = (zones: Record<string, "start" | "centre" | "end">, change: Partial<BarState["display"]> = {}): BarState => {
+    const state = ownerState();
+    return {
+      ...state,
+      display: {
+        ...state.display,
+        ...change,
+        widgets: state.display.widgets.map((widget) => zones[widget.id] ? { ...widget, zone: zones[widget.id] } : widget),
+      },
+    };
+  };
+  const sides = (bar: Element, leading: string, trailing: string) =>
+    [capsules(bar.querySelector(leading)!), capsules(bar.querySelector(trailing)!)];
+
+  it("draws Clock in Nimble's left capsules and Front app in its right ones, still joined by kind", () => {
+    const bar = drawPreset(moved({ clock: "start", frontApp: "end" }));
+    const [left, right] = sides(bar, ".bar-leading", ".bar-trailing");
+    expect(left).toEqual([["AI usage"], ["Clock"]]);
+    expect(right, "in the display's order").toEqual([
+      ["CPU"],
+      ["Front app"],
+      ["Memory"],
+      ["Battery", "Volume"],
+    ]);
+    expect(screen.getByRole("navigation", { name: "Workspaces" })).toHaveClass("bar-centre", "bar-split");
+  });
+
+  it.each([
+    ["a notched", {}],
+    ["an un-notched", { notchWidth: 0, notchHeight: 0 }],
+  ])("puts the Workspaces at the left, the notch or the right of %s top bar", (_, change) => {
+    const bar = drawPreset(moved({ workspaces: "start" }, change));
+    let nav = within(bar).getByRole("navigation", { name: "Workspaces" });
+    expect(nav).toHaveClass("bar-cap", "bar-workspaces-capsule");
+    expect(nav.parentElement).toHaveClass("bar-leading");
+    expect(nav.nextElementSibling).toHaveClass("bar-cap");
+    cleanup();
+
+    const centre = drawPreset(moved({ workspaces: "centre" }, { ...change, preset: storedPreset({ ...DEFAULT_PRESET, wsPlace: "auto" }) }));
+    nav = within(centre).getByRole("navigation", { name: "Workspaces" });
+    expect(nav).toHaveClass("bar-centre");
+    expect(nav.parentElement).toBe(centre);
+    cleanup();
+
+    const end = drawPreset(moved({ workspaces: "end", clock: "end" }, change));
+    nav = within(end).getByRole("navigation", { name: "Workspaces" });
+    expect(nav).toHaveClass("bar-cap", "bar-workspaces-capsule");
+    expect(nav.parentElement).toHaveClass("bar-trailing");
+    const trailing = capsules(end.querySelector(".bar-trailing")!);
+    expect(trailing[trailing.length - 1]).toEqual(["Clock"]);
+  });
+
+  it("puts a rail's Workspaces at its top or bottom", () => {
+    const rail = { layout: "rail-left", notchWidth: 0, notchHeight: 0 } as const;
+    const top = drawPreset(moved({ workspaces: "start" }, rail));
+    expect(within(top).getByRole("navigation", { name: "Workspaces" }).parentElement).toHaveClass("bar-rail-top");
+    cleanup();
+    const bottom = drawPreset(moved({ workspaces: "end" }, rail));
+    expect(within(bottom).getByRole("navigation", { name: "Workspaces" }).parentElement).toHaveClass("bar-rail-bottom");
+    cleanup();
+    const tab = drawPreset(moved({}, rail));
+    expect(within(tab).queryByRole("navigation", { name: "Workspaces" })).not.toBeInTheDocument();
+  });
+
+  it("keeps CPU in Nimble's own place when a display put it at the notch", () => {
+    const bar = drawPreset(moved({ cpu: "centre" }));
+    expect(capsules(bar.querySelector(".bar-trailing")!)[0]).toEqual(["CPU", "Memory"]);
   });
 });
