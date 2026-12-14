@@ -1,7 +1,6 @@
 // Where a preset's bars sit on a display and the room they keep clear of
 // tiled windows. Pure geometry in screen points; the platform bars place
 // windows and reserve edges from it.
-#![cfg_attr(not(test), allow(dead_code))]
 
 use super::bar_presets::{Align, Bar, Edge, Fallback, Finish, Length};
 use crate::tiling::Rect;
@@ -137,109 +136,6 @@ pub fn place(bar: &Bar, side: Side, screen: Rect, content: i32, top_inset: i32) 
     }
 }
 
-/// Room kept clear of tiled windows on each edge.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Room {
-    pub top: i32,
-    pub bottom: i32,
-    pub left: i32,
-    pub right: i32,
-}
-
-impl Room {
-    /// Every bar's room together; a display can show several bars.
-    pub fn of(placements: &[Placement]) -> Self {
-        let mut room = Self::default();
-        for placement in placements {
-            let edge = match placement.side {
-                Side::Top => &mut room.top,
-                Side::Bottom => &mut room.bottom,
-                Side::Left => &mut room.left,
-                Side::Right => &mut room.right,
-            };
-            *edge = (*edge).max(placement.reserve);
-        }
-        room
-    }
-
-    /// What is left of `screen` for tiled windows.
-    pub fn work_area(self, screen: Rect) -> Rect {
-        Rect {
-            x: screen.x + self.left,
-            y: screen.y + self.top,
-            width: (screen.width - self.left - self.right).max(0),
-            height: (screen.height - self.top - self.bottom).max(0),
-        }
-    }
-}
-
-/// Places a preset's bars on one display, one bar per side: a later bar that
-/// lands on a side already taken is dropped. Side bars start below a top bar
-/// and end above a bottom bar so they never overlap.
-pub fn place_all(
-    bars: &[Bar],
-    screen: Rect,
-    others: &[Rect],
-    content: impl Fn(usize) -> i32,
-    top_inset: i32,
-) -> Vec<Placement> {
-    let mut sides = Vec::new();
-    for bar in bars {
-        let side = resolve_side(bar.edge, bar.fallback, screen, others);
-        if !sides.iter().any(|(taken, _)| *taken == side) {
-            sides.push((side, bar));
-        }
-    }
-    let across = |side: Side| {
-        sides
-            .iter()
-            .find(|(taken, _)| *taken == side)
-            .map(|(_, bar)| place(bar, side, screen, 0, top_inset).reserve)
-            .unwrap_or(0)
-    };
-    let (above, below) = (across(Side::Top), across(Side::Bottom));
-    sides
-        .iter()
-        .enumerate()
-        .map(|(index, (side, bar))| {
-            if side.is_vertical() && (above > 0 || below > 0) {
-                let inner = Rect {
-                    x: screen.x,
-                    y: screen.y + top_inset + above,
-                    width: screen.width,
-                    height: (screen.height - top_inset - above - below).max(0),
-                };
-                place(bar, *side, inner, content(index), 0)
-            } else {
-                place(bar, *side, screen, content(index), top_inset)
-            }
-        })
-        .collect()
-}
-
-/// What the desktop lets Nimble place. GNOME on Wayland has no layer-shell,
-/// so Nimble can only show its floating top bar there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Desktop {
-    pub any_edge: bool,
-    pub name: &'static str,
-}
-
-/// Why a preset falls back to Floating bar on this desktop, or `None` when
-/// every bar in it can be placed.
-pub fn fallback_reason(bars: &[Bar], desktop: Desktop) -> Option<String> {
-    if desktop.any_edge {
-        return None;
-    }
-    let floating_top = |bar: &Bar| bar.edge == Edge::Top && bar.length == Length::Floating;
-    (!bars.iter().all(floating_top)).then(|| {
-        format!(
-            "{} can only show a floating bar at the top, so this display uses Floating bar.",
-            desktop.name
-        )
-    })
-}
-
 /// Why a display cannot draw one of `bars` as planned: a second bar on an
 /// edge another bar already holds.
 /// `sides` is where each bar resolved on this display.
@@ -252,20 +148,6 @@ pub fn unplaced_reason(bars: &[Bar], sides: &[Side]) -> Option<String> {
         }
     }
     None
-}
-
-/// A side bar stacks its content: the clock shows hours over minutes.
-pub fn stacked_clock(hours: &str, minutes: &str) -> [String; 2] {
-    [hours.to_string(), minutes.to_string()]
-}
-
-/// A side bar shows a reading as its icon over a short value.
-pub fn stacked_value(value: &str, limit: usize) -> String {
-    value
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .take(limit)
-        .collect()
 }
 
 #[cfg(test)]
@@ -406,57 +288,6 @@ mod tests {
     }
 
     #[test]
-    fn several_bars_keep_their_room_clear_and_side_bars_fit_between() {
-        let top = bar(Edge::Top, Length::Full);
-        let left = bar(Edge::Left, Length::Full);
-        let again = bar(Edge::Left, Length::Floating);
-        let placed = place_all(&[top, left, again], SCREEN, &[], |_| 0, 0);
-        assert_eq!(placed.len(), 2, "one bar per side");
-        assert_eq!(placed[1].frame.y, 54);
-        assert_eq!(placed[1].frame.height, 1440 - 54);
-        let room = Room::of(&placed);
-        assert_eq!(
-            room,
-            Room {
-                top: 54,
-                left: 54,
-                ..Room::default()
-            }
-        );
-        assert_eq!(
-            room.work_area(SCREEN),
-            Rect {
-                x: 54,
-                y: 54,
-                width: 2506,
-                height: 1386
-            }
-        );
-    }
-
-    #[test]
-    fn a_desktop_that_cannot_place_side_bars_says_why_it_falls_back() {
-        let gnome = Desktop {
-            any_edge: false,
-            name: "GNOME on Wayland",
-        };
-        let reason = fallback_reason(&[bar(Edge::Outer, Length::Full)], gnome).unwrap();
-        assert!(reason.starts_with("GNOME on Wayland can only show"));
-        assert_eq!(
-            fallback_reason(&[bar(Edge::Top, Length::Floating)], gnome),
-            None
-        );
-        let layer_shell = Desktop {
-            any_edge: true,
-            name: "Sway",
-        };
-        assert_eq!(
-            fallback_reason(&[bar(Edge::Left, Length::Full)], layer_shell),
-            None
-        );
-    }
-
-    #[test]
     fn a_display_says_when_it_cannot_draw_a_preset_as_planned() {
         let top = bar(Edge::Top, Length::Floating);
         let bottom = bar(Edge::Bottom, Length::Floating);
@@ -505,14 +336,5 @@ mod tests {
             "an outer bar that lands on another bar's edge is left out"
         );
         assert_eq!(unplaced_reason(&[], &[]), None);
-    }
-
-    #[test]
-    fn side_bars_stack_their_content() {
-        assert_eq!(
-            stacked_clock("09", "41"),
-            ["09".to_string(), "41".to_string()]
-        );
-        assert_eq!(stacked_value("42 %", 3), "42%");
     }
 }

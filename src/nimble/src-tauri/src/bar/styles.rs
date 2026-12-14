@@ -1,5 +1,3 @@
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
-
 use serde::Serialize;
 
 use super::bar_presets::{Bar, Edge, Fallback, Length};

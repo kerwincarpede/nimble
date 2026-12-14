@@ -924,7 +924,6 @@ mod tests {
         Catalogue {
             presets: vec![bar_presets::Entry {
                 id: id.into(),
-                built_in: false,
                 preset: bar_presets::BarPreset {
                     name: id.into(),
                     bars,

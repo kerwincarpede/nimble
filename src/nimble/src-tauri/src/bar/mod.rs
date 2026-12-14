@@ -3,7 +3,6 @@ pub(crate) mod ai_usage;
 mod appbar;
 pub(crate) mod bar_presets;
 pub(crate) mod bench;
-pub(crate) mod capsules;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;

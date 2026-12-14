@@ -19,11 +19,10 @@ pub struct BarSettings {
     pub preset: String,
     pub presets: BTreeMap<String, Preset>,
     pub layout_notice: LayoutNoticeSettings,
+    /// The preset each kind of display uses unless it chooses one. The page
+    /// sets these with Make default; they can also be edited by hand.
     #[serde(skip_serializing_if = "Rules::is_default")]
     pub rules: Rules,
-    /// Each capsule's shared settings, which presets can override.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub shared: super::capsules::Shared,
     /// Set by a backend that can only place a bar at the top, so presets with
     /// side bars fall back to Floating bar there.
     #[serde(skip)]
@@ -87,7 +86,7 @@ fn lookup<'a>(
     if let Some(style) = styles::get(id) {
         return Some((Source::Shipped(style), style.position(wanted)));
     }
-    if let Some(entry) = catalogue.get(id).filter(|entry| !entry.built_in) {
+    if let Some(entry) = catalogue.get(id) {
         let edge = entry.preset.bars.first().map_or(Edge::Top, |bar| bar.edge);
         return Some((Source::File(entry), edge));
     }
@@ -538,27 +537,23 @@ pub(super) fn preset_summaries(catalogue: &Catalogue, top_only: bool) -> Vec<Pre
             fixed_position: false,
         }
     });
-    let files = catalogue
-        .presets
-        .iter()
-        .filter(|entry| !entry.built_in)
-        .map(|entry| {
-            let edge = entry.preset.bars.first().map_or(Edge::Top, |bar| bar.edge);
-            PresetSummary {
-                id: entry.id.clone(),
-                name: entry.preset.name.clone(),
-                blurb: String::new(),
-                source: "file",
-                positions: vec![styles::position_name(edge)],
-                default_position: styles::position_name(edge),
-                default_capsules: enabled_ids(&file_shows(entry, &[]))
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
-                placeable: placeable(&[edge], top_only),
-                fixed_position: true,
-            }
-        });
+    let files = catalogue.presets.iter().map(|entry| {
+        let edge = entry.preset.bars.first().map_or(Edge::Top, |bar| bar.edge);
+        PresetSummary {
+            id: entry.id.clone(),
+            name: entry.preset.name.clone(),
+            blurb: String::new(),
+            source: "file",
+            positions: vec![styles::position_name(edge)],
+            default_position: styles::position_name(edge),
+            default_capsules: enabled_ids(&file_shows(entry, &[]))
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            placeable: placeable(&[edge], top_only),
+            fixed_position: true,
+        }
+    });
     shipped.chain(files).collect()
 }
 
@@ -711,48 +706,16 @@ pub(super) fn drawn_capsules() -> Vec<&'static str> {
         .collect()
 }
 
-/// A display's place on the desktop in points, y growing downwards.
-#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
-pub struct Area {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-impl Area {
-    /// From a bar's display frame; macOS counts y upwards from the bottom.
-    pub fn from_frame([x, y, width, height]: [f64; 4], y_up: bool) -> Option<Self> {
-        (width > 0.0 && height > 0.0).then_some(Self {
-            x,
-            y: if y_up { -(y + height) } else { y },
-            width,
-            height,
-        })
-    }
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DisplayStatus {
     pub id: String,
     pub name: String,
     pub notched: bool,
-    pub layout: String,
-    pub widgets: Vec<WidgetSetting>,
-    /// The preset chosen for this display, or none while it follows its rule.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub preset: Option<String>,
-    /// The preset the display's bar shows now.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub showing: Option<String>,
-    /// Where the display sits, with y growing downwards, for the overview.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub area: Option<Area>,
-    /// Why the bar shows another preset than the one chosen, if so.
+    /// Why the bar shows something other than the choice, if so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fallback: Option<String>,
-    /// The main display, where readings show when a preset keeps them there.
+    /// The main display.
     pub main: bool,
     pub built_in: bool,
     pub size: [f64; 2],
@@ -765,22 +728,6 @@ pub struct DisplayStatus {
     pub what_shows_differs: bool,
     pub bars: Vec<BarPreview>,
     pub previews: BTreeMap<String, Vec<BarPreview>>,
-    /// Where each of its bars sits, in order: Outer side resolves to left or right.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub sides: Vec<&'static str>,
-    /// The camera notch's width in points, when the display has one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub notch_width: Option<f64>,
-}
-
-/// A display that isn't connected, as Used before lists it.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KeptDisplay {
-    id: String,
-    name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    preset: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -791,52 +738,12 @@ pub struct Status {
     displays: Vec<DisplayStatus>,
     /// Displays that aren't connected but still have saved bar settings.
     kept: Vec<String>,
-    /// Those displays with their names and chosen presets, for Used before.
-    kept_displays: Vec<KeptDisplay>,
-    preset: String,
-    looks: Vec<preset::Entry>,
     top_only: bool,
     presets: Vec<PresetSummary>,
     capsules: Vec<&'static str>,
     layout_notice: LayoutNoticeSettings,
-    /// The bar presets Nimble knows and the preset files it skipped.
-    bar_presets: Vec<BarPresetSummary>,
+    /// The preset files Nimble skipped, with why.
     preset_problems: Vec<PresetProblem>,
-    /// The preset each kind of display uses unless it chooses one.
-    rules: Rules,
-    /// Each capsule's shared settings.
-    shared: super::capsules::Shared,
-    /// The preset a Duplicate or New preset request just made, so Settings opens it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    created: Option<String>,
-}
-
-/// New shared settings for one capsule; `None` clears them.
-#[derive(Deserialize, Debug)]
-pub struct SharedChange {
-    capsule: String,
-    settings: Option<serde_json::Map<String, serde_json::Value>>,
-}
-
-#[derive(Serialize, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct BarPresetSummary {
-    id: String,
-    name: String,
-    built_in: bool,
-    /// Every capsule the preset's bars show, once each.
-    capsules: Vec<String>,
-    /// The capsules whose shared settings this preset overrides.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    overridden: Vec<String>,
-    /// The values of those overrides, so the page shows this preset's own.
-    #[serde(skip_serializing_if = "super::capsules::Shared::is_empty")]
-    overrides: super::capsules::Shared,
-    /// Each bar: where it sits for the overview, and its capsules for the
-    /// editor.
-    bars: Vec<bar_presets::Bar>,
-    /// The preset's glass, type and motion.
-    style: Preset,
 }
 
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -846,59 +753,21 @@ pub struct PresetProblem {
     message: String,
 }
 
-fn catalogue_status(catalogue: &Catalogue) -> (Vec<BarPresetSummary>, Vec<PresetProblem>) {
-    (
-        catalogue
-            .presets
-            .iter()
-            .map(|entry| BarPresetSummary {
-                id: entry.id.clone(),
-                name: entry.preset.name.clone(),
-                built_in: entry.built_in,
-                capsules: entry.preset.bars.iter().fold(Vec::new(), |mut all, bar| {
-                    for id in bar.start.iter().chain(&bar.centre).chain(&bar.end) {
-                        if !all.contains(id) {
-                            all.push(id.clone());
-                        }
-                    }
-                    all
-                }),
-                overridden: entry
-                    .preset
-                    .overrides
-                    .iter()
-                    .filter(|(_, fields)| !fields.is_empty())
-                    .map(|(capsule, _)| capsule.clone())
-                    .collect(),
-                overrides: entry
-                    .preset
-                    .overrides
-                    .iter()
-                    .filter(|(_, fields)| !fields.is_empty())
-                    .map(|(capsule, fields)| {
-                        (capsule.clone(), super::capsules::toml_to_json(fields))
-                    })
-                    .collect(),
-                bars: entry.preset.bars.clone(),
-                style: entry.preset.style.clone(),
-            })
-            .collect(),
-        catalogue
-            .problems
-            .iter()
-            .map(|problem| PresetProblem {
-                file: problem.file.clone(),
-                message: problem.message.clone(),
-            })
-            .collect(),
-    )
+fn problems(catalogue: &Catalogue) -> Vec<PresetProblem> {
+    catalogue
+        .problems
+        .iter()
+        .map(|problem| PresetProblem {
+            file: problem.file.clone(),
+            message: problem.message.clone(),
+        })
+        .collect()
 }
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DisplayChange {
     id: String,
-    layout: Option<String>,
     widgets: Option<Vec<WidgetSetting>>,
     /// The bar preset for this display, or "" to follow its kind's rule.
     preset: Option<String>,
@@ -906,10 +775,6 @@ struct DisplayChange {
     reset_widgets: Option<bool>,
     #[serde(skip)]
     using: Option<String>,
-}
-
-fn stored_layout(stored: &str) -> &'static str {
-    Layout::parse(stored).map_or("auto", Layout::name)
 }
 
 impl BarSettings {
@@ -961,8 +826,8 @@ impl BarSettings {
             return Err("Choose top, bottom, left, right or outer side.".into());
         }
         let Some((_, name, _)) = connected.iter().find(|(id, _, _)| id == &change.id) else {
-            // A display that is not connected keeps its saved settings, and
-            // Used before can still change its preset.
+            // A display that is not connected keeps its saved settings, which
+            // can still change.
             if !self.displays.contains_key(&change.id) {
                 return Err("This display is no longer connected.".into());
             }
@@ -981,9 +846,6 @@ impl BarSettings {
 
     fn change(&mut self, change: DisplayChange) {
         let entry = self.displays.entry(change.id).or_default();
-        if let Some(layout) = change.layout {
-            entry.layout = layout;
-        }
         if let Some(widgets) = change.widgets {
             entry.widgets = widgets;
         }
@@ -1039,26 +901,8 @@ impl BarSettings {
             .collect()
     }
 
-    /// Merges `change` into one capsule's shared settings, or clears them.
-    fn change_shared(&mut self, change: SharedChange) {
-        match change.settings {
-            Some(settings) => self
-                .shared
-                .entry(change.capsule)
-                .or_default()
-                .extend(settings),
-            None => {
-                self.shared.remove(&change.capsule);
-            }
-        }
-    }
-
     pub fn active_preset(&self) -> Preset {
         preset::active(&self.preset, &self.presets)
-    }
-
-    fn change_preset(&mut self, change: preset::Change) -> Result<(), String> {
-        preset::apply(change, &mut self.preset, &mut self.presets)
     }
 }
 
@@ -1128,12 +972,8 @@ pub(crate) async fn bar_settings(
     enabled: Option<bool>,
     open_menu_bar_settings: Option<bool>,
     display: Option<serde_json::Value>,
-    preset: Option<serde_json::Value>,
     forget: Option<String>,
     layout_notice: Option<LayoutNoticeSettings>,
-    rules: Option<Rules>,
-    preset_file: Option<bar_presets::FileChange>,
-    shared: Option<SharedChange>,
     set_default: Option<String>,
     reveal_presets_folder: Option<bool>,
 ) -> Result<Status, String> {
@@ -1189,11 +1029,8 @@ pub(crate) async fn bar_settings(
             if enabled.is_some()
                 || set_default.is_some()
                 || display.is_some()
-                || preset.is_some()
                 || forget.is_some()
                 || layout_notice.is_some()
-                || rules.is_some()
-                || shared.is_some()
             {
                 let runtime = app.state::<crate::runtime::RuntimeState>();
                 let mut settings = load(&app);
@@ -1231,39 +1068,14 @@ pub(crate) async fn bar_settings(
                 if let Some(id) = &forget {
                     settings.forget(id);
                 }
-                if let Some(preset) = preset {
-                    let change: preset::Change =
-                        serde_json::from_value(preset).map_err(|e| e.to_string())?;
-                    settings.change_preset(change)?;
-                }
                 if let Some(layout_notice) = layout_notice {
                     settings.layout_notice = layout_notice;
-                }
-                if let Some(rules) = rules {
-                    settings.rules = rules;
-                }
-                if let Some(change) = shared {
-                    settings.change_shared(change);
                 }
                 let revision = runtime.set_setting(
                     "bar",
                     serde_json::to_value(settings).map_err(|e| e.to_string())?,
                 )?;
                 crate::runtime::announce_change(&app, &revision);
-            }
-            let mut created = None;
-            if let Some(change) = preset_file {
-                let duplicate = matches!(change, bar_presets::FileChange::Duplicate { .. });
-                let folder = app
-                    .state::<crate::runtime::RuntimeState>()
-                    .store()
-                    .folder()
-                    .to_path_buf();
-                let id = bar_presets::change_file(&folder, &bar_presets::current(), change)?;
-                bar_presets::reload(&folder);
-                if duplicate {
-                    created = Some(id);
-                }
             }
             let saved = load(&app);
             Ok(build_status(&StatusInputs {
@@ -1279,7 +1091,6 @@ pub(crate) async fn bar_settings(
                 menu_bar_auto_hide: menu_bar_auto_hide(),
                 #[cfg(not(target_os = "macos"))]
                 menu_bar_auto_hide: false,
-                created,
             }))
         })
         .await
@@ -1291,12 +1102,8 @@ pub(crate) async fn bar_settings(
             enabled,
             open_menu_bar_settings,
             display,
-            preset,
             forget,
             layout_notice,
-            rules,
-            preset_file,
-            shared,
             set_default,
             reveal_presets_folder,
         );
@@ -1314,7 +1121,6 @@ pub(super) struct StatusInputs<'a> {
     pub catalogue: &'a Catalogue,
     pub ai_configured: bool,
     pub menu_bar_auto_hide: bool,
-    pub created: Option<String>,
 }
 
 pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
@@ -1340,7 +1146,6 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
     let displays = connected
         .iter()
         .map(|(id, name, notched)| {
-            let choice = saved.choice(id, connected);
             let shown = showing.iter().find(|shown| &shown.id == id);
             let parts = display_parts(&Inputs {
                 id,
@@ -1358,14 +1163,6 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
                 id: id.clone(),
                 name: name.clone(),
                 notched: *notched,
-                layout: stored_layout(&choice.layout).into(),
-                widgets: with_ai_default(choice.widgets, ai_configured),
-                preset: choice.preset,
-                showing: shown
-                    .map(|shown| shown.preset.clone())
-                    .filter(|preset| !preset.is_empty()),
-                area: shown
-                    .and_then(|shown| Area::from_frame(shown.area, cfg!(target_os = "macos"))),
                 fallback: parts
                     .bars
                     .first()
@@ -1385,44 +1182,19 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
                 what_shows_differs: parts.described.differs,
                 bars: parts.bars,
                 previews: parts.previews,
-                sides: showing
-                    .iter()
-                    .filter(|shown| &shown.id == id)
-                    .filter_map(|shown| shown.side)
-                    .collect(),
-                notch_width: shown
-                    .map(|shown| shown.notch_width)
-                    .filter(|width| *width > 0.0),
             }
         })
         .collect();
-    let (bar_presets, preset_problems) = catalogue_status(catalogue);
     Status {
         enabled: saved.enabled,
         menu_bar_auto_hide,
         displays,
-        kept_displays: kept
-            .iter()
-            .filter_map(|id| {
-                saved.displays.get(id).map(|choice| KeptDisplay {
-                    id: id.clone(),
-                    name: choice.name.clone().unwrap_or_else(|| id.clone()),
-                    preset: choice.preset.clone(),
-                })
-            })
-            .collect(),
         kept,
-        preset: preset::active_name(&saved.preset, &saved.presets).into(),
-        looks: preset::entries(&saved.presets),
         top_only,
         presets: summaries,
         capsules: drawn_capsules(),
         layout_notice: saved.layout_notice.clone(),
-        bar_presets,
-        preset_problems,
-        rules: saved.rules.clone(),
-        shared: saved.shared.clone(),
-        created: inputs.created.clone(),
+        preset_problems: problems(catalogue),
     }
 }
 
@@ -1434,18 +1206,11 @@ fn unavailable() -> Status {
         menu_bar_auto_hide: false,
         displays: Vec::new(),
         kept: Vec::new(),
-        kept_displays: Vec::new(),
-        preset: preset::DEFAULT_NAME.into(),
-        looks: preset::entries(&BTreeMap::new()),
         top_only: false,
         presets: Vec::new(),
         capsules: drawn_capsules(),
         layout_notice: LayoutNoticeSettings::default(),
-        bar_presets: Vec::new(),
         preset_problems: Vec::new(),
-        rules: Rules::default(),
-        shared: super::capsules::Shared::new(),
-        created: None,
     }
 }
 
@@ -1454,7 +1219,7 @@ mod tests {
     use super::{
         BarSettings, Described, DisplayChange, DisplayKind, DisplaySettings, Resolved,
         WidgetSetting, bar_presets, describe, place_of, preset_summaries, resolve_display,
-        stored_layout, what_shows, with_ai_default,
+        what_shows, with_ai_default,
     };
     use crate::bar::bar_presets::{Catalogue, Edge, Entry};
     use crate::bar::layout::Layout;
@@ -1558,7 +1323,6 @@ mod tests {
         let catalogue = Catalogue {
             presets: vec![Entry {
                 id: "studio".into(),
-                built_in: false,
                 preset: bar_presets::BarPreset {
                     bars: vec![bar_presets::Bar {
                         edge: Edge::Bottom,
@@ -1618,6 +1382,11 @@ mod tests {
             "bar",
             json!({
                 "enabled": true,
+                "shared": {
+                    "aiUsage": { "intervalMinutes": 2, "display": "lowest" },
+                    "clock": { "seconds": true }
+                },
+                "rules": { "external": "outer-rail", "ultrawide": "islands" },
                 "displays": {
                     "built-in": {
                         "layout": "capsules",
@@ -1625,6 +1394,11 @@ mod tests {
                         "kind": "notched",
                         "used": ["strip", "outer-rail"],
                         "position": 3
+                    },
+                    "dell": {
+                        "preset": "outer-rail",
+                        "kind": "external",
+                        "used": ["outer-rail"]
                     }
                 }
             }),
@@ -1636,7 +1410,27 @@ mod tests {
         assert!(loaded.enabled);
         assert_eq!(loaded.displays["built-in"].layout, "capsules");
         assert_eq!(loaded.displays["built-in"].position, None);
+        assert_eq!(loaded.rules.external, "outer-rail");
+        let catalogue = Catalogue::default();
+        let (kind, size) = EXTERNAL;
+        let dell = resolve_display(
+            &loaded.displays["dell"],
+            kind,
+            size,
+            &loaded.rules,
+            &catalogue,
+        );
+        assert_eq!(named(&dell), ("rail".into(), Edge::Outer, true));
+        let wide = resolve_display(
+            &DisplaySettings::default(),
+            kind,
+            (5120.0, 1440.0),
+            &loaded.rules,
+            &catalogue,
+        );
+        assert_eq!(named(&wide), ("rail".into(), Edge::Outer, false));
         let saved = serde_json::to_value(&loaded).unwrap();
+        assert!(saved.get("shared").is_none(), "shared settings are dropped");
         for gone in ["builtIn", "kind", "used", "position"] {
             assert!(saved["displays"]["built-in"].get(gone).is_none(), "{gone}");
         }
@@ -1648,14 +1442,15 @@ mod tests {
         let catalogue = Catalogue::default();
         bar.change(DisplayChange {
             id: "dell".into(),
-            layout: Some("rail-left".into()),
             widgets: Some(vec![WidgetSetting {
                 id: "cpu".into(),
                 enabled: false,
             }]),
             ..DisplayChange::default()
         });
-        bar.displays.get_mut("dell").unwrap().position = Some("right".into());
+        let dell = bar.displays.get_mut("dell").unwrap();
+        dell.layout = "rail-left".into();
+        dell.position = Some("right".into());
         bar.change(DisplayChange {
             id: "dell".into(),
             preset: Some("strip".into()),
@@ -1969,7 +1764,6 @@ mod tests {
         let catalogue = Catalogue {
             presets: vec![Entry {
                 id: "studio".into(),
-                built_in: false,
                 preset: bar_presets::BarPreset {
                     name: "Studio".into(),
                     bars: vec![bar_presets::Bar {
@@ -2112,13 +1906,8 @@ mod tests {
             catalogue: &catalogue,
             ai_configured: true,
             menu_bar_auto_hide: true,
-            created: None,
         });
-        let mut value = serde_json::to_value(&status).unwrap();
-        for display in value["displays"].as_array_mut().unwrap() {
-            display.as_object_mut().unwrap().remove("area");
-        }
-        value
+        serde_json::to_value(&status).unwrap()
     }
 
     #[test]
@@ -2186,88 +1975,18 @@ mod tests {
     }
 
     #[test]
-    fn the_overview_counts_y_downwards_on_every_system() {
-        use super::Area;
-        let above = Area::from_frame([840.0, 1440.0, 3440.0, 1440.0], true).unwrap();
-        assert_eq!((above.x, above.y), (840.0, -2880.0));
-        let below = Area::from_frame([0.0, 1440.0, 2560.0, 1440.0], false).unwrap();
-        assert_eq!(below.y, 1440.0);
-        assert_eq!(Area::from_frame([0.0; 4], false), None);
-    }
-
-    #[test]
-    fn shared_capsule_settings_merge_and_clear() {
-        let mut bar = BarSettings::default();
-        let change = |settings: Option<serde_json::Value>| {
-            serde_json::from_value::<super::SharedChange>(
-                json!({ "capsule": "aiUsage", "settings": settings }),
-            )
-            .unwrap()
-        };
-        bar.change_shared(change(Some(json!({ "intervalMinutes": 10 }))));
-        bar.change_shared(change(Some(json!({ "display": "lowest" }))));
-        assert_eq!(
-            serde_json::Value::Object(bar.shared["aiUsage"].clone()),
-            json!({ "intervalMinutes": 10, "display": "lowest" })
-        );
-        bar.change_shared(change(None));
-        assert!(bar.shared.is_empty());
-    }
-
-    #[test]
-    fn the_page_learns_which_capsules_a_preset_overrides() {
-        let mut presets = crate::bar::bar_presets::built_ins();
-        let mut fields = toml::Table::new();
-        fields.insert("intervalMinutes".into(), toml::Value::Integer(5));
-        presets[1].preset.overrides.insert("aiUsage".into(), fields);
-        presets[1]
-            .preset
-            .overrides
-            .insert("clock".into(), toml::Table::new());
-        let catalogue = crate::bar::bar_presets::Catalogue {
-            presets,
-            problems: Vec::new(),
-        };
-        let (presets, _) = super::catalogue_status(&catalogue);
-        assert!(presets[0].overridden.is_empty());
-        assert_eq!(
-            presets[1].overridden,
-            ["aiUsage"],
-            "an empty table overrides nothing"
-        );
-        assert_eq!(
-            presets[1].overrides["aiUsage"]["intervalMinutes"], 5,
-            "the page shows the preset's own value"
-        );
-        assert!(!presets[1].overrides.contains_key("clock"));
-    }
-
-    #[test]
-    fn the_page_lists_every_preset_and_each_skipped_file() {
-        let catalogue = crate::bar::bar_presets::Catalogue {
-            presets: crate::bar::bar_presets::built_ins(),
+    fn the_page_lists_each_skipped_preset_file() {
+        let catalogue = Catalogue {
+            presets: Vec::new(),
             problems: vec![crate::bar::bar_presets::Problem {
                 file: "notch.toml".into(),
                 message: "Reserved".into(),
             }],
         };
-        let (presets, problems) = super::catalogue_status(&catalogue);
-        assert_eq!(presets.len(), 12);
-        assert_eq!(presets[0].name, "Notch");
-        assert!(presets[0].built_in);
-        assert_eq!(
-            presets[0].capsules,
-            [
-                "frontApp",
-                "aiUsage",
-                "workspaces",
-                "battery",
-                "volume",
-                "clock"
-            ],
-            "each capsule once, in bar order"
-        );
+        let problems = super::problems(&catalogue);
+        assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].file, "notch.toml");
+        assert_eq!(problems[0].message, "Reserved");
     }
 
     #[test]
@@ -2325,7 +2044,7 @@ mod tests {
         let mut bar = BarSettings::default();
         bar.change(DisplayChange {
             id: "external".into(),
-            layout: Some("rail-left".into()),
+            preset: Some("rail".into()),
             widgets: Some(vec![
                 WidgetSetting {
                     id: "clock".into(),
@@ -2336,14 +2055,11 @@ mod tests {
                     enabled: true,
                 },
             ]),
-            preset: None,
             ..DisplayChange::default()
         });
         bar.change(DisplayChange {
             id: "external".into(),
-            layout: Some("centre-wing".into()),
-            widgets: None,
-            preset: None,
+            position: Some("right".into()),
             ..DisplayChange::default()
         });
         bar.change(DisplayChange {
@@ -2354,10 +2070,10 @@ mod tests {
         let loaded: BarSettings =
             serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap();
         assert_eq!(loaded, bar);
-        assert_eq!(loaded.displays["external"].layout, "centre-wing");
+        assert_eq!(loaded.displays["external"].preset.as_deref(), Some("rail"));
         assert_eq!(
-            stored_layout(&loaded.displays["external"].layout),
-            "centre-wing"
+            loaded.displays["external"].position.as_deref(),
+            Some("right")
         );
         assert_eq!(loaded.displays["external"].widgets.len(), 2);
         assert_eq!(loaded.displays["built-in"].layout, "");
@@ -2369,15 +2085,14 @@ mod tests {
     #[test]
     fn a_unique_name_recovers_bar_settings_after_the_display_id_changes() {
         let mut bar = BarSettings::default();
-        let change = |id: &str, layout: &str| DisplayChange {
+        let change = |id: &str, position: &str| DisplayChange {
             id: id.into(),
-            layout: Some(layout.into()),
-            widgets: None,
-            preset: None,
+            preset: Some("rail".into()),
+            position: Some(position.into()),
             ..DisplayChange::default()
         };
         bar.change_connected(
-            change("old", "rail-left"),
+            change("old", "left"),
             &[("old".into(), "Studio".into(), false)],
         )
         .unwrap();
@@ -2386,19 +2101,25 @@ mod tests {
             ("other".into(), "Studio".into(), false),
         ];
         assert!(bar.saved_key("new", &screens).is_none());
-        assert_eq!(bar.choice("new", &screens[..1]).layout, "rail-left");
-        bar.change_connected(change("new", "rail-right"), &screens[..1])
+        assert_eq!(
+            bar.choice("new", &screens[..1]).position.as_deref(),
+            Some("left")
+        );
+        bar.change_connected(change("new", "right"), &screens[..1])
             .unwrap();
         assert!(!bar.displays.contains_key("old"));
-        assert_eq!(bar.choice("new", &screens).layout, "rail-right");
+        assert_eq!(
+            bar.choice("new", &screens).position.as_deref(),
+            Some("right")
+        );
         assert!(
-            bar.change_connected(change("old", "rail-left"), &screens)
+            bar.change_connected(change("old", "left"), &screens)
                 .is_err()
         );
     }
 
     #[test]
-    fn used_before_changes_the_preset_of_a_display_that_is_not_connected() {
+    fn a_display_that_is_not_connected_can_still_change_its_preset() {
         let mut bar = BarSettings::default();
         let pick = |id: &str| DisplayChange {
             id: id.into(),
@@ -2428,9 +2149,7 @@ mod tests {
         for id in ["external", "built-in", "plain"] {
             bar.change(DisplayChange {
                 id: id.into(),
-                layout: (id != "plain").then(|| "rail-left".into()),
-                widgets: None,
-                preset: None,
+                preset: (id != "plain").then(|| "rail".into()),
                 ..DisplayChange::default()
             });
         }
@@ -2442,34 +2161,22 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_stored_layout_reports_auto() {
-        assert_eq!(stored_layout("rail-right"), "rail-right");
-        assert_eq!(stored_layout("wings"), "capsules");
-        for stored in ["", "auto", "sideways"] {
-            assert_eq!(stored_layout(stored), "auto");
-        }
-    }
-
-    #[test]
-    fn presets_save_to_shared_settings_and_default_is_never_stored() {
+    fn a_look_saved_on_main_still_drives_nimble() {
         let folder = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(folder.path());
-        let mut bar = BarSettings::default();
-        assert_eq!(bar.active_preset(), crate::bar::preset::Preset::default());
-        bar.change_preset(
-            serde_json::from_value(json!({
-                "save": {"name": "Night", "values": {"theme": "black"}},
-                "select": "Night",
-            }))
-            .unwrap(),
+        assert_eq!(
+            BarSettings::default().active_preset(),
+            crate::bar::preset::Preset::default()
+        );
+        settings::save(
+            &store,
+            "bar",
+            json!({"preset": "Night", "presets": {"Night": {"theme": "black"}}}),
         )
         .unwrap();
-        settings::save(&store, "bar", serde_json::to_value(&bar).unwrap()).unwrap();
         let loaded: BarSettings =
             serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap();
-        assert_eq!(loaded, bar);
         assert_eq!(loaded.active_preset().theme, "black");
-        assert!(!loaded.presets.contains_key("Default"));
         assert!(
             settings::check_settings(&json!({"bar": {"presets": {"x": {"capH": "tall"}}}}))
                 .is_err()

@@ -1,5 +1,4 @@
 {
-  "barPresets": [],
   "capsules": [
     "frontApp",
     "workspaces",
@@ -120,10 +119,8 @@
       },
       "id": "37D8832A-2D66-02CA-B9F7-8F30A301B230",
       "kind": "notched",
-      "layout": "capsules",
       "main": true,
       "name": "Built-in Retina Display",
-      "notchWidth": 192.0,
       "notched": true,
       "own": {
         "position": "top",
@@ -457,7 +454,6 @@
           }
         ]
       },
-      "showing": "nimble",
       "size": [
         1512.0,
         982.0
@@ -510,41 +506,7 @@
           "zone": "end"
         }
       ],
-      "whatShowsDiffers": true,
-      "widgets": [
-        {
-          "enabled": true,
-          "id": "cpu"
-        },
-        {
-          "enabled": true,
-          "id": "workspaces"
-        },
-        {
-          "enabled": true,
-          "id": "frontApp"
-        },
-        {
-          "enabled": true,
-          "id": "memory"
-        },
-        {
-          "enabled": true,
-          "id": "ai"
-        },
-        {
-          "enabled": true,
-          "id": "battery"
-        },
-        {
-          "enabled": true,
-          "id": "volume"
-        },
-        {
-          "enabled": true,
-          "id": "clock"
-        }
-      ]
+      "whatShowsDiffers": true
     },
     {
       "bars": [
@@ -627,7 +589,6 @@
       },
       "id": "151BBE7A-68EF-486A-B31D-04D4DAAE1B2E",
       "kind": "external",
-      "layout": "auto",
       "main": false,
       "name": "HISENSE",
       "notched": false,
@@ -951,7 +912,6 @@
           }
         ]
       },
-      "showing": "nimble",
       "size": [
         3840.0,
         2160.0
@@ -1004,79 +964,17 @@
           "zone": "start"
         }
       ],
-      "whatShowsDiffers": false,
-      "widgets": [
-        {
-          "enabled": true,
-          "id": "ai"
-        }
-      ]
+      "whatShowsDiffers": false
     }
   ],
   "enabled": true,
   "kept": [],
-  "keptDisplays": [],
   "layoutNotice": {
     "enabled": true,
     "stayMs": 1200,
     "style": "drop"
   },
-  "looks": [
-    {
-      "name": "Default",
-      "readOnly": true,
-      "values": {
-        "blur": 3200,
-        "bounce": 100,
-        "camPad": 800,
-        "capAlign": "edges",
-        "capH": 3200,
-        "capPad": 300,
-        "capR": 1000,
-        "cur": "pill",
-        "dividers": true,
-        "edge": 2800,
-        "edgeA": 22,
-        "extCam": false,
-        "extH": 3200,
-        "flare": 1000,
-        "font": "geist",
-        "gap": 600,
-        "group": "grouped",
-        "ink": "auto",
-        "inset": 600,
-        "intro": true,
-        "itemGap": 300,
-        "nums": "tabular",
-        "open": "grow",
-        "panelR": 1600,
-        "pblur": 4000,
-        "ptint": 20,
-        "railAlign": "centre",
-        "rim": 55,
-        "sat": 145,
-        "shadow": 70,
-        "size": 1300,
-        "sleeve": "black",
-        "sleevePad": 700,
-        "sleeveR": 1200,
-        "slot": 2600,
-        "slotH": 2200,
-        "slotR": 600,
-        "spec": 50,
-        "speed": 150,
-        "stagger": 4000,
-        "sweep": true,
-        "theme": "glass",
-        "tint": 20,
-        "tracking": 0,
-        "weight": 50000,
-        "wsPlace": "notch"
-      }
-    }
-  ],
   "menuBarAutoHide": true,
-  "preset": "Default",
   "presetProblems": [],
   "presets": [
     {
@@ -1177,12 +1075,5 @@
       "source": "shipped"
     }
   ],
-  "rules": {
-    "builtin": "nimble",
-    "external": "nimble",
-    "notched": "nimble",
-    "ultrawide": "nimble"
-  },
-  "shared": {},
   "topOnly": false
 }

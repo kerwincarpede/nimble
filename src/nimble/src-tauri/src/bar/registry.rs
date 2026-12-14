@@ -117,15 +117,9 @@ fn follow(
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Showing {
     pub id: String,
-    pub preset: String,
     pub fallback: Option<String>,
     pub area: [f64; 4],
     pub main: bool,
-    pub kind: &'static str,
-    /// The edge this bar sits on, once resolved: Outer side is left or right.
-    pub side: Option<&'static str>,
-    /// The camera notch's width in points, or 0 without one.
-    pub notch_width: f64,
 }
 
 pub(super) fn showing_of<'a>(displays: impl Iterator<Item = &'a Display>) -> Vec<Showing> {
@@ -133,13 +127,9 @@ pub(super) fn showing_of<'a>(displays: impl Iterator<Item = &'a Display>) -> Vec
         .filter(|display| display.layout != Layout::NotchTab.name())
         .map(|display| Showing {
             id: display.id.clone(),
-            preset: display.bar_preset.clone(),
             fallback: display.fallback.clone(),
             area: display.area,
             main: display.primary,
-            kind: display.kind,
-            side: display.shape.as_ref().map(|shape| shape.side),
-            notch_width: display.notch_width,
         })
         .collect()
 }
@@ -147,26 +137,6 @@ pub(super) fn showing_of<'a>(displays: impl Iterator<Item = &'a Display>) -> Vec
 /// The preset each display's bar shows now, and why it fell back, if so.
 pub(super) fn showing(app: &AppHandle) -> Vec<Showing> {
     read(app, Vec::new(), Registry::showing)
-}
-
-/// The bar preset the bar window `label` shows.
-pub(super) fn preset_of(app: &AppHandle, label: &str) -> Option<String> {
-    read(app, None, |registry| {
-        registry
-            .panels
-            .get(label)
-            .map(|panel| panel.display.bar_preset.clone())
-    })
-}
-
-/// The bar presets of the bars now showing the AI usage widget.
-pub(super) fn visible_ai_presets(app: &AppHandle) -> Vec<String> {
-    read(app, Vec::new(), Registry::visible_ai_presets)
-}
-
-/// The bars now showing the AI usage widget, each with its bar preset.
-pub(super) fn visible_ai_bars(app: &AppHandle) -> Vec<(String, String)> {
-    read(app, Vec::new(), Registry::visible_ai_bars)
 }
 
 pub(super) fn has_detail(app: &AppHandle, label: &str, id: PanelId) -> bool {
@@ -455,26 +425,6 @@ impl Registry {
         showing_of(self.panels.values().map(|panel| &panel.display))
     }
 
-    pub(super) fn visible_ai_presets(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self
-            .panels
-            .values()
-            .filter(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
-            .map(|panel| panel.display.bar_preset.clone())
-            .collect();
-        ids.sort();
-        ids.dedup();
-        ids
-    }
-
-    pub(super) fn visible_ai_bars(&self) -> Vec<(String, String)> {
-        self.panels
-            .iter()
-            .filter(|(_, panel)| panel.shown && ai_usage::shows_widget(&panel.display))
-            .map(|(label, panel)| (label.clone(), panel.display.bar_preset.clone()))
-            .collect()
-    }
-
     pub(super) fn ai_usage_targets(&self, changes: ai_usage::Changes) -> Vec<(String, bool)> {
         self.panels
             .iter()
@@ -673,7 +623,7 @@ mod tests {
     use crate::bar::{edge, settings};
 
     #[test]
-    fn the_page_learns_each_display_s_shown_preset_and_fallback_without_tabs() {
+    fn the_page_learns_each_display_s_fallback_without_tabs() {
         let mut registry = Registry::default();
         let (label_a, mut a) = panel("a", true, 40);
         a.display.bar_preset = "floating-bar".into();
@@ -687,13 +637,9 @@ mod tests {
             registry.showing(),
             [Showing {
                 id: "a".into(),
-                preset: "floating-bar".into(),
                 fallback: Some("GNOME can only show a floating bar".into()),
                 area: [0.0; 4],
                 main: false,
-                kind: "external",
-                side: None,
-                notch_width: 0.0,
             }]
         );
     }
@@ -1214,24 +1160,6 @@ mod tests {
             detail: false,
         });
         assert_eq!(ai_targets, vec![("bar-d1".into(), false)]);
-        assert_eq!(
-            registry.ai_usage_targets(ai_usage::Changes::resend()),
-            vec![("bar-d1".into(), false)],
-            "a preset change resends to every bar showing AI usage"
-        );
-        let before = registry.visible_ai_bars();
-        registry
-            .panels
-            .get_mut("bar-d1")
-            .unwrap()
-            .display
-            .bar_preset = "studio".into();
-        assert_ne!(
-            registry.visible_ai_bars(),
-            before,
-            "a display switching preset counts as a change, so its bar is sent again"
-        );
-
         assert_eq!(
             registry.device_reading_targets(&device::Changes::battery_only()),
             vec!["bar-d1".to_owned()]

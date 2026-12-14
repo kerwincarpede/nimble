@@ -241,11 +241,7 @@ fn provider_view(id: &str, provider: &Provider, now: i64, stale_after: i64) -> P
 }
 
 fn summary(providers: &[ProviderView]) -> Summary {
-    summary_of(providers.iter().map(balance).collect())
-}
-
-/// The ring's reading for `balances`: the lowest one, with every balance kept.
-pub(super) fn summary_of(balances: Vec<Balance>) -> Summary {
+    let balances: Vec<Balance> = providers.iter().map(balance).collect();
     let Some(lowest) = balances
         .iter()
         .filter(|balance| balance.percent.is_some())
