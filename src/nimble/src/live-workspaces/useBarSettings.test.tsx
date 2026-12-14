@@ -1,8 +1,10 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { ToastProvider } from "../app/toasts";
 import { HISENSE, mockBarSettings, ownerSetup } from "../test/mockBarSettings";
+import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { mockCommands } from "../test/mockCommands";
 import { useBarSettings } from "./useBarSettings";
 
@@ -47,5 +49,22 @@ describe("useBarSettings", () => {
 
     await act(() => result.current.save({ display: { id: HISENSE.id, preset: "" } }));
     expect(hisense(result.current.status)?.using.preset).toBe("rail");
+  });
+
+  it("reads the settings again when a preset file or the settings change, and not for other files", async () => {
+    const bar = mockBarSettings(ownerSetup());
+    mockCommands({ bar_settings: bar.handler });
+    const { result } = open();
+    await waitFor(() => expect(result.current.status?.presets.some(({ id }) => id === "neon")).toBe(false));
+
+    bar.replace({ ...bar.setup(), files: [{ id: "neon", name: "Neon", position: "top" }] });
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "r2", file: "tiling" }));
+    expect(result.current.status?.presets.some(({ id }) => id === "neon")).toBe(false);
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "r3", file: "presets" }));
+    await waitFor(() => expect(result.current.status?.presets.some(({ id }) => id === "neon")).toBe(true));
+
+    bar.replace({ ...bar.setup(), files: [] });
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "r4", file: "settings" }));
+    await waitFor(() => expect(result.current.status?.presets.some(({ id }) => id === "neon")).toBe(false));
   });
 });

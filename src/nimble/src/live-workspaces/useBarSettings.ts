@@ -54,7 +54,7 @@ export function useBarSettings(shown: boolean, displays: string): BarSettings {
     load();
     window.addEventListener("focus", load);
     const stop = listen<{ file?: string }>(CONFIG_CHANGED_EVENT, ({ payload }) => {
-      if (!payload?.file || payload.file === "settings") load();
+      if (!payload?.file || payload.file === "settings" || payload.file === "presets") load();
     });
     return () => {
       window.removeEventListener("focus", load);
