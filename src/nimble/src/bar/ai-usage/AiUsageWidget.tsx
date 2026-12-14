@@ -47,10 +47,11 @@ function lowestAccount(balances: AiBalance[]): AiBalance | null {
   return balances.reduce<AiBalance | null>((low, balance) => balance.percent !== null && (low === null || balance.percent < (low.percent ?? 101)) ? balance : low, null);
 }
 
-function ProviderBalances({ balances, providers, expanded, onClick }: {
+function ProviderBalances({ balances, providers, expanded, most, onClick }: {
   balances: AiBalance[];
   providers: AiProvider[];
   expanded: boolean;
+  most: number;
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
@@ -61,10 +62,15 @@ function ProviderBalances({ balances, providers, expanded, onClick }: {
   }));
   const states = new Map(balances.map((balance) => [balance.id, accountState(byId.get(balance.id), balance.percent, balance.stale)] as const));
   const description = `AI usage: ${balances.map((balance) => balanceText(balance) + behindText(paces.get(balance.id) ?? null) + (STATE_WORDS[states.get(balance.id)!] ?? "")).join("; ")}`;
+  // When space is short, the bar shows the first accounts and a +N cue;
+  // the label, tooltip and panel keep every account.
+  const shown = balances.length > most ? balances.slice(0, Math.max(1, most)) : balances;
+  const more = balances.length - shown.length;
   return (
     <button type="button" className="bar-slot bar-ai-reading bar-ai-providers" aria-label={description}
+      title={more > 0 ? description.replace(/^AI usage: /, "").split("; ").join("\n") : undefined}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={onClick}>
-      {balances.map((balance) => {
+      {shown.map((balance) => {
         const pace = paces.get(balance.id) ?? null;
         const behind = Boolean(pace?.behind);
         return (
@@ -77,19 +83,22 @@ function ProviderBalances({ balances, providers, expanded, onClick }: {
           </span>
         );
       })}
+      {more > 0 && <span className="bar-ai-more" aria-hidden="true">+{more}</span>}
     </button>
   );
 }
 
-export const AiUsageWidget = memo(function AiUsageWidget({ expanded, onClick }: {
+export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = 4, onClick }: {
   expanded: boolean;
+  /** How many accounts By provider shows before a +N cue. */
+  most?: number;
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
   const summary = useContext(AiSummaryContext);
   const display = useContext(AiDisplayContext);
   const providers = useContext(AiUsagePanelContext)?.providers ?? [];
   if (display === "byProvider" && summary && summary.balances.length > 0) {
-    return <ProviderBalances balances={summary.balances} providers={providers} expanded={expanded} onClick={onClick} />;
+    return <ProviderBalances balances={summary.balances} providers={providers} expanded={expanded} most={most} onClick={onClick} />;
   }
   const percent = summary?.percent ?? null;
   const lowest = percent === null ? null : lowestAccount(summary?.balances ?? []);

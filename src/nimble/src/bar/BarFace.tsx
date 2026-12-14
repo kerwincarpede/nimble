@@ -171,7 +171,7 @@ export function BarFace({
     if (id === "ai") {
       return (
         <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"}
-          onClick={actions.aiUsage} />
+          most={rail ? 1 : display.narrow ? 2 : 4} onClick={actions.aiUsage} />
       );
     }
     if (id === "battery" || id === "volume" || id === "clock") {

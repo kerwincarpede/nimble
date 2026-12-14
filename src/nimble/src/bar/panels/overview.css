@@ -74,6 +74,8 @@
   place-items: center;
 }
 
+.bar-overview-number { display: none; }
+
 .bar-overview-name {
   display: block;
   min-width: 0;

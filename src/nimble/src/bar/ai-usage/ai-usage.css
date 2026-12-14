@@ -161,3 +161,42 @@
 /* Narrow displays and rails keep the reading and drop the extras. */
 .workspace-bar:is(.bar-narrow, .bar-rail, [data-narrow]) :is(.bar-ai-hint, .bar-ai-name, .bar-ai-health) { display: none; }
 .workspace-bar.bar-rail .bar-ai-behind { margin: 0; font-size: 10px; }
+
+/* The +N cue for accounts the bar has no room for. */
+.bar-ai-more {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in oklab, currentColor 14%, transparent);
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* State marks stay legible at bar size: a warn clock badge for a 429
+   wait, a warn slash for a lost sign-in, a bad "!" badge for an error. */
+.bar-ai-provider-balance[data-state="waiting"] .bar-ai-value::after,
+.bar-ai-reading[data-state="waiting"] .bar-ai-value::after,
+.bar-ai-provider-balance[data-state="error"] .bar-ai-value::after,
+.bar-ai-reading[data-state="error"] .bar-ai-value::after {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 13px;
+  block-size: 13px;
+  margin-inline-start: 4px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--warn, #f4a95c) 22%, transparent);
+  color: var(--warn, #f4a95c);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  vertical-align: -2px;
+}
+.bar-ai-provider-balance[data-state="error"] .bar-ai-value::after,
+.bar-ai-reading[data-state="error"] .bar-ai-value::after {
+  background: color-mix(in oklab, var(--bad, #ff7f88) 22%, transparent);
+  color: var(--bad, #ff7f88);
+  content: "!";
+}
+.bar-ai-provider-balance[data-state="signin"]::before,
+.bar-ai-reading[data-state="signin"]::before { height: 2px; background: var(--warn, #f4a95c); }

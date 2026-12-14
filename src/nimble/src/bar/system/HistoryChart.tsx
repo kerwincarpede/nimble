@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cpuHistoryPlot, SAMPLE_SECONDS } from "./history";
 
 interface Props {
@@ -18,6 +18,12 @@ function ago(index: number, count: number) {
 
 export function HistoryChart({ label, samples, scale, describe, marks = false, variant = "cpu", caption }: Props) {
   const readoutId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const [framed, setFramed] = useState(false);
+  useLayoutEffect(() => {
+    // Only Monolith frames the chart under a header row; the theme is fixed while a panel is open.
+    setFramed(root.current?.closest<HTMLElement>("[data-skin]")?.dataset.skin === "monolith");
+  }, []);
   const gradient = `chart${useId().replace(/\W/g, "")}`;
   const plot = cpuHistoryPlot(samples, 100);
   const [picked, setPicked] = useState<number | null>(null);
@@ -55,7 +61,12 @@ export function HistoryChart({ label, samples, scale, describe, marks = false, v
   const half = 98 - 0.96 * 50;
 
   return (
-    <div className="bar-system-history" data-variant={variant}>
+    <div ref={root} className="bar-system-history" data-variant={variant}>
+      {framed && <div className="bar-system-chart-head" aria-hidden="true">
+        <span>{scale.join(" · ")}</span>
+        <strong>{last ? `now: ${describe(shown[count - 1])}` : ""}</strong>
+        <span>{plot ? `peak ${describe(plot.peak)}` : ""}</span>
+      </div>}
       <div className="bar-system-axis-y" aria-hidden="true">
         {scale.map((text, index) => <span key={text} style={{ top: `${index === 0 ? 2 : half}%` }} data-level={index}>{text}</span>)}
       </div>

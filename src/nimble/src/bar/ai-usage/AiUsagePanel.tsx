@@ -16,7 +16,7 @@ function LimitRow({ limit, index }: { limit: AiLimit; index: number }) {
   if (UNLIMITED.test(limit.name)) {
     return (
       <li className="bar-ai-limit" data-unlimited>
-        <span className="bar-ai-limit-name" title={name}>{limit.name.replace(UNLIMITED, "")}</span>
+        <span className="bar-ai-limit-name" title={name}>{limit.name}</span>
         <div className="bar-ai-meter" role="img" aria-label={`${name.replace(UNLIMITED, "")}: unlimited`}><span className="bar-ai-unlimited">Unlimited</span></div>
         <strong>—</strong>
         <span className="bar-ai-reset" />
@@ -157,8 +157,11 @@ export function AiUsagePanel() {
       {closest && skin === "ember" && (
         <section className="bar-ai-hero" aria-label="Closest to its limit" data-tone={closest.limit.tone} data-behind={pace?.behind ? true : undefined}>
           <span className="bar-panel-caps">Closest to its limit</span>
-          <span className="bar-ai-hero-name">{closest.provider.name} · {shortLimitName(closest.limit.name)}</span>
-          <strong className="bar-ai-hero-value">{closest.limit.remaining}%</strong>
+          <span className="bar-ai-hero-name">
+            <span className="bar-ai-tile"><ProviderMark id={closest.provider.provider ?? closest.provider.id} name={closest.provider.name} /></span>
+            {closest.provider.name} · {shortLimitName(closest.limit.name)}
+          </span>
+          <strong className="bar-ai-hero-value">{closest.limit.remaining}%<small> left</small></strong>
           <span className="bar-ai-meter" aria-hidden="true">
             <span className="bar-ai-fill" style={{ inlineSize: `${closest.limit.remaining}%` }} />
             {closest.limit.pace !== null && <span className="bar-ai-pace" style={{ insetInlineStart: `${closest.limit.pace}%` }} />}
@@ -186,7 +189,7 @@ export function AiUsagePanel() {
         </div>
       )}
       <div className="bar-ai-providers-list">
-        {providers.map((provider, at) => <Provider key={provider.id} provider={provider} first={firsts[at]} onOpenPage={openPage} inList={skin !== "monolith"} />)}
+        {providers.map((provider, at) => <Provider key={provider.id} provider={provider} first={firsts[at]} onOpenPage={openPage} inList={skin === null} />)}
       </div>
       {!configured && (
         <p className="bar-ai-note">Add accounts to check on the{" "}

@@ -124,7 +124,7 @@
   background: linear-gradient(100deg, color-mix(in oklab, var(--p-accent) 22%, transparent), transparent 72%);
 }
 .bar-preset[data-skin="ember"] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge) { border-radius: 1px; }
-.bar-preset[data-skin="ember"] .bar-panel :is(.bar-app-track, .bar-ai-meter, .bar-device-gauge) :is(i, .bar-ai-fill, span:not(.bar-ai-pace)) {
+.bar-preset[data-skin="ember"] .bar-panel :is(.bar-app-track, .bar-ai-meter, .bar-device-gauge) :is(i, .bar-ai-fill, span:not(.bar-ai-pace, .bar-ai-unlimited)) {
   border-radius: 0;
   -webkit-mask: repeating-linear-gradient(104deg, #000 0 4px, transparent 4px 6px);
   mask: repeating-linear-gradient(104deg, #000 0 4px, transparent 4px 6px);
@@ -210,7 +210,7 @@
 .bar-preset[data-skin="monolith"] .bar-panel .bar-chip[data-level="warning"] { background: color-mix(in oklab, var(--p-warn) 16%, transparent); color: var(--p-warn); }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-chip[data-level="critical"] { background: color-mix(in oklab, var(--p-bad) 16%, transparent); color: var(--p-bad); }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-system-footer { padding-top: 10px; border-top: 1px solid var(--p-line); }
-.bar-preset[data-skin="monolith"] .bar-panel .bar-system-footer button { border: 1px solid var(--p-line); border-radius: 6px; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-footer button { padding: 7px 12px; border: 1px solid var(--p-line); border-radius: 6px; }
 /* Monolith's Sound: the current output a full-width highlighted row. */
 .bar-preset[data-skin="monolith"] .bar-panel .bar-device-output[aria-pressed="true"] { background: var(--p-fill-2); border-radius: 6px; }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-device-output-icon { background: none; }
@@ -253,4 +253,101 @@
 .bar-preset[data-skin="ember"] .bar-panel .bar-system-readout:empty::before {
   color: var(--p-ink-2);
   content: "Point at the chart or use the arrow keys";
+}
+
+/* Both themes list battery health as four rows, name left and value right,
+   with Maximum capacity's bar after its value. */
+.bar-preset[data-skin] .bar-panel .bar-device-facts { grid-template-columns: 1fr; gap: 2px; border-top: 0; }
+.bar-preset[data-skin] .bar-panel .bar-device-facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border: 0;
+}
+.bar-preset[data-skin] .bar-panel .bar-device-facts dt { font-size: 12.5px; }
+.bar-preset[data-skin] .bar-panel .bar-device-facts dd { display: inline-flex; align-items: center; gap: 10px; }
+.bar-preset[data-skin] .bar-panel .bar-device-facts dd[data-condition]::before { content: none; }
+.bar-preset[data-skin] .bar-panel .bar-device-facts .bar-device-mini { width: 88px; height: 4px; margin: 0; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-battery-card { padding: 12px; }
+
+/* Both themes' calendars: a divider under the time, a plain "Wk" heading,
+   bordered Today and month buttons. */
+.bar-preset[data-skin] .bar-panel .bar-device-today { padding-bottom: 12px; border-bottom: 1px solid var(--p-line); }
+.bar-preset[data-skin] .bar-panel .bar-device-month-grid abbr { text-decoration: none; }
+.bar-preset[data-skin] .bar-panel .bar-device-month-header .bar-btn { background: none; box-shadow: inset 0 0 0 1px var(--p-line); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-device-month-grid td[aria-current] > span { border-radius: 6px; }
+
+/* CPU and Memory charts. Monolith frames the plot under a header row
+   (scale · now · peak) with no labels inside it; Ember keeps a bare plot
+   in its own orange with the peak above the line. Both take the theme's
+   chart colour and ink-based or warm core swatches. */
+.bar-preset[data-skin] .bar-panel .bar-system-history {
+  --chart-top: var(--p-chart);
+  --chart-mid: var(--p-chart);
+  --chart-bottom: var(--p-chart);
+}
+.bar-preset[data-skin] .bar-panel .bar-system-peak > i { background: var(--p-chart); box-shadow: 0 0 0 3px color-mix(in oklab, var(--p-chart) 22%, transparent); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-chart-head {
+  grid-area: head;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  color: var(--p-ink-2);
+  font-size: 11.5px;
+}
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-chart-head > strong { color: var(--p-ink); font: 600 11px/1 var(--bar-mono); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-chart-head > span:last-child { text-align: right; }
+.bar-preset[data-skin="monolith"] .bar-panel :is(.bar-system-axis-y, .bar-system-peak) { display: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-axis-y { display: none; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history .bar-system-peak {
+  flex-direction: column-reverse;
+  gap: 3px;
+  color: var(--p-ink-2);
+  font-weight: 500;
+  transform: translate(-50%, calc(-100% + 3px));
+}
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-history .bar-system-peak[data-end] { transform: translate(calc(-100% + 3px), calc(-100% + 3px)); align-items: flex-end; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-readout:empty { display: block; padding: 0; background: none; position: static; }
+.bar-preset[data-skin] .bar-panel .bar-system-cores { --cc-p: var(--p-ink); --cc-e: var(--p-ink-2); --cc-hot: var(--p-warn); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-cores { --cc-p: var(--p-chart); --cc-e: color-mix(in oklab, var(--p-chart) 55%, var(--p-ink-2)); --cc-hot: var(--p-bad); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-footer { padding-top: 10px; border-top: 1px solid var(--p-line); justify-content: flex-start; }
+.bar-preset[data-skin="ember"] .bar-panel .bar-system-footer button { padding: 8px 12px; border-radius: 3px; background: var(--p-fill); color: var(--p-ink); }
+.bar-preset[data-skin] .bar-panel .bar-ai-hero:not([data-tone="warn"], [data-tone="bad"], [data-behind]) .bar-ai-fill { background: var(--p-meter); }
+
+/* Overview: the layout picker is one segmented tray with the current
+   layout's name at its right; each card reads "1 Code" with its key chip
+   at the top right and the badge after the window count. */
+.bar-preset[data-skin] .bar-panel .bar-overview-layout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 5px;
+  border-radius: 8px;
+  background: var(--p-fill);
+  box-shadow: inset 0 0 0 1px var(--p-line);
+}
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-options { gap: 2px; }
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-options button { border-color: transparent; background: none; color: var(--p-ink-2); }
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-options button[aria-pressed="true"] { color: var(--p-cur-ink); }
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-detail { flex-wrap: nowrap; min-height: 0; margin-inline-start: auto; padding-inline-end: 6px; }
+.bar-preset[data-skin] .bar-panel .bar-overview-card { grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 6px; padding: 8px; }
+.bar-preset[data-skin] .bar-panel .bar-overview-thumbnail { grid-column: 1 / -1; }
+.bar-preset[data-skin] .bar-panel .bar-overview-name { grid-area: 2 / 1 / 3 / 4; font-weight: 600; }
+.bar-preset[data-skin] .bar-panel .bar-overview-number { display: inline; }
+.bar-preset[data-skin] .bar-panel .bar-overview-details { display: contents; }
+.bar-preset[data-skin] .bar-panel .bar-overview-details > span:first-child { grid-row: 3; grid-column: 1; align-self: center; color: var(--p-ink-2); font-size: 11px; white-space: nowrap; }
+.bar-preset[data-skin] .bar-panel .bar-overview-details > .bar-overview-badge { grid-row: 3; grid-column: 2 / 4; justify-self: start; align-self: center; padding: 2px 6px; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.bar-preset[data-skin] .bar-panel .bar-overview-card[aria-current] .bar-overview-badge { background: var(--p-ink); color: var(--p-cur-ink); }
+.bar-preset[data-skin] .bar-panel .bar-overview-details > kbd {
+  grid-area: 2 / 4;
+  align-self: center;
+  margin: 0;
+  padding: 2px 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--p-line);
+  color: var(--p-ink);
+  font-size: 10px;
 }

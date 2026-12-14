@@ -127,6 +127,19 @@ it("lets By provider grow to fit its providers on a rail", async () => {
   }
 });
 
+it("shows a +N cue By provider when the bar has room for fewer accounts, and keeps all of them in the label", async () => {
+  mockCommands({ ai_usage: () => usage({ display: "byProvider", summary: { ...usage().summary, balances: [...balances] } }) });
+  render(
+    <AiUsageReadings>
+      <AiUsageWidget expanded={false} most={2} onClick={() => {}} />
+    </AiUsageReadings>,
+  );
+  const button = await screen.findByRole("button", { name: /^AI usage: Claude: 64% left.*zed: 8% left/ });
+  expect(button.querySelectorAll(".bar-ai-provider-balance")).toHaveLength(2);
+  expect(button.querySelector(".bar-ai-more")).toHaveTextContent("+2");
+  expect(button.title).toContain("zed: 8% left");
+});
+
 it("names two Codex accounts apart in both display modes", async () => {
   const balance = (id: string, name: string, percent: number) => ({ id, provider: "codex", name, percent, tone: "ok" as const, stale: false, ageMinutes: null, limit: "5-hour" });
   const balances = [balance("codex", "Codex · me@example.com · Plus", 70), balance("codex-2", "Work", 20)];

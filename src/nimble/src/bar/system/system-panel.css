@@ -18,7 +18,7 @@
   --chart-bottom: #5fd4c4;
   position: relative;
   display: grid;
-  grid-template-areas: "chart" "x" "readout";
+  grid-template-areas: "head" "chart" "x" "readout";
   row-gap: 4px;
 }
 
@@ -35,6 +35,8 @@
     --chart-bottom: #0e8a74;
   }
 }
+
+.bar-system-chart-head { display: none; }
 
 .bar-system-history[data-variant="memory"] {
   --chart-top: var(--p-accent);

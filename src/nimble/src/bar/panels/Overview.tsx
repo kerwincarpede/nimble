@@ -22,8 +22,10 @@ function place(box: Box, within: Box): CSSProperties {
   };
 }
 
-function OverviewCard({ workspace, current, platform, onSwitch }: {
+function OverviewCard({ workspace, number, current, platform, onSwitch }: {
   workspace: BarOverviewWorkspace;
+  /** The Workspace's place on its display; only themes show it. */
+  number?: number;
   current: boolean;
   platform: Platform;
   onSwitch: (name: string) => void;
@@ -56,7 +58,7 @@ function OverviewCard({ workspace, current, platform, onSwitch }: {
           );
         })}
       </span>
-      <span className="bar-overview-name" title={name}>{name}</span>
+      <span className="bar-overview-name" title={name}>{number !== undefined && <span className="bar-overview-number" aria-hidden="true">{number} </span>}{name}</span>
       <span id={description} hidden>{[count, position, key].filter(Boolean).join(", ")}</span>
       <span className="bar-overview-details" aria-hidden="true">
         <span>{count}</span>
@@ -159,8 +161,9 @@ export function Overview({ data, displayId, platform = "macos", onSwitch, onLayo
         <section key={display.id} aria-label={display.name}>
           <h3>{display.name}</h3>
           <div className="bar-overview-row">
-            {display.workspaces.map((workspace) => <OverviewCard
+            {display.workspaces.map((workspace, at) => <OverviewCard
               key={workspace.name}
+              number={at + 1}
               workspace={workspace}
               current={display.id === displayId && workspace.showing}
               platform={platform}
