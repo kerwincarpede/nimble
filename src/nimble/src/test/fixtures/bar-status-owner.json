@@ -185,6 +185,28 @@
                 "weight": 50000,
                 "wsPlace": "notch"
               },
+              "shape": {
+                "align": "centre",
+                "centre": [],
+                "end": [
+                  "cpu",
+                  "memory",
+                  "ai",
+                  "battery",
+                  "volume",
+                  "clock"
+                ],
+                "finish": "plain",
+                "length": "floating",
+                "margin": 8,
+                "radius": 12,
+                "side": "top",
+                "start": [
+                  "workspaces",
+                  "frontApp"
+                ],
+                "thickness": 36
+              },
               "widgets": [
                 {
                   "enabled": true,
@@ -224,7 +246,7 @@
               0.0,
               0.0,
               1512.0,
-              70.0
+              76.0
             ]
           }
         ],
@@ -286,6 +308,28 @@
                 "weight": 55000,
                 "wsPlace": "notch"
               },
+              "shape": {
+                "align": "centre",
+                "centre": [],
+                "end": [
+                  "clock",
+                  "cpu",
+                  "memory",
+                  "ai",
+                  "battery",
+                  "volume"
+                ],
+                "finish": "plain",
+                "length": "islands",
+                "margin": 8,
+                "radius": 17,
+                "side": "top",
+                "start": [
+                  "workspaces",
+                  "frontApp"
+                ],
+                "thickness": 34
+              },
               "widgets": [
                 {
                   "enabled": true,
@@ -325,7 +369,7 @@
               0.0,
               0.0,
               1512.0,
-              70.0
+              74.0
             ]
           }
         ],
@@ -611,6 +655,28 @@
                 "tracking": 0,
                 "weight": 50000,
                 "wsPlace": "notch"
+              },
+              "shape": {
+                "align": "centre",
+                "centre": [],
+                "end": [
+                  "cpu",
+                  "memory",
+                  "ai",
+                  "battery",
+                  "volume",
+                  "clock"
+                ],
+                "finish": "plain",
+                "length": "full",
+                "margin": 0,
+                "radius": 0,
+                "side": "top",
+                "start": [
+                  "workspaces",
+                  "frontApp"
+                ],
+                "thickness": 32
               },
               "widgets": [
                 {

@@ -566,6 +566,27 @@
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="centre"] { left: 50%; transform: translateX(-50%); }
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="end"] { right: var(--preset-margin); }
 
+/* At the top of a notched display a preset keeps its own shape round the
+   camera: the backend leaves the centre empty, and each end stops short of
+   the camera, which sits --bar-camera-offset off the middle. */
+.bar-preset[data-notch] { --camera-clear: calc(var(--bar-camera-width) / 2 + 10px); }
+.bar-preset[data-notch] .bar-preset-surface > .bar-preset-start {
+  max-width: calc(50% + var(--bar-camera-offset) - var(--camera-clear) - var(--preset-pad));
+  overflow-x: clip;
+}
+.bar-preset[data-notch] .bar-preset-surface > .bar-preset-end {
+  max-width: calc(50% - var(--bar-camera-offset) - var(--camera-clear) - var(--preset-pad-end));
+  overflow-x: clip;
+}
+.bar-preset[data-notch] .bar-preset-island[data-zone="start"] {
+  max-width: calc(50% + var(--bar-camera-offset) - var(--camera-clear) - var(--preset-margin));
+  overflow-x: clip;
+}
+.bar-preset[data-notch] .bar-preset-island[data-zone="end"] {
+  max-width: calc(50% - var(--bar-camera-offset) - var(--camera-clear) - var(--preset-margin));
+  overflow-x: clip;
+}
+
 /* Side bars: the window is the rail; Workspaces run down the top zone and
    each reading stacks its icon over its value. */
 .bar-preset:is([data-side="left"], [data-side="right"]) { --preset-gap: 8px; }

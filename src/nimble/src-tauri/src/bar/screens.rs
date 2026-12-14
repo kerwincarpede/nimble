@@ -112,7 +112,7 @@ pub(super) fn plan_in(
                 saved,
                 catalogue,
                 &choice,
-                (built_in, notch_height > 0.0),
+                (built_in, notch_height),
                 rect(full),
                 &others,
                 ai_configured,
@@ -321,14 +321,26 @@ pub(crate) struct Shape {
 }
 
 impl Shape {
-    /// The shape of `bar` on `side`, or `None` when the bar keeps a layout
-    /// of its own: the notch sleeve on a notched display.
-    fn of(bar: &bar_presets::Bar, side: Side, notched: bool) -> Option<Self> {
-        if notched && side == Side::Top {
-            // A notched display keeps its notch sleeve at the top.
-            return None;
-        }
-        let ids = |zone: &[String]| zone.iter().map(|id| window_id(id).to_owned()).collect();
+    /// The shape of `bar` on `side`. At the top of a display with a camera
+    /// `notch_height` tall, nothing sits under the camera: the centre's
+    /// capsules lead the end, and a full-length bar grows to the camera's
+    /// height so the notch sits inside it.
+    fn of(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> Option<Self> {
+        let ids = |zone: &[String]| -> Vec<String> {
+            zone.iter().map(|id| window_id(id).to_owned()).collect()
+        };
+        let at_camera = notch_height > 0.0 && side == Side::Top;
+        let (centre, end) = if at_camera {
+            (
+                Vec::new(),
+                ids(&bar.centre).into_iter().chain(ids(&bar.end)).collect(),
+            )
+        } else {
+            (ids(&bar.centre), ids(&bar.end))
+        };
+        // Whole points: a camera is never taller than a few dozen.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let camera = notch_height.ceil() as u32;
         Some(Self {
             side: match side {
                 Side::Top => "top",
@@ -337,7 +349,11 @@ impl Shape {
                 Side::Right => "right",
             },
             length: bar.length,
-            thickness: bar.thickness,
+            thickness: if at_camera && bar.length == Length::Full {
+                bar.thickness.max(camera)
+            } else {
+                bar.thickness
+            },
             margin: if bar.length == Length::Full {
                 0
             } else {
@@ -355,8 +371,8 @@ impl Shape {
                 bar_presets::Finish::Plain
             },
             start: ids(&bar.start),
-            centre: ids(&bar.centre),
-            end: ids(&bar.end),
+            centre,
+            end,
         })
     }
 
@@ -400,11 +416,12 @@ pub(super) fn choose(
     saved: &BarSettings,
     catalogue: &Catalogue,
     choice: &settings::DisplaySettings,
-    (built_in, notched): (bool, bool),
+    (built_in, notch_height): (bool, f64),
     screen: Rect,
     others: &[Rect],
     ai_configured: bool,
 ) -> Chosen {
+    let notched = notch_height > 0.0;
     let kind = settings::display_kind(built_in, notched);
     let size = (f64::from(screen.width), f64::from(screen.height));
     let rule_kind = settings::display_kind_name(kind, size);
@@ -416,7 +433,7 @@ pub(super) fn choose(
     };
     let active = saved.active_preset();
     let display = Here {
-        notched,
+        notch_height,
         screen,
         others,
         rule_kind,
@@ -464,7 +481,7 @@ pub(super) fn choose(
 }
 
 struct Here<'a> {
-    notched: bool,
+    notch_height: f64,
     screen: Rect,
     others: &'a [Rect],
     rule_kind: &'static str,
@@ -570,7 +587,7 @@ pub(super) fn file_bars(
 
 fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>) -> Chosen {
     let Here {
-        notched,
+        notch_height,
         screen,
         others,
         rule_kind,
@@ -583,7 +600,7 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
     let unplaced = geometry::unplaced_reason(bars, &sides);
     let beside = across(bars, &sides, screen);
     let first = bars.first().map_or(Placed::capsules(), |bar| {
-        place_beside(bar, sides[0], notched, beside)
+        place_beside(bar, sides[0], beside)
     });
     let extras: Vec<Extra> = if top_only {
         Vec::new()
@@ -595,9 +612,9 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
             .filter(|(index, (_, side))| !sides[..*index].contains(side))
             .map(|(index, (bar, side))| Extra {
                 index,
-                placed: place_beside(bar, *side, notched, beside),
+                placed: place_beside(bar, *side, beside),
                 capsules: capsules(bar),
-                shape: Shape::of(bar, *side, notched),
+                shape: Shape::of(bar, *side, notch_height),
             })
             .collect()
     };
@@ -610,7 +627,7 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
         side_bar: first.side_bar,
         row: first.row,
         capsule_row: first.capsule_row,
-        shape: first_bar.and_then(|bar| Shape::of(bar, sides[0], notched)),
+        shape: first_bar.and_then(|bar| Shape::of(bar, sides[0], notch_height)),
         widgets: first_bar.map(capsules).unwrap_or_default(),
         main_display_readings: first_bar.is_some_and(|bar| bar.main_display_readings),
         extras,
@@ -698,19 +715,14 @@ fn across(bars: &[bar_presets::Bar], sides: &[Side], screen: Rect) -> (f64, f64)
 /// that starts `above` points down and ends `below` points up when the preset
 /// also has a top or bottom bar, a full-length top bar is the full bar, and
 /// the rest draw their own surfaces in a capsule row.
-fn place_beside(
-    bar: &bar_presets::Bar,
-    side: Side,
-    notched: bool,
-    (above, below): (f64, f64),
-) -> Placed {
+fn place_beside(bar: &bar_presets::Bar, side: Side, (above, below): (f64, f64)) -> Placed {
     let layout = match side {
         Side::Left => Layout::RailLeft,
         Side::Right => Layout::RailRight,
         Side::Bottom => Layout::Bottom,
         Side::Top if bar.length == Length::Full => Layout::Full,
         // Floating, Islands and Fit draw their own surfaces in a row as wide
-        // as the display; a notched display keeps its notch sleeve.
+        // as the display, round the camera on a notched one.
         Side::Top => Layout::Capsules,
     };
     let side_bar = layout.is_rail().then(|| layout::Rail {
@@ -726,8 +738,7 @@ fn place_beside(
     });
     let row = (layout == Layout::Full || (layout == Layout::Bottom && bar.length == Length::Full))
         .then(|| f64::from(bar.thickness));
-    let own_row =
-        (layout == Layout::Bottom || (layout == Layout::Capsules && !notched)) && row.is_none();
+    let own_row = matches!(layout, Layout::Bottom | Layout::Capsules) && row.is_none();
     let capsule_row = own_row.then(|| f64::from(bar.margin + bar.thickness + bar.gap));
     Placed {
         layout,
@@ -1215,7 +1226,7 @@ mod tests {
     }
 
     #[test]
-    fn a_notched_display_on_strip_keeps_its_capsules_beside_the_camera() {
+    fn a_notched_display_on_strip_draws_strip_s_panel_round_the_camera() {
         let mut saved = owner_settings();
         let macbook = saved.displays.get_mut(MACBOOK).unwrap();
         macbook.preset = Some("strip".into());
@@ -1223,10 +1234,20 @@ mod tests {
         let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
         let screen = screen_of(&screens, MACBOOK);
         assert_eq!(screen.display.layout, Layout::Full.name());
+        let shape = screen
+            .display
+            .shape
+            .as_ref()
+            .expect("Strip draws its own panel, not Nimble's black bar");
+        assert_eq!((shape.side, shape.length), ("top", Length::Full));
         assert_eq!(
-            screen.display.shape, None,
-            "the notch keeps the legacy layout"
+            shape.thickness, 32,
+            "the panel is as tall as the camera, so the notch sits inside it"
         );
+        assert_eq!(screen.frame.height, 32.0);
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(shape.start, ["workspaces", "frontApp"]);
+        assert_eq!(screen.display.notch_width, 192.0);
         assert_eq!(screen.display.preset.tint, 100);
         let mut own = shown(screen);
         own.sort();
@@ -1249,7 +1270,7 @@ mod tests {
     }
 
     #[test]
-    fn card_and_islands_at_the_top_of_a_notched_display_keep_the_camera_clear() {
+    fn card_and_islands_at_the_top_of_a_notched_display_keep_their_shape_and_the_camera_clear() {
         for id in ["card", "islands"] {
             let mut saved = owner_settings();
             let macbook = saved.displays.get_mut(MACBOOK).unwrap();
@@ -1258,15 +1279,19 @@ mod tests {
             let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
             let screen = screen_of(&screens, MACBOOK);
             assert_eq!(screen.display.bar_preset, id);
-            assert_eq!(
-                screen.display.layout,
-                Layout::Capsules.name(),
-                "{id}: split round the camera"
-            );
-            assert_eq!(
-                screen.display.shape, None,
-                "{id}: no surface over the notch"
-            );
+            assert_eq!(screen.display.layout, Layout::Capsules.name(), "{id}");
+            let shape = screen
+                .display
+                .shape
+                .as_ref()
+                .unwrap_or_else(|| panic!("{id}: draws its own shape, not Nimble's capsules"));
+            let template = styles::get(id).unwrap().bar(Edge::Top, &[]);
+            assert_eq!(shape.side, "top", "{id}");
+            assert_eq!(shape.length, template.length, "{id}");
+            assert_eq!(shape.thickness, template.thickness, "{id}");
+            assert_eq!(shape.margin, template.margin, "{id}");
+            assert!(shape.centre.is_empty(), "{id}: nothing under the camera");
+            assert_eq!(shape.start, ["workspaces", "frontApp"], "{id}");
             assert!(screen.display.notch_width > 0.0);
             assert_eq!(
                 screen.display.preset,
@@ -1288,9 +1313,11 @@ mod tests {
                 ]),
                 "{id}: the display's own capsules"
             );
-            assert!(
-                screen.frame.height <= 982.0 - 950.0 + 46.0,
-                "{id}: a capsule row in the menu bar area"
+            assert_eq!(
+                screen.frame.height,
+                f64::from(template.margin + template.thickness + template.gap)
+                    + layout::SHADOW_BELOW,
+                "{id}: the preset's own row, as on a display without a notch"
             );
 
             saved.displays.get_mut(MACBOOK).unwrap().position = Some("bottom".into());
@@ -1304,6 +1331,61 @@ mod tests {
             assert_eq!(shape.side, "bottom", "{id}");
             assert_eq!(bottom.display.layout, Layout::Bottom.name());
         }
+    }
+
+    #[test]
+    fn islands_on_a_notched_display_moves_its_centre_island_beside_the_camera() {
+        let mut saved = owner_settings();
+        let macbook = saved.displays.get_mut(MACBOOK).unwrap();
+        macbook.preset = Some("islands".into());
+        macbook.layout.clear();
+        macbook.widgets.clear();
+        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
+        let shape = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
+        assert_eq!(shape.start, ["workspaces", "frontApp"]);
+        assert!(shape.centre.is_empty());
+        assert_eq!(
+            shape.end,
+            ["clock", "cpu", "memory", "volume"],
+            "the clock leads the right-hand island"
+        );
+        let wide = screen_of(&screens, HISENSE);
+        assert!(wide.display.shape.is_none(), "HISENSE keeps Nimble");
+    }
+
+    #[test]
+    fn a_shape_on_a_notched_top_clears_the_camera_and_elsewhere_is_unchanged() {
+        let bar = bar_presets::Bar {
+            edge: Edge::Top,
+            length: Length::Full,
+            thickness: 28,
+            start: vec!["workspaces".into()],
+            centre: vec!["clock".into()],
+            end: vec!["cpu".into()],
+            ..bar_presets::Bar::default()
+        };
+        let plain = Shape::of(&bar, Side::Top, 0.0).unwrap();
+        assert_eq!(plain.thickness, 28);
+        assert_eq!(plain.centre, ["clock"]);
+        let notched = Shape::of(&bar, Side::Top, 32.0).unwrap();
+        assert_eq!(notched.thickness, 32);
+        assert!(notched.centre.is_empty());
+        assert_eq!(notched.end, ["clock", "cpu"]);
+        let bottom = Shape::of(&bar, Side::Bottom, 32.0).unwrap();
+        assert_eq!(bottom, Shape::of(&bar, Side::Bottom, 0.0).unwrap());
+        let floating = bar_presets::Bar {
+            length: Length::Floating,
+            thickness: 36,
+            margin: 8,
+            ..bar.clone()
+        };
+        let card = Shape::of(&floating, Side::Top, 32.0).unwrap();
+        assert_eq!(
+            (card.thickness, card.margin),
+            (36, 8),
+            "a floating bar keeps its size"
+        );
+        assert_eq!(card.end, ["clock", "cpu"]);
     }
 
     #[test]
@@ -1441,7 +1523,7 @@ mod tests {
                 &BarSettings::default(),
                 catalogue,
                 &choice,
-                (false, false),
+                (false, 0.0),
                 screen,
                 &[],
                 false,
@@ -1579,7 +1661,7 @@ mod tests {
             &BarSettings::default(),
             &catalogue,
             &choice,
-            (false, false),
+            (false, 0.0),
             left,
             &[right],
             false,
@@ -1617,7 +1699,7 @@ mod tests {
             &BarSettings::default(),
             &Catalogue::default(),
             &choice,
-            (false, false),
+            (false, 0.0),
             screen,
             &[],
             false,
@@ -1654,7 +1736,7 @@ mod tests {
                 &saved,
                 &Catalogue::default(),
                 &Default::default(),
-                (built_in, notched),
+                (built_in, if notched { 32.0 } else { 0.0 }),
                 screen,
                 &[],
                 false,

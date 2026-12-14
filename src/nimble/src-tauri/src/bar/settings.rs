@@ -465,6 +465,23 @@ pub(super) fn describe(
         ),
         Source::File(entry) => (file_shows(entry, &choice.widgets), file_shows(entry, &[])),
     };
+    // A preset's own shape at the top of a notched display leaves nothing
+    // under the camera: its middle capsules lead the end.
+    let at_camera = place.notched
+        && side == super::geometry::Side::Top
+        && !matches!(resolved.source, Source::Shipped(style) if style.renderer == styles::Renderer::Nimble);
+    let beside_camera = |mut shows: Vec<Shows>| {
+        if at_camera {
+            for shown in shows
+                .iter_mut()
+                .filter(|shown| shown.zone == styles::Zone::Centre)
+            {
+                shown.zone = styles::Zone::End;
+            }
+        }
+        shows
+    };
+    let (what_shows, defaults) = (beside_camera(what_shows), beside_camera(defaults));
     let differs = !choice.widgets.is_empty() && enabled_ids(&what_shows) != enabled_ids(&defaults);
     let (default_source, default_position) = default_for(kind, place.size, rules, catalogue);
     Described {
@@ -1671,6 +1688,32 @@ mod tests {
         assert_eq!(
             zones.contains(&("ai", styles::Zone::Start)),
             styles::draws("ai")
+        );
+    }
+
+    #[test]
+    fn islands_at_a_notch_lists_its_clock_on_the_right_where_the_bar_draws_it() {
+        let mut bar = owner_bar();
+        let desk = owner_desk();
+        let macbook = bar.displays.get_mut(MACBOOK).unwrap();
+        macbook.preset = Some("islands".into());
+        macbook.layout.clear();
+        let zone_of = |described: &Described| {
+            described
+                .what_shows
+                .iter()
+                .find(|shown| shown.id == "clock")
+                .map(|shown| shown.zone)
+        };
+        assert_eq!(
+            zone_of(&described(&bar, MACBOOK, &desk)),
+            Some(styles::Zone::End)
+        );
+        bar.displays.get_mut(HISENSE).unwrap().preset = Some("islands".into());
+        assert_eq!(
+            zone_of(&described(&bar, HISENSE, &desk)),
+            Some(styles::Zone::Centre),
+            "without a notch the clock keeps the middle island"
         );
     }
 

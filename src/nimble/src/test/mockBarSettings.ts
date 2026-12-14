@@ -212,11 +212,13 @@ const FLOATING: Record<string, Pick<BarShape, "length" | "thickness" | "margin" 
   islands: { length: "islands", thickness: 34, margin: 8, radius: 17, align: "centre" },
 };
 
-function shape(side: BarSide, thickness: number, shows: WhatShows[], floating?: (typeof FLOATING)[string]): BarShape {
+function shape(side: BarSide, thickness: number, shows: WhatShows[], floating?: (typeof FLOATING)[string], notched = false): BarShape {
   const zone = (name: CapsuleZone) => shows.filter((entry) => entry.enabled && entry.zone === name).map(({ id }) => id);
+  // As the backend does: nothing under a camera, so the middle leads the end.
+  const atCamera = notched && side === "top";
   return {
     side, length: "full", thickness, margin: 0, radius: 0, align: "start", finish: "plain", ...floating,
-    start: zone("start"), centre: zone("centre"), end: zone("end"),
+    start: zone("start"), centre: atCamera ? [] : zone("centre"), end: atCamera ? [...zone("centre"), ...zone("end")] : zone("end"),
   };
 }
 
@@ -244,8 +246,7 @@ export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: 
     if (side === "bottom") {
       return [make([0, height - room - SHADOW_BELOW, width, room + SHADOW_BELOW], { layout: "bottom", shape: shape("bottom", floating.thickness, shows, floating) })];
     }
-    if (notched) return [make([0, 0, width, top + SHADOW_BELOW], { layout: "capsules" })];
-    return [make([0, 0, width, room + SHADOW_BELOW], { layout: "capsules", shape: shape("top", floating.thickness, shows, floating) })];
+    return [make([0, 0, width, room + floating.margin + SHADOW_BELOW], { layout: "capsules", shape: shape("top", floating.thickness, shows, floating, notched) })];
   }
   const thickness = style.summary.id === "rail" ? 44 : style.summary.source === "file" ? 32 : 28;
   if (side === "left" || side === "right") {
@@ -255,7 +256,7 @@ export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: 
     return [make([0, height - thickness - SHADOW_BELOW, width, thickness + SHADOW_BELOW], { layout: "bottom", shape: shape("bottom", thickness, shows) })];
   }
   const row = Math.max(FULL_ROW, display.notch?.height ?? 0);
-  return [make([0, 0, width, row], notched ? { layout: "full" } : { layout: "full", shape: shape("top", thickness, shows) })];
+  return [make([0, 0, width, row], { layout: "full", shape: shape("top", Math.max(thickness, display.notch?.height ?? 0), shows, undefined, notched) })];
 }
 
 function displayStatus(setup: FakeBarSettings, display: FakeDisplay): BarDisplayStatus {

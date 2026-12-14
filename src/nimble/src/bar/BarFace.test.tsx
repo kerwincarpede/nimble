@@ -246,6 +246,39 @@ describe("Preset bars", () => {
     }
   });
 
+  it.each([
+    ["Strip", "full", { side: "top", length: "full", thickness: 32, margin: 0, radius: 0 }],
+    ["Card", "capsules", { side: "top", length: "floating" }],
+    ["Islands", "capsules", { side: "top", length: "islands", thickness: 34, radius: 17, end: ["clock", "cpu", "memory"] }],
+  ] as const)("draws %s's own shape round a notched display's camera, with each end kept clear of it", (_, layout, shape) => {
+    const removeCss = applyCss("src/bar/bar.css");
+    try {
+      const state = presetState(layout, shape);
+      const bar = drawPreset({ ...state, display: { ...state.display, notchWidth: 192, notchHeight: 32, notchOffset: -10 } });
+      expect(bar).toHaveClass("bar-preset");
+      expect(bar).toHaveAttribute("data-notch");
+      expect(bar.querySelector(".bar-centre, .bar-split")).toBeNull();
+      expect(bar.style.getPropertyValue("--bar-camera-width")).toBe("192px");
+      expect(bar.style.getPropertyValue("--bar-camera-offset")).toBe("-10px");
+      const end = bar.querySelector(".bar-preset-end")!;
+      expect(capsules(end).flat()).toContain("Clock");
+      const ends = shape.length === "islands"
+        ? [bar.querySelector(".bar-preset-start")!.parentElement!, end.parentElement!]
+        : [bar.querySelector(".bar-preset-start")!, end];
+      for (const one of ends) expect(getComputedStyle(one).maxWidth).toContain("--camera-clear");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("leaves a bottom preset bar on a notched display, and every bar without a notch, as it was", () => {
+    const state = presetState("bottom", { side: "bottom", length: "floating" });
+    const bottom = drawPreset({ ...state, display: { ...state.display, notchWidth: 192, notchHeight: 32 } });
+    expect(bottom).not.toHaveAttribute("data-notch");
+    const top = drawPreset(presetState("capsules", { side: "top", length: "floating" }));
+    expect(top).not.toHaveAttribute("data-notch");
+  });
+
   it("keeps a Rail's middle zone between its ends, so a long column never draws over it", () => {
     const removeCss = applyCss("src/bar/bar.css");
     try {

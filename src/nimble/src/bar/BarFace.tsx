@@ -278,6 +278,8 @@ export function BarFace({
       </div>
     );
     const zones = withCup(shape);
+    // At the top of a notched display each end keeps clear of the camera.
+    const atCamera = notched && shape.side === "top";
     const platform = state.platform ?? "macos";
     // Only macOS draws native glass behind the surface; elsewhere the CSS
     // tint alone has to keep the readings legible over any wallpaper.
@@ -292,7 +294,7 @@ export function BarFace({
     return (
       <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle}
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
-        data-keyboard={keyboard || undefined} {...look.data}
+        data-notch={atCamera || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {!rail && layoutChange}
         {shape.length === "islands"
