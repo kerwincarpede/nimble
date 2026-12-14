@@ -7,6 +7,8 @@ import type { BarDisplayStatus, BarPosition, BarPreview, BarSettingsRequest, Cap
 import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
 import LayoutChanges from "./bar-page/LayoutChanges";
 import PresetCard from "./bar-page/PresetCard";
+import WallpaperCard from "./bar-page/WallpaperCard";
+import { themeOf } from "../bar/themes/themes";
 import { widgetsOf, type Placed } from "./bar-page/arrangement";
 import WhatShowsCard from "./bar-page/WhatShowsCard";
 import { KIND, mapLabel, positionFor, positionPhrase, presetName } from "./bar-page/words";
@@ -51,6 +53,7 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   const displays = status?.displays ?? [];
   const many = displays.length > 1;
   const selected = displays.find((display) => display.id === chosen) ?? displays.find((display) => display.main) ?? displays[0];
+  const theme = selected ? themeOf(selected.using.preset) : null;
   const presets = status?.presets ?? [];
 
   const change = (request: BarSettingsRequest, said?: string, undo?: BarSettingsRequest[]) => {
@@ -137,6 +140,7 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
             onChoose={(preset) => choose(selected, preset)} onDefault={() => followDefault(selected)} onPosition={(position) => place(selected, position)}
             onEveryDisplay={() => everyDisplay(selected)} onFolder={folder}
             onPreview={(preset) => setTrying(preset ? { display: selected.id, preset } : null)} />
+          {theme && <WallpaperCard theme={theme} size={selected.size} />}
           <WhatShowsCard display={selected} capsules={status?.capsules ?? []} presetName={presetName(presets, selected.using.preset)}
             onChange={(id, enabled) => show(selected, id, enabled)} onArrange={(list) => arrange(selected, list)} onReset={() => reset(selected)} />
           {status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}

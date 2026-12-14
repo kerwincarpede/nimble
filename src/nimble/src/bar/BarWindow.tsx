@@ -17,6 +17,7 @@ import { keepUnchanged } from "./keepUnchanged";
 import { widgetGroups } from "./widgets";
 import { presetValues } from "./preset";
 import { useGlass } from "./glass";
+import { useWallpaperAppearance } from "./themes/wallpaperInk";
 import { closeIntoCapsule, useMarkerGlide } from "./barMotion";
 import { partsKey, useDrawnParts } from "./parts";
 import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel } from "./hover";
@@ -438,6 +439,7 @@ function Bar() {
     || panel?.id === "aiUsage"
   ));
 
+  const appearance = useWallpaperAppearance();
   const platform = state?.platform ?? "macos";
   const host = useMemo<Host>(() => ({ platform, wayland: false }), [platform]);
 
@@ -465,7 +467,7 @@ function Bar() {
             {activeState && (
               <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
                 bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
-                keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
+                keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} appearance={appearance} />
             )}
           </AiUsageReadings>
         </SystemReadings>

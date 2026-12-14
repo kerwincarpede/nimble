@@ -10,6 +10,7 @@ import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState, BarTo
 import type { AiConnected, AiUsage } from "../bar/ai-usage/api";
 import type { DeviceBatteryHealth, DeviceBatterySample, DeviceOutputChoice, DeviceReading } from "../bar/device/api";
 import type { SystemReading } from "../bar/system/api";
+import type { WallpaperTargets } from "../bar/themes/wallpaperApi";
 import type { DropZoneState } from "../dropzone/api";
 import type { HighlightRequest, HighlightResults } from "../focus/api";
 import type { LeaderRequest, LeaderResults } from "../leader/api";
@@ -89,6 +90,10 @@ type Commands = {
   zone_overlay_finish: (args: { result: ZoneOverlayResult }) => null;
   zone_overlay_cancel: () => null;
   dropzone_state: (args: { label: string }) => DropZoneState;
+  theme_wallpaper_targets: () => WallpaperTargets;
+  theme_wallpaper_write: (args: Uint8Array) => string;
+  theme_wallpaper_use: (args: { paths: string[] }) => null;
+  theme_wallpaper_save: (args: { path: string; name: string }) => string | null;
   "plugin:event|listen": () => number;
   "plugin:event|unlisten": () => null;
 };

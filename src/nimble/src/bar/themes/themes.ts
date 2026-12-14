@@ -56,8 +56,8 @@ export const THEMES: Record<ThemeId, Theme> = {
     },
     panel: { radius: 10, blur: 28 },
     wallpapers: [
-      { id: "monolith-obsidian", name: "Obsidian Monolith", appearance: "dark", description: "Raking silver-grey light planes over deep slate obsidian." },
-      { id: "monolith-limestone", name: "Limestone Gallery", appearance: "light", description: "Sculpted limestone planes with cast gallery shadows." },
+      { id: "monolith-obsidian", name: "Obsidian Monolith", appearance: "dark", description: "Raking silver-grey architectural light planes over deep slate obsidian." },
+      { id: "monolith-limestone", name: "Limestone Gallery", appearance: "light", description: "Sculpted limestone planes with cast gallery shadows and a fine stone grain." },
     ],
   },
   ember: {
@@ -77,8 +77,8 @@ export const THEMES: Record<ThemeId, Theme> = {
     },
     panel: { radius: 6, blur: 0 },
     wallpapers: [
-      { id: "ember-dusk", name: "Dusk", appearance: "dark", description: "Dunes at dusk on the same slant as the segments." },
-      { id: "ember-noon", name: "Noon", appearance: "light", description: "Sunlit dunes in sandstone and cream." },
+      { id: "ember-dusk", name: "Dusk dunes", appearance: "dark", description: "A low sun behind five ridges of dune, with heat streaks on the bar’s own −14° slant." },
+      { id: "ember-noon", name: "Sandstone", appearance: "light", description: "The same dunes at noon: bleached apricot ridges under a pale sun." },
     ],
   },
 };

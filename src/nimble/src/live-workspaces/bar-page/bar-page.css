@@ -210,3 +210,12 @@
 .ln-glyph.zones b:last-child { left: 66%; top: 0; bottom: 0; width: 1px; }
 .bp-page > .notice { align-items: center; }
 .bp-page > .notice > .i { margin-top: 0; }
+
+/* A theme's wallpapers: the art, its name and what it looks like, and Use
+   wallpaper or Save image. */
+.bp-walls { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.bp-wall { display: grid; align-content: start; gap: 7px; min-width: 0; padding: 5px 5px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.bp-wall[data-checked] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.bp-wall-art { display: block; width: 100%; height: auto; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); }
+.bp-wall > .bp-name, .bp-wall > .bp-line, .bp-wall > .notice, .bp-wall-actions { margin: 0 4px; }
+.bp-wall-actions { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -16,6 +16,7 @@ import { widgetGroups, workspacesZone } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { presetStyle } from "./presetStyle";
+import type { Appearance } from "./themes/themes";
 
 const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
 
@@ -100,11 +101,13 @@ export interface BarFaceProps {
   hovering?: boolean;
   onPointerMove?: PointerEventHandler;
   onPointerLeave?: PointerEventHandler;
+  /** The appearance of the theme wallpaper chosen in Nimble, which a theme's ink follows. */
+  appearance?: Appearance;
 }
 
 export function BarFace({
   state, actions = NO_ACTIONS, barRef, failure = null, fold = null, bench = NO_BENCH, onOpenBenchDetails = ignore,
-  notice = NO_NOTICE, detail = null, keyboard = false, hovering = false, onPointerMove, onPointerLeave,
+  notice = NO_NOTICE, detail = null, keyboard = false, hovering = false, onPointerMove, onPointerLeave, appearance,
 }: BarFaceProps) {
   const panel = state.panel;
   const groups = widgetGroups(state.display.widgets);
@@ -148,6 +151,8 @@ export function BarFace({
   const centreWing = display.layout === "centre-wing";
   const [left, right] = splitSlots(buttons, split || centreWing);
   const look = presetStyle(display.preset);
+  // A theme's ink follows the theme wallpaper chosen in Nimble.
+  const data = { ...look.data, "data-appearance": look.data["data-skin"] ? appearance : undefined };
   const geometry = {
     "--bar-height": `${Math.max(capsuleLayout ? capsuleRow(preset, display.notchHeight > 0) : 32, display.notchHeight)}px`,
     "--notch-height": `${display.notchHeight}px`,
@@ -354,7 +359,7 @@ export function BarFace({
     return (
       <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle}
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
-        data-notch={atCamera || undefined} data-keyboard={keyboard || undefined} {...look.data}
+        data-notch={atCamera || undefined} data-keyboard={keyboard || undefined} {...data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {!rail && layoutChange}
         {shape.length === "islands"
@@ -374,7 +379,7 @@ export function BarFace({
   }
   if (centreWing) {
     return (
-      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {layoutChange}
         <Suspense fallback={null}>
@@ -399,7 +404,7 @@ export function BarFace({
   }
   if (rail) {
     return (
-      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         <div className="bar-rail-top" data-panel-owner>
           {sideCapsules(groups.left, "left")}
@@ -416,7 +421,7 @@ export function BarFace({
   }
   if (notchTab) {
     return (
-      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {layoutChange}
         {groups.centre.filter((id) => id === "workspaces").map(widget)}
@@ -429,7 +434,7 @@ export function BarFace({
   }
   if (display.layout === "capsules" || display.layout === "bottom") {
     return (
-      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...data}
         data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {layoutChange}
         <div className="bar-leading" data-panel-owner>
@@ -448,7 +453,7 @@ export function BarFace({
     );
   }
   return (
-    <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
+    <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...data}
       data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
       {layoutChange}
       <div className="bar-leading" data-panel-owner>

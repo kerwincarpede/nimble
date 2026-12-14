@@ -39,6 +39,7 @@ mod spaces;
 pub(crate) mod styles;
 pub(crate) mod system;
 pub(crate) mod tooltip;
+pub(crate) mod wallpaper;
 pub(crate) mod window;
 #[cfg(target_os = "windows")]
 mod windows;
