@@ -105,6 +105,23 @@ describe("the Workspace bar page", () => {
     await waitFor(() => expect(bar.setup().displays.find(({ id }) => id === HISENSE.id)?.own).toEqual({ preset: "strip" }));
   });
 
+  it.each([["full", "Full width"], ["centre-wing", "Centre wing"]] as const)(
+    "brings back a %s layout saved before presets when a preset choice is undone",
+    async (arrangement, words) => {
+      const user = userEvent.setup();
+      const hisense = { ...HISENSE, own: { preset: "nimble", position: "top" as const }, arrangement };
+      const { bar } = backend({ ...ownerSetup(), displays: [MACBOOK, hisense] });
+      open({ kind: "bar", display: HISENSE.id });
+      expect(await screen.findByText(`Nimble · ${words}`)).toBeInTheDocument();
+      await user.click(within(await presets(HISENSE.name)).getByRole("radio", { name: "Strip" }));
+      expect(await screen.findByText(`${HISENSE.name} uses Strip.`)).toBeInTheDocument();
+      expect(screen.queryByText(`Nimble · ${words}`)).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(bar.requests).toContainEqual({ display: { id: HISENSE.id, layout: arrangement } }));
+      expect(await screen.findByText(`Nimble · ${words}`)).toBeInTheDocument();
+    },
+  );
+
   it("says a display has its own preset only when it differs from the default for its kind", async () => {
     const user = userEvent.setup();
     const { bar } = backend(ownerSetup());

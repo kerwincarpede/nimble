@@ -1027,6 +1027,7 @@ struct DisplayChange {
     /// The bar preset for this display, or "" to follow its kind's rule.
     preset: Option<String>,
     position: Option<String>,
+    layout: Option<String>,
     reset_widgets: Option<bool>,
     #[serde(skip)]
     using: Option<String>,
@@ -1080,6 +1081,11 @@ impl BarSettings {
         {
             return Err("Choose top, bottom, left, right or outer side.".into());
         }
+        if let Some(layout) = &change.layout
+            && !matches!(main_layout(layout), Some(Layout::Full | Layout::CentreWing))
+        {
+            return Err("Choose the full or centre-wing layout.".into());
+        }
         let Some((_, name, _)) = connected.iter().find(|(id, _, _)| id == &change.id) else {
             // A display that is not connected keeps its saved settings, which
             // can still change.
@@ -1118,6 +1124,11 @@ impl BarSettings {
             }
             entry.layout.clear();
             entry.position = Some(styles::position_name(position).into());
+        }
+        if let Some(layout) = change.layout {
+            entry.preset = None;
+            entry.position = None;
+            entry.layout = layout;
         }
         if change.reset_widgets == Some(true) {
             entry.set_widgets_for(&using, Vec::new());
@@ -2188,6 +2199,33 @@ mod tests {
         let hisense = described(&bar, HISENSE, &owner_desk());
         assert_eq!(hisense.using.side, "right");
         assert_eq!(hisense.own.unwrap().position, Some("right"));
+    }
+
+    #[test]
+    fn undoing_a_preset_choice_brings_back_a_full_or_centre_wing_layout_from_main() {
+        let connected = [(HISENSE.to_string(), "HISENSE".to_string(), false)];
+        for layout in ["full", "centre-wing"] {
+            let mut bar = owner_bar();
+            bar.displays.get_mut(HISENSE).unwrap().layout = layout.into();
+            let before = bar.displays[HISENSE].clone();
+            let drawn = described(&bar, HISENSE, &owner_desk()).using;
+            let strip: DisplayChange =
+                serde_json::from_value(json!({ "id": HISENSE, "preset": "strip" })).unwrap();
+            bar.change_connected(strip, &connected).unwrap();
+            assert_eq!(
+                described(&bar, HISENSE, &owner_desk()).using.arrangement,
+                None
+            );
+            let undo: DisplayChange =
+                serde_json::from_value(json!({ "id": HISENSE, "layout": layout })).unwrap();
+            bar.change_connected(undo, &connected).unwrap();
+            assert_eq!(bar.displays[HISENSE], before);
+            assert_eq!(described(&bar, HISENSE, &owner_desk()).using, drawn);
+        }
+        let mut bar = owner_bar();
+        let rail: DisplayChange =
+            serde_json::from_value(json!({ "id": HISENSE, "layout": "rail-left" })).unwrap();
+        assert!(bar.change_connected(rail, &connected).is_err());
     }
 
     #[test]

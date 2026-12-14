@@ -11,13 +11,14 @@ export interface BarSettings {
   save: (request: BarSettingsRequest) => Promise<BarSettingsStatus | null>;
 }
 
-function changed(entry: BarDisplayStatus, { preset, position, widgets }: BarDisplayRequest, presets: PresetSummary[]): BarDisplayStatus {
+function changed(entry: BarDisplayStatus, { preset, position, layout, widgets }: BarDisplayRequest, presets: PresetSummary[]): BarDisplayStatus {
   let next = entry;
   if (widgets) {
     const placed: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[] = widgets;
     const listed = placed.flatMap(({ id, enabled, zone }) => next.whatShows.filter((row) => row.id === id).map((row) => ({ ...row, enabled, ...(zone && { zone }) })));
     next = { ...next, whatShows: [...listed, ...next.whatShows.filter((row) => !widgets.some(({ id }) => id === row.id))] };
   }
+  if (layout) return { ...next, own: { preset: "nimble", position: "top" }, using: { ...next.using, preset: "nimble", position: "top", side: "top", explicit: true, arrangement: layout } };
   if (preset === "") return { ...next, own: undefined, using: { ...next.using, ...next.defaultChoice, explicit: false } };
   if (preset === undefined && position === undefined) return next;
   const id = preset ?? next.using.preset;

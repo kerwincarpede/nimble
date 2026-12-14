@@ -90,6 +90,8 @@ export interface FakeDisplay {
   builtIn?: boolean;
   kind: DisplayKind;
   own?: { preset: string; position?: BarPosition };
+  /** A Nimble layout saved before presets, which `own` reads as Nimble at the top. */
+  arrangement?: "full" | "centre-wing";
   widgets?: FakeWidget[];
   shows?: Record<string, FakeWidget[]>;
 }
@@ -329,7 +331,7 @@ function displayStatus(setup: FakeBarSettings, display: FakeDisplay): FakeDispla
     id: display.id, name: display.name, notched: !!display.notch, main: !!display.main, builtIn: !!display.builtIn,
     size: display.size, kind: display.kind,
     own: display.own,
-    using: { preset: style.summary.id, position, side, explicit: !!display.own },
+    using: { preset: style.summary.id, position, side, explicit: !!display.own, ...(display.arrangement && { arrangement: display.arrangement }) },
     defaultChoice: rule,
     zones: zonesOf(style, place.notched, place.side),
     whatShows: shows,
@@ -371,12 +373,14 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
     next = { ...next, displays: next.displays.map((display) => display.id === id ? edit(display) : display) };
   };
   if (request.display) {
-    const { id, preset, position, widgets, resetWidgets } = request.display;
+    const { id, preset, position, layout, widgets, resetWidgets } = request.display;
     change(id, (display) => {
       let edited = { ...display };
+      if (preset !== undefined || position !== undefined) edited = { ...edited, arrangement: undefined };
       if (preset === "") edited = { ...edited, own: undefined };
       else if (preset !== undefined) edited = { ...edited, own: { preset } };
       if (position !== undefined) edited = { ...edited, own: { preset: edited.own?.preset ?? chosen(next, edited).style.summary.id, position } };
+      if (layout) edited = { ...edited, own: { preset: "nimble", position: "top" }, arrangement: layout };
       const using = chosen(next, edited).style.summary.id;
       if (widgets) edited = withList(edited, using, widgets);
       if (resetWidgets) edited = withList(edited, using, undefined);
@@ -388,7 +392,7 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
     if (display) {
       const { style, position } = chosen(next, display);
       next = { ...next, rules: { ...next.rules, [display.kind]: { preset: style.summary.id, position } } };
-      change(display.id, (entry) => ({ ...entry, own: undefined }));
+      change(display.id, (entry) => ({ ...entry, own: undefined, arrangement: undefined }));
     }
   }
   return next;

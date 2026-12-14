@@ -23,6 +23,7 @@ export interface BarMapOptions {
 
 function restoring(display: BarDisplayStatus): BarSettingsRequest {
   const own = display.own;
+  if (display.using.arrangement) return { display: { id: display.id, layout: display.using.arrangement } };
   return { display: own ? { id: display.id, preset: own.preset, ...(own.position && { position: own.position }) } : { id: display.id, preset: "" } };
 }
 

@@ -395,6 +395,8 @@ export interface BarDisplayRequest {
   /** A preset ID, or "" to use the default again. */
   preset?: string;
   position?: BarPosition;
+  /** Brings back a Nimble layout saved before presets, as Undo does; clears the preset and position. */
+  layout?: "full" | "centre-wing";
   /** The whole list in order; a capsule without a zone keeps the preset's own place. */
   widgets?: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[];
   /** Clears the list, so the preset's default capsules apply. */
