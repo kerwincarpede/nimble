@@ -74,15 +74,28 @@ Motion answers something you did, then stops. At rest, nothing moves.
 
 ### How the Workspace bar moves
 
-The bar's motion comes from the active bar preset, not the app tokens, so users can tune it on the **Bar** page. `src/nimble/src/bar/motion.css` defines `--motion-fast`, `--motion-base` and `--motion-slow` as the studio's base durations times the preset's **Speed** (Default 1.5, so 1.5 times slower). **Bounce** sets the overshoot of `--motion-spring`, and **Stagger** the delay between capsules.
+The bar's motion comes from its preset, not the app tokens. Each shipped preset has its own motion profile, named by its look's `effects` and kept in `src/nimble/src/bar/effects/<profile>.css`, with the Workspace switch in `src/nimble/src/bar/barMotion.ts`. Users pick a preset; they don't tune its motion. `src/nimble/src/bar/motion.css` holds what every profile shares: `--motion-fast`, `--motion-base` and `--motion-slow` as the base durations times the look's `speed` (1.5, so 1.5 times slower), the press, panels opening from their capsule, and Reduce motion.
 
-- **Opening.** When the bar appears, capsules drop in one after another and the notch extension unrolls from the top edge. The preset's **Opening** switch turns this off.
+**Nimble** (`nimble`, drop and glide) moves as follows. Its look's `bounce` sets the overshoot of `--motion-spring`, and `stagger` the delay between capsules.
+
+- **Opening.** When the bar appears, capsules drop in one after another and the notch extension unrolls from the top edge. A look with `intro` off skips this.
 - **Hover and press.** A capsule settles half a point under the pointer; a pressed reading or Workspace shrinks slightly and springs back.
-- **Switching.** The current Workspace's marker glides to its new slot, through the notch when it crosses it, and settles with the spring. With **Notch sweep** on, a light runs along the notch the way the marker went.
-- **Panels.** With **Panels open** set to **From capsule**, a panel grows from the capsule that holds its reading; **Drop** keeps the plain drop. A panel that replaces another moves across from it, and a closing panel shrinks back into its capsule before the window lets it go.
+- **Switching.** The current Workspace's marker glides to its new slot, through the notch when it crosses it, and settles with the spring. With `sweep` on, a light runs along the notch the way the marker went.
+- **Panels.** With `open` set to `grow`, a panel grows from the capsule that holds its reading; `drop` keeps the plain drop. A panel that replaces another moves across from it, and a closing panel shrinks back into its capsule before the window lets it go.
+
+The other presets:
+
+- **Strip** (`quiet`). The bar fades in over 120 ms and nothing moves. The box crossfades to the new Workspace, and a reading's backing fades up on hover. No bounce anywhere.
+- **Card** (`rise`). The card rises 10 pt from its edge as it fades in. The ring glides to the new Workspace, and a reading lifts a point on hover.
+- **Islands** (`spread`). The middle island appears, then the side islands spread out from it with a small overshoot; round a notch, where there is no middle island, the sides spread at once. The accent pill slides with a small overshoot, and an island lifts a point on hover.
+- **Pill** (`morph`). The pill grows out from its centre. The dot slides under the new number, and panels grow out of the pill.
+- **Rail** (`slide`). The column slides in from its screen edge, then its groups fade in one after another. The marker glides up or down, and a reading's backing fades up on hover.
+
+Whatever the preset:
+
 - **Bench progress.** The card grows out of the notch extension as one black shape and shrinks back into it, with no overshoot, so its edges and top corners stay joined to the screen. Its text fades in after the shape starts growing and fades out first.
 - **Layout changes.** The notice grows out of the notch extension as one black shape, with no overshoot. When it is wider than the extension, both grow together from the screen edge. In **Drop** and **In the bar**, three tiny windows move from the old layout to the new one. Another change while it is open updates it in place and restarts its wait.
-- Only transform, opacity and clip-path animate. Under Reduce motion every bar animation and transition is instant.
+- Only transform, opacity and clip-path animate, and nothing moves at rest. Under Reduce motion every bar animation and transition is instant, for every preset: the reduce block in `motion.css` covers the whole bar, not one profile's classes.
 
 ### How the mark moves
 

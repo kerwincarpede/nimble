@@ -193,13 +193,12 @@ layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 
 ## Bar presets
 
-Add your own [bar presets](/nimble/workspace-bar/#bar-presets) as TOML files in a `presets` folder in the config folder, one file per preset. The file name without `.toml` is the preset's ID. Nimble reads every `.toml` file at the top of the folder and reloads when one changes.
+Add your own [bar presets](/nimble/workspace-bar/#your-own-presets) as TOML files in a `presets` folder in the config folder, one file per preset. The file name without `.toml` is the preset's ID. Nimble reads every `.toml` file at the top of the folder, ignores subfolders, and reloads when a file changes. **Open presets folder** on **Workspace bar** opens the folder, and creates it when there isn't one.
 
 ```toml
 # presets/studio.toml
 type = "bar"
 name = "Studio"
-basedOn = "outer-rail"
 
 [[bars]]
 edge = "outer"          # top, bottom, left, right or outer
@@ -209,41 +208,81 @@ gap = 10                # 0 to 32, space between the bar and tiled windows
 margin = 8              # 1 to 24, for floating, islands and fit
 radius = 14             # 0 to 30, for floating, islands and fit
 align = "centre"        # fit: start, centre or end
-finish = "plain"        # full: plain, segments or curved
-fallback = "left"       # outer: the side to use when it can't tell
+finish = "plain"        # full: plain or segments
+fallback = "left"       # outer: the side to use with displays on both sides or none
+mainDisplayReadings = false  # true leaves readings out on every display but the main one
 start = ["workspaces"]
 centre = ["frontApp"]
 end = ["cpu", "memory", "volume", "clock"]
 
-[overrides.aiUsage]
-intervalMinutes = 15
-
 [style]
-font = "mono"
+theme = "black"
+effects = "slide"
 ```
 
-- `type = "bar"` marks a bar preset. Nimble leaves files with another `type` alone. It skips a file with no `type`, one that doesn't parse, or one named after a built-in preset, and **Workspace bar** names the file and the reason.
-- `[style]` takes the same fields as a look you customise in Nimble; the ones you leave out keep their defaults.
-- `[overrides.<reading>]` changes a reading's settings for this preset only.
+- `type = "bar"` marks a bar preset. Nimble leaves files with another `type` alone. It skips a file with no `type`, one that doesn't parse, or one named after a shipped preset or an [older preset ID](#older-bar-settings), and **Workspace bar** names the file and the reason.
+- `name` is shown on the preset's tile. Without it, the tile shows the ID.
+- Each `[[bars]]` entry is one bar. `start`, `centre` and `end` list its capsules: `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"battery"`, `"volume"`, `"clock"` and `"ai"`. The first bar's `edge` sets where the preset sits, so **Workspace bar** shows its position as **Set in the file**. Later bars go on their own edges, except on GNOME, which shows only the first at the top. When two bars land on the same edge, the display shows the first and the page says so.
+- A display's **What shows** switches still apply: a capsule turned off there is left out, and one turned on that the file doesn't list joins the first bar.
+- `[style]` sets the look. A key you leave out keeps its default.
 
-Under `[settings]`, choose the preset for each display kind, or for one display:
+| `[style]` key | Values |
+| --- | --- |
+| `theme` | `"glass"` or `"black"` |
+| `ink` | The text colour: `"auto"`, `"light"` or `"dark"` |
+| `cur` | The current Workspace's marker: `"pill"`, `"ring"`, `"bar"` or `"dot"` |
+| `curFill` | `"ink"` or `"accent"` |
+| `font` | `"geist"`, `"inter"` or `"sf"` |
+| `size`, `weight` | In hundredths: `size = 1300` is 13 pt, `weight = 50000` is 500 |
+| `tint` | Glass tint, 0 to 100 |
+| `dividers` | `true` for hairlines between readings |
+| `intro` | `false` to show the bar without its opening motion |
+| `effects` | The motion: `"nimble"`, `"quiet"` (Strip), `"rise"` (Card), `"spread"` (Islands), `"morph"` (Pill) or `"slide"` (Rail) |
+
+## Workspace bar presets and positions
+
+Under `[settings]`, give one display its own preset and what it shows:
+
+```toml
+[settings.bar.displays."DELL U2723QE 1"]
+preset = "rail"
+position = "right"
+widgets = [{ id = "workspaces" }, { id = "clock" }, { id = "cpu", enabled = false }]
+```
+
+- `preset` is `"nimble"`, `"strip"`, `"card"`, `"islands"`, `"pill"`, `"rail"` or the ID of your own preset file. Leave it out to use the default for the display's kind.
+- `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`, the side away from your other displays. Nimble leaves it out when it's the preset's own position, and uses the preset's own position when the preset doesn't offer the one you give.
+- `widgets` is **What shows**, in order. A capsule is shown unless it has `enabled = false`. Capsules you leave out follow the preset. Without `widgets`, the display shows what its preset shows at first.
+
+Choose the default for each kind of display:
 
 ```toml
 [settings.bar.rules]
-notched = "notch"
-builtin = "floating-bar"
-external = "outer-rail"
-ultrawide = "islands"
-
-[settings.bar.displays."DELL U2723QE 1"]
-preset = "studio"
-
-[settings.bar.shared.aiUsage]
-display = "byProvider"   # or "lowest"
-intervalMinutes = 5
+notched = "nimble"
+builtin = "nimble"
+external = "rail:outer"
+ultrawide = "islands:top"
 ```
 
-A display's `preset` wins over its saved `layout`, which wins over the rules. A display at least 21:9 uses the `ultrawide` rule. `[settings.bar.shared.<reading>]` holds settings every preset uses unless it overrides them. AI usage `display` and `intervalMinutes` set there win over the same keys under `[settings.aiUsage]`, which still holds your accounts.
+Each value is a preset ID, optionally followed by `:` and a position. `notched` is a built-in display with a camera notch, and `ultrawide` any other display at least 21:9 wide. All four start as `"nimble"`, at the top. **Use Rail on every external display** and the like write these for you.
+
+AI usage settings live under `[settings.aiUsage]` and apply on every display:
+
+```toml
+[settings.aiUsage]
+display = "byProvider"   # or "lowest"
+intervalMinutes = 5      # 1, 2, 5, 10, 15 or 30
+```
+
+`accounts` in the same table lists the accounts you added in **Configure…**.
+
+### Older bar settings
+
+Nimble reads bar settings from earlier versions like this:
+
+- The older preset IDs in `preset` or a rule become a shipped preset: `"notch"` is Nimble at the top, `"left-rail"` and `"right-rail"` are Rail on that side, `"outer-rail"` and `"floating-rail"` are Rail on the outer side, `"floating-bar"` and `"bottom-bar"` are Card at the top or bottom, `"centre-pill"` is Pill, and `"strip"`, `"frame"` and `"top-and-bottom"` are Strip.
+- A display's `layout` applies when it has no `preset`. `"capsules"` is Nimble at the top, `"rail-left"` and `"rail-right"` are Nimble down that side, and `"full"` and `"centre-wing"` keep Nimble's full-width and centre-wing arrangements.
+- Nimble ignores `[settings.bar.shared]` and a preset file's `[overrides]` tables. AI usage settings come only from `[settings.aiUsage]`.
 
 ## Known displays
 
