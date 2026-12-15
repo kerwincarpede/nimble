@@ -69,7 +69,7 @@ function FolderTile({ others, onFolder }: { others: boolean; onFolder: () => voi
   );
 }
 
-export default function PresetCard({ display, presets, problems, many, onChoose, onDefault, onPosition, onEveryDisplay, onFolder, onPreview }: {
+export default function PresetCard({ display, presets, problems, many, onChoose, onDefault, onPosition, onEveryDisplay, onFolder, onPreview, announcement, undo }: {
   display: BarDisplayStatus;
   presets: PresetSummary[];
   problems: PresetProblem[];
@@ -80,6 +80,8 @@ export default function PresetCard({ display, presets, problems, many, onChoose,
   onEveryDisplay: () => void;
   onFolder: () => void;
   onPreview: (preset: string | null) => void;
+  announcement: string;
+  undo?: { last: boolean; run: () => void };
 }) {
   const { using, defaultChoice } = display;
   const kind = KIND[display.kind];
@@ -94,7 +96,14 @@ export default function PresetCard({ display, presets, problems, many, onChoose,
   const sameAsDefault = using.preset === defaultChoice.preset && using.position === defaultChoice.position;
   return (
     <Card id="ws-bar-preset" title="Theme" className="bp-preset"
-      tools={<PositionChoice preset={current} value={shownPosition(display, many)} many={many} onChange={onPosition} />}>
+      tools={<span className="bp-theme-tools">
+        {undo && <button type="button" className="btn sm ghost" onClick={(event) => {
+          if (undo.last) event.currentTarget.closest("section")?.focus();
+          undo.run();
+        }}><Icon name="undo" />Undo</button>}
+        <PositionChoice preset={current} value={shownPosition(display, many)} many={many} onChange={onPosition} />
+      </span>}>
+      <p className="visually-hidden" role="status">{announcement}</p>
       {display.fallback && <p className="notice warn" role="status"><Icon name="warn" /><span>{display.fallback}</span></p>}
       <div className="bp-choices" role="radiogroup" aria-label={`Theme for ${display.name}`} onKeyDown={moveRadio}
         onPointerLeave={() => onPreview(null)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onPreview(null); }}>

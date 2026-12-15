@@ -56,26 +56,21 @@ export default function LayoutChanges({ value, onChange }: { value: LayoutNotice
   return (
     <Card id="ws-bar-notice" title="Layout changes" note="Every display" className="bp-notice"
       tools={<Switch label="Show layout changes" checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />}>
-      <div className="bp-notice-body">
-        <div className="bp-notice-main">
-          <p className="ws-muted">Show the new layout at the notch when a Workspace changes layout.</p>
-          {value.enabled && <fieldset className="wp-field ln-styles" role="radiogroup" aria-label="Style">
-            <legend className="visually-hidden">Style</legend>
-            <div className="ln-choices">
-              {NOTICE_STYLES.map((style) => <label key={style.value} className="ln-choice">
-                <NoticePicture style={style.value} />
-                <span><input type="radio" name={group} aria-label={style.label} checked={value.style === style.value}
-                  onChange={() => onChange({ ...value, style: style.value })} />{style.label}</span>
-              </label>)}
-            </div>
-            <small className="ws-muted">{NOTICE_STYLES.find((style) => style.value === value.style)?.text}</small>
-          </fieldset>}
-        </div>
-        <div className="bp-notice-side" hidden={!value.enabled}>
-          <StaysFor value={value.stayMs} onChange={(stayMs) => onChange({ ...value, stayMs })} />
-          <small className="ws-muted">Shows on a bar at the top or bottom, not on one down the side.</small>
-        </div>
+      <div className="bp-notice-body" hidden={!value.enabled}>
+        <fieldset className="ln-choices" role="radiogroup" aria-label="Style">
+          <legend className="visually-hidden">Style</legend>
+          {NOTICE_STYLES.map((style) => <label key={style.value} className="ln-choice">
+            <NoticePicture style={style.value} />
+            <span><input type="radio" name={group} aria-label={style.label} checked={value.style === style.value}
+              onChange={() => onChange({ ...value, style: style.value })} />{style.label}</span>
+          </label>)}
+        </fieldset>
+        <StaysFor value={value.stayMs} onChange={(stayMs) => onChange({ ...value, stayMs })} />
       </div>
+      <p className="bp-foot">
+        {value.enabled ? <><span>{NOTICE_STYLES.find((style) => style.value === value.style)?.text}</span> Shows on a bar at the top or bottom, not on one down the side.</>
+          : "Show the new layout at the notch when a Workspace changes layout."}
+      </p>
     </Card>
   );
 }

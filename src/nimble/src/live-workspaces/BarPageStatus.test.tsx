@@ -53,11 +53,13 @@ describe("the Workspace bar page with the backend's status for the owner's displ
     const macbook = await presets(MACBOOK.name);
     expect(within(macbook).getByRole("radio", { name: "Nimble" })).toBeChecked();
     expect(within(macbook).getByRole("radio", { name: /^Use the default/ })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Choose capsules…" }));
     const list = await screen.findByRole("group", { name: `What shows on ${MACBOOK.name}` });
     const switches = within(list).getAllByRole("switch");
     expect(switches.map((control) => control.getAttribute("aria-label"))).toEqual(
       ["Front app", "AI usage", "Workspaces", "CPU", "Memory", "Battery", "Volume", "Clock"].map((name) => `Show ${name} on ${MACBOOK.name}`));
     for (const control of switches) expect(control).toBeChecked();
+    await user.keyboard("{Escape}");
     expect(PRESET_NAMES.length).toBeGreaterThan(0);
     for (const name of PRESET_NAMES) {
       const tile = within(macbook).getByRole("radio", { name });
