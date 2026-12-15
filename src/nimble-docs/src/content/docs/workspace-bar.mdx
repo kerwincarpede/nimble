@@ -151,14 +151,28 @@ Choose a theme under **Theme** and the display uses it at once. **Undo**, at the
 | --- | --- | --- | --- |
 | **Monolith** | Smoked glass: the front app and readings in separate 30 pt capsules, the Workspaces in a glass tab hanging from the edge, and the current Workspace drawn in inverted ink. At the top of a display with a notch, the Workspaces sit in a black sleeve round the camera. At the bottom or down a side there, a small black tab round the camera holds them. Down a side, a 48 pt column of capsules. | Top, Bottom, Left, Right, Outer side | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
 | **Ember** | A solid warm strip, 28 pt high, with its capsules on slanted segments in a monospaced face. The front app leads, the Workspaces sit in the middle, the current one a glowing amber block, and each reading has its own colour. At the top of a display with a notch, the Workspace segment breaks round the camera. Down a side, a 44 pt column. | Top, Bottom, Left, Right, Outer side | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
+| **Halo** | A 34 pt glass island, as wide as its capsules and centred on the display, with a thin gradient rim. The Workspaces sit on the display's centre line, the current one a gradient pill with its number, and each reading is an icon whose shape shows its state. At the top of a display with a notch, the island becomes the camera housing: black, flush with the top edge, as tall as the camera, with the Workspaces either side of it. Down a side, a 44 pt column. | Top, Bottom, Left, Right, Outer side | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
 
-Monolith and Ember follow your system's light or dark appearance. Their panels, Bench progress and layout notices take the theme's look too: Monolith's smoked glass under a black collar, and Ember's warm panels with an amber header and slanted meters.
+Every theme follows your system's light or dark appearance, except Halo's camera housing, which stays black. Their panels, Bench progress and layout notices take the theme's look too: Monolith's smoked glass under a black collar, Ember's warm panels with an amber header and slanted meters, and Halo's translucent panels under a faint gradient rim.
 
-The display's panel shows its theme's colours, such as **Ember colours**. Each swatch shows dark and light colours side by side. Monolith offers Lagoon, Iris, Glacier, Orchid and Lichen. Ember offers Saffron, Garnet, Copper, Juniper, Damson and Carbon. Carbon keeps the bar and panels black even when your system uses light mode. Choose **Original** to restore that theme’s colours.
+### Halo's icons
 
-Nimble remembers a palette for each theme across displays. The theme whose palette you chose last, **Original** included, sets the window focus colour: the palette's accent, drawn at the theme's focus opacity. **Window focus**, under the swatches, shows that colour on dark and light. Drag its slider to set the theme's focus opacity, from 0 to 100% of your highlight's **Opacity**. Monolith starts at 90% and Ember at 55%. To override individual colours, [set your own colours](/nimble/config-files/#bar-colours-and-window-focus) for light and dark appearances. The shared accent also colours the focused window’s border when highlighting is on.
+Halo shows no numbers in the bar. Each reading's icon changes shape with its state, and its value is in the icon's label for screen readers, its tooltip and its panel. On macOS, point to an icon to open its panel.
 
-Each theme moves its own way. Monolith's capsules drop in one after another as its sleeve unrolls, and Ember's amber block snaps into place. When your system asks for less motion, the bar doesn't animate.
+- **Battery** fills four cells by charge. A bolt means it's charging and a plug means it's on power but not charging, or full. At 20% or less on battery it turns red. With no battery, the icon doesn't show.
+- **Volume** shows up to three waves by level. A cross means it's muted, a dash that the output doesn't report its level, and a dashed speaker that there's no output.
+- **CPU** fills its chip's core by load: empty below 30%, half full below 70%, full and amber below 90%, and red at 90% or more.
+- **Memory** lights one, two or three dies as more is used. It turns amber when the system warns of memory pressure, and red when the pressure is critical.
+- **AI usage** draws a ring for each account, its arc what's left and a dot outside it for even pace. Rings turn amber below 30% left and red below 10%. A faded ring with a dashed track is stale, a pause mark means Nimble is waiting to check again, a refresh mark that it's checking, and **!** that the last check failed. A dashed ring with no arc has no reading yet. **Lowest balance** shows one ring, or **AI —** with no reading.
+- The clock shows the time alone, in your system's 12- or 24-hour format, and the front app its icon alone.
+
+A small red dot at the top right of an icon marks a problem, such as a low battery, very high CPU load, critical memory pressure, an account that needs you to sign in or one with nothing left, so you can tell without relying on colour.
+
+The display's panel shows its theme's colours, such as **Ember colours**. Each swatch shows dark and light colours side by side. Monolith offers Lagoon, Iris, Glacier, Orchid and Lichen. Ember offers Saffron, Garnet, Copper, Juniper, Damson and Carbon. Carbon keeps the bar and panels black even when your system uses light mode. Halo's colours come in pairs that blend along its pill and rim: its own cyan into mint, and Orchid, Dusk, Frost, Moss and Graphite. Choose **Original** to restore that theme’s colours.
+
+Nimble remembers a palette for each theme across displays. The theme whose palette you chose last, **Original** included, sets the window focus colour: the palette's accent, drawn at the theme's focus opacity. **Window focus**, under the swatches, shows that colour on dark and light. Drag its slider to set the theme's focus opacity, from 0 to 100% of your highlight's **Opacity**. Monolith starts at 90% and Ember at 55%. Halo's palettes each have their own, a little stronger on light: its own palette starts at 50% on dark and 75% on light, and the slider shows the dark value with the light one beside it. Once you move the slider, your value applies to both. To override individual colours, [set your own colours](/nimble/config-files/#bar-colours-and-window-focus) for light and dark appearances. The shared accent also colours the focused window’s border when highlighting is on.
+
+Each theme moves its own way. Monolith's capsules drop in one after another as its sleeve unrolls, and Ember's amber block snaps into place. Halo's island drops in, or grows out of the camera housing; on a switch its pill stretches to the new Workspace, or grows out of the camera's edge when it crosses the notch, and its rim's gradient turns once. An icon whose state changes pops in once. Nothing loops. When your system asks for less motion, the bar doesn't animate.
 
 ### Position
 
@@ -178,11 +192,11 @@ Earlier versions also shipped Nimble, Strip, Card, Islands, Pill and Rail. A dis
 
 ### On a MacBook with a notch
 
-A bar at the top keeps the camera clear. Monolith wraps it in a black sleeve with the Workspaces split either side, and Ember breaks its Workspace segment round it. There is no middle there, so what a theme would put in the middle sits on the right instead.
+A bar at the top keeps the camera clear. Monolith wraps it in a black sleeve with the Workspaces split either side, Ember breaks its Workspace segment round it, and Halo becomes the camera housing with half the Workspaces on each side, the extra one on the left. There is no middle there, so what a theme would put in the middle sits on the right instead.
 
 ### Draw a notch on other displays
 
-A display without a notch can draw one, so its bar at the top lays out as on a notched MacBook: the front app and AI usage at the left, the Workspaces split either side of the notch and the readings at the right. The notch is 185 by 32 points, centred, black under Monolith and Ember's darkest brown under Ember. Turn on **Draw a notch** in the display's panel, or set `drawnNotch = true` for the display in [settings.toml](/nimble/config-files/#workspace-bar-presets-and-positions). Nimble draws it only while the bar is at the top, and never over a real notch, so a display with a notch doesn't offer the switch.
+A display without a notch can draw one, so its bar at the top lays out as on a notched MacBook: the front app and AI usage at the left, the Workspaces split either side of the notch and the readings at the right. The notch is 185 by 32 points, centred, black under Monolith and Halo, and Ember's darkest brown under Ember. Turn on **Draw a notch** in the display's panel, or set `drawnNotch = true` for the display in [settings.toml](/nimble/config-files/#workspace-bar-presets-and-positions). Nimble draws it only while the bar is at the top, and never over a real notch, so a display with a notch doesn't offer the switch.
 
 ### What shows
 
