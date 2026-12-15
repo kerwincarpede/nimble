@@ -60,8 +60,10 @@ impl ThemeColours {
     /// How strongly the focus highlight draws in the theme's colour, from 0
     /// to 100: the theme the focus follows sets it, and a highlight coloured
     /// by hand alone draws at full strength.
-    pub(crate) fn focus_strength(&self) -> u8 {
-        self.focus_opacity.get(&self.palettes.focus).unwrap_or(100)
+    pub(crate) fn focus_strength(&self, dark: bool) -> u8 {
+        self.focus_opacity
+            .strength(&self.palettes.focus, &self.palettes, dark)
+            .unwrap_or(100)
     }
 }
 
@@ -1059,8 +1061,11 @@ pub struct Status {
     presets: Vec<PresetSummary>,
     capsules: Vec<&'static str>,
     palettes: PaletteChoices,
-    /// The focus highlight's opacity for each theme, defaults included.
+    /// The focus highlight's opacity for each theme on dark, defaults
+    /// included.
     focus_opacity: palettes::FocusOpacities,
+    /// The same on light, where a theme's palette may draw it stronger.
+    focus_opacity_light: palettes::FocusOpacities,
     layout_notice: LayoutNoticeSettings,
     /// The preset files Nimble skipped, with why.
     preset_problems: Vec<PresetProblem>,
@@ -1552,7 +1557,14 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
         presets: summaries,
         capsules: drawn_capsules(),
         palettes: saved.theme.palettes.clone(),
-        focus_opacity: saved.theme.focus_opacity.effective(),
+        focus_opacity: saved
+            .theme
+            .focus_opacity
+            .effective(&saved.theme.palettes, true),
+        focus_opacity_light: saved
+            .theme
+            .focus_opacity
+            .effective(&saved.theme.palettes, false),
         layout_notice: saved.layout_notice.clone(),
         preset_problems: problems(catalogue),
     }
@@ -1570,7 +1582,8 @@ fn unavailable() -> Status {
         presets: Vec::new(),
         capsules: drawn_capsules(),
         palettes: PaletteChoices::default(),
-        focus_opacity: FocusOpacity::default().effective(),
+        focus_opacity: FocusOpacity::default().effective(&PaletteChoices::default(), true),
+        focus_opacity_light: FocusOpacity::default().effective(&PaletteChoices::default(), false),
         layout_notice: LayoutNoticeSettings::default(),
         preset_problems: Vec::new(),
     }
@@ -2543,7 +2556,12 @@ mod tests {
         let status = owner_status(&bar);
         assert_eq!(
             status["focusOpacity"],
-            json!({ "monolith": 90, "ember": 55 })
+            json!({ "monolith": 90, "ember": 55, "halo": 50 })
+        );
+        assert_eq!(
+            status["focusOpacityLight"],
+            json!({ "monolith": 90, "ember": 55, "halo": 75 }),
+            "Halo draws its focus stronger on light"
         );
         assert_eq!(status["displays"][0]["drawnNotch"], false, "a real notch");
         assert_eq!(status["displays"][1]["drawnNotch"], true);
@@ -2556,7 +2574,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             owner_status(&bar)["focusOpacity"],
-            json!({ "monolith": 90, "ember": 40 })
+            json!({ "monolith": 90, "ember": 40, "halo": 50 })
         );
         let saved = serde_json::to_value(&bar).unwrap();
         assert_eq!(saved["theme"]["focusOpacity"], json!({ "ember": 40 }));
@@ -2623,7 +2641,7 @@ mod tests {
         };
         let all = preset_summaries(&catalogue, false);
         let ids: Vec<_> = all.iter().map(|summary| summary.id.as_str()).collect();
-        assert_eq!(ids, ["monolith", "ember", "studio"]);
+        assert_eq!(ids, ["monolith", "ember", "halo", "studio"]);
         let value = serde_json::to_value(&all[0]).unwrap();
         assert_eq!(value["name"], "Monolith");
         assert_eq!(
@@ -2641,7 +2659,12 @@ mod tests {
         );
         assert_eq!(ember["name"], "Ember");
         assert_eq!(ember["blurb"], "Warm slanted segments");
-        let studio = serde_json::to_value(&all[2]).unwrap();
+        let halo = serde_json::to_value(&all[2]).unwrap();
+        assert_eq!(
+            (halo["name"].as_str(), halo["source"].as_str()),
+            (Some("Halo"), Some("shipped"))
+        );
+        let studio = serde_json::to_value(&all[3]).unwrap();
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
@@ -2652,7 +2675,7 @@ mod tests {
         let gnome = preset_summaries(&catalogue, true);
         assert!(gnome[0].placeable["top"].ok);
         assert!(!gnome[0].placeable["left"].ok);
-        assert!(gnome[2].placeable["left"].reason.is_some());
+        assert!(gnome[3].placeable["left"].reason.is_some());
     }
 
     fn parts_for(
@@ -2693,7 +2716,7 @@ mod tests {
             assert_eq!(parts.bars[0].display.layout, "capsules");
             assert_eq!(parts.bars[0].display.bar_preset, "monolith");
             let ids: Vec<_> = parts.previews.keys().map(String::as_str).collect();
-            assert_eq!(ids, ["ember", "monolith"], "{id}");
+            assert_eq!(ids, ["ember", "halo", "monolith"], "{id}");
             assert!(parts.previews.values().all(|bars| !bars.is_empty()), "{id}");
             assert!(parts.size[0] > 0.0 && parts.size[1] > 0.0);
         }

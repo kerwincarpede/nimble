@@ -62,7 +62,8 @@ pub struct Preset {
     #[schemars(with = "String")]
     pub effects: String,
     /// The theme whose palettes, per-edge sizes and panel tokens the bar
-    /// draws over this look: `monolith`, `ember`, or empty for the look alone.
+    /// draws over this look: `monolith`, `ember`, `halo`, or empty for the look
+    /// alone.
     /// Older files leave it out, and any value Nimble does not know draws as
     /// empty.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -92,7 +93,7 @@ fn is_zero(value: &i32) -> bool {
 
 /// The themes that draw their own palettes and tokens over a look.
 #[cfg(test)]
-pub const SKINS: [&str; 2] = ["monolith", "ember"];
+pub const SKINS: [&str; 3] = ["monolith", "ember", "halo"];
 
 /// The motion profiles the bar draws.
 pub const EFFECTS: [&str; 6] = ["nimble", "quiet", "slide", "rise", "spread", "morph"];

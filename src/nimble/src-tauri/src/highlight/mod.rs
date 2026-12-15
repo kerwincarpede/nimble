@@ -1073,7 +1073,7 @@ fn native_color(settings: &HighlightSettings) -> Option<u32> {
 struct FocusColours {
     light: Option<String>,
     dark: Option<String>,
-    strength: u8,
+    strength: (u8, u8),
     own: (String, u8),
 }
 
@@ -1088,7 +1088,7 @@ impl FocusColours {
         Self {
             light: theme.accent(false).map(str::to_owned),
             dark: theme.accent(true).map(str::to_owned),
-            strength: theme.focus_strength(),
+            strength: (theme.focus_strength(true), theme.focus_strength(false)),
             own: (settings.color.clone(), settings.opacity),
         }
     }
@@ -1102,9 +1102,14 @@ impl FocusColours {
         let themed = if dark { &self.dark } else { &self.light };
         let (_, own) = self.own;
         if themed.is_some() {
+            let strength = if dark {
+                self.strength.0
+            } else {
+                self.strength.1
+            };
             // At most 100 × 100, so the share is at most 100.
             #[allow(clippy::cast_possible_truncation)]
-            let share = ((u32::from(own) * u32::from(self.strength) + 50) / 100) as u8;
+            let share = ((u32::from(own) * u32::from(strength) + 50) / 100) as u8;
             share.max(MIN_OPACITY)
         } else {
             own
@@ -1515,6 +1520,15 @@ mod tests {
             painted(&faint, true).1,
             MIN_OPACITY,
             "never fainter than the highlight's own least opacity"
+        );
+        let halo = FocusColours::from_bar(
+            bar(serde_json::json!({"palettes": {"focus": "halo", "halo": "Frost"}})),
+            &own("accent", 100),
+        );
+        assert_eq!(
+            (painted(&halo, true), painted(&halo, false)),
+            (("#8ab4ff".into(), 55), ("#3f6fd8".into(), 80)),
+            "Halo's palettes draw the focus at their own strength in each appearance"
         );
         let mut settings = own("#ff0000", 100);
         settings.width = 1;
