@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import { BAR_STATE_EVENT, type BarShape, type BarState } from "../src/bar/api";
 import BarWindow from "../src/bar/BarWindow";
 import { hoverPanel } from "../src/bar/hover";
+import { islandPath } from "../src/bar/notchPath";
 import { DEFAULT_PRESET, storedPreset } from "../src/bar/preset";
 import { mockCommands } from "../src/test/mockCommands";
 import { barState, deviceReading, systemReading } from "./fixtures";
@@ -195,4 +196,15 @@ test("Workspace bar finds the reading nearest the pointer in a capsule", async (
   }
   expect(hoverPanel(capsule, 62, 2)?.id).toBe("memory");
   await bench("bar/capsule-hover", () => { hoverPanel(capsule, 62, 2); }).run();
+});
+
+test("Halo's island draws one frame of its morph", async ({ bench }) => {
+  const row = { side: "top" as const, start: 467, end: 1045, edge: 0, thickness: 32, radius: 0, flare: 10 };
+  const corners = { row: 14, open: 24, fillet: 14 };
+  let depth = 0;
+  expect(islandPath(row, { start: 556, end: 956, depth: 300 }, corners, true).fill).toMatch(/^M0 0 /);
+  await bench("bar/island-frame", () => {
+    depth = (depth + 7) % 540;
+    islandPath(row, { start: 556, end: 956, depth }, corners, true);
+  }).run();
 });
