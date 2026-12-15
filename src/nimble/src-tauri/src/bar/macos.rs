@@ -1384,7 +1384,7 @@ fn on_main<T: Send + 'static>(
         .map_err(|_| "The Workspace bar did not answer.".to_owned())
 }
 
-pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
+pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
     let handle = app.clone();
     let target = on_main(app, move |mtm| {
         let wanted = NSScreen::mainScreen(mtm)
@@ -1395,11 +1395,10 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
             .registry
             .lock()
             .unwrap()
-            .keyboard_target(wanted.as_deref())?;
+            .keyboard_target(wanted.as_deref(), start)?;
         take_keyboard(target)
     })?;
     let label = target.ok_or("No Workspace bar is showing.")?;
-    let start = choose_layout.then_some("layout");
     app.emit_to(label, super::FOCUS_EVENT, start)
         .map_err(|error| error.to_string())
 }

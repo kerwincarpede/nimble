@@ -103,7 +103,9 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
       }
       if (content.offsetHeight <= 0) return;
       const style = getComputedStyle(host);
-      const natural = 1 + Math.ceil(content.offsetHeight + (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0));
+      const frame = [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth]
+        .reduce((total, size) => total + (Number.parseFloat(size) || 0), 0);
+      const natural = 1 + Math.ceil(content.offsetHeight + frame);
       if (natural !== last) {
         last = natural;
         void barPanelFit(session, natural).catch(() => {});

@@ -3870,9 +3870,14 @@ fn run_loop(
             {
                 crate::main_window::toggle_fill(app)
             }
-            Action::BarFocus | Action::ChooseLayout => {
+            Action::BarFocus | Action::ChooseLayout | Action::BarPanel(_) => {
                 if manager.state.lock().unwrap().tiling() {
-                    crate::bar::focus(app, action == Action::ChooseLayout)
+                    let start = match action {
+                        Action::ChooseLayout => Some("layout"),
+                        Action::BarPanel(panel) => Some(panel),
+                        _ => None,
+                    };
+                    crate::bar::focus(app, start)
                 } else {
                     Err("Turn on and resume window management first.".into())
                 }

@@ -1096,13 +1096,13 @@ pub(super) fn wing_update(
     })
 }
 
-pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
+pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
     let target = |wanted: Option<&str>| {
         app.state::<State>()
             .registry
             .lock()
             .unwrap()
-            .keyboard_target(wanted)
+            .keyboard_target(wanted, start)
     };
     target(None).ok_or("No Workspace bar is showing.")?;
     let handle = app.clone();
@@ -1113,7 +1113,7 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
             .registry
             .lock()
             .unwrap()
-            .keyboard_target(display.as_deref());
+            .keyboard_target(display.as_deref(), start);
         let taken = target.filter(|label| {
             desktop(|desktop| {
                 desktop
@@ -1123,7 +1123,6 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
             })
         });
         if let Some(label) = taken {
-            let start = choose_layout.then_some("layout");
             let _ = handle.emit_to(label, super::FOCUS_EVENT, start);
         }
     })

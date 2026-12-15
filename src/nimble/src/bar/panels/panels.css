@@ -23,7 +23,7 @@
   transform-origin: var(--panel-pivot, 50%) top;
   box-sizing: border-box;
   overflow: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   padding: 16px;
   border-radius: var(--panel-r, 16px);
   background: #000;
@@ -144,6 +144,7 @@
   clip-path: inset(50%);
 }
 
+.bar-panel-title:focus-visible { outline: none; }
 .bar-panel-title {
   margin: 0;
   font: 620 14px/1.2 var(--bar-ui);
@@ -320,3 +321,7 @@
     transition: none !important;
   }
 }
+
+/* Keep oversized content reachable on short displays, including in WebKit. */
+.bar-panel::-webkit-scrollbar,
+.bar-overview-row::-webkit-scrollbar { display: none; }

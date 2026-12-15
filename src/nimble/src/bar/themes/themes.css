@@ -95,6 +95,13 @@
   color: var(--bar-accent);
 }
 
+/* Native glass rounds all four corners together. Paint the tab in CSS. */
+.workspace-bar.bar-preset[data-skin="monolith"] .bar-preset-zone > .bar-preset-workspaces {
+  box-shadow: inset 0 0 0 1px var(--monolith-edge);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* The Workspaces tab hangs from the top edge, or rises from the bottom. */
 .workspace-bar.bar-preset[data-skin="monolith"][data-side="top"] .bar-preset-centre > .bar-preset-workspaces {
   align-self: flex-start;

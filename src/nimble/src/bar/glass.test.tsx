@@ -175,8 +175,8 @@ it("puts glass behind a preset bar's surface and islands, and not behind the fla
   root.remove();
 });
 
-it("puts glass behind each of Monolith's capsules and its Workspaces tab, not the row between them", () => {
-  expect(glassSelector("glass", "black", "monolith")).toBe(".bar-cap:not(.bar-preset .bar-cap), .bar-panel, .bar-preset-zone > .bar-cap");
+it("keeps native glass off the asymmetrically rounded Workspaces tab", () => {
+  expect(glassSelector("glass", "black", "monolith")).toBe(".bar-cap:not(.bar-preset .bar-cap), .bar-panel, .bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)");
   const root = document.createElement("main");
   root.className = "workspace-bar bar-preset";
   root.dataset.skin = "monolith";
@@ -189,7 +189,7 @@ it("puts glass behind each of Monolith's capsules and its Workspaces tab, not th
   root.querySelectorAll<HTMLElement>(".bar-cap").forEach((cap, index) => {
     cap.getBoundingClientRect = () => new DOMRect(boxes[index][0], 4, boxes[index][1], 30);
   });
-  expect(glassRects(root, "glass", "black", "monolith").map(({ x, width }) => [x, width])).toEqual(boxes);
+  expect(glassRects(root, "glass", "black", "monolith").map(({ x, width }) => [x, width])).toEqual([boxes[0], boxes[2], boxes[3]]);
   root.remove();
 });
 
@@ -243,10 +243,10 @@ it("gives a Monolith bar's capsules their own native glass and leaves the row be
   await flush();
   const rects = calls.filter(({ cmd }) => cmd === "bar_glass_update").map(({ payload }) => (payload as { rects: GlassRectLike[] }).rects);
   const last = rects[rects.length - 1].map(({ x, width }) => [x, width]);
-  expect(last).toContainEqual([680, 150]);
+  expect(last).not.toContainEqual([680, 150]);
   expect(last).toContainEqual([1300, 120]);
   expect(last).not.toContainEqual([4, 1504]);
-  expect(last).toHaveLength(document.querySelectorAll(".bar-preset-zone > .bar-cap").length);
+  expect(last).toHaveLength(document.querySelectorAll(".bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)").length);
 });
 
 type GlassRectLike = { x: number; width: number };

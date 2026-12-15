@@ -408,14 +408,24 @@ impl Registry {
 
     /// The bar that takes the keyboard: the one on the `wanted` display,
     /// preferring a rail's notch tab, or else any bar that takes input.
-    pub(super) fn keyboard_target(&self, wanted: Option<&str>) -> Option<String> {
-        let interactive = |label: &str| self.panels.get(label).is_some_and(PanelState::interactive);
+    pub(super) fn keyboard_target(
+        &self,
+        wanted: Option<&str>,
+        start: Option<&str>,
+    ) -> Option<String> {
+        // A rail can have a separate Workspaces tab. Readings live on the rail.
+        let wants_reading = !matches!(start, None | Some("layout" | "overview"));
+        let eligible = |panel: &PanelState| {
+            panel.interactive()
+                && !(wants_reading && panel.display.layout == Layout::NotchTab.name())
+        };
+        let interactive = |label: &str| self.panels.get(label).is_some_and(eligible);
         wanted
             .and_then(|id| keyboard_label(id, interactive))
             .or_else(|| {
                 self.panels
                     .iter()
-                    .find_map(|(label, panel)| panel.interactive().then(|| label.clone()))
+                    .find_map(|(label, panel)| eligible(panel).then(|| label.clone()))
             })
     }
 
@@ -1374,24 +1384,33 @@ mod tests {
             ..Registry::default()
         };
         assert_eq!(
-            registry.keyboard_target(Some("a")).as_deref(),
+            registry.keyboard_target(Some("a"), None).as_deref(),
             Some("bar-a")
         );
         assert_eq!(
-            registry.keyboard_target(Some("b")).as_deref(),
+            registry.keyboard_target(Some("b"), None).as_deref(),
             Some("bar-a")
         );
-        assert_eq!(registry.keyboard_target(None).as_deref(), Some("bar-a"));
+        assert_eq!(
+            registry.keyboard_target(None, None).as_deref(),
+            Some("bar-a")
+        );
         let (tab, mut rail_tab) = panel("a", true, 32);
         rail_tab.display.layout = Layout::NotchTab.name();
         registry.panels.insert(format!("{tab}-tab"), rail_tab);
         assert_eq!(
-            registry.keyboard_target(Some("a")).as_deref(),
+            registry.keyboard_target(Some("a"), None).as_deref(),
             Some("bar-a-tab")
+        );
+        assert_eq!(
+            registry
+                .keyboard_target(Some("a"), Some("clock"))
+                .as_deref(),
+            Some("bar-a")
         );
         registry.panels.get_mut("bar-a").unwrap().shown = false;
         registry.panels.get_mut("bar-a-tab").unwrap().shown = false;
-        assert_eq!(registry.keyboard_target(Some("a")), None);
+        assert_eq!(registry.keyboard_target(Some("a"), None), None);
     }
 
     #[test]

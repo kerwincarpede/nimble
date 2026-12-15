@@ -92,7 +92,7 @@ it("shows each provider's mark and lowest balance in provider-id order By provid
   expect(items[2]).not.toHaveTextContent("33 min");
   expect(items[0].querySelector("svg.bar-ai-mark")).not.toBeNull();
   expect(items[3].querySelector(".bar-ai-monogram")).toHaveTextContent("Z");
-  expect(button.querySelector(".bar-ai-ring")).toBeNull();
+  expect(button.querySelectorAll(".bar-ai-ring")).toHaveLength(3);
   await user.click(button);
   expect(onClick).toHaveBeenCalledTimes(1);
 });
@@ -157,7 +157,7 @@ it("names two Codex accounts apart in both display modes", async () => {
   expect(await screen.findByRole("button", { name: "AI usage: 20% left (Work 5-hour)" })).toBeInTheDocument();
 });
 
-it("flags a balance behind pace with an arrow and hints when the lowest one resets, By provider", async () => {
+it("keeps pace in the accessible label and shows only remaining percentages beside the marks", async () => {
   mockCommands({
     ai_usage: () => usage({
       display: "byProvider",
@@ -176,8 +176,8 @@ it("flags a balance behind pace with an arrow and hints when the lowest one rese
   const [claude, codex] = Array.from(button.querySelectorAll<HTMLElement>(".bar-ai-provider-balance"));
   expect(claude).toHaveAttribute("data-behind", "true");
   expect(claude).toHaveAttribute("data-tone", "ok");
-  expect(claude.querySelector(".bar-ai-behind")).toHaveTextContent("↘");
-  expect(claude.querySelector(".bar-ai-hint")).toHaveTextContent("5 h · 2h 10m");
+  expect(claude).toHaveTextContent(/^58%$/);
+  expect(claude.querySelector(".bar-ai-arc")).toHaveAttribute("stroke-dasharray", "58 100");
   expect(codex.querySelector(".bar-ai-behind")).toBeNull();
   expect(codex.querySelector(".bar-ai-hint")).toBeNull();
 });
@@ -197,7 +197,7 @@ it("names the lowest balance's account and hints its reset in Lowest balance mod
   expect(button).not.toHaveAttribute("data-behind");
 });
 
-const twoAccounts = (display: "lowest" | "byProvider") => usage({
+const twoAccounts = (display: "lowest" | "byProvider" | "numbers") => usage({
   display,
   summary: { ...noSummary, percent: 50, provider: "Codex", limit: "5-hour", balances: [
     { id: "claude", provider: "claude", name: "Claude", percent: 80, tone: "ok", stale: false, ageMinutes: null, limit: "5-hour" },
@@ -222,15 +222,14 @@ it("describes the limit the backend shows, session first, across accounts with s
   expect(button.querySelector(".bar-ai-pip")).toBeNull();
 });
 
-it("flags only the shown limit's own pace By provider, with no run-out from another limit", async () => {
-  mockCommands({ ai_usage: () => twoAccounts("byProvider") });
+it("shows account percentages without gauges or reset times in Numbers", async () => {
+  mockCommands({ ai_usage: () => twoAccounts("numbers") });
   ring();
   const button = await screen.findByRole("button", { name: "AI usage: Claude: 80% left (5-hour), 5% behind pace; Codex · Work: 50% left (5-hour)" });
   const [claude, codex] = Array.from(button.querySelectorAll<HTMLElement>(".bar-ai-provider-balance"));
-  expect(claude.querySelector(".bar-ai-behind")).not.toBeNull();
-  expect(claude.querySelector(".bar-ai-hint")).toBeNull();
-  expect(codex.querySelector(".bar-ai-hint")).toHaveTextContent("5 h · 42m");
-  expect(claude.querySelector(".bar-ai-health > i")).toHaveStyle({ inlineSize: "80%" });
+  expect(button.querySelector(".bar-ai-ring")).toBeNull();
+  expect(claude).toHaveTextContent(/^80%$/);
+  expect(codex).toHaveTextContent(/^50%$/);
 });
 
 it("keeps the ring's tone by threshold and marks behind pace with a pip", async () => {

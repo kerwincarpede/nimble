@@ -1,5 +1,5 @@
 import type { IconName } from "../app/icons";
-import { WINDOW_COMMANDS, WINDOW_NAMES, windowHint, type WindowCommand } from "../live-workspaces/keyBindings";
+import { PANEL_COMMANDS, WINDOW_COMMANDS, WINDOW_NAMES, windowHint, type WindowCommand } from "../live-workspaces/keyBindings";
 import type { Platform } from "../runtime/types";
 import { KINDS, type Kind } from "./keymap";
 import { DESK_ACTIONS } from "./workspaceLayerModel";
@@ -51,6 +51,7 @@ export function workspaceActions({ named, actions, run, platform }: { named: boo
       "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right",
     ]) },
     { name: "Snap", icon: "capture", rows: windowOptions(WINDOW_COMMANDS.filter((command) => command.startsWith("snap "))) },
+    ...(platform === "windows" ? [] : [{ name: "Bar panels", icon: "display" as const, rows: windowOptions(PANEL_COMMANDS) }]),
     { name: "Nimble", icon: "gear", rows: windowOptions(["toggle-nimble", "show-keys", "service", "bar-focus", "toggle-display-awake"]) },
     ...(actions || run ? [{ name: "Open or run", icon: "app" as const, rows: [...(actions ? (["app", "folder", "url", "cmd", "menu"] as const).map(kindOption) : []), ...(run ? [RUN] : [])] }] : []),
     ...(actions ? [{ name: "Benches", icon: "bench" as const, rows: (["launch", "switch", "rearrange", "back", "reapply"] as const).map(kindOption) }] : []),

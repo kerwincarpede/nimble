@@ -253,7 +253,7 @@ export function barTooltip(tooltip: BarTooltip | null): Promise<void> {
 
 export const BAR_FOCUS_EVENT = "bar://focus";
 
-export type BarFocusStart = "first" | "last" | "layout";
+export type BarFocusStart = "first" | "last" | "layout" | BarPanelId;
 
 export const BAR_PARKED_EVENT = "bar://parked";
 

@@ -19,11 +19,11 @@ export function barGlassUpdate(rects: GlassRect[]): Promise<void> {
 /**
  * Native glass goes behind Nimble's capsules, panels, and a preset's surface
  * or islands; a preset's capsules sit flat on its surface. Monolith has no
- * surface: each of its capsules, the Workspaces tab among them, is its own
- * pane of glass with clear gaps between them.
+ * surface. Its capsules have separate panes and the Workspaces tab uses
+ * CSS alone so its square and rounded corners can share an edge.
  */
 export function glassSelector(theme: string, sleeve: string, skin?: string): string {
-  const surface = skin === "monolith" ? [".bar-preset-zone > .bar-cap"] : [".bar-preset-surface", ".bar-preset-island"];
+  const surface = skin === "monolith" ? [".bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)"] : [".bar-preset-surface", ".bar-preset-island"];
   const parts = theme === "glass" ? [".bar-cap:not(.bar-preset .bar-cap)", ".bar-panel", ...surface] : [];
   if (sleeve === "glass") parts.push(".bar-capsules .bar-centre");
   if (sleeve === "split") parts.push(".bar-capsules .bar-centre.bar-split .bar-workspace-row");

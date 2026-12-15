@@ -23,7 +23,7 @@ export interface AiBalance {
   limit: string | null;
 }
 
-export type AiDisplay = "lowest" | "byProvider";
+export type AiDisplay = "lowest" | "byProvider" | "numbers";
 
 export type AiProviderId = "claude" | "codex" | "copilot" | "antigravity";
 

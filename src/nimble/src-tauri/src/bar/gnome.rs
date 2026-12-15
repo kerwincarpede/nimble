@@ -866,7 +866,7 @@ fn display_in_use() -> Option<String> {
         .map(|display| display.id)
 }
 
-pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
+pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
     let display = display_in_use();
     let handle = app.clone();
     x11::on_main(app, move || {
@@ -874,7 +874,7 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
         let (label, open) = {
             let registry = state.registry.lock().unwrap();
             let label = registry
-                .keyboard_target(display.as_deref())
+                .keyboard_target(display.as_deref(), start)
                 .ok_or("No Workspace bar is showing.")?;
             let open = registry.details.get(&label).cloned();
             (label, open)
@@ -892,7 +892,7 @@ pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> 
             Ok::<_, String>(())
         })?;
         handle
-            .emit_to(label, super::FOCUS_EVENT, choose_layout.then_some("layout"))
+            .emit_to(label, super::FOCUS_EVENT, start)
             .map_err(|error| error.to_string())
     })?
 }

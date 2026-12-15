@@ -67,7 +67,7 @@ mod tests {
     fn palettes_stay_with_their_skin_and_focus_follows_the_latest_choice() {
         let mut theme = ThemeColours::default();
         for (skin, list) in PALETTES.iter() {
-            assert_eq!(list.len(), 5);
+            assert_eq!(list.len(), if skin == "ember" { 6 } else { 5 });
             for (name, colours) in list {
                 theme
                     .palettes

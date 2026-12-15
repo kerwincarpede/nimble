@@ -14,6 +14,12 @@ const READINGS: [string, BarPanelId][] = [
   [".bar-device-clock", "clock"],
 ];
 
+export function panelTriggerFor(root: Element, id: BarPanelId) {
+  const match = READINGS.find(([, panel]) => panel === id);
+  return match && Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-panel-trigger]"))
+    .find((button) => button.matches(match[0]) && !button.closest("[inert]"));
+}
+
 function nearestReading(capsule: Element, x: number, y: number) {
   let nearest: HTMLButtonElement | null = null;
   let distance = Infinity;

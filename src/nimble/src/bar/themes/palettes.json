@@ -201,6 +201,40 @@
         "segment": "#dfc7e6",
         "segmentHigh": "#d4b5dd"
       }
+    },
+    "Carbon": {
+      "dark": {
+        "surface": "#08090b",
+        "panel": "#111316",
+        "accent": "#ffad60",
+        "ink": "#faf7f4",
+        "inkMuted": "#b2b3bb",
+        "segment": "#1b1d21",
+        "segmentHigh": "#282b31",
+        "line": "#34373e",
+        "track": "#30333a",
+        "fill": "#1d2025",
+        "ok": "#76d7aa",
+        "warn": "#ffc270",
+        "bad": "#ff817a",
+        "pace": "#fff0da"
+      },
+      "light": {
+        "surface": "#08090b",
+        "panel": "#111316",
+        "accent": "#ffad60",
+        "ink": "#faf7f4",
+        "inkMuted": "#b2b3bb",
+        "segment": "#1b1d21",
+        "segmentHigh": "#282b31",
+        "line": "#34373e",
+        "track": "#30333a",
+        "fill": "#1d2025",
+        "ok": "#76d7aa",
+        "warn": "#ffc270",
+        "bad": "#ff817a",
+        "pace": "#fff0da"
+      }
     }
   }
 }

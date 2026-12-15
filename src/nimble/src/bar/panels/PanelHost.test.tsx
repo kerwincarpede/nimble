@@ -32,14 +32,18 @@ it("reports the content's height so the window fits the panel, once per change",
     ai_usage: () => usage({ providers: [provider()] }),
     bar_panel_fit: () => null,
   });
+  const sheet = document.createElement("style");
+  sheet.textContent = ".bar-panel { border-top: 3px solid; border-bottom: 1px solid; }";
+  document.head.append(sheet);
   open();
   await screen.findByRole("region", { name: "Claude" });
-  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_fit", payload: { session: 1, height: 413 } }));
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_fit", payload: { session: 1, height: 417 } }));
   observers.forEach((notify) => notify());
   expect(calls.filter(({ cmd }) => cmd === "bar_panel_fit")).toHaveLength(1);
   height = 300;
   observers.forEach((notify) => notify());
-  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_fit", payload: { session: 1, height: 301 } }));
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_fit", payload: { session: 1, height: 305 } }));
+  sheet.remove();
   vi.restoreAllMocks();
 });
 

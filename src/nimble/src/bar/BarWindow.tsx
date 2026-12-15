@@ -20,7 +20,7 @@ import { themeOf } from "./themes/themes";
 import { useGlass } from "./glass";
 import { closeIntoCapsule, useMarkerGlide } from "./barMotion";
 import { partsKey, useDrawnParts } from "./parts";
-import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel } from "./hover";
+import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, panelTriggerFor } from "./hover";
 import "./bar.css";
 import "./themes/themes.css";
 import "./themes/theme-panels.css";
@@ -367,6 +367,13 @@ function Bar() {
         if (openPanel.current?.id !== "overview") trigger.click();
         setFocusLayout(true);
         bar.current?.querySelector<HTMLButtonElement>(".bar-overview-layout-options [aria-pressed='true']")?.focus();
+        return;
+      }
+      if (payload && payload !== "first" && payload !== "last") {
+        const trigger = bar.current && panelTriggerFor(bar.current, payload);
+        if (!trigger) return leave();
+        trigger.focus({ preventScroll: true });
+        trigger.click();
         return;
       }
       if (document.activeElement?.closest(".bar-panel")) return;
