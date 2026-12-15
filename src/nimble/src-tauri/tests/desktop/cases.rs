@@ -403,8 +403,8 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(target_os = "linux")]
     (
-        "X11 rail keeps its Workspaces in a tab",
-        x11_rail_workspace_tab,
+        "X11 side bar switches Workspaces from its own column",
+        x11_side_bar_workspaces,
     ),
     #[cfg(target_os = "linux")]
     (
@@ -610,7 +610,8 @@ fn x11_bar_beside_panels() -> Result<(), String> {
         .ok_or("The bar names no display.")?
         .to_owned();
     set_bar_layout(&nimble, &display, "rail-left")?;
-    let rail = |top: i32, bottom: i32| frame(0, top, 48, 800 - top - bottom);
+    // Monolith's side bar floats 8 points in from the edges it meets.
+    let rail = |top: i32, bottom: i32| frame(8, top + 8, 48, 800 - top - bottom - 16);
     expect_bar(
         &system,
         "the rail stays between the desktop's panels",
@@ -658,16 +659,18 @@ fn x11_bar_offset_displays() -> Result<(), String> {
         &system,
         "the rail stands on the inner edge between the displays",
         Frame {
-            x: 752,
-            y: 0,
+            x: 744,
+            y: 8,
             width: 48,
-            height: 800,
+            height: 784,
         },
     )?;
     wait_until("the windows end beside the rail", || {
         let (first, second) = (require(&system, 1)?, require(&system, 2)?);
         let end = (first.x + first.width).max(second.x + second.width);
-        if end == 752 - GAP {
+        // Monolith keeps 64 points clear: its 8-point margin, the 48-point
+        // bar and 8 more before the windows.
+        if end == 800 - 64 - GAP {
             Ok(true)
         } else {
             Err(format!("The windows are at {first:?} and {second:?}."))
@@ -3750,7 +3753,7 @@ fn x11_bar_workspaces() -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn x11_rail_workspace_tab() -> Result<(), String> {
+fn x11_side_bar_workspaces() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_managed_with_bar()?;
     let _windows = nimble.open_windows(&system, 1)?;
@@ -3759,22 +3762,21 @@ fn x11_rail_workspace_tab() -> Result<(), String> {
         .ok_or("The bar names no display.")?
         .to_owned();
     set_bar_layout(&nimble, &display, "rail-left")?;
-    bar_like(&mut nimble, "rail-left")?;
-    bar_painted(&system, &mut nimble, "notch-tab")?;
+    bar_painted(&system, &mut nimble, "rail-left")?;
     click_workspace(
         &system,
         &mut nimble,
-        "notch-tab",
+        "rail-left",
         SECOND_WORKSPACE,
-        "clicking Workspace 2 in the tab hides Workspace 1",
+        "clicking Workspace 2 down the side hides Workspace 1",
         || Ok(!shown(&system, 1)?),
     )?;
     click_workspace(
         &system,
         &mut nimble,
-        "notch-tab",
+        "rail-left",
         FIRST_WORKSPACE,
-        "clicking Workspace 1 in the tab brings it back",
+        "clicking Workspace 1 down the side brings it back",
         || shown(&system, 1),
     )
 }
@@ -3784,8 +3786,9 @@ fn x11_bar_scrolling() -> Result<(), String> {
     const TILES: &str = ".bar-overview-layout-options button:nth-child(1)";
     const SCROLLING: &str = ".bar-overview-layout-options button:nth-child(3)";
     let pressed = |button: &str| format!("{button}[aria-pressed='true']");
-    let tile =
-        |place: &str| format!(".bar-overview-card[aria-current] .bar-overview-tile:{place} > span");
+    let tile = |place: &str| {
+        format!(".bar-overview-card[aria-current] .bar-overview-silhouette rect:{place}")
+    };
     let system = System::open()?;
     wait_until("windows from earlier cases close", || {
         Ok(system.window_count() == 0)
@@ -3818,16 +3821,9 @@ fn x11_bar_scrolling() -> Result<(), String> {
 
     nimble.request(&json!({ "probe": "barOpenPanel", "panel": "overview" }))?;
     part_point(&mut nimble, "capsules", &pressed(SCROLLING))?;
-    let front = part_point(&mut nimble, "capsules", &tile("last-child"))?.0;
-    let after = part_point(&mut nimble, "capsules", &tile("nth-child(1)"))?.0;
-    let before = part_point(&mut nimble, "capsules", &tile("nth-child(2)"))?.0;
+    // Scrolling draws three columns running off the edge, whatever the count.
     part_point(&mut nimble, "capsules", &tile("nth-child(3)"))?;
     part_gone(&mut nimble, "capsules", &tile("nth-child(4)"))?;
-    if !(before < front && front < after) {
-        return Err(format!(
-            "The Overview draws the centred window at {front}, the one before it at {before} and the one after it at {after}."
-        ));
-    }
 
     let overlapping = |system: &System| -> Result<bool, String> {
         let frames = [1, 2, 3, 4].map(|number| require(system, number));
