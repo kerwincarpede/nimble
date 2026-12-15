@@ -305,18 +305,23 @@ export type DisplayKind = "notched" | "builtin" | "external" | "ultrawide";
 export interface PaletteChoices {
   monolith: string;
   ember: string;
+  halo: string;
   focus: string;
 }
 
+export interface FocusOpacities { monolith: number; ember: number; halo: number }
+
 export interface PaletteChange {
-  skin: "monolith" | "ember";
+  skin: "monolith" | "ember" | "halo";
   name: string;
 }
 
 export interface BarSettingsStatus {
   palettes?: PaletteChoices;
-  /** The focus highlight's opacity for each theme, defaults included. */
-  focusOpacity?: { monolith: number; ember: number };
+  /** The focus highlight's opacity for each theme on dark, defaults included. */
+  focusOpacity?: FocusOpacities;
+  /** The same on light, where a theme's palette may draw it stronger. */
+  focusOpacityLight?: FocusOpacities;
   enabled: boolean;
   menuBarAutoHide: boolean;
   layoutNotice: LayoutNoticeSettings;
@@ -423,7 +428,7 @@ export interface BarDisplayRequest {
 }
 
 export interface FocusOpacityChange {
-  skin: "monolith" | "ember";
+  skin: "monolith" | "ember" | "halo";
   opacity: number;
 }
 

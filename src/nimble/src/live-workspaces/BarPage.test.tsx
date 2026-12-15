@@ -82,7 +82,7 @@ describe("the Workspace bar page", () => {
     await user.click(await screen.findByRole("button", { name: HISENSE.name }));
     expect(await screen.findByRole("heading", { name: HISENSE.name, level: 2 })).toBeInTheDocument();
     const group = await themes(HISENSE.name);
-    expect(within(group).getAllByRole("radio").map((tile) => tile.getAttribute("aria-label"))).toEqual(["Monolith", "Ember"]);
+    expect(within(group).getAllByRole("radio").map((tile) => tile.getAttribute("aria-label"))).toEqual(["Monolith", "Ember", "Halo"]);
     expect(within(group).getByRole("radio", { name: "Monolith" })).toBeChecked();
     expect(within(group).getByRole("radio", { name: "Monolith" })).toHaveAccessibleDescription("Obsidian and smoked glass Default");
     expect(within(group).getByRole("radio", { name: "Ember" })).toHaveAccessibleDescription("Warm slanted segments");
@@ -209,7 +209,7 @@ describe("the Workspace bar page", () => {
     const ember = await screen.findByRole("radiogroup", { name: "Ember palette" });
     expect(within(ember).getAllByRole("radio")).toHaveLength(7);
     await user.click(within(ember).getByRole("radio", { name: "Saffron" }));
-    await waitFor(() => expect(bar.setup().palettes).toEqual({ monolith: "Lagoon", ember: "Saffron", focus: "ember" }));
+    await waitFor(() => expect(bar.setup().palettes).toEqual({ monolith: "Lagoon", ember: "Saffron", halo: "", focus: "ember" }));
     expect(part("Ember colours")).toHaveTextContent("Drawn in Ember’s accent on every display.");
     await reopen(view);
     expect(within(await screen.findByRole("radiogroup", { name: "Ember palette" })).getByRole("radio", { name: "Saffron" })).toBeChecked();
@@ -218,6 +218,29 @@ describe("the Workspace bar page", () => {
     await user.click(within(await themes(MACBOOK.name)).getByRole("radio", { name: "Monolith" }));
     expect(within(await screen.findByRole("radiogroup", { name: "Monolith palette" })).getByRole("radio", { name: "Lagoon" })).toBeChecked();
     expect(part("Monolith colours")).toHaveTextContent("Drawn in Ember’s accent. Choose a palette here to use Monolith’s.");
+  });
+
+  it("offers Halo in the gallery with its drawing, and its six palettes and focus for dark and light", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    open();
+    const group = await themes(MACBOOK.name);
+    const tile = within(group).getByRole("radio", { name: "Halo" });
+    expect(tile).toHaveAccessibleDescription("A centred island of icons");
+    expect(tile.querySelector("svg.bp-sample[data-skin='halo']")).toBeTruthy();
+    expect(tile.querySelector(".bp-shape")).toBeTruthy();
+    await user.click(tile);
+    await waitFor(() => expect(bar.requests).toContainEqual(expect.objectContaining({ display: expect.objectContaining({ preset: "halo" }) })));
+    const halo = await screen.findByRole("radiogroup", { name: "Halo palette" });
+    expect(within(halo).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Original", "Orchid", "Dusk", "Frost", "Moss", "Graphite"]);
+    const slider = screen.getByRole("slider", { name: "Halo focus opacity" });
+    expect(slider).toHaveValue("50");
+    expect(part("Halo colours")).toHaveTextContent("75% on light.");
+    await user.click(within(halo).getByRole("radio", { name: "Frost" }));
+    await waitFor(() => expect(bar.requests).toContainEqual({ palette: { skin: "halo", name: "Frost" } }));
+    fireEvent.change(slider, { target: { value: "40" } });
+    expect(part("Halo colours")).not.toHaveTextContent("on light");
+    await waitFor(() => expect(bar.setup().focusOpacity).toEqual({ halo: 40 }));
   });
 
   it("shows each theme's focus opacity and saves a new one once the slider settles", async () => {

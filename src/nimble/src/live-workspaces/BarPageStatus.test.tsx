@@ -52,7 +52,7 @@ describe("the Workspace bar page with the backend's status for the owner's displ
     expect(await screen.findByRole("button", { name: `${MACBOOK.name}, main display` })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: HISENSE.name })).toBeInTheDocument();
     const macbook = await themes(MACBOOK.name);
-    expect(THEME_NAMES).toEqual(["Monolith", "Ember"]);
+    expect(THEME_NAMES).toEqual(["Monolith", "Ember", "Halo"]);
     expect(within(macbook).getByRole("radio", { name: "Monolith" })).toBeChecked();
     expect(within(macbook).getByRole("radio", { name: "Ember" })).not.toBeChecked();
     const place = screen.getByRole("region", { name: "Theme and place" });
@@ -73,7 +73,7 @@ describe("the Workspace bar page with the backend's status for the owner's displ
       expect(sample, name).toHaveAttribute("aria-hidden", "true");
       expect(sample, name).toHaveAttribute("data-skin", name.toLowerCase());
       expect(sample, name).toHaveAttribute("data-edge", "top");
-      expect(sample, name).toHaveTextContent("123");
+      expect(sample, name).toHaveTextContent(name === "Halo" ? "2" : "123");
       expect(sample, name).toHaveTextContent("9:41");
     }
     await user.click(screen.getByRole("button", { name: HISENSE.name }));

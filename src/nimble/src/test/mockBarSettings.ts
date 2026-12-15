@@ -49,10 +49,21 @@ const STYLES: Record<string, FakeStyle> = {
     across: { length: "full", thickness: 28, margin: 1, radius: 0, finish: "segments" },
     down: { length: "full", thickness: 44, margin: 1, radius: 0, finish: "segments" },
   },
+  halo: {
+    summary: shipped({
+      id: "halo", name: "Halo", blurb: "A centred island of icons",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES,
+    }),
+    zone: HOME_ZONE,
+    look: { skin: "halo", theme: "glass", tint: 78, cur: "pill", curFill: "accent", effects: "morph", dividers: false },
+    across: { length: "fit", thickness: 34, margin: 8, radius: 17, finish: "plain" },
+    down: { length: "fit", thickness: 44, margin: 8, radius: 14, finish: "plain" },
+  },
 };
 
-/** Each theme's focus opacity unless the user chose, as palettes.rs gives it. */
-const FOCUS_OPACITY = { monolith: 90, ember: 55 };
+/** Each theme's focus opacity on dark and on light unless the user chose, as palettes.rs gives it. */
+const FOCUS_OPACITY = { monolith: 90, ember: 55, halo: 50 };
+const FOCUS_OPACITY_LIGHT = { monolith: 90, ember: 55, halo: 75 };
 
 export interface FakeDisplay {
   id: string;
@@ -90,7 +101,7 @@ export interface FakeBarSettings {
   topOnly: boolean;
   palettes?: BarSettingsStatus["palettes"];
   /** The focus opacity the user chose for a theme. */
-  focusOpacity?: Partial<Record<"monolith" | "ember", number>>;
+  focusOpacity?: Partial<Record<"monolith" | "ember" | "halo", number>>;
   layoutNotice: LayoutNoticeSettings;
   rules: Record<DisplayKind, { preset: string; position: BarPosition }>;
   displays: FakeDisplay[];
@@ -321,6 +332,7 @@ export function barStatus(setup: FakeBarSettings): FakeBarStatus {
     menuBarAutoHide: setup.menuBarAutoHide,
     palettes: setup.palettes,
     focusOpacity: { ...FOCUS_OPACITY, ...setup.focusOpacity },
+    focusOpacityLight: { ...FOCUS_OPACITY_LIGHT, ...setup.focusOpacity },
     layoutNotice: setup.layoutNotice,
     topOnly: setup.topOnly,
     presets: stylesOf(setup).map(({ summary }) => setup.topOnly ? {
@@ -337,7 +349,7 @@ export function barStatus(setup: FakeBarSettings): FakeBarStatus {
 export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequest): FakeBarSettings {
   let next = { ...setup };
   if (request.enabled !== undefined) next.enabled = request.enabled;
-  if (request.palette) next.palettes = { monolith: "", ember: "", ...setup.palettes, [request.palette.skin]: request.palette.name, focus: request.palette.skin };
+  if (request.palette) next.palettes = { monolith: "", ember: "", halo: "", ...setup.palettes, [request.palette.skin]: request.palette.name, focus: request.palette.skin };
   if (request.focusOpacity) next.focusOpacity = { ...setup.focusOpacity, [request.focusOpacity.skin]: Math.round(request.focusOpacity.opacity) };
   if (request.layoutNotice) next.layoutNotice = request.layoutNotice;
   if (request.forget) next.kept = next.kept.filter((id) => id !== request.forget);

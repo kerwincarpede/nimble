@@ -1,8 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
-import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone, type PresetSummary } from "../bar/api";
-import { THEMES } from "../bar/themes/themes";
+import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone, type FocusOpacities, type PresetSummary } from "../bar/api";
+import { focusDefault } from "../bar/themes/themes";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 
 export interface BarSettings {
@@ -31,9 +31,15 @@ export function afterRequest(status: BarSettingsStatus, { enabled, display, layo
   const next = { ...status };
   if (enabled !== undefined) next.enabled = enabled;
   if (display) next.displays = status.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.presets) : entry));
-  if (palette) next.palettes = { monolith: "", ember: "", ...status.palettes, [palette.skin]: palette.name, focus: palette.skin };
+  if (palette) next.palettes = { monolith: "", ember: "", halo: "", ...status.palettes, [palette.skin]: palette.name, focus: palette.skin };
   if (layoutNotice) next.layoutNotice = layoutNotice;
-  if (focusOpacity) next.focusOpacity = { monolith: THEMES.monolith.focus.opacity, ember: THEMES.ember.focus.opacity, ...status.focusOpacity, [focusOpacity.skin]: focusOpacity.opacity };
+  if (focusOpacity) {
+    const defaults = (appearance: "dark" | "light"): FocusOpacities => ({
+      monolith: focusDefault("monolith", null, appearance), ember: focusDefault("ember", null, appearance), halo: focusDefault("halo", null, appearance),
+    });
+    next.focusOpacity = { ...defaults("dark"), ...status.focusOpacity, [focusOpacity.skin]: focusOpacity.opacity };
+    next.focusOpacityLight = { ...defaults("light"), ...status.focusOpacityLight, [focusOpacity.skin]: focusOpacity.opacity };
+  }
   return next;
 }
 
