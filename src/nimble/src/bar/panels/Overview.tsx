@@ -59,12 +59,11 @@ function OverviewCard({ workspace, number, current, platform, onSwitch }: {
           );
         })}
       </span>
-      <span className="bar-overview-name" title={name}>{number !== undefined && <span className="bar-overview-number" aria-hidden="true">{number} </span>}{name}</span>
+      <span className="bar-overview-name" title={name}>{number !== undefined && !/^\d+$/.test(name) && <span className="bar-overview-number" aria-hidden="true">{number} </span>}{name}</span>
       <span id={description} hidden>{[count, position, key].filter(Boolean).join(", ")}</span>
       <span className="bar-overview-details" aria-hidden="true">
-        <span>{count}</span>
+        <span>{empty ? "Empty" : count}</span>
         {position && <span className="bar-overview-badge">{position}</span>}
-        {empty && <span className="bar-overview-badge">Empty</span>}
         {key && <kbd>{key}</kbd>}
       </span>
     </button>
@@ -106,7 +105,7 @@ const LAYOUT_RECTS: Record<WorkspaceLayout, [number, number, number, number][]> 
   zones: [[0, 0, 7, 20], [9, 0, 6, 20], [17, 0, 7, 20]],
 };
 
-/** Ember's small picture of a layout, drawn beside its name. */
+/** A small picture of a layout, drawn beside its name. */
 function LayoutGlyph({ layout }: { layout: WorkspaceLayout }) {
   return (
     <svg className="bar-overview-layout-glyph" viewBox="-1 -1 26 22" aria-hidden="true">
@@ -139,13 +138,13 @@ function CurrentLayout({ workspace, onLayout, theme }: {
       <div ref={options} role="group" aria-label={`Layout for ${workspace.name}`} className="bar-overview-layout-options">
         {LAYOUT_ORDER.map((layout) => (
           <button key={layout} type="button" aria-pressed={workspace.layout === layout}
-            onClick={() => onLayout(workspace.name, layout)}>{ember && <LayoutGlyph layout={layout} />}{layoutTitle(layout)}</button>
+            onClick={() => onLayout(workspace.name, layout)}>{theme && <LayoutGlyph layout={layout} />}{layoutTitle(layout)}</button>
         ))}
       </div>
       <div className="bar-overview-layout-detail">
         {ember
           ? <span role="status">Now: <b>{now}</b>{workspace.layoutOverride ? "" : " (default)"}</span>
-          : <span role="status">{now}</span>}
+          : <span role="status" hidden={Boolean(theme && !workspace.zoneLayoutName)}>{now}</span>}
         {workspace.layoutOverride && <button type="button" onClick={restoreDefault}>Use default layout</button>}
       </div>
     </div>

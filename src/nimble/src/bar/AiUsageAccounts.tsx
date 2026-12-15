@@ -199,7 +199,7 @@ export function AiUsageChoices() {
   const open = dialogue?.kind === "account" ? accounts.find(({ id }) => id === dialogue.id) : undefined;
   return (
     <div className="ai-usage-choices">
-      <RowSplit title="Show" hint={display === "byProvider" ? "Each account’s mark and its lowest remaining balance." : "One ring with the lowest balance across your accounts."}>
+      <RowSplit title="Show" hint={display !== "lowest" ? "The percentage left on each account’s active limit." : "One ring with the lowest balance across your accounts."}>
         <Segmented<AiDisplay> label="Show" size="sm" options={AI_DISPLAYS} value={display} onChange={(next) => save({ display: next })} />
       </RowSplit>
       <RowSplit title="Check every" hint="Only while a bar shows AI usage. Claude is checked at most every 10 minutes.">

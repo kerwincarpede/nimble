@@ -72,7 +72,7 @@
 .bar-preset[data-skin="monolith"] .bar-panel {
   -webkit-backdrop-filter: blur(var(--theme-panel-blur)) saturate(1.35);
   backdrop-filter: blur(var(--theme-panel-blur)) saturate(1.35);
-  border-top: 3px solid #040507;
+  border-top: 3px solid color-mix(in oklab, var(--p-accent) 65%, var(--p-surface));
   padding-top: 13px;
   box-shadow:
     inset 0 0 0 1px var(--p-line),
@@ -88,10 +88,9 @@
 .bar-preset[data-skin="monolith"] .bar-panel .bar-panel-title { font-weight: 600; letter-spacing: -.01em; }
 .bar-preset[data-skin="monolith"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
   border-radius: 999px;
-  background: var(--p-ink);
+  background: var(--p-accent);
   color: var(--p-cur-ink);
 }
-.bar-preset[data-skin="monolith"] .bar-panel .bar-overview-card[aria-current] { box-shadow: inset 0 0 0 1.5px var(--p-ink); }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
 
 /* Ember (opus-ember): an opaque warm panel with an amber wash header and a
@@ -141,25 +140,10 @@
   box-shadow: 0 0 14px -4px var(--p-accent);
   color: var(--p-on-accent);
 }
-.bar-preset[data-skin="ember"] .bar-panel .bar-overview-card[aria-current] { box-shadow: inset 0 0 0 1.5px var(--p-accent); }
 .bar-preset[data-skin="ember"] .bar-panel .bar-hero { font-weight: 700; letter-spacing: -.03em; }
 .bar-preset[data-skin="ember"] .bar-panel .bar-system-core > span { background: var(--p-ink-2); }
 .bar-preset[data-skin="ember"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-bad); }
 .bar-preset[data-skin="ember"] .bar-panel .bar-system-fill-top { stop-color: var(--p-bad); stop-opacity: .35; }
-
-/* Panels from a side bar open sideways and from a bottom bar upward, so
-   Ember's wipe follows the edge the panel grows from. */
-.bar-preset[data-skin="ember"] .bar-panel { animation-name: ember-panel-wipe-top; animation-timing-function: cubic-bezier(.2, .9, .15, 1); }
-.bar-preset[data-skin="ember"][data-side="bottom"] .bar-panel { animation-name: ember-panel-wipe-bottom; }
-.bar-preset[data-skin="ember"][data-side="left"] .bar-panel { animation-name: ember-panel-wipe-left; }
-.bar-preset[data-skin="ember"][data-side="right"] .bar-panel { animation-name: ember-panel-wipe-right; }
-@keyframes ember-panel-wipe-top { from { clip-path: inset(-40px -40px 100% -40px); } to { clip-path: inset(-40px); } }
-@keyframes ember-panel-wipe-bottom { from { clip-path: inset(100% -40px -40px -40px); } to { clip-path: inset(-40px); } }
-@keyframes ember-panel-wipe-left { from { clip-path: inset(-40px 100% -40px -40px); } to { clip-path: inset(-40px); } }
-@keyframes ember-panel-wipe-right { from { clip-path: inset(-40px -40px -40px 100%); } to { clip-path: inset(-40px); } }
-@media (prefers-reduced-motion: reduce) {
-  .bar-preset[data-skin="ember"] .bar-panel { animation: none; }
-}
 
 /* Bench progress and the layout notice hang from the camera, so they stay
    black under a notch. Floating, they take the theme's panel surface:
@@ -189,7 +173,7 @@
 .bar-preset[data-skin="ember"] .bar-bench-plate > * { transform: skewX(14deg); }
 .bar-preset[data-skin="ember"] .bar-bench-ring-arc { stroke: var(--bar-accent); }
 .bar-preset[data-skin="ember"] .bar-bench-details { border-radius: 3px; }
-.bar-preset[data-skin="monolith"] .bar-bench-ring-arc { stroke: #ecedef; }
+.bar-preset[data-skin="monolith"] .bar-bench-ring-arc { stroke: var(--bar-accent); }
 .bar-preset[data-skin] .bar-bench[data-problem] .bar-bench-icon-tile { color: var(--theme-warn); }
 
 /* At the top of a display the theme's Bench card hangs under the bar, in a
@@ -247,7 +231,7 @@
 
 .bar-preset[data-skin="ember"] .bar-notice-marker { border-radius: 3px; background: var(--bar-accent); transform: skewX(-14deg); }
 .bar-preset[data-skin="ember"] .bar-notice-label { font-family: var(--theme-font); }
-.bar-preset[data-skin="monolith"] .bar-notice-marker { border-radius: 999px; background: #ecedef; }
+.bar-preset[data-skin="monolith"] .bar-notice-marker { border-radius: 999px; background: var(--bar-accent); }
 
 /* Monolith tones its AI meters by signal: ok green, then amber and red,
    and tints each percentage to match. */
@@ -268,7 +252,7 @@
 }
 /* Monolith's per-core bars are ink, only hot cores amber; Ember's legend
    swatches take its warm tones. */
-.bar-preset[data-skin="monolith"] .bar-panel .bar-system-core > span { background: var(--p-ink); }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-system-core > span { background: var(--p-accent); }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-chip { background: color-mix(in oklab, var(--p-good) 16%, transparent); color: var(--p-good); border-radius: 999px; }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-chip[data-level="warning"] { background: color-mix(in oklab, var(--p-warn) 16%, transparent); color: var(--p-warn); }
@@ -420,9 +404,7 @@
 .bar-preset[data-skin="ember"] .bar-panel .bar-system-footer button { padding: 8px 12px; border-radius: 3px; background: var(--p-fill); color: var(--p-ink); }
 .bar-preset[data-skin] .bar-panel .bar-ai-hero:not([data-tone="warn"], [data-tone="bad"], [data-behind]) .bar-ai-fill { background: var(--p-meter); }
 
-/* Overview: the layout picker is one segmented tray with the current
-   layout's name at its right; each card reads "1 Code" with its key chip
-   at the top right and the badge after the window count. */
+/* The selected layout is highlighted in the picker. */
 .bar-preset[data-skin] .bar-panel .bar-overview-layout {
   display: flex;
   align-items: center;
@@ -453,29 +435,60 @@
 .bar-preset[data-skin] .bar-panel .bar-overview-layout-options button { border-color: transparent; background: none; color: var(--p-ink-2); }
 .bar-preset[data-skin] .bar-panel .bar-overview-layout-options button[aria-pressed="true"] { color: var(--p-cur-ink); }
 .bar-preset[data-skin] .bar-panel .bar-overview-layout-detail { flex-wrap: nowrap; min-height: 0; margin-inline-start: auto; padding-inline-end: 6px; }
-.bar-preset[data-skin] .bar-panel .bar-overview-card { grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 6px; padding: 8px; }
-.bar-preset[data-skin] .bar-panel .bar-overview-thumbnail { grid-column: 1 / -1; }
-.bar-preset[data-skin] .bar-panel .bar-overview-name { grid-area: 2 / 1 / 3 / 4; font-weight: 600; }
-.bar-preset[data-skin] .bar-panel .bar-overview-number { display: inline; }
+/* Each card has two independent rows below the preview. Long names,
+   chords and counts can shrink without pushing a badge over its neighbour. */
+.bar-preset[data-skin] .bar-panel .bar-overview-card {
+  flex: 0 0 max(min(150px, 100%), calc((100% - 24px) / 4));
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 6px;
+  padding: 8px;
+}
+.bar-preset[data-skin] .bar-panel .bar-overview-card[aria-current] {
+  background: color-mix(in oklab, var(--p-accent) 9%, var(--p-surface));
+}
+.bar-preset[data-skin] .bar-panel .bar-overview-card:focus-visible {
+  outline: 2px solid var(--p-accent);
+  outline-offset: -2px;
+}
+.bar-preset[data-skin] .bar-panel .bar-overview-thumbnail { grid-column: 1 / -1; height: 60px; aspect-ratio: auto; }
+.bar-preset[data-skin] .bar-panel .bar-overview-name { grid-area: 2 / 1; font-weight: 600; }
+.bar-preset[data-skin] .bar-panel .bar-overview-number { display: inline; color: var(--p-ink-2); margin-right: 3px; }
 .bar-preset[data-skin] .bar-panel .bar-overview-details { display: contents; }
-.bar-preset[data-skin] .bar-panel .bar-overview-details > span:first-child { grid-row: 3; grid-column: 1; align-self: center; color: var(--p-ink-2); font-size: 11px; white-space: nowrap; }
-.bar-preset[data-skin] .bar-panel .bar-overview-details > .bar-overview-badge { grid-row: 3; grid-column: 2 / 4; justify-self: start; align-self: center; padding: 2px 6px; font-size: 10px; font-weight: 600; white-space: nowrap; }
-.bar-preset[data-skin] .bar-panel .bar-overview-card[aria-current] .bar-overview-badge { background: var(--p-ink); color: var(--p-cur-ink); }
-.bar-preset[data-skin] .bar-panel .bar-overview-details > kbd {
-  grid-area: 2 / 4;
+.bar-preset[data-skin] .bar-panel .bar-overview-details > span:first-child {
+  grid-area: 3 / 1;
   align-self: center;
-  margin: 0;
+  color: var(--p-ink-2);
+  font-size: 11px;
+}
+.bar-preset[data-skin] .bar-panel .bar-overview-badge {
+  grid-area: 3 / 2;
+  justify-self: end;
+  font-size: 10px;
   padding: 2px 5px;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px var(--p-line);
-  color: var(--p-ink);
+}
+.bar-preset[data-skin] .bar-panel .bar-overview-card[aria-current] .bar-overview-badge { background: var(--p-accent); color: var(--p-cur-ink); }
+.bar-preset[data-skin] .bar-panel .bar-overview-details > kbd {
+  grid-area: 2 / 2;
+  justify-self: end;
+  max-width: 70px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--p-ink-2);
   font-size: 10px;
 }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-overview-layout { flex-wrap: wrap; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-overview-layout-options { flex: 1 1 auto; }
+.bar-preset[data-skin="monolith"] .bar-panel .bar-overview-layout-options button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+}
+.bar-preset[data-skin="monolith"] .bar-panel .bar-overview-layout-detail:has([hidden]:only-child) { display: none; }
 
-/* Ember's picker (opus-ember pOv): a "Layout for <Workspace>" caption over
-   four equal pictured buttons, then "Now: Tiles" with Use default layout at
-   the right. Its cards drop the number and stack name and key, the window
-   count, then the badge. */
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout { display: block; margin-bottom: 14px; padding: 12px; border-radius: 4px; box-shadow: none; }
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-label {
   display: block;
@@ -496,17 +509,12 @@
   font: 500 12.5px/1 var(--theme-font);
 }
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-options button:not([aria-pressed="true"]):hover { background: var(--p-fill-2); color: var(--p-ink); }
-.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-glyph { width: 22px; height: 18px; flex: none; }
-.bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-glyph rect { fill: currentColor; opacity: .85; }
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-glyph { width: 22px; height: 18px; flex: none; }
+.bar-preset[data-skin] .bar-panel .bar-overview-layout-glyph rect { fill: currentColor; opacity: .85; }
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-detail { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; margin: 0; padding: 0; color: var(--p-ink-2); font-size: 12px; }
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-detail b { color: var(--p-ink); font-weight: 500; }
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview-layout-detail button { padding: 6px 10px; border: 0; border-radius: 3px; background: var(--p-fill); color: var(--p-ink); font-size: 12px; }
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview-number { display: none; }
-.bar-preset[data-skin="ember"] .bar-panel .bar-overview-card { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
-.bar-preset[data-skin="ember"] .bar-panel .bar-overview-name { grid-area: 2 / 1; }
-.bar-preset[data-skin="ember"] .bar-panel .bar-overview-details > kbd { grid-area: 2 / 2; }
-.bar-preset[data-skin="ember"] .bar-panel .bar-overview-details > span:first-child { grid-area: 3 / 1 / 4 / -1; font-size: 11.5px; }
-.bar-preset[data-skin="ember"] .bar-panel .bar-overview-details > .bar-overview-badge { grid-area: 4 / 1 / 5 / -1; font-size: 10.5px; }
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview h3 {
   margin: 16px 0 8px;
   color: var(--p-ink-2);

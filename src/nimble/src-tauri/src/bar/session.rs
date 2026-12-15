@@ -231,10 +231,10 @@ pub(super) fn expand(
     }
 }
 
-pub(super) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
+pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
     match backend() {
-        Some(Backend::X11) => x11::focus(app, choose_layout),
-        Some(Backend::Gnome) => gnome::focus(app, choose_layout),
+        Some(Backend::X11) => x11::focus(app, start),
+        Some(Backend::Gnome) => gnome::focus(app, start),
         // A layer-shell bar takes the keyboard only for a panel you click.
         Some(Backend::LayerShell) => Err(super::NO_KEYBOARD.into()),
         None => Err(UNSUPPORTED.into()),

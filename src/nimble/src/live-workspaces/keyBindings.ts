@@ -6,7 +6,10 @@ export type KeyCell =
   | { kind: "previous" | "next" | "back" | "sendPrevious" | "sendNext" }
   | { kind: "window"; command: WindowCommand };
 
+export const PANEL_COMMANDS = ["bar-panel ai", "bar-panel cpu", "bar-panel memory", "bar-panel battery", "bar-panel volume", "bar-panel clock", "bar-panel overview"] as const;
+
 export const WINDOW_COMMANDS = [
+  ...PANEL_COMMANDS,
   "focus left", "focus down", "focus up", "focus right",
   "move left", "move down", "move up", "move right",
   "join left", "join down", "join up", "join right",
@@ -26,6 +29,13 @@ export const WINDOW_COMMANDS = [
 export type WindowCommand = typeof WINDOW_COMMANDS[number];
 
 export const WINDOW_NAMES: Record<WindowCommand, string> = {
+  "bar-panel ai": "Show AI usage",
+  "bar-panel cpu": "Show CPU",
+  "bar-panel memory": "Show Memory",
+  "bar-panel battery": "Show Battery",
+  "bar-panel volume": "Show Volume",
+  "bar-panel clock": "Show Clock",
+  "bar-panel overview": "Show Workspaces overview",
   "focus left": "Focus left", "focus down": "Focus down", "focus up": "Focus up", "focus right": "Focus right",
   "move left": "Move left", "move down": "Move down", "move up": "Move up", "move right": "Move right",
   "join left": "Join left", "join down": "Join down", "join up": "Join up", "join right": "Join right",
@@ -274,6 +284,13 @@ export function commandFor(cell: KeyCell, prefix: DeskBinding["prefix"], stop: b
 }
 
 const WINDOW_WORDS: Record<string, string> = {
+  "bar-panel ai": "opens the AI usage panel",
+  "bar-panel cpu": "opens the CPU panel",
+  "bar-panel memory": "opens the Memory panel",
+  "bar-panel battery": "opens the Battery panel",
+  "bar-panel volume": "opens the Volume panel",
+  "bar-panel clock": "opens the Clock panel",
+  "bar-panel overview": "opens the Workspaces overview panel",
   next: "focuses the next window", previous: "focuses the previous window", "resize grow": "makes the window bigger",
   "resize shrink": "makes the window smaller", balance: "evens out window sizes", flatten: "flattens the layout",
   "choose-layout": "opens the Workspace layout picker",
@@ -452,7 +469,7 @@ const WINDOW_SUGGESTIONS: [WindowCommand, string][] = [
 
 /** Whether a window command does anything here: on Windows the Workspace bar cannot take the keyboard. */
 export function offered(command: WindowCommand, platform: Platform): boolean {
-  return platform !== "windows" || (command !== "bar-focus" && command !== "choose-layout");
+  return platform !== "windows" || (!command.startsWith("bar-panel ") && command !== "bar-focus" && command !== "choose-layout");
 }
 
 export function suggestions(

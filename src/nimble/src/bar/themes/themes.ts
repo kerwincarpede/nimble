@@ -58,13 +58,13 @@ export const THEMES: Record<ThemeId, Theme> = {
     font: '"Geist Variable", system-ui, sans-serif',
     palettes: {
       dark: {
-        surface: "rgb(20 22 27 / 90%)", segment: "#000", segmentHigh: "#000", ink: "#ecedef", inkMuted: "rgb(236 237 239 / 52%)",
+        surface: "rgb(20 22 27 / 90%)", segment: "#000", segmentHigh: "#000", ink: "#ecedef", inkMuted: "rgb(236 237 239 / 66%)",
         accent: "#ecedef", onAccent: "#0b0c10", ok: "#5cd6a0", warn: "#f0b470", bad: "#ec7a80", panel: "rgb(20 22 27 / 90%)",
         line: "rgb(255 255 255 / 14%)", track: "rgb(255 255 255 / 12%)", fill: "rgb(255 255 255 / 8%)",
         chart: "#ecedef", meter: "#ecedef", pace: "#ecedef",
       },
       light: {
-        surface: "rgb(255 255 255 / 92%)", segment: "#000", segmentHigh: "#000", ink: "#0e1014", inkMuted: "rgb(14 16 20 / 55%)",
+        surface: "rgb(255 255 255 / 92%)", segment: "#000", segmentHigh: "#000", ink: "#0e1014", inkMuted: "rgb(14 16 20 / 68%)",
         accent: "#0e1014", onAccent: "#fff", ok: "#15804f", warn: "#9c5412", bad: "#b8283e", panel: "rgb(255 255 255 / 95%)",
         line: "rgb(17 19 24 / 14%)", track: "rgb(17 19 24 / 10%)", fill: "rgb(17 19 24 / 6%)",
         chart: "#111318", meter: "#111318", pace: "#111318",
@@ -83,13 +83,13 @@ export const THEMES: Record<ThemeId, Theme> = {
     font: '"Geist Mono Variable", ui-monospace, monospace',
     palettes: {
       dark: {
-        surface: "#15100d", segment: "#34271f", segmentHigh: "#413128", ink: "#f3e6d8", inkMuted: "rgb(243 230 216 / 48%)",
+        surface: "#15100d", segment: "#34271f", segmentHigh: "#413128", ink: "#f3e6d8", inkMuted: "rgb(243 230 216 / 66%)",
         accent: "#f4a259", onAccent: "#15100d", ok: "#8ab17d", warn: "#f4a259", bad: "#e76f51", panel: "#1d1612",
         line: "rgb(244 162 89 / 12%)", track: "rgb(244 162 89 / 10%)", fill: "rgb(244 162 89 / 7%)",
         chart: "#f4a259", meter: "#f4a259", pace: "#ffe1bf",
       },
       light: {
-        surface: "#f3e9da", segment: "#e6d3ba", segmentHigh: "#dcc5a7", ink: "#2a1d14", inkMuted: "rgb(42 29 20 / 52%)",
+        surface: "#f3e9da", segment: "#e6d3ba", segmentHigh: "#dcc5a7", ink: "#2a1d14", inkMuted: "rgb(42 29 20 / 66%)",
         accent: "#e48f3a", onAccent: "#1e140e", ok: "#4f7a43", warn: "#a8590f", bad: "#c4512f", panel: "#f8f0e4",
         line: "rgb(199 116 31 / 16%)", track: "rgb(199 116 31 / 13%)", fill: "rgb(199 116 31 / 7%)",
         chart: "#c4692a", meter: "#d9822b", pace: "#2b1e16",
@@ -150,6 +150,14 @@ export interface ThemeOverrides {
 // A colour a theme file may give: hex, or an rgb(), hsl() or oklch() call.
 const COLOUR = /^(#[0-9a-f]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab)\([0-9a-z.,%/ +-]*\))$/i;
 
+function accentInk(accent: string) {
+  const linear = (start: number) => {
+    const channel = Number.parseInt(accent.slice(start, start + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5) > 0.179 ? "#000" : "#fff";
+}
+
 const overridden = new Map<string, ThemeTokens>();
 
 /**
@@ -164,7 +172,7 @@ export function themeTokensWith(id: ThemeId, overrides: ThemeOverrides): ThemeTo
     const given = overrides[appearance];
     if (!given || typeof given !== "object") continue;
     for (const [key, name] of PALETTE_KEYS) {
-      const value = given[key];
+      const value = given[key] ?? (key === "chart" || key === "meter" ? given.accent : undefined);
       if (typeof value === "string" && COLOUR.test(value.trim())) changes.push([`--theme-${appearance}-${name}`, value.trim()]);
     }
   }
@@ -173,7 +181,12 @@ export function themeTokensWith(id: ThemeId, overrides: ThemeOverrides): ThemeTo
   const key = `${id}|${JSON.stringify(changes)}`;
   const cached = overridden.get(key);
   if (cached) return cached;
-  const tokens = Object.freeze({ ...themeTokens(id), ...Object.fromEntries(changes) }) as ThemeTokens;
+  const values = Object.fromEntries(changes);
+  for (const appearance of ["dark", "light"]) {
+    const accent = values[`--theme-${appearance}-accent`];
+    if (accent && /^#[0-9a-f]{6}$/i.test(accent)) values[`--theme-${appearance}-on-accent`] ??= accentInk(accent);
+  }
+  const tokens = Object.freeze({ ...themeTokens(id), ...values }) as ThemeTokens;
   overridden.set(key, tokens);
   return tokens;
 }

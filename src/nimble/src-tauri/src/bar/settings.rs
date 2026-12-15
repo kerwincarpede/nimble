@@ -7,13 +7,54 @@ use serde::{Deserialize, Serialize};
 use super::bar_presets::{self, Catalogue, DisplayKind, Edge, Entry, Rules};
 use super::layout::Layout;
 use super::notice::LayoutNoticeSettings;
+use super::palettes::{PaletteChange, PaletteChoices};
 use super::preset::{self, Preset};
 use super::styles::{self, Style};
 use crate::runtime::known_displays::display_label;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
+pub struct ThemeColours {
+    #[serde(skip_serializing_if = "PaletteChoices::empty")]
+    pub palettes: PaletteChoices,
+    pub dark: BTreeMap<String, String>,
+    pub light: BTreeMap<String, String>,
+}
+
+impl ThemeColours {
+    fn empty(&self) -> bool {
+        self.dark.is_empty() && self.light.is_empty() && self.palettes.empty()
+    }
+
+    pub(super) fn apply(&self, look: &mut Preset) {
+        if let Some(selected) = self.palettes.get(&look.skin) {
+            look.dark.extend(selected.dark.clone());
+            look.light.extend(selected.light.clone());
+        }
+        for (palette, overrides) in [(&mut look.dark, &self.dark), (&mut look.light, &self.light)] {
+            for (name, value) in overrides {
+                if crate::manager::desk_config::is_hex_color(value) {
+                    palette.insert(name.clone(), value.clone());
+                }
+            }
+        }
+    }
+
+    pub(crate) fn accent(&self, dark: bool) -> Option<&str> {
+        let palette = if dark { &self.dark } else { &self.light };
+        palette
+            .get("accent")
+            .filter(|value| crate::manager::desk_config::is_hex_color(value))
+            .map(String::as_str)
+            .or_else(|| self.palettes.get(&self.palettes.focus)?.accent(dark))
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(default, rename_all = "camelCase")]
 pub struct BarSettings {
+    #[serde(skip_serializing_if = "ThemeColours::empty")]
+    pub theme: ThemeColours,
     pub enabled: bool,
     pub displays: BTreeMap<String, DisplaySettings>,
     pub preset: String,
@@ -1000,6 +1041,7 @@ pub struct Status {
     top_only: bool,
     presets: Vec<PresetSummary>,
     capsules: Vec<&'static str>,
+    palettes: PaletteChoices,
     layout_notice: LayoutNoticeSettings,
     /// The preset files Nimble skipped, with why.
     preset_problems: Vec<PresetProblem>,
@@ -1247,6 +1289,7 @@ pub(crate) async fn bar_settings(
     open_menu_bar_settings: Option<bool>,
     display: Option<serde_json::Value>,
     forget: Option<String>,
+    palette: Option<PaletteChange>,
     layout_notice: Option<LayoutNoticeSettings>,
     set_default: Option<String>,
     reveal_presets_folder: Option<bool>,
@@ -1304,6 +1347,7 @@ pub(crate) async fn bar_settings(
                 || set_default.is_some()
                 || display.is_some()
                 || forget.is_some()
+                || palette.is_some()
                 || layout_notice.is_some()
             {
                 let runtime = app.state::<crate::runtime::RuntimeState>();
@@ -1336,6 +1380,9 @@ pub(crate) async fn bar_settings(
                 }
                 if let Some(id) = &forget {
                     settings.forget(id);
+                }
+                if let Some(palette) = palette {
+                    settings.theme.palettes.choose(palette)?;
                 }
                 if let Some(layout_notice) = layout_notice {
                     settings.layout_notice = layout_notice;
@@ -1372,6 +1419,7 @@ pub(crate) async fn bar_settings(
             open_menu_bar_settings,
             display,
             forget,
+            palette,
             layout_notice,
             set_default,
             reveal_presets_folder,
@@ -1463,6 +1511,7 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
         top_only,
         presets: summaries,
         capsules: drawn_capsules(),
+        palettes: saved.theme.palettes.clone(),
         layout_notice: saved.layout_notice.clone(),
         preset_problems: problems(catalogue),
     }
@@ -1479,6 +1528,7 @@ fn unavailable() -> Status {
         top_only: false,
         presets: Vec::new(),
         capsules: drawn_capsules(),
+        palettes: PaletteChoices::default(),
         layout_notice: LayoutNoticeSettings::default(),
         preset_problems: Vec::new(),
     }
@@ -2990,5 +3040,19 @@ mod tests {
             std::fs::write(&path, next).unwrap();
             assert_eq!(layout_at_launch(), wanted);
         }
+    }
+
+    #[test]
+    fn shared_theme_matches_focus_and_keeps_unspecified_preset_colours() {
+        let saved: BarSettings =
+            toml::from_str("[theme.dark]\naccent = '#72e3cc'\n[theme.light]\naccent = 'invalid'")
+                .unwrap();
+        let mut look = super::Preset::default();
+        look.light.insert("accent".into(), "#204050".into());
+        saved.theme.apply(&mut look);
+        assert_eq!(saved.theme.accent(true), Some(look.dark["accent"].as_str()));
+        assert_eq!(look.dark["accent"], "#72e3cc");
+        assert_eq!(look.light["accent"], "#204050");
+        assert_eq!(saved.theme.accent(false), None);
     }
 }

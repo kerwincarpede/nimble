@@ -108,8 +108,7 @@ describe("Workspace bar themes", () => {
       expect(bar).toHaveAttribute("data-side", side);
       const current = within(bar).getByRole("button", { current: true });
       const style = getComputedStyle(current);
-      if (skin === "ember") expect(style.background || style.backgroundColor).toContain("var(--bar-accent)");
-      else expect(style.background || style.backgroundColor).toContain("var(--bar-ink)");
+      expect(style.background || style.backgroundColor).toContain("var(--bar-accent)");
     } finally {
       removeCss();
     }
@@ -268,6 +267,17 @@ describe("Workspace bar themes", () => {
     expect(bar.style.getPropertyValue("--bar-ui")).toBe(THEMES.ember.font);
   });
 
+  it("keeps selected text legible and honours explicit foreground and meter colours", () => {
+    const tokens = themeTokensWith("ember", {
+      dark: { accent: "#fceaaa", meter: "#ddaaff" },
+      light: { accent: "#612233" },
+    });
+    expect(tokens["--theme-dark-on-accent"]).toBe("#000");
+    expect(tokens["--theme-light-on-accent"]).toBe("#fff");
+    expect(tokens["--theme-dark-meter"]).toBe("#ddaaff");
+    expect(themeTokensWith("ember", { light: { accent: "#612233", onAccent: "#ffeedd" } })["--theme-light-on-accent"]).toBe("#ffeedd");
+  });
+
   it("takes a theme file's colours and panel blur over the theme's, and ignores what it cannot use", () => {
     const stored = {
       ...themed("ember", "top").display.preset!,
@@ -276,6 +286,8 @@ describe("Workspace bar themes", () => {
       panelBlur: 1200,
     };
     const style = presetStyle(stored).style;
+    expect(style["--theme-dark-meter"]).toBe("#ffb000");
+    expect(style["--theme-dark-chart"]).toBe("#ffb000");
     expect(style["--theme-dark-accent"]).toBe("#ffb000");
     expect(style["--theme-dark-ink"]).toBe(THEMES.ember.palettes.dark.ink);
     expect(style["--theme-light-surface"]).toBe("rgb(240 230 220)");
@@ -469,7 +481,7 @@ describe("Workspace bar themes", () => {
       expect(style.getPropertyValue("--p-surface").trim()).toBe("var(--theme-dark-panel)");
       expect(style.getPropertyValue("--p-pace").trim()).toBe("var(--theme-dark-pace)");
       expect(style.getPropertyValue("--chart-top").trim()).toBe("var(--p-chart)");
-      if (skin === "ember") expect(style.animationName).toBe(`ember-panel-wipe-${side}`);
+      expect(style.animationName).not.toContain("wipe");
     } finally {
       removeCss();
     }

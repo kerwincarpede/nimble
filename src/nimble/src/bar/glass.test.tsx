@@ -1,5 +1,5 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mockCommands } from "../test/mockCommands";
@@ -7,13 +7,19 @@ import type { BarState } from "./api";
 import { MOTION_EVENT } from "./barMotion";
 import BarWindow from "./BarWindow";
 import { DEFAULT_PRESET, storedPreset } from "./preset";
-import { animating, clipInsets, glassRects, glassSelector, sameGlassRects, useGlass } from "./glass";
+import { animating, clipInsets, glassRects, glassSelector, sameGlassRects, useGlass, type GlassRect } from "./glass";
 
 let frames: FrameRequestCallback[] = [];
 const flush = () => act(() => {
   const due = frames;
   frames = [];
   for (const callback of due) callback(0);
+});
+const reported = (calls: ReturnType<typeof mockCommands>) => waitFor(async () => {
+  await flush();
+  const rects = calls.filter(({ cmd }) => cmd === "bar_glass_update").map(({ payload }) => (payload as { rects: GlassRect[] }).rects);
+  expect(rects.length).toBeGreaterThan(0);
+  return rects[rects.length - 1];
 });
 
 beforeEach(() => {
@@ -175,8 +181,8 @@ it("puts glass behind a preset bar's surface and islands, and not behind the fla
   root.remove();
 });
 
-it("puts glass behind each of Monolith's capsules and its Workspaces tab, not the row between them", () => {
-  expect(glassSelector("glass", "black", "monolith")).toBe(".bar-cap:not(.bar-preset .bar-cap), .bar-panel, .bar-preset-zone > .bar-cap");
+it("keeps native glass off the asymmetrically rounded Workspaces tab", () => {
+  expect(glassSelector("glass", "black", "monolith")).toBe(".bar-cap:not(.bar-preset .bar-cap), .bar-panel, .bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)");
   const root = document.createElement("main");
   root.className = "workspace-bar bar-preset";
   root.dataset.skin = "monolith";
@@ -189,7 +195,7 @@ it("puts glass behind each of Monolith's capsules and its Workspaces tab, not th
   root.querySelectorAll<HTMLElement>(".bar-cap").forEach((cap, index) => {
     cap.getBoundingClientRect = () => new DOMRect(boxes[index][0], 4, boxes[index][1], 30);
   });
-  expect(glassRects(root, "glass", "black", "monolith").map(({ x, width }) => [x, width])).toEqual(boxes);
+  expect(glassRects(root, "glass", "black", "monolith").map(({ x, width }) => [x, width])).toEqual([boxes[0], boxes[2], boxes[3]]);
   root.remove();
 });
 
@@ -213,9 +219,7 @@ it("reports a Card bar's surface to the native glass", async () => {
   const calls = mockCommands({ bar_state: () => card, bar_glass_update: () => null });
   render(<BarWindow />);
   await screen.findByRole("button", { name: "Workspace Code" });
-  await flush();
-  const rects = calls.filter(({ cmd }) => cmd === "bar_glass_update").map(({ payload }) => (payload as { rects: unknown[] }).rects);
-  expect(rects[rects.length - 1]).toEqual([{ x: 8, y: 8, width: 1496, height: 36, radius: 0, topRadius: 0, alpha: 1 }]);
+  expect(await reported(calls)).toEqual([{ x: 8, y: 8, width: 1496, height: 36, radius: 0, topRadius: 0, alpha: 1 }]);
 });
 
 it("gives a Monolith bar's capsules their own native glass and leaves the row between them clear", async () => {
@@ -240,13 +244,9 @@ it("gives a Monolith bar's capsules their own native glass and leaves the row be
   const calls = mockCommands({ bar_state: () => monolith, bar_glass_update: () => null });
   render(<BarWindow />);
   await screen.findByRole("button", { name: "Workspace Code" });
-  await flush();
-  const rects = calls.filter(({ cmd }) => cmd === "bar_glass_update").map(({ payload }) => (payload as { rects: GlassRectLike[] }).rects);
-  const last = rects[rects.length - 1].map(({ x, width }) => [x, width]);
-  expect(last).toContainEqual([680, 150]);
+  const last = (await reported(calls)).map(({ x, width }) => [x, width]);
+  expect(last).not.toContainEqual([680, 150]);
   expect(last).toContainEqual([1300, 120]);
   expect(last).not.toContainEqual([4, 1504]);
-  expect(last).toHaveLength(document.querySelectorAll(".bar-preset-zone > .bar-cap").length);
+  expect(last).toHaveLength(document.querySelectorAll(".bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)").length);
 });
-
-type GlassRectLike = { x: number; width: number };

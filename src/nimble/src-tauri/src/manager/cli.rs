@@ -382,6 +382,13 @@ pub(super) const COMMANDS: &[Command] = &[
         Windows,
         Window,
     ),
+    command(
+        "bar-panel",
+        "<ai|cpu|memory|battery|volume|clock|overview>",
+        "Open a Workspace bar panel.",
+        Windows,
+        Window,
+    ),
     command("bar-focus", "", "Focus the Workspace bar.", Windows, Window),
     command(
         "toggle-display-awake",

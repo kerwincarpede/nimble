@@ -14,11 +14,13 @@ exports[`Bar face > keeps Nimble's bottom markup, motion and glass exactly as it
     div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
       button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
         span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          svg.bar-ai-mark
-            path
+          span.bar-ai-emblem
+            svg.bar-ai-ring
+              circle.bar-ai-track
+              circle.bar-ai-arc
+            svg.bar-ai-mark
+              path
           span.bar-ai-value
-          span.bar-ai-health
-            i
   nav.bar-centre [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
@@ -170,11 +172,13 @@ exports[`Bar face > keeps Nimble's capsules without a notch markup, motion and g
     div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
       button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
         span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          svg.bar-ai-mark
-            path
+          span.bar-ai-emblem
+            svg.bar-ai-ring
+              circle.bar-ai-track
+              circle.bar-ai-arc
+            svg.bar-ai-mark
+              path
           span.bar-ai-value
-          span.bar-ai-health
-            i
   nav.bar-centre [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
@@ -324,11 +328,13 @@ exports[`Bar face > keeps Nimble's full markup, motion and glass exactly as it w
       span.bar-front-app-name
     button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true]
       span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-        svg.bar-ai-mark
-          path
+        span.bar-ai-emblem
+          svg.bar-ai-ring
+            circle.bar-ai-track
+            circle.bar-ai-arc
+          svg.bar-ai-mark
+            path
         span.bar-ai-value
-        span.bar-ai-health
-          i
   nav.bar-centre.bar-split [data-panel-owner=true]
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true]
@@ -475,11 +481,13 @@ exports[`Bar face > keeps Nimble's left rail markup, motion and glass exactly as
     div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
       button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
         span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          svg.bar-ai-mark
-            path
+          span.bar-ai-emblem
+            svg.bar-ai-ring
+              circle.bar-ai-track
+              circle.bar-ai-arc
+            svg.bar-ai-mark
+              path
           span.bar-ai-value
-          span.bar-ai-health
-            i
   hr.bar-divider
   div.bar-rail-middle
   div.bar-rail-bottom [data-panel-owner=true]
@@ -639,11 +647,13 @@ exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exa
     div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
       button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
         span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          svg.bar-ai-mark
-            path
+          span.bar-ai-emblem
+            svg.bar-ai-ring
+              circle.bar-ai-track
+              circle.bar-ai-arc
+            svg.bar-ai-mark
+              path
           span.bar-ai-value
-          span.bar-ai-health
-            i
   nav.bar-centre.bar-split [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
@@ -795,11 +805,13 @@ exports[`Bar face > keeps Nimble's right rail markup, motion and glass exactly a
     div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
       button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
         span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          svg.bar-ai-mark
-            path
+          span.bar-ai-emblem
+            svg.bar-ai-ring
+              circle.bar-ai-track
+              circle.bar-ai-arc
+            svg.bar-ai-mark
+              path
           span.bar-ai-value
-          span.bar-ai-health
-            i
   hr.bar-divider
   div.bar-rail-middle
   div.bar-rail-bottom [data-panel-owner=true]

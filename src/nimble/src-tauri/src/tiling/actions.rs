@@ -69,6 +69,7 @@ pub enum Action {
     Reload,
     Service,
     BarFocus,
+    BarPanel(&'static str),
     ChooseLayout,
     CycleLayout,
     ToggleDisplayAwake,
@@ -81,7 +82,8 @@ pub enum Action {
     ShowKeys,
 }
 
-pub const WINDOW_VERBS: [&str; 9] = [
+pub const WINDOW_VERBS: [&str; 10] = [
+    "bar-panel",
     "focus",
     "move",
     "resize",
@@ -121,6 +123,13 @@ impl Action {
             "reload" => Reload,
             "service" => Service,
             "bar-focus" => BarFocus,
+            "bar-panel ai" => BarPanel("aiUsage"),
+            "bar-panel cpu" => BarPanel("cpu"),
+            "bar-panel memory" => BarPanel("memory"),
+            "bar-panel battery" => BarPanel("battery"),
+            "bar-panel volume" => BarPanel("volume"),
+            "bar-panel clock" => BarPanel("clock"),
+            "bar-panel overview" => BarPanel("overview"),
             "choose-layout" => ChooseLayout,
             "cycle-layout" => CycleLayout,
             "toggle-display-awake" => ToggleDisplayAwake,
@@ -820,6 +829,8 @@ mod tests {
     fn bar_focus_is_a_command_without_arguments() {
         assert_eq!(Action::parse("bar-focus"), Some(BarFocus));
         assert_eq!(Action::parse("bar-focus left"), None);
+        assert_eq!(Action::parse("bar-panel ai"), Some(BarPanel("aiUsage")));
+        assert_eq!(Action::parse("bar-panel other"), None);
     }
 
     #[test]

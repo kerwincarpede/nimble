@@ -53,15 +53,24 @@ describe("the Workspace bar page with the backend's status for the owner's displ
     const macbook = await presets(MACBOOK.name);
     expect(within(macbook).getByRole("radio", { name: "Nimble" })).toBeChecked();
     expect(within(macbook).getByRole("radio", { name: /^Use the default/ })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Choose capsules…" }));
     const list = await screen.findByRole("group", { name: `What shows on ${MACBOOK.name}` });
     const switches = within(list).getAllByRole("switch");
     expect(switches.map((control) => control.getAttribute("aria-label"))).toEqual(
       ["Front app", "AI usage", "Workspaces", "CPU", "Memory", "Battery", "Volume", "Clock"].map((name) => `Show ${name} on ${MACBOOK.name}`));
     for (const control of switches) expect(control).toBeChecked();
+    await user.keyboard("{Escape}");
     expect(PRESET_NAMES.length).toBeGreaterThan(0);
     for (const name of PRESET_NAMES) {
       const tile = within(macbook).getByRole("radio", { name });
       expect(tile.querySelector("svg.bp-shape rect"), name).not.toBeNull();
+      const sample = tile.querySelector("svg.bp-sample");
+      expect(sample, name).toHaveAttribute("aria-hidden", "true");
+      expect(sample, name).toHaveTextContent("123");
+      if (name === "Rail") expect(sample).toHaveAttribute("data-edge", "left");
+      else expect(sample).toHaveTextContent("9:41");
+      if (name === "Card") expect(sample).toHaveAttribute("data-marker", "ring");
+      if (name === "Pill") expect(sample).toHaveAttribute("data-marker", "dot");
     }
     await user.click(screen.getByRole("button", { name: HISENSE.name }));
     const hisense = await presets(HISENSE.name);

@@ -13,3 +13,17 @@ it("finds the panel a reading opens on hover and ignores everything else", () =>
   expect(hoverPanel(document.getElementById("plain"))).toBeNull();
   expect(hoverPanel(null)).toBeNull();
 });
+
+it("uses the nearest reading in the padding of a grouped capsule", () => {
+  const capsule = document.createElement("div");
+  capsule.className = "bar-cap";
+  for (const [index, name] of ["cpu", "memory"].entries()) {
+    const button = document.createElement("button");
+    button.dataset.panelTrigger = "";
+    button.className = "bar-system-" + name;
+    button.getBoundingClientRect = () => new DOMRect(5 + index * 55, 4, 50, 24);
+    capsule.append(button);
+  }
+  expect(hoverPanel(capsule, 2, 12)?.id).toBe("cpu");
+  expect(hoverPanel(capsule, 95, 2)?.id).toBe("memory");
+});

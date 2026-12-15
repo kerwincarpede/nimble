@@ -885,6 +885,15 @@ describe("System panel", () => {
     expect(memoryChart).toHaveAttribute("aria-valuetext", `2 s ago: ${(0.58 * 32).toFixed(1)} GB`);
   });
 
+  it("opens and switches capsule details directly by shortcut", async () => {
+    mockSystem(displayState(3, true, "capsules"));
+    await screen.findByRole("button", { name: "CPU: 18%" });
+    await act(() => emit(BAR_FOCUS_EVENT, "cpu"));
+    expect(await screen.findByRole("dialog", { name: "CPU" })).toBeVisible();
+    await act(() => emit(BAR_FOCUS_EVENT, "memory"));
+    expect(await screen.findByRole("dialog", { name: "Memory" })).toBeVisible();
+  });
+
   it("leaves an empty chart blank and out of the tab order", async () => {
     const user = userEvent.setup();
     mockSystem(displayState(3));
@@ -1219,6 +1228,13 @@ describe("Workspaces overview", () => {
     return { calls, push };
   }
 
+  it("shows the overview on entering the current Workspace without clicking or moving again", async () => {
+    const { calls } = mockOverview();
+    fireEvent.pointerOver(await screen.findByRole("button", { current: true }));
+    await screen.findByRole("dialog", { name: "Workspaces overview" });
+    expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "overview", hover: true } });
+  });
+
   it("opens the layout picker from its shortcut and switches the empty Workspace to Zones", async () => {
     const user = userEvent.setup();
     const state = displayState(12);
@@ -1240,6 +1256,10 @@ describe("Workspaces overview", () => {
     await act(() => emit(BAR_FOCUS_EVENT, "layout"));
 
     const picker = await screen.findByRole("group", { name: "Layout for Code" });
+    const current = within(screen.getByRole("dialog", { name: "Workspaces overview" })).getByRole("button", { name: "Code" });
+    expect(current).toHaveAccessibleDescription("0 windows, Current");
+    expect(within(current).getByText("Empty")).toBeVisible();
+    expect(current.querySelectorAll(".bar-overview-badge")).toHaveLength(1);
     const tiles = within(picker).getByRole("button", { name: "Tiles" });
     expect(tiles).toHaveFocus();
     expect(tiles).toHaveAttribute("aria-pressed", "true");

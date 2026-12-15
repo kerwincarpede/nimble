@@ -2,10 +2,10 @@ import { useState, type ReactNode } from "react";
 import { Switch } from "../app/controls";
 import { Icon } from "../app/icons";
 import { hasMenuBar, useHost } from "../app/platform";
-import { useToast } from "../app/toast";
 import type { BarDisplayStatus, BarPosition, BarPreview, BarSettingsRequest, CapsuleId, PresetSummary } from "../bar/api";
 import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
 import LayoutChanges from "./bar-page/LayoutChanges";
+import PalettePicker from "./bar-page/PalettePicker";
 import PresetCard from "./bar-page/PresetCard";
 import { widgetsOf, type Placed } from "./bar-page/arrangement";
 import WhatShowsCard from "./bar-page/WhatShowsCard";
@@ -19,6 +19,11 @@ export interface BarMapOptions {
   labels: Record<string, { text: string; tag?: string }>;
   off: boolean;
   preview?: { display: string; bars: BarPreview[] };
+}
+
+interface ThemeChange {
+  display: string;
+  undo: BarSettingsRequest[];
 }
 
 function restoring(display: BarDisplayStatus): BarSettingsRequest {
@@ -43,28 +48,41 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   map: (selected: string | null, options: BarMapOptions) => ReactNode;
 }) {
   const menuBar = hasMenuBar(useHost());
-  const toast = useToast();
   const { status, save } = bar;
   const [chosen, setChosen] = useState(start ?? null);
   const [trying, setTrying] = useState<{ display: string; preset: string } | null>(null);
+  const [history, setHistory] = useState<ThemeChange[]>([]);
+  const [said, setSaid] = useState<{ display: string; text: string } | null>(null);
   const on = status?.enabled ?? false;
   const displays = status?.displays ?? [];
   const many = displays.length > 1;
   const selected = displays.find((display) => display.id === chosen) ?? displays.find((display) => display.main) ?? displays[0];
   const presets = status?.presets ?? [];
 
-  const change = (request: BarSettingsRequest, said?: string, undo?: BarSettingsRequest[]) => {
-    void save(request).then((next) => {
-      if (!next || !said) return;
-      toast(said, "ok", undo && { label: "Undo", run: () => void undo.reduce((done, step) => done.then(() => save(step)), Promise.resolve<unknown>(null)) });
-    });
+  const change = (request: BarSettingsRequest) => void save(request);
+  const changeTheme = async (display: BarDisplayStatus, request: BarSettingsRequest, text: string, undo: BarSettingsRequest[]) => {
+    const entry = { display: display.id, undo };
+    setHistory((entries) => [...entries, entry]);
+    if (await save(request)) {
+      setSaid({ display: display.id, text });
+      if (request.setDefault) setHistory((entries) => entries.filter((other) => other.display === display.id || !other.undo.some((step) => step.setDefault)));
+    } else setHistory((entries) => entries.filter((other) => other !== entry));
+  };
+  const undoTheme = async (entry: ThemeChange) => {
+    setHistory((entries) => entries.filter((other) => other !== entry));
+    for (const step of entry.undo) {
+      if (await save(step)) continue;
+      setHistory((entries) => [...entries, entry]);
+      return;
+    }
+    setSaid({ display: entry.display, text: "Theme change undone." });
   };
 
   const choose = (display: BarDisplayStatus, preset: PresetSummary) => {
     if (display.using.explicit && display.using.preset === preset.id) return;
     const position = positionFor(preset, display.using.position);
     const moved = position !== display.using.position && !preset.fixedPosition;
-    change(
+    void changeTheme(display,
       { display: { id: display.id, preset: preset.id, ...(position !== preset.defaultPosition && { position }) } },
       `${display.name} uses ${preset.name}${moved ? `, ${positionPhrase(position)}` : ""}.`,
       [restoring(display)],
@@ -72,16 +90,16 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   };
   const followDefault = (display: BarDisplayStatus) => {
     if (!display.using.explicit) return;
-    change({ display: { id: display.id, preset: "" } }, `${display.name} uses the default again.`, [restoring(display)]);
+    void changeTheme(display, { display: { id: display.id, preset: "" } }, `${display.name} uses the default again.`, [restoring(display)]);
   };
   const place = (display: BarDisplayStatus, position: BarPosition) => {
     if (position === display.using.position) return;
-    change({ display: { id: display.id, position } },
+    void changeTheme(display, { display: { id: display.id, position } },
       `${display.name} has ${presetName(presets, display.using.preset)} ${positionPhrase(position)}.`, [restoring(display)]);
   };
   const everyDisplay = (display: BarDisplayStatus) => {
     const before = display.defaultChoice;
-    change({ setDefault: display.id },
+    void changeTheme(display, { setDefault: display.id },
       `${presetName(presets, display.using.preset)} is now the default for ${KIND[display.kind].many}.`,
       [{ display: { id: display.id, preset: before.preset, position: before.position } }, { setDefault: display.id }, restoring(display)]);
   };
@@ -92,14 +110,14 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
     change({ display: { id: display.id, widgets: widgetsOf(list) } });
   };
   const reset = (display: BarDisplayStatus) => {
-    change({ display: { id: display.id, resetWidgets: true } },
-      `${display.name} shows ${presetName(presets, display.using.preset)}’s capsules again.`,
-      [{ display: { id: display.id, widgets: widgetsOf(display.whatShows) } }]);
+    change({ display: { id: display.id, resetWidgets: true } });
   };
   const folder = () => change({ revealPresetsFolder: true });
 
   const tried = on && selected && trying?.display === selected.id && trying.preset !== selected.using.preset ? trying.preset : null;
   const preview = tried && selected ? { display: selected.id, bars: selected.previews[tried] ?? [] } : undefined;
+  const changes = history.filter((entry) => entry.display === selected?.id);
+  const latest = changes[changes.length - 1];
   const labels = Object.fromEntries(displays.map((display) => [display.id, {
     text: !on ? "No bar" : preview?.display === display.id ? `Trying ${presetName(presets, tried ?? "")}` : mapLabel(display, presets),
     tag: on && display.fallback ? (status?.topOnly ? "Shown at the top" : "Shown differently") : undefined,
@@ -136,7 +154,9 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
           <PresetCard display={selected} presets={presets} problems={status?.presetProblems ?? []} many={many}
             onChoose={(preset) => choose(selected, preset)} onDefault={() => followDefault(selected)} onPosition={(position) => place(selected, position)}
             onEveryDisplay={() => everyDisplay(selected)} onFolder={folder}
+            announcement={said?.display === selected.id ? said.text : ""} undo={latest && { last: changes.length === 1, run: () => void undoTheme(latest) }}
             onPreview={(preset) => setTrying(preset ? { display: selected.id, preset } : null)} />
+          <PalettePicker preset={selected.using.preset} choices={status?.palettes} onChoose={(palette) => change({ palette })} />
           <WhatShowsCard display={selected} capsules={status?.capsules ?? []} presetName={presetName(presets, selected.using.preset)}
             onChange={(id, enabled) => show(selected, id, enabled)} onArrange={(list) => arrange(selected, list)} onReset={() => reset(selected)} />
           {status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}

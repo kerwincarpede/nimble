@@ -18,7 +18,7 @@ import { liveWorkspaces, type WorkspaceLayout } from "./api";
 import type { Platform } from "../runtime/types";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, offered, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, windowHint, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand, WINDOW_COMMANDS,
+  setWrap, suggestions, unbind, windowHint, PANEL_COMMANDS, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand, WINDOW_COMMANDS,
 } from "./keyBindings";
 import ChangeStyle, { type StyleChange } from "./ChangeStyle";
 import { Chord, SummaryRows } from "./KeyCaps";
@@ -40,6 +40,7 @@ const DIRECTION_NAMES = { left: "Left", down: "Down", up: "Up", right: "Right" }
 const GRID_VERBS = [["focus", "Focus", "Move focus to the neighbouring window"], ["move", "Move", "Swap with the neighbouring window or move into an empty zone"], ["join", "Join", "Group the window with its neighbour"]] as const;
 const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "resize grow", "balance", "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus", "toggle-display-awake", "toggle-nimble", "show-keys", "service"];
 const MORE_COMMANDS: { title: string; commands: WindowCommand[]; snap?: boolean }[] = [
+  { title: "Bar panels", commands: [...PANEL_COMMANDS] },
   { title: "Displays", commands: ["focus-display next", "focus-display previous", "focus-display left", "focus-display right", "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right"] },
   { title: "Layouts", commands: ["layout tiles", "layout accordion", "layout scrolling", "layout zones"] },
   { title: "Scrolling columns", commands: ["column take-in", "column take-out", "column cycle-width", "column maximise", "column centre"] },
@@ -492,7 +493,7 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
               );
             })}
           </div>
-          {MORE_COMMANDS.map(({ title, commands, snap }) => (
+          {MORE_COMMANDS.filter(({ commands }) => commands.some((command) => offered(command, platform) || chordsFor(tiling, windowCell(command), platform).length)).map(({ title, commands, snap }) => (
             <details key={title} className="key-more">
               <summary>{title}<small className="ws-muted">{plural(commands.filter((command) => chordsFor(tiling, windowCell(command), platform).length).length, "key")} set{snap ? " · works with management off" : ""}</small></summary>
               <div className="wp-singles">{commands.map((command) => {

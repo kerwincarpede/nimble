@@ -50,7 +50,7 @@
 .bar-preset[data-skin="monolith"] {
   --preset-glass: none;
   --monolith-glass: linear-gradient(180deg, var(--theme-surface), color-mix(in oklab, var(--theme-surface) 92%, #000));
-  --monolith-edge: color-mix(in oklab, var(--bar-ink) 14%, transparent);
+  --monolith-edge: color-mix(in oklab, var(--bar-ink) 17%, transparent);
 }
 .bar-preset[data-skin="monolith"] :is(.bar-preset-surface, .bar-preset-island) {
   padding-inline: 6px;
@@ -73,6 +73,34 @@
 .bar-preset[data-skin="monolith"] .bar-front-app { max-width: 160px; }
 .bar-preset[data-skin="monolith"] .bar-device-date { color: var(--bar-ink-muted); }
 .bar-preset[data-skin="monolith"] .bar-device-date + span { font-weight: 650; }
+
+.bar-preset[data-skin="monolith"] .bar-cap:has([aria-expanded="true"]) {
+  --monolith-edge: color-mix(in oklab, var(--bar-accent) 58%, transparent);
+}
+.bar-preset[data-skin="monolith"] .bar-system-reading .i,
+.bar-preset[data-skin="monolith"] .bar-device-volume .bar-device-icon {
+  color: color-mix(in oklab, var(--bar-accent) 82%, var(--bar-ink));
+}
+.bar-preset[data-skin="monolith"] :is(.bar-device-unit, .bar-system-value > :last-child) {
+  color: var(--bar-ink-muted);
+}
+.workspace-bar[data-skin="monolith"] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget) {
+  border-radius: min(6px, var(--preset-radius));
+}
+.workspace-bar[data-skin="monolith"][data-hover] .bar-cap [data-panel-trigger]:not(.bar-workspace):hover,
+.workspace-bar[data-skin="monolith"] .bar-cap [data-panel-trigger]:not(.bar-workspace)[aria-expanded="true"] {
+  background: color-mix(in oklab, var(--bar-accent) 16%, transparent);
+}
+.bar-preset[data-skin="monolith"] .bar-device-clock[aria-expanded="true"] .bar-device-date + span {
+  color: var(--bar-accent);
+}
+
+/* Native glass rounds all four corners together. Paint the tab in CSS. */
+.workspace-bar.bar-preset[data-skin="monolith"] .bar-preset-zone > .bar-preset-workspaces {
+  box-shadow: inset 0 0 0 1px var(--monolith-edge);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 
 /* The Workspaces tab hangs from the top edge, or rises from the bottom. */
 .workspace-bar.bar-preset[data-skin="monolith"][data-side="top"] .bar-preset-centre > .bar-preset-workspaces {
@@ -114,11 +142,8 @@
 }
 .bar-preset[data-skin="monolith"][data-side][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
   border-color: transparent;
-  background: var(--bar-ink);
-  color: color-mix(in oklab, var(--bar-ink) 4%, #000 96%);
-}
-@media (prefers-color-scheme: light) {
-  .bar-preset[data-skin="monolith"][data-side][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) { color: #fff; }
+  background: var(--bar-accent);
+  color: var(--bar-on-accent);
 }
 .bar-preset[data-skin="monolith"][data-side][data-marker] .bar-slot[aria-current]::before { content: none; }
 .bar-preset[data-skin="monolith"] .bar-workspace[data-showing-elsewhere] { border-color: color-mix(in oklab, var(--bar-ink) 55%, transparent); }
@@ -220,33 +245,35 @@
 .bar-preset[data-skin="ember"] .bar-system-cpu .i { color: var(--ember-rust); }
 .bar-preset[data-skin="ember"] .bar-system-memory .i { color: var(--ember-amber); }
 .bar-preset[data-skin="ember"] .bar-device-volume .bar-device-icon { color: var(--ember-sage); }
-/* A hovered reading turns amber; the one whose panel is open also gets a
-   slanted amber line under it. */
-.bar-preset[data-skin="ember"][data-hover] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):hover,
-.bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"] {
-  background: none;
-  /* The prototype's amber text, which is the warn tone in both appearances. */
-  color: var(--theme-warn);
+.bar-preset[data-skin="ember"] .bar-device-date {
+  color: color-mix(in oklab, var(--bar-accent) 65%, var(--bar-ink));
+  text-transform: uppercase;
 }
-.bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::after {
+.bar-preset[data-skin="ember"] .bar-device-clock { font-weight: 650; }
+.bar-preset[data-skin="ember"] .bar-device-date { font-weight: 500; }
+.workspace-bar.bar-preset[data-skin="ember"] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):is(:hover, [aria-expanded="true"]) {
+  isolation: isolate;
+  background: none;
+}
+.workspace-bar.bar-preset[data-skin="ember"][data-hover] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):hover::before,
+.workspace-bar.bar-preset[data-skin="ember"] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::before {
   position: absolute;
-  inset-inline: 8px;
-  bottom: 4px;
-  height: 2px;
-  background: var(--bar-accent);
+  z-index: -1;
+  opacity: 1;
+  inset: calc(50% - 10px) -2px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--bar-accent) 22%, transparent);
   transform: skewX(var(--ember-skew));
   content: "";
   pointer-events: none;
 }
-.bar-preset[data-skin="ember"]:is([data-side="left"], [data-side="right"]) :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::after {
-  inset-block: 8px;
-  inset-inline: 4px auto;
-  bottom: 8px;
-  width: 2px;
-  height: auto;
-  transform: none;
+.workspace-bar.bar-preset[data-skin="ember"] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::before {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--bar-accent) 65%, transparent);
 }
-.bar-preset[data-skin="ember"] .bar-device-date { color: var(--bar-accent); text-transform: uppercase; }
+.workspace-bar.bar-preset[data-skin="ember"].bar-rail .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):is(:hover, [aria-expanded="true"])::before {
+  inset: 0 4px;
+  transform: skewY(var(--ember-skew));
+}
 
 /* At the top of a notched display the Workspace segment breaks round the
    camera, its halves' slanted ends facing it, 10 pt clear either side. */

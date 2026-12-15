@@ -1,0 +1,51 @@
+.bp-sample {
+  --sample-surface: #101218;
+  --sample-ink: #fff;
+  --sample-inverse: #101218;
+  --sample-accent: var(--accent);
+  --sample-on: var(--on-accent);
+  --sample-ridge: var(--bar-wall-b);
+  --sample-hill: var(--bar-wall-c);
+  --sample-shade: var(--bar-wall-d);
+  display: block;
+  width: 100%;
+  background: linear-gradient(130deg, var(--bar-wall-a), var(--sample-hill));
+  color: var(--sample-ink);
+  font: 600 14px var(--theme-font, var(--bar-ui));
+  text-anchor: middle;
+}
+.bp-sample[data-glass] { --sample-surface: rgb(15 17 24 / var(--sample-tint)); }
+.bp-sample[data-skin] {
+  --sample-surface: var(--theme-dark-surface);
+  --sample-ink: var(--theme-dark-ink);
+  --sample-accent: var(--theme-dark-accent);
+  --sample-on: var(--theme-dark-on-accent);
+  --sample-segment: var(--theme-dark-segment);
+  --sample-high: var(--theme-dark-segment-high);
+  --sample-good: var(--theme-dark-ok);
+  --sample-ridge: color-mix(in oklab, var(--sample-accent) 40%, var(--sample-surface));
+  --sample-hill: color-mix(in oklab, var(--sample-accent) 27%, var(--sample-surface));
+  --sample-shade: color-mix(in oklab, var(--sample-accent) 14%, var(--sample-surface));
+  background: linear-gradient(135deg, var(--sample-accent), var(--sample-hill));
+}
+@media (prefers-color-scheme: light) {
+  .bp-sample[data-glass][data-ink="auto"]:not([data-skin]) {
+    --sample-surface: rgb(255 255 255 / var(--sample-tint));
+    --sample-ink: #101218;
+    --sample-inverse: #fff;
+  }
+  .bp-sample[data-skin] {
+    --sample-surface: var(--theme-light-surface);
+    --sample-ink: var(--theme-light-ink);
+    --sample-accent: var(--theme-light-accent);
+    --sample-on: var(--theme-light-on-accent);
+    --sample-segment: var(--theme-light-segment);
+    --sample-high: var(--theme-light-segment-high);
+    --sample-good: var(--theme-light-ok);
+  }
+}
+.bp-sample:not([data-skin])[data-ink="dark"] {
+  --sample-surface: rgb(255 255 255 / var(--sample-tint));
+  --sample-ink: #101218;
+  --sample-inverse: #fff;
+}

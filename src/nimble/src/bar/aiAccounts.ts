@@ -10,7 +10,8 @@ export const AI_PROVIDERS: { id: AiProviderId; name: string; login: string }[] =
 export const AI_INTERVALS = [1, 2, 5, 10, 15, 30];
 export const AI_DISPLAYS: SegmentOption<AiDisplay>[] = [
   { value: "lowest", label: "Lowest balance" },
-  { value: "byProvider", label: "By provider" },
+  { value: "byProvider", label: "Rings" },
+  { value: "numbers", label: "Numbers" },
 ];
 
 export type AiUsageSettings = { accounts: AiAccount[]; intervalMinutes: number; display: AiDisplay };
@@ -35,7 +36,7 @@ export function aiUsageSettings(value: unknown): AiUsageSettings {
   return {
     accounts,
     intervalMinutes: typeof interval === "number" && AI_INTERVALS.includes(interval) ? interval : 5,
-    display: stored.display === "lowest" ? "lowest" : "byProvider",
+    display: stored.display === "lowest" || stored.display === "numbers" ? stored.display : "byProvider",
   };
 }
 

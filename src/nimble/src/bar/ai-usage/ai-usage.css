@@ -84,7 +84,7 @@
   }
 }
 
-.bar-ai-providers { gap: 8px; }
+.bar-slot.bar-ai-providers { gap: 10px; }
 .bar-ai-provider-balance { display: inline-flex; align-items: center; gap: 3px; }
 .bar-ai-provider-balance[data-state="stale"],
 .bar-ai-provider-balance[data-state="none"] { opacity: 0.6; }
@@ -110,20 +110,16 @@
 /* The ring keeps the 30% and 10% thresholds; behind pace is a pip on the
    ring at the even-pace point and the amber arrow, never an amber ring. */
 .bar-ai-pip { fill: var(--warn, #f4a95c); stroke: none; }
-/* By provider: a thin health bar under each account. */
-.bar-ai-provider-balance { position: relative; }
-.bar-ai-health {
-  position: absolute;
-  inset-inline: 2px;
-  bottom: -3px;
-  height: 2px;
-  border-radius: 1px;
-  background: color-mix(in oklab, var(--bar-ink) 18%, transparent);
-  overflow: hidden;
-}
-.bar-ai-health > i { display: block; height: 100%; background: var(--bar-ink); }
-.bar-ai-provider-balance[data-tone="warn"] .bar-ai-health > i { background: var(--warn); }
-.bar-ai-provider-balance[data-tone="bad"] .bar-ai-health > i { background: var(--bad); }
+.bar-ai-provider-balance { position: relative; --ai-colour: var(--bar-accent, var(--bar-ink)); }
+.bar-ai-provider-balance[data-tone="warn"] { --ai-colour: var(--warn); }
+.bar-ai-provider-balance[data-tone="bad"] { --ai-colour: var(--bad); }
+.bar-ai-emblem { display: grid; place-items: center; }
+.bar-ai-emblem > * { grid-area: 1 / 1; }
+.bar-ai-emblem .bar-ai-ring { width: 21px; height: 21px; }
+.bar-ai-emblem .bar-ai-ring + .bar-ai-mark { width: 12px; height: 12px; }
+[data-skin="ember"] .bar-ai-emblem .bar-ai-ring { width: 18px; height: 18px; }
+[data-skin="ember"] .bar-ai-emblem .bar-ai-ring + .bar-ai-mark { width: 10px; height: 10px; }
+.bar-ai-emblem .bar-ai-arc { stroke-linecap: butt; }
 /* A 429 wait shows a clock, a lost sign-in slashes the mark, and an error
    reads in the bad tone, so none of them looks merely stale. */
 .bar-ai-provider-balance:is([data-state="waiting"], [data-state="signin"], [data-state="error"]) { opacity: 1; }
@@ -160,7 +156,7 @@
 }
 .bar-ai-name { margin-inline-end: 4px; }
 /* Narrow displays and rails keep the reading and drop the extras. */
-.workspace-bar:is(.bar-narrow, .bar-rail, [data-narrow]) :is(.bar-ai-hint, .bar-ai-name, .bar-ai-health) { display: none; }
+.workspace-bar:is(.bar-narrow, .bar-rail, [data-narrow]) :is(.bar-ai-hint, .bar-ai-name) { display: none; }
 .workspace-bar.bar-rail .bar-ai-behind { margin: 0; font-size: 10px; }
 
 /* The +N cue for accounts the bar has no room for. */

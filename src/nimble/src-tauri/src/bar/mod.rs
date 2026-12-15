@@ -25,6 +25,7 @@ mod linux;
 mod macos;
 pub(crate) mod notice;
 pub(crate) mod overview;
+mod palettes;
 pub(crate) mod panels;
 mod park;
 mod placement;
@@ -335,14 +336,14 @@ const FOCUS_EVENT: &str = "bar://focus";
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const RESIGNED_EVENT: &str = "bar://resigned";
 
-pub(crate) fn focus(app: &AppHandle, choose_layout: bool) -> Result<(), String> {
+pub(crate) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    return macos::focus(app, choose_layout);
+    return macos::focus(app, start);
     #[cfg(target_os = "linux")]
-    return session::focus(app, choose_layout);
+    return session::focus(app, start);
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
-        let _ = (app, choose_layout);
+        let _ = (app, start);
         Err(no_keyboard(window::support().shows_bar).into())
     }
 }

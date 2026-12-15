@@ -357,7 +357,7 @@ export function BarFace({
       <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle} data-narrow={display.narrow || undefined}
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
         data-notch={atCamera || undefined} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {!rail && layoutChange}
         {shape.length === "islands"
           ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)
@@ -377,7 +377,7 @@ export function BarFace({
   if (centreWing) {
     return (
       <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {layoutChange}
         <Suspense fallback={null}>
           <CentreWing
@@ -402,7 +402,7 @@ export function BarFace({
   if (rail) {
     return (
       <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         <div className="bar-rail-top" data-panel-owner>
           {sideCapsules(groups.left, "left")}
         </div>
@@ -419,7 +419,7 @@ export function BarFace({
   if (notchTab) {
     return (
       <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {layoutChange}
         {groups.centre.filter((id) => id === "workspaces").map(widget)}
         {barFastFlash}
@@ -432,7 +432,7 @@ export function BarFace({
   if (display.layout === "capsules" || display.layout === "bottom") {
     return (
       <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {layoutChange}
         <div className="bar-leading" data-panel-owner>
           {workspacesLeft && groups.centre.map(widget)}
@@ -451,7 +451,7 @@ export function BarFace({
   }
   return (
     <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-      data-hover={hovering || undefined} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+      data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
       {layoutChange}
       <div className="bar-leading" data-panel-owner>
         {groups.left.map(widget)}

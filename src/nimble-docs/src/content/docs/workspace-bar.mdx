@@ -75,7 +75,7 @@ To go straight to the layout choices, press `⌥ ⇧ T` (`Alt+Shift+T` on Linux)
 
 ## Open readings and controls
 
-Hover over a reading for a quick look, or click it to keep the panel open as you move the pointer away. Click the same reading again or press `Esc` to close it. A bar at the bottom opens its panels upward, and a bar down a side opens them beside it.
+Hover over the current Workspace or **+N** to see the overview. Hover anywhere in a readings capsule for a quick look at the nearest reading, or click it to keep the panel open as you move the pointer away. Click the same reading again or press `Esc` to close it. A bar at the bottom opens its panels upward, and a bar down a side opens them beside it.
 
 | Reading | What you can do |
 | --- | --- |
@@ -87,6 +87,12 @@ Hover over a reading for a quick look, or click it to keep the panel open as you
 | **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months, and **Today** to come back. Weeks start on Monday. |
 | **AI usage** | Check remaining usage by provider and limit, see which limit is closest to running out and when it resets, get a warning when a limit is running out before its reset, and refresh the readings. |
 
+### Open a panel with a shortcut
+
+On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. Turn on window management and make sure the capsule is on the active display. Press the key to open its panel and **Esc** to close it.
+
+You can also bind the commands in your configuration. For example, under `[tiling.shortcuts.direct]`, add `"Alt+Shift+A" = "bar-panel ai"`.
+
 ### Keep the display awake
 
 With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#key-styles), press `⌥ C` (`Alt+C` on Windows and Linux) to keep the display awake. The Scrolling style uses that key for something else, so set your own for **Keep the display awake**. A cup appears on the bar, and the **Battery** panel shows how long you've kept it awake. Click the cup or press the shortcut again to stop. It also stops when you quit Nimble. Change the key in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding).
@@ -95,14 +101,14 @@ With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#key-styles), pre
 
 <p class="only">macOS and Linux</p>
 
-1. Open **Workspaces → Workspace bar**. Under **What shows**, choose **Configure…** beside **AI usage**.
+1. Open **Workspaces → Workspace bar**. Under **What shows**, choose **Choose capsules…**, then **Configure…** beside **AI usage**.
 2. Choose **Add account** and pick an integration. Repeat to track more than one Codex subscription.
 3. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead. Claude, GitHub Copilot and Antigravity use your existing Claude Code, GitHub CLI and Antigravity CLI sign-ins.
-4. Under **Show**, choose **By provider** for one ring per provider, or **Lowest balance** for a single ring with the lowest balance of all. A provider's ring shows its shortest limit, such as a five-hour session, unless another limit has already run out.
+4. Under **Show**, choose **Rings** for a progress ring around each account’s icon, **Numbers** for just the icons and percentages, or **Lowest balance** for a single ring with the lowest balance of all. A provider's ring shows its shortest limit, such as a five-hour session, unless another limit has already run out.
 5. Set **Check every** to 1, 2, 5, 10, 15 or 30 minutes. It starts at 5. Claude is checked at most every 10 minutes.
-6. Choose **Done**.
+6. Choose **Done** to close **AI usage**, then **Done** again to close **What shows**.
 
-These settings apply on every display. Adding your first account turns the **AI usage** capsule on for every display that hasn't turned it off. To hide it on one display, turn off its switch under **What shows** with that display selected.
+These settings apply on every display. Adding your first account turns the **AI usage** capsule on for every display that hasn't turned it off. To hide it on one display, select that display, choose **Choose capsules…** and turn off its switch.
 
 | To track | Nimble needs |
 | --- | --- |
@@ -113,7 +119,7 @@ These settings apply on every display. Adding your first account turns the **AI 
 
 Choose **Configure** beside an account to give it a nickname, pause its checks, see its connection details or remove it. Removing an account stops tracking it and offers **Undo**; it keeps the sign-in, and the profile folder of a Codex account signed in through Nimble. If a Codex sign-in expires, the account shows **Needs sign-in** with **Reconnect** beside it. Any other account that shows **Needs sign-in** needs you to sign in again in its own tool, such as Claude Code or the GitHub CLI.
 
-On the bar, the lowest balance also shows its limit and when it resets, such as **5 h · 2h 10m**; with **Lowest balance**, the provider's name sits beside the ring. An amber **↘** before a reading, and an amber dot on the **Lowest balance** ring, mean the limit shown is running out before it resets. Under **By provider**, a thin bar under each account shows how much is left. A clock means the provider is limiting checks and Nimble is waiting, and a struck-through mark means the account needs signing in again. On a narrow display or down a side, the bar shows the reading alone. Under Monolith and Ember, **By provider** shows up to four accounts, two on a narrow display and one down a side, and **+N** for the rest; the tooltip and the panel list them all.
+**Rings** and **Numbers** show the percentage left on each account. Hover over the capsule for the pace and reset times. **Lowest balance** shows a single ring with the account name and reset time when space allows. A clock means Nimble is waiting to check again. A crossed-out mark means the account needs you to sign in again. Monolith and Ember show up to four accounts, two on a narrow display and one down a side. **+N** counts the remaining accounts. The panel lists them all.
 
 Open the panel to see usage by limit and reset time where available. The top line names the closest limit, such as **Closest · Claude 5 h · 58% left · resets 11:51**. The tick on each meter, under **Even pace**, shows how much you'd have left if you used it evenly until the reset, so a meter that stops short of its tick is running out early. When a limit is behind pace, a note under it says by how much and when it runs out, such as **12% behind pace. Runs out at 11:20, 31 min before the 11:51 reset.** Rings and meters turn amber below 30% left and red below 10%; a meter behind pace turns amber too. Under Ember, a **Closest to its limit** card heads the panel; under Monolith, a one-line banner says when the closest limit is behind pace. Either one takes the place of that limit's note, and every other limit behind pace keeps its own. A **Stale** reading says how old it is, and a provider that is limiting checks shows **Waiting · 429** with when Nimble checks again. An account whose sign-in has expired shows **Needs sign-in** with **Open Workspace bar page ↗** to reconnect it. A reading shows as **Stale** when the last check failed or it's more than 15 minutes old. Use **Refresh** to check now; Claude needs two minutes between checks. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
 
@@ -139,7 +145,7 @@ When the bar can show Bench progress, the notch expands to show which [Bench](/n
 
 A theme is a finished look for the bar: its shape, colours, type, motion and where each capsule sits. Each display has its own. Open **Workspaces → Workspace bar** to see your displays where they sit, each drawing its bar with its windows tiled around it and the name of its theme underneath. With more than one display, select one on the map to change it.
 
-Choose a theme under **Theme** and the display uses it at once. A message says what changed, with **Undo**. Each tile draws the theme on the selected display, notch included. Earlier versions called themes presets; every display keeps the one it had.
+Choose a theme under **Theme** and the display uses it at once. **Undo**, beside **Position**, steps back through your theme and position changes on that display, one at a time, until you leave the page. Each tile shows sample Workspace numbers and the current Workspace marker. The small diagram beside the name shows where the bar sits on your display, including the notch. Point to a theme to preview it on the display map without changing your settings. Earlier versions called themes presets; every display keeps the one it had.
 
 | Theme | What you see | Positions | Shows at first |
 | --- | --- | --- | --- |
@@ -153,6 +159,10 @@ Choose a theme under **Theme** and the display uses it at once. A message says w
 | **Ember** | A solid warm strip, 28 pt high, with its capsules on slanted segments in a monospaced face. The front app leads, the Workspaces sit in the middle, the current one a glowing amber block, and each reading has its own colour. At the top of a display with a notch, the Workspace segment breaks round the camera. Down a side, a 44 pt column. | Top, Bottom, Left, Right | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
 
 Monolith and Ember follow your system's light or dark appearance. Their panels, Bench progress and layout notices take the theme's look too: Monolith's smoked glass under a black collar, and Ember's warm panels with an amber header and slanted meters.
+
+Choose **Monolith** or **Ember** to see **Colour palette** below the themes. Each swatch shows dark and light colours side by side. Monolith offers Lagoon, Iris, Glacier, Orchid and Lichen. Ember offers Saffron, Garnet, Copper, Juniper, Damson and Carbon. Carbon keeps the bar and panels black even when your system uses light mode. Choose **Original** to restore that theme’s colours.
+
+Nimble remembers a palette for each theme across displays. The last palette you choose sets the window focus colour. To override individual colours, [set your own colours](/nimble/config-files/#bar-colours-and-window-focus) for light and dark appearances. The shared accent also colours the focused window’s border when highlighting is on.
 
 Each theme moves its own way. Nimble's capsules drop in one after another as its sleeve unrolls. Strip fades in, Card rises from its edge, Islands spread out from the middle, Pill grows from its centre, Rail slides in from its edge, Monolith drops in like Nimble and Ember's amber block snaps into place. When your system asks for less motion, the bar doesn't animate.
 
@@ -176,14 +186,14 @@ Nimble at the top wraps the notch: the Workspaces sit in a black sleeve round th
 
 ### What shows
 
-**What shows** lists the capsules for the selected display, grouped by where the preset puts them: **Left**, **Middle** and **Right** for a bar along the top or bottom, **Top**, **Middle** and **Bottom** for a Rail, **Tab at the top** and **Down the side** for Nimble on a side, and **In the pill** for the Pill.
+**What shows** names the capsules on the selected display. Choose **Choose capsules…** to change them in a dialog, where they are grouped by place: **Left**, **Centre** and **Right** for a bar along the top or bottom, **Top**, **Middle** and **Bottom** for a Rail, and **Tab at the top**, **Top** and **Bottom** for Nimble on a side.
 
 - Turn a capsule's switch on or off to show or hide it on this display.
-- Drag a capsule's handle to move it within its group, or focus the handle and press the `↑` or `↓` arrow key. The preset decides which group a capsule is in.
+- Drag a capsule's handle to move it within its group or to another one. You can also click the handle to choose where it goes, or focus it and press the arrow keys.
 - **AI usage** says **Uses the network**, and **Configure…** beside it opens its [settings](#set-up-ai-usage).
-- When the list differs from the preset's own, a button such as **Use Strip's capsules** puts it back.
+- When the list differs from the preset's own, a button such as **Use Strip's capsules** puts it back, and then offers **Undo**.
 
-Until you change a display's list, it shows what each preset shows at first. Once you change it, the display keeps it when you choose another preset: the capsules you turned on or off stay that way, in the order you gave them, and the new preset decides their groups.
+Each theme keeps its own list on each display. Until you change a list, the display shows what the theme shows at first. When you come back to a theme, your changes to its list are still there.
 
 ### Your own themes
 

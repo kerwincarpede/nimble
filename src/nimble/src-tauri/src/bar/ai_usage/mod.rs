@@ -165,6 +165,7 @@ pub enum AiUsageDisplay {
     Lowest,
     #[default]
     ByProvider,
+    Numbers,
 }
 
 const WIDGET: &str = "ai";

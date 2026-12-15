@@ -176,6 +176,7 @@ An entry's full ID is its group followed by the ending above, such as `launchers
 
 Use these in key bindings under `[tiling.shortcuts]`:
 
+- `bar-panel` opens a capsule on macOS, X11 and GNOME. Follow it with `ai`, `cpu`, `memory`, `battery`, `volume`, `clock` or `overview`.
 - `choose-layout` opens the layout picker on macOS, Linux with X11 and GNOME. On Windows, Sway, KDE Plasma and Hyprland it reports that the bar can't take the keyboard.
 - `toggle-layout` switches the focused group between Tiles and Accordion. It leaves Scrolling and Zones alone.
 - `cycle-layout` moves the current Workspace to the next layout in `cycleLayouts`.
@@ -190,6 +191,28 @@ layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 ```
 
 `style` is `"drop"`, `"bar"` or `"all"`, which shows all four layouts. `stayMs` is 500 to 5000.
+
+## Bar colours and window focus
+
+In `settings.toml`, set colours for Monolith, Ember and any preset that uses either skin. Each colour replaces the same one in the preset. Use six hex digits after `#`.
+
+```toml
+[settings.bar.theme.dark]
+accent = "#73e5cf"
+surface = "#121e29"
+panel = "#162432"
+
+[settings.bar.theme.light]
+accent = "#913951"
+surface = "#f9e6de"
+segment = "#f1d7cc"
+segmentHigh = "#eec7bd"
+panel = "#fff5ee"
+```
+
+The shared `accent` also sets the window focus colour across displays when highlighting is on. Remove it from either table to use your highlight setting in that appearance. A colour in a preset file alone stays local to that preset.
+
+The selected Workspace, charts and meters use the accent. Nimble chooses black or white text over it. Set `onAccent`, `chart` or `meter` to choose your own. You can also set `ink`, `inkMuted`, `line`, `track`, `fill`, `pace`, `ok`, `warn` and `bad`.
 
 ## Bar presets
 
@@ -241,7 +264,7 @@ effects = "slide"
 | `skin` | Draws a shipped theme's colours, type and segments over the file's bars: `"monolith"` or `"ember"`. Both follow the system's light or dark appearance. Leave it out, or give a value Nimble doesn't know, for the look alone. |
 | `wallpaper` | The theme wallpaper the file was made for, such as `"ember-dusk"` |
 | `panelR`, `panelBlur` | The panels' corner radius and blur, in hundredths: `panelBlur = 2800` is 28 pt. `0` keeps the theme's blur |
-| `[style.dark]`, `[style.light]` | Colours that replace the theme's dark or light palette: `surface`, `segment`, `segmentHigh`, `ink`, `inkMuted`, `accent`, `onAccent`, `ok`, `warn`, `bad` and `panel`, each a hex colour or an `rgb()`, `hsl()`, `oklch()` or `oklab()` value. Nimble ignores other names and values. |
+| `[style.dark]`, `[style.light]` | Colours that replace the theme's dark or light palette: `surface`, `segment`, `segmentHigh`, `ink`, `inkMuted`, `accent`, `onAccent`, `ok`, `warn`, `bad`, `panel`, `line`, `track`, `fill`, `chart`, `meter` and `pace`, each a hex colour or an `rgb()`, `hsl()`, `oklch()` or `oklab()` value. Nimble ignores other names and values. |
 
 A theme's size on each edge comes from the file's `[[bars]]`: `thickness`, `margin` and `radius`. For example, a file that draws Ember down the left with a brighter amber:
 
@@ -297,7 +320,7 @@ AI usage settings live under `[settings.aiUsage]` and apply on every display:
 
 ```toml
 [settings.aiUsage]
-display = "byProvider"   # or "lowest"
+display = "byProvider"   # Rings. Use "numbers" or "lowest" for the other views.
 intervalMinutes = 5      # 1, 2, 5, 10, 15 or 30
 ```
 

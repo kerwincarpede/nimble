@@ -15,6 +15,7 @@
   display: flex;
   gap: 8px;
   overflow-x: auto;
+  scrollbar-width: none;
   padding: 3px 3px 5px;
   scroll-snap-type: inline proximity;
 }
@@ -37,15 +38,27 @@
 
 .bar-overview-card:hover { background: var(--p-fill-2); }
 
-.bar-overview-card[data-empty] {
-  border-style: dashed;
+.bar-overview-card[data-empty] .bar-overview-thumbnail {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--p-line);
+  display: grid;
+  place-items: center;
+}
+
+.bar-overview-card[data-empty] .bar-overview-thumbnail::after {
+  content: "";
+  width: 26px;
+  height: 17px;
+  border: 1px dashed var(--p-ink-2);
+  border-radius: 3px;
+  opacity: .65;
 }
 
 .bar-overview-card[aria-current] {
   border-color: var(--p-accent);
 }
 
-.bar-overview-card:focus {
+.bar-overview-card:focus-visible {
   outline: 2px solid var(--p-ink);
   outline-offset: 1px;
 }

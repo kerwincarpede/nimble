@@ -3715,6 +3715,11 @@ fn x11_bar_workspaces() -> Result<(), String> {
     let towards = if first.x < second.x { "right" } else { "left" };
     nimble.cli(&["focus", towards])?;
     expect_returned(&system, &mut nimble, &title(2), "a window shortcut")?;
+    nimble.cli(&["bar-panel", "clock"])?;
+    part_point(&mut nimble, "capsules", CLOCK_PANEL)?;
+    expect_keys(&system, BAR, "the clock shortcut opens a keyboard panel")?;
+    system.focus(&title(2))?;
+    part_gone(&mut nimble, "capsules", CLOCK_PANEL)?;
     nimble.cli(&["bar-focus"])?;
     expect_keys(&system, BAR, "the bar takes the keyboard when asked")?;
     part_point(&mut nimble, "capsules", ".bar-slot:focus")?;

@@ -2331,6 +2331,11 @@
     "style": "drop"
   },
   "menuBarAutoHide": true,
+  "palettes": {
+    "ember": "",
+    "focus": "",
+    "monolith": ""
+  },
   "presetProblems": [],
   "presets": [
     {

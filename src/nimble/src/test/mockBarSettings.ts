@@ -114,6 +114,7 @@ export interface FakeBarSettings {
   enabled: boolean;
   menuBarAutoHide: boolean;
   topOnly: boolean;
+  palettes?: BarSettingsStatus["palettes"];
   layoutNotice: LayoutNoticeSettings;
   rules: Record<DisplayKind, { preset: string; position: BarPosition }>;
   displays: FakeDisplay[];
@@ -139,7 +140,12 @@ function fileStyle(file: FakePresetFile): FakeStyle {
 }
 
 function stylesOf(setup: FakeBarSettings): FakeStyle[] {
-  return [...Object.values(STYLES), ...(setup.files ?? []).map(fileStyle)];
+  const themed = (["monolith", "ember"] as const).map((skin) => ({
+    ...STYLES.card,
+    summary: { ...STYLES.card.summary, id: skin, name: skin === "monolith" ? "Monolith" : "Ember" },
+    look: { skin },
+  }));
+  return [...Object.values(STYLES), ...themed, ...(setup.files ?? []).map(fileStyle)];
 }
 
 function styleOf(setup: FakeBarSettings, id: string): FakeStyle | undefined {
@@ -351,6 +357,7 @@ export function barStatus(setup: FakeBarSettings): FakeBarStatus {
   return {
     enabled: setup.enabled,
     menuBarAutoHide: setup.menuBarAutoHide,
+    palettes: setup.palettes,
     layoutNotice: setup.layoutNotice,
     topOnly: setup.topOnly,
     presets: stylesOf(setup).map(({ summary }) => setup.topOnly ? {
@@ -367,6 +374,7 @@ export function barStatus(setup: FakeBarSettings): FakeBarStatus {
 export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequest): FakeBarSettings {
   let next = { ...setup };
   if (request.enabled !== undefined) next.enabled = request.enabled;
+  if (request.palette) next.palettes = { monolith: "", ember: "", ...setup.palettes, [request.palette.skin]: request.palette.name, focus: request.palette.skin };
   if (request.layoutNotice) next.layoutNotice = request.layoutNotice;
   if (request.forget) next.kept = next.kept.filter((id) => id !== request.forget);
   const change = (id: string, edit: (display: FakeDisplay) => FakeDisplay) => {

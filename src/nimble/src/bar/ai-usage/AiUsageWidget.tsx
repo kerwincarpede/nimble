@@ -55,7 +55,7 @@ function ProviderBalances({ balances, providers, expanded, most, onClick }: {
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
   const byId = new Map(providers.map((provider) => [provider.id, provider]));
-  const lowest = lowestAccount(balances);
+  const rings = useContext(AiDisplayContext) === "byProvider";
   const paces = new Map(balances.map((balance) => {
     const provider = byId.get(balance.id);
     return [balance.id, provider ? shownPace(provider) : null] as const;
@@ -76,10 +76,17 @@ function ProviderBalances({ balances, providers, expanded, most, onClick }: {
         return (
           <span key={balance.id} className="bar-ai-provider-balance" data-provider={balance.provider ?? balance.id} data-account={balance.id}
             data-state={states.get(balance.id)} data-tone={balance.tone} data-behind={behind || undefined}>
-            <ProviderMark id={balance.provider ?? balance.id} name={balance.name} />
-            <span className="bar-ai-value" aria-hidden="true">{behind && <Behind />}{balance.percent === null ? "—" : `${balance.percent}%`}</span>
-            {lowest?.id === balance.id && pace && <Hint limit={pace.limit} />}
-            {balance.percent !== null && <span className="bar-ai-health" aria-hidden="true"><i style={{ inlineSize: `${balance.percent}%` }} /></span>}
+            <span className="bar-ai-emblem">
+              {rings && balance.percent !== null && (
+                <svg className="bar-ai-ring" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle className="bar-ai-track" cx="12" cy="12" r="10.5" />
+                  <circle className="bar-ai-arc" cx="12" cy="12" r="10.5" pathLength="100"
+                    strokeDasharray={`${balance.percent} 100`} />
+                </svg>
+              )}
+              <ProviderMark id={balance.provider ?? balance.id} name={balance.name} />
+            </span>
+            <span className="bar-ai-value" aria-hidden="true">{balance.percent === null ? "—" : `${balance.percent}%`}</span>
           </span>
         );
       })}
@@ -97,7 +104,7 @@ export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = Infi
   const summary = useContext(AiSummaryContext);
   const display = useContext(AiDisplayContext);
   const providers = useContext(AiUsagePanelContext)?.providers ?? [];
-  if (display === "byProvider" && summary && summary.balances.length > 0) {
+  if (display !== "lowest" && summary && summary.balances.length > 0) {
     return <ProviderBalances balances={summary.balances} providers={providers} expanded={expanded} most={most} onClick={onClick} />;
   }
   const percent = summary?.percent ?? null;

@@ -20,7 +20,7 @@ import { themeOf } from "./themes/themes";
 import { useGlass } from "./glass";
 import { closeIntoCapsule, useMarkerGlide } from "./barMotion";
 import { partsKey, useDrawnParts } from "./parts";
-import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel } from "./hover";
+import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, panelTriggerFor } from "./hover";
 import "./bar.css";
 import "./themes/themes.css";
 import "./themes/theme-panels.css";
@@ -156,20 +156,20 @@ function Bar() {
     if (openedByHover.current && openPanel.current) scheduleHover("close", HOVER_CLOSE_MS, closeOnLeave);
     else cancelHover();
   };
-  const hoverMoved = (target: EventTarget | null) => {
+  const hoverMoved = ({ target, clientX, clientY }: React.PointerEvent) => {
     if (keyboard) return;
     if (target instanceof Element && target.closest(".bar-panel")) {
       cancelHover();
       return;
     }
-    const reading = hoverPanel(target);
+    const reading = hoverPanel(target, clientX, clientY);
     const open = openPanel.current;
     if (!reading) {
       leaveForHover();
       return;
     }
     if (open?.id === reading.id) cancelHover();
-    else if (open?.id !== "overview") {
+    else if (!open || openedByHover.current) {
       scheduleHover(`open:${reading.id}`, open ? HOVER_SWITCH_MS : HOVER_OPEN_MS, () => openOnHover(reading.id, reading.trigger));
     }
   };
@@ -180,7 +180,7 @@ function Bar() {
   });
   const pointerMoved = (event: React.PointerEvent) => {
     if (!hovering) setPointerSession(panelSession);
-    if (!event.buttons) hoverMoved(event.target);
+    if (!event.buttons && event.pointerType !== "touch") hoverMoved(event);
   };
   const pointerLeft = () => {
     setPointerSession(undefined);
@@ -367,6 +367,13 @@ function Bar() {
         if (openPanel.current?.id !== "overview") trigger.click();
         setFocusLayout(true);
         bar.current?.querySelector<HTMLButtonElement>(".bar-overview-layout-options [aria-pressed='true']")?.focus();
+        return;
+      }
+      if (payload && payload !== "first" && payload !== "last") {
+        const trigger = bar.current && panelTriggerFor(bar.current, payload);
+        if (!trigger) return leave();
+        trigger.focus({ preventScroll: true });
+        trigger.click();
         return;
       }
       if (document.activeElement?.closest(".bar-panel")) return;

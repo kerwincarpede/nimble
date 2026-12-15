@@ -15,8 +15,8 @@
 .bar-centre .bar-slot:active { transform: scale(.94); }
 
 :is(.bar-capsules, .bar-preset) .bar-panel {
-  --panel-duration: var(--motion-base);
-  --panel-ease: var(--motion-spring, var(--motion-ease));
+  --panel-duration: var(--motion-fast);
+  --panel-ease: var(--motion-ease);
   border-radius: var(--panel-r, 16px);
 }
 
@@ -26,23 +26,19 @@
 .bar-preset[data-side="right"][data-open="grow"] .bar-panel { animation-name: bar-panel-from-capsule-left; }
 
 @keyframes bar-panel-from-capsule {
-  from {
-    opacity: 0;
-    transform: scale(.9);
-    clip-path: inset(0 0 70% 0 round var(--panel-r, 16px));
-  }
+  from { opacity: 0; transform: translateY(-6px) scale(.985); }
 }
 
 @keyframes bar-panel-from-capsule-up {
-  from { opacity: 0; transform: scale(.9); clip-path: inset(70% 0 0 0 round var(--panel-r, 16px)); }
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
 }
 
 @keyframes bar-panel-from-capsule-right {
-  from { opacity: 0; transform: scale(.9); clip-path: inset(0 70% 0 0 round var(--panel-r, 16px)); }
+  from { opacity: 0; transform: translateX(-6px) scale(.985); }
 }
 
 @keyframes bar-panel-from-capsule-left {
-  from { opacity: 0; transform: scale(.9); clip-path: inset(0 0 0 70% round var(--panel-r, 16px)); }
+  from { opacity: 0; transform: translateX(6px) scale(.985); }
 }
 
 /* Reduce motion makes every change on every bar instant: Nimble's capsules

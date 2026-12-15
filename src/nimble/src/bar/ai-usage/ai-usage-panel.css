@@ -306,7 +306,8 @@
 .bar-ai-hero[data-tone="warn"] .bar-ai-hero-value, .bar-ai-hero[data-behind] .bar-ai-hero-value { color: var(--p-warn); }
 .bar-ai-hero[data-tone="bad"] .bar-ai-hero-value { color: var(--p-bad); }
 .bar-ai-hero > .bar-ai-meter { grid-column: 1 / -1; }
-.bar-ai-hero[data-behind] .bar-ai-fill { background: var(--p-warn); }
+.bar-ai-hero:is([data-tone="warn"], [data-behind]) .bar-ai-fill { background: var(--p-warn); }
+.bar-ai-hero[data-tone="bad"] .bar-ai-fill { background: var(--p-bad); }
 .bar-ai-hero-note { grid-column: 1 / -1; color: var(--p-ink-2); font-size: 12px; }
 .bar-ai-hero[data-behind] .bar-ai-hero-note { color: var(--p-warn); }
 .bar-ai-key { display: grid; gap: 4px; margin: 0; color: var(--p-ink-2); font-size: 11px; }

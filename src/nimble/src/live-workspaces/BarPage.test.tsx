@@ -36,7 +36,12 @@ function open(start: Page = { kind: "bar" }, host: Host = MAC) {
 }
 
 const presets = (name: string) => screen.findByRole("radiogroup", { name: `Theme for ${name}` });
-const capsules = (name: string) => screen.findByRole("group", { name: `What shows on ${name}` });
+const capsules = async (name: string) => {
+  await presets(name);
+  if (!screen.queryByRole("dialog", { name: "What shows" })) await userEvent.click(screen.getByRole("button", { name: "Choose capsules…" }));
+  return screen.findByRole("group", { name: `What shows on ${name}` });
+};
+const closeCapsules = () => userEvent.click(within(screen.getByRole("dialog", { name: "What shows" })).getByRole("button", { name: "Done" }));
 const column = (shows: HTMLElement, name: string) => within(shows).getByRole("list", { name });
 const names = (list: HTMLElement) => within(list).getAllByRole("switch").map((control) => control.getAttribute("aria-label")!.replace(/^Show (.+) on .+$/, "$1"));
 const saved = (bar: ReturnType<typeof mockBarSettings>) => (bar.setup().displays.find(({ widgets }) => widgets)?.widgets ?? [])
@@ -155,13 +160,31 @@ describe("the Workspace bar page", () => {
     expect(await screen.findByText(`${STUDIO.name} uses the default again.`)).toBeInTheDocument();
   });
 
+  it("remembers a palette for each theme and restores the original colours", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    const view = open();
+    const group = await presets(MACBOOK.name);
+    await user.click(within(group).getByRole("radio", { name: "Monolith" }));
+    const picker = await screen.findByRole("radiogroup", { name: "Monolith palette" });
+    expect(within(picker).getAllByRole("radio")).toHaveLength(6);
+    await user.click(within(picker).getByRole("radio", { name: "Lagoon" }));
+    await user.click(within(group).getByRole("radio", { name: "Ember" }));
+    await user.click(await screen.findByRole("radio", { name: "Saffron" }));
+    await waitFor(() => expect(bar.setup().palettes).toEqual({ monolith: "Lagoon", ember: "Saffron", focus: "ember" }));
+    await reopen(view);
+    expect(await screen.findByRole("radio", { name: "Saffron" })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "Original" }));
+    await waitFor(() => expect(bar.setup().palettes?.ember).toBe(""));
+  });
+
   it("shows every shipped preset with its line, and Card, Islands and Pill at the top or bottom", async () => {
     const user = userEvent.setup();
     const { bar } = backend(ownerSetup());
     open({ kind: "bar", display: HISENSE.id });
     const group = await presets(HISENSE.name);
     const tiles = within(group).getAllByRole("radio").filter((radio) => !radio.textContent?.startsWith("Use the default"));
-    expect(tiles.map((tile) => tile.getAttribute("aria-label"))).toEqual(["Nimble", "Strip", "Card", "Islands", "Pill", "Rail"]);
+    expect(tiles.map((tile) => tile.getAttribute("aria-label"))).toEqual(["Nimble", "Strip", "Card", "Islands", "Pill", "Rail", "Monolith", "Ember"]);
     expect(within(group).getByRole("radio", { name: "Card" })).toHaveAccessibleDescription("One floating glass card");
     expect(within(group).getByRole("radio", { name: "Pill" })).toHaveAccessibleDescription("One small pill");
     expect(within(group).getByRole("radio", { name: "Islands" })).toHaveAccessibleDescription("Three glass islands");
@@ -281,7 +304,10 @@ describe("the Workspace bar page", () => {
     expect(within(await capsules(MACBOOK.name)).getByRole("switch", { name: `Show CPU on ${MACBOOK.name}` })).not.toBeChecked();
     await user.click(screen.getByRole("button", { name: "Use Nimble’s capsules" }));
     await waitFor(() => expect(bar.setup().displays[0].widgets).toBeUndefined());
-    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    expect(undo).toHaveFocus();
+    expect(screen.getByText(`${MACBOOK.name} shows Nimble’s capsules again.`)).toBeInTheDocument();
+    await user.click(undo);
     await waitFor(() => expect(bar.setup().displays[0].widgets?.find(({ id }) => id === "cpu")).toEqual({ id: "cpu", enabled: false, zone: "end" }));
   });
 
@@ -435,10 +461,12 @@ describe("the Workspace bar page", () => {
     await user.keyboard("{ArrowLeft}{ArrowLeft}");
     await waitFor(() => expect(bar.setup().displays[1].shows?.strip?.find(({ id }) => id === "clock")?.zone).toBe("start"));
     expect(bar.setup().displays[1].widgets).toBeUndefined();
+    await closeCapsules();
     await user.click(within(group).getByRole("radio", { name: "Nimble" }));
-    await waitFor(() => expect(names(column(shows, "Right"))).toContain("Clock"));
+    await waitFor(async () => expect(names(column(await capsules(HISENSE.name), "Right"))).toContain("Clock"));
+    await closeCapsules();
     await user.click(within(group).getByRole("radio", { name: "Strip" }));
-    await waitFor(() => expect(names(column(shows, "Left"))).toContain("Clock"));
+    await waitFor(async () => expect(names(column(await capsules(HISENSE.name), "Left"))).toContain("Clock"));
   });
 
   it("brings back the previous preset with its own capsules when a choice is undone", async () => {
@@ -451,10 +479,92 @@ describe("the Workspace bar page", () => {
     const shows = await capsules(MACBOOK.name);
     await waitFor(() => expect(within(shows).getAllByRole("switch").filter((control) => (control as HTMLInputElement).checked || control.getAttribute("aria-checked") === "true")
       .map((control) => control.getAttribute("aria-label"))).toEqual(["Workspaces", "Clock", "AI usage"].map((name) => `Show ${name} on ${MACBOOK.name}`)));
+    await closeCapsules();
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(bar.setup().displays[0].own?.preset).toBe("nimble"));
     expect(bar.setup().displays[0].widgets).toEqual(MACBOOK.widgets);
-    await waitFor(() => expect(names(column(shows, "Right"))).toEqual(["CPU", "Memory", "Battery", "Volume", "Clock"]));
+    const restored = await capsules(MACBOOK.name);
+    await waitFor(() => expect(names(column(restored, "Right"))).toEqual(["CPU", "Memory", "Battery", "Volume", "Clock"]));
+  });
+
+  it("steps back through the themes you browsed without stacking messages", async () => {
+    const user = userEvent.setup();
+    const { bar } = backend(ownerSetup());
+    open({ kind: "bar", display: HISENSE.id });
+    const group = await presets(HISENSE.name);
+    const card = screen.getByRole("region", { name: "Theme" });
+    const own = () => bar.setup().displays.find(({ id }) => id === HISENSE.id)?.own?.preset;
+    expect(within(card).queryByRole("button", { name: "Undo" })).toBeNull();
+    for (const name of ["Islands", "Pill", "Monolith"]) await user.click(within(group).getByRole("radio", { name }));
+    await waitFor(() => expect(own()).toBe("monolith"));
+    expect(screen.getAllByText(/^HISENSE uses /)).toHaveLength(1);
+    expect(within(card).getByRole("status")).toHaveTextContent(`${HISENSE.name} uses Monolith.`);
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(own()).toBe("pill"));
+    await user.click(within(card).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(own()).toBe("islands"));
+    await user.click(within(card).getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(own()).toBeUndefined());
+    expect(within(card).queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(card).toHaveFocus();
+  });
+
+  it("offers Undo only on the display that changed", async () => {
+    const user = userEvent.setup();
+    backend(ownerSetup());
+    open({ kind: "bar", display: HISENSE.id });
+    await user.click(within(await presets(HISENSE.name)).getByRole("radio", { name: "Strip" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `${MACBOOK.name}, main display` }));
+    await presets(MACBOOK.name);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: HISENSE.name }));
+    await presets(HISENSE.name);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("still reports a theme that couldn't be saved, with nothing to undo", async () => {
+    const user = userEvent.setup();
+    const { handler } = mockBarSettings(ownerSetup());
+    mockCommands({
+      live_workspace_request: () => ({
+        folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
+        workspaces: [], tiling: { layout: "tiles" }, leaderKeys: [],
+        status: { ownership: "manager", enabled: true, permission: true, displays: mapDisplays(ownerSetup()) },
+      }),
+      bar_settings: (request) => {
+        if (request.display) throw "settings.toml can’t be saved.";
+        return handler(request);
+      },
+      runtime_request: () => ({ revision: "r1" }) as never,
+      ai_usage: () => usage(),
+    });
+    open({ kind: "bar", display: HISENSE.id });
+    await user.click(within(await presets(HISENSE.name)).getByRole("radio", { name: "Strip" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("settings.toml can’t be saved.");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
+    expect(screen.queryByText(`${HISENSE.name} uses Strip.`)).toBeNull();
+  });
+
+  it("sums up the capsules by side and opens them in a dialog that hands focus back", async () => {
+    const user = userEvent.setup();
+    backend(ownerSetup());
+    open();
+    await presets(MACBOOK.name);
+    const card = screen.getByRole("region", { name: "What shows" });
+    expect(within(card).queryByRole("switch")).toBeNull();
+    expect(within(card).getAllByRole("term").map((term) => term.textContent)).toEqual(["Left", "At the notch", "Right"]);
+    expect(within(card).getAllByRole("definition").map((shown) => shown.textContent)).toEqual(
+      ["Front app, AI usage", "Workspaces", "CPU, Memory, Battery, Volume, Clock"]);
+    const choose = within(card).getByRole("button", { name: "Choose capsules…" });
+    await user.click(choose);
+    const dialog = screen.getByRole("dialog", { name: "What shows" });
+    await user.click(within(dialog).getByRole("switch", { name: `Show Workspaces on ${MACBOOK.name}` }));
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(choose).toHaveFocus();
+    expect(within(card).getAllByRole("definition")[1]).toHaveTextContent("Nothing");
   });
 
   it("stacks Preset, What shows and Layout changes in one column, with no cards side by side", async () => {
@@ -480,7 +590,8 @@ describe("the Workspace bar page", () => {
     expect(within(dialog).getByRole("combobox", { name: "Check every" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Add account" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "AI usage" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "What shows" })).toBeInTheDocument();
     expect(configure).toHaveFocus();
   });
 
@@ -491,8 +602,8 @@ describe("the Workspace bar page", () => {
     expect(button).toHaveTextContent("Configure…");
     view.unmount();
     const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!;
-    Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 240 });
-    vi.stubGlobal("ResizeObserver", class { constructor(private run: (entries: unknown[]) => void) {} observe(target: Element) { this.run([{ target, contentRect: { width: 240, height: 100 } }]); } unobserve() {} disconnect() {} });
+    Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 308 });
+    vi.stubGlobal("ResizeObserver", class { constructor(private run: (entries: unknown[]) => void) {} observe(target: Element) { this.run([{ target, contentRect: { width: 308, height: 100 } }]); } unobserve() {} disconnect() {} });
     try {
       open();
       const gear = await within(await capsules(MACBOOK.name)).findByRole("button", { name: "Configure AI usage" });
@@ -540,6 +651,7 @@ describe("the Workspace bar page", () => {
     expect(bar.requests.filter((request) => request.layoutNotice?.stayMs !== undefined && request.layoutNotice.stayMs !== 1500)).toHaveLength(1);
     await user.click(screen.getByRole("switch", { name: "Show layout changes" }));
     await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "Style" })).toBeNull());
+    expect(screen.getByText("Show the new layout at the notch when a Workspace changes layout.")).toBeInTheDocument();
     expect(bar.setup().layoutNotice.enabled).toBe(false);
   });
 
