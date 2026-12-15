@@ -28,6 +28,8 @@ export interface BarDisplay {
   /** The resolved preset ID. */
   barPreset?: string;
   fallback?: string;
+  /** The bar draws a notch at the top of a display without one; the notch sizes describe it. */
+  drawnNotch?: boolean;
 }
 
 export interface BarShape {
@@ -172,6 +174,7 @@ export function barPanelOpen(id: BarPanelId, hover = false): Promise<void> {
 }
 
 export const BAR_POINTER_LEFT_EVENT = "bar://pointer-left";
+export const BAR_POINTER_EVENT = "bar://pointer";
 
 export function barPanelClose(): Promise<void> {
   return invoke("bar_panel_close");
@@ -312,6 +315,8 @@ export interface PaletteChange {
 
 export interface BarSettingsStatus {
   palettes?: PaletteChoices;
+  /** The focus highlight's opacity for each theme, defaults included. */
+  focusOpacity?: { monolith: number; ember: number };
   enabled: boolean;
   menuBarAutoHide: boolean;
   layoutNotice: LayoutNoticeSettings;
@@ -360,7 +365,6 @@ export interface BarDisplayUsing {
   side: BarSide;
   /** False while the display follows its kind's default. */
   explicit: boolean;
-  arrangement?: "full" | "centre-wing";
 }
 
 export interface WhatShows {
@@ -402,6 +406,8 @@ export interface BarDisplayStatus {
   bars: BarPreview[];
   /** By preset ID: the bars this display would show with that preset. */
   previews: Record<string, BarPreview[]>;
+  /** The bar draws a notch at the top of this display; always false where the display has a real one. */
+  drawnNotch: boolean;
 }
 
 export interface BarDisplayRequest {
@@ -409,16 +415,21 @@ export interface BarDisplayRequest {
   /** A preset ID, or "" to use the default again. */
   preset?: string;
   position?: BarPosition;
-  /** Brings back a Nimble layout saved before presets, as Undo does; clears the preset and position. */
-  layout?: "full" | "centre-wing";
   /** The whole list in order; a capsule without a zone keeps the preset's own place. */
   widgets?: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[];
   /** Clears the list, so the preset's default capsules apply. */
   resetWidgets?: boolean;
+  drawnNotch?: boolean;
+}
+
+export interface FocusOpacityChange {
+  skin: "monolith" | "ember";
+  opacity: number;
 }
 
 export interface BarSettingsRequest {
   palette?: PaletteChange;
+  focusOpacity?: FocusOpacityChange;
   enabled?: boolean;
   openMenuBarSettings?: boolean;
   layoutNotice?: LayoutNoticeSettings;

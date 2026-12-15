@@ -110,9 +110,9 @@ it.each([
 });
 
 it.each([
-  [false, "Now: Tiles (default)", false],
-  [true, "Now: Tiles", true],
-])("labels Ember's layout picker for the current Workspace (override %s)", async (override, status, restore) => {
+  [false, "Default layout", false],
+  [true, "", true],
+])("labels Ember's layout picker for the current Workspace and says when it is the default (override %s)", async (override, status, restore) => {
   mockCommands({ bar_panel_fit: () => null });
   const overview = {
     displays: [{ id: "local", name: "Retina", workspaces: [
@@ -126,6 +126,7 @@ it.each([
   const picker = await screen.findByRole("group", { name: "Layout for Code" });
   expect(within(picker).getByRole("button", { name: "Tiles" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByText("Layout for Code")).toBeInTheDocument();
-  expect(screen.getByRole("status")).toHaveTextContent(status);
+  expect(screen.getByRole("status")).toHaveTextContent(status, { normalizeWhitespace: true });
+  if (!status) expect(screen.getByRole("status")).toBeEmptyDOMElement();
   expect(screen.queryByRole("button", { name: "Use default layout" }) !== null).toBe(restore);
 });

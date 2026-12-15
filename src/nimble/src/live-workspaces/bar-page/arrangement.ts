@@ -6,7 +6,7 @@ export type ZonedDisplay = BarDisplayStatus & { zones?: CapsuleZone[]; whatShows
 export interface Column {
   zone: CapsuleZone;
   label: string;
-  axis: "across" | "down" | "tab";
+  axis: "across" | "down";
   rows: Placed[];
 }
 
@@ -30,21 +30,17 @@ function across(side: BarSide): boolean {
   return side === "top" || side === "bottom";
 }
 
-export function zoneLabel(zone: CapsuleZone, { preset, side, notched }: { preset: string; side: BarSide; notched: boolean }): string {
-  if (preset === "nimble" && !across(side)) return { start: "Top", centre: "Tab at the top", end: "Bottom" }[zone];
+export function zoneLabel(zone: CapsuleZone, side: BarSide): string {
   if (!across(side)) return { start: "Top", centre: "Middle", end: "Bottom" }[zone];
-  return { start: "Left", centre: preset === "nimble" && notched && side === "top" ? "At the notch" : "Centre", end: "Right" }[zone];
+  return { start: "Left", centre: "Centre", end: "Right" }[zone];
 }
 
 export function columnsOf(display: ZonedDisplay, list: Placed[], drawn: CapsuleId[]): Column[] {
-  const { preset, side } = display.using;
-  const zones = zonesHere(display);
-  const tabFirst = preset === "nimble" && !across(side) && zones.includes("centre");
-  const ordered = tabFirst ? ["centre" as const, ...zones.filter((zone) => zone !== "centre")] : zones;
-  return ordered.map((zone) => ({
+  const { side } = display.using;
+  return zonesHere(display).map((zone) => ({
     zone,
-    label: zoneLabel(zone, { preset, side, notched: display.notched }),
-    axis: tabFirst && zone === "centre" ? "tab" : across(side) ? "across" : "down",
+    label: zoneLabel(zone, side),
+    axis: across(side) ? "across" : "down",
     rows: list.filter((row) => row.zone === zone && drawn.includes(row.id)),
   }));
 }

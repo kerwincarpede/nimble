@@ -326,7 +326,7 @@ describe("Preset bars", () => {
       expect(caps.slice(1).map((cap) => getComputedStyle(cap).marginInlineStart)).toEqual(["10px", "10px"]);
       for (const empty of bar.querySelectorAll(".bar-preset-centre > .bar-cap:empty")) expect(getComputedStyle(empty).marginInlineStart).not.toBe("10px");
       expect(getComputedStyle(within(bar).getByRole("button", { current: true })).backgroundColor).toBe("rgba(0, 0, 0, 0)");
-      expect(within(bar).getByRole("button", { name: /^Clock/ })).not.toHaveTextContent(/Jun|Mon|Tue/);
+      expect(within(bar).getByRole("button", { name: /^Clock/ })).not.toHaveTextContent(/Jun/);
     } finally {
       removeCss();
     }

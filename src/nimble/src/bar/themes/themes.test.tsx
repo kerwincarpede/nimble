@@ -114,7 +114,7 @@ describe("Workspace bar themes", () => {
     }
   });
 
-  it.each([["top", "inset 0 -2px 0"], ["left", "inset 2px 0 0"]] as const)("draws Ember's group lines in full colour on the %s edge", (side, line) => {
+  it.each(["top", "left"] as const)("draws Ember's segments without underlines on the %s edge, the clock's a shade lighter", (side) => {
     const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
     try {
       const state = themed("ember", side);
@@ -133,13 +133,10 @@ describe("Workspace bar themes", () => {
         .map((rule) => rule.style.getPropertyValue(property))
         .filter(Boolean)
         .pop();
-      for (const [reading, colour] of [[".bar-system-cpu", "--ember-rust"], [".bar-device-battery", "--ember-sage"], [".bar-ai-reading", "--ember-amber"]]) {
-        const group = segment(reading);
-        expect(getComputedStyle(group).getPropertyValue("--ember-line").trim()).toBe(`var(${colour})`);
-        expect(before(group, "box-shadow")).toBe(`${line} var(--ember-line)`);
+      for (const reading of [".bar-system-cpu", ".bar-device-battery", ".bar-ai-reading", ".bar-front-app"]) {
+        expect(before(segment(reading), "box-shadow")).toBeUndefined();
       }
       expect(before(segment(".bar-device-clock"), "background")).toBe("var(--theme-segment-high)");
-      expect(before(segment(".bar-front-app"), "box-shadow")).toBeUndefined();
       expect(bar.querySelector(".bar-system-cpu")!.matches("[aria-expanded='true']")).toBe(false);
     } finally {
       removeCss();
@@ -247,6 +244,46 @@ describe("Workspace bar themes", () => {
     expect(bar.querySelector(".bar-preset-end")!.firstElementChild).toBe(right);
   });
 
+  it.each([
+    ["monolith", "#000"],
+    ["ember", "#15100d"],
+  ] as const)("draws %s's notch housing at the top of a display without a camera, laid out as round a real one", (skin, colour) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      const state = themed(skin, "top", 4);
+      state.display = {
+        ...state.display, notchWidth: 185, notchHeight: 32, drawnNotch: true,
+        shape: { ...state.display.shape!, centre: [], end: ["workspaces", "cpu", "memory", "battery", "volume", "clock"] },
+      };
+      const bar = draw(state);
+      expect(bar).toHaveAttribute("data-notch");
+      const housing = bar.querySelector(".bar-drawn-notch")!;
+      expect(housing).toHaveAttribute("aria-hidden", "true");
+      const look = getComputedStyle(housing);
+      expect([look.position, look.top, look.width, look.height]).toEqual(["absolute", "0px", "var(--bar-camera-width)", "var(--notch-height)"]);
+      expect(look.borderRadius).toBe("0 0 10px 10px");
+      expect(getComputedStyle(bar).getPropertyValue("--theme-notch").trim()).toBe(colour);
+      expect(bar.style.getPropertyValue("--bar-camera-width")).toBe("185px");
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("draws no housing over a real camera, nor away from the top", () => {
+    const real = themed("monolith", "top", 4);
+    real.display = { ...real.display, notchWidth: 185, notchHeight: 32 };
+    expect(draw(real).querySelector(".bar-drawn-notch")).toBeNull();
+    cleanup();
+    const bottom = themed("ember", "bottom", 4);
+    bottom.display = { ...bottom.display, drawnNotch: true };
+    expect(draw(bottom).querySelector(".bar-drawn-notch")).toBeNull();
+  });
+
+  it("gives each theme its focus colour's default opacity", () => {
+    expect(THEMES.monolith.focus.opacity).toBe(90);
+    expect(THEMES.ember.focus.opacity).toBe(55);
+  });
+
   it("draws no Monolith sleeve when the display turned the Workspaces off", () => {
     const state = themed("monolith", "top", 5);
     state.display = {
@@ -324,18 +361,13 @@ describe("Workspace bar themes", () => {
     expect(alert.querySelector("svg, .i")).toBeTruthy();
   });
 
-  it("leads Monolith's rail with the Workspaces on a display without a camera, above the front app", () => {
+  it.each(["monolith", "ember"] as const)("keeps %s's Workspaces in the middle place down a side, as the page shows them", (skin) => {
     for (const side of ["left", "right"] as const) {
-      const bar = draw(themed("monolith", side));
-      const start = bar.querySelector(".bar-preset-start")!;
-      const [first, second] = Array.from(start.children);
-      expect(first).toHaveAccessibleName("Workspaces");
-      expect(second.querySelector(".bar-front-app")).toBeTruthy();
-      expect(bar.querySelector(".bar-preset-centre nav")).toBeNull();
+      const bar = draw(themed(skin, side));
+      expect(bar.querySelector(".bar-preset-centre")).toContainElement(within(bar).getByRole("navigation", { name: "Workspaces" }));
+      expect(bar.querySelector(".bar-preset-start .bar-front-app")).toBeTruthy();
       cleanup();
     }
-    const top = draw(themed("monolith", "top"));
-    expect(top.querySelector(".bar-preset-centre")).toContainElement(within(top).getByRole("navigation", { name: "Workspaces" }));
   });
 
   it.each([

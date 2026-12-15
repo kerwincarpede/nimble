@@ -9,26 +9,23 @@ const row = (id: CapsuleId, zone: CapsuleZone, zones: CapsuleZone[] = ZONES): Pl
 const ids = (list: Placed[]) => list.map(({ id, zone }) => `${id}:${zone}`);
 
 describe("a display's places", () => {
-  it("names each place by the preset and where the bar sits", () => {
-    expect(zoneLabel("centre", { preset: "nimble", side: "top", notched: true })).toBe("At the notch");
-    expect(zoneLabel("centre", { preset: "islands", side: "top", notched: false })).toBe("Centre");
-    expect(ZONES.map((zone) => zoneLabel(zone, { preset: "rail", side: "left", notched: false }))).toEqual(["Top", "Middle", "Bottom"]);
-    expect(zoneLabel("centre", { preset: "nimble", side: "right", notched: true })).toBe("Tab at the top");
+  it("names each place by where the bar sits", () => {
+    expect(ZONES.map((zone) => zoneLabel(zone, "top"))).toEqual(["Left", "Centre", "Right"]);
+    expect(ZONES.map((zone) => zoneLabel(zone, "left"))).toEqual(["Top", "Middle", "Bottom"]);
   });
 
-  it("lists the places in bar order with the capsules this system draws, Nimble's tab first down a side", () => {
+  it("lists the places in bar order with the capsules this system draws, and only the sides beside the notch", () => {
     const [studio, macbook] = barStatus(threeDisplaySetup()).displays;
-    expect(columnsOf(macbook, macbook.whatShows, ALL).map(({ label, rows }) => [label, rows.length])).toEqual([["Left", 2], ["At the notch", 1], ["Right", 5]]);
+    expect(columnsOf(macbook, macbook.whatShows, ALL).map(({ label }) => label)).toEqual(["Left", "Right"]);
     expect(columnsOf(macbook, macbook.whatShows, ALL.filter((id) => id !== "ai"))[0].rows.map(({ id }) => id)).toEqual(["frontApp"]);
-    const side = { ...studio, using: { ...studio.using, preset: "nimble" } };
-    expect(columnsOf(side, side.whatShows, ALL).map(({ label, axis }) => [label, axis])).toEqual([["Tab at the top", "tab"], ["Top", "down"], ["Bottom", "down"]]);
+    expect(columnsOf(studio, studio.whatShows, ALL).map(({ label, axis }) => [label, axis])).toEqual([["Top", "down"], ["Middle", "down"], ["Bottom", "down"]]);
   });
 
   it("keeps the places a status without zones reports", () => {
-    const macbook = barStatus(ownerSetup()).displays[0];
-    const old = { ...macbook, zones: undefined, whatShows: macbook.whatShows.map(({ id, enabled, zone }) => ({ id, enabled, zone })) };
+    const hisense = barStatus(ownerSetup()).displays[1];
+    const old = { ...hisense, zones: undefined, whatShows: hisense.whatShows.map(({ id, enabled, zone }) => ({ id, enabled, zone })) };
     expect(columnsOf(old, old.whatShows, ALL).map(({ zone }) => zone)).toEqual(ZONES);
-    expect(neighbour(columnsOf(old, old.whatShows, ALL), old.whatShows[0], 1)).toBeNull();
+    expect(neighbour(columnsOf(old, old.whatShows, ALL), old.whatShows[0], -1)).toBeNull();
   });
 });
 

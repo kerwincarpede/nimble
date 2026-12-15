@@ -212,6 +212,13 @@ panel = "#fff5ee"
 
 The shared `accent` also sets the window focus colour across displays when highlighting is on. Remove it from either table to use your highlight setting in that appearance. A colour in a preset file alone stays local to that preset.
 
+When the focus colour comes from a theme, the highlight draws at that theme's focus opacity: your highlight **Opacity** times the theme's share. Monolith starts at 90% and Ember at 55%. Set your own, from 0 to 100, under `[settings.bar.theme]`:
+
+```toml
+[settings.bar.theme]
+focusOpacity = { monolith = 100, ember = 40 }
+```
+
 The selected Workspace, charts and meters use the accent. Nimble chooses black or white text over it. Set `onAccent`, `chart` or `meter` to choose your own. You can also set `ink`, `inkMuted`, `line`, `track`, `fill`, `pace`, `ok`, `warn` and `bad`.
 
 ## Bar presets
@@ -292,29 +299,28 @@ Under `[settings]`, give one display its own preset and what it shows:
 
 ```toml
 [settings.bar.displays."DELL U2723QE 1"]
-preset = "rail"
+preset = "ember"
 position = "right"
-widgets = [{ id = "workspaces" }, { id = "clock" }]
-shows.rail = [{ id = "workspaces" }, { id = "clock", zone = "start" }, { id = "cpu", enabled = false }]
+shows.ember = [{ id = "workspaces" }, { id = "clock", zone = "start" }, { id = "cpu", enabled = false }]
 ```
 
-- `preset` is the theme: `"nimble"`, `"strip"`, `"card"`, `"islands"`, `"pill"`, `"rail"`, `"monolith"`, `"ember"` or the ID of your own preset file. Leave it out to use the default for the display's kind.
-- `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`, the side away from your other displays. Nimble leaves it out when it's the preset's own position, and uses the preset's own position when the preset doesn't offer the one you give.
-- `widgets` is **What shows** for Nimble, in order. A capsule is shown unless it has `enabled = false`. Capsules you leave out follow the preset. Without `widgets`, the display shows what Nimble shows at first.
-- `shows` keeps **What shows** for every other preset, one list per preset ID, such as `shows.rail` or `shows.my-preset` for your own file. Each list works like `widgets`. A preset without a list shows its own capsules, so trying a preset never changes another preset's list.
-- `zone` puts one capsule at the `"start"` of the bar, its `"centre"` or its `"end"`: left, middle and right on a top or bottom bar, and top, middle and bottom on a side bar. Every capsule can go at the start or the end. Nimble's middle is the notch, or the sleeve or tab that stands in for it, and only `"workspaces"` fits there. Other presets have no middle at the top of a display with a camera notch. Leave `zone` out, or give one the preset can't use there, and the capsule keeps the preset's own place.
+- `preset` is the theme: `"monolith"`, `"ember"` or the ID of your own preset file. Leave it out to use the default for the display's kind.
+- `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`, the side away from your other displays. Nimble leaves it out when it's the theme's own position, and uses the theme's own position when the theme doesn't offer the one you give.
+- `shows` keeps **What shows** for each theme, one list per theme ID, such as `shows.ember` or `shows.my-preset` for your own file. A capsule is shown unless it has `enabled = false`, and capsules you leave out follow the theme. A theme without a list shows its own capsules, so trying a theme never changes another theme's list.
+- `zone` puts one capsule at the `"start"` of the bar, its `"centre"` or its `"end"`: left, middle and right on a top or bottom bar, and top, middle and bottom on a side bar. A bar at the top of a display with a camera notch, or a drawn one, has no middle. Leave `zone` out, or give one the theme can't use there, and the capsule keeps the theme's own place.
+- `drawnNotch = true` draws a notch at the top of a display without one, 185 by 32 points and centred, in the theme's notch colour. The bar then lays out as on a notched MacBook: the front app and AI usage at the left, the Workspaces split either side of the notch and the readings at the right. Nimble ignores it on a display with a real notch and when the bar isn't at the top.
 
 Choose the default for each kind of display:
 
 ```toml
 [settings.bar.rules]
-notched = "nimble"
-builtin = "nimble"
-external = "rail:outer"
-ultrawide = "islands:top"
+notched = "monolith"
+builtin = "monolith"
+external = "monolith:outer"
+ultrawide = "ember:top"
 ```
 
-Each value is a preset ID, optionally followed by `:` and a position. `notched` is a built-in display with a camera notch, and `ultrawide` any other display at least 21:9 wide. All four start as `"nimble"`, at the top. **Use Rail on every external display** and the like write these for you.
+Each value is a theme ID, optionally followed by `:` and a position. `notched` is a built-in display with a camera notch, and `ultrawide` any other display at least 21:9 wide. All four start as `"monolith"`, at the top. **Use Ember on every external display** and the like write these for you.
 
 AI usage settings live under `[settings.aiUsage]` and apply on every display:
 
@@ -330,8 +336,9 @@ intervalMinutes = 5      # 1, 2, 5, 10, 15 or 30
 
 Nimble reads bar settings from earlier versions like this:
 
-- The older preset IDs in `preset` or a rule become a shipped preset: `"notch"` is Nimble at the top, `"left-rail"` and `"right-rail"` are Rail on that side, `"outer-rail"` and `"floating-rail"` are Rail on the outer side, `"floating-bar"` and `"bottom-bar"` are Card at the top or bottom, `"centre-pill"` is Pill, and `"strip"`, `"frame"` and `"top-and-bottom"` are Strip.
-- A display's `layout` applies when it has no `preset`. `"capsules"` is Nimble at the top, `"rail-left"` and `"rail-right"` are Nimble down that side, and `"full"` and `"centre-wing"` keep Nimble's full-width and centre-wing arrangements.
+- A preset Nimble no longer ships becomes the closest theme when settings load, and Nimble saves the theme in its place the next time the bar settings change. `"nimble"`, `"card"`, `"islands"`, `"pill"` and the older `"notch"`, `"floating-bar"` and `"centre-pill"` become Monolith. `"rail"`, `"outer-rail"` and `"floating-rail"` become Monolith on the outer side, and `"left-rail"` and `"right-rail"` Monolith on that side. `"strip"`, `"frame"` and `"top-and-bottom"` become Ember, and `"bottom-bar"` Ember at the bottom. A position the display chose stays.
+- A display's `layout` from before presets becomes Monolith: `"capsules"`, `"full"` and `"centre-wing"` at the top, `"rail-left"` and `"rail-right"` down that side.
+- Each display keeps the capsules it arranged. Nimble's `widgets` list, or the list of the preset the display used, becomes its theme's list in `shows`, unless that theme already has one.
 - Nimble ignores `[settings.bar.shared]` and a preset file's `[overrides]` tables. AI usage settings come only from `[settings.aiUsage]`.
 
 ## Known displays

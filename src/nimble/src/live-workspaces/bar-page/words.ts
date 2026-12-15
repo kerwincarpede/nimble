@@ -46,15 +46,13 @@ export function shownPosition(display: BarDisplayStatus, many: boolean): BarPosi
 }
 
 export function mapLabel(display: BarDisplayStatus, presets: PresetSummary[]): string {
-  const name = presetName(presets, display.using.preset);
-  if (!display.using.arrangement) return name;
-  return `${name} · ${display.using.arrangement === "full" ? "Full width" : "Centre wing"}`;
+  return presetName(presets, display.using.preset);
 }
 
 export function choiceText(display: BarDisplayStatus, presets: PresetSummary[], many: boolean): string {
   const name = presetName(presets, display.using.preset);
   const preset = presets.find((entry) => entry.id === display.using.preset);
-  if (display.using.arrangement || preset?.fixedPosition) return mapLabel(display, presets);
+  if (preset?.fixedPosition) return mapLabel(display, presets);
   return `${name} · ${POSITION_NAME[shownPosition(display, many)]}`;
 }
 

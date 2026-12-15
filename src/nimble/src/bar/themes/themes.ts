@@ -48,6 +48,10 @@ export interface Theme {
    * radius on each edge come from the backend's bar shape, so they have one
    * source. */
   panel: { radius: number; blur: number };
+  /** How strongly the focus highlight draws in the theme's accent unless the
+   * user chose, from 0 to 100. The backend's palettes.rs keeps the same
+   * defaults. */
+  focus: { opacity: number };
   wallpapers: ThemeWallpaper[];
 }
 
@@ -71,6 +75,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       },
     },
     panel: { radius: 10, blur: 28 },
+    focus: { opacity: 90 },
     wallpapers: [
       { id: "monolith-obsidian", name: "Obsidian Monolith", appearance: "dark", description: "Raking silver-grey light planes over deep slate obsidian." },
       { id: "monolith-limestone", name: "Limestone Gallery", appearance: "light", description: "Sculpted limestone planes with cast gallery shadows." },
@@ -96,6 +101,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       },
     },
     panel: { radius: 6, blur: 0 },
+    focus: { opacity: 55 },
     wallpapers: [
       { id: "ember-dusk", name: "Dusk", appearance: "dark", description: "Dunes at dusk on the same slant as the segments." },
       { id: "ember-noon", name: "Noon", appearance: "light", description: "Sunlit dunes in sandstone and cream." },

@@ -17,6 +17,11 @@ export function clockDate(clock: DeviceClock) {
   return dateSummary.format(localDate(clock));
 }
 
+export function clockShortDate(clock: DeviceClock) {
+  const date = localDate(clock);
+  return `${weekday.format(date)} ${dayOfMonth.format(date)}`;
+}
+
 export function duration(minutes: number) {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;

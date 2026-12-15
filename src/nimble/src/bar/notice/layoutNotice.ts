@@ -72,7 +72,7 @@ export function noticeShape(style: LayoutNoticeStyle, need: number, space: Notic
   const round = CORNER[style];
   if (centre && black && need + 2 * (HANG_FLARE + corner) <= centre.width) {
     return {
-      join: "hang", top: edge, width: need, height: body, corner: round, flare: HANG_FLARE, bodyTop: 0,
+      join: "hang", top: edge, width: need, height: body, corner: round, flare: flare ? HANG_FLARE : 0, bodyTop: 0,
       from: { width: need * 0.8, height: 0, corner: 0, flare: 0 },
     };
   }

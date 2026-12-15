@@ -33,7 +33,7 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 - Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it, and other maximised windows can reach under the bar.
 - The bar hides on a display while an app there is fullscreen.
 - The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
-- Every preset works in every position it offers.
+- Every theme works in every position it offers.
 - The rounded shadows around the bar need a compositor. Without one, the space around them is black.
 - The notch and the menu bar options are macOS only.
 
@@ -48,7 +48,7 @@ The bar needs the `gtk-layer-shell` library, which most of these desktops alread
 The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/gnome/). If you installed the extension before it could show the bar, open **Settings → Permissions**, choose **Update** beside **GNOME extension**, then sign out and sign in again. The bar appears only after that.
 
 - The bar sits below GNOME's own top bar and never covers it. GNOME keeps its space clear of maximised and tiled windows.
-- GNOME lets Nimble place the bar only at the top. On **Workspace bar**, positions other than **Top** can't be chosen, and **Rail**, which has no top position, is marked **Unavailable**. A choice saved on another computer, such as a Rail or Nimble down a side, shows as that preset at the top, or as Nimble at the top for a Rail. The page says so, and the map marks the display **Shown at the top**. The choice is kept for your other computers.
+- GNOME lets Nimble place the bar only at the top. On **Workspace bar**, positions other than **Top** can't be chosen. A choice saved on another computer, such as Monolith down a side, shows as that theme at the top, and a theme file that sits elsewhere shows as Monolith at the top. The page says so, and the map marks the display **Shown at the top**. The choice is kept for your other computers.
 - A fullscreen app covers the bar, and the windows behind it stay where they are.
 - Clicking a Workspace number leaves the keyboard with your app. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to your app.
 - The bar isn't listed in `Alt+Tab` or the Activities overview.
@@ -60,10 +60,10 @@ The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/g
 ## Switch and rearrange Workspaces
 
 - Click a Workspace number to switch. The bar shows up to ten; with more, it shows nine and **+N** for the rest. Hover over a number to find its name, window count and whether it is already showing on another display.
-- Click the current number or the **+N** overflow button to open the overview. The overview shows thumbnails grouped by display, along with window counts and any assigned shortcut. Select a thumbnail to switch to that Workspace.
+- Click the current number or the **+N** overflow button to open the overview. The overview shows a card for each Workspace, grouped by display. Each card draws the shape of the Workspace's layout with its windows, and gives the layout, the window count and any assigned shortcut. Select a card to switch to that Workspace.
 - In the overview, choose **Tiles**, **Accordion**, **Scrolling** or **Zones** for the current Workspace. Nimble remembers the choice for that Workspace. Choose **Use default layout** to clear the override. See how the layouts behave in [Layouts](/nimble/layouts/).
 
-A click beside a small bar, such as next to the Pill or a Card or between Islands, reaches the window underneath.
+A click beside the bar's capsules, such as between Monolith's capsules, reaches the window underneath.
 
 ### Use the bar from the keyboard
 
@@ -101,14 +101,14 @@ With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#key-styles), pre
 
 <p class="only">macOS and Linux</p>
 
-1. Open **Workspaces → Workspace bar**. Under **What shows**, choose **Choose capsules…**, then **Configure…** beside **AI usage**.
+1. Open **Workspaces → Workspace bar**. Under **What shows**, choose **Configure…** beside **AI usage**.
 2. Choose **Add account** and pick an integration. Repeat to track more than one Codex subscription.
 3. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead. Claude, GitHub Copilot and Antigravity use your existing Claude Code, GitHub CLI and Antigravity CLI sign-ins.
 4. Under **Show**, choose **Rings** for a progress ring around each account’s icon, **Numbers** for just the icons and percentages, or **Lowest balance** for a single ring with the lowest balance of all. A provider's ring shows its shortest limit, such as a five-hour session, unless another limit has already run out.
 5. Set **Check every** to 1, 2, 5, 10, 15 or 30 minutes. It starts at 5. Claude is checked at most every 10 minutes.
-6. Choose **Done** to close **AI usage**, then **Done** again to close **What shows**.
+6. Choose **Done** to close **AI usage**.
 
-These settings apply on every display. Adding your first account turns the **AI usage** capsule on for every display that hasn't turned it off. To hide it on one display, select that display, choose **Choose capsules…** and turn off its switch.
+These settings apply on every display. Adding your first account turns the **AI usage** capsule on for every display that hasn't turned it off. To hide it on one display, select that display and turn off its switch under **What shows**.
 
 | To track | Nimble needs |
 | --- | --- |
@@ -127,7 +127,7 @@ Open the panel to see usage by limit and reset time where available. The top lin
 
 ### Layout changes
 
-When you change layouts, the bar can briefly show the change at the notch, or at the top centre of a display without one. The **Layout changes** card at the bottom of **Workspaces → Workspace bar** applies to every display. Use its switch to turn notices on or off, choose a style, and use **Stays for** to set how long they stay visible, from 0.5 to 5 seconds. They start on, as **Drop**, for 1.2 seconds.
+When you change layouts, the bar can briefly show the change at the notch, or at the top centre of a display without one. **Layout changes**, under the themes on **Workspaces → Workspace bar**, applies to every display and names the style in use. Use its switch to turn notices on or off. Choose **Change…** to pick a style and use **Stays for** to set how long they stay visible, from 0.5 to 5 seconds. They start on, as **Drop**, for 1.2 seconds.
 
 | Style | What you see |
 | --- | --- |
@@ -135,68 +135,68 @@ When you change layouts, the bar can briefly show the change at the notch, or at
 | **In the bar** | The new layout briefly takes the place of the Workspace numbers. |
 | **All layouts** | Tiles, Accordion, Scrolling and Zones drop from the notch, with the new one marked. |
 
-Notices show on bars along the top or bottom of a display, and in Nimble's tab when Nimble runs down a side. A Rail doesn't show them.
+Notices show on bars along the top or bottom of a display, and in Monolith's tab round the camera when Monolith runs down a side of a display with a notch. A bar down a side doesn't show them.
 
 ### Bench progress
 
-When the bar can show Bench progress, the notch expands to show which [Bench](/nimble/benches/) is running, its mode, which item is in progress and how many are done. It shows the result when the run finishes. If something needs attention, choose **Details** to open the Bench. Very quick runs can show a brief rim flash. Like layout changes, Bench progress doesn't show on a Rail.
+When the bar can show Bench progress, the notch expands to show which [Bench](/nimble/benches/) is running, its mode, which item is in progress and how many are done. It shows the result when the run finishes. If something needs attention, choose **Details** to open the Bench. Very quick runs can show a brief rim flash. Like layout changes, Bench progress doesn't show on a bar down a side.
 
 ## Choose a theme
 
-A theme is a finished look for the bar: its shape, colours, type, motion and where each capsule sits. Each display has its own. Open **Workspaces → Workspace bar** to see your displays where they sit, each drawing its bar with its windows tiled around it and the name of its theme underneath. With more than one display, select one on the map to change it.
+A theme is a finished look for the bar: its shape, colours, type, motion and where each capsule sits. Each display has its own. Open **Workspaces → Workspace bar** to see your displays where they sit, each drawing its bar with its windows tiled around it and the name of its theme underneath. With more than one display, select one on the map to change it. The themes sit under the map, and the selected display's panel beside them holds its position, its theme's colours and what it shows.
 
-Choose a theme under **Theme** and the display uses it at once. **Undo**, beside **Position**, steps back through your theme and position changes on that display, one at a time, until you leave the page. Each tile shows sample Workspace numbers and the current Workspace marker. The small diagram beside the name shows where the bar sits on your display, including the notch. Point to a theme to preview it on the display map without changing your settings. Earlier versions called themes presets; every display keeps the one it had.
+Choose a theme under **Theme** and the display uses it at once. **Undo**, at the top of the display's panel, steps back through your theme and position changes on that display, one at a time, until you leave the page. Each tile shows sample Workspace numbers and the current Workspace marker. The small diagram beside the name shows where the bar sits on your display, including the notch. Point to a theme to preview it on the display map without changing your settings. Earlier versions called themes presets; every display keeps the one it had.
 
 | Theme | What you see | Positions | Shows at first |
 | --- | --- | --- | --- |
-| **Nimble** | Glass capsules, with the Workspaces in a black sleeve round the notch, or in a tab at the top centre of a display without one. Down a side, a tab at the top holds the Workspaces and the capsules run down the side. | Top, Left, Right, Outer side | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
-| **Strip** | A solid panel from edge to edge, 28 pt high, with a filled box on the current Workspace. | Top, Bottom | Workspaces, Front app, CPU, Memory, Volume, Clock |
-| **Card** | One floating rounded glass card, 36 pt high and 8 pt from the edge, with a ring round the current Workspace. | Top, Bottom | Workspaces, Front app, CPU, Memory, Battery, Volume, Clock |
-| **Islands** | Three glass islands: the Workspaces and front app, the clock, and the readings. The current Workspace has an accent pill. | Top, Bottom | Workspaces, Front app, Clock, CPU, Memory, Volume |
-| **Pill** | One small centred pill with everything in it, and a dot under the current Workspace. | Top, Bottom | Workspaces, Clock, AI usage |
-| **Rail** | A solid column down one side, 44 pt wide, with the Workspaces at its top, the front app in the middle and the readings at the bottom. | Left, Right, Outer side | Workspaces, Front app, CPU, Memory, Volume, Clock |
-| **Monolith** | Nimble's layout in smoked glass: the front app and readings in separate 30 pt capsules, the Workspaces in a glass tab hanging from the edge, and the current Workspace drawn in inverted ink. At the top of a display with a notch, the Workspaces sit in a black sleeve round the camera. At the bottom or down a side there, a small black tab round the camera holds them. Down a side, a 48 pt column of capsules. | Top, Bottom, Left, Right | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
-| **Ember** | A solid warm strip, 28 pt high, with its capsules on slanted segments in a monospaced face. The front app leads, the Workspaces sit in the middle, the current one a glowing amber block, and each reading has its own colour. At the top of a display with a notch, the Workspace segment breaks round the camera. Down a side, a 44 pt column. | Top, Bottom, Left, Right | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
+| **Monolith** | Smoked glass: the front app and readings in separate 30 pt capsules, the Workspaces in a glass tab hanging from the edge, and the current Workspace drawn in inverted ink. At the top of a display with a notch, the Workspaces sit in a black sleeve round the camera. At the bottom or down a side there, a small black tab round the camera holds them. Down a side, a 48 pt column of capsules. | Top, Bottom, Left, Right, Outer side | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
+| **Ember** | A solid warm strip, 28 pt high, with its capsules on slanted segments in a monospaced face. The front app leads, the Workspaces sit in the middle, the current one a glowing amber block, and each reading has its own colour. At the top of a display with a notch, the Workspace segment breaks round the camera. Down a side, a 44 pt column. | Top, Bottom, Left, Right, Outer side | Front app, Workspaces, CPU, Memory, Battery, Volume, Clock |
 
 Monolith and Ember follow your system's light or dark appearance. Their panels, Bench progress and layout notices take the theme's look too: Monolith's smoked glass under a black collar, and Ember's warm panels with an amber header and slanted meters.
 
-Choose **Monolith** or **Ember** to see **Colour palette** below the themes. Each swatch shows dark and light colours side by side. Monolith offers Lagoon, Iris, Glacier, Orchid and Lichen. Ember offers Saffron, Garnet, Copper, Juniper, Damson and Carbon. Carbon keeps the bar and panels black even when your system uses light mode. Choose **Original** to restore that theme’s colours.
+The display's panel shows its theme's colours, such as **Ember colours**. Each swatch shows dark and light colours side by side. Monolith offers Lagoon, Iris, Glacier, Orchid and Lichen. Ember offers Saffron, Garnet, Copper, Juniper, Damson and Carbon. Carbon keeps the bar and panels black even when your system uses light mode. Choose **Original** to restore that theme’s colours.
 
-Nimble remembers a palette for each theme across displays. The last palette you choose sets the window focus colour. To override individual colours, [set your own colours](/nimble/config-files/#bar-colours-and-window-focus) for light and dark appearances. The shared accent also colours the focused window’s border when highlighting is on.
+Nimble remembers a palette for each theme across displays. The theme whose palette you chose last, **Original** included, sets the window focus colour: the palette's accent, drawn at the theme's focus opacity. **Window focus**, under the swatches, shows that colour on dark and light. Drag its slider to set the theme's focus opacity, from 0 to 100% of your highlight's **Opacity**. Monolith starts at 90% and Ember at 55%. To override individual colours, [set your own colours](/nimble/config-files/#bar-colours-and-window-focus) for light and dark appearances. The shared accent also colours the focused window’s border when highlighting is on.
 
-Each theme moves its own way. Nimble's capsules drop in one after another as its sleeve unrolls. Strip fades in, Card rises from its edge, Islands spread out from the middle, Pill grows from its centre, Rail slides in from its edge, Monolith drops in like Nimble and Ember's amber block snaps into place. When your system asks for less motion, the bar doesn't animate.
+Each theme moves its own way. Monolith's capsules drop in one after another as its sleeve unrolls, and Ember's amber block snaps into place. When your system asks for less motion, the bar doesn't animate.
 
 ### Position
 
-**Position**, beside the card's title, lists the places the chosen theme offers: **Top**, **Bottom**, **Left**, **Right** and **Outer side**. Choosing one moves the bar at once. When you choose another theme, the display keeps its position if the new theme offers it, or else takes the theme's own.
+**Position**, in the display's panel, lists the places the chosen theme offers: **Top**, **Bottom**, **Left**, **Right** and **Outer side**. Choosing one moves the bar at once. When you choose another theme, the display keeps its position if the new theme offers it, or else takes the theme's own.
 
-**Outer side** is the side away from your other displays, so a Rail on a display to the left of your laptop sits on its left edge. It appears only when you have more than one display. With displays on both sides, the bar takes the left side.
+**Outer side** is the side away from your other displays, so a bar on a display to the left of your laptop sits on its left edge. It appears only when you have more than one display. With displays on both sides, the bar takes the left side.
 
 ### Defaults for each kind of display
 
-A display uses the default for its kind until you choose a theme for it. **Use the default** at the top of the list names it, such as **Use the default · Nimble, Top**, with the kind beside it: **Built-in displays with a notch**, **Built-in displays**, **External displays** or **Ultrawide displays**. A display at least 21:9 wide counts as ultrawide. The default's tile has a **Default** badge. Every kind starts with Nimble at the top.
+A display uses the default for its kind until you choose a theme for it, and its panel says so, such as **Monolith · the default for external displays**. The kinds are built-in displays with a notch, built-in displays, external displays and ultrawide displays. A display at least 21:9 wide counts as ultrawide. The default's tile has a **Default** badge. Every kind starts with Monolith at the top.
 
-Choosing a theme or a position gives the display its own, and a line under the themes says so: "Studio Display has its own theme. Other external displays use Nimble." Choose the link beside it, such as **Use Rail on every external display**, to make this display's theme and position the default for its kind. Every display of that kind that uses the default changes with it. Choose **Use the default** to send a display back to its kind's default.
+Choosing a theme or a position gives the display its own, and its panel says so: **Ember · its own theme**, with "Other external displays use Monolith." under it. Choose **Make Ember the default** to make this display's theme and position the default for its kind. Every display of that kind that uses the default changes with it. Choose **Use the default** to send a display back to its kind's default.
 
-Nimble remembers each display's choice while it's unplugged, and uses it again when it returns.
+Nimble remembers each display's choice while it's unplugged, and uses it again when it returns. Turn on **Show disconnected** on the map to see unplugged displays, and select one to choose **Forget its bar settings**.
+
+Earlier versions also shipped Nimble, Strip, Card, Islands, Pill and Rail. A display or default that used one now uses the closest theme, in the same position, with the capsules it had: Ember for Strip, and Monolith for the rest. [Older bar settings](/nimble/config-files/#older-bar-settings) lists each one.
 
 ### On a MacBook with a notch
 
-Nimble at the top wraps the notch: the Workspaces sit in a black sleeve round the camera, with capsules on either side. **What shows** calls that middle group **At the notch**. Any other preset at the top keeps the camera clear, so what it would put in the middle sits on the right instead. Islands, for example, has no clock island there, and the clock joins the readings.
+A bar at the top keeps the camera clear. Monolith wraps it in a black sleeve with the Workspaces split either side, and Ember breaks its Workspace segment round it. There is no middle there, so what a theme would put in the middle sits on the right instead.
+
+### Draw a notch on other displays
+
+A display without a notch can draw one, so its bar at the top lays out as on a notched MacBook: the front app and AI usage at the left, the Workspaces split either side of the notch and the readings at the right. The notch is 185 by 32 points, centred, black under Monolith and Ember's darkest brown under Ember. Turn on **Draw a notch** in the display's panel, or set `drawnNotch = true` for the display in [settings.toml](/nimble/config-files/#workspace-bar-presets-and-positions). Nimble draws it only while the bar is at the top, and never over a real notch, so a display with a notch doesn't offer the switch.
 
 ### What shows
 
-**What shows** names the capsules on the selected display. Choose **Choose capsules…** to change them in a dialog, where they are grouped by place: **Left**, **Centre** and **Right** for a bar along the top or bottom, **Top**, **Middle** and **Bottom** for a Rail, and **Tab at the top**, **Top** and **Bottom** for Nimble on a side.
+**What shows**, in the display's panel, lists the capsules on the selected display, grouped by place: **Left**, **Centre** and **Right** for a bar along the top or bottom, and **Top**, **Middle** and **Bottom** for a bar down a side.
 
 - Turn a capsule's switch on or off to show or hide it on this display.
 - Drag a capsule's handle to move it within its group or to another one. You can also click the handle to choose where it goes, or focus it and press the arrow keys.
 - **AI usage** says **Uses the network**, and **Configure…** beside it opens its [settings](#set-up-ai-usage).
-- When the list differs from the preset's own, a button such as **Use Strip's capsules** puts it back, and then offers **Undo**.
+- When the list differs from the theme's own, a button such as **Use Ember's capsules** puts it back, and then offers **Undo**.
 
 Each theme keeps its own list on each display. Until you change a list, the display shows what the theme shows at first. When you come back to a theme, your changes to its list are still there.
 
 ### Your own themes
 
-Put a theme file in the `presets` folder of your [config folder](/nimble/config-files/#find-or-move-your-configuration) and it appears under **Your themes**, ready to choose like any other. The **Your own** tile opens the folder, and creates it when there isn't one. Nimble reloads the themes when a file changes. [Config files](/nimble/config-files/#bar-presets) describes the format.
+Put a theme file in the `presets` folder of your [config folder](/nimble/config-files/#find-or-move-your-configuration) and it appears under **Your themes**, ready to choose like any other. **Open presets folder**, under the themes, opens the folder, and creates it when there isn't one. Nimble reloads the themes when a file changes. [Config files](/nimble/config-files/#bar-presets) describes the format.
 
 A theme file sets its own position, so **Position** says **Set in the file**. If Nimble can't read a file, a note at the top of the page names it and the reason, and the file shows as **Can't be read** under **Your themes**.

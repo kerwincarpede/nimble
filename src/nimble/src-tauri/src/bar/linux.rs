@@ -799,7 +799,7 @@ mod tests {
     #[test]
     fn a_display_below_another_reserves_only_its_own_bar() {
         let mut top_bars = BarSettings::default();
-        top_bars.rules.external = "floating-bar".into();
+        top_bars.rules.external = "monolith".into();
         let zones = zones(
             &[monitor("DP-1", 0.0, 0.0), monitor("DP-2", 0.0, 1080.0)],
             top_bars,
@@ -814,22 +814,26 @@ mod tests {
     #[test]
     fn side_by_side_displays_get_outer_rails_that_reserve_their_own_sides() {
         let mut rails = BarSettings::default();
-        rails.rules.external = "rail".into();
+        rails.rules.external = "monolith:outer".into();
         let zones = zones(
             &[monitor("DP-1", 0.0, 0.0), monitor("DP-2", 1920.0, 0.0)],
             rails,
         );
-        assert_eq!(zones, [(Edge::Left, 52), (Edge::Right, 52)]);
+        assert_eq!(zones, [(Edge::Left, 64), (Edge::Right, 64)]);
     }
 
     #[test]
     fn a_lone_headless_output_takes_the_top_by_default_and_the_left_for_an_outer_rail() {
         let headless = || vec![monitor("HEADLESS-1", 0.0, 0.0)];
         let (edge, _) = zones(&headless(), BarSettings::default())[0];
-        assert_eq!(edge, Edge::Top, "every kind of display starts with Nimble");
+        assert_eq!(
+            edge,
+            Edge::Top,
+            "every kind of display starts with Monolith"
+        );
         let mut rails = BarSettings::default();
-        rails.rules.external = "outer-rail".into();
-        assert_eq!(zones(&headless(), rails), [(Edge::Left, 52)]);
+        rails.rules.external = "monolith:outer".into();
+        assert_eq!(zones(&headless(), rails), [(Edge::Left, 64)]);
     }
 
     #[test]
@@ -866,32 +870,34 @@ mod tests {
     }
 
     #[test]
-    fn rails_saved_elsewhere_become_capsules_along_the_top() {
+    fn rails_saved_elsewhere_become_bars_along_the_top() {
         let mut saved = BarSettings::default();
-        for (id, layout) in [("DP-1", "rail-left"), ("DP-2", "full")] {
-            saved.displays.insert(
-                id.into(),
-                settings::DisplaySettings {
-                    layout: layout.into(),
-                    ..settings::DisplaySettings::default()
-                },
-            );
-        }
-        let top = top_only(&saved);
-        assert_eq!(top.displays["DP-1"].layout, Layout::Capsules.name());
-        assert_eq!(top.displays["DP-2"].layout, "full");
+        saved.displays.insert(
+            "DP-1".into(),
+            settings::DisplaySettings {
+                preset: Some("monolith".into()),
+                position: Some("left".into()),
+                ..settings::DisplaySettings::default()
+            },
+        );
         let (areas, desktop) = display_areas(&[monitor("DP-1", 0.0, 0.0)]);
         let bars = screens::plan(
             areas,
             desktop,
             &BarSettings {
                 enabled: true,
-                ..top
+                ..top_only(&saved)
             },
             false,
             |_, _, _| None,
         );
+        assert!(!bars.is_empty());
         assert!(bars.iter().all(|screen| screen.frame.height < 200.0));
+        assert!(
+            bars.iter().all(
+                |screen| !Layout::from_name(screen.display.layout).is_some_and(Layout::is_rail)
+            )
+        );
     }
 
     #[test]

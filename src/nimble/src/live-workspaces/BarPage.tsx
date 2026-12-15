@@ -4,14 +4,16 @@ import { Icon } from "../app/icons";
 import { hasMenuBar, useHost } from "../app/platform";
 import type { BarDisplayStatus, BarPosition, BarPreview, BarSettingsRequest, CapsuleId, PresetSummary } from "../bar/api";
 import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
+import DisplayPanel from "./bar-page/DisplayPanel";
 import LayoutChanges from "./bar-page/LayoutChanges";
-import PalettePicker from "./bar-page/PalettePicker";
-import PresetCard from "./bar-page/PresetCard";
+import ThemeGallery from "./bar-page/ThemeGallery";
+import ThemeLook from "./bar-page/ThemeLook";
 import { widgetsOf, type Placed } from "./bar-page/arrangement";
 import WhatShowsCard from "./bar-page/WhatShowsCard";
 import { KIND, mapLabel, positionFor, positionPhrase, presetName } from "./bar-page/words";
 import { DisplayHead, PageHead } from "./PageParts";
 import type { BarSettings } from "./useBarSettings";
+import type { NotConnected } from "./map/remembered";
 import "./bar-page/bar-page.css";
 
 export interface BarMapOptions {
@@ -28,7 +30,6 @@ interface ThemeChange {
 
 function restoring(display: BarDisplayStatus): BarSettingsRequest {
   const own = display.own;
-  if (display.using.arrangement) return { display: { id: display.id, layout: display.using.arrangement } };
   return { display: own ? { id: display.id, preset: own.preset, ...(own.position && { position: own.position }) } : { id: display.id, preset: "" } };
 }
 
@@ -41,8 +42,10 @@ function displayTags(display: BarDisplayStatus, many: boolean): { label: string 
   ].filter((label): label is string => !!label).map((label) => ({ label }));
 }
 
-export default function BarPage({ bar, saveStatus, display: start, map }: {
+export default function BarPage({ bar, saveStatus, display: start, map, away = [] }: {
   bar: BarSettings;
+  /** Disconnected displays shown on the map. */
+  away?: NotConnected[];
   saveStatus: ReactNode;
   display?: string;
   map: (selected: string | null, options: BarMapOptions) => ReactNode;
@@ -56,7 +59,8 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   const on = status?.enabled ?? false;
   const displays = status?.displays ?? [];
   const many = displays.length > 1;
-  const selected = displays.find((display) => display.id === chosen) ?? displays.find((display) => display.main) ?? displays[0];
+  const gone = displays.some((display) => display.id === chosen) ? undefined : away.find((display) => display.id === chosen);
+  const selected = gone ? undefined : displays.find((display) => display.id === chosen) ?? displays.find((display) => display.main) ?? displays[0];
   const presets = status?.presets ?? [];
 
   const change = (request: BarSettingsRequest) => void save(request);
@@ -79,7 +83,7 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   };
 
   const choose = (display: BarDisplayStatus, preset: PresetSummary) => {
-    if (display.using.explicit && display.using.preset === preset.id) return;
+    if (display.using.preset === preset.id) return;
     const position = positionFor(preset, display.using.position);
     const moved = position !== display.using.position && !preset.fixedPosition;
     void changeTheme(display,
@@ -111,6 +115,9 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
   };
   const reset = (display: BarDisplayStatus) => {
     change({ display: { id: display.id, resetWidgets: true } });
+  };
+  const drawNotch = (display: BarDisplayStatus, drawnNotch: boolean) => {
+    change({ display: { id: display.id, drawnNotch } });
   };
   const folder = () => change({ revealPresetsFolder: true });
 
@@ -147,22 +154,35 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
         <span><b>The Workspace bar is off.</b> Turn it on to show Workspaces, the front app and readings on each display. Your themes and what each display shows are kept.</span>
         <button type="button" className="btn sm ink" onClick={() => change({ enabled: true })}>Turn on</button>
       </p>}
-      {status && map(selected?.id ?? null, { onSelect: setChosen, labels, off: !on, preview })}
-      {selected && <section className="wp-sel" aria-labelledby="ws-bar-display">
-        <DisplayHead id="ws-bar-display" name={selected.name} size={`${selected.size[0]} × ${selected.size[1]}`} tags={displayTags(selected, many)} />
-        <div className="bp-stack" key={selected.id}>
-          <PresetCard display={selected} presets={presets} problems={status?.presetProblems ?? []} many={many}
-            onChoose={(preset) => choose(selected, preset)} onDefault={() => followDefault(selected)} onPosition={(position) => place(selected, position)}
-            onEveryDisplay={() => everyDisplay(selected)} onFolder={folder}
-            announcement={said?.display === selected.id ? said.text : ""} undo={latest && { last: changes.length === 1, run: () => void undoTheme(latest) }}
-            onPreview={(preset) => setTrying(preset ? { display: selected.id, preset } : null)} />
-          <PalettePicker preset={selected.using.preset} choices={status?.palettes} onChoose={(palette) => change({ palette })} />
-          <WhatShowsCard display={selected} capsules={status?.capsules ?? []} presetName={presetName(presets, selected.using.preset)}
-            onChange={(id, enabled) => show(selected, id, enabled)} onArrange={(list) => arrange(selected, list)} onReset={() => reset(selected)} />
-          {status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
+      {status && map(gone?.id ?? selected?.id ?? null, { onSelect: setChosen, labels, off: !on, preview })}
+      {status && <div className="bp-layout">
+        <div className="bp-main">
+          {selected && <ThemeGallery display={selected} presets={presets} problems={status.presetProblems} many={many}
+            onChoose={(preset) => choose(selected, preset)} onFolder={folder}
+            onPreview={(preset) => setTrying(preset ? { display: selected.id, preset } : null)} />}
+          <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />
         </div>
-      </section>}
-      {status && !selected && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
+        {selected && <aside className="bp-side wp-sel" aria-labelledby="ws-bar-display" tabIndex={-1} key={selected.id}>
+          <DisplayHead id="ws-bar-display" name={selected.name} size={`${selected.size[0]} × ${selected.size[1]}`} tags={displayTags(selected, many)} />
+          <DisplayPanel display={selected} presets={presets} many={many}
+            announcement={said?.display === selected.id ? said.text : ""} undo={latest && { last: changes.length === 1, run: () => void undoTheme(latest) }}
+            onDefault={() => followDefault(selected)} onEveryDisplay={() => everyDisplay(selected)} onPosition={(position) => place(selected, position)}
+            onNotch={(drawn) => drawNotch(selected, drawn)} />
+          <ThemeLook preset={selected.using.preset} choices={status.palettes} focusOpacity={status.focusOpacity}
+            onPalette={(palette) => change({ palette })} onFocusOpacity={(focusOpacity) => change({ focusOpacity })} />
+          <WhatShowsCard display={selected} capsules={status.capsules} presetName={presetName(presets, selected.using.preset)}
+            onChange={(id, enabled) => show(selected, id, enabled)} onArrange={(list) => arrange(selected, list)} onReset={() => reset(selected)} />
+        </aside>}
+        {gone && <aside className="bp-side wp-sel" aria-labelledby="ws-bar-display" tabIndex={-1} key={gone.id}>
+          <DisplayHead id="ws-bar-display" name={gone.name} tags={[{ label: "Not connected", warn: true }]} />
+          <section className="bp-part" aria-label="Saved bar settings">
+            <p className="bp-gone">{gone.bar
+              ? `Nimble keeps ${gone.name}’s theme, position and capsules, and uses them again when it reconnects.`
+              : `${gone.name} has no saved bar settings. It uses the default theme for its kind when it reconnects.`}</p>
+            {gone.bar && <button type="button" className="btn sm" onClick={() => change({ forget: gone.id })}>Forget its bar settings</button>}
+          </section>
+        </aside>}
+      </div>}
     </div>
   );
 }

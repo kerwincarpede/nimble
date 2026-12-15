@@ -196,16 +196,10 @@ impl Default for Preset {
     }
 }
 
-/// The saved look named `selected`, or the Default look.
-pub fn active(selected: &str, presets: &BTreeMap<String, Preset>) -> Preset {
-    presets.get(selected).cloned().unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Preset, active};
+    use super::Preset;
     use serde_json::{Value, json};
-    use std::collections::BTreeMap;
 
     fn studio_default() -> Value {
         let text = include_str!("../../../../../docs/design/workspace-bar-studio/settings.json");
@@ -325,17 +319,5 @@ mod tests {
         let ember: Preset = toml::from_str("skin = \"ember\"").unwrap();
         assert_eq!(ember.skin, "ember");
         assert!(super::SKINS.contains(&ember.skin.as_str()));
-    }
-
-    #[test]
-    fn a_saved_look_is_used_by_name_and_a_missing_one_gives_the_default() {
-        let black = Preset {
-            theme: "black".into(),
-            ..Preset::default()
-        };
-        let presets = BTreeMap::from([("Night".to_string(), black.clone())]);
-        assert_eq!(active("Night", &presets), black);
-        assert_eq!(active("Gone", &presets), Preset::default());
-        assert_eq!(active("", &presets), Preset::default());
     }
 }

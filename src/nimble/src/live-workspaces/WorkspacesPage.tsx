@@ -433,7 +433,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       } : undefined} {...options} />
   );
   const barMap = (selected: string | null, { onSelect, labels, off, preview }: BarMapOptions) => map(selected, undefined, {
-    away: [], onShowAway: undefined, onMove: undefined, shelf: false, labels, bareWhenOff: off, fitPage: false, tallest: BAR_MAP_TALLEST,
+    onMove: undefined, shelf: false, labels, bareWhenOff: off, fitPage: false, tallest: BAR_MAP_TALLEST,
     ...(preview && drawnBar && { bar: { ...drawnBar, displays: drawnBar.displays.map((entry) => entry.id === preview.display ? { ...entry, bars: preview.bars } : entry) } }),
     onOpen: (next) => next.kind === "displays" && next.display ? onSelect(next.display) : openFromMap(next),
   });
@@ -510,7 +510,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       case "workspace": return rows[page.index] ? workspacePage(page.index) : null;
       case "layout": return <LayoutPage {...setupProps} away={away} onOpen={openFromPage} openZones={() => setZoneEditor({ level: DEFAULT_LEVEL })}
         />;
-      case "bar": return <BarPage key={page.display ?? ""} bar={bar} saveStatus={saveStatus} display={page.display} map={barMap} />;
+      case "bar": return <BarPage key={page.display ?? ""} bar={bar} saveStatus={saveStatus} display={page.display} map={barMap} away={showAway ? away : []} />;
       case "focus": return <div className="wp-page"><PageHead title="Focus highlight" scope="Every window" saveStatus={saveStatus} /><FocusSettings /></div>;
       case "keys": return <KeysPage {...setupProps} />;
       case "rules": return <AppRulesPage state={rules} platform={platform} overlay={snapshot.overlay} status={status} saveStatus={saveStatus}

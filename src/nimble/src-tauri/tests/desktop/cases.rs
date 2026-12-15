@@ -1804,7 +1804,7 @@ fn capture_gallery(system: &System, dark: bool) -> Result<(), String> {
         .ok_or_else(|| format!("No bar to photograph: {state}"))?
         .to_owned();
     let settings = nimble.settings_path();
-    for layout in ["capsules", "centre-wing", "full", "rail-left", "rail-right"] {
+    for layout in ["capsules", "full", "rail-left", "rail-right"] {
         let current = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
         let next = nimble_lib::test_build::bar_layout_settings(&current, &display, layout)?;
         std::fs::write(&settings, next).map_err(|error| error.to_string())?;

@@ -1,16 +1,7 @@
 use serde::Serialize;
 
-#[cfg(test)]
-use super::bar_presets::Align;
-use super::bar_presets::{Bar, Edge, Fallback, Finish, Length};
+use super::bar_presets::{Bar, Edge, Finish, Length};
 use super::preset::Preset;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Renderer {
-    Nimble,
-    Surface,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -55,7 +46,7 @@ pub const CAPSULES: [&str; 8] = [
     "clock",
 ];
 
-pub const NIMBLE: &str = "nimble";
+pub const DEFAULT: &str = "monolith";
 
 pub fn draws(capsule: &str) -> bool {
     CAPSULES.contains(&capsule) && (capsule != "ai" || cfg!(not(target_os = "windows")))
@@ -73,18 +64,16 @@ pub struct Style {
     pub id: &'static str,
     pub name: &'static str,
     pub blurb: &'static str,
-    pub renderer: Renderer,
     pub positions: &'static [Edge],
     pub default_position: Edge,
     pub default_capsules: &'static [&'static str],
-    look: fn(&Preset) -> Preset,
+    look: fn() -> Preset,
     template: fn(Edge) -> Bar,
-    zone: fn(&str) -> Zone,
 }
 
 impl Style {
-    pub fn look(&self, active: &Preset) -> Preset {
-        (self.look)(active)
+    pub fn look(&self) -> Preset {
+        (self.look)()
     }
 
     pub fn offers(&self, position: Edge) -> bool {
@@ -98,32 +87,20 @@ impl Style {
     }
 
     pub fn zone(&self, capsule: &str) -> Zone {
-        (self.zone)(capsule)
+        home_zone(capsule)
     }
 
-    /// The zones this preset draws on a display, in bar order. A preset that
-    /// draws its own shape has no middle at the top of a notched display,
-    /// where the camera sits; Nimble's middle is the notch, or the sleeve
-    /// that stands in for it, at every position.
+    /// The zones this theme draws on a display, in bar order: no middle at
+    /// the top of a notched display, where the camera sits.
     pub fn zones(&self, at_camera: bool) -> &'static [Zone] {
-        surface_zones(self.renderer == Renderer::Surface && at_camera)
+        surface_zones(at_camera)
     }
 
-    /// The zones `capsule` may sit in: every zone this preset draws, except
-    /// that Nimble's notch holds only the Workspaces.
-    pub fn zones_for(&self, capsule: &str, at_camera: bool) -> &'static [Zone] {
-        if self.renderer == Renderer::Nimble && capsule != "workspaces" {
-            &ENDS
-        } else {
-            self.zones(at_camera)
-        }
-    }
-
-    /// Where `capsule` sits: the display's `saved` zone when this preset can
-    /// hold it there, else the preset's own place for it.
+    /// Where `capsule` sits: the display's `saved` zone when this theme can
+    /// hold it there, else the theme's own place for it.
     pub fn place(&self, capsule: &str, saved: Option<Zone>, at_camera: bool) -> Zone {
         saved
-            .filter(|zone| self.zones_for(capsule, at_camera).contains(zone))
+            .filter(|zone| self.zones(at_camera).contains(zone))
             .unwrap_or_else(|| self.zone(capsule))
     }
 
@@ -131,15 +108,20 @@ impl Style {
         self.default_capsules.contains(&capsule)
     }
 
+    #[cfg(test)]
     pub fn bar(&self, position: Edge, shown: &[String]) -> Bar {
         let placed: Vec<(String, Zone)> =
             shown.iter().map(|id| (id.clone(), self.zone(id))).collect();
         self.bar_placed(position, &placed)
     }
 
+    pub fn template(&self, position: Edge) -> Bar {
+        (self.template)(position)
+    }
+
     /// The bar at `position` with each capsule in the zone given with it.
     pub fn bar_placed(&self, position: Edge, shown: &[(String, Zone)]) -> Bar {
-        let mut bar = (self.template)(position);
+        let mut bar = self.template(position);
         for (id, zone) in shown {
             bar.zone_mut(*zone).push(id.clone());
         }
@@ -147,94 +129,9 @@ impl Style {
     }
 }
 
-fn active_look(active: &Preset) -> Preset {
-    active.clone()
-}
-
-fn strip_look(_: &Preset) -> Preset {
-    Preset {
-        tint: 100,
-        ptint: 100,
-        cap_r: 400,
-        slot: 2200,
-        slot_h: 2000,
-        slot_r: 300,
-        size: 1200,
-        weight: 50000,
-        dividers: false,
-        effects: "quiet".into(),
-        ..Preset::default()
-    }
-}
-
-fn rail_look(_: &Preset) -> Preset {
-    Preset {
-        tint: 96,
-        ptint: 100,
-        size: 1200,
-        dividers: false,
-        effects: "slide".into(),
-        ..Preset::default()
-    }
-}
-
-fn card_look(_: &Preset) -> Preset {
-    Preset {
-        ink: "light".into(),
-        tint: 60,
-        ptint: 70,
-        shadow: 90,
-        cur: "ring".into(),
-        cap_r: 1200,
-        slot_r: 800,
-        size: 1300,
-        weight: 50000,
-        dividers: false,
-        effects: "rise".into(),
-        ..Preset::default()
-    }
-}
-
-fn islands_look(_: &Preset) -> Preset {
-    Preset {
-        tint: 20,
-        ptint: 40,
-        cur: "pill".into(),
-        cur_fill: "accent".into(),
-        cap_r: 1700,
-        slot: 2400,
-        slot_h: 2400,
-        slot_r: 1200,
-        size: 1300,
-        weight: 55000,
-        dividers: false,
-        effects: "spread".into(),
-        ..Preset::default()
-    }
-}
-
-fn pill_look(_: &Preset) -> Preset {
-    Preset {
-        ink: "light".into(),
-        tint: 76,
-        ptint: 70,
-        shadow: 80,
-        cur: "dot".into(),
-        cap_r: 1600,
-        slot: 2100,
-        slot_h: 2800,
-        slot_r: 1000,
-        size: 1300,
-        weight: 60000,
-        dividers: false,
-        effects: "morph".into(),
-        ..Preset::default()
-    }
-}
-
-/// Monolith: an obsidian, smoked-glass bar grown from Nimble, its current
-/// Workspace an inverted ink pill (`gemini-monolith`).
-fn monolith_look(_: &Preset) -> Preset {
+/// Monolith: an obsidian, smoked-glass bar, its current Workspace an
+/// inverted ink pill (`gemini-monolith`).
+fn monolith_look() -> Preset {
     Preset {
         theme: "glass".into(),
         sleeve: "black".into(),
@@ -259,7 +156,7 @@ fn monolith_look(_: &Preset) -> Preset {
 
 /// Ember: warm terminal segments slanted across a solid strip, the current
 /// Workspace a hot amber block (`opus-ember`).
-fn ember_look(_: &Preset) -> Preset {
+fn ember_look() -> Preset {
     Preset {
         theme: "black".into(),
         tint: 100,
@@ -270,7 +167,7 @@ fn ember_look(_: &Preset) -> Preset {
         slot: h(26),
         slot_h: h(20),
         slot_r: h(3),
-        size: h(12),
+        size: h(13),
         weight: h(500),
         panel_r: h(6),
         bounce: 0,
@@ -312,70 +209,9 @@ fn ember_template(position: Edge) -> Bar {
     }
 }
 
-fn nimble_template(position: Edge) -> Bar {
-    Bar {
-        edge: position,
-        ..Bar::default()
-    }
-}
-
-fn strip_template(position: Edge) -> Bar {
-    Bar {
-        edge: position,
-        length: Length::Full,
-        thickness: 28,
-        ..Bar::default()
-    }
-}
-
-fn rail_template(position: Edge) -> Bar {
-    Bar {
-        edge: position,
-        length: Length::Full,
-        thickness: 44,
-        fallback: if position == Edge::Right {
-            Fallback::Right
-        } else {
-            Fallback::Left
-        },
-        ..Bar::default()
-    }
-}
-
-fn card_template(position: Edge) -> Bar {
-    Bar {
-        edge: position,
-        length: Length::Floating,
-        thickness: 36,
-        margin: 8,
-        radius: 12,
-        ..Bar::default()
-    }
-}
-
-fn islands_template(position: Edge) -> Bar {
-    Bar {
-        edge: position,
-        length: Length::Islands,
-        thickness: 34,
-        margin: 8,
-        radius: 17,
-        ..Bar::default()
-    }
-}
-
-fn pill_template(position: Edge) -> Bar {
-    Bar {
-        edge: position,
-        length: Length::Fit,
-        thickness: 32,
-        margin: 6,
-        radius: 16,
-        ..Bar::default()
-    }
-}
-
-fn nimble_zone(capsule: &str) -> Zone {
+/// Where a capsule sits unless a display moves it: the front app and AI
+/// usage lead, the Workspaces take the middle and the readings close.
+pub fn home_zone(capsule: &str) -> Zone {
     match capsule {
         "frontApp" | "ai" => Zone::Start,
         "workspaces" => Zone::Centre,
@@ -383,168 +219,44 @@ fn nimble_zone(capsule: &str) -> Zone {
     }
 }
 
-fn strip_zone(capsule: &str) -> Zone {
-    match capsule {
-        "workspaces" | "frontApp" => Zone::Start,
-        _ => Zone::End,
-    }
-}
+const EVERY_EDGE: [Edge; 5] = [
+    Edge::Top,
+    Edge::Bottom,
+    Edge::Left,
+    Edge::Right,
+    Edge::Outer,
+];
 
-fn card_zone(capsule: &str) -> Zone {
-    match capsule {
-        "workspaces" | "frontApp" => Zone::Start,
-        _ => Zone::End,
-    }
-}
+const DEFAULT_CAPSULES: [&str; 7] = [
+    "frontApp",
+    "workspaces",
+    "cpu",
+    "memory",
+    "battery",
+    "volume",
+    "clock",
+];
 
-fn islands_zone(capsule: &str) -> Zone {
-    match capsule {
-        "workspaces" | "frontApp" => Zone::Start,
-        "clock" => Zone::Centre,
-        _ => Zone::End,
-    }
-}
-
-fn pill_zone(_: &str) -> Zone {
-    Zone::Centre
-}
-
-fn rail_zone(capsule: &str) -> Zone {
-    match capsule {
-        "workspaces" => Zone::Start,
-        "frontApp" => Zone::Centre,
-        _ => Zone::End,
-    }
-}
-
-static SHIPPED: [Style; 8] = [
+static SHIPPED: [Style; 2] = [
     Style {
-        id: NIMBLE,
-        name: "Nimble",
-        blurb: "Glass and a black notch",
-        renderer: Renderer::Nimble,
-        positions: &[Edge::Top, Edge::Left, Edge::Right, Edge::Outer],
-        default_position: Edge::Top,
-        default_capsules: &[
-            "frontApp",
-            "workspaces",
-            "cpu",
-            "memory",
-            "battery",
-            "volume",
-            "clock",
-        ],
-        look: active_look,
-        template: nimble_template,
-        zone: nimble_zone,
-    },
-    Style {
-        id: "strip",
-        name: "Strip",
-        blurb: "A solid panel",
-        renderer: Renderer::Surface,
-        positions: &[Edge::Top, Edge::Bottom],
-        default_position: Edge::Top,
-        default_capsules: &["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
-        look: strip_look,
-        template: strip_template,
-        zone: strip_zone,
-    },
-    Style {
-        id: "rail",
-        name: "Rail",
-        blurb: "A column down one side",
-        renderer: Renderer::Surface,
-        positions: &[Edge::Left, Edge::Right, Edge::Outer],
-        default_position: Edge::Outer,
-        default_capsules: &["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
-        look: rail_look,
-        template: rail_template,
-        zone: rail_zone,
-    },
-    Style {
-        id: "card",
-        name: "Card",
-        blurb: "One floating glass card",
-        renderer: Renderer::Surface,
-        positions: &[Edge::Top, Edge::Bottom],
-        default_position: Edge::Top,
-        default_capsules: &[
-            "workspaces",
-            "frontApp",
-            "cpu",
-            "memory",
-            "battery",
-            "volume",
-            "clock",
-        ],
-        look: card_look,
-        template: card_template,
-        zone: card_zone,
-    },
-    Style {
-        id: "islands",
-        name: "Islands",
-        blurb: "Three glass islands",
-        renderer: Renderer::Surface,
-        positions: &[Edge::Top, Edge::Bottom],
-        default_position: Edge::Top,
-        default_capsules: &["workspaces", "frontApp", "clock", "cpu", "memory", "volume"],
-        look: islands_look,
-        template: islands_template,
-        zone: islands_zone,
-    },
-    Style {
-        id: "pill",
-        name: "Pill",
-        blurb: "One small pill",
-        renderer: Renderer::Surface,
-        positions: &[Edge::Top, Edge::Bottom],
-        default_position: Edge::Top,
-        default_capsules: &["workspaces", "clock", "ai"],
-        look: pill_look,
-        template: pill_template,
-        zone: pill_zone,
-    },
-    Style {
-        id: "monolith",
+        id: DEFAULT,
         name: "Monolith",
         blurb: "Obsidian and smoked glass",
-        renderer: Renderer::Surface,
-        positions: &[Edge::Top, Edge::Bottom, Edge::Left, Edge::Right],
+        positions: &EVERY_EDGE,
         default_position: Edge::Top,
-        default_capsules: &[
-            "frontApp",
-            "workspaces",
-            "cpu",
-            "memory",
-            "battery",
-            "volume",
-            "clock",
-        ],
+        default_capsules: &DEFAULT_CAPSULES,
         look: monolith_look,
         template: monolith_template,
-        zone: nimble_zone,
     },
     Style {
         id: "ember",
         name: "Ember",
         blurb: "Warm slanted segments",
-        renderer: Renderer::Surface,
-        positions: &[Edge::Top, Edge::Bottom, Edge::Left, Edge::Right],
+        positions: &EVERY_EDGE,
         default_position: Edge::Top,
-        default_capsules: &[
-            "frontApp",
-            "workspaces",
-            "cpu",
-            "memory",
-            "battery",
-            "volume",
-            "clock",
-        ],
+        default_capsules: &DEFAULT_CAPSULES,
         look: ember_look,
         template: ember_template,
-        zone: nimble_zone,
     },
 ];
 
@@ -556,34 +268,48 @@ pub fn get(id: &str) -> Option<&'static Style> {
     SHIPPED.iter().find(|style| style.id == id)
 }
 
-pub fn nimble() -> &'static Style {
+pub fn default_style() -> &'static Style {
     &SHIPPED[0]
 }
 
-const OLD_IDS: [(&str, &str, Edge); 12] = [
-    ("notch", NIMBLE, Edge::Top),
-    ("strip", "strip", Edge::Top),
-    ("left-rail", "rail", Edge::Left),
-    ("right-rail", "rail", Edge::Right),
-    ("outer-rail", "rail", Edge::Outer),
-    ("floating-rail", "rail", Edge::Outer),
-    ("floating-bar", "card", Edge::Top),
-    ("bottom-bar", "card", Edge::Bottom),
-    ("islands", "islands", Edge::Top),
-    ("centre-pill", "pill", Edge::Top),
-    ("frame", "strip", Edge::Top),
-    ("top-and-bottom", "strip", Edge::Top),
+/// Presets Nimble no longer ships and IDs from before presets, each with
+/// the theme that takes its place and the position it had unless a display
+/// chose one.
+const RETIRED: [(&str, &str, Edge); 16] = [
+    ("nimble", DEFAULT, Edge::Top),
+    ("notch", DEFAULT, Edge::Top),
+    ("card", DEFAULT, Edge::Top),
+    ("islands", DEFAULT, Edge::Top),
+    ("pill", DEFAULT, Edge::Top),
+    ("centre-pill", DEFAULT, Edge::Top),
+    ("floating-bar", DEFAULT, Edge::Top),
+    ("rail", DEFAULT, Edge::Outer),
+    ("left-rail", DEFAULT, Edge::Left),
+    ("right-rail", DEFAULT, Edge::Right),
+    ("outer-rail", DEFAULT, Edge::Outer),
+    ("floating-rail", DEFAULT, Edge::Outer),
+    ("strip", "ember", Edge::Top),
+    ("frame", "ember", Edge::Top),
+    ("top-and-bottom", "ember", Edge::Top),
+    ("bottom-bar", "ember", Edge::Bottom),
 ];
 
+/// The theme that stands in for a retired preset ID, and the position it
+/// had unless a display chose one.
 pub fn alias(old: &str) -> Option<(&'static Style, Edge)> {
-    OLD_IDS
+    RETIRED
         .iter()
         .find(|(id, _, _)| *id == old)
         .and_then(|(_, style, position)| get(style).map(|style| (style, *position)))
 }
 
+/// Every retired ID, in the order Nimble shipped them.
+pub fn retired() -> impl Iterator<Item = &'static str> {
+    RETIRED.iter().map(|(id, _, _)| *id)
+}
+
 pub fn is_reserved(id: &str) -> bool {
-    get(id).is_some() || OLD_IDS.iter().any(|(old, _, _)| *old == id)
+    get(id).is_some() || alias(id).is_some()
 }
 
 pub fn parse_position(name: &str) -> Option<Edge> {
@@ -625,188 +351,80 @@ mod tests {
     }
 
     #[test]
-    fn shipped_presets_have_unique_ids_and_offer_their_default_position() {
+    fn only_monolith_and_ember_ship_and_monolith_is_the_default() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
-        assert_eq!(
-            ids,
-            [
-                "nimble", "strip", "rail", "card", "islands", "pill", "monolith", "ember"
-            ]
-        );
+        assert_eq!(ids, ["monolith", "ember"]);
+        assert_eq!(default_style().id, "monolith");
         for style in shipped() {
             assert!(style.offers(style.default_position), "{}", style.id);
+            assert_eq!(style.default_position, Edge::Top, "{}", style.id);
             assert!(!style.blurb.is_empty());
             for capsule in style.default_capsules {
                 assert!(CAPSULES.contains(capsule), "{} {capsule}", style.id);
             }
+            assert!(!style.shows_by_default("ai"), "AI usage is opt-in");
         }
-        assert_eq!(nimble().renderer, Renderer::Nimble);
-        assert_eq!(get("strip").unwrap().positions, [Edge::Top, Edge::Bottom]);
-        assert_eq!(
-            get("rail").unwrap().positions,
-            [Edge::Left, Edge::Right, Edge::Outer]
-        );
-        assert!(
-            !nimble().offers(Edge::Bottom),
-            "Nimble at the bottom is not offered"
-        );
-        for id in ["card", "islands"] {
-            let style = get(id).unwrap();
-            assert_eq!(style.renderer, Renderer::Surface, "{id}");
-            assert_eq!(style.positions, [Edge::Top, Edge::Bottom], "{id}");
-            assert_eq!(style.default_position, Edge::Top, "{id}");
+        for id in ["nimble", "strip", "rail", "card", "islands", "pill"] {
+            assert!(get(id).is_none(), "{id} is retired");
         }
     }
 
     #[test]
-    fn card_and_islands_draw_their_own_glass_look_and_shape() {
-        let active = Preset {
-            theme: "black".into(),
-            cur: "dot".into(),
-            ..Preset::default()
-        };
-        let card = get("card").unwrap();
-        let look = card.look(&active);
-        assert_eq!(look.theme, "glass", "never the saved global look");
+    fn a_theme_sits_on_every_edge_and_the_outer_side_away_from_other_displays() {
+        let monolith = get("monolith").unwrap();
+        assert_eq!(monolith.positions, EVERY_EDGE);
+        assert!(monolith.offers(Edge::Outer));
+        assert_eq!(monolith.position(Some(Edge::Outer)), Edge::Outer);
+        let bar = monolith.bar(Edge::Outer, &all());
         assert_eq!(
-            (look.cur.as_str(), look.tint, look.weight),
-            ("ring", 60, 50000),
-            "dark glass that reads over any wallpaper"
+            (bar.thickness, bar.margin, bar.radius),
+            (48, 8, 10),
+            "the outer side is a side"
         );
-        assert_eq!(look.size, 1300);
-        let bar = card.bar(Edge::Bottom, &all());
-        assert_eq!(
-            (bar.edge, bar.length, bar.thickness, bar.margin, bar.radius),
-            (Edge::Bottom, Length::Floating, 36, 8, 12)
-        );
-        assert!(bar.centre.is_empty());
-        assert_eq!(bar.start, ["frontApp", "workspaces"]);
-        let islands = get("islands").unwrap();
-        let look = islands.look(&active);
-        assert_eq!(look.theme, "glass");
-        assert_eq!((look.cur.as_str(), look.weight), ("pill", 55000));
-        assert_eq!(look.tint, 20, "light glass");
-        assert_eq!(
-            (look.cur_fill.as_str(), look.slot, look.slot_h, look.slot_r),
-            ("accent", 2400, 2400, 1200),
-            "a round accent marker, 24 by 24"
-        );
-        let bar = islands.bar(Edge::Top, &all());
-        assert_eq!(
-            (bar.length, bar.thickness, bar.radius),
-            (Length::Islands, 34, 17)
-        );
-        assert_eq!(bar.start, ["frontApp", "workspaces"]);
-        assert_eq!(bar.centre, ["clock"]);
-        assert_eq!(bar.end, ["cpu", "memory", "ai", "battery", "volume"]);
-        assert!(!islands.shows_by_default("ai"), "AI usage stays opt-in");
-        assert!(!islands.shows_by_default("battery"));
     }
 
     #[test]
-    fn pill_is_one_small_dark_glass_pill_fitted_to_its_content() {
-        let pill = get("pill").unwrap();
-        assert_eq!(
-            (pill.name, pill.blurb, pill.renderer),
-            ("Pill", "One small pill", Renderer::Surface)
-        );
-        assert_eq!(pill.positions, [Edge::Top, Edge::Bottom]);
-        assert_eq!(pill.default_position, Edge::Top);
-        assert_eq!(pill.default_capsules, ["workspaces", "clock", "ai"]);
-        let look = pill.look(&Preset::default());
-        assert_eq!(
-            (look.theme.as_str(), look.ink.as_str(), look.cur.as_str()),
-            ("glass", "light", "dot"),
-            "dark glass, light text, a dot under the current number"
-        );
-        assert!(look.tint >= 70, "dark glass that reads over any wallpaper");
-        assert_eq!((look.size, look.weight), (1300, 60000), "Geist 13/600");
-        assert_eq!(look.effects, "morph");
-        assert!(!look.dividers);
-        let bar = pill.bar(Edge::Bottom, &all());
-        assert_eq!(
-            (bar.edge, bar.length, bar.align, bar.thickness, bar.radius),
-            (Edge::Bottom, Length::Fit, Align::Centre, 32, 16),
-            "centred, 32 pt, full pill corners"
-        );
-        assert!(
-            bar.start.is_empty() && bar.end.is_empty(),
-            "everything is in the pill"
-        );
-        assert_eq!(bar.centre.len(), CAPSULES.len());
-    }
-
-    #[test]
-    fn only_nimble_draws_dividers_and_only_islands_and_ember_fill_their_marker_with_the_accent() {
-        let active = Preset::default();
-        for style in shipped() {
-            let look = style.look(&active);
-            assert_eq!(look.dividers, style.id == NIMBLE, "{}", style.id);
-            let fill = if ["islands", "ember"].contains(&style.id) {
-                "accent"
-            } else {
-                "ink"
-            };
-            assert_eq!(look.cur_fill, fill, "{}", style.id);
+    fn every_retired_id_maps_to_the_closest_theme_and_stays_reserved() {
+        let mapped = |old: &str| alias(old).map(|(style, position)| (style.id, position));
+        for (old, theme, position) in [
+            ("nimble", "monolith", Edge::Top),
+            ("notch", "monolith", Edge::Top),
+            ("card", "monolith", Edge::Top),
+            ("islands", "monolith", Edge::Top),
+            ("pill", "monolith", Edge::Top),
+            ("centre-pill", "monolith", Edge::Top),
+            ("floating-bar", "monolith", Edge::Top),
+            ("rail", "monolith", Edge::Outer),
+            ("left-rail", "monolith", Edge::Left),
+            ("right-rail", "monolith", Edge::Right),
+            ("outer-rail", "monolith", Edge::Outer),
+            ("floating-rail", "monolith", Edge::Outer),
+            ("strip", "ember", Edge::Top),
+            ("frame", "ember", Edge::Top),
+            ("top-and-bottom", "ember", Edge::Top),
+            ("bottom-bar", "ember", Edge::Bottom),
+        ] {
+            assert_eq!(mapped(old), Some((theme, position)), "{old}");
+            assert!(is_reserved(old), "{old}");
+            let (style, position) = alias(old).unwrap();
+            assert!(style.offers(position), "{old}");
         }
-        let strip = get("strip").unwrap().look(&active);
-        assert_eq!(
-            (strip.slot, strip.slot_h),
-            (2200, 2000),
-            "Strip's box keeps the design's size at any thickness"
-        );
-    }
-
-    #[test]
-    fn each_preset_moves_its_own_way_and_nimble_keeps_the_saved_motion() {
-        let active = Preset::default();
-        let profiles: Vec<_> = shipped()
-            .iter()
-            .map(|style| (style.id, style.look(&active).effects))
-            .collect();
-        for (id, effects) in &profiles {
-            assert!(
-                super::super::preset::EFFECTS.contains(&effects.as_str()),
-                "{id}"
-            );
-        }
-        let mut distinct: Vec<_> = profiles
-            .iter()
-            .filter(|(id, _)| !["monolith", "ember"].contains(id))
-            .map(|(_, effects)| effects.clone())
-            .collect();
-        distinct.sort();
-        distinct.dedup();
-        assert_eq!(
-            distinct.len(),
-            6,
-            "no two of the six presets share a motion"
-        );
-        assert_eq!(nimble().look(&active).effects, "nimble");
-        assert_eq!(get("strip").unwrap().look(&active).effects, "quiet");
-        assert_eq!(get("rail").unwrap().look(&active).effects, "slide");
-        assert_eq!(get("card").unwrap().look(&active).effects, "rise");
-        assert_eq!(get("islands").unwrap().look(&active).effects, "spread");
+        assert_eq!(retired().count(), 16);
+        assert!(is_reserved("monolith") && is_reserved("ember"));
+        assert!(alias("monolith").is_none());
+        assert!(alias("studio").is_none());
+        assert!(!is_reserved("studio"));
     }
 
     #[test]
     fn monolith_and_ember_sit_on_every_edge_with_their_own_theme_and_sizes() {
-        let active = Preset {
-            theme: "black".into(),
-            ..Preset::default()
-        };
         for (id, top, sides) in [
             ("monolith", (30, 4, 9), (48, 8, 10)),
             ("ember", (28, 1, 0), (44, 1, 0)),
         ] {
             let style = get(id).unwrap();
-            assert_eq!(style.renderer, Renderer::Surface, "{id}");
-            assert_eq!(
-                style.positions,
-                [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right],
-                "{id}"
-            );
-            assert_eq!(style.look(&active).skin, id, "{id} draws its own theme");
+            assert_eq!(style.look().skin, id, "{id} draws its own theme");
+            assert!(!style.look().dividers, "{id}");
             for position in [Edge::Top, Edge::Bottom] {
                 let bar = style.bar(position, &all());
                 assert_eq!(
@@ -827,32 +445,23 @@ mod tests {
         let ember = get("ember").unwrap();
         assert_eq!(ember.bar(Edge::Top, &all()).length, Length::Full);
         assert_eq!(ember.bar(Edge::Left, &all()).finish, Finish::Segments);
-        let monolith = get("monolith").unwrap();
-        assert_eq!(monolith.bar(Edge::Top, &all()).centre, ["workspaces"]);
-        let strip = ember.bar(Edge::Top, &all());
-        assert_eq!(strip.start, ["frontApp", "ai"], "front app and AI lead");
+        assert_eq!(ember.look().cur_fill, "accent");
         assert_eq!(
-            strip.centre,
-            ["workspaces"],
-            "the Workspaces sit in the middle"
-        );
-        assert_eq!(monolith.look(&active).effects, "nimble");
-        assert_eq!(
-            ember.look(&active).bounce,
+            ember.look().bounce,
             0,
             "the amber block snaps without overshoot"
         );
-        for style in shipped()
-            .iter()
-            .filter(|style| !["monolith", "ember"].contains(&style.id))
-        {
-            assert_eq!(
-                style.look(&active).skin,
-                "",
-                "{} keeps today's look",
-                style.id
-            );
-        }
+        let monolith = get("monolith").unwrap();
+        assert_eq!(monolith.look().cur_fill, "ink");
+        assert_eq!(monolith.look().effects, "nimble");
+        let bar = monolith.bar(Edge::Top, &all());
+        assert_eq!(bar.start, ["frontApp", "ai"], "front app and AI lead");
+        assert_eq!(
+            bar.centre,
+            ["workspaces"],
+            "the Workspaces sit in the middle"
+        );
+        assert_eq!(bar.end, ["cpu", "memory", "battery", "volume", "clock"]);
     }
 
     #[test]
@@ -877,61 +486,18 @@ mod tests {
     }
 
     #[test]
-    fn nimble_groups_capsules_as_main_did() {
-        let bar = nimble().bar(Edge::Top, &all());
-        assert_eq!(bar.start, ["frontApp", "ai"]);
-        assert_eq!(bar.centre, ["workspaces"]);
-        assert_eq!(bar.end, ["cpu", "memory", "battery", "volume", "clock"]);
-        assert!(!nimble().shows_by_default("ai"), "AI usage is opt-in");
-        let active = Preset {
-            theme: "black".into(),
-            ..Preset::default()
-        };
+    fn a_saved_zone_holds_unless_the_camera_takes_it() {
+        let monolith = default_style();
         assert_eq!(
-            nimble().look(&active),
-            active,
-            "Nimble keeps the saved look"
-        );
-        assert_eq!(get("strip").unwrap().look(&active).tint, 100);
-        assert_eq!(get("rail").unwrap().look(&active).tint, 96);
-    }
-
-    #[test]
-    fn every_old_preset_id_is_an_alias_of_a_shipped_preset_or_none() {
-        for (old, _, _) in OLD_IDS {
-            assert!(is_reserved(old));
-            if let Some((style, position)) = alias(old) {
-                assert!(style.offers(position), "{old}");
-            }
-        }
-        assert_eq!(
-            alias("notch").map(|(s, p)| (s.id, p)),
-            Some(("nimble", Edge::Top))
+            monolith.place("clock", Some(Zone::Centre), false),
+            Zone::Centre
         );
         assert_eq!(
-            alias("outer-rail").map(|(s, p)| (s.id, p)),
-            Some(("rail", Edge::Outer))
+            monolith.place("clock", Some(Zone::Centre), true),
+            Zone::End,
+            "nothing sits under the camera"
         );
-        assert_eq!(alias("frame").map(|(s, _)| s.id), Some("strip"));
-        assert_eq!(
-            alias("floating-bar").map(|(s, p)| (s.id, p)),
-            Some(("card", Edge::Top))
-        );
-        assert_eq!(
-            alias("bottom-bar").map(|(s, p)| (s.id, p)),
-            Some(("card", Edge::Bottom))
-        );
-        assert_eq!(
-            alias("islands").map(|(s, p)| (s.id, p)),
-            Some(("islands", Edge::Top))
-        );
-        assert_eq!(
-            alias("centre-pill").map(|(s, p)| (s.id, p)),
-            Some(("pill", Edge::Top))
-        );
-        assert!(is_reserved("islands") && is_reserved("card"));
-        assert!(alias("studio").is_none());
-        assert!(!is_reserved("studio"));
+        assert_eq!(monolith.zones(true), [Zone::Start, Zone::End]);
     }
 
     #[test]

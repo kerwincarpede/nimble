@@ -606,6 +606,7 @@ exports[`Bar face > keeps Nimble's left rail markup, motion and glass exactly as
     div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
       button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
         span.bar-device-stack
+          span.bar-device-date
           span
           span
   section.bar-panel {glass}"
@@ -930,6 +931,7 @@ exports[`Bar face > keeps Nimble's right rail markup, motion and glass exactly a
     div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
       button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
         span.bar-device-stack
+          span.bar-device-date
           span
           span
   section.bar-panel {glass}"

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
+import { HostContext } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
 import type { BarSettingsRequest } from "../bar/api";
 import { choose } from "../test/choose";
@@ -113,6 +114,23 @@ describe("the Workspaces map", () => {
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull();
     expect(screen.getByRole("heading", { name: "HISENSE", level: 2 })).toBeVisible();
+  });
+
+  it("hides disconnected displays on the Workspace bar page until asked, and forgets one's bar settings", async () => {
+    const user = userEvent.setup();
+    const { bars } = backend();
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage start={{ kind: "bar" }} /></ToastProvider></HostContext.Provider>);
+    await screen.findByRole("heading", { name: "Built-in", level: 2 });
+    expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Show disconnected displays" }));
+    await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
+    const side = screen.getByRole("complementary", { name: "HISENSE" });
+    expect(within(side).getByText("Not connected")).toBeVisible();
+    await user.click(within(side).getByRole("button", { name: "Forget its bar settings" }));
+    await waitFor(() => expect(bars).toContainEqual({ forget: "H" }));
+    await user.click(screen.getByRole("switch", { name: "Show disconnected displays" }));
+    expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Built-in", level: 2 })).toBeVisible();
   });
 
   it("starts on the focused display, and keeps its size and place between Displays and a Workspace", async () => {
@@ -340,7 +358,7 @@ describe("the Workspaces map", () => {
   });
 
   it("draws each display's real bar, and keeps tiled windows clear of a rail", async () => {
-    const setup = applyBarRequest(ownerSetup(), { display: { id: HISENSE.id, preset: "rail", position: "left" } });
+    const setup = applyBarRequest(ownerSetup(), { display: { id: HISENSE.id, preset: "ember", position: "left" } });
     const bar = mockBarSettings(setup);
     const snapshot: WorkspaceSnapshot = {
       folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",

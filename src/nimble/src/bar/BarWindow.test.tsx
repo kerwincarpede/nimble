@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../test/css";
 import { mockCommands } from "../test/mockCommands";
 import BarWindow from "./BarWindow";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting } from "./api";
 import { systemReadingEvent, type SystemReading } from "./system/api";
 import { HOVER_OPEN_MS } from "./hover";
 import * as workspaceButtons from "./WorkspaceButtons";
@@ -774,6 +774,24 @@ describe("System panel", () => {
     expect(calls.filter(({ cmd }) => cmd === "bar_panel_close")).toHaveLength(1);
   });
 
+  it("opens a reading's panel where the system reports the pointer, as WebKit sends no moves to the bar", async () => {
+    const calls = mockSystem(displayState(3, true, "capsules"));
+    const cpu = await screen.findByRole("button", { name: "CPU: 18%" });
+    const original = document.elementFromPoint;
+    const under = vi.fn(() => cpu);
+    document.elementFromPoint = under;
+    try {
+      await act(() => emit(BAR_POINTER_EVENT, [120, 12]));
+      await screen.findByRole("dialog", { name: "CPU" });
+      expect(under).toHaveBeenCalledWith(120, 12);
+      expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "cpu", hover: true } });
+      await act(() => emit(BAR_POINTER_LEFT_EVENT));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    } finally {
+      document.elementFromPoint = original;
+    }
+  });
+
   it("keeps a panel opened on hover once its reading is clicked", async () => {
     const user = userEvent.setup();
     const calls = mockSystem(displayState(3, true, "capsules"));
@@ -892,6 +910,18 @@ describe("System panel", () => {
     expect(await screen.findByRole("dialog", { name: "CPU" })).toBeVisible();
     await act(() => emit(BAR_FOCUS_EVENT, "memory"));
     expect(await screen.findByRole("dialog", { name: "Memory" })).toBeVisible();
+  });
+
+  it("moves an open panel to the neighbouring capsule's with the arrow keys", async () => {
+    const user = userEvent.setup();
+    mockSystem(displayState(3, true, "capsules"));
+    await screen.findByRole("button", { name: "CPU: 18%" });
+    await act(() => emit(BAR_FOCUS_EVENT, "cpu"));
+    expect(await screen.findByRole("dialog", { name: "CPU" })).toBeVisible();
+    await user.keyboard("{ArrowRight}");
+    expect(await screen.findByRole("dialog", { name: "Memory" })).toBeVisible();
+    await user.keyboard("{ArrowLeft}");
+    expect(await screen.findByRole("dialog", { name: "CPU" })).toBeVisible();
   });
 
   it("leaves an empty chart blank and out of the tab order", async () => {
@@ -1296,9 +1326,9 @@ describe("Workspaces overview", () => {
     const scrolling = within(picker).getByRole("button", { name: "Scrolling", pressed: true });
     const card = screen.getByRole("button", { name: "Code", current: true });
     expect(card).toHaveFocus();
-    const drawn = ["Terminal", "Browser", "Figma"].map((app) => within(card).getByTitle(app));
-    expect(drawn[0].parentElement?.lastElementChild).toBe(drawn[2]);
-    expect(within(drawn[1]).getByText("Br")).toHaveStyle({ left: "0%", width: "16.67%" });
+    expect(card.querySelectorAll(".bar-overview-silhouette rect")).toHaveLength(3);
+    expect(within(card).getByText(/Scrolling ·/).parentElement).toHaveTextContent("Scrolling · 3 windows");
+    expect(card.querySelector("[title]:not(.bar-overview-name)")).toBeNull();
 
     await user.keyboard("{ArrowUp}");
     expect(scrolling).toHaveFocus();
@@ -1324,7 +1354,7 @@ describe("Workspaces overview", () => {
     expect(card).toHaveFocus();
     expect(card).toHaveAccessibleDescription("1 window, Current, ⌥1");
     expect(within(card).getByTitle(longName)).toHaveClass("bar-overview-name");
-    expect(within(card).getByTitle("Terminal")).toHaveStyle({ left: "25%", width: "75%" });
+    expect(card.querySelectorAll(".bar-overview-silhouette rect")).toHaveLength(1);
     const empty = within(overview).getByRole("button", { name: "Empty desk" });
     expect(empty).toHaveAccessibleDescription("0 windows");
     expect(empty).toHaveAttribute("data-empty", "true");

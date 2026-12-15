@@ -21,16 +21,16 @@ describe("useBarSettings", () => {
     const bar = mockBarSettings(ownerSetup());
     mockCommands({ bar_settings: bar.handler });
     const first = open();
-    await waitFor(() => expect(hisense(first.result.current.status)?.using.preset).toBe("nimble"));
+    await waitFor(() => expect(hisense(first.result.current.status)?.using.preset).toBe("monolith"));
     expect(hisense(first.result.current.status)?.using.explicit).toBe(false);
 
-    await act(() => first.result.current.save({ display: { id: HISENSE.id, preset: "strip" } }));
+    await act(() => first.result.current.save({ display: { id: HISENSE.id, preset: "ember" } }));
     first.unmount();
 
     const second = open();
-    await waitFor(() => expect(hisense(second.result.current.status)?.using.preset).toBe("strip"));
-    expect(hisense(second.result.current.status)).toMatchObject({ own: { preset: "strip" }, using: { position: "top", explicit: true } });
-    expect(bar.requests).toEqual([{ display: { id: HISENSE.id, preset: "strip" } }]);
+    await waitFor(() => expect(hisense(second.result.current.status)?.using.preset).toBe("ember"));
+    expect(hisense(second.result.current.status)).toMatchObject({ own: { preset: "ember" }, using: { position: "top", explicit: true } });
+    expect(bar.requests).toEqual([{ display: { id: HISENSE.id, preset: "ember" } }]);
   });
 
   it("returns a display to its default and makes another display's choice the default", async () => {
@@ -39,16 +39,16 @@ describe("useBarSettings", () => {
     const { result } = open();
     await waitFor(() => expect(result.current.status).not.toBeNull());
 
-    await act(() => result.current.save({ display: { id: HISENSE.id, preset: "rail", position: "left" } }));
-    expect(hisense(result.current.status)?.using).toMatchObject({ preset: "rail", position: "left", side: "left" });
+    await act(() => result.current.save({ display: { id: HISENSE.id, preset: "ember", position: "left" } }));
+    expect(hisense(result.current.status)?.using).toMatchObject({ preset: "ember", position: "left", side: "left" });
     expect(hisense(result.current.status)?.bars[0].display).toMatchObject({ layout: "rail-left", shape: { side: "left" } });
 
     await act(() => result.current.save({ setDefault: HISENSE.id }));
-    expect(hisense(result.current.status)).toMatchObject({ using: { preset: "rail", explicit: false }, defaultChoice: { preset: "rail", position: "left" } });
+    expect(hisense(result.current.status)).toMatchObject({ using: { preset: "ember", explicit: false }, defaultChoice: { preset: "ember", position: "left" } });
     expect(hisense(result.current.status)?.own).toBeUndefined();
 
     await act(() => result.current.save({ display: { id: HISENSE.id, preset: "" } }));
-    expect(hisense(result.current.status)?.using.preset).toBe("rail");
+    expect(hisense(result.current.status)?.using.preset).toBe("ember");
   });
 
   it("reads the settings again when a preset file or the settings change, and not for other files", async () => {

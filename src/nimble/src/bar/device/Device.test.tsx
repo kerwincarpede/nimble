@@ -8,7 +8,7 @@ import { BAR_FOCUS_EVENT, BAR_STATE_EVENT, type BarLayout, type BarPanel, type B
 import BarWindow from "../BarWindow";
 import * as workspaceButtons from "../WorkspaceButtons";
 import { deviceReadingEvent, type DeviceAudio, type DeviceReading } from "./api";
-import { batteryStatus, clockDate, currentWeek, isoWeek, monthCalendar, stackedTime } from "./format";
+import { batteryStatus, clockDate, clockShortDate, currentWeek, isoWeek, monthCalendar, stackedTime } from "./format";
 
 const minuteMs = Date.UTC(2026, 11, 3, 10, 42);
 const audio = { outputId: 12, name: "MacBook Pro Speakers", volume: 45, volumeSettable: true, muted: false, muteSettable: true };
@@ -193,12 +193,13 @@ it("shows elapsed time and the current stop key only while the display is kept a
   expect(line).not.toBeInTheDocument();
 });
 
-it("moves the date to the panel on a narrow display and omits a missing battery", async () => {
+it("shortens the date on a narrow display and omits a missing battery", async () => {
   const initial = state("capsules", true);
   mockCommands({ bar_state: () => ({ ...initial, panel, workspaces: { managing: false, rows: [] } }), device_reading: () => ({ ...reading, battery: null, audio: { ...audio, volume: null, volumeSettable: false, muteSettable: false } }) });
   render(<BarWindow />);
   const clock = await screen.findByRole("button", { name: /^Clock:/ });
-  expect(clock).toHaveTextContent(/^10:42$/);
+  expect(clock).toHaveTextContent(`${clockShortDate(reading.clock)}10:42`);
+  expect(clockShortDate(reading.clock)).toMatch(/^\S+ \d{1,2}$/);
   expect(screen.queryByText(clockDate(reading.clock))).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^Battery:/ })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Volume unavailable" })).toBeInTheDocument();
@@ -206,6 +207,13 @@ it("moves the date to the panel on a narrow display and omits a missing battery"
   expect(within(dialog).queryByRole("region", { name: "Battery" })).not.toBeInTheDocument();
   expect(within(dialog).getByRole("slider", { name: "Volume" })).toBeDisabled();
   expect(within(dialog).getByRole("button", { name: "Mute" })).toBeDisabled();
+});
+
+it("stacks the short date over the time down a side", async () => {
+  mockCommands({ bar_state: () => state("rail-right"), device_reading: () => reading });
+  render(<BarWindow />);
+  const clock = await screen.findByRole("button", { name: /^Clock:/ });
+  expect(Array.from(clock.querySelectorAll(".bar-device-stack > span")).map((part) => part.textContent)).toEqual([clockShortDate(reading.clock), "10", "42"]);
 });
 
 it("shows the same pushed readings in the bar and panel even if an older reply arrives later", async () => {
@@ -438,7 +446,7 @@ it("keeps Device entry points in the compact group with a crowded notched bar", 
   });
   render(<BarWindow />);
   const clock = await screen.findByRole("button", { name: /^Clock:/ });
-  expect(clock).toHaveTextContent(/^10:42 AM$/);
+  expect(clock).toHaveTextContent(`${clockShortDate(reading.clock)}10:42 AM`);
   const trailing = clock.closest(".bar-trailing");
   expect(trailing?.parentElement).toHaveClass("bar-trailing-track");
   expect(trailing).toContainElement(screen.getByRole("button", { name: "Let the display sleep" }));
@@ -697,12 +705,12 @@ it("does not promise a time estimate that Windows and Linux may never give", () 
   expect(batteryStatus({ percent: 50, power: { kind: "charging", minutes: 25 } }, "linux")).toBe("Charging · about 25 min until full");
 });
 
-it("stacks the clock's hours over its minutes on a side bar", async () => {
+it("stacks the clock's hours over its minutes, under the short date, on a side bar", async () => {
   mockCommands({ bar_state: () => state("rail-left"), device_reading: () => ({ ...reading, clock: { ...reading.clock, time: "9:05 PM" } }) });
   render(<BarWindow />);
   const clock = await screen.findByRole("button", { name: /^Clock: 9:05 PM/ });
   const stack = clock.querySelector(".bar-device-stack");
-  expect([...stack!.children].map((part) => part.textContent)).toEqual(["9", "05 PM"]);
+  expect([...stack!.children].map((part) => part.textContent)).toEqual([clockShortDate(reading.clock), "9", "05 PM"]);
   expect(stackedTime("10:42")).toEqual(["10", "42"]);
   expect(stackedTime("noon")).toBeNull();
 });
