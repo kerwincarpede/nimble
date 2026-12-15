@@ -114,11 +114,8 @@
 }
 .bar-preset[data-skin="monolith"][data-side][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
   border-color: transparent;
-  background: var(--bar-ink);
-  color: color-mix(in oklab, var(--bar-ink) 4%, #000 96%);
-}
-@media (prefers-color-scheme: light) {
-  .bar-preset[data-skin="monolith"][data-side][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) { color: #fff; }
+  background: var(--bar-accent);
+  color: var(--bar-on-accent);
 }
 .bar-preset[data-skin="monolith"][data-side][data-marker] .bar-slot[aria-current]::before { content: none; }
 .bar-preset[data-skin="monolith"] .bar-workspace[data-showing-elsewhere] { border-color: color-mix(in oklab, var(--bar-ink) 55%, transparent); }

@@ -13,7 +13,40 @@ use crate::runtime::known_displays::display_label;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
+pub struct ThemeColours {
+    pub dark: BTreeMap<String, String>,
+    pub light: BTreeMap<String, String>,
+}
+
+impl ThemeColours {
+    fn empty(&self) -> bool {
+        self.dark.is_empty() && self.light.is_empty()
+    }
+
+    pub(super) fn apply(&self, look: &mut Preset) {
+        for (palette, overrides) in [(&mut look.dark, &self.dark), (&mut look.light, &self.light)] {
+            for (name, value) in overrides {
+                if crate::manager::desk_config::is_hex_color(value) {
+                    palette.insert(name.clone(), value.clone());
+                }
+            }
+        }
+    }
+
+    pub(crate) fn accent(&self, dark: bool) -> Option<&str> {
+        let palette = if dark { &self.dark } else { &self.light };
+        palette
+            .get("accent")
+            .filter(|value| crate::manager::desk_config::is_hex_color(value))
+            .map(String::as_str)
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(default, rename_all = "camelCase")]
 pub struct BarSettings {
+    #[serde(skip_serializing_if = "ThemeColours::empty")]
+    pub theme: ThemeColours,
     pub enabled: bool,
     pub displays: BTreeMap<String, DisplaySettings>,
     pub preset: String,
@@ -2990,5 +3023,19 @@ mod tests {
             std::fs::write(&path, next).unwrap();
             assert_eq!(layout_at_launch(), wanted);
         }
+    }
+
+    #[test]
+    fn shared_theme_matches_focus_and_keeps_unspecified_preset_colours() {
+        let saved: BarSettings =
+            toml::from_str("[theme.dark]\naccent = '#72e3cc'\n[theme.light]\naccent = 'invalid'")
+                .unwrap();
+        let mut look = super::Preset::default();
+        look.light.insert("accent".into(), "#204050".into());
+        saved.theme.apply(&mut look);
+        assert_eq!(saved.theme.accent(true), Some(look.dark["accent"].as_str()));
+        assert_eq!(look.dark["accent"], "#72e3cc");
+        assert_eq!(look.light["accent"], "#204050");
+        assert_eq!(saved.theme.accent(false), None);
     }
 }

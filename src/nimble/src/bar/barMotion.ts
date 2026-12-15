@@ -85,20 +85,19 @@ export function movePanelFromLast(panel: HTMLElement, speed: number): boolean {
   const from = lastPanel;
   lastPanel = null;
   if (!from || performance.now() - from.at > 200 || !canAnimate(panel)) return false;
+  panel.style.animation = "none";
   const box = panel.getBoundingClientRect();
   const dx = from.left - box.left;
   const narrower = Math.max(0, box.width - from.width);
   const shorter = Math.max(0, box.height - from.height);
-  const scaleX = box.width > 0 ? Math.max(1, from.width / box.width) : 1;
-  const scaleY = box.height > 0 ? Math.max(1, from.height / box.height) : 1;
-  if (Math.abs(dx) < 0.5 && narrower < 0.5 && shorter < 0.5 && scaleX - 1 < 0.002 && scaleY - 1 < 0.002) return false;
-  const round = "round var(--panel-r, 16px)";
-  panel.style.animation = "none";
+  const shrinking = from.width > box.width + 0.5 || from.height > box.height + 0.5;
+  if (Math.abs(dx) < 0.5 && narrower < 0.5 && shorter < 0.5 && !shrinking) return false;
+  const round = "round var(--theme-panel-r, var(--panel-r, 16px))";
   const animation = panel.animate([
-    { transform: `translateX(${dx}px) scale(${scaleX}, ${scaleY})`, transformOrigin: "0 0", clipPath: `inset(0 ${narrower}px ${shorter}px 0 ${round})` },
-    { transform: "none", transformOrigin: "0 0", clipPath: `inset(0 0 0 0 ${round})` },
+    { opacity: shrinking ? 0.45 : 1, transform: `translateX(${dx}px)`, clipPath: `inset(0 ${narrower}px ${shorter}px 0 ${round})` },
+    { opacity: 1, transform: "none", clipPath: `inset(0 0 0 0 ${round})` },
   ], {
-    duration: BASE_MS.base * speed,
+    duration: BASE_MS.fast * speed,
     easing: MOVE_EASE,
   });
   holdGlass(panel, animation);

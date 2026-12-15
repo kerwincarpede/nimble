@@ -296,6 +296,7 @@ impl Display {
 
 #[derive(Default)]
 struct Inner {
+    colours: FocusColours,
     settings: HighlightSettings,
     focused: Option<Focused>,
     context: Context,
@@ -740,6 +741,7 @@ fn store_dark<R: Runtime>(app: &AppHandle<R>, dark: bool) {
         let running = {
             let mut inner = lock();
             inner.sent.clear();
+            inner.settings.color = inner.colours.for_appearance(is_dark()).to_owned();
             inner.running
         };
         if running {
@@ -1061,9 +1063,35 @@ fn native_color(settings: &HighlightSettings) -> Option<u32> {
     Some((b << 16) | (g << 8) | r)
 }
 
+#[derive(Default)]
+struct FocusColours {
+    light: String,
+    dark: String,
+}
+
+impl FocusColours {
+    fn from_bar(bar: Option<Value>, fallback: &str) -> Self {
+        let theme = bar
+            .and_then(|mut bar| bar.get_mut("theme").map(Value::take))
+            .and_then(|value| {
+                serde_json::from_value::<crate::bar::settings::ThemeColours>(value).ok()
+            })
+            .unwrap_or_default();
+        Self {
+            light: theme.accent(false).unwrap_or(fallback).to_owned(),
+            dark: theme.accent(true).unwrap_or(fallback).to_owned(),
+        }
+    }
+
+    fn for_appearance(&self, dark: bool) -> &str {
+        if dark { &self.dark } else { &self.light }
+    }
+}
+
 fn apply<R: Runtime>(app: &AppHandle<R>) {
-    let settings =
-        HighlightSettings::from_value(app.state::<crate::runtime::RuntimeState>().setting(SETTING));
+    let runtime = app.state::<crate::runtime::RuntimeState>();
+    let mut settings = HighlightSettings::from_value(runtime.setting(SETTING));
+    let colours = FocusColours::from_bar(runtime.setting("bar"), &settings.color);
     let watcher = platform::supported();
     // On GNOME Wayland Nimble's extension draws the highlight: no overlay
     // windows or layer surfaces there.
@@ -1072,6 +1100,8 @@ fn apply<R: Runtime>(app: &AppHandle<R>) {
         let mut inner = lock();
         let enabled = runs(settings.enabled, watcher || extension, inner.frames);
         let was = inner.running;
+        settings.color = colours.for_appearance(is_dark()).to_owned();
+        inner.colours = colours;
         inner.settings = settings;
         inner.running = enabled;
         (was, enabled)
@@ -1389,6 +1419,22 @@ pub fn highlight_request(request: HighlightRequest) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_theme_overrides_focus_only_in_the_configured_appearance() {
+        let colours = FocusColours::from_bar(
+            Some(serde_json::json!({
+                "theme": {"dark": {"accent": "#73e5cf"}, "light": {"accent": "invalid"}}
+            })),
+            "desk",
+        );
+        assert_eq!(colours.for_appearance(true), "#73e5cf");
+        assert_eq!(colours.for_appearance(false), "desk");
+        assert_eq!(
+            FocusColours::from_bar(None, "system").for_appearance(true),
+            "system"
+        );
+    }
 
     fn state_for(inner: &Inner, display: Display) -> HighlightState {
         state_on(inner, display, true)

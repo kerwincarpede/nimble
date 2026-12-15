@@ -511,6 +511,7 @@ pub(super) fn choose(
             )
         }
     };
+    saved.theme.apply(&mut chosen.look);
     if fallback.is_some() {
         chosen.fallback = fallback;
     }
