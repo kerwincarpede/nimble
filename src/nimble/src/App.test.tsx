@@ -13,6 +13,7 @@ import { SHOW_KEYS_EVENT } from "./runtime/api";
 import type { Platform } from "./runtime/types";
 import { emitTo } from "./test/emitTo";
 import { SWAY } from "./test/compositors";
+import { barStatus, ownerSetup } from "./test/mockBarSettings";
 import { mockCommands, type CommandCall } from "./test/mockCommands";
 import { mockWorkspaceConfig } from "./test/mockWorkspaceConfig";
 import type { WorkspaceSnapshot as LiveSnapshot } from "./live-workspaces/api";
@@ -192,9 +193,10 @@ it("selects the requested Bench on bar-open-benches and clears the handoff when 
   expect(screen.getByRole("button", { name: /^Writing,/ })).toHaveAttribute("aria-current", "true");
 });
 
-it("has no Focus or Bar tab, and opens the bar on the Workspaces page when a bar asks", async () => {
+it("has no Focus or Bar tab, and opens AI usage's settings on the Themes page each time a bar asks", async () => {
+  const user = userEvent.setup();
   localStorage.clear();
-  backend({ platform: "macos" });
+  backend({ platform: "macos", bar: barStatus(ownerSetup()) });
   render(<App />);
   await ready("⌘ ,");
   const names = within(sections()).getAllByRole("button").map((button) => button.textContent);
@@ -202,7 +204,19 @@ it("has no Focus or Bar tab, and opens the bar on the Workspaces page when a bar
 
   await act(() => emit(BAR_OPEN_PAGE_EVENT));
   expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
-  expect(await screen.findByRole("heading", { name: "Workspace bar" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Themes", level: 1 })).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
+  await user.keyboard("{Escape}{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Themes", level: 1 })).toHaveFocus();
+
+  await user.click(within(sections()).getByRole("button", { name: "Benches" }));
+  await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
+  expect(await screen.findByRole("heading", { name: "What each display shows" })).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await act(() => emit(BAR_OPEN_PAGE_EVENT));
+  expect(await screen.findByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
 });
 
 it("ignores saved Focus and Bar views and older page selections, and starts on Displays", async () => {
@@ -365,16 +379,16 @@ describe("App", () => {
     expect(await screen.findByRole("heading", { name: "Open a whole project in one go" })).toBeInTheDocument();
   });
 
-  it("shows every focus highlight setting in its pane on the Workspaces page", async () => {
+  it("keeps the window focus settings under Themes on the Workspaces page", async () => {
     const user = userEvent.setup();
-    backend();
+    backend({ bar: barStatus(ownerSetup()) });
     localStorage.setItem("nimble.view", "live-workspaces");
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: /^Focus highlight/ }));
-    expect(await screen.findByRole("heading", { name: "Focus highlight" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Highlight the focused window" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("radiogroup", { name: "Presets" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(await screen.findByRole("button", { name: /^Themes/ }));
+    expect(await screen.findByRole("heading", { name: "Themes", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("switch", { name: "Window focus" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Change window focus" }));
+    expect(screen.getByRole("dialog", { name: "Monolith window focus" })).toBeInTheDocument();
   });
 
   it("shows each saved leader's key in the toolbar and opens that leader in Leader Cuts", async () => {

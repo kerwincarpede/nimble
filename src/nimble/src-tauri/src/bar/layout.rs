@@ -346,6 +346,22 @@ pub(super) fn fit_full(
     }
 }
 
+pub(super) fn clear_of_camera(
+    reservation: Reservation,
+    full: Frame,
+    camera: f64,
+    desktop_top: f64,
+) -> Reservation {
+    if camera <= 0.0 || reservation.bottom.is_some() {
+        return reservation;
+    }
+    let under = (desktop_top - full.y - full.height + camera).ceil() as i32;
+    Reservation {
+        top: Some(reservation.top.map_or(under, |top| top.max(under))),
+        ..reservation
+    }
+}
+
 /// A side bar's size from its preset, in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Rail {

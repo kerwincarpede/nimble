@@ -1,27 +1,28 @@
 import type { CSSProperties } from "react";
-import { markColor, markOffset, radius, type HighlightRect, type HighlightSettings } from "./highlight";
+import { markColor, markOffset, radius, type HighlightRect, type Look, type ThemeAccent } from "./highlight";
 import "./focus.css";
 
 interface Props {
-  settings: HighlightSettings;
+  look: Look;
+  accent: ThemeAccent;
   rect: HighlightRect;
-  deskColor: string | null;
   platform: string;
+  deskColor?: string | null;
 }
 
-export default function Mark({ settings, rect, deskColor, platform }: Props) {
-  const out = markOffset(settings);
-  const r = radius(settings, platform);
+export default function Mark({ look, accent, rect, platform, deskColor = "var(--c1)" }: Props) {
+  const out = markOffset(look);
+  const r = radius(look, platform);
   const style = {
     left: rect.x - out,
     top: rect.y - out,
     width: rect.width + out * 2,
     height: rect.height + out * 2,
-    "--hl-color": markColor(settings, deskColor),
-    "--hl-w": `${settings.width}px`,
+    "--hl-color": markColor(look.color, accent, deskColor),
+    "--hl-w": `${look.width}px`,
     "--hl-r": `${r + out}px`,
-    "--hl-o": settings.opacity / 100,
-    "--hl-blend": settings.blend / 100,
+    "--hl-o": look.opacity / 100,
+    "--hl-blend": look.blend / 100,
   } as CSSProperties;
-  return <div className={`hl-mark hl-${settings.mark} hl-${settings.motion}`} style={style} data-testid="highlight-mark" aria-hidden="true" />;
+  return <div className={`hl-mark hl-${look.mark} hl-${look.motion}`} style={style} data-testid="highlight-mark" aria-hidden="true" />;
 }

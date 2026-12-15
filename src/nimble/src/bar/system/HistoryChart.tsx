@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { cpuHistoryPlot, SAMPLE_SECONDS } from "./history";
+import { themeOf } from "../themes/themes";
 
 interface Props {
   label: string;
@@ -21,8 +22,7 @@ export function HistoryChart({ label, samples, scale, describe, marks = false, v
   const root = useRef<HTMLDivElement>(null);
   const [framed, setFramed] = useState(false);
   useLayoutEffect(() => {
-    // Only Monolith frames the chart under a header row; the theme is fixed while a panel is open.
-    setFramed(root.current?.closest<HTMLElement>("[data-skin]")?.dataset.skin === "monolith");
+    setFramed(themeOf(root.current?.closest<HTMLElement>("[data-skin]")?.dataset.skin)?.bar.chartHead ?? false);
   }, []);
   const gradient = `chart${useId().replace(/\W/g, "")}`;
   const plot = cpuHistoryPlot(samples, 100);

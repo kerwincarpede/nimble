@@ -5,6 +5,7 @@ import { PanelHeader, RefreshGlyph } from "../panels/PanelHeader";
 import { aiUsageRefresh, type AiLimit, type AiProvider, type AiRefresh } from "./api";
 import { ageText, checkedText, clockText, closestLimit, limitName, nextCheckText, paceNote, providerRank, qualifiedName, resetsInText, runsOutText, shortLimitName, shownPace, signInPlace } from "./format";
 import { AiUsagePanelContext } from "./useAiUsage";
+import { themeOf } from "../themes/themes";
 import { ProviderMark } from "./ProviderMark";
 import "./ai-usage-panel.css";
 
@@ -88,7 +89,7 @@ function Provider({ provider, first, onOpenPage, inList = true }: { provider: Ai
       {provider.status === "none" ? (
         <>
           <p className="bar-ai-empty">No reading{provider.message ? `. ${provider.message}` : ""}</p>
-          {provider.signIn && <button type="button" className="bar-btn bar-ai-sign-in" onClick={onOpenPage}>Open Workspace bar page ↗</button>}
+          {provider.signIn && <button type="button" className="bar-btn bar-ai-sign-in" onClick={onOpenPage}>Open AI usage settings ↗</button>}
         </>
       ) : (
         <>
@@ -145,8 +146,9 @@ export function AiUsagePanel() {
   const firsts = providers.map((_, at) => providers.slice(0, at).reduce((count, other) => count + other.limits.length, 0));
   const closest = closestLimit(providers);
   const pace = closest ? shownPace(closest.provider) : null;
-  // Monolith's banner and Ember's hero already say how far the closest limit
+  // A theme's banner or hero already says how far the closest limit
   // is behind and when it runs out; every other behind limit keeps its note.
+  const usageStyle = themeOf(skin)?.bar.usage;
   const told = skin !== null && closest && pace?.behind && closest.provider.warning?.limit === qualifiedName(pace.limit) ? closest.provider : null;
   return (
     <div ref={root} className="bar-ai-panel" data-skin={skin ?? undefined}>
@@ -157,7 +159,7 @@ export function AiUsagePanel() {
           </button>
         )}
       </PanelHeader>
-      {closest && skin === "ember" && (
+      {closest && usageStyle === "hero" && (
         <section className="bar-ai-hero" aria-label="Closest to its limit" data-tone={closest.limit.tone} data-behind={pace?.behind ? true : undefined}>
           <span className="bar-panel-caps">Closest to its limit</span>
           <span className="bar-ai-hero-name">
@@ -174,7 +176,7 @@ export function AiUsagePanel() {
             : closest.limit.resetsAt !== null && <span className="bar-ai-hero-note">Resets {clockText(closest.limit.resetsAt)}</span>}
         </section>
       )}
-      {closest && skin === "monolith" && pace?.behind && (
+      {closest && usageStyle === "banner" && pace?.behind && (
         <p className="bar-ai-banner" role="note">
           <span>{pace.behind}% behind pace{pace.runsOutAt !== null ? ` · runs out ${runsOutText(pace.runsOutAt)}` : ""}</span>
           <span className="bar-ai-banner-key"><i aria-hidden="true" />even pace</span>
@@ -195,10 +197,10 @@ export function AiUsagePanel() {
         {providers.map((provider, at) => <Provider key={provider.id} provider={provider} first={firsts[at]} onOpenPage={openPage} inList={provider !== told} />)}
       </div>
       {!configured && (
-        <p className="bar-ai-note">Add accounts to check on the{" "}
-          <button type="button" className="bar-ai-link" onClick={openPage}>Workspace bar page</button>.{signInPlace(platform)}</p>
+        <p className="bar-ai-note">Add accounts to check in{" "}
+          <button type="button" className="bar-ai-link" onClick={openPage}>AI usage settings</button>.{signInPlace(platform)}</p>
       )}
-      {shown && skin === "ember" && (
+      {shown && usageStyle === "hero" && (
         <p className="bar-ai-key">
           <span><i className="bar-ai-key-pace" aria-hidden="true" />Pace: what would be left now with even use until the reset</span>
           <span><i className="bar-ai-key-behind" aria-hidden="true" />Behind pace</span>

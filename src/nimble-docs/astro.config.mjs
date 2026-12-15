@@ -28,7 +28,7 @@ export default defineConfig({
 				{ label: 'Leader Cuts', items: [{ label: 'Overview', slug: 'leader-cuts' }, 'leader-menu', 'hyper-key', 'wayland-keyboard-helper'] },
 				{ label: 'Benches', items: [{ label: 'Overview', slug: 'benches' }, 'place-windows'] },
 				{ label: 'Workspaces', items: [{ label: 'Overview', slug: 'workspaces' }, 'workspace-shortcuts', 'layouts', 'zones', 'snap-windows', 'workspace-rules', 'workspace-bar'] },
-				{ label: 'Focus highlight', items: [{ label: 'Overview', slug: 'focus-highlight' }] },
+				{ label: 'Themes', items: [{ label: 'Overview', slug: 'themes' }, 'focus-highlight'] },
 				{ label: 'Reference', items: ['troubleshooting', 'config-files', 'config-reference', 'commands', 'privacy'] },
 			],
 		}),

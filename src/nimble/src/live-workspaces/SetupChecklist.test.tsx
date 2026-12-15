@@ -13,7 +13,7 @@ describe("setup guide", () => {
     expect(guideSteps([], null, true, false).map((step) => step.done)).toEqual([false, false, false, false, false]);
     const steps = guideSteps([{ ...row, display: "D" }], { shortcuts: { direct: { "Alt+1": "workspace-switch Mail" } } }, true, true);
     expect(steps.map((step) => step.done)).toEqual([true, true, true, true, false]);
-    expect(guideSteps([], null, false, false).map((step) => step.title)).toEqual(["Make a Workspace", "Choose its display", "Pick a focus highlight"]);
+    expect(guideSteps([], null, false, false).map((step) => step.title)).toEqual(["Make a Workspace", "Choose its display", "Pick a theme and window focus"]);
   });
 
   it("opens each step and hides with Not now", async () => {
@@ -24,9 +24,9 @@ describe("setup guide", () => {
     render(<SetupChecklist canCreate steps={guideSteps([row], null, true, false)} onOpen={onOpen} onCreate={onCreate} onHide={onHide} />);
     expect(screen.getByText("1 of 5 done")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Show the bar" }));
-    expect(onOpen).toHaveBeenLastCalledWith({ kind: "bar" });
-    await user.click(screen.getByRole("button", { name: "Pick a focus highlight" }));
-    expect(onOpen).toHaveBeenLastCalledWith({ kind: "focus" });
+    expect(onOpen).toHaveBeenLastCalledWith({ kind: "themes" });
+    await user.click(screen.getByRole("button", { name: "Pick a theme and window focus" }));
+    expect(onOpen).toHaveBeenLastCalledWith({ kind: "themes" });
     expect(guideSteps([row], null, true, false)[4].done).toBe(false);
     noteFocusSeen();
     expect(guideSteps([row], null, true, false)[4].done).toBe(true);

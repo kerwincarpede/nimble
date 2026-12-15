@@ -15,11 +15,14 @@ description: Which parts of Nimble work on macOS, Windows, Linux with X11, GNOME
 | [Benches](/nimble/benches/) that place windows and send them to Workspaces | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | [Leader Cuts](/nimble/leader-cuts/) | Yes | Yes | Yes | With a shortcut | With a shortcut | With a shortcut | With a shortcut |
 | Tap, Hold and [Hyper](/nimble/hyper-key/) keys | Yes | Yes | Yes | With the helper | With the helper | With the helper | With the helper |
-| [Focus highlight](/nimble/focus-highlight/) | Yes | Yes | Yes | Plain border | Yes | Yes | Yes |
+| [Themes](/nimble/themes/) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| [Window focus](/nimble/focus-highlight/) | Yes | Yes | Yes | Plain border | Yes | Yes | Yes |
 | [Dragging windows](/nimble/layouts/#move-a-window) to swap, insert or drop in a zone | Yes | Yes | Yes | No | No | No | No |
 | [Animation](/nimble/layouts/#animation) | Yes | Yes | Yes | No | No | No | No |
 
 GNOME needs version 50 or 51 and [Nimble's extension](/nimble/gnome/). [Sway, KDE Plasma and Hyprland](/nimble/compositors/) have minimum versions too. **The helper** is the optional [keyboard helper](/nimble/wayland-keyboard-helper/).
+
+Nimble finds a camera notch by itself only on macOS. On Windows and Linux, [choose **Notch**](/nimble/themes/#choose-the-notch) for a display that has one.
 
 ## Windows
 
@@ -48,7 +51,7 @@ GNOME needs version 50 or 51 and [Nimble's extension](/nimble/gnome/). [Sway, KD
 ### GNOME
 
 - Install the extension in **Settings → Permissions**, then sign out and in again. When Nimble has a newer copy, choose **Update** there and sign in again. If you had the extension before it could show the Workspace bar, the bar appears only after that.
-- The highlight is a plain border, without glow or motion.
+- The mark on the focused window is a plain border, without glow or motion.
 - The bar shows a layout change only when you choose the layout in the bar's Workspace overview.
 
 ### Other Wayland desktops

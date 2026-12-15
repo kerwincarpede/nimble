@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Fader, Switch } from "../../app/controls";
 import Dialog from "../../app/Dialog";
 import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../../bar/api";
-import { SidePart } from "./SidePart";
+import SettingRow from "../themes-page/SettingRow";
 
 const NOTICE_STYLES: { value: LayoutNoticeStyle; label: string; text: string }[] = [
   { value: "drop", label: "Drop", text: "A small tab drops from the notch with the new layout’s name." },
@@ -58,14 +58,11 @@ export default function LayoutChanges({ value, onChange }: { value: LayoutNotice
   const style = NOTICE_STYLES.find((entry) => entry.value === value.style) ?? NOTICE_STYLES[0];
   return (
     <>
-      <SidePart id="ws-bar-notice" title="Layout changes" note="Every display"
-        tools={<Switch label="Show layout changes" checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />}>
-        <div className="bp-notice-row">
-          <NoticePicture style={value.style} />
-          <p>{value.enabled ? <><b>{style.label}</b> · stays {(value.stayMs / 1000).toFixed(1)} s</> : "Off. Show the new layout at the notch when a Workspace changes layout."}</p>
-          <button type="button" className="btn sm" aria-haspopup="dialog" disabled={!value.enabled} onClick={() => setOpen(true)}>Change…</button>
-        </div>
-      </SidePart>
+      <SettingRow title="Layout changes" picture={<NoticePicture style={value.style} />}
+        line={value.enabled ? `${style.label} · stays ${(value.stayMs / 1000).toFixed(1)} s` : "Off"}>
+        <button type="button" className="btn sm" aria-label="Change layout changes" aria-haspopup="dialog" onClick={() => setOpen(true)}>Change…</button>
+        <Switch label="Show layout changes" checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />
+      </SettingRow>
       {open && <Dialog eyebrow="Workspace bar" title="Layout changes" className="ws-dialogue bp-notice-dialog" onClose={() => setOpen(false)}
         footer={<button type="button" className="btn ink" onClick={() => setOpen(false)}>Done</button>}>
         <div className="dlg-body bp-notice">

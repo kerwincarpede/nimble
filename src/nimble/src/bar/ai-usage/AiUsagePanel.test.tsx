@@ -84,7 +84,7 @@ it("shows no pace warning while every limit keeps pace", async () => {
   expect(screen.getByText("Closest · Claude Weekly · 80% left")).toBeInTheDocument();
 });
 
-it("asks an account that needs signing in to reconnect on the Workspace bar page", async () => {
+it("asks an account that needs signing in to reconnect in AI usage settings", async () => {
   const user = userEvent.setup();
   const calls = mockCommands({
     ai_usage: () => usage({
@@ -97,7 +97,7 @@ it("asks an account that needs signing in to reconnect on the Workspace bar page
   expect(within(claude).getByText("Needs sign-in")).toBeInTheDocument();
   expect(within(claude).getByText("No reading. Sign in with Claude Code to check limits.")).toBeInTheDocument();
   expect(screen.queryByText(/^Closest/)).not.toBeInTheDocument();
-  await user.click(within(claude).getByRole("button", { name: "Open Workspace bar page ↗" }));
+  await user.click(within(claude).getByRole("button", { name: "Open AI usage settings ↗" }));
   expect(calls.map(({ cmd }) => cmd)).toContain("bar_open_page");
 });
 
@@ -151,7 +151,7 @@ it("runs Refresh only when asked, and shows why it could not start", async () =>
   expect(calls.filter(({ cmd }) => cmd === "ai_usage_refresh")).toHaveLength(1);
 });
 
-it("offers to open the Workspace bar page instead of Refresh with no providers", async () => {
+it("offers to open the AI usage settings instead of Refresh with no providers", async () => {
   const user = userEvent.setup();
   let fail = false;
   const calls = mockCommands({
@@ -159,19 +159,19 @@ it("offers to open the Workspace bar page instead of Refresh with no providers",
     bar_open_page: () => { if (fail) throw "This window has no Workspace bar."; return null; },
   });
   panel();
-  const link = await screen.findByRole("button", { name: "Workspace bar page" });
+  const link = await screen.findByRole("button", { name: "AI usage settings" });
   expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
-  expect(screen.getByText(/Add accounts to check/)).toHaveTextContent("Add accounts to check on the Workspace bar page.");
+  expect(screen.getByText(/Add accounts to check/)).toHaveTextContent("Add accounts to check in AI usage settings.");
   await user.click(link);
   await waitFor(() => expect(calls.map(({ cmd }) => cmd)).toContain("bar_open_page"));
   fail = true;
-  await user.click(screen.getByRole("button", { name: "Workspace bar page" }));
+  await user.click(screen.getByRole("button", { name: "AI usage settings" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("This window has no Workspace bar.");
 });
 
 it.each([
-  ["windows", "Add accounts to check on the Workspace bar page. Nimble uses your sign-ins on Windows, not in WSL."],
-  ["linux", "Add accounts to check on the Workspace bar page. Nimble uses your sign-ins on this computer."],
+  ["windows", "Add accounts to check in AI usage settings. Nimble uses your sign-ins on Windows, not in WSL."],
+  ["linux", "Add accounts to check in AI usage settings. Nimble uses your sign-ins on this computer."],
 ] as const)("says which sign-ins are used on %s", async (platform, text) => {
   mockCommands({ ai_usage: () => usage({ providers: [], refresh: { configured: false, running: false } }) });
   panel(platform);

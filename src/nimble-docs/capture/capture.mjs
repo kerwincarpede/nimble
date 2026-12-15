@@ -7,13 +7,20 @@ import { chromium } from 'playwright-core';
 import { readFileSync, writeFileSync } from 'node:fs';
 const [url, executablePath, out, version, only = ''] = process.argv.slice(2);
 const backend = eval(readFileSync(new URL('./backend.js', import.meta.url), 'utf8').replace(/^\/\/.*\n/, ''));
+const owner = JSON.parse(readFileSync(new URL('../../nimble/src/test/fixtures/bar-status-owner.json', import.meta.url), 'utf8'));
+const places = [{ id: 'built-in', name: 'Built-in Retina Display', size: [1728, 1117] }, { id: 'studio', name: 'Studio Display', size: [2560, 1440] }];
+const barStatus = { ...owner, displays: owner.displays.map((display, at) => {
+  const stretch = places[at].size[0] / display.size[0];
+  const fit = (bars) => bars.map((bar) => ({ ...bar, frame: bar.frame.map((edge, side) => side % 2 ? edge : edge * stretch) }));
+  return { ...display, ...places[at], bars: fit(display.bars), previews: Object.fromEntries(Object.entries(display.previews).map(([theme, bars]) => [theme, fit(bars)])) };
+}) };
 const browser = await chromium.launch({ executablePath });
 async function shot(name, opts, size, query = '', after) {
   if (!name.startsWith(only)) return;
   for (const theme of opts.bar ? ['dark'] : ['light', 'dark']) {
     const page = await browser.newPage({ viewport: size, deviceScaleFactor: 2, colorScheme: theme, locale: 'en-GB', timezoneId: 'UTC', reducedMotion: 'reduce' });
     page.on('pageerror', (e) => console.log(name, theme, e.message));
-    await page.addInitScript(backend, { ...opts, theme, version });
+    await page.addInitScript(backend, { barStatus, ...opts, theme, version });
     await page.goto(url + query);
     await page.waitForTimeout(900);
     if (after) await after(page);
@@ -34,7 +41,7 @@ await shot('leader-cuts', { view: 'leaders' }, app);
 await shot('leader-cuts-tall', { view: 'leaders' }, tall);
 await shot('workspaces', { view: 'live-workspaces' }, app);
 await shot('layouts', { view: 'live-workspaces' }, app, '', (p) => p.getByRole('button', { name: /Layout and spacing/ }).first().click().then(() => p.waitForTimeout(500)));
-await shot('focus', { view: 'live-workspaces' }, app, '', (p) => p.getByRole('button', { name: /Focus highlight/ }).first().click().then(() => p.waitForTimeout(500)));
+await shot('focus', { view: 'live-workspaces' }, app, '', (p) => p.getByRole('button', { name: /^Themes/ }).first().click().then(() => p.getByRole('button', { name: 'Change window focus' }).click()).then(() => p.waitForTimeout(500)));
 // Setup on a new computer, then Change key style with the Nimble style picked.
 const onward = (name) => (p) => p.getByRole('button', { name }).first().click().then(() => p.waitForTimeout(700));
 await shot('setup', { view: 'live-workspaces', fresh: true }, app);

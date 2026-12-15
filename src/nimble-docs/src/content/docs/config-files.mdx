@@ -176,7 +176,7 @@ An entry's full ID is its group followed by the ending above, such as `launchers
 
 Use these in key bindings under `[tiling.shortcuts]`:
 
-- `bar-panel` opens a capsule on macOS, X11 and GNOME. Follow it with `ai`, `cpu`, `memory`, `battery`, `volume`, `clock` or `overview`.
+- `bar-panel` opens a widget's panel on macOS, X11 and GNOME. Follow it with `ai`, `cpu`, `memory`, `battery`, `volume`, `clock` or `overview`.
 - `choose-layout` opens the layout picker on macOS, Linux with X11 and GNOME. On Windows, Sway, KDE Plasma and Hyprland it reports that the bar can't take the keyboard.
 - `toggle-layout` switches the focused group between Tiles and Accordion. It leaves Scrolling and Zones alone.
 - `cycle-layout` moves the current Workspace to the next layout in `cycleLayouts`.
@@ -192,9 +192,39 @@ layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 
 `style` is `"drop"`, `"bar"` or `"all"`, which shows all four layouts. `stayMs` is 500 to 5000.
 
+## Theme and colours
+
+Under `[settings.bar.theme]`, `id` is the theme every display uses, and `palettes` holds the palette chosen for each theme:
+
+```toml
+[settings.bar.theme]
+id = "ember"
+palettes = { ember = "Garnet", monolith = "Lagoon" }
+```
+
+- `id` is `"monolith"`, `"ember"` or the ID of your own [theme file](#theme-files). Without it, or when the file is gone, Nimble uses Monolith.
+- `palettes` takes the [names on the **Themes** page](/nimble/themes/#choose-its-colours). Leave a theme out, or give it `""`, for its original colours. A theme file that sets `skin` can use the palettes of the theme it draws, under the file's own ID.
+
+## Window focus
+
+Each theme has its own [window focus](/nimble/focus-highlight/) style. Write only what you want to change, in a table named after the theme's ID:
+
+```toml
+[settings.bar.theme.focus.ember]
+opacity = 40
+width = 3
+color = "theme"
+```
+
+Monolith and Ember start with `color = "theme"`, at 90 and 55 `opacity`. A theme file starts with the style of the theme in its `skin`, or with `color = "accent"` and 100 `opacity` without one. [Config reference](/nimble/config-reference/#window-focus) lists every key.
+
+`color = "theme"` is the accent of the theme's palette, light or dark to match your system. An `accent` under [`[settings.bar.theme.dark]` or `[settings.bar.theme.light]`](#bar-colours-and-window-focus) replaces it.
+
+Whether the mark shows at all, and when, is under `[settings.highlight]` and applies to every theme.
+
 ## Bar colours and window focus
 
-In `settings.toml`, set colours for Monolith, Ember and any preset that uses either skin. Each colour replaces the same one in the preset. Use six hex digits after `#`.
+In `settings.toml`, set colours for Monolith, Ember and any theme file that draws either of them. Each colour replaces the same one in the theme and its palette. Use six hex digits after `#`.
 
 ```toml
 [settings.bar.theme.dark]
@@ -210,20 +240,15 @@ segmentHigh = "#eec7bd"
 panel = "#fff5ee"
 ```
 
-The shared `accent` also sets the window focus colour across displays when highlighting is on. Remove it from either table to use your highlight setting in that appearance. A colour in a preset file alone stays local to that preset.
-
-When the focus colour comes from a theme, the highlight draws at that theme's focus opacity: your highlight **Opacity** times the theme's share. Monolith starts at 90% and Ember at 55%. Set your own, from 0 to 100, under `[settings.bar.theme]`:
-
-```toml
-[settings.bar.theme]
-focusOpacity = { monolith = 100, ember = 40 }
-```
+`accent` also colours the mark on the focused window, unless you gave it a **Colour** other than **Theme**. Remove it from either table to use the palette's accent in that appearance.
 
 The selected Workspace, charts and meters use the accent. Nimble chooses black or white text over it. Set `onAccent`, `chart` or `meter` to choose your own. You can also set `ink`, `inkMuted`, `line`, `track`, `fill`, `pace`, `ok`, `warn` and `bad`.
 
-## Bar presets
+<span id="bar-presets"></span>
 
-Add your own [bar presets](/nimble/workspace-bar/#your-own-presets) as TOML files in a `presets` folder in the config folder, one file per preset. The file name without `.toml` is the preset's ID. Nimble reads every `.toml` file at the top of the folder, ignores subfolders, and reloads when a file changes. **Open presets folder** on **Workspace bar** opens the folder, and creates it when there isn't one.
+## Theme files
+
+Add [your own themes](/nimble/themes/#your-own-themes) as TOML files in a `presets` folder in the config folder, one file per theme. The file name without `.toml` is the theme's ID. Nimble reads every `.toml` file at the top of the folder, ignores subfolders, and reloads when a file changes. **Open presets folder** on **Themes** opens the folder, and creates it when there isn't one.
 
 ```toml
 # presets/studio.toml
@@ -250,10 +275,10 @@ theme = "black"
 effects = "slide"
 ```
 
-- `type = "bar"` marks a bar preset. Nimble leaves files with another `type` alone. It skips a file with no `type`, one that doesn't parse, or one named after a shipped preset or an [older preset ID](#older-bar-settings), and **Workspace bar** names the file and the reason.
-- `name` is shown on the preset's tile. Without it, the tile shows the ID.
-- Each `[[bars]]` entry is one bar. `start`, `centre` and `end` list its capsules: `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"battery"`, `"volume"`, `"clock"` and `"ai"`. The first bar's `edge` sets where the preset sits, so **Workspace bar** shows its position as **Set in the file**. Later bars go on their own edges, except on GNOME, which shows only the first at the top. When two bars land on the same edge, the display shows the first and the page says so.
-- A display's **What shows** switches still apply: a capsule turned off there is left out, and one turned on that the file doesn't list joins the first bar.
+- `type = "bar"` marks a theme file. Nimble leaves files with another `type` alone. It skips a file with no `type`, one that doesn't parse, or one named after a theme Nimble ships or an [older theme ID](#older-bar-settings), and **Themes** names the file and the reason.
+- `name` is shown on the theme's card. Without it, the card shows the ID.
+- Each `[[bars]]` entry is one bar. `start`, `centre` and `end` list its widgets: `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"battery"`, `"volume"`, `"clock"` and `"ai"`. The first bar's `edge` sets where the bar sits, so **Themes** shows its position as **Set in the file**. Later bars go on their own edges, except on GNOME, which shows only the first at the top. When two bars land on the same edge, the display shows the first and the page says so.
+- A display's [own widgets](#what-each-display-shows) still apply: a widget hidden there is left out, and one shown there that the file doesn't list joins the first bar.
 - `[style]` sets the look. A key you leave out keeps its default.
 
 | `[style]` key | Values |
@@ -293,34 +318,23 @@ wallpaper = "ember-dusk"
 accent = "#ffb000"
 ```
 
-## Workspace bar presets and positions
+<span id="workspace-bar-presets-and-positions"></span>
 
-Under `[settings]`, give one display its own preset and what it shows:
+## What each display shows
+
+Give one display its own bar position, notch and widgets, whichever theme you use:
 
 ```toml
 [settings.bar.displays."DELL U2723QE 1"]
-preset = "ember"
 position = "right"
-shows.ember = [{ id = "workspaces" }, { id = "clock", zone = "start" }, { id = "cpu", enabled = false }]
+notch = "none"
+widgets = [{ id = "workspaces" }, { id = "clock", zone = "start" }, { id = "cpu", enabled = false }]
 ```
 
-- `preset` is the theme: `"monolith"`, `"ember"` or the ID of your own preset file. Leave it out to use the default for the display's kind.
-- `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`, the side away from your other displays. Nimble leaves it out when it's the theme's own position, and uses the theme's own position when the theme doesn't offer the one you give.
-- `shows` keeps **What shows** for each theme, one list per theme ID, such as `shows.ember` or `shows.my-preset` for your own file. A capsule is shown unless it has `enabled = false`, and capsules you leave out follow the theme. A theme without a list shows its own capsules, so trying a theme never changes another theme's list.
-- `zone` puts one capsule at the `"start"` of the bar, its `"centre"` or its `"end"`: left, middle and right on a top or bottom bar, and top, middle and bottom on a side bar. A bar at the top of a display with a camera notch, or a drawn one, has no middle. Leave `zone` out, or give one the theme can't use there, and the capsule keeps the theme's own place.
-- `drawnNotch = true` draws a notch at the top of a display without one, 185 by 32 points and centred, in the theme's notch colour. The bar then lays out as on a notched MacBook: the front app and AI usage at the left, the Workspaces split either side of the notch and the readings at the right. Nimble ignores it on a display with a real notch and when the bar isn't at the top.
-
-Choose the default for each kind of display:
-
-```toml
-[settings.bar.rules]
-notched = "monolith"
-builtin = "monolith"
-external = "monolith:outer"
-ultrawide = "ember:top"
-```
-
-Each value is a theme ID, optionally followed by `:` and a position. `notched` is a built-in display with a camera notch, and `ultrawide` any other display at least 21:9 wide. All four start as `"monolith"`, at the top. **Use Ember on every external display** and the like write these for you.
+- `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`, the side away from your other displays. Leave it out for the theme's own position. Nimble also uses that when the theme doesn't offer the one you give.
+- `notch` is `"notch"` to keep the middle of a bar at the top clear, or `"none"` to use the full width. Leave it out for automatic, which keeps clear of a real notch. Nimble finds real notches only on macOS. On a display without one, `"notch"` draws a notch 185 by 32 points, centred, in the theme's notch colour. With `"none"` on a MacBook, Monolith also leaves out its tab round the camera when the bar is at the bottom or a side.
+- `widgets` lists the widgets, in the order they sit within each part of the bar. A widget is shown unless it has `enabled = false`, and widgets you leave out follow the theme. Without a list, the display shows the theme's own widgets.
+- `zone` puts one widget at the `"start"` of the bar, its `"centre"` or its `"end"`: left, middle and right on a top or bottom bar, and top, middle and bottom on a side bar. A bar laid round a notch has no middle, and Monolith and Ember draw the Workspaces either side of it. Leave `zone` out and the widget takes the theme's own place.
 
 AI usage settings live under `[settings.aiUsage]` and apply on every display:
 
@@ -334,12 +348,31 @@ intervalMinutes = 5      # 1, 2, 5, 10, 15 or 30
 
 ### Older bar settings
 
-Nimble reads bar settings from earlier versions like this:
+Nimble understands a settings file from an earlier version. It rewrites the theme, display and window focus settings in the form above the first time you change something on **Themes**. Until then it adds only the theme's `id`, and leaves the rest of the file as it was.
 
-- A preset Nimble no longer ships becomes the closest theme when settings load, and Nimble saves the theme in its place the next time the bar settings change. `"nimble"`, `"card"`, `"islands"`, `"pill"` and the older `"notch"`, `"floating-bar"` and `"centre-pill"` become Monolith. `"rail"`, `"outer-rail"` and `"floating-rail"` become Monolith on the outer side, and `"left-rail"` and `"right-rail"` Monolith on that side. `"strip"`, `"frame"` and `"top-and-bottom"` become Ember, and `"bottom-bar"` Ember at the bottom. A position the display chose stays.
-- A display's `layout` from before presets becomes Monolith: `"capsules"`, `"full"` and `"centre-wing"` at the top, `"rail-left"` and `"rail-right"` down that side.
-- Each display keeps the capsules it arranged. Nimble's `widgets` list, or the list of the preset the display used, becomes its theme's list in `shows`, unless that theme already has one.
-- Nimble ignores `[settings.bar.shared]` and a preset file's `[overrides]` tables. AI usage settings come only from `[settings.aiUsage]`.
+| Before | Now |
+| --- | --- |
+| `preset` on a display, or a default for its kind in `[settings.bar.rules]` | One `id` under `[settings.bar.theme]`. Displays that used different themes now share the main display's. |
+| The position of each display, its own or its kind's | Stays as it was |
+| `shows`, one list for each theme | `widgets`: the list for the theme that display used |
+| `drawnNotch = true` | `notch = "notch"` |
+| `mark`, `color`, `width` and the rest of the look in `[settings.highlight]` | Changes to each theme's focus style, so the mark looks as it did |
+| `focusOpacity`, and the highlight's own `opacity` | One `opacity` for each theme |
+| `custom` in `[settings.highlight]` | A saved look named **Custom look** |
+
+A theme Nimble no longer ships becomes the closest one:
+
+| Older ID | Theme |
+| --- | --- |
+| `"nimble"`, `"card"`, `"islands"`, `"pill"`, `"notch"`, `"floating-bar"`, `"centre-pill"` | Monolith |
+| `"rail"`, `"outer-rail"`, `"floating-rail"` | Monolith on the outer side |
+| `"left-rail"`, `"right-rail"` | Monolith on that side |
+| `"strip"`, `"frame"`, `"top-and-bottom"` | Ember |
+| `"bottom-bar"` | Ember at the bottom |
+
+A position the display chose stays. A display's `layout` from before that becomes a position: the top for `"capsules"`, `"wings"`, `"full"` and `"centre-wing"`, and that side for `"rail-left"` and `"rail-right"`.
+
+Nimble ignores `[settings.bar.shared]` and a theme file's `[overrides]` tables. AI usage settings come only from `[settings.aiUsage]`.
 
 ## Known displays
 

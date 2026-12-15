@@ -302,21 +302,43 @@ export type CapsuleId = "frontApp" | "workspaces" | "cpu" | "memory" | "ai" | "b
 export type CapsuleZone = "start" | "centre" | "end";
 export type DisplayKind = "notched" | "builtin" | "external" | "ultrawide";
 
-export interface PaletteChoices {
-  monolith: string;
-  ember: string;
-  focus: string;
-}
+export type PaletteChoices = Record<string, string>;
 
 export interface PaletteChange {
-  skin: "monolith" | "ember";
+  theme: string;
   name: string;
 }
 
+export type NotchChoice = "automatic" | "notch" | "none";
+
+export interface FocusStyle {
+  mark: "frame" | "aura";
+  color: string;
+  blend: number;
+  width: number;
+  opacity: number;
+  roundness: "auto" | number;
+  placement: "outside" | "inside" | "center";
+  motion: "jump" | "glide";
+}
+
+export type FocusOverrides = Partial<FocusStyle>;
+
+export interface ThemeFocus {
+  defaults: FocusStyle;
+  overrides: FocusOverrides;
+  accent: { dark: string; light: string };
+}
+
+export interface FocusChange {
+  theme: string;
+  overrides: FocusOverrides;
+}
+
 export interface BarSettingsStatus {
-  palettes?: PaletteChoices;
-  /** The focus highlight's opacity for each theme, defaults included. */
-  focusOpacity?: { monolith: number; ember: number };
+  theme: string;
+  palettes: PaletteChoices;
+  focus: Record<string, ThemeFocus>;
   enabled: boolean;
   menuBarAutoHide: boolean;
   layoutNotice: LayoutNoticeSettings;
@@ -351,6 +373,7 @@ export interface PresetSummary {
   placeable: Partial<Record<BarPosition, PresetPlacement>>;
   /** Files set their own position. */
   fixedPosition: boolean;
+  zones: CapsuleZone[];
 }
 
 export interface BarPreview {
@@ -360,11 +383,8 @@ export interface BarPreview {
 }
 
 export interface BarDisplayUsing {
-  preset: string;
   position: BarPosition;
   side: BarSide;
-  /** False while the display follows its kind's default. */
-  explicit: boolean;
 }
 
 export interface WhatShows {
@@ -372,6 +392,7 @@ export interface WhatShows {
   enabled: boolean;
   /** Where it sits now. */
   zone: CapsuleZone;
+  saved?: CapsuleZone;
   /** Where it may sit under this preset on this display: always the start and the end. */
   zones?: CapsuleZone[];
 }
@@ -390,11 +411,7 @@ export interface BarDisplayStatus {
   /** Width and height in points. */
   size: [number, number];
   kind: DisplayKind;
-  /** The display's own choice; missing while it follows the default. */
-  own?: { preset: string; position?: BarPosition };
   using: BarDisplayUsing;
-  /** What "Use the default" gives. */
-  defaultChoice: { preset: string; position: BarPosition };
   /** Zone by zone, in bar order within each. */
   whatShows: WhatShows[];
   whatShowsDiffers: boolean;
@@ -406,38 +423,31 @@ export interface BarDisplayStatus {
   bars: BarPreview[];
   /** By preset ID: the bars this display would show with that preset. */
   previews: Record<string, BarPreview[]>;
-  /** The bar draws a notch at the top of this display; always false where the display has a real one. */
-  drawnNotch: boolean;
+  notch: NotchChoice;
+  atNotch: boolean;
+  aroundNotch: CapsuleId[];
 }
 
 export interface BarDisplayRequest {
   id: string;
-  /** A preset ID, or "" to use the default again. */
-  preset?: string;
   position?: BarPosition;
-  /** The whole list in order; a capsule without a zone keeps the preset's own place. */
+  /** The whole list in order; a capsule without a zone keeps the theme's own place. */
   widgets?: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[];
-  /** Clears the list, so the preset's default capsules apply. */
+  /** Clears the list, so the theme's own capsules apply. */
   resetWidgets?: boolean;
-  drawnNotch?: boolean;
-}
-
-export interface FocusOpacityChange {
-  skin: "monolith" | "ember";
-  opacity: number;
+  notch?: NotchChoice;
 }
 
 export interface BarSettingsRequest {
+  theme?: string;
   palette?: PaletteChange;
-  focusOpacity?: FocusOpacityChange;
+  focus?: FocusChange;
   enabled?: boolean;
   openMenuBarSettings?: boolean;
   layoutNotice?: LayoutNoticeSettings;
   /** Deletes a disconnected display's saved bar settings. */
   forget?: string;
   display?: BarDisplayRequest;
-  /** A display ID: its preset and position become its kind's default, and it follows the default again. */
-  setDefault?: string;
   /** Opens the presets folder, creating it first. */
   revealPresetsFolder?: boolean;
 }
