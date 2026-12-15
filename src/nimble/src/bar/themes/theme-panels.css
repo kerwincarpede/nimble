@@ -461,7 +461,7 @@
 /* Halo (halo/v2): solid panels, the palette's tint over an opaque base so
    nothing behind shows through, under a faint copy of the island's
    gradient rim; the current choice the island's gradient pill. */
-.bar-preset[data-skin="halo"] .bar-panel {
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel {
   --halo-panel-base: #0b0d13;
   border: 1px solid transparent;
   background:
@@ -475,17 +475,17 @@
   box-shadow: 0 10px 30px -6px rgb(0 0 0 / 55%);
 }
 @media (prefers-color-scheme: light) {
-  .bar-preset[data-skin="halo"] .bar-panel { --halo-panel-base: #f7f8fb; box-shadow: 0 8px 24px -6px rgb(20 30 50 / 22%); }
+  .workspace-bar.bar-preset[data-skin="halo"] .bar-panel { --halo-panel-base: #f7f8fb; box-shadow: 0 8px 24px -6px rgb(20 30 50 / 22%); }
 }
-.bar-preset[data-skin="halo"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
   border-radius: 999px;
   background: linear-gradient(90deg, var(--p-accent), var(--p-accent-2));
   color: var(--p-on-accent);
 }
-.bar-preset[data-skin="halo"] .bar-panel :is(.bar-system-card, .bar-device-card, .bar-device-battery-card, .bar-btn, .bar-system-chart-frame, .bar-device-output, .bar-ai-provider) { border-radius: 8px; }
-.bar-preset[data-skin="halo"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
-.bar-preset[data-skin="halo"] .bar-panel .bar-system-core > span { background: var(--p-accent); }
-.bar-preset[data-skin="halo"] .bar-panel .bar-overview-layout-options { border-radius: 999px; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel :is(.bar-system-card, .bar-device-card, .bar-device-battery-card, .bar-btn, .bar-system-chart-frame, .bar-device-output, .bar-ai-provider) { border-radius: 8px; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel .bar-system-core > span { background: var(--p-accent); }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel .bar-overview-layout-options { border-radius: 999px; }
 
 .bar-preset[data-skin="halo"] .bar-notice {
   --notice-bg: #000;
