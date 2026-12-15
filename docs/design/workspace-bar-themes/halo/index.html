@@ -1,0 +1,97 @@
+<title>Halo bar theme</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: a short hub; one card per prototype version, newest first, then the review that shaped round 2. */
+:root {
+  --bg: #0a0c12; --bg2: #11141d; --fg: #e7eaf2; --muted: #9aa1b4; --line: rgb(255 255 255 / 10%); --chip: rgb(255 255 255 / 6%);
+  --c1: #33ccff; --c2: #00ff99; --on: #03141c; --warn: #ffc266;
+  --f-ui: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { --bg: #f3f5f9; --bg2: #ffffff; --fg: #10131b; --muted: #596073; --line: rgb(16 19 27 / 12%); --chip: rgb(16 19 27 / 5%); --c1: #087aad; --c2: #007c53; --on: #ffffff; --warn: #955500; color-scheme: light; }
+}
+:root[data-theme="light"] { --bg: #f3f5f9; --bg2: #ffffff; --fg: #10131b; --muted: #596073; --line: rgb(16 19 27 / 12%); --chip: rgb(16 19 27 / 5%); --c1: #087aad; --c2: #007c53; --on: #ffffff; --warn: #955500; color-scheme: light; }
+:root[data-theme="dark"] { --bg: #0a0c12; --bg2: #11141d; --fg: #e7eaf2; --muted: #9aa1b4; --line: rgb(255 255 255 / 10%); --chip: rgb(255 255 255 / 6%); --c1: #33ccff; --c2: #00ff99; --on: #03141c; --warn: #ffc266; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 400 15px/1.55 var(--f-ui); -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 56px; display: grid; gap: 28px; }
+.eyebrow { font: 500 12px/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-size: clamp(32px, 6vw, 48px); line-height: 1.04; letter-spacing: -0.03em; margin: 8px 0 10px; font-weight: 650; text-wrap: balance; }
+h1 em { font-style: normal; background: linear-gradient(90deg, var(--c1), var(--c2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lede { color: var(--muted); max-width: 62ch; margin: 0; font-size: 16.5px; }
+h2 { font-size: 20px; margin: 0 0 12px; letter-spacing: -0.01em; font-weight: 650; }
+.versions { display: grid; gap: 12px; }
+.ver { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 16px; align-items: center; padding: 16px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--line); color: inherit; text-decoration: none; }
+a.ver:hover { border-color: color-mix(in srgb, var(--c1) 50%, var(--line)); }
+a.ver:focus-visible { outline: 2px solid var(--c1); outline-offset: 2px; }
+.ver .tag { font: 650 13px/1 var(--f-mono); padding: 7px 9px; border-radius: 9px; background: var(--chip); border: 1px solid var(--line); }
+.ver.latest .tag { background: linear-gradient(90deg, var(--c1), var(--c2)); color: var(--on); border-color: transparent; }
+.ver h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.ver p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+.ver .go { font: 500 13px/1 var(--f-mono); color: var(--muted); white-space: nowrap; }
+.ver.pending { opacity: 0.7; }
+.ver > div { min-width: 0; }
+@media (max-width: 560px) { .ver { grid-template-columns: auto 1fr; } .ver .go { grid-column: 2; } }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 12px/1.3 var(--f-mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; background: var(--chip); }
+td.n { font: 600 14px/1.3 var(--f-mono); font-variant-numeric: tabular-nums; text-align: right; }
+td.low { color: var(--warn); }
+tr:last-child td { border-bottom: 0; }
+ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; color: var(--muted); }
+ul b { color: var(--fg); font-weight: 600; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 18px 28px; }
+.cols > * { min-width: 0; }
+.note { color: var(--muted); font-size: 13.5px; margin: 0; }
+</style>
+
+<main class="wrap">
+  <header>
+    <div class="eyebrow">Nimble · Workspace bar theme</div>
+    <h1>Halo: a <em>Hyprland-style</em> centred bar</h1>
+    <p class="lede">A centred island bar whose capsules are icons that change shape with their state, with readings on hover and motion taken from Hyprland. Each version is kept so you can compare them.</p>
+  </header>
+
+  <section>
+    <h2>Prototypes</h2>
+    <div class="versions">
+      <a class="ver latest" href="v2/index.html"><span class="tag">v2</span><div><h3>Halo, round 2</h3><p>Every review finding fixed: working actions and Overview, palettes that pass contrast, clearer icons, no loops, phone-safe peeks and the missing states.</p></div><span class="go">Open →</span></a>
+      <a class="ver" href="codex/index.html"><span class="tag">GPT</span><div><h3>Tide, by GPT-6.3 Astra</h3><p>The same brief built independently: floating groups around centred Workspaces, a lighthouse-and-bay wallpaper, five coastal palettes, full panels on click, Bench notices and 93 selectable states.</p></div><span class="go">Open →</span></a>
+      <a class="ver" href="v1/index.html"><span class="tag">v1</span><div><h3>Halo, round 1 (original)</h3><p>The first prototype with the six palettes, unchanged.</p></div><span class="go">Open →</span></a>
+    </div>
+  </section>
+
+  <section class="cols">
+    <div>
+      <h2>Review of v1 (GPT-6.3 Astra)</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Category</th><th style="text-align:right">v1 score</th></tr></thead>
+        <tbody>
+          <tr><td>Visual appeal</td><td class="n">8.9</td></tr>
+          <tr><td>Polish</td><td class="n low">7.2</td></tr>
+          <tr><td>Cohesiveness</td><td class="n">8.1</td></tr>
+          <tr><td>Cleanliness</td><td class="n">8.8</td></tr>
+          <tr><td>Usability</td><td class="n low">6.2</td></tr>
+          <tr><td>Ease of use</td><td class="n low">6.6</td></tr>
+        </tbody>
+      </table></div>
+      <p class="note" style="margin-top:8px">Target: 9.5 in every category.</p>
+    </div>
+    <div>
+      <h2>What v2 changed</h2>
+      <ul>
+        <li><b>Actions:</b> the current Workspace and +N open the Overview; the cup lets the display sleep; Mute and Refresh in pinned peeks; ⌥ shortcuts.</li>
+        <li><b>Palettes:</b> new Light pairs for Halo, Orchid, Dusk and Moss; calmer Graphite; focus opacity per look; ratios shown live.</li>
+        <li><b>Icons:</b> new memory and battery shapes, a red badge on every problem, plug and power colour, a square for "elsewhere".</li>
+        <li><b>Motion:</b> no loops, reduced motion turns everything off, shorter timings.</li>
+        <li><b>Bugs:</b> empty Workspaces no longer show windows; pins stay put; peeks fit a phone.</li>
+      </ul>
+    </div>
+  </section>
+</main>
