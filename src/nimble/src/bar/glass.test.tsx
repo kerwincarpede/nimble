@@ -36,6 +36,12 @@ it("asks for glass behind capsules and panels under Glass, and the sleeve when i
   expect(glassSelector("black", "black")).toBe(":not(*)");
 });
 
+it("gives Halo's island glass away from the camera and its panels none, so a closing panel leaves no pane behind", () => {
+  const selector = glassSelector("glass", "black", "halo");
+  expect(selector).toBe(".bar-cap:not(.bar-preset .bar-cap), .bar-preset:not([data-notch]) > .bar-preset-surface");
+  expect(selector).not.toContain(".bar-panel");
+});
+
 it("reports each visible capsule's rect with its top and bottom corner radii", () => {
   const root = document.createElement("main");
   root.innerHTML = '<div class="bar-cap" style="border-bottom-left-radius: 10px; border-top-left-radius: 0px"></div><div class="bar-cap"></div>';

@@ -445,8 +445,6 @@
   padding-inline: 5px;
   background: var(--theme-surface);
   box-shadow: var(--halo-shadow);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  backdrop-filter: blur(22px) saturate(1.4);
 }
 .workspace-bar.bar-preset[data-skin="halo"]:not([data-platform="macos"]) .bar-preset-surface {
   background: color-mix(in srgb, var(--theme-surface), rgb(var(--glass-rgb)) 40%);
@@ -482,23 +480,27 @@
 .workspace-bar.bar-preset[data-skin="halo"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-surface > .bar-preset-centre { grid-column: 2; position: static; transform: none; }
 .workspace-bar.bar-preset[data-skin="halo"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-surface > .bar-preset-end { grid-column: 3; justify-self: start; max-width: none; }
 .workspace-bar.bar-preset[data-skin="halo"]:is([data-side="left"], [data-side="right"]) .bar-preset-surface { padding: 8px 0; row-gap: 10px; }
+/* On a side the island keeps its own width against the screen edge, so a
+   panel that widens the bar's window never stretches or moves it. */
+.workspace-bar.bar-preset[data-skin="halo"][data-length="fit"][data-side="left"] .bar-preset-surface { left: 0; right: auto; width: var(--preset-thickness); }
+.workspace-bar.bar-preset[data-skin="halo"][data-length="fit"][data-side="right"] .bar-preset-surface { right: 0; left: auto; width: var(--preset-thickness); }
 
 .workspace-bar.bar-preset[data-skin="halo"] .bar-preset-zone { gap: 10px; }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-preset-zone > .bar-cap { gap: 2px; }
 .workspace-bar.bar-preset[data-skin="halo"][data-length] .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty) { margin-inline-start: 0; }
 .workspace-bar.bar-preset[data-skin="halo"][data-length] .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty)::before { content: none; }
 
-/* Capsules: a 28 pt round target with the icon alone, no backing until the
+/* Capsules: a 30 pt round target with the icon alone, no backing until the
    pointer rests on it. */
 .workspace-bar.bar-preset[data-skin="halo"] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-device-cup, .bar-ai-reading) {
-  min-width: 28px;
-  height: 28px;
+  min-width: 30px;
+  height: 30px;
   margin: 0;
   padding: 0;
   gap: 2px;
   justify-content: center;
   border: 0;
-  border-radius: 14px;
+  border-radius: 15px;
   color: var(--bar-ink);
   transition: background-color 150ms;
 }
@@ -519,12 +521,12 @@
 }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-front-app {
   justify-content: center;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
   padding: 0;
 }
-.workspace-bar.bar-preset[data-skin="halo"] .bar-front-app .bar-app-icon { inline-size: 18px; block-size: 18px; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-front-app .bar-app-icon { inline-size: 20px; block-size: 20px; }
 .workspace-bar.bar-preset[data-skin="halo"][data-keyboard] .bar-cap button:focus {
   outline: 1.5px solid var(--bar-accent);
   outline-offset: -1px;
@@ -535,7 +537,7 @@
    square. Only the current label shows; every slot's name is its label. */
 .workspace-bar.bar-preset[data-skin="halo"] .bar-preset-workspaces {
   position: relative;
-  height: 28px;
+  height: 30px;
   gap: 0;
   padding-inline: 4px;
 }
@@ -543,7 +545,7 @@
 .workspace-bar.bar-preset[data-skin="halo"] .bar-workspace {
   width: var(--slot-w, 22px);
   min-width: var(--slot-w, 22px);
-  height: 28px;
+  height: 30px;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -670,20 +672,22 @@
 .workspace-bar.bar-preset[data-skin="halo"][data-side="right"][data-intro] .bar-preset-surface { animation-name: halo-from-right; }
 .workspace-bar.bar-preset[data-skin="halo"][data-notch][data-intro] .bar-preset-surface { animation-name: halo-housing; }
 
+/* A short move: native glass follows the island a frame behind, so a long
+   slide would leave it trailing. */
 @keyframes halo-drop {
-  from { opacity: 0; translate: 0 -150%; }
+  from { opacity: 0; translate: 0 -8px; }
 }
 
 @keyframes halo-rise {
-  from { opacity: 0; translate: 0 150%; }
+  from { opacity: 0; translate: 0 8px; }
 }
 
 @keyframes halo-from-left {
-  from { opacity: 0; translate: -150% 0; }
+  from { opacity: 0; translate: -8px 0; }
 }
 
 @keyframes halo-from-right {
-  from { opacity: 0; translate: 150% 0; }
+  from { opacity: 0; translate: 8px 0; }
 }
 
 @keyframes halo-housing {

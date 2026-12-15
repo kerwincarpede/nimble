@@ -21,13 +21,17 @@ export function barGlassUpdate(rects: GlassRect[]): Promise<void> {
  * or islands; a preset's capsules sit flat on its surface. Monolith has no
  * surface. Its capsules have separate panes and the Workspaces tab uses
  * CSS alone so its square and rounded corners can share an edge. Halo's
- * island takes glass except where it is the black camera housing.
+ * island takes glass except where it is the black camera housing; its
+ * panels take none.
  */
 export function glassSelector(theme: string, sleeve: string, skin?: string): string {
   const surface = skin === "monolith" ? [".bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)"]
     : skin === "halo" ? [".bar-preset:not([data-notch]) > .bar-preset-surface"]
     : [".bar-preset-surface", ".bar-preset-island"];
-  const parts = theme === "glass" ? [".bar-cap:not(.bar-preset .bar-cap)", ".bar-panel", ...surface] : [];
+  // Halo's panels are near-opaque on their own: native glass behind one that
+  // fades out would linger as a pane after its contents have gone.
+  const panels = skin === "halo" ? [] : [".bar-panel"];
+  const parts = theme === "glass" ? [".bar-cap:not(.bar-preset .bar-cap)", ...panels, ...surface] : [];
   if (sleeve === "glass") parts.push(".bar-capsules .bar-centre");
   if (sleeve === "split") parts.push(".bar-capsules .bar-centre.bar-split .bar-workspace-row");
   return parts.join(", ") || ":not(*)";

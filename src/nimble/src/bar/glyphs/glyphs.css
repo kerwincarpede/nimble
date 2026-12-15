@@ -1,8 +1,8 @@
 .bar-glyph {
   --glyph-cut: var(--glyph-surface, #000);
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   overflow: visible;
   color: var(--bar-ink);
   animation: bar-glyph-pop 180ms cubic-bezier(.23, 1, .32, 1);
@@ -50,7 +50,7 @@
 
 .bar-glyph-badge { fill: var(--glyph-bad, var(--bad)); stroke: var(--glyph-cut); stroke-width: 1.6; }
 
-.bar-glyph-ring { width: 22px; height: 22px; }
+.bar-glyph-ring { width: 26px; height: 26px; }
 .bar-glyph-track { fill: none; stroke: var(--glyph-track, color-mix(in oklab, var(--bar-ink) 18%, transparent)); stroke-width: 2; }
 .bar-glyph-track[data-dashed] { stroke: var(--bar-ink-muted); stroke-dasharray: 2 2.6; }
 .bar-glyph-arc { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray 260ms cubic-bezier(.23, 1, .32, 1); }
