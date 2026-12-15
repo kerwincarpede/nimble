@@ -16,6 +16,7 @@ import { widgetGroups, workspacesZone } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { presetStyle } from "./presetStyle";
+import { themeOf } from "./themes/themes";
 
 const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
 
@@ -149,6 +150,7 @@ export function BarFace({
   const centreWing = display.layout === "centre-wing";
   const [left, right] = splitSlots(buttons, split || centreWing);
   const look = presetStyle(display.preset);
+  const glyphs = themeOf(look.data["data-skin"])?.capsuleValues === "hover";
   const geometry = {
     "--bar-height": `${Math.max(capsuleLayout ? capsuleRow(preset, display.notchHeight > 0) : 32, display.notchHeight)}px`,
     "--notch-height": `${display.notchHeight}px`,
@@ -165,7 +167,7 @@ export function BarFace({
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow} glyph={glyphs} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
@@ -173,16 +175,16 @@ export function BarFace({
       // Only Monolith and Ember trade accounts for a +N cue; the original
       // themes keep every reading they always showed.
       return (
-        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"}
+        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={glyphs}
           most={look.data["data-skin"] ? (rail ? 1 : display.narrow ? 2 : 4) : undefined} onClick={actions.aiUsage} />
       );
     }
     if (id === "battery" || id === "volume" || id === "clock") {
-      return <DeviceWidget key={id} kind={id} date={display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"} stacked={rail}
-        expanded={panel?.id === id} onOpen={actions[id]} />;
+      return <DeviceWidget key={id} kind={id} date={glyphs ? "none" : display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"}
+        stacked={rail && !glyphs} glyph={glyphs} expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "frontApp") {
-      return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail} />;
+      return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail || glyphs} />;
     }
     if (id !== "workspaces" || !workspaceContent) return null;
     const benchInCentre = !inline && Boolean(bench.shown);
@@ -215,7 +217,7 @@ export function BarFace({
       </nav>
     );
   };
-  const cup = <DisplayAwakeCup key="display-awake" onStop={actions.stopAwake} />;
+  const cup = <DisplayAwakeCup key="display-awake" glyph={glyphs} onStop={actions.stopAwake} />;
   const cupBefore = groups.right.includes("battery") ? "battery"
     : groups.right.find((id) => id === "volume" || id === "clock");
   const rightWidgets = cupBefore
@@ -321,9 +323,10 @@ export function BarFace({
     // Away from the top of a notched display, Monolith's Workspaces sit in
     // its own tab round the camera, a window of their own.
     const tabbed = monolith && display.notchHeight > 0 && shape.side !== "top";
-    // Ember breaks its Workspace segment round the camera: half at the end of
-    // the left zone, half at the start of the right.
-    const broken = atCamera && skin === "ember" && shown;
+    // Ember breaks its Workspace segment round the camera, and Halo its
+    // Workspaces: half at the end of the left zone, half at the start of the
+    // right.
+    const broken = atCamera && (skin === "ember" || skin === "halo") && shown;
     const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
     const zones = withCup(broken ? {
       start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],

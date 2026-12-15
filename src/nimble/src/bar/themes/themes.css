@@ -11,6 +11,7 @@
   --bar-ink: var(--theme-dark-ink);
   --bar-ink-muted: var(--theme-dark-ink-muted);
   --bar-accent: var(--theme-dark-accent);
+  --bar-accent-2: var(--theme-dark-accent-2);
   --bar-on-accent: var(--theme-dark-on-accent);
   --glass-rgb: 18 20 24;
   --bar-ui: var(--theme-font);
@@ -27,6 +28,7 @@
     --bar-ink: var(--theme-light-ink);
     --bar-ink-muted: var(--theme-light-ink-muted);
     --bar-accent: var(--theme-light-accent);
+    --bar-accent-2: var(--theme-light-accent-2);
     --bar-on-accent: var(--theme-light-on-accent);
     --glass-rgb: 255 255 255;
   }
@@ -292,7 +294,7 @@
    bar lays out as on a notched MacBook: the camera housing, centred, in the
    theme's notch colour, its bottom corners rounded and its top corners
    flared into the edge like the real one's. */
-.bar-preset[data-skin="monolith"] { --theme-notch: #000; }
+.bar-preset:is([data-skin="monolith"], [data-skin="halo"]) { --theme-notch: #000; }
 .bar-preset[data-skin="ember"] { --theme-notch: #15100d; }
 @media (prefers-color-scheme: light) {
   .bar-preset[data-skin="ember"] { --theme-notch: #1e140e; }
@@ -394,4 +396,297 @@
 .bar-preset[data-skin="monolith"]:is([data-side="left"], [data-side="right"]) :is(.bar-system-reading, .bar-device-widget) {
   align-items: center;
   text-align: center;
+}
+
+/* Halo (halo/v2): a centred glass island with a 1 pt gradient rim, its
+   readings icons that change shape, the current Workspace a gradient pill.
+   At the top of a notched display it is the camera housing: black in both
+   appearances, flush with the edge, its Workspaces hugging the camera. */
+@property --rim-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 45deg;
+}
+
+.workspace-bar.bar-preset[data-skin="halo"] {
+  --preset-glass: var(--theme-surface);
+  --halo-hover: rgb(255 255 255 / 9%);
+  --halo-fill: var(--theme-dark-fill);
+  --halo-ink-2: var(--theme-dark-ink-muted);
+  --halo-rim: .55;
+  --halo-shadow: 0 10px 30px -6px rgb(0 0 0 / 55%);
+  --glyph-warn: var(--theme-dark-warn);
+  --glyph-bad: var(--theme-dark-bad);
+  --glyph-power: #51d89a;
+  --glyph-awake: #ffbf52;
+  --glyph-track: var(--theme-dark-track);
+  --glyph-surface: var(--theme-dark-panel);
+  --bar-ink-muted: rgb(238 241 248 / 50%);
+}
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset[data-skin="halo"] {
+    --halo-hover: rgb(18 21 30 / 7%);
+    --halo-fill: var(--theme-light-fill);
+    --halo-ink-2: var(--theme-light-ink-muted);
+    --halo-rim: .75;
+    --halo-shadow: 0 8px 24px -6px rgb(20 30 50 / 22%);
+    --glyph-warn: var(--theme-light-warn);
+    --glyph-bad: var(--theme-light-bad);
+    --glyph-power: #08754d;
+    --glyph-awake: #915000;
+    --glyph-track: var(--theme-light-track);
+    --glyph-surface: var(--theme-light-panel);
+    --bar-ink-muted: rgb(18 21 30 / 52%);
+  }
+}
+
+.workspace-bar.bar-preset[data-skin="halo"] .bar-preset-surface {
+  gap: 10px;
+  padding-inline: 5px;
+  background: var(--theme-surface);
+  box-shadow: var(--halo-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+}
+.workspace-bar.bar-preset[data-skin="halo"]:not([data-platform="macos"]) .bar-preset-surface {
+  background: color-mix(in srgb, var(--theme-surface), rgb(var(--glass-rgb)) 40%);
+}
+.workspace-bar.bar-preset[data-skin="halo"] .bar-preset-surface::after {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(var(--rim-angle),
+    var(--bar-accent),
+    color-mix(in srgb, var(--bar-accent) 20%, transparent) 40%,
+    color-mix(in srgb, var(--bar-accent-2) 20%, transparent) 60%,
+    var(--bar-accent-2));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: var(--halo-rim);
+  content: "";
+  pointer-events: none;
+}
+
+/* Each side of the island is as wide as the other, so the Workspaces sit on
+   the display's centre line; the shorter side hugs them. */
+.workspace-bar.bar-preset[data-skin="halo"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-surface {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  column-gap: 10px;
+  width: max-content;
+}
+.workspace-bar.bar-preset[data-skin="halo"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-surface > .bar-preset-start { grid-column: 1; justify-self: end; max-width: none; }
+.workspace-bar.bar-preset[data-skin="halo"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-surface > .bar-preset-centre { grid-column: 2; position: static; transform: none; }
+.workspace-bar.bar-preset[data-skin="halo"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-surface > .bar-preset-end { grid-column: 3; justify-self: start; max-width: none; }
+.workspace-bar.bar-preset[data-skin="halo"]:is([data-side="left"], [data-side="right"]) .bar-preset-surface { padding: 8px 0; row-gap: 10px; }
+
+.workspace-bar.bar-preset[data-skin="halo"] .bar-preset-zone { gap: 10px; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-preset-zone > .bar-cap { gap: 2px; }
+.workspace-bar.bar-preset[data-skin="halo"][data-length] .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty) { margin-inline-start: 0; }
+.workspace-bar.bar-preset[data-skin="halo"][data-length] .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty)::before { content: none; }
+
+/* Capsules: a 28 pt round target with the icon alone, no backing until the
+   pointer rests on it. */
+.workspace-bar.bar-preset[data-skin="halo"] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-device-cup, .bar-ai-reading) {
+  min-width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  gap: 2px;
+  justify-content: center;
+  border: 0;
+  border-radius: 14px;
+  color: var(--bar-ink);
+  transition: background-color 150ms;
+}
+.workspace-bar.bar-preset[data-skin="halo"][data-hover] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-device-cup, .bar-ai-reading):hover,
+.workspace-bar.bar-preset[data-skin="halo"] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-device-cup, .bar-ai-reading)[aria-expanded="true"] {
+  background: var(--halo-hover);
+}
+.workspace-bar.bar-preset[data-skin="halo"] .bar-cap .bar-ai-providers { padding-inline: 3px; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-ai-provider-balance { display: inline-grid; place-items: center; }
+.workspace-bar.bar-preset[data-skin="halo"] :is(.bar-ai-provider-balance, .bar-ai-reading)[data-stale] { opacity: .5; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-ai-reading .bar-ai-value { padding-inline: 8px; color: var(--bar-ink-muted); font: 600 13px/1 var(--bar-mono); }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-ai-more { color: var(--halo-ink-2); font: 600 13px/1 var(--bar-mono); }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-cap .bar-device-clock {
+  padding-inline: 8px;
+  font: 600 13px/1 var(--bar-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+}
+.workspace-bar.bar-preset[data-skin="halo"] .bar-front-app {
+  justify-content: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+}
+.workspace-bar.bar-preset[data-skin="halo"] .bar-front-app .bar-app-icon { inline-size: 18px; block-size: 18px; }
+.workspace-bar.bar-preset[data-skin="halo"][data-keyboard] .bar-cap button:focus {
+  outline: 1.5px solid var(--bar-accent);
+  outline-offset: -1px;
+}
+
+/* Workspaces: the current one a gradient pill with its label, one with
+   windows a dot, an empty one a ring, one showing on another display a
+   square. Only the current label shows; every slot's name is its label. */
+.workspace-bar.bar-preset[data-skin="halo"] .bar-preset-workspaces {
+  position: relative;
+  height: 28px;
+  gap: 0;
+  padding-inline: 4px;
+}
+.workspace-bar.bar-preset[data-skin="halo"]:is([data-side="left"], [data-side="right"]) .bar-preset-workspaces { height: auto; padding: 4px 0; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-workspace {
+  width: var(--slot-w, 22px);
+  min-width: var(--slot-w, 22px);
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--bar-ink);
+  font: 650 13px/1 var(--bar-mono);
+}
+.workspace-bar.bar-preset[data-skin="halo"] .bar-workspace:not([aria-current]) > span:not([hidden]) { display: none; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-workspace:not([aria-current])::after {
+  position: absolute;
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--bar-ink-muted);
+  content: "";
+  transition: transform 250ms cubic-bezier(.05, .9, .1, 1.05);
+}
+.workspace-bar.bar-preset[data-skin="halo"] .bar-workspace[data-occupied]:not([aria-current])::after {
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  background: var(--bar-ink);
+  box-shadow: none;
+  opacity: .7;
+}
+.workspace-bar.bar-preset[data-skin="halo"] .bar-workspace[data-showing-elsewhere]:not([aria-current])::after {
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 3px;
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--bar-accent);
+  opacity: 1;
+}
+.workspace-bar.bar-preset[data-skin="halo"][data-hover] .bar-workspace:not([aria-current]):hover::after { transform: scale(1.35); }
+.workspace-bar.bar-preset[data-skin="halo"][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--bar-on-accent);
+  font-weight: 650;
+}
+.workspace-bar.bar-preset[data-skin="halo"][data-marker] .bar-workspace[aria-current]::before {
+  position: absolute;
+  z-index: -1;
+  inset: calc(50% - 10px) -4px;
+  width: auto;
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--bar-accent), var(--bar-accent-2));
+  box-shadow: 0 0 16px -3px color-mix(in srgb, var(--bar-accent) 70%, transparent);
+  content: "";
+}
+.workspace-bar.bar-preset[data-skin="halo"] .bar-overflow {
+  min-width: 0;
+  height: 24px;
+  margin-inline-start: 2px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--halo-fill);
+  color: var(--halo-ink-2);
+  font: 600 13px/1 var(--bar-mono);
+}
+.workspace-bar.bar-preset[data-skin="halo"][data-hover] .bar-overflow:hover { color: var(--bar-ink); }
+
+/* The camera housing. */
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface {
+  --bar-ink: var(--theme-dark-ink);
+  --bar-ink-muted: rgb(238 241 248 / 50%);
+  --bar-accent: var(--theme-dark-accent);
+  --bar-accent-2: var(--theme-dark-accent-2);
+  --bar-on-accent: var(--theme-dark-on-accent);
+  --halo-hover: rgb(255 255 255 / 10%);
+  --halo-fill: rgb(255 255 255 / 6%);
+  --halo-ink-2: rgb(238 241 248 / 68%);
+  --glyph-warn: var(--theme-dark-warn);
+  --glyph-bad: var(--theme-dark-bad);
+  --glyph-power: #51d89a;
+  --glyph-awake: #ffbf52;
+  --glyph-track: rgb(238 241 248 / 18%);
+  --glyph-surface: #000;
+  top: 0;
+  height: var(--notch-height);
+  grid-template-columns: 1fr calc(var(--bar-camera-width) + 12px) 1fr;
+  column-gap: 0;
+  padding-inline: 8px;
+  border-radius: 0 0 14px 14px;
+  background: #000;
+  color: var(--bar-ink);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface::before {
+  position: absolute;
+  top: 0;
+  right: -10px;
+  left: -10px;
+  height: 10px;
+  background:
+    radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px) left top / 10px 10px no-repeat,
+    radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px) right top / 10px 10px no-repeat;
+  content: "";
+  pointer-events: none;
+}
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface::after {
+  padding: 0 1px 1px;
+  opacity: .6;
+}
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface > .bar-preset-start { grid-column: 1; }
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface > .bar-preset-end { grid-column: 3; }
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-drawn-notch { border-radius: 0 0 9px 9px; }
+
+/* The island drops in from its edge, or grows out of the camera housing. */
+.workspace-bar.bar-preset[data-skin="halo"][data-intro] .bar-preset-surface {
+  animation: halo-drop 400ms cubic-bezier(.23, 1, .32, 1) backwards;
+}
+.workspace-bar.bar-preset[data-skin="halo"][data-side="bottom"][data-intro] .bar-preset-surface { animation-name: halo-rise; }
+.workspace-bar.bar-preset[data-skin="halo"][data-side="left"][data-intro] .bar-preset-surface { animation-name: halo-from-left; }
+.workspace-bar.bar-preset[data-skin="halo"][data-side="right"][data-intro] .bar-preset-surface { animation-name: halo-from-right; }
+.workspace-bar.bar-preset[data-skin="halo"][data-notch][data-intro] .bar-preset-surface { animation-name: halo-housing; }
+
+@keyframes halo-drop {
+  from { opacity: 0; translate: 0 -150%; }
+}
+
+@keyframes halo-rise {
+  from { opacity: 0; translate: 0 150%; }
+}
+
+@keyframes halo-from-left {
+  from { opacity: 0; translate: -150% 0; }
+}
+
+@keyframes halo-from-right {
+  from { opacity: 0; translate: 150% 0; }
+}
+
+@keyframes halo-housing {
+  from { clip-path: inset(0 calc(50% - var(--bar-camera-width) / 2) 0 calc(50% - var(--bar-camera-width) / 2) round 0 0 9px 9px); }
+  to { clip-path: inset(-40px round 0 0 14px 14px); }
 }

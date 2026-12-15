@@ -1,0 +1,70 @@
+.bar-glyph {
+  --glyph-cut: var(--glyph-surface, #000);
+  flex: none;
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+  color: var(--bar-ink);
+  animation: bar-glyph-pop 180ms cubic-bezier(.23, 1, .32, 1);
+}
+
+.bar-glyph[data-tone="warn"] { color: var(--glyph-warn, var(--warn)); }
+.bar-glyph[data-tone="bad"] { color: var(--glyph-bad, var(--bad)); }
+.bar-glyph[data-tone="muted"] { color: var(--bar-ink-muted); }
+.bar-glyph[data-tone="power"] { color: var(--glyph-power, var(--ok)); }
+
+@keyframes bar-glyph-pop {
+  from { opacity: .5; transform: scale(.87); }
+}
+
+.bar-glyph-line,
+.bar-glyph-thin {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bar-glyph-line { stroke-width: 1.7; }
+.bar-glyph-thin { stroke-width: 1.4; }
+.bar-glyph-wave { stroke-width: 1.5; }
+.bar-glyph-dashed { stroke-dasharray: 2 2.4; }
+.bar-glyph-speaker { fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+
+.bar-glyph-cell { fill: currentColor; opacity: .16; }
+.bar-glyph-cell[data-on] { opacity: 1; }
+.bar-glyph-cell[data-on][data-dim] { opacity: .35; }
+.bar-glyph-bolt {
+  fill: var(--glyph-power, var(--ok));
+  stroke: var(--glyph-cut);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.bar-glyph-plug-under { fill: none; stroke: var(--glyph-cut); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+.bar-glyph-plug-over { fill: var(--glyph-power, var(--ok)); stroke: var(--glyph-power, var(--ok)); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+.bar-glyph-core { fill: currentColor; }
+.bar-glyph-die { fill: currentColor; opacity: .2; }
+.bar-glyph-die[data-on] { opacity: 1; }
+.bar-glyph-steam { stroke: var(--glyph-awake, var(--signal)); }
+
+.bar-glyph-badge { fill: var(--glyph-bad, var(--bad)); stroke: var(--glyph-cut); stroke-width: 1.6; }
+
+.bar-glyph-ring { width: 22px; height: 22px; }
+.bar-glyph-track { fill: none; stroke: var(--glyph-track, color-mix(in oklab, var(--bar-ink) 18%, transparent)); stroke-width: 2; }
+.bar-glyph-track[data-dashed] { stroke: var(--bar-ink-muted); stroke-dasharray: 2 2.6; }
+.bar-glyph-arc { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray 260ms cubic-bezier(.23, 1, .32, 1); }
+.bar-glyph-arc[data-faded] { opacity: .45; }
+.bar-glyph-pip { fill: var(--bar-ink); stroke: var(--glyph-cut); stroke-width: 1; }
+.bar-glyph-mark { fill: none; stroke: var(--bar-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.bar-glyph-mark[data-dim] { opacity: .5; }
+.bar-glyph-solid { fill: var(--bar-ink); stroke: none; }
+.bar-glyph-letter { fill: var(--bar-ink); stroke: none; font: 700 9px/1 var(--bar-ui); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-glyph,
+  .bar-glyph * {
+    animation: none;
+    transition: none;
+  }
+}

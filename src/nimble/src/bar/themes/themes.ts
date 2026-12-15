@@ -2,9 +2,9 @@
  * Workspace bar themes: the palettes, per-edge sizes, panel tokens and
  * wallpapers a theme draws over its look. Values come from the theme's
  * prototype in docs/design/workspace-bar-themes (`gemini-monolith`,
- * `opus-ember`) and its Spec section.
+ * `opus-ember`, `halo/v2`) and its Spec section.
  */
-export type ThemeId = "monolith" | "ember";
+export type ThemeId = "monolith" | "ember" | "halo";
 export type Appearance = "light" | "dark";
 
 export interface ThemePalette {
@@ -17,6 +17,7 @@ export interface ThemePalette {
   ink: string;
   inkMuted: string;
   accent: string;
+  accent2?: string;
   onAccent: string;
   ok: string;
   warn: string;
@@ -49,10 +50,15 @@ export interface Theme {
    * source. */
   panel: { radius: number; blur: number };
   /** How strongly the focus highlight draws in the theme's accent unless the
-   * user chose, from 0 to 100. The backend's palettes.rs keeps the same
-   * defaults. */
-  focus: { opacity: number };
+   * user chose, from 0 to 100, with its own value on light when it differs.
+   * The backend's palettes.rs keeps the same defaults. */
+  focus: { opacity: number; light?: number };
   wallpapers: ThemeWallpaper[];
+  /** "hover" draws each reading as an icon whose shape shows its state, the
+   * value in its label and panel; "text" shows the value in the bar. */
+  capsuleValues: "text" | "hover";
+  /** "stretch" stretches the current Workspace's pill to its new slot. */
+  workspaceMarker?: "stretch";
 }
 
 export const THEMES: Record<ThemeId, Theme> = {
@@ -80,6 +86,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       { id: "monolith-obsidian", name: "Obsidian Monolith", appearance: "dark", description: "Raking silver-grey light planes over deep slate obsidian." },
       { id: "monolith-limestone", name: "Limestone Gallery", appearance: "light", description: "Sculpted limestone planes with cast gallery shadows." },
     ],
+    capsuleValues: "text",
   },
   ember: {
     id: "ember",
@@ -106,6 +113,34 @@ export const THEMES: Record<ThemeId, Theme> = {
       { id: "ember-dusk", name: "Dusk", appearance: "dark", description: "Dunes at dusk on the same slant as the segments." },
       { id: "ember-noon", name: "Noon", appearance: "light", description: "Sunlit dunes in sandstone and cream." },
     ],
+    capsuleValues: "text",
+  },
+  halo: {
+    id: "halo",
+    name: "Halo",
+    font: '"Geist Variable", system-ui, sans-serif',
+    palettes: {
+      dark: {
+        surface: "rgb(13 15 23 / 78%)", segment: "rgb(255 255 255 / 6%)", segmentHigh: "rgb(255 255 255 / 9%)", ink: "#eef1f8", inkMuted: "rgb(238 241 248 / 68%)",
+        accent: "#33ccff", accent2: "#00ff99", onAccent: "#03141c", ok: "#eef1f8", warn: "#ffc266", bad: "#ff6b81", panel: "rgb(13 15 23 / 94%)",
+        line: "rgb(255 255 255 / 10%)", track: "rgb(238 241 248 / 18%)", fill: "rgb(255 255 255 / 6%)",
+        chart: "#33ccff", meter: "#33ccff", pace: "#eef1f8",
+      },
+      light: {
+        surface: "rgb(250 251 254 / 80%)", segment: "rgb(18 21 30 / 5%)", segmentHigh: "rgb(18 21 30 / 7%)", ink: "#12151e", inkMuted: "rgb(18 21 30 / 68%)",
+        accent: "#087aad", accent2: "#007c53", onAccent: "#ffffff", ok: "#12151e", warn: "#955500", bad: "#d0304f", panel: "rgb(250 251 254 / 96%)",
+        line: "rgb(18 21 30 / 10%)", track: "rgb(18 21 30 / 16%)", fill: "rgb(18 21 30 / 5%)",
+        chart: "#087aad", meter: "#087aad", pace: "#12151e",
+      },
+    },
+    panel: { radius: 11, blur: 20 },
+    focus: { opacity: 50, light: 75 },
+    wallpapers: [
+      { id: "halo-rimlight", name: "Rimlight", appearance: "dark", description: "Two palette glows on a near-black base, crossed by a 135° light streak." },
+      { id: "halo-frost", name: "Frost", appearance: "light", description: "The same glows and streak on a cool paper base." },
+    ],
+    capsuleValues: "hover",
+    workspaceMarker: "stretch",
   },
 };
 
@@ -115,7 +150,7 @@ export function themeOf(skin: unknown): Theme | null {
 
 export const PALETTE_KEYS: [keyof ThemePalette, string][] = [
   ["surface", "surface"], ["segment", "segment"], ["segmentHigh", "segment-high"], ["ink", "ink"], ["inkMuted", "ink-muted"], ["accent", "accent"],
-  ["onAccent", "on-accent"], ["ok", "ok"], ["warn", "warn"], ["bad", "bad"], ["panel", "panel"],
+  ["accent2", "accent-2"], ["onAccent", "on-accent"], ["ok", "ok"], ["warn", "warn"], ["bad", "bad"], ["panel", "panel"],
   ["line", "line"], ["track", "track"], ["fill", "fill"], ["chart", "chart"], ["meter", "meter"], ["pace", "pace"],
 ];
 
@@ -139,7 +174,8 @@ export function themeTokens(id: ThemeId): ThemeTokens {
     "--theme-panel-blur": `${theme.panel.blur}px`,
   };
   for (const appearance of ["dark", "light"] as const) {
-    for (const [key, name] of PALETTE_KEYS) tokens[`--theme-${appearance}-${name}`] = theme.palettes[appearance][key];
+    const palette = theme.palettes[appearance];
+    for (const [key, name] of PALETTE_KEYS) tokens[`--theme-${appearance}-${name}`] = palette[key] ?? palette.accent;
   }
   const frozen = Object.freeze(tokens);
   cache.set(id, frozen);
@@ -178,7 +214,8 @@ export function themeTokensWith(id: ThemeId, overrides: ThemeOverrides): ThemeTo
     const given = overrides[appearance];
     if (!given || typeof given !== "object") continue;
     for (const [key, name] of PALETTE_KEYS) {
-      const value = given[key] ?? (key === "chart" || key === "meter" ? given.accent : undefined);
+      const follows = key === "chart" || key === "meter" || (key === "accent2" && !THEMES[id].palettes[appearance].accent2);
+      const value = given[key] ?? (follows ? given.accent : undefined);
       if (typeof value === "string" && COLOUR.test(value.trim())) changes.push([`--theme-${appearance}-${name}`, value.trim()]);
     }
   }
@@ -195,4 +232,11 @@ export function themeTokensWith(id: ThemeId, overrides: ThemeOverrides): ThemeTo
   const tokens = Object.freeze({ ...themeTokens(id), ...values }) as ThemeTokens;
   overridden.set(key, tokens);
   return tokens;
+}
+
+type PaletteFocus = { focus?: { dark: number; light: number } };
+
+export function focusDefault(id: ThemeId, palette: PaletteFocus | null | undefined, appearance: Appearance): number {
+  const own = THEMES[id].focus;
+  return palette?.focus?.[appearance] ?? (appearance === "light" ? own.light ?? own.opacity : own.opacity);
 }

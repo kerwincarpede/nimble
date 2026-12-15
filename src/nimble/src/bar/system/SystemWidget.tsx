@@ -1,10 +1,13 @@
 import { createContext, memo, useContext, type MouseEventHandler, type ReactNode } from "react";
-import type { SystemReading } from "./api";
+import { CpuGlyph, MemoryGlyph } from "../glyphs/Glyphs";
+import { cpuLook, memoryLook } from "../glyphs/glyphState";
+import type { SystemPressure, SystemReading } from "./api";
 import { SystemPanelReading, useSystemReading } from "./useSystemReading";
 import "./system.css";
 
 const CpuPercent = createContext<number | null>(null);
 const MemoryPercent = createContext<number | null>(null);
+const MemoryPressure = createContext<SystemPressure | null>(null);
 
 const digits = "0123456789 ";
 const glyphRows = (glyphs: string) => Array.from(glyphs, (glyph) => <span key={glyph}>{glyph}</span>);
@@ -37,25 +40,36 @@ export function SystemReadings({ enabled = true, value, children }: { enabled?: 
   return (
     <CpuPercent value={reading?.cpuPercent ?? null}>
       <MemoryPercent value={reading?.memory?.usedPercent ?? null}>
-        <SystemPanelReading value={reading}>{children}</SystemPanelReading>
+        <MemoryPressure value={reading?.detail?.pressure ?? null}>
+          <SystemPanelReading value={reading}>{children}</SystemPanelReading>
+        </MemoryPressure>
       </MemoryPercent>
     </CpuPercent>
   );
 }
 
-export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, expanded, onClick }: {
+function glyphWords(kind: "cpu" | "memory", percent: number | null, pressure: SystemPressure | null) {
+  const word = kind === "cpu" ? cpuLook(percent).word : memoryLook(percent, pressure).word;
+  return percent === null || !word ? "" : `, ${word}`;
+}
+
+export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, glyph = false, expanded, onClick }: {
   kind: "cpu" | "memory";
   iconOnly: boolean;
+  glyph?: boolean;
   expanded: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
   const percent = useContext(kind === "cpu" ? CpuPercent : MemoryPercent);
+  const pressure = useContext(MemoryPressure);
   const label = kind === "cpu" ? "CPU" : "Memory";
-  const description = percent === null ? `${label} unavailable` : `${label}: ${percent}%`;
+  const reading = percent === null ? `${label} unavailable` : `${label}: ${percent}%`;
+  const description = glyph ? reading + glyphWords(kind, percent, pressure) : reading;
   return (
     <button type="button" className={`bar-slot bar-system-reading bar-system-${kind}`} aria-label={description}
+      title={glyph ? description : undefined} data-glyph={glyph || undefined}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={onClick}>
-      {kind === "cpu" ? (
+      {glyph ? (kind === "cpu" ? <CpuGlyph percent={percent} /> : <MemoryGlyph percent={percent} pressure={pressure} />) : kind === "cpu" ? (
         <svg className="i bar-cpu-chip" viewBox="0 0 16 16" aria-hidden="true">
           <rect x="3.5" y="3.5" width="9" height="9" rx="1.5" />
           <rect x="6" y="6" width="4" height="4" rx="0.5" />
@@ -67,7 +81,7 @@ export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, expande
           <path d="M4 6.5v1.5m2.67-1.5v1.5m2.66-1.5v1.5M12 6.5v1.5M3 10.5V12m2.5-1.5V12m5-1.5V12m2.5-1.5V12" />
         </svg>
       )}
-      {!iconOnly && <PercentGlyphs percent={percent} />}
+      {!iconOnly && !glyph && <PercentGlyphs percent={percent} />}
     </button>
   );
 });
