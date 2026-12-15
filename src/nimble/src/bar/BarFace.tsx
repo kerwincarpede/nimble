@@ -20,6 +20,7 @@ import { presetStyle } from "./presetStyle";
 const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
 
 const WING_RADIUS = 11;
+const EMBER_NOTICE_CORNER = 6;
 
 /** The least tint that keeps a glass preset readable without native blur. */
 const READABLE_TINT = 0.82;
@@ -177,7 +178,7 @@ export function BarFace({
       );
     }
     if (id === "battery" || id === "volume" || id === "clock") {
-      return <DeviceWidget key={id} kind={id} showDate={!display.narrow && !rail && display.shape?.length !== "fit"} stacked={rail}
+      return <DeviceWidget key={id} kind={id} date={display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"} stacked={rail}
         expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "frontApp") {
@@ -269,8 +270,8 @@ export function BarFace({
       speed={preset.speed}
       camera={notched ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
       blackCentre={!capsuleLayout || preset.sleeve === "black"}
-      corner={centreWing ? WING_RADIUS : preset.sleeveR}
-      flare={centreWing ? WING_RADIUS : preset.flare}
+      corner={centreWing ? WING_RADIUS : look.data["data-skin"] === "ember" ? EMBER_NOTICE_CORNER : preset.sleeveR}
+      flare={centreWing ? WING_RADIUS : look.data["data-skin"] === "ember" ? 0 : preset.flare}
       fullBar={display.layout === "full"}
     />}
   </>;
@@ -324,14 +325,7 @@ export function BarFace({
     // the left zone, half at the start of the right.
     const broken = atCamera && skin === "ember" && shown;
     const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
-    // Down a side of a display without a camera, Monolith's Workspaces lead
-    // the rail, above the front app and AI.
-    const railTop = monolith && rail && !tabbed && shape.centre.includes("workspaces");
-    const zones = withCup(railTop ? {
-      start: ["workspaces", ...shape.start],
-      centre: without(shape.centre),
-      end: shape.end,
-    } : broken ? {
+    const zones = withCup(broken ? {
       start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],
       centre: [],
       end: ["workspaces:right", ...without(shape.end)],
@@ -362,6 +356,7 @@ export function BarFace({
         {shape.length === "islands"
           ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)
           : <div className="bar-preset-surface">{zones.map(([ids, name]) => <Fragment key={name}>{zone(ids, name)}</Fragment>)}</div>}
+        {atCamera && display.drawnNotch && <span className="bar-drawn-notch" aria-hidden="true" />}
         {sleeve && (
           <nav data-panel-owner aria-label="Workspaces" className="bar-theme-sleeve">
             <div className="bar-workspace-row">{workspaces.managing ? sleeveLeft : <ManagementOff />}</div>

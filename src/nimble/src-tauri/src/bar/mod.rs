@@ -92,6 +92,9 @@ pub(crate) struct Display {
     /// ultrawide, for the page.
     #[serde(skip)]
     kind: &'static str,
+    /// The bar draws a notch at the top of this display, which has none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    drawn_notch: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -746,12 +749,12 @@ pub(crate) fn preset_resolution_to_measure(count: usize) -> impl Fn() -> usize {
         .map(|n| {
             let key = format!("display-{n}");
             let choice = settings::DisplaySettings {
-                preset: (n % 3 == 0).then(|| format!("custom-{}", n % 8)),
-                layout: if n % 3 == 1 {
-                    "rail-left".into()
-                } else {
-                    String::new()
+                preset: match n % 3 {
+                    0 => Some(format!("custom-{}", n % 8)),
+                    1 => Some("ember".into()),
+                    _ => None,
                 },
+                position: (n % 3 == 1).then(|| "left".into()),
                 ..settings::DisplaySettings::default()
             };
             bar.displays.insert(key.clone(), choice);

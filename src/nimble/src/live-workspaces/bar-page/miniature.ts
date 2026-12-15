@@ -12,11 +12,18 @@ export function edgeOf(display: BarDisplay): BarSide {
   return display.shape?.side ?? "top";
 }
 
+const NEAR_EDGE = 32;
+
 function along(start: number, length: number, total: number, next: number): [number, number] {
-  if (start <= 0 && length >= total - 1) return [0, next];
-  if (start <= 0) return [0, length];
-  if (start + length >= total - 1) return [next - length, length];
-  return [(start + length / 2) * next / total - length / 2, length];
+  const end = total - start - length;
+  const atStart = start <= NEAR_EDGE;
+  const atEnd = end <= NEAR_EDGE;
+  if (atStart && atEnd) return [start, Math.max(0, next - start - end)];
+  if (atStart) return [start, Math.min(length, next - start)];
+  const fits = Math.min(length, next);
+  if (atEnd) return [next - end - Math.min(length, next - end), Math.min(length, next - end)];
+  const middle = (start + length / 2) * next / total - fits / 2;
+  return [Math.min(Math.max(0, middle), next - fits), fits];
 }
 
 /** Redraws bars on a canvas no larger than `limit`: bars that span a side shrink along it, and every bar keeps its thickness and its edge. */

@@ -6,8 +6,9 @@ pub fn separate<R: tauri::Runtime>(context: &mut tauri::Context<R>) {
     context.package_info_mut().name = NAME.into();
 }
 
-/// `current`, the text of settings.toml, with `layout` saved for `display`
-/// and the AI usage widget on, as the bar's settings page would save it.
+/// `current`, the text of settings.toml, with the theme and position that
+/// draw `layout` chosen for `display` and the AI usage widget on, as the
+/// bar's settings page would save them.
 /// After its first launch Nimble moves its settings under `[settings]`
 /// (`version = 2`), so this edits whichever shape the file has and keeps
 /// everything else, which is what both the base and the branch build read.
@@ -36,14 +37,25 @@ pub fn bar_layout_settings(current: &str, display: &str, layout: &str) -> Result
         })
         .as_table_mut()
         .ok_or("bar.displays is not a table.")?;
+    let (preset, position) = match layout {
+        "capsules" => ("monolith", "top"),
+        "full" => ("ember", "top"),
+        "bottom" => ("monolith", "bottom"),
+        "rail-left" => ("monolith", "left"),
+        "rail-right" => ("monolith", "right"),
+        _ => return Err(format!("No theme draws the {layout} layout.")),
+    };
     let mut ai = InlineTable::new();
     ai.insert("id", "ai".into());
     ai.insert("enabled", true.into());
     let mut widgets = Array::new();
     widgets.push(ai);
+    let mut shows = InlineTable::new();
+    shows.insert(preset, widgets.into());
     let mut choice = Table::new();
-    choice.insert("layout", value(layout));
-    choice.insert("widgets", value(widgets));
+    choice.insert("preset", value(preset));
+    choice.insert("position", value(position));
+    choice.insert("shows", value(shows));
     displays.insert(display, Item::Table(choice));
     Ok(document.to_string())
 }

@@ -259,22 +259,8 @@ pub(super) fn shows_front_app(display: &Display) -> bool {
 }
 
 pub(super) fn shows_workspaces_panel(display: &Display) -> bool {
-    (!Layout::from_name(display.layout).is_some_and(Layout::is_rail)
-        || display.shape.is_some()
-        || workspaces_in_rail(display))
+    (!Layout::from_name(display.layout).is_some_and(Layout::is_rail) || display.shape.is_some())
         && super::shows_workspaces(&display.widgets)
-}
-
-/// Whether Nimble's rail draws the Workspaces at its top or bottom, where
-/// the display moved them, instead of in the tab beside it.
-pub(super) fn workspaces_in_rail(display: &Display) -> bool {
-    display.widgets.iter().any(|widget| {
-        widget.id == "workspaces"
-            && matches!(
-                widget.zone,
-                Some(super::styles::Zone::Start | super::styles::Zone::End)
-            )
-    })
 }
 
 pub(super) fn shows_bench_progress(display: &Display) -> bool {
@@ -525,14 +511,8 @@ pub(super) fn tab_label(id: &str) -> String {
 
 pub(super) fn has_workspace_tab(display: &Display) -> bool {
     display.bar == 0
-        && (nimble_rail(display) || monolith_away_from_notch(display))
+        && monolith_away_from_notch(display)
         && super::shows_workspaces(&display.widgets)
-}
-
-fn nimble_rail(display: &Display) -> bool {
-    display.shape.is_none()
-        && Layout::parse(display.layout).is_some_and(Layout::is_rail)
-        && !workspaces_in_rail(display)
 }
 
 /// Monolith on the bottom or a side of a notched display keeps a small black
@@ -641,6 +621,7 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         frame: [0.0; 4],
         shape: None,
         kind: "external",
+        drawn_notch: false,
     };
     (
         label(id),
@@ -715,9 +696,24 @@ mod tests {
     }
 
     #[test]
-    fn rail_workspace_tab_changes_only_when_its_display_gains_or_loses_content() {
+    fn monolith_s_workspace_tab_changes_only_when_its_display_gains_or_loses_content() {
+        use crate::bar::bar_presets::{Align, Finish, Length};
         let (label, mut rail) = panel("external", true, 32);
         rail.display.layout = Layout::RailLeft.name();
+        rail.display.notch_height = 32.0;
+        rail.display.preset.skin = "monolith".into();
+        rail.display.shape = Some(crate::bar::screens::Shape {
+            side: "left",
+            length: Length::Floating,
+            thickness: 48,
+            margin: 8,
+            radius: 10,
+            align: Align::Centre,
+            finish: Finish::Plain,
+            start: Vec::new(),
+            centre: vec!["workspaces".into()],
+            end: Vec::new(),
+        });
         let mut registry = Registry {
             workspaces: Workspaces {
                 managing: true,
@@ -1177,6 +1173,7 @@ mod tests {
             frame: [0.0; 4],
             shape: None,
             kind: "external",
+            drawn_notch: false,
         };
         let mut tab = rail.clone();
         tab.layout = Layout::NotchTab.name();
@@ -1265,6 +1262,7 @@ mod tests {
                 frame: [0.0; 4],
                 shape: None,
                 kind: "external",
+                drawn_notch: false,
             };
         let mut registry = Registry::default();
         registry.panels.insert(

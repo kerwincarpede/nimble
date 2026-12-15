@@ -19,6 +19,7 @@ interface Props {
 }
 
 const HANG_OVERLAP = 1;
+const SLEEVE_EDGE = 4;
 
 function noticeLabel({ layout, zoneLayoutName }: LayoutNotice) {
   const name = layout === "zones" && zoneLayoutName ? `, ${zoneLayoutName}` : "";
@@ -52,12 +53,15 @@ function pose(card: HTMLElement, layout: WorkspaceLayout) {
   }
 }
 
-function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBar }: Props): NoticeSpace & { middle: number | null } {
+function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBar, notice }: Props): NoticeSpace & { middle: number | null } {
   const bar = card.parentElement;
   const box = bar?.getBoundingClientRect();
   const wing = bar?.querySelector(".centre-wing");
   const centre = wing ?? bar?.querySelector(":scope > .bar-centre");
   const space = { cameraWidth: camera.width, cameraHeight: camera.height, black: blackCentre, corner, flare };
+  const themed = bar?.classList.contains("bar-preset") ? bar : null;
+  if (box && themed && !camera.width) return underThemedBar(themed, box, space);
+  if (box && themed && notice.style === "bar") return besideCamera(themed, box, space);
   const around = centre?.getBoundingClientRect();
   const wingFlares = wing ? 2 * flare : 0;
   const emptyWing = wing && around && around.width <= wingFlares;
@@ -74,6 +78,25 @@ function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBa
     },
     middle: wing || !around ? null : middle - box.left,
   };
+}
+
+function underThemedBar(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "centre">): NoticeSpace & { middle: number | null } {
+  const surface = bar.querySelector(".bar-preset-surface, .bar-preset-island")?.getBoundingClientRect();
+  const numbers = bar.querySelector(".bar-preset-workspaces")?.getBoundingClientRect();
+  return {
+    ...space,
+    black: true,
+    centre: { width: box.width, bottom: (surface?.bottom ?? box.bottom) - box.top, numbers: numbers?.width ?? 0 },
+    middle: numbers ? numbers.left + numbers.width / 2 - box.left : null,
+  };
+}
+
+function besideCamera(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "centre">): NoticeSpace & { middle: number | null } {
+  const middle = box.width / 2;
+  const halves = [...bar.querySelectorAll(".bar-preset-workspaces, .bar-theme-sleeve .bar-workspace-row")].map((half) => half.getBoundingClientRect());
+  const reach = Math.max(0, ...halves.flatMap(({ left, right }) => [middle - (left - box.left), right - box.left - middle]));
+  const width = 2 * (reach + SLEEVE_EDGE);
+  return { ...space, centre: { width, bottom: space.cameraHeight, numbers: width }, middle: null };
 }
 
 export function LayoutNoticeCard(props: Props) {

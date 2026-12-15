@@ -10,7 +10,7 @@ use super::layout::{self, Frame, Geometry, Layout, Reservation};
 use super::preset::Preset;
 use super::registry::{Desk, display_label_is_bar, has_workspace_tab, label_for};
 use super::settings::{self, BarSettings, Resolved, Source};
-use super::styles::{self, Renderer};
+use super::styles;
 use super::window::{BarWindows, DisplayArea};
 use super::{Display, WindowSides, Workspaces};
 use crate::tiling::Rect;
@@ -94,14 +94,6 @@ pub(super) fn plan_in(
                 full_screen,
                 built_in,
             } = area;
-            let (notch_width, notch_offset) = if notch_height > 0.0 {
-                (
-                    (full.width - notch_left - notch_right).max(0.0),
-                    (notch_left - notch_right) / 2.0,
-                )
-            } else {
-                (0.0, 0.0)
-            };
             let choice = saved.choice(&id, &connected);
             let others: Vec<Rect> = rects
                 .iter()
@@ -121,6 +113,17 @@ pub(super) fn plan_in(
                 chosen
             } else {
                 chosen.away_from_main()
+            };
+            let (notch_width, notch_height, notch_offset) = if chosen.drawn_notch {
+                (DRAWN_NOTCH.width, DRAWN_NOTCH.height, 0.0)
+            } else if notch_height > 0.0 {
+                (
+                    (full.width - notch_left - notch_right).max(0.0),
+                    notch_height,
+                    (notch_left - notch_right) / 2.0,
+                )
+            } else {
+                (0.0, 0.0, 0.0)
             };
             let capsule_row = chosen.look.capsule_row(notch_height > 0.0).ceil();
             let frame_for = |placed: Placed| {
@@ -170,6 +173,7 @@ pub(super) fn plan_in(
                 bar: 0,
                 shape: chosen.shape,
                 kind: chosen.kind,
+                drawn_notch: chosen.drawn_notch,
             };
             let extras: Vec<Screen> = chosen
                 .extras
@@ -268,6 +272,8 @@ pub(super) struct Chosen {
     pub main_display_readings: bool,
     /// The display rule that applies here, as the page names it.
     pub kind: &'static str,
+    /// The bar draws a notch at the top of a display without one.
+    pub drawn_notch: bool,
 }
 
 /// Capsules that show a reading, which "Readings on main display only"
@@ -452,36 +458,23 @@ pub(super) fn choose(
     } else {
         (resolved, None)
     };
-    let active = saved.active_preset();
+    let at_top = first_side(&resolved, screen, others) == Side::Top;
+    let drawn_notch = !notched && choice.drawn_notch && at_top;
+    let camera = if drawn_notch {
+        DRAWN_NOTCH.height
+    } else {
+        notch_height
+    };
+    let at_camera = camera > 0.0 && at_top;
     let display = Here {
-        notch_height,
+        notch_height: camera,
         screen,
         others,
         rule_kind,
         top_only: saved.top_only,
     };
     let mut chosen = match resolved.source {
-        Source::Shipped(style) if style.renderer == Renderer::Nimble => Chosen {
-            id: style.id.into(),
-            layout: nimble_layout(&resolved, screen, others),
-            look: style.look(&active),
-            fallback: None,
-            side_bar: None,
-            row: None,
-            capsule_row: None,
-            shape: None,
-            widgets: nimble_widgets(
-                settings::with_ai_default(choice.widgets_for(style.id).to_vec(), ai_configured),
-                style,
-            ),
-            extras: Vec::new(),
-            main_display_readings: false,
-            kind: rule_kind,
-        },
         Source::Shipped(style) => {
-            let template = style.bar(resolved.position, &[]);
-            let at_camera =
-                notched && side_of(template.edge, template.fallback, screen, others) == Side::Top;
             let shown: Vec<(String, styles::Zone)> =
                 settings::what_shows(choice.widgets_for(style.id), style, ai_configured)
                     .into_iter()
@@ -494,29 +487,36 @@ pub(super) fn choose(
             from_bars(
                 style.id,
                 &[style.bar_placed(resolved.position, &shown)],
-                style.look(&active),
+                style.look(),
                 &display,
             )
         }
-        Source::File(entry) => {
-            let at_camera = notched
-                && entry.preset.bars.first().is_some_and(|bar| {
-                    side_of(bar.edge, bar.fallback, screen, others) == Side::Top
-                });
-            from_bars(
-                &entry.id,
-                &file_bars(&entry.preset.bars, choice.widgets_for(&entry.id), at_camera),
-                entry.preset.style.clone(),
-                &display,
-            )
-        }
+        Source::File(entry) => from_bars(
+            &entry.id,
+            &file_bars(&entry.preset.bars, choice.widgets_for(&entry.id), at_camera),
+            entry.preset.style.clone(),
+            &display,
+        ),
     };
     saved.theme.apply(&mut chosen.look);
     if fallback.is_some() {
         chosen.fallback = fallback;
     }
+    chosen.drawn_notch = drawn_notch;
     chosen
 }
+
+/// The notch a bar draws at the top of a display without one, centred, as
+/// wide and tall as a MacBook's, in points.
+pub(super) struct DrawnNotch {
+    pub width: f64,
+    pub height: f64,
+}
+
+pub(super) const DRAWN_NOTCH: DrawnNotch = DrawnNotch {
+    width: 185.0,
+    height: 32.0,
+};
 
 struct Here<'a> {
     notch_height: f64,
@@ -530,31 +530,24 @@ fn side_of(position: Edge, fallback: Fallback, screen: Rect, others: &[Rect]) ->
     geometry::resolve_side(position, fallback, screen, others)
 }
 
-/// The display's capsules for Nimble's own bar: a zone Nimble cannot hold a
-/// capsule in is dropped, so the bar keeps that capsule in its own place.
-fn nimble_widgets(
-    widgets: Vec<settings::WidgetSetting>,
-    style: &styles::Style,
-) -> Vec<settings::WidgetSetting> {
-    widgets
-        .into_iter()
-        .map(|mut widget| {
-            widget.zone = widget
-                .zone
-                .filter(|zone| style.zones_for(&widget.id, false).contains(zone));
-            widget
-        })
-        .collect()
+/// The edge and fallback side of the first bar `resolved` shows.
+fn first_bar(resolved: &Resolved<'_>) -> (Edge, Fallback) {
+    match resolved.source {
+        Source::Shipped(style) => {
+            let template = style.template(resolved.position);
+            (template.edge, template.fallback)
+        }
+        Source::File(entry) => entry
+            .preset
+            .bars
+            .first()
+            .map_or((Edge::Top, Fallback::Left), |bar| (bar.edge, bar.fallback)),
+    }
 }
 
-fn nimble_layout(resolved: &Resolved<'_>, screen: Rect, others: &[Rect]) -> Layout {
-    resolved.arrangement.unwrap_or(
-        match side_of(resolved.position, Fallback::Left, screen, others) {
-            Side::Left => Layout::RailLeft,
-            Side::Right => Layout::RailRight,
-            Side::Top | Side::Bottom => Layout::Capsules,
-        },
-    )
+fn first_side(resolved: &Resolved<'_>, screen: Rect, others: &[Rect]) -> Side {
+    let (edge, fallback) = first_bar(resolved);
+    side_of(edge, fallback, screen, others)
 }
 
 fn at_the_top<'a>(
@@ -562,33 +555,17 @@ fn at_the_top<'a>(
     screen: Rect,
     others: &[Rect],
 ) -> (Resolved<'a>, Option<String>) {
-    let (first, fallback) = match resolved.source {
-        Source::Shipped(style) => (
-            resolved.position,
-            if style.renderer == Renderer::Nimble {
-                Fallback::Left
-            } else {
-                style.bar(resolved.position, &[]).fallback
-            },
-        ),
-        Source::File(entry) => entry
-            .preset
-            .bars
-            .first()
-            .map_or((Edge::Top, Fallback::Left), |bar| (bar.edge, bar.fallback)),
-    };
-    if side_of(first, fallback, screen, others) == Side::Top {
+    if first_side(&resolved, screen, others) == Side::Top {
         return (resolved, None);
     }
     let style = match resolved.source {
         Source::Shipped(style) if style.offers(Edge::Top) => style,
-        _ => styles::nimble(),
+        _ => styles::default_style(),
     };
     (
         Resolved {
             source: Source::Shipped(style),
             position: Edge::Top,
-            arrangement: None,
             explicit: resolved.explicit,
         },
         Some(format!(
@@ -647,7 +624,7 @@ pub(super) fn file_bars(
         .collect();
     if let Some(first) = bars.first_mut() {
         for id in added {
-            first.zone_mut(styles::nimble().zone(&id)).push(id);
+            first.zone_mut(styles::home_zone(&id)).push(id);
         }
         for (id, zone) in moved {
             first.zone_mut(zone).push(id);
@@ -713,6 +690,7 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
         main_display_readings: first_bar.is_some_and(|bar| bar.main_display_readings),
         extras,
         kind: rule_kind,
+        drawn_notch: false,
     }
 }
 
@@ -834,11 +812,6 @@ fn place_beside(bar: &bar_presets::Bar, side: Side, (above, below): (f64, f64)) 
 pub(super) fn top_only(saved: &BarSettings) -> BarSettings {
     let mut saved = saved.clone();
     saved.top_only = true;
-    for display in saved.displays.values_mut() {
-        if Layout::parse(&display.layout).is_some_and(Layout::is_rail) {
-            display.layout = Layout::Capsules.name().into();
-        }
-    }
     saved
 }
 
@@ -896,7 +869,6 @@ pub(super) fn what_if(
         .map(|(_, position)| styles::position_name(position).to_owned());
     choice.preset = Some(preset.to_owned());
     choice.position = offered;
-    choice.layout.clear();
     changed.displays.insert(key, choice);
     changed
 }
@@ -1048,7 +1020,7 @@ mod tests {
     }
 
     #[test]
-    fn with_no_setup_every_display_draws_nimble_and_an_outer_rail_rule_draws_rail() {
+    fn with_no_setup_every_display_draws_monolith_and_an_outer_rail_rule_draws_it_outside() {
         let screens = plan_for(office(), &BarSettings::default());
         let bars: Vec<_> = screens
             .iter()
@@ -1057,16 +1029,16 @@ mod tests {
                     screen.display.id.as_str(),
                     screen.display.bar_preset.as_str(),
                     screen.display.layout,
-                    screen.display.shape.is_none(),
+                    screen.display.shape.as_ref().map(|shape| shape.side),
                 )
             })
             .collect();
         assert_eq!(
             bars,
             [
-                ("left", "nimble", Layout::Capsules.name(), true),
-                ("right", "nimble", Layout::Capsules.name(), true),
-                ("wide", "nimble", Layout::Capsules.name(), true),
+                ("left", "monolith", Layout::Capsules.name(), Some("top")),
+                ("right", "monolith", Layout::Capsules.name(), Some("top")),
+                ("wide", "monolith", Layout::Capsules.name(), Some("top")),
             ]
         );
         let screens = plan_for(office(), &outer_rails());
@@ -1074,25 +1046,25 @@ mod tests {
             screens
                 .iter()
                 .all(|screen| screen.display.layout != Layout::NotchTab.name()),
-            "a Rail holds its own Workspace column, so no tab shows"
+            "without a camera the rail holds its own Workspaces, so no tab shows"
         );
         let shape = |id: &str| screen_of(&screens, id).display.shape.clone().unwrap();
         let right = shape("right");
         assert_eq!(right.side, "right");
-        assert_eq!(right.start, ["workspaces"]);
-        assert_eq!(right.centre, ["frontApp"]);
-        assert_eq!(
-            right.end,
-            ["cpu", "memory", "volume", "clock"],
-            "Rail's own capsules show on every display"
-        );
+        assert_eq!(right.start, ["frontApp"]);
+        assert_eq!(right.centre, ["workspaces"]);
+        assert_eq!(right.end, ["cpu", "memory", "battery", "volume", "clock"]);
         assert_eq!(shape("left").side, "left");
-        assert_eq!(screens[0].display.preset.tint, 96, "Rail is near-opaque");
+        assert_eq!(screens[0].display.bar_preset, "monolith");
         let left = screen_of(&screens, "left");
-        assert_eq!(left.frame.width, 44.0, "Rail is 44 px");
+        assert_eq!(
+            (left.frame.x, left.frame.width),
+            (8.0, 48.0),
+            "Monolith's rail is 48 px, 8 px off the edge"
+        );
         assert_eq!(
             left.reservation.left,
-            Some(52),
+            Some(64),
             "and keeps windows 8 px away"
         );
     }
@@ -1112,9 +1084,13 @@ mod tests {
             (west.display.layout, east.display.layout),
             (Layout::RailLeft.name(), Layout::RailRight.name())
         );
-        assert_eq!(west.reservation.left, Some(52), "the west rail's room");
-        assert_eq!(east.frame.x + east.frame.width, 2560.0, "on the east edge");
-        assert_eq!(east.reservation.right, Some(2508));
+        assert_eq!(west.reservation.left, Some(64), "the west rail's room");
+        assert_eq!(
+            east.frame.x + east.frame.width,
+            2552.0,
+            "8 px off the east edge"
+        );
+        assert_eq!(east.reservation.right, Some(2496));
         assert_eq!(east.reservation.left, None, "and only its outer side");
     }
 
@@ -1133,13 +1109,13 @@ mod tests {
             .iter()
             .find(|s| s.display.layout == Layout::RailRight.name())
             .expect("a right rail");
-        assert_eq!(rail.reservation.right, Some(2508));
+        assert_eq!(rail.reservation.right, Some(2496));
     }
 
     #[test]
     fn a_full_length_top_bar_is_as_thick_as_its_preset_says() {
         let saved: BarSettings = serde_json::from_value(serde_json::json!({
-            "displays": { "left": { "preset": "strip" }, "right": { "preset": "frame" } }
+            "displays": { "left": { "preset": "ember" }, "right": { "preset": "frame" } }
         }))
         .unwrap();
         let screens = plan_for(office(), &saved);
@@ -1153,25 +1129,25 @@ mod tests {
         assert_eq!(
             height("left"),
             (28.0, Some(982 - 1440 + 28)),
-            "Strip is 28 px"
+            "Ember is 28 px"
         );
         assert_eq!(
             height("right"),
             (28.0, Some(982 - 1440 + 28)),
-            "Frame is read as Strip"
+            "the old Frame is read as Ember"
         );
     }
 
     #[test]
-    fn a_display_preset_and_a_saved_layout_win_over_the_rules() {
+    fn a_display_s_own_choice_wins_over_the_rules() {
         let mut saved: BarSettings = serde_json::from_value(serde_json::json!({
             "displays": {
-                "left": { "preset": "strip" },
-                "right": { "layout": "rail-right" }
+                "left": { "preset": "ember" },
+                "right": { "preset": "monolith", "position": "right" }
             }
         }))
         .unwrap();
-        saved.rules.external = "outer-rail".into();
+        saved.rules.external = "monolith:outer".into();
         let screens = plan_for(office(), &saved);
         let layouts: Vec<_> = ["left", "right", "wide"]
             .iter()
@@ -1183,40 +1159,36 @@ mod tests {
                 Layout::Full.name(),
                 Layout::RailRight.name(),
                 Layout::Capsules.name()
-            ]
-        );
-        assert_eq!(screen_of(&screens, "right").display.bar_preset, "nimble");
-        assert_eq!(
-            screen_of(&screens, "wide").display.bar_preset,
-            "nimble",
+            ],
             "the ultrawide rule comes first"
         );
+        assert_eq!(screen_of(&screens, "left").display.bar_preset, "ember");
     }
 
     #[test]
     fn a_desktop_that_places_bars_only_at_the_top_moves_a_side_or_bottom_choice_there() {
         let mut saved: BarSettings = serde_json::from_value(serde_json::json!({
             "displays": {
-                "left": { "preset": "strip", "position": "bottom" },
-                "right": { "preset": "rail" },
-                "wide": { "preset": "strip" }
+                "left": { "preset": "ember", "position": "bottom" },
+                "right": { "preset": "monolith", "position": "outer" },
+                "wide": { "preset": "ember" }
             }
         }))
         .unwrap();
         saved.top_only = true;
         let screens = plan_for(office(), &saved);
         let left = screen_of(&screens, "left");
-        assert_eq!(left.display.bar_preset, "strip");
+        assert_eq!(left.display.bar_preset, "ember");
         assert_eq!(left.display.layout, Layout::Full.name());
         assert!(
             left.display
                 .fallback
                 .as_deref()
                 .unwrap()
-                .contains("Strip at the top")
+                .contains("Ember at the top")
         );
         let right = screen_of(&screens, "right");
-        assert_eq!(right.display.bar_preset, "nimble");
+        assert_eq!(right.display.bar_preset, "monolith");
         assert_eq!(right.display.layout, Layout::Capsules.name());
         assert!(
             right
@@ -1224,46 +1196,48 @@ mod tests {
                 .fallback
                 .as_deref()
                 .unwrap()
-                .contains("Nimble")
+                .contains("Monolith at the top")
         );
         assert_eq!(screen_of(&screens, "wide").display.fallback, None);
+        let file = file(
+            "low",
+            vec![bar_presets::Bar {
+                edge: Edge::Bottom,
+                ..bar_presets::Bar::default()
+            }],
+        );
+        saved.displays.get_mut("wide").unwrap().preset = Some("low".into());
+        let screens = plan_in(office(), 982.0, &saved, &file, false, |_, _, _| None);
+        let wide = screen_of(&screens, "wide");
+        assert_eq!(
+            wide.display.bar_preset, "monolith",
+            "a file that sits elsewhere gives way to the default theme"
+        );
     }
 
     #[test]
-    fn a_display_on_strip_draws_its_own_capsules_in_strip_s_zones() {
+    fn a_display_on_ember_draws_its_own_capsules_in_ember_s_zones() {
         let mut saved = owner_settings();
-        let hisense = saved.displays.get_mut(HISENSE).unwrap();
-        hisense.preset = Some("strip".into());
-        hisense.layout.clear();
+        let hisense = saved.displays.entry(HISENSE.into()).or_default();
+        hisense.preset = Some("ember".into());
         let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
         let screen = screen_of(&screens, HISENSE);
         let shape = screen.display.shape.clone().unwrap();
         assert_eq!(shape.length, Length::Full);
         assert_eq!(shape.side, "top");
-        assert_eq!(shape.start, ["workspaces", "frontApp"]);
         assert_eq!(
-            shape.end,
-            styles::drawn(&["cpu", "memory", "volume", "clock", "ai"]),
-            "Strip's capsules, and AI usage once providers are added"
+            shape.start,
+            styles::drawn(&["frontApp", "ai"]),
+            "AI usage leads once providers are added"
         );
-        assert_eq!(screen.display.preset.tint, 100, "Strip is solid");
+        assert_eq!(shape.centre, ["workspaces"]);
+        assert_eq!(shape.end, ["cpu", "memory", "battery", "volume", "clock"]);
+        assert_eq!(screen.display.preset.tint, 100, "Ember is solid");
         assert_eq!(screen.frame.height, 28.0);
-        assert_eq!(
-            shown(screen),
-            styles::drawn(&[
-                "workspaces",
-                "frontApp",
-                "cpu",
-                "memory",
-                "volume",
-                "clock",
-                "ai"
-            ])
-        );
 
         let hisense = saved.displays.get_mut(HISENSE).unwrap();
         hisense.shows.insert(
-            "strip".into(),
+            "ember".into(),
             vec![
                 settings::WidgetSetting {
                     id: "clock".into(),
@@ -1292,10 +1266,11 @@ mod tests {
     }
 
     #[test]
-    fn rail_on_the_outer_side_points_away_from_the_other_display() {
+    fn a_rail_on_the_outer_side_points_away_from_the_other_display() {
         let mut saved = owner_settings();
-        let hisense = saved.displays.get_mut(HISENSE).unwrap();
-        hisense.preset = Some("rail".into());
+        let hisense = saved.displays.entry(HISENSE.into()).or_default();
+        hisense.preset = Some("monolith".into());
+        hisense.position = Some("outer".into());
         let areas: Vec<_> = owner_desk().into_iter().take(2).collect();
         let screens = plan(areas.clone(), 982.0, &saved, false, |_, _, _| None);
         let screen = screen_of(&screens, HISENSE);
@@ -1315,167 +1290,107 @@ mod tests {
     }
 
     #[test]
-    fn a_notched_display_on_strip_draws_strip_s_panel_round_the_camera() {
+    fn a_notched_display_on_ember_draws_its_strip_round_the_camera() {
         let mut saved = owner_settings();
         let macbook = saved.displays.get_mut(MACBOOK).unwrap();
-        macbook.preset = Some("strip".into());
-        macbook.layout.clear();
-        macbook
-            .shows
-            .insert("strip".into(), macbook.widgets.clone());
+        macbook.preset = Some("ember".into());
+        let owner = macbook.widgets_for("monolith").to_vec();
+        macbook.shows.insert("ember".into(), owner);
         let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
         let screen = screen_of(&screens, MACBOOK);
         assert_eq!(screen.display.layout, Layout::Full.name());
-        let shape = screen
-            .display
-            .shape
-            .as_ref()
-            .expect("Strip draws its own panel, not Nimble's black bar");
+        let shape = screen.display.shape.as_ref().unwrap();
         assert_eq!((shape.side, shape.length), ("top", Length::Full));
         assert_eq!(
             shape.thickness, 32,
-            "the panel is as tall as the camera, so the notch sits inside it"
+            "the strip is as tall as the camera, so the notch sits inside it"
         );
         assert_eq!(screen.frame.height, 32.0);
         assert!(shape.centre.is_empty(), "nothing under the camera");
-        assert_eq!(shape.start, ["workspaces", "frontApp"]);
+        assert_eq!(shape.start, styles::drawn(&["frontApp", "ai"]));
+        assert_eq!(
+            shape.end.first().map(String::as_str),
+            Some("workspaces"),
+            "the Workspaces lead the right of the camera"
+        );
         assert_eq!(screen.display.notch_width, 192.0);
-        assert_eq!(screen.display.preset.tint, 100);
+        assert!(!screen.display.drawn_notch, "the camera is real");
         let mut own = shown(screen);
-        own.sort();
-        let mut owner = styles::drawn(&[
-            "ai",
-            "battery",
-            "clock",
-            "cpu",
-            "frontApp",
-            "memory",
-            "volume",
-            "workspaces",
-        ]);
-        owner.sort_unstable();
-        assert_eq!(own, owner, "every capsule the display chose");
-        assert!(
-            screen.display.widgets.len() >= styles::CAPSULES.len() - 1,
-            "the rest are listed as hidden"
+        own.sort_unstable();
+        assert_eq!(
+            own,
+            styles::drawn(&[
+                "ai",
+                "battery",
+                "clock",
+                "cpu",
+                "frontApp",
+                "memory",
+                "volume",
+                "workspaces",
+            ]),
+            "every capsule the display chose"
         );
     }
 
     #[test]
-    fn card_and_islands_at_the_top_of_a_notched_display_keep_their_shape_and_the_camera_clear() {
-        for id in ["card", "islands"] {
-            let mut saved = owner_settings();
-            let macbook = saved.displays.get_mut(MACBOOK).unwrap();
-            macbook.preset = Some(id.into());
-            macbook.layout.clear();
-            macbook.shows.insert(id.into(), macbook.widgets.clone());
-            let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
-            let screen = screen_of(&screens, MACBOOK);
-            assert_eq!(screen.display.bar_preset, id);
-            assert_eq!(screen.display.layout, Layout::Capsules.name(), "{id}");
-            let shape = screen
-                .display
-                .shape
-                .as_ref()
-                .unwrap_or_else(|| panic!("{id}: draws its own shape, not Nimble's capsules"));
-            let template = styles::get(id).unwrap().bar(Edge::Top, &[]);
-            assert_eq!(shape.side, "top", "{id}");
-            assert_eq!(shape.length, template.length, "{id}");
-            assert_eq!(shape.thickness, template.thickness, "{id}");
-            assert_eq!(shape.margin, template.margin, "{id}");
-            assert!(shape.centre.is_empty(), "{id}: nothing under the camera");
-            assert_eq!(shape.start, ["workspaces", "frontApp"], "{id}");
-            assert!(screen.display.notch_width > 0.0);
-            assert_eq!(
-                screen.display.preset,
-                styles::get(id).unwrap().look(&Preset::default())
-            );
-            let mut own = shown(screen);
-            own.sort_unstable();
-            assert_eq!(
-                own,
-                styles::drawn(&[
-                    "ai",
-                    "battery",
-                    "clock",
-                    "cpu",
-                    "frontApp",
-                    "memory",
-                    "volume",
-                    "workspaces"
-                ]),
-                "{id}: the display's own capsules"
-            );
-            assert_eq!(
-                screen.frame.height,
-                f64::from(template.margin + template.thickness + template.gap)
-                    + layout::SHADOW_BELOW,
-                "{id}: the preset's own row, as on a display without a notch"
-            );
-
-            saved.displays.get_mut(MACBOOK).unwrap().position = Some("bottom".into());
-            let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
-            let bottom = screen_of(&screens, MACBOOK);
-            let shape = bottom
-                .display
-                .shape
-                .as_ref()
-                .expect("a bottom bar draws its shape");
-            assert_eq!(shape.side, "bottom", "{id}");
-            assert_eq!(bottom.display.layout, Layout::Bottom.name());
-        }
-    }
-
-    #[test]
-    fn pill_on_a_notched_display_wraps_the_camera_with_its_capsules_either_side() {
+    fn monolith_at_the_top_of_a_notched_display_keeps_its_shape_and_the_camera_clear() {
         let mut saved = owner_settings();
-        let macbook = saved.displays.get_mut(MACBOOK).unwrap();
-        macbook.preset = Some("pill".into());
-        macbook.layout.clear();
-        macbook.widgets.clear();
         let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
         let screen = screen_of(&screens, MACBOOK);
-        let shape = screen.display.shape.clone().unwrap();
-        assert_eq!((shape.side, shape.length), ("top", Length::Fit));
-        assert!(shape.centre.is_empty(), "nothing under the camera");
-        assert_eq!(shape.start, ["workspaces"], "Workspaces left of the camera");
-        assert_eq!(
-            shape.end,
-            styles::drawn(&["clock", "ai"]),
-            "the rest to its right"
-        );
+        assert_eq!(screen.display.bar_preset, "monolith");
         assert_eq!(screen.display.layout, Layout::Capsules.name());
+        let shape = screen.display.shape.as_ref().unwrap();
+        let template = styles::default_style().bar(Edge::Top, &[]);
+        assert_eq!(shape.side, "top");
+        assert_eq!(shape.length, template.length);
+        assert_eq!(
+            (shape.thickness, shape.margin),
+            (template.thickness, template.margin)
+        );
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(shape.start, styles::drawn(&["frontApp", "ai"]));
+        assert!(screen.display.notch_width > 0.0);
+        assert_eq!(screen.display.preset, styles::default_style().look());
+        assert_eq!(
+            screen.frame.height,
+            f64::from(template.margin + template.thickness + template.gap) + layout::SHADOW_BELOW,
+            "the theme's own row, as on a display without a notch"
+        );
 
         saved.displays.get_mut(MACBOOK).unwrap().position = Some("bottom".into());
         let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
-        let bottom = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
-        assert_eq!(bottom.side, "bottom");
-        assert_eq!(
-            bottom.centre,
-            styles::drawn(&["workspaces", "clock", "ai"]),
-            "one pill at the bottom, away from the camera"
-        );
-        assert!(bottom.start.is_empty() && bottom.end.is_empty());
+        let bottom = screen_of(&screens, MACBOOK);
+        let shape = bottom.display.shape.as_ref().unwrap();
+        assert_eq!(shape.side, "bottom");
+        assert_eq!(bottom.display.layout, Layout::Bottom.name());
     }
 
     #[test]
-    fn islands_on_a_notched_display_moves_its_centre_island_beside_the_camera() {
-        let mut saved = owner_settings();
-        let macbook = saved.displays.get_mut(MACBOOK).unwrap();
-        macbook.preset = Some("islands".into());
-        macbook.layout.clear();
-        macbook.widgets.clear();
-        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
-        let shape = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
-        assert_eq!(shape.start, ["workspaces", "frontApp"]);
-        assert!(shape.centre.is_empty());
-        assert_eq!(
-            shape.end,
-            ["clock", "cpu", "memory", "volume"],
-            "the clock leads the right-hand island"
+    fn a_pill_from_a_file_wraps_the_camera_with_its_capsules_either_side() {
+        let catalogue = file(
+            "pill",
+            vec![bar_presets::Bar {
+                length: Length::Fit,
+                centre: vec!["workspaces".into(), "clock".into(), "cpu".into()],
+                ..bar_presets::Bar::default()
+            }],
         );
-        let wide = screen_of(&screens, HISENSE);
-        assert!(wide.display.shape.is_none(), "HISENSE keeps Nimble");
+        let mut saved = BarSettings::default();
+        saved.rules.notched = "pill".into();
+        let screens = plan_in(
+            vec![area("d", true, true)],
+            982.0,
+            &saved,
+            &catalogue,
+            false,
+            |_, _, _| None,
+        );
+        let shape = screen_of(&screens, "d").display.shape.clone().unwrap();
+        assert_eq!((shape.side, shape.length), ("top", Length::Fit));
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(shape.start, ["workspaces"], "Workspaces left of the camera");
+        assert_eq!(shape.end, ["clock", "cpu"], "the rest to its right");
     }
 
     #[test]
@@ -1514,26 +1429,100 @@ mod tests {
     }
 
     #[test]
-    fn card_and_islands_draw_their_shape_at_the_top_of_a_display_without_a_notch() {
-        let mut saved = owner_settings();
-        saved.displays.get_mut(HISENSE).unwrap().preset = Some("card".into());
+    fn monolith_floats_its_bar_at_the_top_of_a_display_without_a_notch() {
+        let saved = owner_settings();
         let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
-        let card = screen_of(&screens, HISENSE);
-        let shape = card.display.shape.as_ref().unwrap();
+        let hisense = screen_of(&screens, HISENSE);
+        let shape = hisense.display.shape.as_ref().unwrap();
         assert_eq!((shape.side, shape.length), ("top", Length::Floating));
-        assert_eq!((shape.thickness, shape.margin, shape.radius), (36, 8, 12));
-        assert_eq!(shape.start, ["workspaces", "frontApp"]);
-        assert!(shape.centre.is_empty());
-        assert_eq!(card.display.preset.cur, "ring");
+        assert_eq!((shape.thickness, shape.margin, shape.radius), (30, 4, 9));
+        assert_eq!(shape.start, ["frontApp"]);
+        assert_eq!(shape.centre, ["workspaces"]);
+        assert_eq!(hisense.display.preset.cur, "pill");
         assert!(
-            card.frame.height >= 8.0 + 36.0 + 8.0,
+            hisense.frame.height >= 4.0 + 30.0 + 8.0,
             "margin, thickness and gap"
         );
-        saved.displays.get_mut(HISENSE).unwrap().preset = Some("islands".into());
-        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
-        let islands = screen_of(&screens, HISENSE).display.shape.clone().unwrap();
-        assert_eq!((islands.length, islands.radius), (Length::Islands, 17));
-        assert_eq!(islands.centre, ["clock"]);
+        assert!(!hisense.display.drawn_notch);
+        assert_eq!(hisense.display.notch_height, 0.0);
+    }
+
+    fn drawn_notch(saved: &mut BarSettings, id: &str, position: &str, preset: &str) {
+        let display = saved.displays.entry(id.into()).or_default();
+        display.drawn_notch = true;
+        display.preset = Some(preset.into());
+        display.position = Some(position.into());
+    }
+
+    #[test]
+    fn a_drawn_notch_lays_the_top_bar_out_as_on_a_notched_macbook() {
+        let mut saved = owner_settings();
+        let plain = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        drawn_notch(&mut saved, HISENSE, "top", "monolith");
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let hisense = screen_of(&screens, HISENSE);
+        let display = &hisense.display;
+        assert!(display.drawn_notch);
+        assert_eq!(
+            (
+                display.notch_width,
+                display.notch_height,
+                display.notch_offset
+            ),
+            (185.0, 32.0, 0.0),
+            "a MacBook's notch, centred"
+        );
+        let macbook = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
+        let shape = display.shape.clone().unwrap();
+        assert!(shape.centre.is_empty(), "nothing under the notch");
+        assert_eq!(shape.start, macbook.start, "front app and AI at the left");
+        assert_eq!(
+            shape.end.first().map(String::as_str),
+            Some("workspaces"),
+            "the Workspaces sit beside the notch, which the bar splits"
+        );
+        assert_eq!(display.kind, "external", "the display rule does not change");
+        assert_eq!(
+            hisense.frame,
+            screen_of(&plain, HISENSE).frame,
+            "Monolith's row already clears the notch"
+        );
+        assert!(
+            screens
+                .iter()
+                .all(|screen| screen.display.layout != Layout::NotchTab.name()),
+            "a drawn notch never brings a Workspace tab"
+        );
+        let json = serde_json::to_value(display).unwrap();
+        assert_eq!(json["drawnNotch"], true);
+        let macbook_json = serde_json::to_value(&screen_of(&screens, MACBOOK).display).unwrap();
+        assert!(macbook_json.get("drawnNotch").is_none());
+    }
+
+    #[test]
+    fn a_drawn_notch_shows_only_at_the_top_and_never_on_a_real_notch() {
+        for (id, position, preset) in [
+            (HISENSE, "bottom", "monolith"),
+            (HISENSE, "left", "ember"),
+            (MACBOOK, "top", "monolith"),
+        ] {
+            let mut saved = owner_settings();
+            drawn_notch(&mut saved, id, position, preset);
+            let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+            let display = &screen_of(&screens, id).display;
+            assert!(!display.drawn_notch, "{id} {position}");
+        }
+        let mut saved = owner_settings();
+        drawn_notch(&mut saved, HISENSE, "top", "ember");
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let ember = screen_of(&screens, HISENSE);
+        assert!(ember.display.drawn_notch);
+        let shape = ember.display.shape.as_ref().unwrap();
+        assert_eq!(
+            shape.thickness, 32,
+            "Ember's strip grows to the notch's height, as on the MacBook"
+        );
+        assert_eq!(ember.frame.height, 32.0);
     }
 
     #[test]
@@ -1571,41 +1560,14 @@ mod tests {
         }
     }
 
-    #[test]
-    fn nimble_on_a_side_draws_main_s_rail_and_its_workspace_tab() {
-        let mut saved = owner_settings();
-        let hisense = saved.displays.get_mut(HISENSE).unwrap();
-        hisense.preset = Some("nimble".into());
-        hisense.position = Some("left".into());
-        let areas: Vec<_> = owner_desk().into_iter().take(2).collect();
-        let screens = plan(areas.clone(), 982.0, &saved, false, |_, _, _| None);
-        let mine: Vec<_> = screens
-            .iter()
-            .filter(|screen| screen.display.id == HISENSE)
-            .map(|screen| screen.display.layout)
-            .collect();
-        assert_eq!(mine, [Layout::RailLeft.name(), Layout::NotchTab.name()]);
-        let rail = screen_of(&screens, HISENSE);
-        assert_eq!(rail.display.shape, None);
-        assert_eq!(rail.display.preset, Preset::default());
-        assert_eq!(rail.frame.width, layout::RAIL_WIDTH, "main's rail width");
-        saved.displays.get_mut(HISENSE).unwrap().position = Some("outer".into());
-        let screens = plan(areas, 982.0, &saved, false, |_, _, _| None);
-        assert_eq!(
-            screen_of(&screens, HISENSE).display.layout,
-            Layout::RailRight.name()
-        );
-    }
-
     /// Moves capsules in the list of the preset the display chose.
     fn move_capsules(saved: &mut BarSettings, id: &str, moves: &[(&str, styles::Zone)]) {
         let display = saved.displays.entry(id.into()).or_default();
-        let preset = display.preset.clone().unwrap_or_else(|| "nimble".into());
-        let list = if preset == "nimble" {
-            &mut display.widgets
-        } else {
-            display.shows.entry(preset).or_default()
-        };
+        let preset = display
+            .preset
+            .clone()
+            .unwrap_or_else(|| styles::DEFAULT.into());
+        let list = display.shows.entry(preset).or_default();
         for (capsule, zone) in moves {
             if let Some(widget) = list.iter_mut().find(|w| w.id == *capsule) {
                 widget.zone = Some(*zone);
@@ -1619,101 +1581,21 @@ mod tests {
         }
     }
 
-    fn zone_in(screen: &Screen, id: &str) -> Option<styles::Zone> {
-        screen
-            .display
-            .widgets
-            .iter()
-            .find(|widget| widget.id == id)
-            .and_then(|widget| widget.zone)
-    }
-
     #[test]
-    fn nimble_tells_its_bar_where_a_moved_capsule_sits_and_drops_a_zone_it_cannot_hold() {
-        use styles::Zone::{Centre, End, Start};
-        let mut saved = owner_settings();
-        move_capsules(
-            &mut saved,
-            MACBOOK,
-            &[
-                ("clock", Start),
-                ("frontApp", End),
-                ("cpu", Centre),
-                ("workspaces", End),
-            ],
-        );
-        let screens = plan_for(owner_desk(), &saved);
-        let macbook = screen_of(&screens, MACBOOK);
-        assert_eq!(macbook.display.layout, Layout::Capsules.name());
-        assert_eq!(zone_in(macbook, "clock"), Some(Start));
-        assert_eq!(zone_in(macbook, "frontApp"), Some(End));
-        assert_eq!(zone_in(macbook, "workspaces"), Some(End));
-        assert_eq!(
-            zone_in(macbook, "cpu"),
-            None,
-            "only the Workspaces sit at the notch; CPU keeps Nimble's place"
-        );
-        let untouched = plan_for(owner_desk(), &owner_settings());
-        assert!(
-            screen_of(&untouched, MACBOOK)
-                .display
-                .widgets
-                .iter()
-                .all(|widget| widget.zone.is_none()),
-            "a display that moved nothing tells its bar nothing new"
-        );
-    }
-
-    #[test]
-    fn nimble_s_rail_draws_moved_workspaces_itself_and_drops_its_tab() {
-        let mut saved = owner_settings();
-        let hisense = saved.displays.get_mut(HISENSE).unwrap();
-        hisense.preset = Some("nimble".into());
-        hisense.position = Some("left".into());
-        move_capsules(&mut saved, HISENSE, &[("workspaces", styles::Zone::End)]);
-        let areas: Vec<_> = owner_desk().into_iter().take(2).collect();
-        let screens = plan_for(areas.clone(), &saved);
-        let mine: Vec<_> = screens
-            .iter()
-            .filter(|screen| screen.display.id == HISENSE)
-            .map(|screen| screen.display.layout)
-            .collect();
-        assert_eq!(
-            mine,
-            [Layout::RailLeft.name()],
-            "no Workspace tab beside it"
-        );
-        let rail = &screen_of(&screens, HISENSE).display;
-        assert!(crate::bar::registry::shows_workspaces_panel(rail));
-        move_capsules(&mut saved, HISENSE, &[("workspaces", styles::Zone::Centre)]);
-        let screens = plan_for(areas, &saved);
-        assert_eq!(
-            screens
-                .iter()
-                .filter(|screen| screen.display.id == HISENSE)
-                .count(),
-            2,
-            "at the middle, the Workspaces keep their tab"
-        );
-    }
-
-    #[test]
-    fn a_moved_capsule_lands_in_its_new_zone_in_every_preset_that_draws_its_own_shape() {
+    fn a_moved_capsule_lands_in_its_new_zone_in_every_theme_and_position() {
         use styles::Zone::{Centre, End, Start};
         for (preset, position) in [
-            ("strip", "top"),
-            ("strip", "bottom"),
-            ("card", "top"),
-            ("islands", "top"),
-            ("pill", "bottom"),
-            ("rail", "left"),
-            ("rail", "right"),
+            ("monolith", "top"),
+            ("monolith", "bottom"),
+            ("monolith", "left"),
+            ("ember", "top"),
+            ("ember", "bottom"),
+            ("ember", "right"),
         ] {
             let mut saved = owner_settings();
-            let hisense = saved.displays.get_mut(HISENSE).unwrap();
+            let hisense = saved.displays.entry(HISENSE.into()).or_default();
             hisense.preset = Some(preset.into());
             hisense.position = Some(position.into());
-            hisense.widgets.clear();
             move_capsules(
                 &mut saved,
                 HISENSE,
@@ -1733,29 +1615,20 @@ mod tests {
             );
             assert!(shape.end.contains(&"workspaces".into()), "{preset}");
             assert!(!shape.start.contains(&"workspaces".into()), "{preset}");
-            assert_eq!(
-                shape.centre.first().map(String::as_str),
-                Some("frontApp"),
-                "{preset} at {position}"
-            );
-            if preset != "pill" {
-                assert_eq!(shape.centre, ["frontApp"], "{preset} at {position}");
-            }
+            assert_eq!(shape.centre, ["frontApp"], "{preset} at {position}");
         }
     }
 
     #[test]
-    fn a_zone_a_preset_cannot_hold_on_a_display_leaves_the_capsule_in_its_own_place() {
+    fn a_zone_a_theme_cannot_hold_on_a_display_leaves_the_capsule_in_its_own_place() {
         use styles::Zone::{Centre, Start};
         let mut saved = owner_settings();
-        let macbook = saved.displays.get_mut(MACBOOK).unwrap();
-        macbook.preset = Some("strip".into());
-        macbook.layout.clear();
+        saved.displays.get_mut(MACBOOK).unwrap().preset = Some("ember".into());
         move_capsules(&mut saved, MACBOOK, &[("cpu", Centre), ("clock", Start)]);
         let screens = plan_for(owner_desk(), &saved);
         let shape = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
         assert!(shape.centre.is_empty(), "nothing sits under the camera");
-        assert!(shape.end.contains(&"cpu".into()), "CPU keeps Strip's place");
+        assert!(shape.end.contains(&"cpu".into()), "CPU keeps its own place");
         assert!(shape.start.contains(&"clock".into()));
     }
 
@@ -1800,49 +1673,44 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_s_nimble_list_stays_nimble_s_and_pill_previews_its_own_capsules() {
+    fn the_owner_s_list_carries_to_monolith_and_ember_previews_its_own_capsules() {
         let desk = owner_desk_record(false);
         let saved = owner_settings();
         let catalogue = Catalogue::default();
         let workspaces = Workspaces::default();
         let screens = plan_for(owner_desk(), &saved);
+        let mut kept = shown(screen_of(&screens, MACBOOK));
+        kept.sort_unstable();
         assert_eq!(
-            shown(screen_of(&screens, MACBOOK)),
-            [
-                "cpu",
-                "workspaces",
-                "frontApp",
-                "memory",
+            kept,
+            styles::drawn(&[
                 "ai",
                 "battery",
+                "clock",
+                "cpu",
+                "frontApp",
+                "memory",
                 "volume",
-                "clock"
-            ],
-            "Nimble keeps the eight capsules the owner arranged"
+                "workspaces",
+            ]),
+            "Monolith keeps the eight capsules the owner arranged for Nimble"
         );
-        let pill = preview(
+        let ember = preview(
             &desk,
             &saved,
             &catalogue,
-            true,
+            false,
             &workspaces,
             MACBOOK,
-            "pill",
+            "ember",
         );
-        let shape = pill[0].display.shape.clone().unwrap();
-        let mut ids: Vec<_> = shape
-            .start
-            .iter()
-            .chain(&shape.centre)
-            .chain(&shape.end)
-            .map(String::as_str)
-            .collect();
+        let mut ids = shown(&ember[0]);
         ids.sort_unstable();
-        let mut wanted = styles::drawn(&["workspaces", "clock", "ai"]);
+        let mut wanted: Vec<_> = styles::get("ember").unwrap().default_capsules.to_vec();
         wanted.sort_unstable();
         assert_eq!(
             ids, wanted,
-            "a preset never customised shows its own defaults"
+            "a theme never customised shows its own defaults"
         );
     }
 
@@ -1859,13 +1727,16 @@ mod tests {
         let mut saved = BarSettings::default();
         let mut display = settings::DisplaySettings {
             preset: Some("mine".into()),
-            widgets: vec![settings::WidgetSetting {
+            ..settings::DisplaySettings::default()
+        };
+        display.shows.insert(
+            "monolith".into(),
+            vec![settings::WidgetSetting {
                 id: "workspaces".into(),
                 enabled: false,
                 zone: None,
             }],
-            ..settings::DisplaySettings::default()
-        };
+        );
         display.shows.insert(
             "mine".into(),
             vec![settings::WidgetSetting {
@@ -1887,7 +1758,7 @@ mod tests {
         assert_eq!(
             shape.start,
             ["workspaces"],
-            "Nimble's list is not the file's"
+            "Monolith's list is not the file's"
         );
         assert!(
             shape.end.is_empty(),
@@ -1896,39 +1767,10 @@ mod tests {
     }
 
     #[test]
-    fn main_s_full_and_centre_wing_layouts_still_draw_under_nimble() {
-        let mut saved = owner_settings();
-        saved.displays.get_mut(HISENSE).unwrap().layout = "centre-wing".into();
+    fn each_theme_sizes_its_own_capsule_row() {
+        let saved = owner_settings();
         let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
-        let screen = screen_of(&screens, HISENSE);
-        assert_eq!(screen.display.layout, Layout::CentreWing.name());
-        assert!(screen.wing_limit.is_some());
-        saved.displays.get_mut(HISENSE).unwrap().layout = "full".into();
-        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
-        let screen = screen_of(&screens, HISENSE);
-        assert_eq!(screen.display.layout, Layout::Full.name());
-        assert_eq!(screen.display.shape, None);
-        assert_eq!(screen.display.preset, Preset::default());
-    }
-
-    #[test]
-    fn each_look_sizes_its_own_capsule_row() {
-        let mut saved = owner_settings();
-        saved.preset = "Tall".into();
-        saved.presets.insert(
-            "Tall".into(),
-            Preset {
-                cap_h: 3600,
-                ext_h: 4000,
-                ..Preset::default()
-            },
-        );
-        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
-        let tall = Preset {
-            cap_h: 3600,
-            ext_h: 4000,
-            ..Preset::default()
-        };
+        let template = styles::default_style().bar(Edge::Top, &[]);
         let hisense = &owner_desk()[1];
         let expected = layout::geometry_with_row(
             Layout::Capsules,
@@ -1936,7 +1778,7 @@ mod tests {
             hisense.visible,
             0.0,
             982.0,
-            tall.capsule_row(false).ceil(),
+            f64::from(template.margin + template.thickness + template.gap),
         );
         assert_eq!(screen_of(&screens, HISENSE).frame, expected.frame);
     }
@@ -1989,8 +1831,8 @@ mod tests {
             .fallback
         };
         let none = Catalogue::default();
-        assert_eq!(reason(&none, "strip"), None);
-        assert_eq!(reason(&none, "rail"), None);
+        assert_eq!(reason(&none, "ember"), None);
+        assert_eq!(reason(&none, "monolith"), None);
         let twice = file(
             "twice",
             vec![bar_presets::Bar::default(), bar_presets::Bar::default()],
@@ -2119,12 +1961,12 @@ mod tests {
     }
 
     #[test]
-    fn the_old_top_and_bottom_rule_draws_one_strip_so_two_bars_need_a_preset_file() {
+    fn the_old_top_and_bottom_rule_draws_one_ember_bar_so_two_bars_need_a_preset_file() {
         let mut saved = top_bars();
         saved.rules.external = "top-and-bottom".into();
         let strip = lone_bars(&saved, &Catalogue::default());
-        assert_eq!(strip.len(), 1, "Strip is one bar along the top");
-        assert_eq!(strip[0].display.bar_preset, "strip");
+        assert_eq!(strip.len(), 1, "Ember is one bar along the top");
+        assert_eq!(strip[0].display.bar_preset, "ember");
         assert!(strip[0].reservation.bottom.is_none());
 
         let folder = tempfile::tempdir().unwrap();
@@ -2232,7 +2074,7 @@ mod tests {
     fn a_bottom_bar_sits_on_the_bottom_edge_and_keeps_tiles_above_it() {
         let screen = rect(office()[1].full);
         let choice = settings::DisplaySettings {
-            preset: Some("strip".into()),
+            preset: Some("ember".into()),
             position: Some("bottom".into()),
             ..Default::default()
         };
@@ -2284,9 +2126,9 @@ mod tests {
             );
             (chosen.id, chosen.kind)
         };
-        assert_eq!(kind(true, true), ("nimble".into(), "notched"));
-        assert_eq!(kind(true, false), ("nimble".into(), "builtin"));
-        assert_eq!(kind(false, false), ("nimble".into(), "external"));
+        assert_eq!(kind(true, true), ("monolith".into(), "notched"));
+        assert_eq!(kind(true, false), ("monolith".into(), "builtin"));
+        assert_eq!(kind(false, false), ("monolith".into(), "external"));
     }
 
     #[test]
@@ -2298,7 +2140,7 @@ mod tests {
             ..placed("panel", r"\\.\DISPLAY1", 0.0, 1920.0)
         };
         let screens = plan_for(vec![laptop], &BarSettings::default());
-        assert_eq!(screens[0].display.bar_preset, "nimble");
+        assert_eq!(screens[0].display.bar_preset, "monolith");
         assert_eq!(screens[0].display.kind, "builtin");
         assert_eq!(screens[0].display.layout, Layout::Capsules.name());
         assert_eq!(screens[0].reservation.left, None);
@@ -2339,7 +2181,9 @@ stayMs = 800
 style = "all"
 "#;
         let value: toml::Value = toml::from_str(text).unwrap();
-        serde_json::from_value(serde_json::to_value(value).unwrap()).unwrap()
+        serde_json::from_value::<BarSettings>(serde_json::to_value(value).unwrap())
+            .unwrap()
+            .upgraded()
     }
 
     fn owner_desk() -> Vec<DisplayArea> {
@@ -2374,15 +2218,8 @@ style = "all"
         ]
     }
 
-    fn enabled(widgets: &[settings::WidgetSetting]) -> Vec<(&str, bool)> {
-        widgets
-            .iter()
-            .map(|widget| (widget.id.as_str(), widget.enabled))
-            .collect()
-    }
-
     #[test]
-    fn the_owner_s_displays_draw_exactly_main_s_bar_after_the_upgrade() {
+    fn the_owner_s_displays_draw_monolith_at_the_top_after_the_upgrade() {
         let saved = owner_settings();
         assert!(saved.enabled, "the owner's file still turns the bar on");
         let areas = owner_desk();
@@ -2392,54 +2229,52 @@ style = "all"
             3,
             "one window per display: no extras and no tabs"
         );
+        let every = styles::drawn(&[
+            "ai",
+            "battery",
+            "clock",
+            "cpu",
+            "frontApp",
+            "memory",
+            "volume",
+            "workspaces",
+        ]);
+        let template = styles::default_style().bar(Edge::Top, &[]);
         for area in &areas {
             let screen = screens
                 .iter()
                 .find(|screen| screen.display.id == area.id)
                 .unwrap();
             let display = &screen.display;
+            assert_eq!(display.bar_preset, "monolith", "{}", area.name);
             assert_eq!(display.layout, Layout::Capsules.name(), "{}", area.name);
-            assert_eq!(display.shape, None, "{}", area.name);
-            assert_eq!(display.preset, Preset::default(), "{}", area.name);
+            assert_eq!(
+                display.shape.as_ref().map(|shape| shape.side),
+                Some("top"),
+                "{}",
+                area.name
+            );
+            assert_eq!(
+                display.preset,
+                styles::default_style().look(),
+                "{}",
+                area.name
+            );
             assert_eq!(display.fallback, None, "{}", area.name);
-            assert_eq!(display.wing_limit, None, "{}", area.name);
-            let main = layout::geometry_with_row(
+            let row = layout::geometry_with_row(
                 Layout::Capsules,
                 area.full,
                 area.visible,
                 area.notch_height,
                 982.0,
-                Preset::default()
-                    .capsule_row(area.notch_height > 0.0)
-                    .ceil(),
+                f64::from(template.margin + template.thickness + template.gap),
             );
-            assert_eq!(screen.frame, main.frame, "{}", area.name);
-            assert_eq!(screen.reservation, main.reservation, "{}", area.name);
+            assert_eq!(screen.frame, row.frame, "{}", area.name);
+            assert_eq!(screen.reservation, row.reservation, "{}", area.name);
+            let mut own = shown(screen);
+            own.sort_unstable();
+            assert_eq!(own, every, "{}", area.name);
         }
-        let widgets = |id: &str| {
-            screens
-                .iter()
-                .find(|screen| screen.display.id == id)
-                .unwrap()
-                .display
-                .widgets
-                .clone()
-        };
-        assert_eq!(
-            enabled(&widgets(MACBOOK)),
-            [
-                ("cpu", true),
-                ("workspaces", true),
-                ("frontApp", true),
-                ("memory", true),
-                ("ai", true),
-                ("battery", true),
-                ("volume", true),
-                ("clock", true)
-            ]
-        );
-        assert_eq!(enabled(&widgets(HISENSE)), [("ai", true)]);
-        assert_eq!(enabled(&widgets(ULTRAWIDE)), [("ai", true)]);
     }
 
     fn owner_desk_record(top_only: bool) -> Desk {
@@ -2466,7 +2301,7 @@ style = "all"
         assert_eq!((width, height), (macbook.frame.width, macbook.frame.height));
         let mut saved = owner_settings();
         let hisense = saved.displays.get_mut(HISENSE).unwrap();
-        hisense.preset = Some("strip".into());
+        hisense.preset = Some("ember".into());
         hisense.position = Some("bottom".into());
         let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
         let [x, y, _, height] = screen_of(&screens, HISENSE).display.frame;
@@ -2555,71 +2390,75 @@ style = "all"
             true,
             &workspaces,
             HISENSE,
-            "rail",
+            "ember",
         );
         assert_eq!(saved, before, "the saved settings are untouched");
         let mut chosen = owner_settings();
-        let hisense = chosen.displays.get_mut(HISENSE).unwrap();
-        hisense.preset = Some("rail".into());
-        hisense.layout.clear();
+        chosen.displays.entry(HISENSE.into()).or_default().preset = Some("ember".into());
         let real: Vec<Screen> = as_shown(&desk, &chosen, &catalogue, true, &workspaces)
             .into_iter()
             .filter(|screen| screen.display.id == HISENSE)
             .collect();
         assert_eq!(drawn(&preview), drawn(&real));
-        assert_eq!(preview[0].display.bar_preset, "rail");
-        let nimble = super::preview(
+        assert_eq!(preview[0].display.bar_preset, "ember");
+        let monolith = super::preview(
             &desk,
             &saved,
             &catalogue,
             true,
             &workspaces,
             MACBOOK,
-            "nimble",
+            "monolith",
         );
         let today: Vec<Screen> = as_shown(&desk, &saved, &catalogue, true, &workspaces)
             .into_iter()
             .filter(|screen| screen.display.id == MACBOOK)
             .collect();
         assert_eq!(
-            drawn(&nimble),
+            drawn(&monolith),
             drawn(&today),
-            "Nimble at Top is what it shows now"
+            "Monolith at Top is what it shows now"
         );
     }
 
     #[test]
     fn a_preview_keeps_the_display_s_position_when_the_preset_offers_it() {
         let desk = owner_desk_record(false);
-        let mut saved = owner_settings();
-        let hisense = saved.displays.get_mut(HISENSE).unwrap();
-        hisense.preset = Some("nimble".into());
-        hisense.position = Some("right".into());
-        let catalogue = Catalogue::default();
-        let workspaces = Workspaces::default();
-        let rail = preview(
-            &desk,
-            &saved,
-            &catalogue,
-            false,
-            &workspaces,
-            HISENSE,
-            "rail",
+        let catalogue = file(
+            "low",
+            vec![bar_presets::Bar {
+                edge: Edge::Bottom,
+                ..bar_presets::Bar::default()
+            }],
         );
-        assert_eq!(rail[0].display.shape.as_ref().unwrap().side, "right");
-        let strip = preview(
+        let mut saved = owner_settings();
+        let hisense = saved.displays.entry(HISENSE.into()).or_default();
+        hisense.preset = Some("monolith".into());
+        hisense.position = Some("right".into());
+        let workspaces = Workspaces::default();
+        let ember = preview(
             &desk,
             &saved,
             &catalogue,
             false,
             &workspaces,
             HISENSE,
-            "strip",
+            "ember",
+        );
+        assert_eq!(ember[0].display.shape.as_ref().unwrap().side, "right");
+        let low = preview(
+            &desk,
+            &saved,
+            &catalogue,
+            false,
+            &workspaces,
+            HISENSE,
+            "low",
         );
         assert_eq!(
-            strip[0].display.shape.as_ref().unwrap().side,
-            "top",
-            "Strip's default"
+            low[0].display.shape.as_ref().unwrap().side,
+            "bottom",
+            "a file sets its own position"
         );
     }
 
@@ -2627,7 +2466,9 @@ style = "all"
     fn previews_on_a_top_only_desktop_match_what_the_bar_draws_there() {
         let desk = owner_desk_record(true);
         let mut saved = owner_settings();
-        saved.displays.get_mut(HISENSE).unwrap().layout = "rail-left".into();
+        let hisense = saved.displays.entry(HISENSE.into()).or_default();
+        hisense.preset = Some("monolith".into());
+        hisense.position = Some("left".into());
         let catalogue = Catalogue::default();
         let workspaces = Workspaces::default();
         let real: Vec<Screen> = plan_in(
@@ -2642,29 +2483,19 @@ style = "all"
         .filter(|screen| display_label_is_bar(&label_for(&screen.display)))
         .filter(|screen| screen.display.id == HISENSE)
         .collect();
-        let nimble = preview(
+        let ember = preview(
             &desk,
             &saved,
             &catalogue,
             false,
             &workspaces,
             HISENSE,
-            "nimble",
+            "ember",
         );
-        assert_eq!(nimble[0].display.layout, Layout::Capsules.name());
-        let rail = preview(
-            &desk,
-            &saved,
-            &catalogue,
-            false,
-            &workspaces,
-            HISENSE,
-            "rail",
-        );
-        assert_eq!(rail.len(), 1, "no second window and no tab");
-        assert_eq!(rail[0].display.bar_preset, "nimble");
+        assert_eq!(ember.len(), 1, "no second window and no tab");
+        assert_eq!(ember[0].display.layout, Layout::Full.name());
         assert!(
-            rail[0]
+            ember[0]
                 .display
                 .fallback
                 .as_deref()
@@ -2673,6 +2504,7 @@ style = "all"
         );
         assert_eq!(real.len(), 1);
         assert_eq!(real[0].display.layout, Layout::Capsules.name());
+        assert_eq!(real[0].display.bar_preset, "monolith");
     }
 
     #[test]
@@ -2722,16 +2554,17 @@ style = "all"
     }
 
     #[test]
-    fn a_rail_display_without_workspaces_gets_no_empty_workspace_tab() {
+    fn a_side_display_without_workspaces_gets_no_empty_workspace_tab() {
         let mut saved = BarSettings::default();
         saved.displays.insert(
             "side".into(),
             settings::DisplaySettings {
-                layout: Layout::RailLeft.name().into(),
+                preset: Some("monolith".into()),
+                position: Some("left".into()),
                 ..settings::DisplaySettings::default()
             },
         );
-        let areas = || vec![area("main", false, true), area("side", false, false)];
+        let areas = || vec![area("main", false, true), area("side", true, false)];
         let row = |display: &str| super::super::Workspace {
             name: "Code".into(),
             display_id: Some(display.into()),

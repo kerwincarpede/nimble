@@ -31,7 +31,7 @@ interface Drag {
 }
 
 function ZoneGlyph({ column, count }: { column: Column; count: number }) {
-  const at = column.axis === "tab" ? 1 : ["start", "centre", "end"].indexOf(column.zone);
+  const at = ["start", "centre", "end"].indexOf(column.zone);
   return (
     <span className={`bp-zone-glyph ${column.axis}`} aria-hidden="true">
       {Array.from({ length: count }, (_, index) => <i key={index} className={index === at ? "on" : undefined} />)}
@@ -270,7 +270,7 @@ export default function CapsuleBoard({ display, capsules, onChange, onArrange, o
             <section key={column.zone} className="bp-zone" aria-labelledby={`${id}-${column.zone}`}
               data-refuse={refuse || undefined} data-over={drag?.over === column.zone || undefined}>
               <h3 className="bp-zone-h" id={`${id}-${column.zone}`}>{column.label}</h3>
-              <ZoneGlyph column={column} count={column.axis === "tab" ? 3 : Math.max(columns.filter((entry) => entry.axis !== "tab").length, 2)} />
+              <ZoneGlyph column={column} count={Math.max(columns.length, 2)} />
               <ul className="bp-caps" aria-labelledby={`${id}-${column.zone}`}
                 ref={(element) => { if (element) lists.current.set(column.zone, element); else lists.current.delete(column.zone); }}>
                 {column.rows.map((row) => {

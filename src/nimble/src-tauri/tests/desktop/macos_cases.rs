@@ -224,7 +224,7 @@ pub fn capture_gallery(binary: &Path, dest: &Path) -> Result<(), String> {
     capture_bar_gallery(nimble, binary, &system, &home, dest)
 }
 
-const BAR_LAYOUTS: [&str; 5] = ["capsules", "full", "centre-wing", "rail-left", "rail-right"];
+const BAR_LAYOUTS: [&str; 4] = ["capsules", "full", "rail-left", "rail-right"];
 const BAR_PANELS: [&str; 7] = [
     "overview", "cpu", "memory", "aiUsage", "battery", "volume", "clock",
 ];

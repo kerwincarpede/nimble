@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
 import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone, type PresetSummary } from "../bar/api";
+import { THEMES } from "../bar/themes/themes";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 
 export interface BarSettings {
@@ -11,27 +12,28 @@ export interface BarSettings {
   save: (request: BarSettingsRequest) => Promise<BarSettingsStatus | null>;
 }
 
-function changed(entry: BarDisplayStatus, { preset, position, layout, widgets }: BarDisplayRequest, presets: PresetSummary[]): BarDisplayStatus {
+function changed(entry: BarDisplayStatus, { preset, position, widgets, drawnNotch }: BarDisplayRequest, presets: PresetSummary[]): BarDisplayStatus {
   let next = entry;
   if (widgets) {
     const placed: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[] = widgets;
     const listed = placed.flatMap(({ id, enabled, zone }) => next.whatShows.filter((row) => row.id === id).map((row) => ({ ...row, enabled, ...(zone && { zone }) })));
     next = { ...next, whatShows: [...listed, ...next.whatShows.filter((row) => !widgets.some(({ id }) => id === row.id))] };
   }
-  if (layout) return { ...next, own: { preset: "nimble", position: "top" }, using: { ...next.using, preset: "nimble", position: "top", side: "top", explicit: true, arrangement: layout } };
+  if (drawnNotch !== undefined) next = { ...next, drawnNotch };
   if (preset === "") return { ...next, own: undefined, using: { ...next.using, ...next.defaultChoice, explicit: false } };
   if (preset === undefined && position === undefined) return next;
   const id = preset ?? next.using.preset;
   const at = position ?? (preset === undefined ? next.using.position : presets.find((entry) => entry.id === id)?.defaultPosition ?? next.using.position);
-  return { ...next, own: { preset: id, position: at }, using: { ...next.using, preset: id, position: at, explicit: true, arrangement: undefined } };
+  return { ...next, own: { preset: id, position: at }, using: { ...next.using, preset: id, position: at, explicit: true } };
 }
 
-export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice, palette }: BarSettingsRequest): BarSettingsStatus {
+export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice, palette, focusOpacity }: BarSettingsRequest): BarSettingsStatus {
   const next = { ...status };
   if (enabled !== undefined) next.enabled = enabled;
   if (display) next.displays = status.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.presets) : entry));
   if (palette) next.palettes = { monolith: "", ember: "", ...status.palettes, [palette.skin]: palette.name, focus: palette.skin };
   if (layoutNotice) next.layoutNotice = layoutNotice;
+  if (focusOpacity) next.focusOpacity = { monolith: THEMES.monolith.focus.opacity, ember: THEMES.ember.focus.opacity, ...status.focusOpacity, [focusOpacity.skin]: focusOpacity.opacity };
   return next;
 }
 

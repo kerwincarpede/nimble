@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monolith and Ember, refined</title>
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..700&family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <p class="eyebrow">Workspace bar themes · refine round · Claude Opus</p>
+    <h1>Monolith and Ember, refined</h1>
+    <p class="lede">Two themes, finished properly: capsules redrawn as one family per theme, a bar that is exactly the notch, a notch you can draw on any display, a focus ring you can live with, and panels that open when you point at them.</p>
+    <p class="setup"><span>Default scene: the owner's desk.</span> MacBook Pro 14″ (1512 × 982, notch 185 × 32) running <b>Ember · Carbon</b>, and a HISENSE 4K at 1920 × 1080 running <b>Monolith · Obsidian</b>. Capsules: front app, AI usage, Workspaces, Battery, Volume, Clock.</p>
+  </div>
+</header>
+
+<nav class="topnav" aria-label="Sections">
+  <div class="wrap navrow">
+    <a href="#changes" data-nav="changes">What changed</a>
+    <a href="#opus-monolith" data-nav="opus-monolith"><i class="sw sw-m"></i>Monolith</a>
+    <a href="#opus-ember" data-nav="opus-ember"><i class="sw sw-e"></i>Ember</a>
+    <span class="navsub" aria-label="In this theme">
+      <a href="#" data-sub="live">Live</a><a href="#" data-sub="edges">Close-ups</a><a href="#" data-sub="caps">Capsules</a><a href="#" data-sub="panels">Panels</a><a href="#" data-sub="spec">Spec</a>
+    </span>
+  </div>
+</nav>
+
+<main>
+  <section id="changes" class="wrap block">
+    <h2>What changed from the shipped themes</h2>
+    <p class="sub">Everything here is in both themes unless it names one. The Workspaces stay where the owner likes them: centred, split evenly round the camera.</p>
+    <div class="changes" id="changes-list"></div>
+  </section>
+
+  <section id="opus-monolith" class="theme-section" data-t="m"></section>
+  <section id="opus-ember" class="theme-section" data-t="e"></section>
+
+  <footer class="wrap foot">
+    <p>Prototype for Nimble's Workspace bar · <code>docs/design/workspace-bar-themes/refine/opus/</code> · no network beyond Google Fonts, no images. Panel keys: hold <kbd>⌥</kbd> for the hints, then <kbd>A</kbd> <kbd>B</kbd> <kbd>P</kbd> <kbd>M</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>W</kbd>; on a phone, the Show ⌥ keys button.</p>
+  </footer>
+</main>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

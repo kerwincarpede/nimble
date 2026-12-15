@@ -9,8 +9,8 @@
   white-space: nowrap;
 }
 
-.workspace-bar[data-hover] .bar-slot.bar-system-reading:hover,
-.bar-slot.bar-system-reading[aria-expanded="true"] {
+.workspace-bar:not([data-skin])[data-hover] .bar-slot.bar-system-reading:hover,
+.workspace-bar:not([data-skin]) .bar-slot.bar-system-reading[aria-expanded="true"] {
   background: color-mix(in oklab, var(--bar-ink) 10%, transparent);
 }
 

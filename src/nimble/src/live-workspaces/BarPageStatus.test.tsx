@@ -14,7 +14,7 @@ import WorkspacesPage from "./WorkspacesPage";
 const STATUS = owner as unknown as BarSettingsStatus;
 const MAC: Host = { platform: "macos", wayland: false };
 const [MACBOOK, HISENSE] = STATUS.displays;
-const PRESET_NAMES = STATUS.presets.map(({ name }) => name);
+const THEME_NAMES = STATUS.presets.map(({ name }) => name);
 
 function serve() {
   const snapshot: WorkspaceSnapshot = {
@@ -37,7 +37,8 @@ function serve() {
   return render(<HostContext.Provider value={MAC}><ToastProvider><WorkspacesPage start={{ kind: "bar" }} /></ToastProvider></HostContext.Provider>);
 }
 
-const presets = (name: string) => screen.findByRole("radiogroup", { name: `Theme for ${name}` });
+const themes = (name: string) => screen.findByRole("radiogroup", { name: `Theme for ${name}` });
+const places = (shows: HTMLElement) => within(shows).getAllByRole("heading").map((heading) => heading.textContent);
 
 describe("the Workspace bar page with the backend's status for the owner's displays", () => {
   beforeEach(() => {
@@ -45,38 +46,44 @@ describe("the Workspace bar page with the backend's status for the owner's displ
     resetSettings({ aiUsage: { accounts: [] } });
   });
 
-  it("shows the MacBook's Nimble as its own choice and HISENSE following the default", async () => {
+  it("shows both displays on Monolith, the default for each, with their capsules round the notch and beside a centre", async () => {
     const user = userEvent.setup();
     serve();
     expect(await screen.findByRole("button", { name: `${MACBOOK.name}, main display` })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: HISENSE.name })).toBeInTheDocument();
-    const macbook = await presets(MACBOOK.name);
-    expect(within(macbook).getByRole("radio", { name: "Nimble" })).toBeChecked();
-    expect(within(macbook).getByRole("radio", { name: /^Use the default/ })).not.toBeChecked();
-    await user.click(screen.getByRole("button", { name: "Choose capsules…" }));
-    const list = await screen.findByRole("group", { name: `What shows on ${MACBOOK.name}` });
+    const macbook = await themes(MACBOOK.name);
+    expect(THEME_NAMES).toEqual(["Monolith", "Ember"]);
+    expect(within(macbook).getByRole("radio", { name: "Monolith" })).toBeChecked();
+    expect(within(macbook).getByRole("radio", { name: "Ember" })).not.toBeChecked();
+    const place = screen.getByRole("region", { name: "Theme and place" });
+    expect(place).toHaveTextContent("Monolith · the default for built-in displays with a notch");
+    expect(within(place).queryByRole("switch", { name: "Draw a notch" })).toBeNull();
+    expect(screen.getByRole("slider", { name: "Monolith focus opacity" })).toHaveValue("90");
+    const list = screen.getByRole("group", { name: `What shows on ${MACBOOK.name}` });
+    expect(places(list)).toEqual(["Left", "Right"]);
     const switches = within(list).getAllByRole("switch");
     expect(switches.map((control) => control.getAttribute("aria-label"))).toEqual(
       ["Front app", "AI usage", "Workspaces", "CPU", "Memory", "Battery", "Volume", "Clock"].map((name) => `Show ${name} on ${MACBOOK.name}`));
     for (const control of switches) expect(control).toBeChecked();
-    await user.keyboard("{Escape}");
-    expect(PRESET_NAMES.length).toBeGreaterThan(0);
-    for (const name of PRESET_NAMES) {
+    expect(screen.queryByRole("button", { name: "Use Monolith’s capsules" })).toBeNull();
+    for (const name of THEME_NAMES) {
       const tile = within(macbook).getByRole("radio", { name });
       expect(tile.querySelector("svg.bp-shape rect"), name).not.toBeNull();
       const sample = tile.querySelector("svg.bp-sample");
       expect(sample, name).toHaveAttribute("aria-hidden", "true");
+      expect(sample, name).toHaveAttribute("data-skin", name.toLowerCase());
+      expect(sample, name).toHaveAttribute("data-edge", "top");
       expect(sample, name).toHaveTextContent("123");
-      if (name === "Rail") expect(sample).toHaveAttribute("data-edge", "left");
-      else expect(sample).toHaveTextContent("9:41");
-      if (name === "Card") expect(sample).toHaveAttribute("data-marker", "ring");
-      if (name === "Pill") expect(sample).toHaveAttribute("data-marker", "dot");
+      expect(sample, name).toHaveTextContent("9:41");
     }
     await user.click(screen.getByRole("button", { name: HISENSE.name }));
-    const hisense = await presets(HISENSE.name);
-    expect(within(hisense).getByRole("radio", { name: "Use the default · Nimble, Top" })).toBeChecked();
-    expect(within(hisense).getByRole("radio", { name: "Nimble" })).not.toBeChecked();
-    for (const name of PRESET_NAMES) {
+    const hisense = await themes(HISENSE.name);
+    expect(within(hisense).getByRole("radio", { name: "Monolith" })).toBeChecked();
+    expect(within(hisense).getByRole("radio", { name: "Monolith" })).toHaveAccessibleDescription("Obsidian and smoked glass Default");
+    expect(screen.getByRole("region", { name: "Theme and place" })).toHaveTextContent("Monolith · the default for external displays");
+    expect(screen.getByRole("switch", { name: "Draw a notch" })).not.toBeChecked();
+    expect(places(screen.getByRole("group", { name: `What shows on ${HISENSE.name}` }))).toEqual(["Left", "Centre", "Right"]);
+    for (const name of THEME_NAMES) {
       expect(within(hisense).getByRole("radio", { name }).querySelector("svg.bp-shape rect"), name).not.toBeNull();
     }
   });

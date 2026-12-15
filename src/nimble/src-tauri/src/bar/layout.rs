@@ -122,6 +122,13 @@ pub(super) fn beside_parts(closed: Frame, parts: &[(f64, f64)], pointer: (f64, f
             .any(|&(start, end)| along >= start && along < end)
 }
 
+/// Where the pointer sits inside a window, in points from its top-left, or
+/// `None` outside it. Frames and the pointer use AppKit's bottom-left origin.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) fn inside(frame: Frame, pointer: (f64, f64)) -> Option<(f64, f64)> {
+    contains(frame, pointer).then_some((pointer.0 - frame.x, frame.y + frame.height - pointer.1))
+}
+
 pub(super) fn contains(frame: Frame, pointer: (f64, f64)) -> bool {
     pointer.0 >= frame.x
         && pointer.0 < frame.x + frame.width
@@ -440,6 +447,19 @@ pub(super) fn reserve_top(mut visible: Rect, bottom: i32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pointer_inside_a_window_counts_from_its_top_left() {
+        let bar = Frame {
+            x: 1512.0,
+            y: 1050.0,
+            width: 1920.0,
+            height: 30.0,
+        };
+        assert_eq!(inside(bar, (1600.0, 1070.0)), Some((88.0, 10.0)));
+        assert_eq!(inside(bar, (1600.0, 1049.0)), None);
+        assert_eq!(inside(bar, (1511.0, 1070.0)), None);
+    }
 
     const AREA: Rect = Rect {
         x: 0,

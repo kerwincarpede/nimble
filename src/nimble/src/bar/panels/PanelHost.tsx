@@ -134,7 +134,7 @@ const OverviewPanel = lazy(() => import("./Overview").then(({ Overview, LayoutKe
   default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, focusLayout, theme }: PanelHostProps) => (
     <PanelFrame panel={panel} layout={layout} trigger={trigger} title="Workspaces overview" showHeader
       headerEnd={theme && <LayoutKey chord={panel.overview?.layoutChord ?? null} platform={platform ?? "macos"} />}>
-      <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} theme={theme} />
+      <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />
     </PanelFrame>
   ),
 })));

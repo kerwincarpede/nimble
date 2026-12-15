@@ -297,17 +297,17 @@ pub struct Rules {
 fn lenient_rule<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     Ok(match serde_json::Value::deserialize(deserializer)? {
         serde_json::Value::String(rule) => rule,
-        _ => super::styles::NIMBLE.into(),
+        _ => super::styles::DEFAULT.into(),
     })
 }
 
 impl Default for Rules {
     fn default() -> Self {
         Self {
-            notched: super::styles::NIMBLE.into(),
-            builtin: super::styles::NIMBLE.into(),
-            external: super::styles::NIMBLE.into(),
-            ultrawide: super::styles::NIMBLE.into(),
+            notched: super::styles::DEFAULT.into(),
+            builtin: super::styles::DEFAULT.into(),
+            external: super::styles::DEFAULT.into(),
+            ultrawide: super::styles::DEFAULT.into(),
         }
     }
 }

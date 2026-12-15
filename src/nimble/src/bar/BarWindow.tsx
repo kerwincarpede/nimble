@@ -4,7 +4,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { HostContext, type Host } from "../app/platform";
 import { BarFace, type BarFaceActions } from "./BarFace";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barTabPlace, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barTabPlace, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
 import { useBenchNotch } from "./bench/useBenchNotch";
 import { useLayoutNotice } from "./notice/useLayoutNotice";
 import { stopDisplayAwake } from "./device/api";
@@ -45,6 +45,10 @@ function preloadPanel(id: BarPanelId) {
 
 const WIDGET_STOPS = ".bar-system-reading, .bar-ai-reading, .bar-device-widget, .bar-device-cup, .bar-bench-details";
 const FOCUS_STOPS = `nav .bar-slot, ${WIDGET_STOPS}`;
+
+function arrowsFree(active: Element | null) {
+  return !active || active === document.body || active.matches("[data-panel-trigger], .bar-panel-title");
+}
 
 export default function BarWindow() {
   return <Bar />;
@@ -113,6 +117,7 @@ function Bar() {
   const hovering = pointerSession === panelSession;
   const changingPanel = useRef(false);
   const leaveForHoverRef = useRef(() => {});
+  const pointerAtRef = useRef<(x: number, y: number) => void>(() => {});
   const cancelHoverRef = useRef(() => {});
   const openPanel = useRef(panel);
   const openedByHover = useRef(false);
@@ -156,7 +161,7 @@ function Bar() {
     if (openedByHover.current && openPanel.current) scheduleHover("close", HOVER_CLOSE_MS, closeOnLeave);
     else cancelHover();
   };
-  const hoverMoved = ({ target, clientX, clientY }: React.PointerEvent) => {
+  const hoverMoved = ({ target, clientX, clientY }: { target: EventTarget | null; clientX: number; clientY: number }) => {
     if (keyboard) return;
     if (target instanceof Element && target.closest(".bar-panel")) {
       cancelHover();
@@ -175,7 +180,15 @@ function Bar() {
   };
   useLayoutEffect(() => {
     openPanel.current = panel;
-    leaveForHoverRef.current = leaveForHover;
+    leaveForHoverRef.current = () => {
+      setPointerSession(undefined);
+      leaveForHover();
+    };
+    pointerAtRef.current = (x, y) => {
+      if (!hovering) setPointerSession(panelSession);
+      const target = document.elementFromPoint(x, y);
+      hoverMoved({ target, clientX: x, clientY: y });
+    };
     cancelHoverRef.current = cancelHover;
   });
   const pointerMoved = (event: React.PointerEvent) => {
@@ -248,6 +261,18 @@ function Bar() {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     if (!passing.current) void barRelease().catch(() => {});
   };
+  const switchPanel = (step: 1 | -1) => {
+    const triggers = Array.from(bar.current?.querySelectorAll<HTMLButtonElement>("button[data-panel-trigger]") ?? [])
+      .filter((button) => !button.closest("[inert]") && hoverPanel(button));
+    const current = panel && bar.current ? panelTriggerFor(bar.current, panel.id) : null;
+    const at = triggers.findIndex((button) => button === current);
+    if (at < 0 || triggers.length < 2) return;
+    const next = triggers[(at + step + triggers.length) % triggers.length];
+    const reading = hoverPanel(next);
+    if (!reading) return;
+    next.focus({ preventScroll: true });
+    togglePanel(reading.id, next);
+  };
   const onKeyDown = (event: globalThis.KeyboardEvent) => {
     if (!keyboard && !panel && !opening.current) return;
     if (event.key === "Escape") {
@@ -256,8 +281,14 @@ function Bar() {
       else leave();
       return;
     }
-    if (panel) return;
     const active = document.activeElement;
+    if (panel) {
+      if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && arrowsFree(active)) {
+        event.preventDefault();
+        switchPanel(event.key === "ArrowRight" ? 1 : -1);
+      }
+      return;
+    }
     const includeWidgets = event.key === "Tab" || Boolean(active?.matches(WIDGET_STOPS));
     const buttons = stops(includeWidgets);
     const index = buttons.findIndex((button) => button === active);
@@ -336,9 +367,11 @@ function Bar() {
 
   useEffect(() => {
     const left = getCurrentWindow().listen(BAR_POINTER_LEFT_EVENT, () => leaveForHoverRef.current());
+    const at = getCurrentWindow().listen<[number, number]>(BAR_POINTER_EVENT, ({ payload: [x, y] }) => pointerAtRef.current(x, y));
     return () => {
       cancelHoverRef.current();
       void left.then((unlisten) => unlisten()).catch(() => {});
+      void at.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
 

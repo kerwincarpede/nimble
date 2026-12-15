@@ -741,7 +741,10 @@ fn store_dark<R: Runtime>(app: &AppHandle<R>, dark: bool) {
         let running = {
             let mut inner = lock();
             inner.sent.clear();
-            inner.settings.color = inner.colours.for_appearance(is_dark()).to_owned();
+            let Inner {
+                colours, settings, ..
+            } = &mut *inner;
+            colours.paint(settings, is_dark());
             inner.running
         };
         if running {
@@ -1063,14 +1066,19 @@ fn native_color(settings: &HighlightSettings) -> Option<u32> {
     Some((b << 16) | (g << 8) | r)
 }
 
+/// The highlight's colour and opacity in each appearance: the Workspace
+/// bar theme's focus colour, drawn at the theme's focus opacity, where the
+/// theme gives one, else the highlight's own.
 #[derive(Default)]
 struct FocusColours {
-    light: String,
-    dark: String,
+    light: Option<String>,
+    dark: Option<String>,
+    strength: u8,
+    own: (String, u8),
 }
 
 impl FocusColours {
-    fn from_bar(bar: Option<Value>, fallback: &str) -> Self {
+    fn from_bar(bar: Option<Value>, settings: &HighlightSettings) -> Self {
         let theme = bar
             .and_then(|mut bar| bar.get_mut("theme").map(Value::take))
             .and_then(|value| {
@@ -1078,20 +1086,41 @@ impl FocusColours {
             })
             .unwrap_or_default();
         Self {
-            light: theme.accent(false).unwrap_or(fallback).to_owned(),
-            dark: theme.accent(true).unwrap_or(fallback).to_owned(),
+            light: theme.accent(false).map(str::to_owned),
+            dark: theme.accent(true).map(str::to_owned),
+            strength: theme.focus_strength(),
+            own: (settings.color.clone(), settings.opacity),
         }
     }
 
     fn for_appearance(&self, dark: bool) -> &str {
-        if dark { &self.dark } else { &self.light }
+        let themed = if dark { &self.dark } else { &self.light };
+        themed.as_deref().unwrap_or(&self.own.0)
+    }
+
+    fn opacity(&self, dark: bool) -> u8 {
+        let themed = if dark { &self.dark } else { &self.light };
+        let (_, own) = self.own;
+        if themed.is_some() {
+            // At most 100 × 100, so the share is at most 100.
+            #[allow(clippy::cast_possible_truncation)]
+            let share = ((u32::from(own) * u32::from(self.strength) + 50) / 100) as u8;
+            share.max(MIN_OPACITY)
+        } else {
+            own
+        }
+    }
+
+    fn paint(&self, settings: &mut HighlightSettings, dark: bool) {
+        settings.color = self.for_appearance(dark).to_owned();
+        settings.opacity = self.opacity(dark);
     }
 }
 
 fn apply<R: Runtime>(app: &AppHandle<R>) {
     let runtime = app.state::<crate::runtime::RuntimeState>();
     let mut settings = HighlightSettings::from_value(runtime.setting(SETTING));
-    let colours = FocusColours::from_bar(runtime.setting("bar"), &settings.color);
+    let colours = FocusColours::from_bar(runtime.setting("bar"), &settings);
     let watcher = platform::supported();
     // On GNOME Wayland Nimble's extension draws the highlight: no overlay
     // windows or layer surfaces there.
@@ -1100,7 +1129,7 @@ fn apply<R: Runtime>(app: &AppHandle<R>) {
         let mut inner = lock();
         let enabled = runs(settings.enabled, watcher || extension, inner.frames);
         let was = inner.running;
-        settings.color = colours.for_appearance(is_dark()).to_owned();
+        colours.paint(&mut settings, is_dark());
         inner.colours = colours;
         inner.settings = settings;
         inner.running = enabled;
@@ -1420,19 +1449,81 @@ pub fn highlight_request(request: HighlightRequest) -> Result<Value, String> {
 mod tests {
     use super::*;
 
+    fn own(color: &str, opacity: u8) -> HighlightSettings {
+        HighlightSettings {
+            color: color.into(),
+            opacity,
+            ..HighlightSettings::default()
+        }
+    }
+
+    fn painted(colours: &FocusColours, dark: bool) -> (String, u8) {
+        let mut settings = own("", 0);
+        colours.paint(&mut settings, dark);
+        (settings.color, settings.opacity)
+    }
+
     #[test]
     fn a_theme_overrides_focus_only_in_the_configured_appearance() {
         let colours = FocusColours::from_bar(
             Some(serde_json::json!({
                 "theme": {"dark": {"accent": "#73e5cf"}, "light": {"accent": "invalid"}}
             })),
-            "desk",
+            &own("desk", 80),
         );
-        assert_eq!(colours.for_appearance(true), "#73e5cf");
-        assert_eq!(colours.for_appearance(false), "desk");
+        assert_eq!(painted(&colours, true), ("#73e5cf".into(), 80));
+        assert_eq!(painted(&colours, false), ("desk".into(), 80));
         assert_eq!(
-            FocusColours::from_bar(None, "system").for_appearance(true),
-            "system"
+            painted(&FocusColours::from_bar(None, &own("system", 70)), true),
+            ("system".into(), 70)
+        );
+    }
+
+    #[test]
+    fn a_theme_s_focus_colour_draws_at_its_share_of_the_highlight_s_opacity() {
+        let bar = |theme: serde_json::Value| Some(serde_json::json!({ "theme": theme }));
+        let monolith = FocusColours::from_bar(
+            bar(serde_json::json!({"palettes": {"focus": "monolith"}})),
+            &own("accent", 100),
+        );
+        assert_eq!(
+            painted(&monolith, true),
+            ("#ecedef".into(), 90),
+            "the Original palette gives Monolith's ink at 90%"
+        );
+        assert_eq!(painted(&monolith, false), ("#0e1014".into(), 90));
+        let ember = FocusColours::from_bar(
+            bar(serde_json::json!({"palettes": {"focus": "ember"}})),
+            &own("accent", 80),
+        );
+        assert_eq!(painted(&ember, true), ("#f4a259".into(), 44), "80% × 55%");
+        let chosen = FocusColours::from_bar(
+            bar(serde_json::json!({
+                "palettes": {"focus": "ember", "ember": "Copper"},
+                "focusOpacity": {"ember": 40}
+            })),
+            &own("accent", 100),
+        );
+        let (colour, opacity) = painted(&chosen, true);
+        assert_ne!(colour, "#f4a259", "a palette gives its own accent");
+        assert_eq!(opacity, 40);
+        let faint = FocusColours::from_bar(
+            bar(serde_json::json!({"palettes": {"focus": "ember"}, "focusOpacity": {"ember": 0}})),
+            &own("accent", 15),
+        );
+        assert_eq!(
+            painted(&faint, true).1,
+            MIN_OPACITY,
+            "never fainter than the highlight's own least opacity"
+        );
+        let mut settings = own("#ff0000", 100);
+        settings.width = 1;
+        settings.enabled = true;
+        chosen.paint(&mut settings, true);
+        assert_eq!(
+            native_color(&settings),
+            None,
+            "a see-through highlight is never drawn as the system's solid border"
         );
     }
 

@@ -51,6 +51,7 @@ const STATE_CHANGED: &str = "bar://state-changed";
 const WING_FOLD: &str = "bar://wing-fold";
 const PARKED: &str = "bar://parked";
 const POINTER_LEFT: &str = "bar://pointer-left";
+const POINTER_AT: &str = "bar://pointer";
 const LAYOUT_CHANGED: &str = "bar://layout-changed";
 static WING_PRESENTATION: AtomicU64 = AtomicU64::new(0);
 static KEYABLE: AtomicBool = AtomicBool::new(false);
@@ -216,6 +217,7 @@ thread_local! {
     static FITTED: RefCell<BTreeMap<PanelId, f64>> = const { RefCell::new(BTreeMap::new()) };
     static HOVER: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
     static POINTER_WANTED: Cell<bool> = const { Cell::new(false) };
+    static UNDER_POINTER: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 const ABOVE_MENU_BAR: NSWindowLevel = NSStatusWindowLevel + 1;
@@ -798,7 +800,7 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
             .values()
             .any(|panel| (panel.shadow_room > 0.0 || !panel.parts.is_empty()) && panel.shown)
     });
-    POINTER_WANTED.set((MENU_BAR_HIDES.get() && !displays.is_empty()) || shadow_rooms);
+    POINTER_WANTED.set(!displays.is_empty() || shadow_rooms);
     refresh_pointer_watch();
     DISPLAYS.replace(displays);
     set_levels();
@@ -868,6 +870,7 @@ fn pointer_moved() {
     let location = NSEvent::mouseLocation();
     pass_clicks_below_row((location.x, location.y));
     watch_hover_panel((location.x, location.y));
+    report_pointer((location.x, location.y));
     if !MENU_BAR_HIDES.get() {
         return;
     }
@@ -1018,6 +1021,39 @@ fn watch_hover_panel(pointer: (f64, f64)) {
     });
     if !inside && let Some(app) = APP.get() {
         let _ = app.emit_to(label.as_str(), POINTER_LEFT, ());
+    }
+}
+
+/// WebKit sends pointer moves only to the key window, and the bar never
+/// becomes key, so it would not know the pointer is over a capsule. The bar
+/// under the pointer hears where it is; the one it left hears that it left.
+/// While a button is held, as when a window is dragged across the bar, the
+/// pointer counts as over no bar, so no panel opens mid-drag.
+fn report_pointer(pointer: (f64, f64)) {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let dragging = NSEvent::pressedMouseButtons() != 0;
+    let under = (!dragging)
+        .then(|| {
+            DESKTOP.with(|desktop| {
+                let desktop = desktop.try_borrow().ok()?;
+                desktop.panels.iter().find_map(|(label, panel)| {
+                    if !panel.shown || panel.fold.pending() {
+                        return None;
+                    }
+                    let frame = native(&panel.window)?.frame();
+                    layout::inside(to_frame(frame), pointer).map(|at| (label.clone(), at))
+                })
+            })
+        })
+        .flatten();
+    let before = UNDER_POINTER.replace(under.as_ref().map(|(label, _)| label.clone()));
+    if let Some(left) = before.filter(|label| under.as_ref().is_none_or(|(now, _)| now != label)) {
+        let _ = app.emit_to(left.as_str(), POINTER_LEFT, ());
+    }
+    if let Some((label, at)) = under {
+        let _ = app.emit_to(label.as_str(), POINTER_AT, at);
     }
 }
 

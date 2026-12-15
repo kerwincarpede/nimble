@@ -74,9 +74,6 @@
 .bar-preset[data-skin="monolith"] .bar-device-date { color: var(--bar-ink-muted); }
 .bar-preset[data-skin="monolith"] .bar-device-date + span { font-weight: 650; }
 
-.bar-preset[data-skin="monolith"] .bar-cap:has([aria-expanded="true"]) {
-  --monolith-edge: color-mix(in oklab, var(--bar-accent) 58%, transparent);
-}
 .bar-preset[data-skin="monolith"] .bar-system-reading .i,
 .bar-preset[data-skin="monolith"] .bar-device-volume .bar-device-icon {
   color: color-mix(in oklab, var(--bar-accent) 82%, var(--bar-ink));
@@ -86,10 +83,6 @@
 }
 .workspace-bar[data-skin="monolith"] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget) {
   border-radius: min(6px, var(--preset-radius));
-}
-.workspace-bar[data-skin="monolith"][data-hover] .bar-cap [data-panel-trigger]:not(.bar-workspace):hover,
-.workspace-bar[data-skin="monolith"] .bar-cap [data-panel-trigger]:not(.bar-workspace)[aria-expanded="true"] {
-  background: color-mix(in oklab, var(--bar-accent) 16%, transparent);
 }
 .bar-preset[data-skin="monolith"] .bar-device-clock[aria-expanded="true"] .bar-device-date + span {
   color: var(--bar-accent);
@@ -154,7 +147,7 @@
 .bar-preset[data-skin="ember"] {
   --preset-glass: var(--theme-surface);
   --ember-skew: -14deg;
-  --bar-size: 12px;
+  --bar-size: 13px;
   font-weight: 500;
 }
 .bar-preset[data-skin="ember"] .bar-preset-surface {
@@ -216,30 +209,15 @@
   color: var(--bar-on-accent);
   font-weight: 700;
 }
-.bar-preset[data-skin="ember"][data-hover] .bar-workspace:not([aria-current]):hover {
-  background: color-mix(in oklab, var(--bar-accent) 14%, transparent);
-  color: var(--bar-ink);
-}
+.bar-preset[data-skin="ember"][data-hover] .bar-workspace:not([aria-current]):hover { color: var(--bar-ink); }
 .bar-preset[data-skin="ember"] .bar-overflow { border: 1.5px solid color-mix(in oklab, var(--bar-accent) 60%, transparent); color: var(--bar-ink); }
 
-/* Each group's segment carries its colour as a 2 pt line along its foot:
-   system readings rust, device readings sage, AI amber; the clock's segment
-   is a shade lighter instead. On a side the line runs down its inner edge. */
 .bar-preset[data-skin="ember"] {
   --ember-rust: var(--theme-bad);
   --ember-sage: var(--theme-ok);
   --ember-amber: var(--bar-accent);
 }
 .bar-preset[data-skin="ember"] :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget) { position: relative; }
-.bar-preset[data-skin="ember"] .bar-preset-zone > :has(.bar-system-reading) { --ember-line: var(--ember-rust); }
-.bar-preset[data-skin="ember"] .bar-preset-zone > :has(:is(.bar-device-battery, .bar-device-volume, .bar-device-cup)) { --ember-line: var(--ember-sage); }
-.bar-preset[data-skin="ember"] .bar-preset-zone > :has(.bar-ai-reading) { --ember-line: var(--ember-amber); }
-.bar-preset[data-skin="ember"][data-finish="segments"] .bar-preset-zone > :is(:has(.bar-system-reading), :has(.bar-device-battery, .bar-device-volume, .bar-device-cup), :has(.bar-ai-reading))::before {
-  box-shadow: inset 0 -2px 0 var(--ember-line);
-}
-.bar-preset[data-skin="ember"][data-finish="segments"]:is([data-side="left"], [data-side="right"]) .bar-preset-zone > :is(:has(.bar-system-reading), :has(.bar-device-battery, .bar-device-volume, .bar-device-cup), :has(.bar-ai-reading))::before {
-  box-shadow: inset 2px 0 0 var(--ember-line);
-}
 .bar-preset[data-skin="ember"][data-finish="segments"] .bar-preset-zone > :has(.bar-device-clock)::before { background: var(--theme-segment-high); }
 /* Each reading's icon wears its colour. */
 .bar-preset[data-skin="ember"] .bar-system-cpu .i { color: var(--ember-rust); }
@@ -251,28 +229,9 @@
 }
 .bar-preset[data-skin="ember"] .bar-device-clock { font-weight: 650; }
 .bar-preset[data-skin="ember"] .bar-device-date { font-weight: 500; }
-.workspace-bar.bar-preset[data-skin="ember"] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):is(:hover, [aria-expanded="true"]) {
-  isolation: isolate;
+.workspace-bar.bar-preset[data-skin] .bar-slot:not([aria-current]):is(:hover, [aria-expanded="true"]),
+.workspace-bar.bar-preset[data-skin] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):is(:hover, [aria-expanded="true"]) {
   background: none;
-}
-.workspace-bar.bar-preset[data-skin="ember"][data-hover] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):hover::before,
-.workspace-bar.bar-preset[data-skin="ember"] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::before {
-  position: absolute;
-  z-index: -1;
-  opacity: 1;
-  inset: calc(50% - 10px) -2px;
-  border-radius: 3px;
-  background: color-mix(in oklab, var(--bar-accent) 22%, transparent);
-  transform: skewX(var(--ember-skew));
-  content: "";
-  pointer-events: none;
-}
-.workspace-bar.bar-preset[data-skin="ember"] .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget)[aria-expanded="true"]::before {
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--bar-accent) 65%, transparent);
-}
-.workspace-bar.bar-preset[data-skin="ember"].bar-rail .bar-cap :is(.bar-ai-reading, .bar-system-reading, .bar-device-widget):is(:hover, [aria-expanded="true"])::before {
-  inset: 0 4px;
-  transform: skewY(var(--ember-skew));
 }
 
 /* At the top of a notched display the Workspace segment breaks round the
@@ -329,6 +288,36 @@
 }
 .bar-theme-sleeve::before { right: 100%; background: radial-gradient(circle at bottom left, transparent 69%, #000 72%); }
 .bar-theme-sleeve::after { left: 100%; background: radial-gradient(circle at bottom right, transparent 69%, #000 72%); }
+/* A notch the bar draws at the top of a display without a camera, so the
+   bar lays out as on a notched MacBook: the camera housing, centred, in the
+   theme's notch colour, its bottom corners rounded and its top corners
+   flared into the edge like the real one's. */
+.bar-preset[data-skin="monolith"] { --theme-notch: #000; }
+.bar-preset[data-skin="ember"] { --theme-notch: #15100d; }
+@media (prefers-color-scheme: light) {
+  .bar-preset[data-skin="ember"] { --theme-notch: #1e140e; }
+}
+.bar-drawn-notch {
+  position: absolute;
+  top: 0;
+  left: calc(50% + var(--bar-camera-offset));
+  width: var(--bar-camera-width);
+  height: var(--notch-height);
+  border-radius: 0 0 10px 10px;
+  background: var(--theme-notch, #000);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.bar-drawn-notch::before,
+.bar-drawn-notch::after {
+  position: absolute;
+  top: 0;
+  width: 6px;
+  height: 6px;
+  content: "";
+}
+.bar-drawn-notch::before { right: 100%; background: radial-gradient(circle at bottom left, transparent 69%, var(--theme-notch, #000) 72%); }
+.bar-drawn-notch::after { left: 100%; background: radial-gradient(circle at bottom right, transparent 69%, var(--theme-notch, #000) 72%); }
 /* The capsules stop short of the sleeve, not just the camera. */
 .bar-preset[data-skin="monolith"][data-notch]:has(.bar-theme-sleeve) {
   --camera-clear: calc(var(--bar-camera-width) / 2 + var(--cam-pad, 8px) + var(--sleeve-slots, 3) * 30px + var(--sleeve-pad, 7px) + 16px);

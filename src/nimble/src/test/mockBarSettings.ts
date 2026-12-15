@@ -7,77 +7,52 @@ import type { WorkspaceSnapshot } from "../live-workspaces/api";
 
 export const CAPSULES: CapsuleId[] = ["frontApp", "workspaces", "cpu", "memory", "ai", "battery", "volume", "clock"];
 
-const NIMBLE_ROW = 46;
 const SHADOW_BELOW = 24;
-const NIMBLE_RAIL = 48;
-const NOTCH_TAB_WIDTH = 540;
-const FULL_ROW = 32;
+const GAP = 8;
+/** The notch a bar draws at the top of a display without one, as the backend's screens.rs sizes it. */
+const DRAWN_NOTCH = { width: 185, height: 32 };
 
 interface FakeStyle {
   summary: PresetSummary;
   zone: (id: CapsuleId) => CapsuleZone;
   look: Partial<StoredPreset>;
+  /** The bar's length and size at the top or bottom, and down a side. */
+  across: Pick<BarShape, "length" | "thickness" | "margin" | "radius" | "finish">;
+  down: Pick<BarShape, "length" | "thickness" | "margin" | "radius" | "finish">;
 }
 
 const shipped = (summary: Omit<PresetSummary, "source" | "placeable" | "fixedPosition">): PresetSummary =>
   ({ ...summary, source: "shipped", fixedPosition: false, placeable: Object.fromEntries(summary.positions.map((position) => [position, { ok: true }])) });
 
+const HOME_ZONE = (id: CapsuleId): CapsuleZone => id === "frontApp" || id === "ai" ? "start" : id === "workspaces" ? "centre" : "end";
+const THEME_CAPSULES: CapsuleId[] = ["frontApp", "workspaces", "cpu", "memory", "battery", "volume", "clock"];
+
+/** The themes as the backend's styles.rs ships them. */
 const STYLES: Record<string, FakeStyle> = {
-  nimble: {
+  monolith: {
     summary: shipped({
-      id: "nimble", name: "Nimble", blurb: "Glass and a black notch",
-      positions: ["top", "left", "right", "outer"], defaultPosition: "top",
-      defaultCapsules: ["frontApp", "workspaces", "cpu", "memory", "battery", "volume", "clock"],
+      id: "monolith", name: "Monolith", blurb: "Obsidian and smoked glass",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES,
     }),
-    zone: (id) => id === "frontApp" || id === "ai" ? "start" : id === "workspaces" ? "centre" : "end",
-    look: {},
+    zone: HOME_ZONE,
+    look: { skin: "monolith", theme: "glass", tint: 90, dividers: false },
+    across: { length: "floating", thickness: 30, margin: 4, radius: 9, finish: "plain" },
+    down: { length: "floating", thickness: 48, margin: 8, radius: 10, finish: "plain" },
   },
-  strip: {
+  ember: {
     summary: shipped({
-      id: "strip", name: "Strip", blurb: "A solid panel",
-      positions: ["top", "bottom"], defaultPosition: "top",
-      defaultCapsules: ["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
+      id: "ember", name: "Ember", blurb: "Warm slanted segments",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES,
     }),
-    zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : "end",
-    look: { tint: 100, ptint: 100, capR: 400, slot: 2200, slotH: 2000, slotR: 300, size: 1200, weight: 50000, dividers: false },
-  },
-  card: {
-    summary: shipped({
-      id: "card", name: "Card", blurb: "One floating glass card",
-      positions: ["top", "bottom"], defaultPosition: "top",
-      defaultCapsules: ["workspaces", "frontApp", "cpu", "memory", "battery", "volume", "clock"],
-    }),
-    zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : "end",
-    look: { theme: "glass", ink: "light", tint: 60, ptint: 70, shadow: 90, cur: "ring", capR: 1200, slotR: 800, size: 1300, weight: 50000, dividers: false },
-  },
-  islands: {
-    summary: shipped({
-      id: "islands", name: "Islands", blurb: "Three glass islands",
-      positions: ["top", "bottom"], defaultPosition: "top",
-      defaultCapsules: ["workspaces", "frontApp", "clock", "cpu", "memory", "volume"],
-    }),
-    zone: (id) => id === "workspaces" || id === "frontApp" ? "start" : id === "clock" ? "centre" : "end",
-    look: { theme: "glass", ink: "auto", tint: 20, ptint: 40, cur: "pill", curFill: "accent", capR: 1700, slot: 2400, slotH: 2400, slotR: 1200, size: 1300, weight: 55000, dividers: false },
-  },
-  pill: {
-    summary: shipped({
-      id: "pill", name: "Pill", blurb: "One small pill",
-      positions: ["top", "bottom"], defaultPosition: "top",
-      defaultCapsules: ["workspaces", "clock", "ai"],
-    }),
-    zone: () => "centre",
-    look: { theme: "glass", ink: "light", tint: 76, ptint: 70, shadow: 80, cur: "dot", capR: 1600, slot: 2100, slotH: 2800, slotR: 1000, size: 1300, weight: 60000, dividers: false, effects: "morph" },
-  },
-  rail: {
-    summary: shipped({
-      id: "rail", name: "Rail", blurb: "A column down one side",
-      positions: ["left", "right", "outer"], defaultPosition: "outer",
-      defaultCapsules: ["workspaces", "frontApp", "cpu", "memory", "volume", "clock"],
-    }),
-    zone: (id) => id === "workspaces" ? "start" : id === "frontApp" ? "centre" : "end",
-    look: { tint: 96, ptint: 100, size: 1200, dividers: false },
+    zone: HOME_ZONE,
+    look: { skin: "ember", theme: "black", tint: 100, dividers: false },
+    across: { length: "full", thickness: 28, margin: 1, radius: 0, finish: "segments" },
+    down: { length: "full", thickness: 44, margin: 1, radius: 0, finish: "segments" },
   },
 };
+
+/** Each theme's focus opacity unless the user chose, as palettes.rs gives it. */
+const FOCUS_OPACITY = { monolith: 90, ember: 55 };
 
 export interface FakeDisplay {
   id: string;
@@ -90,10 +65,9 @@ export interface FakeDisplay {
   builtIn?: boolean;
   kind: DisplayKind;
   own?: { preset: string; position?: BarPosition };
-  /** A Nimble layout saved before presets, which `own` reads as Nimble at the top. */
-  arrangement?: "full" | "centre-wing";
-  widgets?: FakeWidget[];
   shows?: Record<string, FakeWidget[]>;
+  /** The display draws a notch at the top, where it has none. */
+  drawnNotch?: boolean;
 }
 
 export interface FakeWidget {
@@ -115,6 +89,8 @@ export interface FakeBarSettings {
   menuBarAutoHide: boolean;
   topOnly: boolean;
   palettes?: BarSettingsStatus["palettes"];
+  /** The focus opacity the user chose for a theme. */
+  focusOpacity?: Partial<Record<"monolith" | "ember", number>>;
   layoutNotice: LayoutNoticeSettings;
   rules: Record<DisplayKind, { preset: string; position: BarPosition }>;
   displays: FakeDisplay[];
@@ -129,23 +105,21 @@ export interface FakeBarSettings {
 const TOP_ONLY = "This desktop shows the Workspace bar only at the top.";
 
 function fileStyle(file: FakePresetFile): FakeStyle {
+  const floating = { length: "floating", thickness: 32, margin: 8, radius: 12, finish: "plain" } as const;
   return {
     summary: {
       id: file.id, name: file.name, blurb: "", source: "file", positions: [file.position], defaultPosition: file.position,
-      defaultCapsules: STYLES.nimble.summary.defaultCapsules, placeable: { [file.position]: { ok: true } }, fixedPosition: true,
+      defaultCapsules: THEME_CAPSULES, placeable: { [file.position]: { ok: true } }, fixedPosition: true,
     },
-    zone: STYLES.nimble.zone,
+    zone: HOME_ZONE,
     look: { tint: 90, size: 1200 },
+    across: floating,
+    down: floating,
   };
 }
 
 function stylesOf(setup: FakeBarSettings): FakeStyle[] {
-  const themed = (["monolith", "ember"] as const).map((skin) => ({
-    ...STYLES.card,
-    summary: { ...STYLES.card.summary, id: skin, name: skin === "monolith" ? "Monolith" : "Ember" },
-    look: { skin },
-  }));
-  return [...Object.values(STYLES), ...themed, ...(setup.files ?? []).map(fileStyle)];
+  return [...Object.values(STYLES), ...(setup.files ?? []).map(fileStyle)];
 }
 
 function styleOf(setup: FakeBarSettings, id: string): FakeStyle | undefined {
@@ -153,19 +127,20 @@ function styleOf(setup: FakeBarSettings, id: string): FakeStyle | undefined {
 }
 
 const DEFAULT_RULES: FakeBarSettings["rules"] = {
-  notched: { preset: "nimble", position: "top" },
-  builtin: { preset: "nimble", position: "top" },
-  external: { preset: "nimble", position: "top" },
-  ultrawide: { preset: "nimble", position: "top" },
+  notched: { preset: "monolith", position: "top" },
+  builtin: { preset: "monolith", position: "top" },
+  external: { preset: "monolith", position: "top" },
+  ultrawide: { preset: "monolith", position: "top" },
 };
 
 const OWNER_CAPSULES: CapsuleId[] = ["cpu", "workspaces", "frontApp", "memory", "ai", "battery", "volume", "clock"];
 
+/** The owner's MacBook after Nimble upgraded its settings: Nimble's layout and capsules carried to Monolith. */
 export const MACBOOK: FakeDisplay = {
   id: "37D8832A", name: "Built-in Retina Display", size: [1512, 982], origin: [0, 0],
   notch: { width: 185, height: 38 }, main: true, builtIn: true, kind: "notched",
-  own: { preset: "nimble", position: "top" },
-  widgets: OWNER_CAPSULES.map((id) => ({ id, enabled: true })),
+  own: { preset: "monolith", position: "top" },
+  shows: { monolith: OWNER_CAPSULES.map((id) => ({ id, enabled: true })) },
 };
 
 export const HISENSE: FakeDisplay = {
@@ -174,7 +149,7 @@ export const HISENSE: FakeDisplay = {
 
 export const STUDIO: FakeDisplay = {
   id: "6D2A0F11", name: "Studio Display", size: [2560, 1440], origin: [-2560, -200], kind: "external",
-  own: { preset: "rail", position: "outer" },
+  own: { preset: "monolith", position: "outer" },
 };
 
 export function ownerSetup(): FakeBarSettings {
@@ -191,14 +166,18 @@ export function threeDisplaySetup(): FakeBarSettings {
 
 export function topOnlySetup(): FakeBarSettings {
   const laptop: FakeDisplay = { id: "eDP-1", name: "Built-in display", size: [1920, 1200], origin: [0, 0], main: true, builtIn: true, kind: "builtin" };
-  const monitor: FakeDisplay = { ...HISENSE, id: "HDMI-1", own: { preset: "rail", position: "left" } };
+  const monitor: FakeDisplay = { ...HISENSE, id: "HDMI-1", own: { preset: "monolith", position: "left" } };
   return { ...ownerSetup(), menuBarAutoHide: false, topOnly: true, displays: [laptop, monitor] };
+}
+
+function offers(style: FakeStyle, position: BarPosition): boolean {
+  return style.summary.positions.includes(position);
 }
 
 function chosen(setup: FakeBarSettings, display: FakeDisplay) {
   const choice = display.own ?? setup.rules[display.kind];
-  const style = styleOf(setup, choice.preset) ?? STYLES.nimble;
-  const position = choice.position && style.summary.positions.includes(choice.position) ? choice.position : style.summary.defaultPosition;
+  const style = styleOf(setup, choice.preset) ?? STYLES.monolith;
+  const position = choice.position && offers(style, choice.position) ? choice.position : style.summary.defaultPosition;
   return { style, position };
 }
 
@@ -218,107 +197,92 @@ function withAi(list: FakeWidget[], aiConfigured: boolean): FakeWidget[] {
 
 const ZONES: CapsuleZone[] = ["start", "centre", "end"];
 
-function zonesOf(style: FakeStyle, notched: boolean, side: BarSide): CapsuleZone[] {
-  const clear = ["strip", "card", "islands"].includes(style.summary.id);
-  return clear && notched && side === "top" ? ["start", "end"] : ZONES;
+/** The camera the bar lays out round at the top of `display`: its own notch, or the one it draws. */
+function cameraOf(display: FakeDisplay, side: BarSide): { width: number; height: number } | undefined {
+  if (side !== "top") return undefined;
+  return display.notch ?? (display.drawnNotch ? DRAWN_NOTCH : undefined);
 }
 
-function zonesFor(style: FakeStyle, zones: CapsuleZone[], id: CapsuleId, notched: boolean): CapsuleZone[] {
-  return zones.filter((zone) => zone !== "centre" || style.summary.id !== "nimble" || !notched || id === "workspaces");
+function zonesOf(atCamera: boolean): CapsuleZone[] {
+  return atCamera ? ["start", "end"] : ZONES;
 }
 
 function listFor(display: FakeDisplay | undefined, preset: string): FakeWidget[] | undefined {
-  return preset === "nimble" ? display?.widgets : display?.shows?.[preset];
+  return display?.shows?.[preset];
 }
 
 function withList(display: FakeDisplay, preset: string, list: FakeWidget[] | undefined): FakeDisplay {
-  if (preset === "nimble") return { ...display, widgets: list };
   const shows = { ...display.shows };
   if (list) shows[preset] = list;
   else delete shows[preset];
   return { ...display, shows };
 }
 
-function whatShows(display: FakeDisplay | undefined, style: FakeStyle, place: { notched: boolean; side: BarSide }, capsules: CapsuleId[] = CAPSULES, aiConfigured = false): FakeWhatShows[] {
+function whatShows(display: FakeDisplay | undefined, style: FakeStyle, atCamera: boolean, capsules: CapsuleId[] = CAPSULES, aiConfigured = false): FakeWhatShows[] {
   const own: FakeWidget[] = listFor(display, style.summary.id) ?? style.summary.defaultCapsules.map((id) => ({ id, enabled: true }));
   const listed = withAi(own, aiConfigured).filter(({ id }) => capsules.includes(id));
   const rest: FakeWidget[] = capsules.filter((id) => !listed.some((entry) => entry.id === id))
     .map((id) => ({ id, enabled: style.summary.defaultCapsules.includes(id) }));
-  const zones = zonesOf(style, place.notched, place.side);
+  const zones = zonesOf(atCamera);
   const rows = [...listed, ...rest].map(({ id, enabled, zone }): FakeWhatShows => {
-    const allowed = zonesFor(style, zones, id, place.notched);
     const preferred = zone ?? style.zone(id);
-    const resolved = allowed.includes(preferred) ? preferred : allowed.includes(style.zone(id)) ? style.zone(id) : "end";
-    return { id, enabled, zone: resolved, zones: allowed };
+    // As the backend does: nothing under a camera, so the middle leads the end.
+    const resolved = zones.includes(preferred) ? preferred : zones.includes(style.zone(id)) ? style.zone(id) : "end";
+    return { id, enabled, zone: resolved, zones };
   });
   return zones.flatMap((zone) => rows.filter((row) => row.zone === zone));
 }
 
-function barDisplay(display: FakeDisplay, style: FakeStyle, shows: FakeWhatShows[], extra: Partial<BarDisplay>): BarDisplay {
-  const notch = display.notch ?? { width: 0, height: 0 };
+function barDisplay(display: FakeDisplay, style: FakeStyle, shows: FakeWhatShows[], camera: { width: number; height: number } | undefined, extra: Partial<BarDisplay>): BarDisplay {
+  const drawn = !display.notch && !!camera;
   return {
-    id: display.id, notchWidth: notch.width, notchHeight: notch.height, notchOffset: 0, layout: "capsules",
+    id: display.id, notchWidth: camera?.width ?? 0, notchHeight: camera?.height ?? 0, notchOffset: 0, layout: "capsules",
     narrow: display.size[0] < 1500, widgets: shows.map(({ id, enabled }) => ({ id, enabled })),
-    preset: { ...storedPreset(DEFAULT_PRESET), ...style.look }, barPreset: style.summary.id, ...extra,
+    preset: { ...storedPreset(DEFAULT_PRESET), ...style.look }, barPreset: style.summary.id,
+    ...(drawn ? { drawnNotch: true } : {}), ...extra,
   };
 }
 
-const FLOATING: Record<string, Pick<BarShape, "length" | "thickness" | "margin" | "radius" | "align">> = {
-  card: { length: "floating", thickness: 36, margin: 8, radius: 12, align: "centre" },
-  islands: { length: "islands", thickness: 34, margin: 8, radius: 17, align: "centre" },
-  pill: { length: "fit", thickness: 32, margin: 6, radius: 16, align: "centre" },
-};
-
-function shape(side: BarSide, thickness: number, shows: WhatShows[], floating?: (typeof FLOATING)[string], notched = false): BarShape {
+function shape(side: BarSide, size: FakeStyle["across"], shows: WhatShows[], camera?: { height: number }): BarShape {
   const zone = (name: CapsuleZone) => shows.filter((entry) => entry.enabled && entry.zone === name).map(({ id }) => id);
-  // As the backend does: nothing under a camera, so the middle leads the end.
-  const atCamera = notched && side === "top";
-  // A pill wraps the camera: its first half to the left, the rest to the right.
-  const left = Math.min(zone("centre").length, Math.max(1, Math.floor(zone("centre").length / 2)));
-  const pill = atCamera && floating?.length === "fit";
+  const full = size.length === "full";
   return {
-    side, length: "full", thickness, margin: 0, radius: 0, align: "start", finish: "plain", ...floating,
-    start: pill ? [...zone("start"), ...zone("centre").slice(0, left)] : zone("start"),
-    centre: atCamera ? [] : zone("centre"),
-    end: pill ? [...zone("centre").slice(left), ...zone("end")] : atCamera ? [...zone("centre"), ...zone("end")] : zone("end"),
+    side, ...size, align: "centre",
+    thickness: full && camera ? Math.max(size.thickness, camera.height) : size.thickness,
+    margin: full ? 0 : size.margin,
+    radius: full ? 0 : size.radius,
+    finish: full ? size.finish : "plain",
+    start: zone("start"),
+    centre: zone("centre"),
+    end: zone("end"),
   };
 }
 
 export function barsFor(setup: FakeBarSettings, display: FakeDisplay, presetId: string, position: BarPosition): BarPreview[] {
-  const chosen = styleOf(setup, presetId) ?? STYLES.nimble;
-  const style = setup.topOnly && !chosen.summary.positions.includes("top") ? STYLES.nimble : chosen;
-  const side = sideOf(setup, display, position);
-  const notched = !!display.notch;
-  const shows = whatShows(display, style, { notched, side }, setup.capsules, setup.aiConfigured);
+  const style = styleOf(setup, presetId) ?? STYLES.monolith;
+  const side = sideOf(setup, display, offers(style, position) ? position : style.summary.defaultPosition);
+  const camera = cameraOf(display, side);
+  const shows = whatShows(display, style, !!camera, setup.capsules, setup.aiConfigured);
   const [width, height] = display.size;
-  const top = Math.max(NIMBLE_ROW, display.notch?.height ?? 0);
-  const make = (frame: BarPreview["frame"], extra: Partial<BarDisplay>): BarPreview => ({ frame, display: barDisplay(display, style, shows, extra) });
-  if (style.summary.id === "nimble") {
-    if (side === "left" || side === "right") {
-      return [
-        make([side === "left" ? 0 : width - NIMBLE_RAIL, 0, NIMBLE_RAIL, height], { layout: side === "left" ? "rail-left" : "rail-right" }),
-        make([(width - NOTCH_TAB_WIDTH) / 2, 0, NOTCH_TAB_WIDTH, top], { layout: "notch-tab" }),
-      ];
-    }
-    return [make([0, 0, width, top + SHADOW_BELOW], { layout: "capsules" })];
-  }
-  const floating = FLOATING[style.summary.id];
-  if (floating) {
-    const room = floating.margin + floating.thickness;
-    if (side === "bottom") {
-      return [make([0, height - room - SHADOW_BELOW, width, room + SHADOW_BELOW], { layout: "bottom", shape: shape("bottom", floating.thickness, shows, floating) })];
-    }
-    return [make([0, 0, width, room + floating.margin + SHADOW_BELOW], { layout: "capsules", shape: shape("top", floating.thickness, shows, floating, notched) })];
-  }
-  const thickness = style.summary.id === "rail" ? 44 : style.summary.source === "file" ? 32 : 28;
+  const make = (frame: BarPreview["frame"], extra: Partial<BarDisplay>): BarPreview => ({ frame, display: barDisplay(display, style, shows, camera, extra) });
   if (side === "left" || side === "right") {
-    return [make([side === "left" ? 0 : width - thickness, 0, thickness, height], { layout: side === "left" ? "rail-left" : "rail-right", shape: shape(side, thickness, shows) })];
+    const { thickness, margin, length } = style.down;
+    const inset = length === "full" ? 0 : margin;
+    const x = side === "left" ? inset : width - inset - thickness;
+    return [make([x, inset, thickness, height - 2 * inset], { layout: side === "left" ? "rail-left" : "rail-right", shape: shape(side, style.down, shows) })];
   }
+  const { thickness, margin, length } = style.across;
+  const full = length === "full";
   if (side === "bottom") {
-    return [make([0, height - thickness - SHADOW_BELOW, width, thickness + SHADOW_BELOW], { layout: "bottom", shape: shape("bottom", thickness, shows) })];
+    const row = full ? thickness : margin + thickness + GAP;
+    return [make([0, height - row - SHADOW_BELOW, width, row + SHADOW_BELOW], { layout: "bottom", shape: shape("bottom", style.across, shows) })];
   }
-  const row = Math.max(FULL_ROW, display.notch?.height ?? 0);
-  return [make([0, 0, width, row], { layout: "full", shape: shape("top", Math.max(thickness, display.notch?.height ?? 0), shows, undefined, notched) })];
+  if (full) {
+    const row = Math.max(thickness, camera?.height ?? 0);
+    return [make([0, 0, width, row], { layout: "full", shape: shape("top", style.across, shows, camera) })];
+  }
+  const row = Math.max(margin + thickness + GAP, camera?.height ?? 0);
+  return [make([0, 0, width, row + SHADOW_BELOW], { layout: "capsules", shape: shape("top", style.across, shows, camera) })];
 }
 
 export type FakeDisplayStatus = BarDisplayStatus & { zones: CapsuleZone[]; whatShows: FakeWhatShows[] };
@@ -326,28 +290,26 @@ export type FakeDisplayStatus = BarDisplayStatus & { zones: CapsuleZone[]; whatS
 function displayStatus(setup: FakeBarSettings, display: FakeDisplay): FakeDisplayStatus {
   const { style, position } = chosen(setup, display);
   const side = sideOf(setup, display, position);
-  const place = { notched: !!display.notch, side: setup.topOnly ? "top" as const : side };
-  const shows = whatShows(display, style, place, setup.capsules, setup.aiConfigured);
+  const atCamera = !!cameraOf(display, side);
+  const shows = whatShows(display, style, atCamera, setup.capsules, setup.aiConfigured);
   const placed = (rows: FakeWhatShows[]) => rows.filter((entry) => entry.enabled).map(({ id, zone }) => `${id}:${zone}`).join();
   const enabled = placed(shows);
-  const defaults = placed(whatShows(undefined, style, place, setup.capsules, setup.aiConfigured));
+  const defaults = placed(whatShows(undefined, style, atCamera, setup.capsules, setup.aiConfigured));
   const rule = setup.rules[display.kind];
-  const lands = setup.topOnly ? (style.summary.positions.includes("top") ? style.summary.name : "Nimble") : null;
+  const lands = setup.topOnly ? (style.summary.positions.includes("top") ? style.summary.name : "Monolith") : null;
   return {
     id: display.id, name: display.name, notched: !!display.notch, main: !!display.main, builtIn: !!display.builtIn,
     size: display.size, kind: display.kind,
     own: display.own,
-    using: { preset: style.summary.id, position, side, explicit: !!display.own, ...(display.arrangement && { arrangement: display.arrangement }) },
+    using: { preset: style.summary.id, position, side, explicit: !!display.own },
     defaultChoice: rule,
-    zones: zonesOf(style, place.notched, place.side),
+    zones: zonesOf(atCamera),
     whatShows: shows,
     whatShowsDiffers: !!listFor(display, style.summary.id) && enabled !== defaults,
     fallback: lands && position !== "top" ? `This desktop shows the Workspace bar only at the top, so this display uses ${lands} at the top.` : undefined,
     bars: barsFor(setup, display, style.summary.id, position),
-    previews: Object.fromEntries(stylesOf(setup).map(({ summary }) => [
-      summary.id,
-      barsFor(setup, display, summary.id, summary.positions.includes(position) ? position : summary.defaultPosition),
-    ])),
+    previews: Object.fromEntries(stylesOf(setup).map(({ summary }) => [summary.id, barsFor(setup, display, summary.id, position)])),
+    drawnNotch: !display.notch && !!display.drawnNotch,
   };
 }
 
@@ -358,6 +320,7 @@ export function barStatus(setup: FakeBarSettings): FakeBarStatus {
     enabled: setup.enabled,
     menuBarAutoHide: setup.menuBarAutoHide,
     palettes: setup.palettes,
+    focusOpacity: { ...FOCUS_OPACITY, ...setup.focusOpacity },
     layoutNotice: setup.layoutNotice,
     topOnly: setup.topOnly,
     presets: stylesOf(setup).map(({ summary }) => setup.topOnly ? {
@@ -375,23 +338,23 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
   let next = { ...setup };
   if (request.enabled !== undefined) next.enabled = request.enabled;
   if (request.palette) next.palettes = { monolith: "", ember: "", ...setup.palettes, [request.palette.skin]: request.palette.name, focus: request.palette.skin };
+  if (request.focusOpacity) next.focusOpacity = { ...setup.focusOpacity, [request.focusOpacity.skin]: Math.round(request.focusOpacity.opacity) };
   if (request.layoutNotice) next.layoutNotice = request.layoutNotice;
   if (request.forget) next.kept = next.kept.filter((id) => id !== request.forget);
   const change = (id: string, edit: (display: FakeDisplay) => FakeDisplay) => {
     next = { ...next, displays: next.displays.map((display) => display.id === id ? edit(display) : display) };
   };
   if (request.display) {
-    const { id, preset, position, layout, widgets, resetWidgets } = request.display;
+    const { id, preset, position, widgets, resetWidgets, drawnNotch } = request.display;
     change(id, (display) => {
       let edited = { ...display };
-      if (preset !== undefined || position !== undefined) edited = { ...edited, arrangement: undefined };
       if (preset === "") edited = { ...edited, own: undefined };
       else if (preset !== undefined) edited = { ...edited, own: { preset } };
       if (position !== undefined) edited = { ...edited, own: { preset: edited.own?.preset ?? chosen(next, edited).style.summary.id, position } };
-      if (layout) edited = { ...edited, own: { preset: "nimble", position: "top" }, arrangement: layout };
       const using = chosen(next, edited).style.summary.id;
       if (widgets) edited = withList(edited, using, widgets);
       if (resetWidgets) edited = withList(edited, using, undefined);
+      if (drawnNotch !== undefined && !edited.notch) edited = { ...edited, drawnNotch };
       return edited;
     });
   }
@@ -400,7 +363,7 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
     if (display) {
       const { style, position } = chosen(next, display);
       next = { ...next, rules: { ...next.rules, [display.kind]: { preset: style.summary.id, position } } };
-      change(display.id, (entry) => ({ ...entry, own: undefined, arrangement: undefined }));
+      change(display.id, (entry) => ({ ...entry, own: undefined }));
     }
   }
   return next;

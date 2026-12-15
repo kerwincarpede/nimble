@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Fader, Switch } from "../../app/controls";
+import Dialog from "../../app/Dialog";
 import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../../bar/api";
-import { Card } from "../PageParts";
+import { SidePart } from "./SidePart";
 
 const NOTICE_STYLES: { value: LayoutNoticeStyle; label: string; text: string }[] = [
   { value: "drop", label: "Drop", text: "A small tab drops from the notch with the new layout’s name." },
@@ -53,24 +54,33 @@ function StaysFor({ value, onChange }: { value: number; onChange: (stayMs: numbe
 
 export default function LayoutChanges({ value, onChange }: { value: LayoutNoticeSettings; onChange: (next: LayoutNoticeSettings) => void }) {
   const group = useId();
+  const [open, setOpen] = useState(false);
+  const style = NOTICE_STYLES.find((entry) => entry.value === value.style) ?? NOTICE_STYLES[0];
   return (
-    <Card id="ws-bar-notice" title="Layout changes" note="Every display" className="bp-notice"
-      tools={<Switch label="Show layout changes" checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />}>
-      <div className="bp-notice-body" hidden={!value.enabled}>
-        <fieldset className="ln-choices" role="radiogroup" aria-label="Style">
-          <legend className="visually-hidden">Style</legend>
-          {NOTICE_STYLES.map((style) => <label key={style.value} className="ln-choice">
-            <NoticePicture style={style.value} />
-            <span><input type="radio" name={group} aria-label={style.label} checked={value.style === style.value}
-              onChange={() => onChange({ ...value, style: style.value })} />{style.label}</span>
-          </label>)}
-        </fieldset>
-        <StaysFor value={value.stayMs} onChange={(stayMs) => onChange({ ...value, stayMs })} />
-      </div>
-      <p className="bp-foot">
-        {value.enabled ? <><span>{NOTICE_STYLES.find((style) => style.value === value.style)?.text}</span> Shows on a bar at the top or bottom, not on one down the side.</>
-          : "Show the new layout at the notch when a Workspace changes layout."}
-      </p>
-    </Card>
+    <>
+      <SidePart id="ws-bar-notice" title="Layout changes" note="Every display"
+        tools={<Switch label="Show layout changes" checked={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} />}>
+        <div className="bp-notice-row">
+          <NoticePicture style={value.style} />
+          <p>{value.enabled ? <><b>{style.label}</b> · stays {(value.stayMs / 1000).toFixed(1)} s</> : "Off. Show the new layout at the notch when a Workspace changes layout."}</p>
+          <button type="button" className="btn sm" aria-haspopup="dialog" disabled={!value.enabled} onClick={() => setOpen(true)}>Change…</button>
+        </div>
+      </SidePart>
+      {open && <Dialog eyebrow="Workspace bar" title="Layout changes" className="ws-dialogue bp-notice-dialog" onClose={() => setOpen(false)}
+        footer={<button type="button" className="btn ink" onClick={() => setOpen(false)}>Done</button>}>
+        <div className="dlg-body bp-notice">
+          <fieldset className="ln-choices" role="radiogroup" aria-label="Style">
+            <legend className="visually-hidden">Style</legend>
+            {NOTICE_STYLES.map((entry) => <label key={entry.value} className="ln-choice">
+              <NoticePicture style={entry.value} />
+              <span><input type="radio" name={group} aria-label={entry.label} checked={value.style === entry.value}
+                onChange={() => onChange({ ...value, style: entry.value })} />{entry.label}</span>
+            </label>)}
+          </fieldset>
+          <StaysFor value={value.stayMs} onChange={(stayMs) => onChange({ ...value, stayMs })} />
+          <p className="bp-foot">{style.text} Shows on a bar at the top or bottom, not on one down the side.</p>
+        </div>
+      </Dialog>}
+    </>
   );
 }
