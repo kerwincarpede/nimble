@@ -21,6 +21,7 @@ use self::server::{Connected, View, with_connection};
 use super::layout::{self, Frame, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
+use super::placement::{Room, switching_frame};
 use super::registry::{
     PanelState, State, combine, commit_detail, keyboard_sibling, label_for, pass_start,
     reservations,
@@ -620,7 +621,7 @@ pub(super) fn openable(
     app: &AppHandle,
     label: &str,
     id: PanelId,
-) -> Result<(layout::Layout, u64, usize), String> {
+) -> Result<(Room, u64, usize, bool), String> {
     let state = app.state::<State>();
     let registry = state.registry.lock().unwrap();
     let panel = registry
@@ -635,9 +636,10 @@ pub(super) fn openable(
         return Err("Turn on the AI usage widget on the Workspace bar page first.".into());
     }
     Ok((
-        layout::Layout::from_name(panel.display.layout).unwrap_or(layout::Layout::Full),
+        Room::of(&panel.display),
         registry.revision + 1,
         workspace_rows(&registry),
+        registry.details.get(label).is_some(),
     ))
 }
 
@@ -654,7 +656,7 @@ pub(super) fn send_readings(app: &AppHandle, label: &str, id: PanelId) {
 }
 
 fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
-    let (layout, session, rows) = openable(app, label, id)?;
+    let (room, session, rows, switching) = openable(app, label, id)?;
     let state = app.state::<State>();
     let others: BTreeSet<String> = {
         let registry = state.registry.lock().unwrap();
@@ -680,12 +682,16 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
         let (frame, detail) = super::placement::detail_frame(
             bar.closed?,
             bar.visible?,
-            layout,
+            room,
             id,
             session,
             rows,
             fitted,
         );
+        let frame = match bar.frame {
+            Some(current) if room.island && switching => switching_frame(current, frame),
+            _ => frame,
+        };
         bar.card_start = None;
         move_bar(bar, frame, Some(&detail));
         Some(detail)
@@ -842,7 +848,7 @@ pub(super) fn fit_detail(
     let label = label.to_owned();
     on_main(app, move || {
         let state = handle.state::<State>();
-        let (layout, open, rows) = {
+        let (room, open, rows) = {
             let registry = state.registry.lock().unwrap();
             let (Some(open), Some(panel)) = (
                 registry.details.get_session(&label, session).cloned(),
@@ -850,11 +856,7 @@ pub(super) fn fit_detail(
             ) else {
                 return;
             };
-            (
-                layout::Layout::from_name(panel.display.layout).unwrap_or(layout::Layout::Full),
-                open,
-                workspace_rows(&registry),
-            )
+            (Room::of(&panel.display), open, workspace_rows(&registry))
         };
         lock(&FITTED).insert(open.id, height);
         let detail = desktop(|desktop| {
@@ -862,7 +864,7 @@ pub(super) fn fit_detail(
             let (frame, detail) = super::placement::detail_frame(
                 bar.closed?,
                 bar.visible?,
-                layout,
+                room,
                 open.id,
                 open.session,
                 rows,
@@ -873,7 +875,18 @@ pub(super) fn fit_detail(
                 overview: open.overview.clone(),
                 ..detail
             };
+            // An island shrinks once its morph settles and the page fits it
+            // again; a growing fit keeps the old details' room until then.
+            let frame = match bar.frame {
+                Some(current) if room.island && detail.height > open.height => {
+                    switching_frame(current, frame)
+                }
+                _ => frame,
+            };
             if detail == open {
+                if room.island {
+                    move_bar(bar, frame, Some(&detail));
+                }
                 return None;
             }
             move_bar(bar, frame, Some(&detail));

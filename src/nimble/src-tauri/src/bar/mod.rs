@@ -1,5 +1,5 @@
 pub(crate) mod ai_usage;
-#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+#[cfg(any(test, target_os = "windows", target_os = "linux", target_os = "macos"))]
 mod appbar;
 pub(crate) mod bar_presets;
 pub(crate) mod bench;

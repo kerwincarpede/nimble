@@ -29,6 +29,7 @@ use tauri::{
     AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
+use super::appbar::{self, ScreenRect};
 use super::bench::BenchProgress;
 use super::edge;
 use super::layout::{self, Frame, Layout, Reservation};
@@ -36,7 +37,7 @@ use super::notice::LayoutNotice;
 use super::overview::Overview;
 use super::panels::{OpenPanel, PanelId};
 use super::park::{Labels, MAX_PARKED, Monitoring, PARK_TTL, ParkedPool};
-use super::placement;
+use super::placement::{self, Room};
 use super::registry::{
     PanelState, State, commit_detail, display_label_is_bar, keyboard_sibling, label_for,
     pass_start, reservations,
@@ -171,9 +172,18 @@ struct Panel {
     /// the window's left edge, or its top edge on a rail; a click beside
     /// them passes through. Empty when the whole row takes clicks.
     parts: Vec<(f64, f64)>,
+    /// An island's open details, and where the page drew them, so a click
+    /// beside them passes through as it does beside the row.
+    island: Option<Island>,
     bench_expanded: bool,
     notice_expanded: bool,
     original_class: Option<&'static objc2::runtime::AnyClass>,
+}
+
+struct Island {
+    layout: Layout,
+    detail: OpenPanel,
+    start: Option<f64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -726,6 +736,9 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
                 || panel.visible_frame != Some(visible)
                 || panel.wing_limit != wing_limit;
             let detail_closed = (changed || geometry_changed) && forget_detail(app, &label);
+            if detail_closed {
+                panel.island = None;
+            }
             if detail_closed && shown {
                 backend.stop_click_away(&label);
                 give_back(app, &label);
@@ -829,7 +842,7 @@ fn refresh_pointer_watch() {
             desktop
                 .panels
                 .values()
-                .any(|panel| panel.notice_expanded && panel.shown)
+                .any(|panel| (panel.notice_expanded || panel.island.is_some()) && panel.shown)
         })
     });
     let watch = POINTER_WANTED.get() || HOVER.with_borrow(Option::is_some) || notice;
@@ -1067,7 +1080,10 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
             return;
         };
         for panel in desktop.panels.values() {
-            if (panel.shadow_room <= 0.0 && !panel.notice_expanded && panel.parts.is_empty())
+            if (panel.shadow_room <= 0.0
+                && !panel.notice_expanded
+                && panel.parts.is_empty()
+                && panel.island.is_none())
                 || !panel.shown
                 || panel.fold.pending()
             {
@@ -1080,10 +1096,44 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
             let resting = panel.closed_frame == Some(frame);
             let pass = room_below_row(panel, frame)
                 .is_some_and(|room| layout::in_shadow_room(to_frame(frame), room, pointer))
-                || (resting && layout::beside_parts(to_frame(frame), &panel.parts, pointer));
+                || (resting && layout::beside_parts(to_frame(frame), &panel.parts, pointer))
+                || (!resting && beside_island(panel, frame, pointer));
             backend.set_click_through(panel, pass);
         }
     });
+}
+
+/// Whether the pointer is over an island's grown window but on none of what
+/// it draws: beside the row's parts, or beside the details hanging from it,
+/// with the same room round them that Windows and X11 keep.
+fn beside_island(panel: &Panel, frame: NSRect, pointer: (f64, f64)) -> bool {
+    let (Some(island), Some(closed)) = (panel.island.as_ref(), panel.closed_frame) else {
+        return false;
+    };
+    let Some((x, y)) = layout::inside(to_frame(frame), pointer) else {
+        return false;
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |value: f64| value.round() as i32;
+    let local = |rect: NSRect| ScreenRect {
+        left: 0,
+        top: 0,
+        right: px(rect.size.width),
+        bottom: px(rect.size.height),
+    };
+    let Some(hits) = appbar::hit_rects(
+        island.layout,
+        local(frame),
+        local(closed),
+        1.0,
+        Some(&island.detail),
+        island.start,
+        false,
+    ) else {
+        return false;
+    };
+    let hits = appbar::part_hits(hits, &panel.parts, 1.0, island.layout.is_rail());
+    appbar::misses(&hits, (px(x.floor()), px(y.floor())))
 }
 
 fn set_levels() {
@@ -1231,6 +1281,7 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
             shown: false,
             shadow_room: 0.0,
             parts: Vec::new(),
+            island: None,
             bench_expanded: false,
             notice_expanded: false,
             original_class,
@@ -1529,7 +1580,7 @@ pub(super) fn open_detail(
 
 fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
     let state = app.state::<State>();
-    let (layout, session, row_count) = {
+    let (room, session, row_count, switching) = {
         let registry = state.registry.lock().unwrap();
         let panel = registry
             .panels
@@ -1550,9 +1601,10 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
             .collect::<BTreeSet<_>>()
             .len();
         (
-            Layout::from_name(panel.display.layout).unwrap_or(Layout::Full),
+            Room::of(&panel.display),
             registry.revision + 1,
             rows,
+            registry.details.get(label).is_some(),
         )
     };
 
@@ -1571,7 +1623,11 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
             let visible = panel.visible_frame?;
             let fitted = FITTED.with_borrow(|fitted| fitted.get(&id).copied());
             let (frame, detail) =
-                detail_frame(closed, visible, layout, id, session, row_count, fitted);
+                detail_frame(closed, visible, room, id, session, row_count, fitted);
+            let frame = match panel.frame {
+                Some(current) if room.island && switching => switching_frame(current, frame),
+                _ => frame,
+            };
             let window = native(&panel.window)?;
             if !hover {
                 KEYABLE.store(true, Ordering::Relaxed);
@@ -1582,6 +1638,11 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
                 }
             }
             update_panel(panel, frame);
+            panel.island = room.island.then(|| Island {
+                layout: room.layout,
+                detail: detail.clone(),
+                start: None,
+            });
             Some(detail)
         })
         .ok_or("The Workspace bar could not take the keyboard.")?;
@@ -1622,7 +1683,7 @@ pub(super) fn fit_detail(
 
 fn fit_open_detail(app: &AppHandle, label: &str, session: u64, height: f64) -> Result<(), String> {
     let state = app.state::<State>();
-    let (layout, open, rows) = {
+    let (room, open, rows) = {
         let registry = state.registry.lock().unwrap();
         let Some(open) = registry.details.get_session(label, session).cloned() else {
             return Ok(());
@@ -1637,11 +1698,7 @@ fn fit_open_detail(app: &AppHandle, label: &str, session: u64, height: f64) -> R
             .map(|row| row.display_id.as_deref())
             .collect::<BTreeSet<_>>()
             .len();
-        (
-            Layout::from_name(panel.display.layout).unwrap_or(Layout::Full),
-            open,
-            rows,
-        )
+        (Room::of(&panel.display), open, rows)
     };
     FITTED.with_borrow_mut(|fitted| fitted.insert(open.id, height));
     let detail = DESKTOP.with_borrow_mut(|desktop| {
@@ -1651,7 +1708,7 @@ fn fit_open_detail(app: &AppHandle, label: &str, session: u64, height: f64) -> R
         let (frame, detail) = detail_frame(
             closed,
             visible,
-            layout,
+            room,
             open.id,
             open.session,
             rows,
@@ -1662,10 +1719,28 @@ fn fit_open_detail(app: &AppHandle, label: &str, session: u64, height: f64) -> R
             overview: open.overview.clone(),
             ..detail
         };
+        if room.island {
+            // An island grows before its morph and shrinks only once it has
+            // settled, when the page fits it again; until then a growing fit
+            // keeps the room the old details had.
+            let frame = match panel.frame {
+                Some(current) if detail.height > open.height => switching_frame(current, frame),
+                _ => frame,
+            };
+            update_panel(panel, frame);
+            let start = panel.island.as_ref().and_then(|island| island.start);
+            panel.island = Some(Island {
+                layout: room.layout,
+                detail: detail.clone(),
+                start,
+            });
+        }
         if detail == open {
             return None;
         }
-        update_panel(panel, frame);
+        if !room.island {
+            update_panel(panel, frame);
+        }
         Some(detail)
     });
     if let Some(detail) = detail {
@@ -1678,7 +1753,7 @@ fn fit_open_detail(app: &AppHandle, label: &str, session: u64, height: f64) -> R
 fn detail_frame(
     closed: NSRect,
     visible: NSRect,
-    layout: Layout,
+    room: impl Into<Room>,
     id: PanelId,
     session: u64,
     rows: usize,
@@ -1687,13 +1762,20 @@ fn detail_frame(
     let (frame, panel) = placement::detail_frame(
         to_frame(closed),
         to_frame(visible),
-        layout,
+        room,
         id,
         session,
         rows,
         fit,
     );
     (to_rect(frame), panel)
+}
+
+fn switching_frame(current: NSRect, next: NSRect) -> NSRect {
+    to_rect(placement::switching_frame(
+        to_frame(current),
+        to_frame(next),
+    ))
 }
 
 fn emit_snapshot(app: &AppHandle, label: &str) {
@@ -1752,6 +1834,9 @@ fn shrink_detail(app: &AppHandle, label: &str) {
             .and_then(|panel| Layout::from_name(panel.display.layout))
             .unwrap_or(Layout::Full);
         DESKTOP.with_borrow_mut(|desktop| {
+            if let Some(panel) = desktop.panels.get_mut(label) {
+                panel.island = None;
+            }
             if let Some(panel) = desktop.panels.get_mut(label)
                 && panel.shown
                 && !panel.fold.pending()
@@ -1857,6 +1942,39 @@ pub(super) fn place_parts(
         refresh_pointer_watch();
         let location = NSEvent::mouseLocation();
         pass_clicks_below_row((location.x, location.y));
+    })
+}
+
+/// The page reports where it drew an island's details, so a click beside
+/// them reaches the window beneath. Other bars keep the whole grown window.
+pub(super) fn place_card(
+    app: &AppHandle,
+    label: &str,
+    session: u64,
+    start: f64,
+) -> Result<(), String> {
+    if !start.is_finite() {
+        return Err("The panel start must be a number.".into());
+    }
+    let label = label.to_owned();
+    on_main(app, move |_| {
+        let placed = DESKTOP.with_borrow_mut(|desktop| {
+            let Some(island) = desktop
+                .panels
+                .get_mut(&label)
+                .and_then(|panel| panel.island.as_mut())
+                .filter(|island| island.detail.session == session && island.start != Some(start))
+            else {
+                return false;
+            };
+            island.start = Some(start);
+            true
+        });
+        if placed {
+            refresh_pointer_watch();
+            let location = NSEvent::mouseLocation();
+            pass_clicks_below_row((location.x, location.y));
+        }
     })
 }
 

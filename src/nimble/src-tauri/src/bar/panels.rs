@@ -206,7 +206,8 @@ pub(crate) async fn bar_panel_close(window: WebviewWindow) -> Result<(), String>
 }
 
 /// The page reports where it put the open panel's card. Windows and X11 need
-/// it, to let clicks beside the card through; elsewhere it does nothing.
+/// it, to let clicks beside the card through, and macOS beside an island's
+/// details; elsewhere it does nothing.
 #[tauri::command]
 pub(crate) async fn bar_panel_place(
     window: WebviewWindow,
@@ -223,7 +224,12 @@ pub(crate) async fn bar_panel_place(
         use tauri::Manager;
         super::session::place_card(window.app_handle(), window.label(), session, start)
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        super::macos::place_card(window.app_handle(), window.label(), session, start)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         let _ = (window, session, start);
         Ok(())

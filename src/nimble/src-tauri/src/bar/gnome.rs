@@ -656,7 +656,7 @@ pub(super) fn open_detail(
 }
 
 fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
-    let (layout, session, rows) = x11::openable(app, label, id)?;
+    let (room, session, rows, switching) = x11::openable(app, label, id)?;
     let others: Vec<String> = BARS.with_borrow(|bars| {
         bars.keys()
             .filter(|other| *other != label)
@@ -671,7 +671,12 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
         .with_borrow_mut(|bars| {
             let bar = bars.get_mut(label)?;
             let (frame, detail) =
-                placement::detail_frame(bar.closed, bar.visible, layout, id, session, rows, fitted);
+                placement::detail_frame(bar.closed, bar.visible, room, id, session, rows, fitted);
+            let frame = if room.island && switching {
+                placement::switching_frame(bar.frame, frame)
+            } else {
+                frame
+            };
             bar.card_start = None;
             bar.keyboard |= !hover;
             bar.show(frame, Some(&detail));
@@ -774,11 +779,15 @@ pub(super) fn fit_detail(
     let label = label.to_owned();
     x11::on_main(app, move || {
         let state = handle.state::<State>();
-        let (open, rows) = {
+        let (open, rows, island) = {
             let registry = state.registry.lock().unwrap();
             (
                 registry.details.get_session(&label, session).cloned(),
                 x11::workspace_rows(&registry),
+                registry
+                    .panels
+                    .get(&label)
+                    .is_some_and(|panel| placement::Room::of(&panel.display).island),
             )
         };
         let Some(open) = open else {
@@ -787,10 +796,14 @@ pub(super) fn fit_detail(
         x11::lock(&x11::FITTED).insert(open.id, height);
         let detail = BARS.with_borrow_mut(|bars| {
             let bar = bars.get_mut(&label)?;
+            let room = placement::Room {
+                layout: bar.layout,
+                island,
+            };
             let (frame, detail) = placement::detail_frame(
                 bar.closed,
                 bar.visible,
-                bar.layout,
+                room,
                 open.id,
                 open.session,
                 rows,
@@ -801,7 +814,17 @@ pub(super) fn fit_detail(
                 overview: open.overview.clone(),
                 ..detail
             };
+            // An island shrinks once its morph settles and the page fits it
+            // again; a growing fit keeps the old details' room until then.
+            let frame = if island && detail.height > open.height {
+                placement::switching_frame(bar.frame, frame)
+            } else {
+                frame
+            };
             if detail == open {
+                if island {
+                    bar.show(frame, Some(&detail));
+                }
                 return None;
             }
             bar.show(frame, Some(&detail));

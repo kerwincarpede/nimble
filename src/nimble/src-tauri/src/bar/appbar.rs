@@ -152,6 +152,15 @@ pub(super) fn part_hits(
     drawn.chain(rects).collect()
 }
 
+/// Whether `point`, in pixels from the window's top left, falls outside
+/// every rectangle that takes clicks, so a click there should reach the
+/// window beneath.
+pub(super) fn misses(hits: &[ScreenRect], point: (i32, i32)) -> bool {
+    !hits.iter().any(|hit| {
+        (hit.left..hit.right).contains(&point.0) && (hit.top..hit.bottom).contains(&point.1)
+    })
+}
+
 /// Whether a bar in `layout` lets the page narrow its row to the parts it
 /// drew: a row along the top or bottom, or a rail, not the Workspace tab.
 pub(super) const fn narrows_to_parts(layout: Layout) -> bool {
@@ -533,6 +542,45 @@ mod tests {
             "a floating player on top"
         );
         assert!(!covered(SECOND, &[]));
+    }
+
+    #[test]
+    fn clicks_beside_an_islands_details_reach_the_window_beneath() {
+        let details = OpenPanel {
+            id: super::super::panels::PanelId::AiUsage,
+            session: 1,
+            width: 400.0,
+            height: 300.0,
+            inset: SHADOW_MARGIN,
+            last_start: 1088.0,
+            overview: None,
+        };
+        let open = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 1512,
+            bottom: 32 + 300 + 24,
+        };
+        let closed = ScreenRect {
+            bottom: 32 + 24,
+            ..open
+        };
+        let hits = hit_rects(
+            Layout::Capsules,
+            open,
+            closed,
+            1.0,
+            Some(&details),
+            Some(546.0),
+            false,
+        )
+        .unwrap();
+        let hits = part_hits(hits, &[(400.0, 1100.0)], 1.0, false);
+        assert!(!misses(&hits, (746, 200)), "the details take clicks");
+        assert!(!misses(&hits, (530, 40)), "and so does their room");
+        assert!(misses(&hits, (300, 200)), "beside the details");
+        assert!(!misses(&hits, (420, 10)), "the island's row takes clicks");
+        assert!(misses(&hits, (200, 10)), "beside the island");
     }
 
     #[test]

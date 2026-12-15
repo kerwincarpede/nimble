@@ -41,7 +41,7 @@ use super::bench::BenchProgress;
 use super::layout::{self, Frame, Layout, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
-use super::placement;
+use super::placement::{self, Room};
 use super::registry::{PanelState, State, commit_detail, label_for, reservations};
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
@@ -1245,7 +1245,7 @@ pub(super) fn open_detail(
     hover: bool,
 ) -> Result<(), String> {
     let state = app.state::<State>();
-    let (layout, session, rows) = {
+    let (room, session, rows, switching) = {
         let registry = state.registry.lock().unwrap();
         let panel = registry
             .panels
@@ -1259,9 +1259,10 @@ pub(super) fn open_detail(
             return Err("This reading is not available on Windows yet.".into());
         }
         (
-            Layout::from_name(panel.display.layout).unwrap_or(Layout::Full),
+            Room::of(&panel.display),
             registry.revision + 1,
             workspace_rows(&registry),
+            registry.details.get(label).is_some(),
         )
     };
     let others: Vec<String> = desktop()
@@ -1288,7 +1289,11 @@ pub(super) fn open_detail(
             .zip(bar.visible_frame)
             .ok_or("The Workspace bar is not placed yet.")?;
         let (frame, detail) =
-            placement::detail_frame(closed, visible, layout, id, session, rows, None);
+            placement::detail_frame(closed, visible, room, id, session, rows, None);
+        let frame = match bar.applied.get() {
+            Some(current) if room.island && switching => placement::switching_frame(current, frame),
+            _ => frame,
+        };
         if !hover {
             hold_keyboard(app, bar, &measured);
         }
@@ -1376,7 +1381,7 @@ pub(super) fn fit_detail(
     // Held from reading the open panel to recording its new size, so a panel
     // closed meanwhile does not come back.
     let desktop = desktop();
-    let (layout, open, rows) = {
+    let (room, open, rows) = {
         let registry = state.registry.lock().unwrap();
         let Some(open) = registry.details.get_session(label, session).cloned() else {
             return Ok(());
@@ -1384,11 +1389,7 @@ pub(super) fn fit_detail(
         let Some(panel) = registry.panels.get(label) else {
             return Ok(());
         };
-        (
-            Layout::from_name(panel.display.layout).unwrap_or(Layout::Full),
-            open,
-            workspace_rows(&registry),
-        )
+        (Room::of(&panel.display), open, workspace_rows(&registry))
     };
     let Some(bar) = desktop.bars.get(label) else {
         return Ok(());
@@ -1400,7 +1401,7 @@ pub(super) fn fit_detail(
     let (frame, detail) = placement::fitted_frame(
         closed,
         visible,
-        layout,
+        room,
         open.id,
         open.session,
         rows,
@@ -1411,7 +1412,18 @@ pub(super) fn fit_detail(
         overview: open.overview.clone(),
         ..detail
     };
+    // An island shrinks only when the page fits it once its morph settles,
+    // and a growing fit keeps the room the old details had until then.
+    let frame = match bar.applied.get() {
+        Some(current) if room.island && detail.height > open.height => {
+            placement::switching_frame(current, frame)
+        }
+        _ => frame,
+    };
     if detail == open {
+        if room.island && bar.applied.get() != Some(frame) {
+            resize(bar, frame, &desktop.measured, Some(&detail));
+        }
         return Ok(());
     }
     resize(bar, frame, &desktop.measured, Some(&detail));

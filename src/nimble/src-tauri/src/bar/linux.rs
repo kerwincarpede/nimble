@@ -18,7 +18,7 @@ use tauri::{
 
 use super::ai_usage;
 use super::layer_edge::{self, exclusive_zone, surface};
-use super::layout::{Frame, Layout};
+use super::layout::Frame;
 use super::panels::PanelId;
 use super::placement;
 use super::registry::{PanelState, State, commit_detail, label_for};
@@ -497,7 +497,7 @@ pub(super) fn open_panel(
     hover: bool,
 ) -> Result<(), String> {
     let state = app.state::<State>();
-    let (layout, session, rows) = {
+    let (room, session, rows) = {
         let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
         let panel = registry
             .panels
@@ -518,7 +518,7 @@ pub(super) fn open_panel(
             .collect::<BTreeSet<_>>()
             .len();
         (
-            Layout::from_name(panel.display.layout).unwrap_or(Layout::Full),
+            placement::Room::of(&panel.display),
             registry.revision + 1,
             rows,
         )
@@ -536,7 +536,7 @@ pub(super) fn open_panel(
             ))
         })
         .ok_or("This window has no visible Workspace bar.")?;
-    let (panel, detail) = placement::detail_frame(closed, visible, layout, id, session, rows, None);
+    let (panel, detail) = placement::detail_frame(closed, visible, room, id, session, rows, None);
     // The surface grows away from its edge to hold the panel.
     let open = surface(full, edge, &[closed, panel]);
     let _ = window.set_size(LogicalSize::new(open.width, open.height));
@@ -705,6 +705,7 @@ pub(super) fn take_keyboard(app: &AppHandle, label: &str, open: bool) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::layout::Layout;
     use super::super::registry::display_label_is_bar;
     use super::*;
 
