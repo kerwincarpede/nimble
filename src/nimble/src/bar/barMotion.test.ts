@@ -203,8 +203,8 @@ it("stretches Halo's pill to the next slot, its lead first, and turns the rim on
     { left: "-48px", right: "-4px", offset: 0.42, easing: "cubic-bezier(.05, .9, .1, 1.05)" },
     { left: "-4px", right: "-4px" },
   ]);
-  expect(timing).toEqual({ duration: 280, pseudoElement: "::before" });
-  expect(surfaceAnimate).toHaveBeenCalledWith([{ "--rim-angle": "45deg" }, { "--rim-angle": "405deg" }], expect.objectContaining({ duration: 500, pseudoElement: "::after" }));
+  expect(timing).toEqual({ duration: 180, pseudoElement: "::before" });
+  expect(surfaceAnimate).toHaveBeenCalledWith([{ "--rim-angle": "45deg" }, { "--rim-angle": "405deg" }], expect.objectContaining({ duration: 320, pseudoElement: "::after" }));
 
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   animate.mockClear();
@@ -224,5 +224,5 @@ it("grows Halo's pill out of the camera's edge when the switch crosses the notch
   rerender({ current: "3" });
   const [frames, timing] = animate.mock.calls[0];
   expect(frames[0]).toEqual({ left: "-4px", right: "26px", opacity: 0 });
-  expect(timing).toEqual({ duration: 180, delay: 100, easing: "cubic-bezier(.05, .9, .1, 1.05)", fill: "backwards", pseudoElement: "::before" });
+  expect(timing).toEqual({ duration: 120, delay: 40, easing: "cubic-bezier(.05, .9, .1, 1.05)", fill: "backwards", pseudoElement: "::before" });
 });

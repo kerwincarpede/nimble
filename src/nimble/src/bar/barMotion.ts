@@ -31,11 +31,11 @@ const MARKER: Record<string, MarkerMove> = {
 };
 
 export const STRETCH = {
-  pill: 280,
+  pill: 180,
   lead: 0.42,
-  notchIn: 180,
-  notchInDelay: 100,
-  rim: 500,
+  notchIn: 120,
+  notchInDelay: 40,
+  rim: 320,
   quint: "cubic-bezier(.23, 1, .32, 1)",
   over: "cubic-bezier(.05, .9, .1, 1.05)",
 } as const;
