@@ -148,14 +148,28 @@ pub(super) fn fit_panel(
     app: &AppHandle,
     label: &str,
     session: u64,
-    height: f64,
+    fit: super::island::Fit,
 ) -> Result<(), String> {
     if x11::available() {
-        x11::fit_detail(app, label, session, height)
+        x11::fit_detail(app, label, session, fit)
     } else if gnome::available() {
-        gnome::fit_detail(app, label, session, height)
+        gnome::fit_detail(app, label, session, fit)
     } else {
-        Err(UNSUPPORTED.into())
+        layer_shell::fit_panel(app, label, session, fit)
+    }
+}
+
+pub(super) fn place_drawn(
+    app: &AppHandle,
+    label: &str,
+    drawn: super::island::Drawn,
+) -> Result<(), String> {
+    if x11::available() {
+        x11::place_drawn(app, label, drawn)
+    } else if gnome::available() {
+        gnome::place_drawn(app, label, drawn)
+    } else {
+        layer_shell::place_drawn(app, label, drawn)
     }
 }
 

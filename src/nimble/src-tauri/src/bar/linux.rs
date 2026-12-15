@@ -17,9 +17,10 @@ use tauri::{
 };
 
 use super::ai_usage;
+use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layer_edge::{self, exclusive_zone, surface};
 use super::layout::Frame;
-use super::panels::PanelId;
+use super::panels::{OpenPanel, PanelId};
 use super::placement;
 use super::registry::{PanelState, State, commit_detail, label_for};
 use super::screens::{self, Screen};
@@ -61,6 +62,9 @@ struct Bar {
     /// The parts of the strip the page drew, `(left, right)` in points; the
     /// rest of the strip lets clicks through. Empty when all of it takes them.
     parts: Vec<(f64, f64)>,
+    open: Option<Frame>,
+    island: bool,
+    drawn: Option<Drawn>,
 }
 
 impl Bar {
@@ -143,6 +147,32 @@ pub(super) fn input_rects(
         .chain(panel)
         .map(|frame| layer_edge::local(surface, frame))
         .collect()
+}
+
+pub(super) fn island_input(
+    surface: Frame,
+    closed: &[Frame],
+    panel: Frame,
+    drawn: Option<&Drawn>,
+    session: u64,
+) -> Vec<(i32, i32, i32, i32)> {
+    #[allow(clippy::cast_possible_truncation)]
+    let point = |value: f64| value.round() as i32;
+    let mut rects = input_rects(surface, closed, None);
+    if let Some(drawn) = drawn {
+        rects.extend(drawn.rects.iter().map(|part| {
+            (
+                point(part.x),
+                point(part.y),
+                point(part.width),
+                point(part.height),
+            )
+        }));
+    }
+    if drawn.is_none_or(|drawn| drawn.session != session) {
+        rects.push(layer_edge::local(surface, panel));
+    }
+    rects
 }
 
 fn named_by_compositor(mut monitors: Vec<Monitor>) -> Vec<Monitor> {
@@ -381,6 +411,9 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
                     full,
                     strip,
                     parts: Vec::new(),
+                    open: None,
+                    island: false,
+                    drawn: None,
                 })
             }
         };
@@ -497,7 +530,7 @@ pub(super) fn open_panel(
     hover: bool,
 ) -> Result<(), String> {
     let state = app.state::<State>();
-    let (room, session, rows) = {
+    let (room, session, rows, switching) = {
         let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
         let panel = registry
             .panels
@@ -521,9 +554,10 @@ pub(super) fn open_panel(
             placement::Room::of(&panel.display),
             registry.revision + 1,
             rows,
+            registry.details.get(label).is_some(),
         )
     };
-    let (window, edge, full, closed, visible, strip) = BARS
+    let (window, edge, full, closed, visible, strip, previous) = BARS
         .with_borrow(|bars| {
             let bar = bars.get(label)?;
             Some((
@@ -533,15 +567,35 @@ pub(super) fn open_panel(
                 bar.closed,
                 bar.visible,
                 bar.clicks(),
+                bar.open,
             ))
         })
         .ok_or("This window has no visible Workspace bar.")?;
-    let (panel, detail) = placement::detail_frame(closed, visible, room, id, session, rows, None);
+    let fitted = super::x11::lock(&super::x11::FITTED).get(&id).copied();
+    let (panel, detail) = placement::detail_frame(closed, visible, room, id, session, rows, fitted);
+    let panel = match previous {
+        Some(previous) if room.island && switching => placement::switching_frame(previous, panel),
+        _ => panel,
+    };
+    let drawn = BARS.with_borrow_mut(|bars| {
+        let bar = bars.get_mut(label)?;
+        bar.open = Some(panel);
+        bar.island = room.island;
+        if !switching {
+            bar.drawn = None;
+        }
+        bar.drawn.clone()
+    });
     // The surface grows away from its edge to hold the panel.
     let open = surface(full, edge, &[closed, panel]);
     let _ = window.set_size(LogicalSize::new(open.width, open.height));
     if let Ok(gtk) = window.gtk_window() {
-        crate::layer_shell::set_input_region(&gtk, &input_rects(open, &strip, Some(panel)));
+        let input = if room.island {
+            island_input(open, &strip, panel, drawn.as_ref(), session)
+        } else {
+            input_rects(open, &strip, Some(panel))
+        };
+        crate::layer_shell::set_input_region(&gtk, &input);
         // Above the click-away surface, which shares the Top layer.
         crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Overlay);
     }
@@ -581,8 +635,10 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     }
     super::x11::refresh_system_detail(app);
     crate::layer_shell::hide_click_away_everywhere(label);
-    let resting = BARS.with_borrow(|bars| {
-        bars.get(label).map(|bar| {
+    let resting = BARS.with_borrow_mut(|bars| {
+        bars.get_mut(label).map(|bar| {
+            bar.open = None;
+            bar.drawn = None;
             let resting = surface(bar.full, bar.edge, &[bar.closed]);
             (bar.window.clone(), resting, bar.clicks())
         })
@@ -597,6 +653,117 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     take_keyboard(app, label, false);
     emit_snapshot(app, label);
     true
+}
+
+pub(super) fn fit_panel(
+    app: &AppHandle,
+    label: &str,
+    session: u64,
+    fit: Fit,
+) -> Result<(), String> {
+    if !fit.height.is_finite() {
+        return Err("The panel height must be a number.".into());
+    }
+    let handle = app.clone();
+    let label = label.to_owned();
+    app.run_on_main_thread(move || {
+        let state = handle.state::<State>();
+        let (room, open, rows) = {
+            let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
+            let (Some(open), Some(panel)) = (
+                registry.details.get_session(&label, session).cloned(),
+                registry.panels.get(&label),
+            ) else {
+                return;
+            };
+            (
+                placement::Room::of(&panel.display),
+                open,
+                super::x11::workspace_rows(&registry),
+            )
+        };
+        if !fresh_fit(&label, session, fit.seq) {
+            return;
+        }
+        super::x11::lock(&super::x11::FITTED).insert(open.id, fit.height);
+        let placed = BARS.with_borrow_mut(|bars| {
+            let bar = bars.get_mut(&label)?;
+            let (panel, detail) = placement::detail_frame(
+                bar.closed,
+                bar.visible,
+                room,
+                open.id,
+                open.session,
+                rows,
+                Some(fit.height),
+            );
+            let panel = if room.island {
+                fitted_island_frame(bar.open, panel, fit.phase)
+            } else {
+                panel
+            };
+            bar.open = Some(panel);
+            let detail = OpenPanel {
+                overview: open.overview.clone(),
+                ..detail
+            };
+            let surface = surface(bar.full, bar.edge, &[bar.closed, panel]);
+            let input = if room.island {
+                island_input(surface, &bar.clicks(), panel, bar.drawn.as_ref(), session)
+            } else {
+                input_rects(surface, &bar.clicks(), Some(panel))
+            };
+            Some((bar.window.clone(), surface, input, detail))
+        });
+        let Some((window, surface, input, detail)) = placed else {
+            return;
+        };
+        let _ = window.set_size(LogicalSize::new(surface.width, surface.height));
+        if let Ok(gtk) = window.gtk_window() {
+            crate::layer_shell::set_input_region(&gtk, &input);
+        }
+        if detail != open {
+            commit_detail(&state.registry, &label, detail, |_| {});
+            emit_snapshot(&handle, &label);
+        }
+    })
+    .map_err(|error| error.to_string())
+}
+
+pub(super) fn place_drawn(app: &AppHandle, label: &str, drawn: Drawn) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    app.run_on_main_thread(move || {
+        let current = handle
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .details
+            .get_session(&label, drawn.session)
+            .is_some();
+        if !current {
+            return;
+        }
+        BARS.with_borrow_mut(|bars| {
+            let Some(bar) = bars.get_mut(&label).filter(|bar| bar.island) else {
+                return;
+            };
+            let Some(panel) = bar.open else {
+                return;
+            };
+            let session = drawn.session;
+            bar.drawn = Some(drawn);
+            let surface = surface(bar.full, bar.edge, &[bar.closed, panel]);
+            if let Ok(gtk) = bar.window.gtk_window() {
+                crate::layer_shell::set_input_region(
+                    &gtk,
+                    &island_input(surface, &bar.clicks(), panel, bar.drawn.as_ref(), session),
+                );
+            }
+        });
+    })
+    .map_err(|error| error.to_string())
 }
 
 /// The page reports the parts of its bar it drew, so the strip beside a pill
@@ -925,6 +1092,51 @@ mod tests {
         assert_eq!(
             input_rects(full, &[bar], Some(panel)),
             vec![(600, 0, 720, 40), (900, 40, 320, 400)]
+        );
+    }
+
+    #[test]
+    fn a_hovered_island_takes_clicks_only_where_it_draws() {
+        let surface = Frame {
+            x: 0.0,
+            y: 360.0,
+            width: 1920.0,
+            height: 720.0,
+        };
+        let row = Frame {
+            x: 671.0,
+            y: 1030.0,
+            width: 578.0,
+            height: 42.0,
+        };
+        let open = Frame {
+            x: 0.0,
+            y: 360.0,
+            width: 1920.0,
+            height: 720.0,
+        };
+        let clock = |session| Drawn {
+            session,
+            rects: vec![super::super::island::DrawnRect {
+                x: 804.0,
+                y: 50.0,
+                width: 312.0,
+                height: 360.0,
+            }],
+        };
+        let takes = |rects: &[(i32, i32, i32, i32)], (x, y): (i32, i32)| {
+            rects.iter().any(|&(left, top, width, height)| {
+                (left..left + width).contains(&x) && (top..top + height).contains(&y)
+            })
+        };
+        let settled = island_input(surface, &[row], open, Some(&clock(2)), 2);
+        assert!(!takes(&settled, (100, 150)), "far from the Clock");
+        assert!(takes(&settled, (960, 200)), "on the Clock");
+        assert!(takes(&settled, (700, 20)), "on the island's row");
+        let switching = island_input(surface, &[row], open, Some(&clock(1)), 2);
+        assert!(
+            takes(&switching, (100, 150)),
+            "until the page draws the new details, the grown surface takes clicks"
         );
     }
 

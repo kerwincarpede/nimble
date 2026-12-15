@@ -133,6 +133,8 @@ pub fn run() {
             bar::panels::bar_panel_close,
             bar::panels::bar_panel_fit,
             bar::panels::bar_panel_place,
+            bar::panels::bar_island_draw,
+            bar::panels::bar_panel_closed,
             bar::panels::bar_panel_pin,
             bar::panels::bar_tab_place,
             bar::panels::bar_parts_place,

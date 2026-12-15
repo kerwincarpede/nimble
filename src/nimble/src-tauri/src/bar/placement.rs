@@ -16,9 +16,6 @@ pub(super) const PANEL_EDGE: f64 = 10.0;
 
 pub(super) const INITIAL_PANEL_HEIGHT: f64 = 640.0;
 
-/// The room a bar gives its open panel: its layout, and whether the panel
-/// grows out of the bar's island, as Halo's details do, touching the row and
-/// centred on it, instead of floating `PANEL_GAP` clear of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Room {
     pub layout: Layout,
@@ -51,9 +48,6 @@ impl Room {
     }
 }
 
-/// The frame a window keeps while an island's details switch from one panel
-/// to another: big enough for both, so neither is cut off mid-morph. The
-/// page fits the frame to the new panel once the morph settles.
 pub(super) fn switching_frame(current: Frame, next: Frame) -> Frame {
     let x = current.x.min(next.x);
     let y = current.y.min(next.y);
@@ -138,8 +132,6 @@ pub(super) fn fitted_frame(
         (_, Some(height)) => height.max(1.0),
     };
     let mut frame = closed;
-    // An island's details hang from its middle, so a centred frame lets them
-    // reach either way; a separate panel follows its widget.
     let centre_on = |frame: &mut Frame, side: f64| {
         let centre = closed.x + closed.width / 2.0;
         let room = 2.0 * (centre - visible.x).min(visible_right - centre);
