@@ -1,7 +1,5 @@
 import { reducedMotion } from "../app/motion";
 import { islandBody, islandPath, type IslandCorners, type IslandRow, type IslandSide } from "./notchPath";
-
-/** The island's motion in milliseconds at the look's default speed, from the halo/expand prototype's timing table. */
 export const ISLAND_MS = {
   open: 240,
   switch: 220,
@@ -12,16 +10,10 @@ export const ISLAND_MS = {
   fadeIn: 120,
   turn: 320,
 } as const;
-
-/** Content fades in this far through the morph, once the body is solid. */
 const FADE_AT = 0.45;
-/** How far content travels as it fades in. */
 const RISE = 6;
-/** The material turns solid over the first 30% of an open and back over the last 30% of a close. */
 const MATERIAL = 0.3;
-/** Details within this of the row's width join it as one slab. */
 const SNAP = 20;
-/** An opening body starts this share of its width, or at least a camera's width and a bit. */
 const START_WIDTH = 0.62;
 const DEFAULT_SPEED = 1.5;
 
@@ -58,16 +50,12 @@ export function bezier([x1, y1, x2, y2]: Curve): (x: number) => number {
 
 const springy = bezier(SPRING);
 const quint = bezier(QUINT);
-
-/** The island's pose: where the body spans along the bar, how far it reaches out, and how solid its material is, 0 for the row's glass and 1 for the details' opaque base. */
 export interface Pose {
   start: number;
   end: number;
   depth: number;
   open: number;
 }
-
-/** The elements the island draws with, from BarFace. */
 export interface IslandParts {
   shape: HTMLElement;
   fill: HTMLElement;
@@ -89,7 +77,16 @@ interface Tween {
 
 const islands = new WeakMap<Element, Island>();
 
-/** The island drawn in a Halo bar, if `element` is in one. */
+let measured = 0;
+
+export function nextMeasure(): number {
+  measured += 1;
+  return measured;
+}
+
+export function growsIsland(display: { preset?: { skin?: string } | null; shape?: { length: string } | null }): boolean {
+  return display.preset?.skin === "halo" && Boolean(display.shape) && display.shape?.length !== "islands";
+}
 export function islandOf(element: Element | null | undefined): Island | null {
   const bar = element?.closest(".workspace-bar");
   return (bar && islands.get(bar)) ?? null;
@@ -112,16 +109,14 @@ function sideOf(bar: HTMLElement): IslandSide {
 
 const px = (value: string) => Number.parseFloat(value) || 0;
 
-/**
- * One outline for a Halo island and the details it holds. The row stays
- * put; the body grows out of it, switches between panels without closing
- * and shrinks back into it, all in one requestAnimationFrame loop that stops
- * once the shape has settled. Every duration follows the look's motion
- * speed, and reduced motion sets each pose at once.
- */
+export type IslandReport = (session: number, rects: DrawnRect[]) => void;
+
+export type DrawnRect = [x: number, y: number, width: number, height: number];
+
 export class Island {
   private readonly bar: HTMLElement;
   private readonly parts: IslandParts;
+  private readonly report: IslandReport;
   private row: IslandRow | null = null;
   private pose: Pose = { start: 0, end: 0, depth: 0, open: 0 };
   private target: Pose | null = null;
@@ -131,35 +126,45 @@ export class Island {
   private box = { width: 0, height: 0 };
   private waiters: (() => void)[] = [];
   private host: HTMLElement | null = null;
+  private session = 0;
   private shown = false;
-  private closing: Promise<void> | null = null;
+  private closing: { host: HTMLElement | null; done: Promise<boolean>; timer: number; finish: (done: boolean) => void } | null = null;
+  private ghost: HTMLElement | null = null;
+  private readonly motion: MediaQueryList | null;
+  private readonly settleNow = () => { if (reducedMotion()) this.jump(); };
 
-  constructor(bar: HTMLElement, parts: IslandParts) {
+  constructor(bar: HTMLElement, parts: IslandParts, report: IslandReport = () => {}) {
     this.bar = bar;
     this.parts = parts;
+    this.report = report;
     islands.set(bar, this);
+    this.motion = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+    this.motion?.addEventListener?.("change", this.settleNow);
   }
 
   detach() {
     if (islands.get(this.bar) === this) islands.delete(this.bar);
+    this.motion?.removeEventListener?.("change", this.settleNow);
     this.stop();
     if (this.turning) cancelAnimationFrame(this.turning);
     this.turning = 0;
+    this.ghost?.remove();
     this.flush();
   }
 
-  /** Whether details are showing, or on their way. */
   get open(): boolean {
     return this.shown;
   }
 
-  /** The middle of the row along the bar, in the bar's points, for centring the details. */
+  closingFor(host: HTMLElement): boolean {
+    return this.closing !== null && this.closing.host === host;
+  }
+
   centre(): number | null {
     const row = this.measure();
     return row ? (row.start + row.end) / 2 : null;
   }
 
-  /** Measures the row again, as when it changed size, and redraws the current pose round it. */
   refresh() {
     const before = this.row;
     this.measure();
@@ -168,22 +173,23 @@ export class Island {
     if (!before || before.start !== this.row.start || before.end !== this.row.end || before.edge !== this.row.edge) this.draw();
   }
 
-  /** Grows the island round `host`'s details: opens, switches from the last details or fits a change in size. */
-  present(host: HTMLElement) {
+  present(host: HTMLElement, session: number) {
+    if (this.closingFor(host)) return;
     const row = this.measure();
     if (!row) return;
     const to = this.poseFor(row, host);
-    const switching = this.shown && !this.closing && host !== this.host;
-    const opening = !this.shown || this.closing !== null;
+    const interrupted = this.closing !== null;
+    const switching = this.shown && !interrupted && host !== this.host;
+    const opening = !this.shown || interrupted;
+    if (interrupted) this.cancelClose();
     this.host = host;
+    this.session = session;
     this.shown = true;
-    this.closing = null;
     if (!opening && !switching) {
       if (this.target && samePose(this.target, to)) return;
       this.move(to, ISLAND_MS.resize, quint);
       return;
     }
-    const fast = this.instant();
     if (opening && this.pose.depth < 0.5) {
       const camera = px(getComputedStyle(this.bar).getPropertyValue("--bar-camera-width"));
       const least = row.flare > 0 ? camera + 28 : 120;
@@ -194,15 +200,18 @@ export class Island {
     const duration = opening ? ISLAND_MS.open : ISLAND_MS.switch;
     const content = host.querySelector<HTMLElement>(".bar-panel-body");
     if (content && typeof content.getAnimations === "function") for (const running of content.getAnimations()) running.cancel();
-    if (!fast) this.fadeIn(host, duration);
+    if (!this.instant()) this.fadeIn(host, duration);
     this.move(to, duration, opening ? springy : quint);
   }
 
-  /** The details in `host` are going: on a switch their content fades out over the new; the shape waits for what comes next. */
   leave(host: HTMLElement) {
     if (host !== this.host) return;
     this.host = null;
     if (!this.shown || this.closing || this.instant() || typeof host.animate !== "function") return;
+    const content = host.querySelector<HTMLElement>(".bar-panel-body");
+    const look = content ? getComputedStyle(content) : null;
+    const opacity = look ? Number.parseFloat(look.opacity) : 1;
+    if (!content || !(opacity > 0.05)) return;
     const ghost = host.cloneNode(true) as HTMLElement;
     ghost.removeAttribute("role");
     ghost.removeAttribute("aria-labelledby");
@@ -210,64 +219,74 @@ export class Island {
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
     ghost.classList.add("halo-ghost");
+    const copy = ghost.querySelector<HTMLElement>(".bar-panel-body");
+    if (copy) {
+      copy.style.opacity = String(opacity);
+      if (look?.translate && look.translate !== "none") copy.style.translate = look.translate;
+    }
+    this.ghost?.remove();
+    this.ghost = ghost;
     host.parentElement?.append(ghost);
     ghost.scrollTop = host.scrollTop;
+    this.clipGhost();
     const fade = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ISLAND_MS.fadeOut * this.speed(), fill: "forwards" });
-    const remove = () => ghost.remove();
+    const remove = () => {
+      ghost.remove();
+      if (this.ghost === ghost) this.ghost = null;
+    };
     fade.finished.then(remove, remove);
   }
 
-  /** The bar closed its details without asking the island first: shrink back into the row. */
-  release() {
-    if (!this.shown || this.closing) return;
+  release(): Promise<void> {
+    if (this.closing) return this.closing.done.then(() => {});
+    if (!this.shown) return this.settled();
     this.shown = false;
     this.host = null;
     this.move(this.closedPose(this.pose), ISLAND_MS.close, quint);
+    return this.settled();
   }
 
-  /** Fades the details' content, then shrinks the body back into the row; resolves once the shape has settled, so the window can shrink after it. */
-  close(): Promise<void> {
-    if (this.closing) return this.closing;
-    if (!this.shown) return Promise.resolve();
+  close(): Promise<boolean> {
+    if (this.closing) return this.closing.done;
+    if (!this.shown) return Promise.resolve(true);
     const host = this.host;
     this.shown = false;
     const to = this.closedPose(this.pose);
     if (this.instant()) {
       this.move(to, 0, quint);
-      return Promise.resolve();
+      return Promise.resolve(true);
     }
     const speed = this.speed();
     const content = host?.querySelector<HTMLElement>(".bar-panel-body");
     if (content && typeof content.animate === "function") {
       content.animate([{ opacity: getComputedStyle(content).opacity }, { opacity: 0 }], { duration: ISLAND_MS.fadeOut * speed, fill: "forwards" });
     }
-    const closing = new Promise<void>((resolve) => {
-      window.setTimeout(() => {
-        if (this.closing !== closing) {
-          resolve();
-          return;
-        }
-        this.move(to, ISLAND_MS.close, quint);
-        void this.settled().then(resolve);
-      }, ISLAND_MS.closeDelay * speed);
-    });
+    let finish: (done: boolean) => void = () => {};
+    const done = new Promise<boolean>((resolve) => { finish = resolve; });
+    const closing = { host, done, timer: 0, finish };
+    closing.timer = window.setTimeout(() => {
+      if (this.closing !== closing) return;
+      this.move(to, ISLAND_MS.close, quint);
+      void this.settled().then(() => {
+        if (this.closing !== closing) return;
+        this.closing = null;
+        finish(true);
+      });
+    }, ISLAND_MS.closeDelay * speed);
     this.closing = closing;
-    void closing.then(() => { if (this.closing === closing) this.closing = null; });
-    return closing;
+    return done;
   }
 
-  /** Resolves once no morph is running. */
   settled(): Promise<void> {
     if (!this.tween) return Promise.resolve();
     return new Promise((resolve) => this.waiters.push(resolve));
   }
 
-  /** Turns the rim's gradient once round, as a Workspace switch does. */
   turnRim() {
     if (this.instant()) return;
     if (this.turning) cancelAnimationFrame(this.turning);
     const started = performance.now();
-    const duration = ISLAND_MS.turn;
+    const duration = ISLAND_MS.turn * this.speed();
     const step = (now: number) => {
       const x = Math.min(1, (now - started) / duration);
       this.angle = 45 + 360 * quint(x);
@@ -276,6 +295,33 @@ export class Island {
       if (x >= 1) this.angle = 45;
     };
     this.turning = requestAnimationFrame(step);
+  }
+
+  private cancelClose() {
+    const closing = this.closing;
+    if (!closing) return;
+    this.closing = null;
+    window.clearTimeout(closing.timer);
+    closing.finish(false);
+  }
+
+  private jump() {
+    if (this.turning) cancelAnimationFrame(this.turning);
+    this.turning = 0;
+    this.angle = 45;
+    for (const element of [this.host?.querySelector<HTMLElement>(".bar-panel-body"), this.ghost]) {
+      if (element && typeof element.getAnimations === "function") for (const running of element.getAnimations()) running.finish();
+    }
+    const closing = this.closing;
+    if (closing) {
+      window.clearTimeout(closing.timer);
+      this.closing = null;
+      this.move(this.closedPose(this.pose), 0, quint);
+      closing.finish(true);
+      return;
+    }
+    if (this.target) this.move(this.target, 0, quint);
+    this.paintGradient();
   }
 
   private instant() {
@@ -327,8 +373,10 @@ export class Island {
     const row = this.row;
     if (!row) return { ...pose, depth: 0, open: 0 };
     const length = row.end - row.start;
-    const width = Math.min(length, Math.max(0, pose.end - pose.start) * START_WIDTH);
-    const middle = Math.min(row.end - width / 2, Math.max(row.start + width / 2, (pose.start + pose.end) / 2));
+    const shut = pose.end - pose.start < 0.5;
+    const width = Math.min(length, (shut ? length : pose.end - pose.start) * START_WIDTH);
+    const middle = shut ? (row.start + row.end) / 2
+      : Math.min(row.end - width / 2, Math.max(row.start + width / 2, (pose.start + pose.end) / 2));
     return { start: middle - width / 2, end: middle + width / 2, depth: 0, open: 0 };
   }
 
@@ -354,11 +402,13 @@ export class Island {
       this.pose = { ...to };
       this.draw();
       this.reach(to);
+      this.tell([to]);
       this.finish();
       return;
     }
     const from = { ...this.pose };
     this.reach(from, to);
+    this.tell([from, to]);
     const tween: Tween = { frame: 0, from, to, started: performance.now(), duration: ms, ease };
     const step = (now: number) => {
       const x = Math.min(1, Math.max(0, (now - tween.started) / tween.duration));
@@ -377,6 +427,7 @@ export class Island {
       }
       this.tween = null;
       this.reach(to);
+      this.tell([to]);
       this.finish();
     };
     tween.frame = requestAnimationFrame(step);
@@ -427,6 +478,49 @@ export class Island {
       body.style.borderRadius = `${outline.corner}px`;
     }
     this.placeRow(box);
+    this.clipGhost();
+  }
+
+  private clipGhost() {
+    const ghost = this.ghost;
+    const row = this.row;
+    if (!ghost || !row) return;
+    const outline = islandPath(row, this.pose, this.corners(row));
+    const [dx, dy] = [ghost.offsetLeft, ghost.offsetTop];
+    const moved = outline.fill.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x: string, y: string) => `${+(Number(x) - dx).toFixed(2)} ${+(Number(y) - dy).toFixed(2)}`);
+    ghost.style.clipPath = `path("${moved}")`;
+  }
+
+  private tell(poses: Pose[]) {
+    const row = this.row;
+    if (!row || !this.session) return;
+    const origin = this.bar.getBoundingClientRect();
+    const across = row.side === "top" || row.side === "bottom";
+    const rects: DrawnRect[] = [];
+    const add = (along0: number, along1: number, out0: number, out1: number) => {
+      if (along1 - along0 < 0.5 || out1 - out0 < 0.5) return;
+      const [x0, x1, y0, y1] = across ? [along0, along1, out0, out1] : [out0, out1, along0, along1];
+      rects.push([origin.left + x0, origin.top + y0, x1 - x0, y1 - y0]);
+    };
+    const moving = poses.length > 1;
+    for (const pose of poses) {
+      if (pose.depth < 0.5) continue;
+      const pad = moving ? 3 + 0.03 * Math.max(pose.depth, pose.end - pose.start) : 0;
+      const inner = row.side === "top" || row.side === "left" ? row.edge + row.thickness : row.edge - row.thickness;
+      const outward = row.side === "top" || row.side === "left" ? 1 : -1;
+      const reach = pose.depth + pad;
+      const span = (a: number, b: number): [number, number] => [Math.min(a, b), Math.max(a, b)];
+      add(pose.start - pad, pose.end + pad, ...span(inner, inner + outward * reach));
+      const fillet = Math.min(14, pose.depth / 2);
+      const left = pose.start - row.start > 0.5 ? fillet : 0;
+      const right = row.end - pose.end > 0.5 ? fillet : 0;
+      add(pose.start - left - pad, pose.end + right + pad, ...span(inner, inner + outward * (fillet + pad)));
+      const wide = Math.min(row.start, pose.start - pad);
+      const far = Math.max(row.end, pose.end + pad);
+      const rowInner = row.side === "top" || row.side === "left" ? row.edge : row.edge - row.thickness;
+      if (wide < row.start - 0.5 || far > row.end + 0.5) add(wide, far, rowInner, rowInner + row.thickness);
+    }
+    this.report(this.session, rects.slice(0, 8));
   }
 
   private paintRow() {
@@ -455,8 +549,6 @@ export class Island {
     style.width = `${width}px`;
     style.height = `${height}px`;
   }
-
-  /** Marks how far along the bar the row reaches while details wider than it are open, so its window takes clicks there. */
   private reach(...poses: Pose[]) {
     const row = this.row;
     const element = this.parts.reach;
@@ -474,8 +566,6 @@ export class Island {
     element.style.width = `${width}px`;
     element.style.height = `${height}px`;
   }
-
-  /** The rim's gradient as CSS would draw `linear-gradient(<angle>)` over the outline's box. */
   private paintGradient() {
     const { width, height } = this.box;
     const radians = (this.angle * Math.PI) / 180;

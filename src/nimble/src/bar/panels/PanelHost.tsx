@@ -5,7 +5,7 @@ import { barPanelFit, barPanelPlace, type BarLayout, type BarPanel, type BarPane
 import { PanelHeader } from "./PanelHeader";
 import { PanelTitleContext } from "./titleContext";
 import { MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "../barMotion";
-import { islandOf, type Island } from "../island";
+import { islandOf, nextMeasure, type Island } from "../island";
 import type { ThemeId } from "../themes/themes";
 import "./panels.css";
 
@@ -20,11 +20,12 @@ export interface PanelHostProps {
   onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
   /** The display's theme, when it has one; the six original themes pass nothing. */
   theme?: ThemeId | null;
+  island?: boolean;
 }
 
 const keepsFocus = new Set<BarPanelId>(["overview", "volume", "clock", "battery"]);
 
-export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, showHeader, headerEnd, children }: {
+export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, showHeader, headerEnd, island: grows = false, children }: {
   panel: BarPanel;
   layout: BarLayout;
   trigger: HTMLButtonElement | null;
@@ -32,6 +33,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   showHeader?: boolean;
   /** Drawn at the end of the shown header. */
   headerEnd?: ReactNode;
+  island?: boolean;
   children: ReactNode;
 }) {
   const [trigger] = useState(openedBy);
@@ -49,15 +51,18 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
       const rail = layout === "rail-left" || layout === "rail-right";
       let placed: number | null = null;
       const place = () => {
+        if (island.closingFor(host)) return;
         const centre = island.centre();
         if (centre === null) return;
-        const start = Math.max(inset, Math.min(lastStart, centre - (rail ? host.offsetHeight : width) / 2));
+        const length = rail ? host.offsetHeight : width;
+        const last = rail ? lastStart + Math.max(0, height - length) : lastStart;
+        const start = Math.max(inset, Math.min(last, centre - length / 2));
         if (start !== placed) {
           placed = start;
           host.style.setProperty("--panel-start", `${start}px`);
           void barPanelPlace(session, start).catch(() => {});
         }
-        island.present(host);
+        island.present(host, session);
       };
       place();
       const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
@@ -81,7 +86,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     host.style.setProperty("--panel-pivot", `${Math.max(0, Math.min(rail ? height : width, pivot - start))}px`);
   }, [trigger, layout, width, height, inset, lastStart, session]);
 
-  const takesFocus = !keepsFocus.has(panel.id);
+  const takesFocus = !grows && !keepsFocus.has(panel.id);
   useLayoutEffect(() => {
     const host = element.current;
     const island = islandOf(host);
@@ -141,13 +146,19 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
       void barPanelFit(session, height).catch(() => {});
     };
     const fitIsland = (island: Island) => {
+      if (island.closingFor(host)) return;
       const wanted = natural();
-      if (wanted > allotted.current && wanted !== last) send(wanted);
+      if (wanted > allotted.current && wanted !== last) {
+        last = wanted;
+        void barPanelFit(session, wanted, "grow", nextMeasure()).catch(() => {});
+      }
       if (settling) return;
       settling = true;
       void island.settled().then(() => {
         settling = false;
-        if (!gone && content.offsetHeight > 0) send(natural());
+        if (gone || content.offsetHeight <= 0 || island.closingFor(host)) return;
+        last = natural();
+        void barPanelFit(session, last, "settled", nextMeasure()).catch(() => {});
       });
     };
     const fit = () => {
@@ -173,7 +184,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     };
   }, [session]);
 
-  const title = { id: titleId, ref: title_, focusable: takesFocus };
+  const title = { id: titleId, ref: title_, focusable: takesFocus || grows, autoFocus: !grows };
   return (
     <section ref={element} className="bar-panel" role="dialog" aria-labelledby={titleId} data-panel={panel.id} style={{ width, maxHeight: height }}>
       <PanelTitleContext value={title}>
@@ -187,8 +198,8 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
 }
 
 const OverviewPanel = lazy(() => import("./Overview").then(({ Overview, LayoutKey }) => ({
-  default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, focusLayout, theme }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} title="Workspaces overview" showHeader
+  default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, focusLayout, theme, island }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="Workspaces overview" showHeader
       headerEnd={theme && <LayoutKey chord={panel.overview?.layoutChord ?? null} platform={platform ?? "macos"} />}>
       <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />
     </PanelFrame>
@@ -196,24 +207,24 @@ const OverviewPanel = lazy(() => import("./Overview").then(({ Overview, LayoutKe
 })));
 
 const SystemDetailPanel = lazy(() => import("../system/SystemPanel").then(({ CpuPanel, MemoryPanel }) => ({
-  default: ({ panel, layout, trigger }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} title={panel.id === "cpu" ? "CPU" : "Memory"}>
+  default: ({ panel, layout, trigger, island }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title={panel.id === "cpu" ? "CPU" : "Memory"}>
       {panel.id === "cpu" ? <CpuPanel /> : <MemoryPanel />}
     </PanelFrame>
   ),
 })));
 
 const AiUsageDetailPanel = lazy(() => import("../ai-usage/AiUsagePanel").then(({ AiUsagePanel }) => ({
-  default: ({ panel, layout, trigger }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} title="AI usage">
+  default: ({ panel, layout, trigger, island }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="AI usage">
       <AiUsagePanel />
     </PanelFrame>
   ),
 })));
 
 const DeviceDetailPanel = lazy(() => import("../device/DevicePanel").then(({ BatteryPanel, ClockPanel, VolumePanel }) => ({
-  default: ({ panel, layout, trigger }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger}
+  default: ({ panel, layout, trigger, island }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island}
       title={panel.id === "battery" ? "Battery" : panel.id === "volume" ? "Sound" : "Clock"}>
       {panel.id === "battery" ? <BatteryPanel /> : panel.id === "volume" ? <VolumePanel /> : <ClockPanel />}
     </PanelFrame>

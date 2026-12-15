@@ -447,9 +447,6 @@
   }
 }
 
-/* The row holds the capsules on a clear surface; .halo-shape draws the
-   island behind it: the fill, rim and shadow, and the details it grows to
-   hold. */
 .workspace-bar.bar-preset[data-skin="halo"] .bar-preset-surface {
   gap: 10px;
   padding-inline: 5px;

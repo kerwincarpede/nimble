@@ -6,7 +6,6 @@ import { animating } from "./glass";
  * The surfaces a preset bar draws, one surface or its islands, and its
  * failure alert beside them. Monolith draws no surface, only its capsules
  * and the sleeve round the camera, so clicks in the gaps between them pass.
- * Halo's row reaches past its surface while details wider than it are open.
  */
 const PARTS = ".bar-preset-surface, .bar-preset-island, .bar-preset-zone > .bar-cap, .bar-theme-sleeve, .bar-error, .halo-reach";
 

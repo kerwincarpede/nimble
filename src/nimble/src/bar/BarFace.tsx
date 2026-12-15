@@ -18,6 +18,7 @@ import { capsuleRow, presetValues } from "./preset";
 import { presetStyle } from "./presetStyle";
 import { themeOf } from "./themes/themes";
 import { HaloShape } from "./HaloShape";
+import { growsIsland } from "./island";
 
 const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
 
@@ -318,6 +319,7 @@ export function BarFace({
     // Monolith wraps the camera in its obsidian sleeve, the Workspaces split
     // either side of it, as Nimble's notch does.
     const skin = look.data["data-skin"];
+    const island = growsIsland(display);
     const monolith = skin === "monolith";
     const shown = [...shape.start, ...shape.centre, ...shape.end].includes("workspaces");
     const sleeve = atCamera && monolith && shown && workspaceContent;
@@ -354,11 +356,11 @@ export function BarFace({
     return (
       <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle} data-narrow={display.narrow || undefined}
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
-        data-notch={atCamera || undefined} data-keyboard={keyboard || undefined} {...look.data}
+        data-notch={atCamera || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {!rail && layoutChange}
-        {skin === "halo" && shape.length !== "islands" && (
-          <HaloShape open={Boolean(panel)} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
+        {island && (
+          <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
         )}
         {shape.length === "islands"
           ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)

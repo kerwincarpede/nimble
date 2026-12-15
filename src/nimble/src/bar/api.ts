@@ -180,8 +180,18 @@ export function barPanelClose(): Promise<void> {
   return invoke("bar_panel_close");
 }
 
-export function barPanelFit(session: number, height: number): Promise<void> {
-  return invoke("bar_panel_fit", { session, height });
+export type BarFitPhase = "grow" | "settled";
+
+export function barPanelFit(session: number, height: number, phase?: BarFitPhase, seq?: number): Promise<void> {
+  return invoke("bar_panel_fit", phase ? { session, height, phase, seq } : { session, height });
+}
+
+export function barIslandDraw(session: number, seq: number, rects: [number, number, number, number][]): Promise<void> {
+  return invoke("bar_island_draw", { session, seq, rects });
+}
+
+export function barPanelClosed(session: number): Promise<void> {
+  return invoke("bar_panel_closed", { session });
 }
 
 /** Tells the bar window where the panel card sits, so Windows can let clicks beside it through. */

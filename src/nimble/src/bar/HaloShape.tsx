@@ -1,13 +1,12 @@
 import { memo, useId, useLayoutEffect, useRef } from "react";
-import { Island } from "./island";
+import { barIslandDraw, barPanelClosed } from "./api";
+import { Island, nextMeasure, type IslandReport } from "./island";
 
-/**
- * Halo's island drawn as one outline behind its row: the fill, the rim, the
- * shadow and the camera housing's shoulders. When details open, the same
- * outline grows to hold them. `layout` changes when the row moves to another
- * edge or round the camera, so the island measures it again.
- */
-export const HaloShape = memo(function HaloShape({ open, layout }: { open: boolean; layout: string }) {
+const report: IslandReport = (session, rects) => {
+  void barIslandDraw(session, nextMeasure(), rects).catch(() => {});
+};
+
+export const HaloShape = memo(function HaloShape({ session, layout }: { session: number | null; layout: string }) {
   const shape = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
   const rim = useRef<SVGPathElement>(null);
@@ -16,6 +15,7 @@ export const HaloShape = memo(function HaloShape({ open, layout }: { open: boole
   const body = useRef<HTMLElement>(null);
   const reach = useRef<HTMLDivElement>(null);
   const island = useRef<Island | null>(null);
+  const shown = useRef<number | null>(null);
   const id = `halo-rim-${useId().replace(/[^\w-]/g, "")}`;
 
   useLayoutEffect(() => {
@@ -24,7 +24,7 @@ export const HaloShape = memo(function HaloShape({ open, layout }: { open: boole
     const drawn = new Island(bar, {
       shape: shape.current, fill: fill.current, rim: rim.current, gradient: gradient.current,
       row: row.current, body: body.current, reach: reach.current,
-    });
+    }, report);
     island.current = drawn;
     const refresh = () => drawn.refresh();
     const surface = bar.querySelector(":scope > .bar-preset-surface");
@@ -44,8 +44,11 @@ export const HaloShape = memo(function HaloShape({ open, layout }: { open: boole
   }, [layout]);
 
   useLayoutEffect(() => {
-    if (!open) island.current?.release();
-  }, [open]);
+    const closed = shown.current;
+    shown.current = session;
+    if (session !== null || closed === null || !island.current) return;
+    void island.current.release().then(() => barPanelClosed(closed)).catch(() => {});
+  }, [session]);
 
   return (
     <>

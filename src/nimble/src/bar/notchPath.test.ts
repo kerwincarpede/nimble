@@ -108,3 +108,18 @@ it("draws from its own corner for an element the size of its box", () => {
   expect(outline.fill).toMatch(/^M0 0 L720 0 /);
   expect(outline.box).toEqual({ x: 390, y: 0, width: 720, height: 332 });
 });
+
+it("draws one closed silhouette with every corner rounded, wherever the shut body was", () => {
+  for (const row of [floating, housing, { ...floating, side: "bottom" as const, edge: 1072 }, { ...floating, side: "left" as const, edge: 8, thickness: 44, radius: 14 }]) {
+    const corners = row.flare ? HOUSING : FLOATING;
+    const first = islandPath(row, { start: 0, end: 0, depth: 0 }, corners);
+    const afterOverview = islandPath(row, { start: row.start - 71, end: row.end + 71, depth: 0 }, corners);
+    const afterClock = islandPath(row, { start: row.start + 100, end: row.start + 300, depth: 0 }, corners);
+    expect(afterOverview.fill).toBe(first.fill);
+    expect(afterClock.fill).toBe(first.fill);
+    expect(first.box.width).toBe(row.side === "left" ? row.thickness : row.end - row.start + 2 * row.flare);
+  }
+  const shut = islandPath(floating, { start: 0, end: 0, depth: 0 }, FLOATING).fill;
+  expect(shut).not.toContain("L0 42 C0 42 0 42 0 42");
+  expect(shut).toContain("L17 42 C7.61 42 0 34.39 0 25");
+});
