@@ -279,7 +279,6 @@ describe("a shelf with more themes than fit", () => {
     await themes();
     expect(screen.queryByRole("button", { name: "Next themes" })).toBeNull();
     expect(within(part("Theme")).queryByText(/ of 2/)).toBeNull();
-    expect(within(part("Monolith colours")).getByText("1–4 of 6")).toBeInTheDocument();
   });
 });
 
@@ -304,6 +303,16 @@ describe("a theme's colours", () => {
     await user.click(within(part("Ember colours")).getByRole("button", { name: "Undo colour change" }));
     await waitFor(() => expect(bar.setup().palettes).toEqual({}));
     expect(within(part("Ember colours")).getByRole("radio", { name: "Original" })).toBeChecked();
+  });
+
+  it("shows every colour at once beside the selected display's settings, with no bar drawn there", async () => {
+    backend(ownerSetup());
+    open();
+    expect(names(await screen.findByRole("radiogroup", { name: "Monolith colours" }))).toEqual(["Original", "Lagoon", "Iris", "Glacier", "Orchid", "Lichen"]);
+    expect(screen.queryByRole("button", { name: "Next colours" })).toBeNull();
+    const display = part("What each display shows");
+    expect(display.querySelector(".workspace-bar")).toBeNull();
+    expect(display.compareDocumentPosition(part("Monolith colours"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("draws each palette in dark and light", async () => {
@@ -538,6 +547,7 @@ describe("what each display shows", () => {
     const arrange = within(row("Widgets")).getByRole("button", { name: "Arrange widgets" });
     await user.click(arrange);
     const dialog = screen.getByRole("dialog", { name: `Widgets on ${HISENSE.name}` });
+    expect(part("What each display shows")).not.toContainElement(dialog);
     await user.click(within(dialog).getByRole("button", { name: "Hide CPU" }));
     await waitFor(() => expect(fake(bar, HISENSE.id).widgets?.find(({ id }) => id === "cpu")).toMatchObject({ enabled: false }));
     await user.click(within(dialog).getByRole("button", { name: "Done" }));

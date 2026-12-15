@@ -1,13 +1,12 @@
 import { useId, type ReactNode } from "react";
 
-export default function SettingRow({ title, tag, changed = false, line, picture, children, below }: {
+export default function SettingRow({ title, tag, changed = false, line, picture, children }: {
   title: string;
   tag?: string;
   changed?: boolean;
   line?: ReactNode;
   picture?: ReactNode;
   children?: ReactNode;
-  below?: ReactNode;
 }) {
   const id = useId();
   return (
@@ -18,7 +17,6 @@ export default function SettingRow({ title, tag, changed = false, line, picture,
         {line && <p>{line}</p>}
       </div>
       <div className="tp-row-tools">{children}</div>
-      {below}
     </div>
   );
 }

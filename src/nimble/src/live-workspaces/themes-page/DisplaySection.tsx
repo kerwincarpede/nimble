@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { Segmented } from "../../app/controls";
 import Dropdown from "../../app/Dropdown";
 import { Icon } from "../../app/icons";
@@ -8,7 +9,6 @@ import PositionChoice from "../bar-page/PositionChoice";
 import { positionPhrase, presetName, shownPosition, unoffered, zonesText } from "../bar-page/words";
 import type { NotConnected } from "../map/remembered";
 import { DisplayHead } from "../PageParts";
-import BarStrip from "./BarStrip";
 import WidgetsDialog from "./dialogs/WidgetsDialog";
 import { UndoButton } from "./SectionHead";
 import SettingRow from "./SettingRow";
@@ -64,8 +64,7 @@ function Connected({ display, status, theme, arranging, onArranging, onChange }:
   return (
     <div className="tp-rows">
       {display.fallback && <p className="notice warn" role="status"><Icon name="warn" /><span>{display.fallback}</span></p>}
-      <SettingRow title="Widgets" tag={whatShowsDiffers ? "Changed" : undefined} changed line={`${shown} shown · ${zonesText(display)}`}
-        below={<BarStrip size={display.size} bars={bars} />}>
+      <SettingRow title="Widgets" tag={whatShowsDiffers ? "Changed" : undefined} changed line={`${shown} shown · ${zonesText(display)}`}>
         {whatShowsDiffers && <button type="button" className="link-btn" aria-label="Reset widgets" onClick={(event) => {
           event.currentTarget.closest("section")?.focus({ preventScroll: true });
           reset();
@@ -83,8 +82,8 @@ function Connected({ display, status, theme, arranging, onArranging, onChange }:
             if (next !== notch) onChange({ notch: next }, { notch }, `Notch on ${name}: ${NOTCHES.find(({ value }) => value === next)?.label}.`);
           }} />
       </SettingRow>
-      {arranging && <WidgetsDialog display={{ ...display, bars }} themeName={themeName} capsules={status.capsules} aiUsage={arranging.aiUsage} onClose={() => onArranging(null)}
-        onArrange={(widgets) => onChange({ widgets }, widgetsBack, `${name}’s widgets changed.`, arranging.visit)} onReset={() => reset(arranging.visit)} />}
+      {arranging && createPortal(<WidgetsDialog display={{ ...display, bars }} themeName={themeName} capsules={status.capsules} aiUsage={arranging.aiUsage} onClose={() => onArranging(null)}
+        onArrange={(widgets) => onChange({ widgets }, widgetsBack, `${name}’s widgets changed.`, arranging.visit)} onReset={() => reset(arranging.visit)} />, document.body)}
     </div>
   );
 }
@@ -106,7 +105,7 @@ export default function DisplaySection({ status, display, gone, away, theme, und
   const value = display?.id ?? gone?.id ?? "";
   const many = status.displays.length > 1;
   return (
-    <section id="ws-theme-display" tabIndex={-1} className="tp-section tp-side" aria-label="What each display shows">
+    <section id="ws-theme-display" tabIndex={-1} className="tp-section" aria-label="What each display shows">
       {choices.length > 1 && <div className="tp-pick">
         {choices.length > SEGMENTS ? <Dropdown label="Display" className="tp-display" value={value} options={choices} onChange={onSelect} />
           : <Segmented<string> label="Display" size="sm" options={choices} value={value} onChange={onSelect} />}

@@ -6,7 +6,7 @@
 .tp-main { display: grid; align-content: start; gap: 14px; min-width: 0; }
 .tp-split[data-split] { display: grid; grid-template-columns: minmax(0, 7fr) minmax(330px, 5fr); border-top: 1px solid var(--line); }
 .tp-split[data-split] > .tp-main { padding-top: 8px; padding-inline-end: 24px; border-inline-end: 1px solid var(--line); }
-.tp-side { position: sticky; top: 0; align-self: start; align-content: start; padding-top: 8px; padding-inline-start: 24px; container: tp-side / inline-size; }
+.tp-side { position: sticky; top: 0; display: grid; gap: 14px; align-self: start; align-content: start; min-width: 0; padding-top: 8px; padding-inline-start: 24px; container: tp-side / inline-size; }
 .tp-side-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-height: 32px; }
 .tp-side-head .wp-sel-h { flex: 1; min-width: 0; min-height: 32px; gap: 4px 9px; }
 .tp-side-head .wp-sel-h h2 { margin: 0; font-size: 15.5px; }
@@ -39,6 +39,9 @@
 @container tp-shelf (min-width: 760px) { .tp-shelf { --n: 4; } }
 @container tp-shelf (max-width: 520px) { .tp-shelf { --n: 2; } }
 @container tp-shelf (max-width: 300px) { .tp-shelf { --n: 1; } }
+
+.tp-shelf[data-wrap] { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); overflow: visible; scroll-snap-type: none; }
+.tp-shelf[data-wrap] .tp-name { padding-top: 5px; font-size: 12.5px; }
 
 .tp-card { display: flex; flex-direction: column; align-items: stretch; min-width: 0; box-sizing: border-box; padding: 5px 5px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; text-align: start; cursor: pointer; scroll-snap-align: start; transition: border-color var(--d1) var(--ease), background var(--d1) var(--ease); }
 .tp-card:hover { border-color: var(--line-2); }
@@ -74,7 +77,6 @@
 .tp-row-text > .tp-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--ink); font-size: 13.5px; }
 .tp-row-title b { font-weight: 600; }
 .tp-row-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; min-width: 0; }
-.tp-row > :nth-child(n + 4):last-child:not(.tp-row-tools), .tp-row:not([data-pictured]) > :nth-child(3) { grid-column: 1 / -1; }
 
 .tp-pic, .tp-row .ln-pic { width: 78px; height: 46px; border-radius: 7px; }
 .tp-row .ln-tab { top: 8px; }

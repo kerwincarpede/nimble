@@ -44,13 +44,14 @@ function ShelfCard({ item, checked, focusable, onChoose, onPreview }: {
   );
 }
 
-export default function Shelf({ id, title, scope, items, value, more, undo, onChoose, onPreview, children }: {
+export default function Shelf({ id, title, scope, items, value, more, wrap = false, undo, onChoose, onPreview, children }: {
   id: string;
   title: string;
   scope: string;
   items: ShelfItem[];
   value: string;
   more: string;
+  wrap?: boolean;
   undo?: Undo;
   onChoose: (id: string) => void;
   onPreview?: (id: string | null) => void;
@@ -114,14 +115,14 @@ export default function Shelf({ id, title, scope, items, value, more, undo, onCh
   return (
     <section id={id} tabIndex={-1} className="tp-section" aria-labelledby={`${id}-title`}>
       <SectionHead id={id} title={title} scope={scope} undo={undo}>
-        {!view.fits && <span className="tp-turn">
+        {!wrap && !view.fits && <span className="tp-turn">
           <span>{view.first}–{view.last} of {count}</span>
           <button type="button" className="icon-btn" aria-label={`Previous ${more}`} aria-disabled={atStart || undefined} onClick={atStart ? undefined : () => turn(-1)}><Icon name="back" /></button>
           <button type="button" className="icon-btn" aria-label={`Next ${more}`} aria-disabled={atEnd || undefined} onClick={atEnd ? undefined : () => turn(1)}><Icon name="chev" /></button>
         </span>}
       </SectionHead>
       <div className="tp-shelf-box">
-        <div ref={shelf} className="tp-shelf" role="radiogroup" aria-labelledby={`${id}-title`} data-settled={settled || undefined} onKeyDown={onKeyDown} onScroll={measure} onWheel={forget} onPointerDown={forget}
+        <div ref={shelf} className="tp-shelf" data-wrap={wrap || undefined} role="radiogroup" aria-labelledby={`${id}-title`} data-settled={settled || undefined} onKeyDown={onKeyDown} onScroll={measure} onWheel={forget} onPointerDown={forget}
           onPointerLeave={() => onPreview?.(null)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) onPreview?.(null); }}>
           {items.map((item) => <ShelfCard key={item.id} item={item} checked={item.id === value} focusable={item === stop}
             onChoose={() => onChoose(item.id)} onPreview={onPreview} />)}

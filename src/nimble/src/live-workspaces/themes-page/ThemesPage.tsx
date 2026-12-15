@@ -78,6 +78,14 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
   const sub = !barShown ? "One theme for every display. It sets the colours and how the focused window is marked."
     : many ? "One theme for every display. Select a display to choose what it shows." : "Choose how the bar and the focused window look.";
 
+  const colours = theme && preset && <ColourShelf key={theme.id} theme={theme} preset={preset} palette={status.palettes[theme.id]} undo={undoOf(`colours ${theme.id}`, "colour change")} onChoose={(next) => {
+    const before = paletteOf(theme, status.palettes[theme.id]).name;
+    if (next !== before) void make({
+      part: `colours ${theme.id}`, request: { palette: { theme: theme.id, name: next } }, undo: { palette: { theme: theme.id, name: before } },
+      text: `${name} uses ${paletteOf(theme, next).title}.`,
+    });
+  }} />;
+
   return (
     <div className="wp-page tp-page">
       <PageHead title="Themes" saveStatus={saveStatus} sub={sub} />
@@ -110,13 +118,7 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
           <ThemeShelf status={status} undo={undoOf("theme", "theme change")} onPreview={setTrying} onFolder={folder} onChoose={(next) => {
             if (next.id !== status.theme) void make({ part: "theme", request: { theme: next.id }, undo: { theme: status.theme }, text: `Every display uses ${next.name}.` });
           }} />
-          {theme && preset && <ColourShelf key={theme.id} theme={theme} preset={preset} palette={status.palettes[theme.id]} undo={undoOf(`colours ${theme.id}`, "colour change")} onChoose={(next) => {
-            const before = paletteOf(theme, status.palettes[theme.id]).name;
-            if (next !== before) void make({
-              part: `colours ${theme.id}`, request: { palette: { theme: theme.id, name: next } }, undo: { palette: { theme: theme.id, name: before } },
-              text: `${name} uses ${paletteOf(theme, next).title}.`,
-            });
-          }} />}
+          {!split && colours}
           <section id="ws-theme-customise" tabIndex={-1} className="tp-section" aria-labelledby="ws-theme-customise-title">
             <SectionHead id="ws-theme-customise" title={`Customise ${name}`} scope="Every display" />
             <div className="tp-rows">
@@ -130,12 +132,15 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
             </div>
           </section>
         </div>
-        {split && <DisplaySection status={status} display={selected} gone={gone} away={away} theme={preset}
-          aiUsage={aiUsage}
-          undo={selected && undoOf(`display ${selected.id}`, `change on ${selected.name}`)} onSelect={setChosen} onForget={(forget) => change({ forget })}
-          onChange={(request, undo, text, visit) => selected && void make({
-            part: `display ${selected.id}`, request: { display: { id: selected.id, ...request } }, undo: { display: { id: selected.id, ...undo } }, text, visit,
-          })} />}
+        {split && <div className="tp-side">
+          <DisplaySection status={status} display={selected} gone={gone} away={away} theme={preset}
+            aiUsage={aiUsage}
+            undo={selected && undoOf(`display ${selected.id}`, `change on ${selected.name}`)} onSelect={setChosen} onForget={(forget) => change({ forget })}
+            onChange={(request, undo, text, visit) => selected && void make({
+              part: `display ${selected.id}`, request: { display: { id: selected.id, ...request } }, undo: { display: { id: selected.id, ...undo } }, text, visit,
+            })} />
+          {colours}
+        </div>}
       </div>
     </div>
   );
