@@ -925,11 +925,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
 
@@ -951,6 +946,21 @@ jobs:
         with:
           path: src/nimble-docs/dist
 
+  # A job of its own, as docs.yml does: deploy-pages looks the artifact up
+  # through the API, and in the job that uploaded it the upload is sometimes
+  # not listed yet ("No artifacts named github-pages were found").
+  docs-deploy:
+    name: Docs deploy
+    needs: docs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
