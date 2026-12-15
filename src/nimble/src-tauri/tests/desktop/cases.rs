@@ -2047,7 +2047,7 @@ fn bar_settings_with_the_bar_off() -> Result<(), String> {
             return Err(format!("A display has no bar to preview: {display}"));
         }
         let previews = display["previews"].as_object().cloned().unwrap_or_default();
-        for preset in ["nimble", "strip", "rail", "card", "islands"] {
+        for preset in ["monolith", "ember"] {
             if previews
                 .get(preset)
                 .and_then(Value::as_array)
