@@ -458,12 +458,15 @@
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview-silhouette rect { rx: 2px; }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-overview-layout-options { border-radius: 999px; }
 
-/* Halo (halo/v2): translucent panels under the island's gradient rim, faint,
-   the current choice the island's gradient pill. */
+/* Halo (halo/v2): solid panels, the palette's tint over an opaque base so
+   nothing behind shows through, under a faint copy of the island's
+   gradient rim; the current choice the island's gradient pill. */
 .bar-preset[data-skin="halo"] .bar-panel {
+  --halo-panel-base: #0b0d13;
   border: 1px solid transparent;
   background:
     linear-gradient(var(--p-surface), var(--p-surface)) padding-box,
+    linear-gradient(var(--halo-panel-base), var(--halo-panel-base)) padding-box,
     linear-gradient(45deg,
       color-mix(in srgb, var(--p-accent) 45%, transparent),
       transparent 45%,
@@ -472,7 +475,7 @@
   box-shadow: 0 10px 30px -6px rgb(0 0 0 / 55%);
 }
 @media (prefers-color-scheme: light) {
-  .bar-preset[data-skin="halo"] .bar-panel { box-shadow: 0 8px 24px -6px rgb(20 30 50 / 22%); }
+  .bar-preset[data-skin="halo"] .bar-panel { --halo-panel-base: #f7f8fb; box-shadow: 0 8px 24px -6px rgb(20 30 50 / 22%); }
 }
 .bar-preset[data-skin="halo"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
   border-radius: 999px;
