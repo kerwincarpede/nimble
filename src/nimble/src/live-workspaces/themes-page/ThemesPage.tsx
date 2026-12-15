@@ -63,6 +63,7 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
   const gone = displays.some((entry) => entry.id === chosen) ? undefined : away.find((entry) => entry.id === chosen);
   const selected = gone ? undefined : displays.find((entry) => entry.id === chosen) ?? displays.find((entry) => entry.main) ?? displays[0];
   const many = displays.length > 1;
+  const split = barShown && !!(selected ?? gone);
   const tried = trying !== null && trying !== status.theme ? presets.find((entry) => entry.id === trying) : undefined;
   const drawnFocus = status.focus[tried?.id ?? status.theme];
   const folder = () => change({ revealPresetsFolder: true });
@@ -75,7 +76,7 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
     }];
   }));
   const sub = !barShown ? "One theme for every display. It sets the colours and how the focused window is marked."
-    : many ? "One theme for every display. Choose what each display shows below." : "Choose how the bar and the focused window look.";
+    : many ? "One theme for every display. Select a display to choose what it shows." : "Choose how the bar and the focused window look.";
 
   return (
     <div className="wp-page tp-page">
@@ -104,34 +105,38 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
         bars: tried && on ? Object.fromEntries(displays.map((entry) => [entry.id, entry.previews[tried.id] ?? entry.bars])) : undefined,
         focus: highlight.enabled && canDraw(support) && drawnFocus ? { look: effectiveFocus(drawnFocus), accent: drawnFocus.accent } : null,
       })}
-      <ThemeShelf status={status} undo={undoOf("theme", "theme change")} onPreview={setTrying} onFolder={folder} onChoose={(next) => {
-        if (next.id !== status.theme) void make({ part: "theme", request: { theme: next.id }, undo: { theme: status.theme }, text: `Every display uses ${next.name}.` });
-      }} />
-      {theme && preset && <ColourShelf key={theme.id} theme={theme} preset={preset} palette={status.palettes[theme.id]} undo={undoOf(`colours ${theme.id}`, "colour change")} onChoose={(next) => {
-        const before = paletteOf(theme, status.palettes[theme.id]).name;
-        if (next !== before) void make({
-          part: `colours ${theme.id}`, request: { palette: { theme: theme.id, name: next } }, undo: { palette: { theme: theme.id, name: before } },
-          text: `${name} uses ${paletteOf(theme, next).title}.`,
-        });
-      }} />}
-      <section id="ws-theme-customise" tabIndex={-1} className="tp-section" aria-labelledby="ws-theme-customise-title">
-        <SectionHead id="ws-theme-customise" title={`Customise ${name}`} scope="Every display" />
-        <div className="tp-rows">
-          {preset && focus && <FocusRow key={preset.id} theme={preset} focus={focus} undo={undoOf(`focus ${preset.id}`, "window focus change")} onChange={(overrides, text, visit) => void make({
-            part: `focus ${preset.id}`, request: { focus: { theme: preset.id, overrides } }, undo: { focus: { theme: preset.id, overrides: focus.overrides } }, text, visit,
-          })} />}
-          {barShown && <SettingRow title="Workspace bar" line={on ? "On every display" : "Off"} picture={<BarPicture on={on} bar={selected?.previews[status.theme]?.[0]} />}>
-            <Switch label="Show the Workspace bar" checked={on} onChange={(enabled) => change({ enabled })} />
-          </SettingRow>}
-          {barShown && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
+      <div className="tp-split" data-split={split || undefined}>
+        <div className="tp-main">
+          <ThemeShelf status={status} undo={undoOf("theme", "theme change")} onPreview={setTrying} onFolder={folder} onChoose={(next) => {
+            if (next.id !== status.theme) void make({ part: "theme", request: { theme: next.id }, undo: { theme: status.theme }, text: `Every display uses ${next.name}.` });
+          }} />
+          {theme && preset && <ColourShelf key={theme.id} theme={theme} preset={preset} palette={status.palettes[theme.id]} undo={undoOf(`colours ${theme.id}`, "colour change")} onChoose={(next) => {
+            const before = paletteOf(theme, status.palettes[theme.id]).name;
+            if (next !== before) void make({
+              part: `colours ${theme.id}`, request: { palette: { theme: theme.id, name: next } }, undo: { palette: { theme: theme.id, name: before } },
+              text: `${name} uses ${paletteOf(theme, next).title}.`,
+            });
+          }} />}
+          <section id="ws-theme-customise" tabIndex={-1} className="tp-section" aria-labelledby="ws-theme-customise-title">
+            <SectionHead id="ws-theme-customise" title={`Customise ${name}`} scope="Every display" />
+            <div className="tp-rows">
+              {preset && focus && <FocusRow key={preset.id} theme={preset} focus={focus} undo={undoOf(`focus ${preset.id}`, "window focus change")} onChange={(overrides, text, visit) => void make({
+                part: `focus ${preset.id}`, request: { focus: { theme: preset.id, overrides } }, undo: { focus: { theme: preset.id, overrides: focus.overrides } }, text, visit,
+              })} />}
+              {barShown && <SettingRow title="Workspace bar" line={on ? "On every display" : "Off"} picture={<BarPicture on={on} bar={selected?.previews[status.theme]?.[0]} />}>
+                <Switch label="Show the Workspace bar" checked={on} onChange={(enabled) => change({ enabled })} />
+              </SettingRow>}
+              {barShown && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
+            </div>
+          </section>
         </div>
-      </section>
-      {barShown && (selected || gone) && <DisplaySection status={status} display={selected} gone={gone} away={away} theme={preset}
-        aiUsage={aiUsage}
-        undo={selected && undoOf(`display ${selected.id}`, `change on ${selected.name}`)} onSelect={setChosen} onForget={(forget) => change({ forget })}
-        onChange={(request, undo, text, visit) => selected && void make({
-          part: `display ${selected.id}`, request: { display: { id: selected.id, ...request } }, undo: { display: { id: selected.id, ...undo } }, text, visit,
-        })} />}
+        {split && <DisplaySection status={status} display={selected} gone={gone} away={away} theme={preset}
+          aiUsage={aiUsage}
+          undo={selected && undoOf(`display ${selected.id}`, `change on ${selected.name}`)} onSelect={setChosen} onForget={(forget) => change({ forget })}
+          onChange={(request, undo, text, visit) => selected && void make({
+            part: `display ${selected.id}`, request: { display: { id: selected.id, ...request } }, undo: { display: { id: selected.id, ...undo } }, text, visit,
+          })} />}
+      </div>
     </div>
   );
 }

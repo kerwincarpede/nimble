@@ -452,9 +452,15 @@ describe("what each display shows", () => {
     backend(ownerSetup());
     open();
     expect(await pick(MACBOOK.name)).toBeChecked();
+    const panel = within(part("What each display shows"));
+    expect(panel.getByRole("heading", { name: MACBOOK.name })).toBeVisible();
+    expect(panel.getByText("Built-in")).toBeVisible();
     expect(row("Notch")).toHaveTextContent(`Found a notch on ${MACBOOK.name}.`);
     await user.click(within(map()).getByRole("button", { name: HISENSE.name }));
     expect(await pick(HISENSE.name)).toBeChecked();
+    expect(panel.getByRole("heading", { name: HISENSE.name })).toBeVisible();
+    expect(panel.getByText("External")).toBeVisible();
+    expect(panel.queryByText("Built-in")).toBeNull();
     expect(row("Notch")).toHaveTextContent(`No notch found on ${HISENSE.name}.`);
     await user.click(await pick(MACBOOK.name));
     expect(within(map()).getByRole("button", { name: `${MACBOOK.name}, main display` })).toHaveAttribute("aria-pressed", "true");

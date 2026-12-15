@@ -3,6 +3,22 @@
 .tp-page > .notice > .i { flex: none; margin-top: 0; }
 .tp-page > .notice > .btn { flex: none; margin-inline-start: auto; }
 
+.tp-main { display: grid; align-content: start; gap: 14px; min-width: 0; }
+.tp-split[data-split] { display: grid; grid-template-columns: minmax(0, 7fr) minmax(330px, 5fr); border-top: 1px solid var(--line); }
+.tp-split[data-split] > .tp-main { padding-top: 8px; padding-inline-end: 24px; border-inline-end: 1px solid var(--line); }
+.tp-side { position: sticky; top: 0; align-self: start; align-content: start; padding-top: 8px; padding-inline-start: 24px; container: tp-side / inline-size; }
+.tp-side-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-height: 32px; }
+.tp-side-head .wp-sel-h { flex: 1; min-width: 0; min-height: 32px; gap: 4px 9px; }
+.tp-side-head .wp-sel-h h2 { margin: 0; font-size: 15.5px; }
+.tp-side-head > .btn { flex: none; }
+.tp-pick { display: none; min-width: 0; }
+@container tp-side (max-width: 520px) {
+  .tp-side .tp-row:has(.seg) { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .tp-side .tp-row:has(.seg) .tp-row-tools { display: grid; justify-content: stretch; }
+  .tp-side .tp-row .seg { display: flex; }
+  .tp-side .tp-row .seg > * { flex: 1 1 auto; padding-inline: 6px; }
+}
+
 .tp-section { display: grid; gap: 9px; min-width: 0; margin-top: 8px; }
 .tp-section:focus { outline: none; }
 .tp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 32px; }
@@ -74,6 +90,10 @@
 
 .tp-strip { position: relative; display: grid; place-items: start center; min-width: 0; overflow: hidden; border-radius: 10px; background: linear-gradient(140deg, var(--bar-wall-a), var(--bar-wall-c) 60%, var(--bar-wall-d)); }
 
+[data-fit~="900"] .tp-split[data-split] { grid-template-columns: minmax(0, 1fr); gap: 14px; border-top: 0; }
+[data-fit~="900"] .tp-split[data-split] > .tp-main { padding: 0; border: 0; }
+[data-fit~="900"] .tp-side { position: static; padding: 14px 0 0; border-top: 1px solid var(--line); }
+[data-fit~="900"] .tp-pick { display: flex; }
 [data-fit~="560"] .tp-row:not([data-pictured]):has(.seg) { grid-template-columns: minmax(0, 1fr); }
 [data-fit~="560"] .tp-row[data-pictured] { grid-template-columns: minmax(0, 1fr) auto; }
 [data-fit~="560"] .tp-row[data-pictured] > :first-child { display: none; }

@@ -4,7 +4,8 @@ import { BarMiniature } from "../bar-page/BarMiniature";
 import { edgeOf, fitCanvas } from "../bar-page/miniature";
 
 const COMFORTABLE = 1400;
-const SMALLEST = .45;
+const SMALLEST = .32;
+const THINNEST = 28;
 const LARGEST = .9;
 const DOWN = { height: 240, scale: .4 };
 const NARROW = 1300;
@@ -22,7 +23,7 @@ export default function BarStrip({ size, bars }: { size: [number, number]; bars:
   const edge = bars.length ? edgeOf(bars[0].display) : "top";
   const down = edge === "left" || edge === "right";
   const scale = Math.max(width / size[0], down ? DOWN.scale : Math.min(LARGEST, Math.max(SMALLEST, width / COMFORTABLE)));
-  const height = down ? DOWN.height : Math.round(64 * scale);
+  const height = down ? DOWN.height : Math.max(THINNEST, Math.round(64 * scale));
   const canvas = useMemo(() => {
     const limit: [number, number] = [width / scale, height / scale];
     const fitted = fitCanvas(size, bars, limit);

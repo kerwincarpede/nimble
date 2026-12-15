@@ -212,7 +212,7 @@ it("has no Focus or Bar tab, and opens AI usage's settings on the Themes page ea
 
   await user.click(within(sections()).getByRole("button", { name: "Benches" }));
   await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
-  expect(await screen.findByRole("heading", { name: "What each display shows" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "What each display shows" })).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).toBeNull();
 
   await act(() => emit(BAR_OPEN_PAGE_EVENT));

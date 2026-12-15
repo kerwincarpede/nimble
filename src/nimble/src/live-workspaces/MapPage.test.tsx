@@ -125,9 +125,9 @@ describe("the Workspaces map", () => {
     expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull();
     await user.click(screen.getByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
-    const side = screen.getByRole("group", { name: "HISENSE" });
-    expect(within(side).getByText("Not connected")).toBeVisible();
-    await user.click(within(side).getByRole("button", { name: "Forget its bar settings" }));
+    expect(within(shows).getByRole("heading", { name: "HISENSE" })).toBeVisible();
+    expect(within(shows).getByText("Not connected")).toBeVisible();
+    await user.click(within(shows).getByRole("button", { name: "Forget its bar settings" }));
     await waitFor(() => expect(bars).toContainEqual({ forget: "H" }));
     expect(shows).toHaveFocus();
     await user.click(screen.getByRole("switch", { name: "Show disconnected displays" }));
