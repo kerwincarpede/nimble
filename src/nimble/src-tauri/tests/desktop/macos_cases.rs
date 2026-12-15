@@ -1554,6 +1554,9 @@ impl Drop for MenuBarPreferences {
     }
 }
 
+/// The current Workspace's button: a block 14 to 40 points wide, drawn light
+/// with dark digits (Monolith in dark mode) or dark with light digits
+/// (Monolith in light mode), in the middle third of the bar.
 fn current_workspace_button(image: &Image, bar: Frame) -> Option<(i32, i32)> {
     let sum = |x, y| {
         image
@@ -1561,11 +1564,36 @@ fn current_workspace_button(image: &Image, bar: Frame) -> Option<(i32, i32)> {
             .map_or(0, |[r, g, b]| u16::from(r) + u16::from(g) + u16::from(b))
     };
     let middle = (bar.x + bar.width / 3)..(bar.x + bar.width * 2 / 3);
-    let top = bar.y + 10;
-    let left = middle.clone().find(|&x| sum(x, top) > 720)?;
-    let right = (left..middle.end).find(|&x| sum(x, top) <= 720)?;
-    let numbered = (left + 4..right - 4).any(|x| (top..top + 12).any(|y| sum(x, y) < 250));
-    ((14..=40).contains(&(right - left)) && numbered).then_some(((left + right) / 2, top + 6))
+    let rows = (bar.y + 6..bar.y + 34).step_by(2);
+    for row in rows {
+        for (block, digit) in [
+            (
+                &(|v: u16| v > 660) as &dyn Fn(u16) -> bool,
+                &(|v: u16| v < 330) as &dyn Fn(u16) -> bool,
+            ),
+            (&|v: u16| v < 120, &|v: u16| v > 390),
+        ] {
+            let mut x = middle.start;
+            while x < middle.end {
+                if !block(sum(x, row)) {
+                    x += 1;
+                    continue;
+                }
+                let left = x;
+                while x < middle.end && block(sum(x, row)) {
+                    x += 1;
+                }
+                let right = x;
+                let wide = (14..=40).contains(&(right - left));
+                let numbered = wide
+                    && (left + 3..right - 3).any(|x| (row - 6..row + 8).any(|y| digit(sum(x, y))));
+                if numbered {
+                    return Some(((left + right) / 2, row));
+                }
+            }
+        }
+    }
+    None
 }
 
 fn wait_for_painted_bar(system: &System) -> Result<Frame, String> {
