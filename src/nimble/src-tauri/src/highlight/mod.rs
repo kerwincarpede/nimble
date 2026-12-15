@@ -1105,7 +1105,7 @@ impl FocusColours {
             // At most 100 × 100, so the share is at most 100.
             #[allow(clippy::cast_possible_truncation)]
             let share = ((u32::from(own) * u32::from(self.strength) + 50) / 100) as u8;
-            share
+            share.max(MIN_OPACITY)
         } else {
             own
         }
@@ -1507,6 +1507,15 @@ mod tests {
         let (colour, opacity) = painted(&chosen, true);
         assert_ne!(colour, "#f4a259", "a palette gives its own accent");
         assert_eq!(opacity, 40);
+        let faint = FocusColours::from_bar(
+            bar(serde_json::json!({"palettes": {"focus": "ember"}, "focusOpacity": {"ember": 0}})),
+            &own("accent", 15),
+        );
+        assert_eq!(
+            painted(&faint, true).1,
+            MIN_OPACITY,
+            "never fainter than the highlight's own least opacity"
+        );
         let mut settings = own("#ff0000", 100);
         settings.width = 1;
         settings.enabled = true;

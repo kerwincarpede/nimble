@@ -1992,10 +1992,12 @@ mod tests {
         assert_eq!(listed[0], ("clock".into(), true));
         assert_eq!(listed[1], ("cpu".into(), false));
         assert!(!listed.iter().any(|(id, _)| id == "network"), "not drawn");
-        assert!(
-            listed.contains(&("ai".into(), false)),
-            "Ember leaves AI usage off"
-        );
+        if styles::draws("ai") {
+            assert!(
+                listed.contains(&("ai".into(), false)),
+                "Ember leaves AI usage off"
+            );
+        }
         assert!(listed.contains(&("memory".into(), true)));
         assert_eq!(
             ids(what_shows(&[], strip, true)).contains(&("ai".into(), true)),

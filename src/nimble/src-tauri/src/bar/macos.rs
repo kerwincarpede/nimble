@@ -1027,20 +1027,27 @@ fn watch_hover_panel(pointer: (f64, f64)) {
 /// WebKit sends pointer moves only to the key window, and the bar never
 /// becomes key, so it would not know the pointer is over a capsule. The bar
 /// under the pointer hears where it is; the one it left hears that it left.
+/// While a button is held, as when a window is dragged across the bar, the
+/// pointer counts as over no bar, so no panel opens mid-drag.
 fn report_pointer(pointer: (f64, f64)) {
     let Some(app) = APP.get() else {
         return;
     };
-    let under = DESKTOP.with(|desktop| {
-        let desktop = desktop.try_borrow().ok()?;
-        desktop.panels.iter().find_map(|(label, panel)| {
-            if !panel.shown || panel.fold.pending() {
-                return None;
-            }
-            let frame = native(&panel.window)?.frame();
-            layout::inside(to_frame(frame), pointer).map(|at| (label.clone(), at))
+    let dragging = NSEvent::pressedMouseButtons() != 0;
+    let under = (!dragging)
+        .then(|| {
+            DESKTOP.with(|desktop| {
+                let desktop = desktop.try_borrow().ok()?;
+                desktop.panels.iter().find_map(|(label, panel)| {
+                    if !panel.shown || panel.fold.pending() {
+                        return None;
+                    }
+                    let frame = native(&panel.window)?.frame();
+                    layout::inside(to_frame(frame), pointer).map(|at| (label.clone(), at))
+                })
+            })
         })
-    });
+        .flatten();
     let before = UNDER_POINTER.replace(under.as_ref().map(|(label, _)| label.clone()));
     if let Some(left) = before.filter(|label| under.as_ref().is_none_or(|(now, _)| now != label)) {
         let _ = app.emit_to(left.as_str(), POINTER_LEFT, ());

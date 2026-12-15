@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
 import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone, type PresetSummary } from "../bar/api";
+import { THEMES } from "../bar/themes/themes";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 
 export interface BarSettings {
@@ -32,7 +33,7 @@ export function afterRequest(status: BarSettingsStatus, { enabled, display, layo
   if (display) next.displays = status.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.presets) : entry));
   if (palette) next.palettes = { monolith: "", ember: "", ...status.palettes, [palette.skin]: palette.name, focus: palette.skin };
   if (layoutNotice) next.layoutNotice = layoutNotice;
-  if (focusOpacity) next.focusOpacity = { monolith: 90, ember: 55, ...status.focusOpacity, [focusOpacity.skin]: focusOpacity.opacity };
+  if (focusOpacity) next.focusOpacity = { monolith: THEMES.monolith.focus.opacity, ember: THEMES.ember.focus.opacity, ...status.focusOpacity, [focusOpacity.skin]: focusOpacity.opacity };
   return next;
 }
 

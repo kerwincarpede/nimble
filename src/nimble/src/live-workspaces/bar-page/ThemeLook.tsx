@@ -6,6 +6,7 @@ import { themeOf } from "../../bar/themes/themes";
 import { SidePart } from "./SidePart";
 
 const SAVE_DELAY = 300;
+const MIN_OPACITY = 10;
 
 function useDraft(value: number, onChange: (value: number) => void) {
   const [draft, setDraft] = useState<number | null>(null);
@@ -71,8 +72,8 @@ export default function ThemeLook({ preset, choices, focusOpacity, onPalette, on
             : `${followed ? `Drawn in ${followed}’s accent` : "Uses the Focus highlight colour"}. Choose a palette here to use ${theme.name}’s.`}</small>
         </div>
         <span className="bp-range">
-          <input type="range" aria-label={`${theme.name} focus opacity`} min={0} max={100} step={5} value={opacity}
-            style={{ "--p": `${opacity}%` } as CSSProperties} onChange={(event) => setOpacity(Number(event.target.value))} />
+          <input type="range" aria-label={`${theme.name} focus opacity`} min={MIN_OPACITY} max={100} step={5} value={opacity}
+            style={{ "--p": `${(opacity - MIN_OPACITY) / (100 - MIN_OPACITY) * 100}%` } as CSSProperties} onChange={(event) => setOpacity(Number(event.target.value))} />
           <output className="mono">{opacity}%</output>
         </span>
       </div>

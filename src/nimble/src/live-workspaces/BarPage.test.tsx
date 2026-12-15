@@ -226,7 +226,7 @@ describe("the Workspace bar page", () => {
     const view = open();
     await themes(MACBOOK.name);
     const monolith = screen.getByRole("slider", { name: "Monolith focus opacity" });
-    expect(monolith).toHaveAttribute("min", "0");
+    expect(monolith).toHaveAttribute("min", "10");
     expect(monolith).toHaveAttribute("max", "100");
     expect(monolith).toHaveAttribute("step", "5");
     expect(monolith).toHaveValue("90");

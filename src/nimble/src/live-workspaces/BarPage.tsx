@@ -168,7 +168,7 @@ export default function BarPage({ bar, saveStatus, display: start, map, away = [
             announcement={said?.display === selected.id ? said.text : ""} undo={latest && { last: changes.length === 1, run: () => void undoTheme(latest) }}
             onDefault={() => followDefault(selected)} onEveryDisplay={() => everyDisplay(selected)} onPosition={(position) => place(selected, position)}
             onNotch={(drawn) => drawNotch(selected, drawn)} />
-          <ThemeLook preset={selected.using.preset} choices={status.palettes} focusOpacity={status.focusOpacity}
+          <ThemeLook key={selected.using.preset} preset={selected.using.preset} choices={status.palettes} focusOpacity={status.focusOpacity}
             onPalette={(palette) => change({ palette })} onFocusOpacity={(focusOpacity) => change({ focusOpacity })} />
           <WhatShowsCard display={selected} capsules={status.capsules} presetName={presetName(presets, selected.using.preset)}
             onChange={(id, enabled) => show(selected, id, enabled)} onArrange={(list) => arrange(selected, list)} onReset={() => reset(selected)} />
