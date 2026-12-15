@@ -526,7 +526,7 @@
   height: 30px;
   padding: 0;
 }
-.workspace-bar.bar-preset[data-skin="halo"] .bar-front-app .bar-app-icon { inline-size: 20px; block-size: 20px; }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-front-app .bar-app-icon { inline-size: 22px; block-size: 22px; }
 .workspace-bar.bar-preset[data-skin="halo"][data-keyboard] .bar-cap button:focus {
   outline: 1.5px solid var(--bar-accent);
   outline-offset: -1px;
