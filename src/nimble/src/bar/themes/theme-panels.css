@@ -458,24 +458,46 @@
 .bar-preset[data-skin="ember"] .bar-panel .bar-overview-silhouette rect { rx: 2px; }
 .bar-preset[data-skin="monolith"] .bar-panel .bar-overview-layout-options { border-radius: 999px; }
 
-/* Halo (halo/v2): solid panels, the palette's tint over an opaque base so
-   nothing behind shows through, under a faint copy of the island's
-   gradient rim; the current choice the island's gradient pill. */
-.workspace-bar.bar-preset[data-skin="halo"] .bar-panel {
-  --halo-panel-base: #0b0d13;
-  border: 1px solid transparent;
-  background:
-    linear-gradient(var(--p-surface), var(--p-surface)) padding-box,
-    linear-gradient(var(--halo-panel-base), var(--halo-panel-base)) padding-box,
-    linear-gradient(45deg,
-      color-mix(in srgb, var(--p-accent) 45%, transparent),
-      transparent 45%,
-      transparent 55%,
-      color-mix(in srgb, var(--p-accent-2) 45%, transparent)) border-box;
-  box-shadow: 0 10px 30px -6px rgb(0 0 0 / 55%);
+/* Halo (halo/expand): the island grows to hold its details, so a panel
+   draws no surface of its own. It touches the row with no gap, and the
+   island's outline behind it gives the fill, rim and shadow. At the camera
+   the housing stays black, so its details keep the dark tokens. */
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel[data-panel] {
+  --panel-gap: 0px;
+  --halo-body-r: 22px;
+  padding: 12px 16px 16px;
+  border: 0;
+  border-radius: 0 0 var(--halo-body-r) var(--halo-body-r);
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  animation-name: none;
 }
-@media (prefers-color-scheme: light) {
-  .workspace-bar.bar-preset[data-skin="halo"] .bar-panel { --halo-panel-base: #f7f8fb; box-shadow: 0 8px 24px -6px rgb(20 30 50 / 22%); }
+.workspace-bar.bar-preset[data-skin="halo"][data-side="bottom"] .bar-panel[data-panel] { border-radius: var(--halo-body-r) var(--halo-body-r) 0 0; }
+.workspace-bar.bar-preset[data-skin="halo"][data-side="left"] .bar-panel[data-panel] { border-radius: 0 var(--halo-body-r) var(--halo-body-r) 0; }
+.workspace-bar.bar-preset[data-skin="halo"][data-side="right"] .bar-panel[data-panel] { border-radius: var(--halo-body-r) 0 0 var(--halo-body-r); }
+.workspace-bar.bar-preset[data-skin="halo"] .bar-panel.halo-ghost { pointer-events: none; }
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-panel[data-panel] {
+  --halo-body-r: 24px;
+  --p-ink: var(--theme-dark-ink);
+  --p-ink-2: var(--theme-dark-ink-muted);
+  --p-line: var(--theme-dark-line);
+  --p-fill: var(--theme-dark-fill);
+  --p-fill-2: color-mix(in oklab, var(--theme-dark-fill), var(--theme-dark-ink) 8%);
+  --p-track: var(--theme-dark-track);
+  --p-good: var(--theme-dark-ok);
+  --p-warn: var(--theme-dark-warn);
+  --p-bad: var(--theme-dark-bad);
+  --p-accent: var(--theme-dark-accent);
+  --p-accent-2: var(--theme-dark-accent-2);
+  --p-on-accent: var(--theme-dark-on-accent);
+  --p-cur-ink: var(--theme-dark-on-accent);
+  --p-edge: var(--theme-dark-line);
+  --p-chart: var(--theme-dark-chart);
+  --p-meter: var(--theme-dark-meter);
+  --p-pace: var(--theme-dark-pace);
+  --p-surface: #000;
 }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
   border-radius: 999px;

@@ -5,6 +5,7 @@ import { barPanelFit, barPanelPlace, type BarLayout, type BarPanel, type BarPane
 import { PanelHeader } from "./PanelHeader";
 import { PanelTitleContext } from "./titleContext";
 import { MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "../barMotion";
+import { islandOf, type Island } from "../island";
 import type { ThemeId } from "../themes/themes";
 import "./panels.css";
 
@@ -43,6 +44,26 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     const host = element.current;
     const bar = host?.closest(".workspace-bar");
     if (!host || !bar) return;
+    const island = islandOf(bar);
+    if (island) {
+      const rail = layout === "rail-left" || layout === "rail-right";
+      let placed: number | null = null;
+      const place = () => {
+        const centre = island.centre();
+        if (centre === null) return;
+        const start = Math.max(inset, Math.min(lastStart, centre - (rail ? host.offsetHeight : width) / 2));
+        if (start !== placed) {
+          placed = start;
+          host.style.setProperty("--panel-start", `${start}px`);
+          void barPanelPlace(session, start).catch(() => {});
+        }
+        island.present(host);
+      };
+      place();
+      const observer = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+      observer?.observe(host);
+      return () => observer?.disconnect();
+    }
     const bounds = bar.getBoundingClientRect();
     const owner = trigger?.closest("[data-panel-owner]") ?? bar.querySelector(".centre-wing") ?? bar;
     const capsule = trigger?.closest(".bar-cap");
@@ -63,8 +84,15 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   const takesFocus = !keepsFocus.has(panel.id);
   useLayoutEffect(() => {
     const host = element.current;
+    const island = islandOf(host);
+    if (!host || !island) return;
+    return () => island.leave(host);
+  }, []);
+
+  useLayoutEffect(() => {
+    const host = element.current;
     const bar = host?.closest<HTMLElement>(".workspace-bar");
-    if (!host || !bar || layout === "rail-left" || layout === "rail-right") return;
+    if (!host || !bar || layout === "rail-left" || layout === "rail-right" || islandOf(bar)) return;
     const style = getComputedStyle(bar);
     const speed = Number.parseFloat(style.getPropertyValue("--motion-speed")) || 1.5;
     movePanelFromLast(host, speed);
@@ -90,31 +118,59 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   }, [takesFocus]);
 
   const body = useRef<HTMLDivElement>(null);
+  const allotted = useRef(height);
+  useLayoutEffect(() => {
+    allotted.current = height;
+  }, [height]);
   useLayoutEffect(() => {
     const host = element.current;
     const content = body.current;
     if (!host || !content || typeof ResizeObserver !== "function") return;
+    const island = islandOf(host);
     let last = 0;
+    let settling = false;
+    let gone = false;
+    const natural = () => {
+      const style = getComputedStyle(host);
+      const frame = [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth]
+        .reduce((total, size) => total + (Number.parseFloat(size) || 0), 0);
+      return 1 + Math.ceil(content.offsetHeight + frame);
+    };
+    const send = (height: number) => {
+      last = height;
+      void barPanelFit(session, height).catch(() => {});
+    };
+    const fitIsland = (island: Island) => {
+      const wanted = natural();
+      if (wanted > allotted.current && wanted !== last) send(wanted);
+      if (settling) return;
+      settling = true;
+      void island.settled().then(() => {
+        settling = false;
+        if (!gone && content.offsetHeight > 0) send(natural());
+      });
+    };
     const fit = () => {
+      if (island) {
+        if (content.offsetHeight > 0) fitIsland(island);
+        return;
+      }
       const moving = (typeof host.getAnimations === "function" ? host.getAnimations() : []).filter((animation) => animation.playState === "running" || animation.pending);
       if (moving.length > 0) {
         void Promise.allSettled(moving.map((animation) => animation.finished)).then(fit);
         return;
       }
       if (content.offsetHeight <= 0) return;
-      const style = getComputedStyle(host);
-      const frame = [style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth]
-        .reduce((total, size) => total + (Number.parseFloat(size) || 0), 0);
-      const natural = 1 + Math.ceil(content.offsetHeight + frame);
-      if (natural !== last) {
-        last = natural;
-        void barPanelFit(session, natural).catch(() => {});
-      }
+      const wanted = natural();
+      if (wanted !== last) send(wanted);
     };
     const observer = new ResizeObserver(fit);
     observer.observe(content);
     fit();
-    return () => observer.disconnect();
+    return () => {
+      gone = true;
+      observer.disconnect();
+    };
   }, [session]);
 
   const title = { id: titleId, ref: title_, focusable: takesFocus };

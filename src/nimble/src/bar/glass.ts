@@ -175,7 +175,7 @@ export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sle
     const moves = (records: MutationRecord[]) => {
       let relevant = false;
       for (const record of records) {
-        const quiet = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(".bar-system-value");
+        const quiet = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(".bar-system-value, .halo-shape, .halo-reach");
         if (quiet) continue;
         relevant = true;
         if (record.type === "childList" || record.attributeName === "class") {

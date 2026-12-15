@@ -17,6 +17,7 @@ import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { presetStyle } from "./presetStyle";
 import { themeOf } from "./themes/themes";
+import { HaloShape } from "./HaloShape";
 
 const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
 
@@ -356,6 +357,9 @@ export function BarFace({
         data-notch={atCamera || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {!rail && layoutChange}
+        {skin === "halo" && shape.length !== "islands" && (
+          <HaloShape open={Boolean(panel)} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
+        )}
         {shape.length === "islands"
           ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)
           : <div className="bar-preset-surface">{zones.map(([ids, name]) => <Fragment key={name}>{zone(ids, name)}</Fragment>)}</div>}

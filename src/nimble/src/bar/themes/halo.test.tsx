@@ -141,15 +141,18 @@ describe("Halo", () => {
   it("hangs from the camera as a black housing in both appearances, its sides equal", () => {
     const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
     try {
-      const housing = getComputedStyle(draw(halo(6, 32)).querySelector(".bar-preset-surface")!);
-      expect(housing.backgroundColor).toBe("rgb(0, 0, 0)");
+      const bar = draw(halo(6, 32));
+      expect(getComputedStyle(bar).getPropertyValue("--halo-material").trim()).toBe("#000");
+      const housing = getComputedStyle(bar.querySelector(".bar-preset-surface")!);
       expect([housing.top, housing.height, housing.borderRadius]).toEqual(["0px", "var(--notch-height)", "0 0 14px 14px"]);
       expect(housing.gridTemplateColumns).toBe("1fr calc(var(--bar-camera-width) + 12px) 1fr");
       expect(housing.getPropertyValue("--bar-ink").trim()).toBe("var(--theme-dark-ink)");
       cleanup();
-      const island = getComputedStyle(draw(halo(6)).querySelector(".bar-preset-surface")!);
+      const floating = draw(halo(6));
+      const island = getComputedStyle(floating.querySelector(".bar-preset-surface")!);
       expect(island.gridTemplateColumns).toBe("1fr auto 1fr");
-      expect(island.background).toContain("var(--theme-surface)");
+      expect(getComputedStyle(floating).getPropertyValue("--halo-material").trim()).toBe("var(--theme-surface)");
+      expect(getComputedStyle(floating.querySelector(".halo-fill")!).background).toBe("var(--halo-material)");
     } finally {
       removeCss();
     }

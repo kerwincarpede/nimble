@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { reducedMotion } from "../app/motion";
+import { islandOf } from "./island";
 
 export const BASE_MS = { fast: 140, base: 240, slow: 420 } as const;
 
@@ -43,6 +44,11 @@ export const STRETCH = {
 const PILL_REACH = 4;
 
 function turnRim(root: HTMLElement | null) {
+  const island = islandOf(root);
+  if (island) {
+    island.turnRim();
+    return;
+  }
   const surface = root?.querySelector<HTMLElement>(".bar-preset-surface");
   if (!canAnimate(surface)) return;
   surface.animate([{ "--rim-angle": "45deg" }, { "--rim-angle": "405deg" }], { duration: STRETCH.rim, easing: STRETCH.quint, pseudoElement: "::after" });

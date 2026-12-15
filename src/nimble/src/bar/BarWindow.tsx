@@ -19,6 +19,7 @@ import { presetValues } from "./preset";
 import { themeOf } from "./themes/themes";
 import { useGlass } from "./glass";
 import { closeIntoCapsule, useMarkerGlide } from "./barMotion";
+import { islandOf } from "./island";
 import { partsKey, useDrawnParts } from "./parts";
 import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, panelTriggerFor } from "./hover";
 import "./bar.css";
@@ -163,7 +164,7 @@ function Bar() {
   };
   const hoverMoved = ({ target, clientX, clientY }: { target: EventTarget | null; clientX: number; clientY: number }) => {
     if (keyboard) return;
-    if (target instanceof Element && target.closest(".bar-panel")) {
+    if (target instanceof Element && target.closest(".bar-panel, .halo-shape")) {
       cancelHover();
       return;
     }
@@ -209,7 +210,8 @@ function Bar() {
     run(action().finally(() => { changingPanel.current = false; }));
   };
   const closeFromBar = () => {
-    const shrinking = capsuleMotion ? closeIntoCapsule(bar.current, active.speed) : null;
+    const island = islandOf(bar.current);
+    const shrinking = island ? island.close() : capsuleMotion ? closeIntoCapsule(bar.current, active.speed) : null;
     return shrinking ? shrinking.then(barPanelClose) : barPanelClose();
   };
   const closePanel = () => changePanel(closeFromBar);
@@ -335,7 +337,7 @@ function Bar() {
   useEffect(() => {
     if (!panel) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Element && !event.target.closest(".bar-panel, [data-panel-trigger], .bar-device-cup")) {
+      if (event.target instanceof Element && !event.target.closest(".bar-panel, .halo-shape, [data-panel-trigger], .bar-device-cup")) {
         closePanel();
       }
     };

@@ -414,6 +414,10 @@
   --halo-fill: var(--theme-dark-fill);
   --halo-ink-2: var(--theme-dark-ink-muted);
   --halo-rim: .55;
+  --halo-rim-open: .28;
+  --halo-material: var(--theme-surface);
+  --halo-tint: var(--theme-dark-panel);
+  --halo-base: #0b0d13;
   --halo-shadow: 0 10px 30px -6px rgb(0 0 0 / 55%);
   --glyph-warn: var(--theme-dark-warn);
   --glyph-bad: var(--theme-dark-bad);
@@ -429,6 +433,9 @@
     --halo-fill: var(--theme-light-fill);
     --halo-ink-2: var(--theme-light-ink-muted);
     --halo-rim: .75;
+    --halo-rim-open: .4;
+    --halo-tint: var(--theme-light-panel);
+    --halo-base: #f7f8fb;
     --halo-shadow: 0 8px 24px -6px rgb(20 30 50 / 22%);
     --glyph-warn: var(--theme-light-warn);
     --glyph-bad: var(--theme-light-bad);
@@ -440,33 +447,62 @@
   }
 }
 
+/* The row holds the capsules on a clear surface; .halo-shape draws the
+   island behind it: the fill, rim and shadow, and the details it grows to
+   hold. */
 .workspace-bar.bar-preset[data-skin="halo"] .bar-preset-surface {
   gap: 10px;
   padding-inline: 5px;
-  background: var(--theme-surface);
-  box-shadow: var(--halo-shadow);
+  background: none;
+  box-shadow: none;
 }
-.workspace-bar.bar-preset[data-skin="halo"]:not([data-platform="macos"]) .bar-preset-surface {
-  background: color-mix(in srgb, var(--theme-surface), rgb(var(--glass-rgb)) 40%);
+.workspace-bar.bar-preset[data-skin="halo"]:not([data-platform="macos"]) {
+  --halo-material: color-mix(in srgb, var(--theme-surface), rgb(var(--glass-rgb)) 40%);
 }
-.workspace-bar.bar-preset[data-skin="halo"] .bar-preset-surface::after {
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] {
+  --halo-material: #000;
+  --halo-tint: #000;
+  --halo-base: #000;
+  --halo-rim: .6;
+  --halo-rim-open: 0;
+}
+.halo-shape,
+.halo-reach {
   position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  padding: 1px;
-  border-radius: inherit;
-  background: linear-gradient(var(--rim-angle),
-    var(--bar-accent),
-    color-mix(in srgb, var(--bar-accent) 20%, transparent) 40%,
-    color-mix(in srgb, var(--bar-accent-2) 20%, transparent) 60%,
-    var(--bar-accent-2));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  opacity: var(--halo-rim);
-  content: "";
   pointer-events: none;
 }
+.workspace-bar.bar-preset[data-skin="halo"][data-notch] .halo-shape {
+  --bar-accent: var(--theme-dark-accent);
+  --bar-accent-2: var(--theme-dark-accent-2);
+}
+.halo-shade {
+  position: absolute;
+  box-shadow: var(--halo-shadow);
+}
+.halo-fill,
+.halo-solid {
+  position: absolute;
+  inset: 0;
+}
+.halo-fill {
+  background: var(--halo-material);
+  pointer-events: auto;
+}
+.halo-solid {
+  background: linear-gradient(var(--halo-tint), var(--halo-tint)), var(--halo-base);
+  opacity: var(--island-open, 0);
+}
+.halo-rim {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  opacity: calc(var(--halo-rim) + (var(--halo-rim-open) - var(--halo-rim)) * var(--island-open, 0));
+}
+.halo-rim path { fill: none; stroke-width: 1; }
+.halo-rim-start { stop-color: var(--bar-accent); }
+.halo-rim-fade-start { stop-color: color-mix(in srgb, var(--bar-accent) 20%, transparent); }
+.halo-rim-fade-end { stop-color: color-mix(in srgb, var(--bar-accent-2) 20%, transparent); }
+.halo-rim-end { stop-color: var(--bar-accent-2); }
 
 /* Each side of the island is as wide as the other, so the Workspaces sit on
    the display's centre line; the shorter side hugs them. */
@@ -638,39 +674,22 @@
   column-gap: 0;
   padding-inline: 8px;
   border-radius: 0 0 14px 14px;
-  background: #000;
   color: var(--bar-ink);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface::before {
-  position: absolute;
-  top: 0;
-  right: -10px;
-  left: -10px;
-  height: 10px;
-  background:
-    radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px) left top / 10px 10px no-repeat,
-    radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px) right top / 10px 10px no-repeat;
-  content: "";
-  pointer-events: none;
-}
-.workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface::after {
-  padding: 0 1px 1px;
-  opacity: .6;
 }
 .workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface > .bar-preset-start { grid-column: 1; }
 .workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-preset-surface > .bar-preset-end { grid-column: 3; }
 .workspace-bar.bar-preset[data-skin="halo"][data-notch] .bar-drawn-notch { border-radius: 0 0 9px 9px; }
 
 /* The island drops in from its edge, or grows out of the camera housing. */
-.workspace-bar.bar-preset[data-skin="halo"][data-intro] .bar-preset-surface {
+.workspace-bar.bar-preset[data-skin="halo"][data-intro] :is(.bar-preset-surface, .halo-shape) {
   animation: halo-drop 400ms cubic-bezier(.23, 1, .32, 1) backwards;
 }
-.workspace-bar.bar-preset[data-skin="halo"][data-side="bottom"][data-intro] .bar-preset-surface { animation-name: halo-rise; }
-.workspace-bar.bar-preset[data-skin="halo"][data-side="left"][data-intro] .bar-preset-surface { animation-name: halo-from-left; }
-.workspace-bar.bar-preset[data-skin="halo"][data-side="right"][data-intro] .bar-preset-surface { animation-name: halo-from-right; }
-.workspace-bar.bar-preset[data-skin="halo"][data-notch][data-intro] .bar-preset-surface { animation-name: halo-housing; }
+.workspace-bar.bar-preset[data-skin="halo"][data-side="bottom"][data-intro] :is(.bar-preset-surface, .halo-shape) { animation-name: halo-rise; }
+.workspace-bar.bar-preset[data-skin="halo"][data-side="left"][data-intro] :is(.bar-preset-surface, .halo-shape) { animation-name: halo-from-left; }
+.workspace-bar.bar-preset[data-skin="halo"][data-side="right"][data-intro] :is(.bar-preset-surface, .halo-shape) { animation-name: halo-from-right; }
+.workspace-bar.bar-preset[data-skin="halo"][data-notch][data-intro] :is(.bar-preset-surface, .halo-shape) { animation-name: halo-housing; }
 
 /* A short move: native glass follows the island a frame behind, so a long
    slide would leave it trailing. */
