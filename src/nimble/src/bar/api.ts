@@ -299,7 +299,19 @@ export type CapsuleId = "frontApp" | "workspaces" | "cpu" | "memory" | "ai" | "b
 export type CapsuleZone = "start" | "centre" | "end";
 export type DisplayKind = "notched" | "builtin" | "external" | "ultrawide";
 
+export interface PaletteChoices {
+  monolith: string;
+  ember: string;
+  focus: string;
+}
+
+export interface PaletteChange {
+  skin: "monolith" | "ember";
+  name: string;
+}
+
 export interface BarSettingsStatus {
+  palettes?: PaletteChoices;
   enabled: boolean;
   menuBarAutoHide: boolean;
   layoutNotice: LayoutNoticeSettings;
@@ -406,6 +418,7 @@ export interface BarDisplayRequest {
 }
 
 export interface BarSettingsRequest {
+  palette?: PaletteChange;
   enabled?: boolean;
   openMenuBarSettings?: boolean;
   layoutNotice?: LayoutNoticeSettings;

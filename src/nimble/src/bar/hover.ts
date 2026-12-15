@@ -5,6 +5,7 @@ export const HOVER_SWITCH_MS = 60;
 export const HOVER_CLOSE_MS = 280;
 
 const READINGS: [string, BarPanelId][] = [
+  [".bar-workspace[aria-current], .bar-overflow", "overview"],
   [".bar-ai-reading", "aiUsage"],
   [".bar-system-cpu", "cpu"],
   [".bar-system-memory", "memory"],
@@ -13,9 +14,26 @@ const READINGS: [string, BarPanelId][] = [
   [".bar-device-clock", "clock"],
 ];
 
-export function hoverPanel(target: EventTarget | null): { id: BarPanelId; trigger: HTMLButtonElement } | null {
+function nearestReading(capsule: Element, x: number, y: number) {
+  let nearest: HTMLButtonElement | null = null;
+  let distance = Infinity;
+  for (const button of capsule.querySelectorAll<HTMLButtonElement>("button[data-panel-trigger]")) {
+    const box = button.getBoundingClientRect();
+    if (!box.width || !box.height) continue;
+    const gap = Math.max(box.left - x, x - box.right, 0) ** 2 + Math.max(box.top - y, y - box.bottom, 0) ** 2;
+    if (gap < distance) {
+      distance = gap;
+      nearest = button;
+    }
+  }
+  return nearest;
+}
+
+export function hoverPanel(target: EventTarget | null, x = 0, y = 0): { id: BarPanelId; trigger: HTMLButtonElement } | null {
   if (!(target instanceof Element)) return null;
-  const trigger = target.closest<HTMLButtonElement>("button[data-panel-trigger]");
+  const trigger = target.matches(".bar-cap")
+    ? nearestReading(target, x, y)
+    : target.closest<HTMLButtonElement>("button[data-panel-trigger]");
   if (!trigger) return null;
   const match = READINGS.find(([selector]) => trigger.matches(selector));
   return match ? { id: match[1], trigger } : null;

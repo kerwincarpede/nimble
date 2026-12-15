@@ -25,6 +25,7 @@ mod linux;
 mod macos;
 pub(crate) mod notice;
 pub(crate) mod overview;
+mod palettes;
 pub(crate) mod panels;
 mod park;
 mod placement;

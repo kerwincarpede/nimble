@@ -4,6 +4,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { BAR_STATE_EVENT, type BarShape, type BarState } from "../src/bar/api";
 import BarWindow from "../src/bar/BarWindow";
+import { hoverPanel } from "../src/bar/hover";
 import { DEFAULT_PRESET, storedPreset } from "../src/bar/preset";
 import { mockCommands } from "../src/test/mockCommands";
 import { barState, deviceReading, systemReading } from "./fixtures";
@@ -179,4 +180,19 @@ test("Pill preset slides its dot through a Workspace switch", async ({ bench }) 
     Element.prototype.animate = original;
     await unmount();
   }
+});
+
+test("Workspace bar finds the reading nearest the pointer in a capsule", async ({ bench }) => {
+  const capsule = document.createElement("div");
+  capsule.className = "bar-cap";
+  for (const [index, kind] of ["cpu", "memory"].entries()) {
+    const button = document.createElement("button");
+    button.className = `bar-system-${kind}`;
+    button.dataset.panelTrigger = "";
+    const bounds = new DOMRect(index * 60, 4, 56, 22);
+    button.getBoundingClientRect = () => bounds;
+    capsule.append(button);
+  }
+  expect(hoverPanel(capsule, 62, 2)?.id).toBe("memory");
+  await bench("bar/capsule-hover", () => { hoverPanel(capsule, 62, 2); }).run();
 });

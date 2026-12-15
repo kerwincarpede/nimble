@@ -26,10 +26,11 @@ function changed(entry: BarDisplayStatus, { preset, position, layout, widgets }:
   return { ...next, own: { preset: id, position: at }, using: { ...next.using, preset: id, position: at, explicit: true, arrangement: undefined } };
 }
 
-export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice }: BarSettingsRequest): BarSettingsStatus {
+export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice, palette }: BarSettingsRequest): BarSettingsStatus {
   const next = { ...status };
   if (enabled !== undefined) next.enabled = enabled;
   if (display) next.displays = status.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.presets) : entry));
+  if (palette) next.palettes = { monolith: "", ember: "", ...status.palettes, [palette.skin]: palette.name, focus: palette.skin };
   if (layoutNotice) next.layoutNotice = layoutNotice;
   return next;
 }

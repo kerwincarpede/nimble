@@ -156,20 +156,20 @@ function Bar() {
     if (openedByHover.current && openPanel.current) scheduleHover("close", HOVER_CLOSE_MS, closeOnLeave);
     else cancelHover();
   };
-  const hoverMoved = (target: EventTarget | null) => {
+  const hoverMoved = ({ target, clientX, clientY }: React.PointerEvent) => {
     if (keyboard) return;
     if (target instanceof Element && target.closest(".bar-panel")) {
       cancelHover();
       return;
     }
-    const reading = hoverPanel(target);
+    const reading = hoverPanel(target, clientX, clientY);
     const open = openPanel.current;
     if (!reading) {
       leaveForHover();
       return;
     }
     if (open?.id === reading.id) cancelHover();
-    else if (open?.id !== "overview") {
+    else if (!open || openedByHover.current) {
       scheduleHover(`open:${reading.id}`, open ? HOVER_SWITCH_MS : HOVER_OPEN_MS, () => openOnHover(reading.id, reading.trigger));
     }
   };
@@ -180,7 +180,7 @@ function Bar() {
   });
   const pointerMoved = (event: React.PointerEvent) => {
     if (!hovering) setPointerSession(panelSession);
-    if (!event.buttons) hoverMoved(event.target);
+    if (!event.buttons && event.pointerType !== "touch") hoverMoved(event);
   };
   const pointerLeft = () => {
     setPointerSession(undefined);

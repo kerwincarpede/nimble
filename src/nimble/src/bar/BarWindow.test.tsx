@@ -1219,6 +1219,13 @@ describe("Workspaces overview", () => {
     return { calls, push };
   }
 
+  it("shows the overview on entering the current Workspace without clicking or moving again", async () => {
+    const { calls } = mockOverview();
+    fireEvent.pointerOver(await screen.findByRole("button", { current: true }));
+    await screen.findByRole("dialog", { name: "Workspaces overview" });
+    expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "overview", hover: true } });
+  });
+
   it("opens the layout picker from its shortcut and switches the empty Workspace to Zones", async () => {
     const user = userEvent.setup();
     const state = displayState(12);

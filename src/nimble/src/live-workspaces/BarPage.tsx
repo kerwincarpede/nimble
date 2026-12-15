@@ -6,6 +6,7 @@ import { useToast } from "../app/toast";
 import type { BarDisplayStatus, BarPosition, BarPreview, BarSettingsRequest, CapsuleId, PresetSummary } from "../bar/api";
 import { DEFAULT_LAYOUT_NOTICE } from "../bar/notice/layoutNotice";
 import LayoutChanges from "./bar-page/LayoutChanges";
+import PalettePicker from "./bar-page/PalettePicker";
 import PresetCard from "./bar-page/PresetCard";
 import { widgetsOf, type Placed } from "./bar-page/arrangement";
 import WhatShowsCard from "./bar-page/WhatShowsCard";
@@ -137,6 +138,7 @@ export default function BarPage({ bar, saveStatus, display: start, map }: {
             onChoose={(preset) => choose(selected, preset)} onDefault={() => followDefault(selected)} onPosition={(position) => place(selected, position)}
             onEveryDisplay={() => everyDisplay(selected)} onFolder={folder}
             onPreview={(preset) => setTrying(preset ? { display: selected.id, preset } : null)} />
+          <PalettePicker preset={selected.using.preset} choices={status?.palettes} onChoose={(palette) => change({ palette })} />
           <WhatShowsCard display={selected} capsules={status?.capsules ?? []} presetName={presetName(presets, selected.using.preset)}
             onChange={(id, enabled) => show(selected, id, enabled)} onArrange={(list) => arrange(selected, list)} onReset={() => reset(selected)} />
           {status && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}

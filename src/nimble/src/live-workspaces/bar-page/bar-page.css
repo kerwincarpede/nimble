@@ -210,3 +210,32 @@
 .ln-glyph.zones b:last-child { left: 66%; top: 0; bottom: 0; width: 1px; }
 .bp-page > .notice { align-items: center; }
 .bp-page > .notice > .i { margin-top: 0; }
+
+.bp-palettes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 92px), 1fr));
+  gap: 8px;
+}
+.bp-palettes button {
+  display: grid;
+  gap: 7px;
+  padding: 5px 5px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.bp-palettes button:hover { border-color: var(--ink-3); }
+.bp-palettes button[aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.bp-palettes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.bp-pair { display: flex; overflow: hidden; border-radius: 6px; }
+.bp-pair > span { display: flex; flex: 1; align-items: center; justify-content: center; gap: 4px; height: 38px; }
+.bp-pair i { width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
+.bp-pair i + i { width: 6px; height: 6px; }
