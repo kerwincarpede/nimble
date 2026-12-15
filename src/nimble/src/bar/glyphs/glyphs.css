@@ -1,4 +1,4 @@
-.bar-glyph {
+.bar-state-icon {
   --glyph-cut: var(--glyph-surface, #000);
   flex: none;
   width: 22px;
@@ -8,10 +8,10 @@
   animation: bar-glyph-pop 180ms cubic-bezier(.23, 1, .32, 1);
 }
 
-.bar-glyph[data-tone="warn"] { color: var(--glyph-warn, var(--warn)); }
-.bar-glyph[data-tone="bad"] { color: var(--glyph-bad, var(--bad)); }
-.bar-glyph[data-tone="muted"] { color: var(--bar-ink-muted); }
-.bar-glyph[data-tone="power"] { color: var(--glyph-power, var(--ok)); }
+.bar-state-icon[data-tone="warn"] { color: var(--glyph-warn, var(--warn)); }
+.bar-state-icon[data-tone="bad"] { color: var(--glyph-bad, var(--bad)); }
+.bar-state-icon[data-tone="muted"] { color: var(--bar-ink-muted); }
+.bar-state-icon[data-tone="power"] { color: var(--glyph-power, var(--ok)); }
 
 @keyframes bar-glyph-pop {
   from { opacity: .5; transform: scale(.87); }
@@ -62,8 +62,8 @@
 .bar-glyph-letter { fill: var(--bar-ink); stroke: none; font: 700 9px/1 var(--bar-ui); }
 
 @media (prefers-reduced-motion: reduce) {
-  .bar-glyph,
-  .bar-glyph * {
+  .bar-state-icon,
+  .bar-state-icon * {
     animation: none;
     transition: none;
   }

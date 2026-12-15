@@ -89,7 +89,11 @@ describe("Halo", () => {
     for (const [name, glyph] of checks) {
       const reading = within(bar).getByRole("button", { name });
       expect(reading).toHaveAttribute("title");
-      expect(reading.querySelector(`.bar-glyph-${glyph}`)).toBeTruthy();
+      const icon = reading.querySelector(`.bar-glyph-${glyph}`);
+      expect(icon).toHaveClass("bar-state-icon");
+      // Panels size their own 13 pt icons with .bar-glyph; sharing it shrank
+      // the bar's icons whenever a panel's stylesheet loaded.
+      expect(icon).not.toHaveClass("bar-glyph");
       expect(visibleText(reading)).not.toMatch(/\d/);
     }
     expect(within(bar).getByRole("button", { name: "Let the display sleep" }).querySelector(".bar-glyph-cup")).toBeTruthy();
@@ -186,7 +190,7 @@ describe("Halo", () => {
       const bar = render(<SampleReadings><BarFace state={state} /></SampleReadings>).container.querySelector("main")!;
       expect(within(bar).getByRole("button", { name: /^CPU/ }).querySelector(".bar-system-value")).toBeTruthy();
       expect(within(bar).getByRole("button", { name: /^Battery/ })).toHaveTextContent("82%");
-      expect(bar.querySelector(".bar-glyph")).toBeNull();
+      expect(bar.querySelector(".bar-state-icon")).toBeNull();
       cleanup();
     }
   });

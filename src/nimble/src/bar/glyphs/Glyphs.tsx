@@ -6,7 +6,7 @@ import "./glyphs.css";
 
 function Glyph({ look, kind, children }: { look: GlyphLook; kind: string; children: ReactNode }) {
   return (
-    <svg key={look.key} className={`bar-glyph bar-glyph-${kind}`} viewBox="0 0 24 24" aria-hidden="true" data-tone={look.tone}>
+    <svg key={look.key} className={`bar-state-icon bar-glyph-${kind}`} viewBox="0 0 24 24" aria-hidden="true" data-tone={look.tone}>
       {children}
       {look.badge && <circle className="bar-glyph-badge" cx="19.6" cy="4.4" r="3.4" />}
     </svg>
