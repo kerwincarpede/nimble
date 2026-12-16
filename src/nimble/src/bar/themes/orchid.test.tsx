@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyCss } from "../../test/css";
 import type { BarShape, BarState } from "../api";
 import { BarFace } from "../BarFace";
+import { DeviceReadings } from "../device/deviceReadings";
+import { DeviceReadingsContext } from "../device/useDeviceReading";
 import { DEFAULT_PRESET, storedPreset } from "../preset";
 import { SampleReadings } from "../SampleReadings";
 
@@ -68,6 +70,18 @@ describe("Orchid", () => {
         return (style.background || style.backgroundColor).includes("var(--bar-accent)");
       });
       expect(filled).toEqual([within(nav).getByRole("button", { current: true })]);
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("draws no island until it has something to show", () => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/orchid.css");
+    try {
+      const { container } = render(<DeviceReadingsContext.Provider value={new DeviceReadings()}><BarFace state={orchid("top")} /></DeviceReadingsContext.Provider>);
+      const shown = [...container.querySelectorAll<HTMLElement>(".bar-preset-island")].filter((island) => getComputedStyle(island).display !== "none");
+      expect(shown.map((island) => island.dataset.zone)).not.toContain("centre");
+      expect(shown.map((island) => island.dataset.zone)).toContain("start");
     } finally {
       removeCss();
     }
