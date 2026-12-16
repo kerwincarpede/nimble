@@ -314,8 +314,6 @@ export type DisplayKind = "notched" | "builtin" | "external" | "ultrawide";
 
 export type PaletteChoices = Record<string, string>;
 
-export interface FocusOpacities { monolith: number; ember: number; halo: number }
-
 export interface PaletteChange {
   theme: string;
   name: string;
