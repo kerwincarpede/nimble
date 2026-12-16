@@ -1296,9 +1296,10 @@ pub(super) fn open_detail(
         if id == PanelId::Overview && !registry.workspaces.managing {
             return Err("Window management is off.".into());
         }
-        if id != PanelId::Overview && id != PanelId::Clock {
+        if !matches!(id, PanelId::Overview | PanelId::Clock | PanelId::Network) {
             return Err("This reading is not available on Windows yet.".into());
         }
+        super::opt_in::check_panel(&panel.display, id)?;
         (
             Room::of(&panel.display),
             registry.revision + 1,
@@ -1348,6 +1349,7 @@ pub(super) fn open_detail(
         // another thread is never recorded as open again.
         commit_detail(&state.registry, label, detail, |_| {});
     }
+    super::registry::follow_opt_in(app);
     emit_snapshot(app, label);
     crate::manager::bar_changed();
     Ok(())
@@ -1520,6 +1522,7 @@ fn close_open_panel(app: &AppHandle, label: &str, bar: &mut Bar, give_back: bool
         }
     }
     if closed {
+        super::registry::follow_opt_in(app);
         crate::manager::bar_changed();
     }
     closed

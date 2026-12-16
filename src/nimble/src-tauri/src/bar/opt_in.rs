@@ -1,0 +1,324 @@
+use std::sync::{
+    Mutex, MutexGuard,
+    mpsc::{self, Receiver, RecvTimeoutError, Sender},
+};
+use std::time::Duration;
+
+use super::{Display, ai_usage, layout::Layout, panels::PanelId};
+
+const SETTLE: Duration = Duration::from_millis(50);
+
+const PANELS: [(PanelId, &str, &str); 2] = [
+    (PanelId::AiUsage, ai_usage::WIDGET, "AI usage"),
+    (PanelId::Network, super::network::WIDGET, "Network"),
+];
+
+pub(super) fn shows(display: &Display, id: &str) -> bool {
+    display.layout != Layout::NotchTab.name()
+        && display
+            .widgets
+            .iter()
+            .any(|widget| widget.id == id && widget.enabled)
+}
+
+pub(super) fn check_panel(display: &Display, panel: PanelId) -> Result<(), String> {
+    match PANELS.iter().find(|(id, _, _)| *id == panel) {
+        Some((_, widget, name)) if !shows(display, widget) => {
+            Err(format!("Show the {name} widget on the Themes page first."))
+        }
+        _ => Ok(()),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Wanted {
+    pub shown: bool,
+    pub detail: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cause {
+    Change,
+    Tick,
+}
+
+pub(super) trait Source: Sized {
+    type Reading: Clone + PartialEq;
+
+    const DETAIL_EVERY: Duration;
+    const IDLE_EVERY: Option<Duration>;
+
+    fn read(&mut self, cause: Cause, detail: bool) -> Self::Reading;
+}
+
+enum Message {
+    Changed,
+    Follow,
+    Stop,
+}
+
+#[derive(Clone)]
+pub(super) struct Changed(Sender<Message>);
+
+impl Changed {
+    pub fn notify(&self) {
+        let _ = self.0.send(Message::Changed);
+    }
+}
+
+pub(super) struct Watch<R>(Mutex<State<R>>);
+
+struct State<R> {
+    revision: u64,
+    generation: u64,
+    wanted: Wanted,
+    reading: Option<R>,
+    worker: Option<Changed>,
+}
+
+impl<R> Default for Watch<R> {
+    fn default() -> Self {
+        Self(Mutex::new(State {
+            revision: 0,
+            generation: 0,
+            wanted: Wanted::default(),
+            reading: None,
+            worker: None,
+        }))
+    }
+}
+
+pub(super) struct Worker {
+    generation: u64,
+    changed: Changed,
+    messages: Receiver<Message>,
+}
+
+impl<R: Clone + PartialEq> Watch<R> {
+    fn state(&self) -> MutexGuard<'_, State<R>> {
+        self.0.lock().unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    pub fn follow(&self, wanted: Wanted) -> Option<Worker> {
+        let mut state = self.state();
+        if state.wanted == wanted {
+            return None;
+        }
+        state.wanted = wanted;
+        if !wanted.shown {
+            state.generation += 1;
+            state.revision += 1;
+            state.reading = None;
+            if let Some(worker) = state.worker.take() {
+                let _ = worker.0.send(Message::Stop);
+            }
+            return None;
+        }
+        if let Some(worker) = &state.worker {
+            let _ = worker.0.send(Message::Follow);
+            return None;
+        }
+        let (sender, messages) = mpsc::channel();
+        let changed = Changed(sender);
+        state.generation += 1;
+        state.worker = Some(changed.clone());
+        Some(Worker {
+            generation: state.generation,
+            changed,
+            messages,
+        })
+    }
+
+    pub fn current(&self) -> (u64, Option<R>) {
+        let state = self.state();
+        (state.revision, state.reading.clone())
+    }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn poke(&self) {
+        if let Some(worker) = &self.state().worker {
+            worker.notify();
+        }
+    }
+
+    fn detail(&self, generation: u64) -> Option<bool> {
+        let state = self.state();
+        (state.generation == generation).then_some(state.wanted.detail)
+    }
+
+    fn keep(&self, generation: u64, reading: R) -> Option<Option<R>> {
+        let mut state = self.state();
+        if state.generation != generation || state.reading.as_ref() == Some(&reading) {
+            return None;
+        }
+        state.revision += 1;
+        Some(state.reading.replace(reading))
+    }
+
+    pub fn run<S: Source<Reading = R>>(
+        &self,
+        worker: Worker,
+        start: impl FnOnce(Changed) -> S,
+        publish: impl Fn(Option<&R>),
+    ) {
+        let Worker {
+            generation,
+            changed,
+            messages,
+        } = worker;
+        let mut source = start(changed);
+        let mut cause = Cause::Change;
+        while let Some(detail) = self.detail(generation) {
+            let reading = source.read(cause, detail);
+            if let Some(before) = self.keep(generation, reading) {
+                publish(before.as_ref());
+            }
+            let wait = if detail {
+                Some(S::DETAIL_EVERY)
+            } else {
+                S::IDLE_EVERY
+            };
+            let Some(next) = next_cause(&messages, wait) else {
+                return;
+            };
+            cause = next;
+        }
+    }
+}
+
+fn next_cause(messages: &Receiver<Message>, wait: Option<Duration>) -> Option<Cause> {
+    let first = match wait {
+        Some(wait) => match messages.recv_timeout(wait) {
+            Err(RecvTimeoutError::Timeout) => return Some(Cause::Tick),
+            received => received.ok()?,
+        },
+        None => messages.recv().ok()?,
+    };
+    match first {
+        Message::Stop => return None,
+        Message::Follow => return Some(Cause::Change),
+        Message::Changed => std::thread::sleep(SETTLE),
+    }
+    while let Ok(message) = messages.try_recv() {
+        if matches!(message, Message::Stop) {
+            return None;
+        }
+    }
+    Some(Cause::Change)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bar::{registry::test_panel, settings::WidgetSetting};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    const SHOWN: Wanted = Wanted {
+        shown: true,
+        detail: false,
+    };
+    const OPEN: Wanted = Wanted {
+        shown: true,
+        detail: true,
+    };
+
+    struct Counter(Arc<AtomicUsize>);
+
+    impl Source for Counter {
+        type Reading = (usize, bool);
+
+        const DETAIL_EVERY: Duration = Duration::from_millis(5);
+        const IDLE_EVERY: Option<Duration> = None;
+
+        fn read(&mut self, _: Cause, detail: bool) -> Self::Reading {
+            (self.0.fetch_add(1, Ordering::SeqCst) + 1, detail)
+        }
+    }
+
+    #[test]
+    fn a_widget_nobody_added_stays_hidden_and_its_panel_says_where_to_add_it() {
+        let (_, panel) = test_panel("a", true, 32);
+        let mut display = panel.display;
+        assert!(!shows(&display, "network"));
+        assert_eq!(
+            check_panel(&display, PanelId::Network),
+            Err("Show the Network widget on the Themes page first.".into())
+        );
+        assert_eq!(check_panel(&display, PanelId::Cpu), Ok(()));
+        display.widgets.push(WidgetSetting {
+            id: "network".into(),
+            enabled: true,
+            zone: None,
+        });
+        assert!(shows(&display, "network"));
+        assert_eq!(check_panel(&display, PanelId::Network), Ok(()));
+        display.layout = Layout::NotchTab.name();
+        assert!(!shows(&display, "network"), "a Workspace tab draws none");
+    }
+
+    #[test]
+    fn a_hidden_widget_starts_no_work_and_forgets_its_reading() {
+        let watch = Watch::<u8>::default();
+        assert!(watch.follow(Wanted::default()).is_none());
+        let worker = watch.follow(SHOWN).expect("the first bar starts it");
+        assert!(watch.follow(SHOWN).is_none(), "a second bar shares it");
+        assert!(watch.keep(worker.generation, 7).is_some());
+        assert!(watch.keep(worker.generation, 7).is_none(), "no change");
+        assert_eq!(watch.current().1, Some(7));
+        assert!(watch.follow(Wanted::default()).is_none());
+        assert_eq!(watch.current().1, None);
+        assert!(
+            watch.keep(worker.generation, 8).is_none(),
+            "a reading that finishes after the widget goes is dropped"
+        );
+        assert_eq!(next_cause(&worker.messages, None), None);
+    }
+
+    #[test]
+    fn reads_on_changes_ticks_only_with_a_panel_open_and_stops_when_hidden() {
+        let watch = Arc::new(Watch::default());
+        let reads = Arc::new(AtomicUsize::new(0));
+        let (published, seen) = mpsc::channel();
+        let worker = watch.follow(SHOWN).unwrap();
+        let thread = std::thread::spawn({
+            let (watch, reads) = (Arc::clone(&watch), Arc::clone(&reads));
+            move || {
+                watch.run(
+                    worker,
+                    |_| Counter(reads),
+                    |_| published.send(watch.current().1.unwrap()).unwrap(),
+                );
+            }
+        });
+        let next = || seen.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(next(), (1, false));
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "nothing polls at rest");
+        watch.poke();
+        assert_eq!(next(), (2, false));
+        watch.follow(OPEN);
+        assert_eq!(next(), (3, true));
+        assert_eq!(next(), (4, true), "an open panel keeps reading");
+        watch.follow(Wanted::default());
+        thread.join().unwrap();
+        let stopped = reads.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(reads.load(Ordering::SeqCst), stopped);
+    }
+
+    #[test]
+    fn a_burst_of_changes_becomes_one_read() {
+        let (sender, messages) = mpsc::channel();
+        for _ in 0..4 {
+            sender.send(Message::Changed).unwrap();
+        }
+        assert_eq!(next_cause(&messages, None), Some(Cause::Change));
+        assert_eq!(
+            next_cause(&messages, Some(Duration::ZERO)),
+            Some(Cause::Tick)
+        );
+    }
+}

@@ -367,7 +367,7 @@ fn is_executable(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn find_binary(binary: &str, path_dirs: &[PathBuf]) -> Option<PathBuf> {
+pub(in crate::bar) fn find_binary(binary: &str, path_dirs: &[PathBuf]) -> Option<PathBuf> {
     path_dirs
         .iter()
         .map(|dir| dir.join(binary))
@@ -411,7 +411,7 @@ fn find_system_monitor(
     None
 }
 
-fn path_dirs() -> Vec<PathBuf> {
+pub(in crate::bar) fn path_dirs() -> Vec<PathBuf> {
     let search_path = command_search_path(
         env::var_os("PATH").as_deref(),
         env::var_os("HOME").as_deref(),

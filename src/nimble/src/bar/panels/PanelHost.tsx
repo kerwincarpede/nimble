@@ -231,11 +231,20 @@ const DeviceDetailPanel = lazy(() => import("../device/DevicePanel").then(({ Bat
   ),
 })));
 
+const NetworkDetailPanel = lazy(() => import("../network/NetworkPanel").then(({ NetworkPanel }) => ({
+  default: ({ panel, layout, trigger, island }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="Network">
+      <NetworkPanel />
+    </PanelFrame>
+  ),
+})));
+
 export function PanelHost(props: PanelHostProps) {
   const { id } = props.panel;
   const content = id === "overview" ? <OverviewPanel {...props} />
     : id === "cpu" || id === "memory" ? <SystemDetailPanel {...props} />
     : id === "aiUsage" ? <AiUsageDetailPanel {...props} />
+    : id === "network" ? <NetworkDetailPanel {...props} />
     : <DeviceDetailPanel {...props} />;
   return <Suspense fallback={null}>{content}</Suspense>;
 }

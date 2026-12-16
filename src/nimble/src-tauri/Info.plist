@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSLocationUsageDescription</key>
+  <string>macOS shares the name of your Wi-Fi network only with apps that may use your location. Nimble uses it to show the name in the Workspace bar, and never reads or sends where you are.</string>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>macOS shares the name of your Wi-Fi network only with apps that may use your location. Nimble uses it to show the name in the Workspace bar, and never reads or sends where you are.</string>
+</dict>
+</plist>

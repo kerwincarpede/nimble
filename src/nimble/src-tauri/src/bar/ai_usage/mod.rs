@@ -168,7 +168,7 @@ pub enum AiUsageDisplay {
     Numbers,
 }
 
-const WIDGET: &str = "ai";
+pub(super) const WIDGET: &str = "ai";
 
 #[tauri::command]
 pub(crate) fn ai_usage(window: tauri::WebviewWindow) -> Result<Usage, String> {

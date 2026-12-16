@@ -639,9 +639,7 @@ pub(super) fn openable(
     if id == PanelId::Overview && !registry.workspaces.managing {
         return Err("Window management is off.".into());
     }
-    if id == PanelId::AiUsage && !ai_usage::shows_widget(&panel.display) {
-        return Err("Show the AI usage widget on the Themes page first.".into());
-    }
+    super::opt_in::check_panel(&panel.display, id)?;
     Ok((
         Room::of(&panel.display),
         registry.revision + 1,
@@ -947,6 +945,7 @@ pub(super) fn refresh_system_detail(app: &AppHandle) {
         .details
         .any_system();
     system::set_detail_open(app, open);
+    super::registry::follow_opt_in(app);
 }
 
 pub(super) fn forget_detail(app: &AppHandle, label: &str) -> bool {

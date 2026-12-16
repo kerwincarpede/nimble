@@ -1860,3 +1860,37 @@ describe("Parked bar windows", () => {
     expect(emptyWingCalls.some((call) => call.cmd === "bar_bench_expand")).toBe(false);
   });
 });
+
+describe("The opt-in Network widget", () => {
+  beforeEach(() => mockWindows("bar-local"));
+
+  const reading = {
+    revision: 1,
+    connection: { kind: "wifi", name: "Home", strength: 4, address: "192.168.1.20", nameAccess: null },
+    speed: null,
+  } as const;
+
+  it("asks for no reading while it is hidden", async () => {
+    const state = displayState(3, false, "full", [{ id: "network", enabled: false }]);
+    const calls = mockCommands({ bar_state: () => state, network_reading: () => reading });
+    render(<BarWindow />);
+    await screen.findByRole("main");
+    expect(screen.queryByRole("button", { name: /^Network/ })).toBeNull();
+    expect(calls.some(({ cmd }) => cmd === "network_reading")).toBe(false);
+  });
+
+  it("opens its panel from the bar", async () => {
+    const user = userEvent.setup();
+    const state = displayState(3, false, "full", [{ id: "network", enabled: true }]);
+    const calls = mockCommands({ bar_state: () => state, network_reading: () => reading, bar_panel_open: () => null });
+    render(<BarWindow />);
+    await user.click(await screen.findByRole("button", { name: "Network: Wi-Fi, Home, excellent signal" }));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "network" } }));
+    await act(() => emit(BAR_STATE_EVENT, {
+      ...state, revision: state.revision + 1,
+      panel: { id: "network", session: 1, width: 320, height: 300, inset: 0, lastStart: 400, overview: null },
+    }));
+    const panel = await screen.findByRole("dialog", { name: "Network" });
+    expect(await within(panel).findByText("192.168.1.20")).toBeInTheDocument();
+  });
+});

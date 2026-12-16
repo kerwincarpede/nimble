@@ -12,9 +12,10 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::bench::BenchProgress;
 use super::layout::{Layout, Reservation};
+use super::opt_in::Wanted;
 use super::panels::{OpenPanel, PanelId, Panels};
 use super::wing::Presentation;
-use super::{Display, Snapshot, Workspaces, ai_usage, device, front_app, system};
+use super::{Display, Snapshot, Workspaces, ai_usage, device, front_app, network, opt_in, system};
 
 /// The bars' shared state, managed on every system. A backend updates it;
 /// the system, device and AI readings read it to decide which bars to
@@ -86,6 +87,7 @@ pub(crate) fn has_visible_panels() -> bool {
 /// that show, so nothing is sampled or checked while no bar shows them.
 /// Returns whether any bar started or stopped showing.
 pub(super) fn follow_visibility(app: &AppHandle, any_shown: bool, ai_widget_shown: bool) -> bool {
+    follow_opt_in(app);
     follow(
         &VISIBLE,
         any_shown,
@@ -111,6 +113,19 @@ fn follow(
     }
     readings(any_shown);
     true
+}
+
+pub(super) fn follow_opt_in(app: &AppHandle) {
+    let wanted = read(app, Wanted::default(), |registry| {
+        registry.wants(network::WIDGET, PanelId::Network)
+    });
+    network::follow(app, wanted);
+}
+
+pub(super) fn widget_targets(app: &AppHandle, widget: &str, panel: PanelId) -> Vec<(String, bool)> {
+    read(app, Vec::new(), |registry| {
+        registry.widget_targets(widget, panel)
+    })
 }
 
 /// One display's bar as the page sees it.
@@ -429,6 +444,22 @@ impl Registry {
         self.panels
             .values()
             .any(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
+    }
+
+    pub(super) fn widget_targets(&self, widget: &str, id: PanelId) -> Vec<(String, bool)> {
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown && opt_in::shows(&panel.display, widget))
+            .map(|(label, _)| (label.clone(), self.shows_detail(label, id)))
+            .collect()
+    }
+
+    pub(super) fn wants(&self, widget: &str, id: PanelId) -> Wanted {
+        let targets = self.widget_targets(widget, id);
+        Wanted {
+            shown: !targets.is_empty(),
+            detail: targets.iter().any(|(_, open)| *open),
+        }
     }
 
     pub(super) fn showing(&self) -> Vec<Showing> {
@@ -927,6 +958,53 @@ mod tests {
         });
         registry.panels.insert(a.clone(), enabled);
         assert_eq!(registry.device_reading_targets(&changes), vec![a, b]);
+    }
+
+    #[test]
+    fn an_opt_in_widget_is_watched_only_while_a_visible_bar_shows_it() {
+        let (a, mut shown) = panel("a", true, 32);
+        let mut registry = Registry {
+            panels: BTreeMap::from([(a.clone(), shown.clone()), panel("b", true, 32)]),
+            ..Registry::default()
+        };
+        let wants = |registry: &Registry| registry.wants("network", PanelId::Network);
+        assert_eq!(wants(&registry), Wanted::default(), "nobody added it");
+
+        shown.display.widgets = vec![settings::WidgetSetting {
+            id: "network".into(),
+            enabled: true,
+            zone: None,
+        }];
+        registry.panels.insert(a.clone(), shown.clone());
+        assert_eq!(
+            registry.widget_targets("network", PanelId::Network),
+            [(a.clone(), false)]
+        );
+        assert_eq!(
+            wants(&registry),
+            Wanted {
+                shown: true,
+                detail: false
+            }
+        );
+        registry.details.open(
+            &a,
+            OpenPanel {
+                id: PanelId::Network,
+                session: 1,
+                width: 340.0,
+                height: 240.0,
+                inset: 0.0,
+                last_start: 0.0,
+                overview: None,
+            },
+        );
+        assert!(wants(&registry).detail);
+        assert!(!registry.wants("ai", PanelId::AiUsage).shown);
+
+        shown.shown = false;
+        registry.panels.insert(a, shown);
+        assert_eq!(wants(&registry), Wanted::default(), "its bar is hidden");
     }
 
     #[test]

@@ -4,7 +4,7 @@ import type { SystemPressure } from "../system/api";
 import { batteryLook, cpuLook, memoryLook, RING_LENGTH, RING_RADIUS, volumeLook, type GlyphLook, type RingLook } from "./glyphState";
 import "./glyphs.css";
 
-function Glyph({ look, kind, children }: { look: GlyphLook; kind: string; children: ReactNode }) {
+export function Glyph({ look, kind, children }: { look: GlyphLook; kind: string; children: ReactNode }) {
   return (
     <svg key={look.key} className={`bar-state-icon bar-glyph-${kind}`} viewBox="0 0 24 24" aria-hidden="true" data-tone={look.tone}>
       {children}

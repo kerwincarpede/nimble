@@ -117,7 +117,7 @@ export interface WingPresentation {
   appeared: boolean;
 }
 
-export type BarPanelId = "overview" | "cpu" | "memory" | "aiUsage" | "battery" | "volume" | "clock";
+export type BarPanelId = "overview" | "cpu" | "memory" | "aiUsage" | "battery" | "volume" | "clock" | "network";
 
 export interface BarPanel {
   id: BarPanelId;
@@ -308,7 +308,7 @@ export function barOpenPage(): Promise<void> {
 
 export type BarPosition = "top" | "bottom" | "left" | "right" | "outer";
 export type BarSide = "top" | "bottom" | "left" | "right";
-export type CapsuleId = "frontApp" | "workspaces" | "cpu" | "memory" | "ai" | "battery" | "volume" | "clock";
+export type CapsuleId = "frontApp" | "workspaces" | "cpu" | "memory" | "ai" | "network" | "battery" | "volume" | "clock";
 export type CapsuleZone = "start" | "centre" | "end";
 export type DisplayKind = "notched" | "builtin" | "external" | "ultrawide";
 

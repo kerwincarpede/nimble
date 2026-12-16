@@ -126,6 +126,7 @@ impl Action {
             "bar-panel ai" => BarPanel("aiUsage"),
             "bar-panel cpu" => BarPanel("cpu"),
             "bar-panel memory" => BarPanel("memory"),
+            "bar-panel network" => BarPanel("network"),
             "bar-panel battery" => BarPanel("battery"),
             "bar-panel volume" => BarPanel("volume"),
             "bar-panel clock" => BarPanel("clock"),
@@ -830,6 +831,10 @@ mod tests {
         assert_eq!(Action::parse("bar-focus"), Some(BarFocus));
         assert_eq!(Action::parse("bar-focus left"), None);
         assert_eq!(Action::parse("bar-panel ai"), Some(BarPanel("aiUsage")));
+        assert_eq!(
+            Action::parse("bar-panel network"),
+            Some(BarPanel("network"))
+        );
         assert_eq!(Action::parse("bar-panel other"), None);
     }
 

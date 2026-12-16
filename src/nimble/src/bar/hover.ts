@@ -9,6 +9,7 @@ const READINGS: [string, BarPanelId][] = [
   [".bar-ai-reading", "aiUsage"],
   [".bar-system-cpu", "cpu"],
   [".bar-system-memory", "memory"],
+  [".bar-network", "network"],
   [".bar-device-battery", "battery"],
   [".bar-device-volume", "volume"],
   [".bar-device-clock", "clock"],

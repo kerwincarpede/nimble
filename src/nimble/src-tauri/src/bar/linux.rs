@@ -540,9 +540,7 @@ pub(super) fn open_panel(
         if id == PanelId::Overview && !registry.workspaces.managing {
             return Err("Window management is off.".into());
         }
-        if id == PanelId::AiUsage && !ai_usage::shows_widget(&panel.display) {
-            return Err("Show the AI usage widget on the Themes page first.".into());
-        }
+        super::opt_in::check_panel(&panel.display, id)?;
         let rows = registry
             .workspaces
             .rows

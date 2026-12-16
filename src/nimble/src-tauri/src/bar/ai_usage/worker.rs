@@ -315,11 +315,7 @@ pub(in crate::bar) fn configured(app: &AppHandle) -> bool {
 }
 
 pub(in crate::bar) fn shows_widget(display: &crate::bar::Display) -> bool {
-    display.layout != crate::bar::layout::Layout::NotchTab.name()
-        && display
-            .widgets
-            .iter()
-            .any(|widget| widget.id == WIDGET && widget.enabled)
+    crate::bar::opt_in::shows(display, WIDGET)
 }
 
 pub(in crate::bar) fn needs_catch_up(

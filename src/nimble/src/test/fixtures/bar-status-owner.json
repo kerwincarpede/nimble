@@ -5,6 +5,7 @@
     "cpu",
     "memory",
     "ai",
+    "network",
     "battery",
     "volume",
     "clock"
@@ -130,6 +131,10 @@
               {
                 "enabled": true,
                 "id": "clock"
+              },
+              {
+                "enabled": false,
+                "id": "network"
               }
             ]
           },
@@ -264,6 +269,10 @@
                 {
                   "enabled": true,
                   "id": "clock"
+                },
+                {
+                  "enabled": false,
+                  "id": "network"
                 }
               ]
             },
@@ -390,6 +399,10 @@
                 {
                   "enabled": true,
                   "id": "clock"
+                },
+                {
+                  "enabled": false,
+                  "id": "network"
                 }
               ]
             },
@@ -516,6 +529,10 @@
                 {
                   "enabled": true,
                   "id": "clock"
+                },
+                {
+                  "enabled": false,
+                  "id": "network"
                 }
               ]
             },
@@ -576,6 +593,15 @@
         {
           "enabled": true,
           "id": "memory",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
+          "enabled": false,
+          "id": "network",
           "zone": "end",
           "zones": [
             "start",
@@ -735,6 +761,10 @@
               {
                 "enabled": true,
                 "id": "clock"
+              },
+              {
+                "enabled": false,
+                "id": "network"
               }
             ]
           },
@@ -870,6 +900,10 @@
                 {
                   "enabled": true,
                   "id": "clock"
+                },
+                {
+                  "enabled": false,
+                  "id": "network"
                 }
               ]
             },
@@ -997,6 +1031,10 @@
                 {
                   "enabled": true,
                   "id": "clock"
+                },
+                {
+                  "enabled": false,
+                  "id": "network"
                 }
               ]
             },
@@ -1124,6 +1162,10 @@
                 {
                   "enabled": true,
                   "id": "clock"
+                },
+                {
+                  "enabled": false,
+                  "id": "network"
                 }
               ]
             },
@@ -1188,6 +1230,16 @@
         {
           "enabled": true,
           "id": "memory",
+          "zone": "end",
+          "zones": [
+            "start",
+            "centre",
+            "end"
+          ]
+        },
+        {
+          "enabled": false,
+          "id": "network",
           "zone": "end",
           "zones": [
             "start",

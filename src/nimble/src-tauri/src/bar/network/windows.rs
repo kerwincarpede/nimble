@@ -1,0 +1,168 @@
+use std::time::Duration;
+
+use ::windows::{
+    Networking::{
+        Connectivity::{ConnectionProfile, NetworkInformation, NetworkStatusChangedEventHandler},
+        HostNameType,
+    },
+    Win32::{
+        NetworkManagement::IpHelper::{
+            ConvertInterfaceGuidToLuid, GetIfEntry2, IF_TYPE_ETHERNET_CSMACD, IF_TYPE_IEEE80211,
+            MIB_IF_ROW2,
+        },
+        System::Com::{
+            COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+        },
+        UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+    },
+    core::{GUID, PCWSTR, w},
+};
+
+use super::{super::opt_in::Changed, Connection, Kind, speed::Counters};
+
+pub(super) const IDLE_EVERY: Option<Duration> = Some(Duration::from_secs(60));
+pub(super) const READS_ON_TICK: bool = true;
+
+pub(super) struct Native {
+    token: Option<i64>,
+    adapter: Option<GUID>,
+}
+
+impl Native {
+    pub fn start(changed: Changed) -> Self {
+        let handler = NetworkStatusChangedEventHandler::new(move |_| {
+            changed.notify();
+            Ok(())
+        });
+        Self {
+            token: NetworkInformation::NetworkStatusChanged(&handler).ok(),
+            adapter: None,
+        }
+    }
+
+    pub fn connection(&mut self) -> Option<Connection> {
+        self.adapter = None;
+        let profile = match NetworkInformation::GetInternetConnectionProfile() {
+            Ok(profile) => profile,
+            Err(error) if error.code().is_ok() => return Some(Connection::offline()),
+            Err(_) => return None,
+        };
+        let adapter = profile.NetworkAdapter().ok()?;
+        self.adapter = adapter.NetworkAdapterId().ok();
+        let kind = kind(adapter.IanaInterfaceType().ok()?);
+        Some(Connection {
+            kind,
+            name: profile
+                .ProfileName()
+                .ok()
+                .map(|name| name.to_string_lossy())
+                .filter(|name| !name.is_empty()),
+            strength: (kind == Kind::Wifi).then(|| signal(&profile)).flatten(),
+            address: self.adapter.and_then(address),
+            name_access: None,
+        })
+    }
+
+    pub fn counters(&mut self) -> Option<Counters> {
+        let adapter = self.adapter?;
+        let mut row = MIB_IF_ROW2::default();
+        unsafe { ConvertInterfaceGuidToLuid(&adapter, &mut row.InterfaceLuid) }
+            .ok()
+            .ok()?;
+        unsafe { GetIfEntry2(&mut row) }.ok().ok()?;
+        Some(Counters {
+            interface: format!("{adapter:?}"),
+            received: row.InOctets,
+            sent: row.OutOctets,
+        })
+    }
+}
+
+impl Drop for Native {
+    fn drop(&mut self) {
+        if let Some(token) = self.token {
+            let _ = NetworkInformation::RemoveNetworkStatusChanged(token);
+        }
+    }
+}
+
+fn kind(interface_type: u32) -> Kind {
+    match interface_type {
+        IF_TYPE_IEEE80211 => Kind::Wifi,
+        IF_TYPE_ETHERNET_CSMACD => Kind::Wired,
+        _ => Kind::Other,
+    }
+}
+
+fn signal(profile: &ConnectionProfile) -> Option<u8> {
+    let bars = profile.GetSignalBars().ok()?.Value().ok()?;
+    Some(bars.clamp(1, 4))
+}
+
+fn address(adapter: GUID) -> Option<String> {
+    let names = NetworkInformation::GetHostNames().ok()?;
+    let mut ipv6 = None;
+    for name in names {
+        let here = name
+            .IPInformation()
+            .and_then(|information| information.NetworkAdapter())
+            .and_then(|found| found.NetworkAdapterId())
+            .is_ok_and(|id| id == adapter);
+        if !here {
+            continue;
+        }
+        let (Ok(kind), Ok(address)) = (name.Type(), name.CanonicalName()) else {
+            continue;
+        };
+        let address = address.to_string_lossy();
+        match kind {
+            HostNameType::Ipv4 if !address.starts_with("169.254.") => return Some(address),
+            HostNameType::Ipv6 if !address.to_ascii_lowercase().starts_with("fe80") => {
+                ipv6.get_or_insert(address);
+            }
+            _ => {}
+        }
+    }
+    ipv6
+}
+
+pub(super) fn open_settings(wifi: bool) -> Result<(), String> {
+    let page = if wifi {
+        w!("ms-settings:network-wifi")
+    } else {
+        w!("ms-settings:network")
+    };
+    let com_initialized =
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok();
+    let instance = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            page,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if com_initialized {
+        unsafe { CoUninitialize() };
+    }
+    if instance.0.addr() > 32 {
+        Ok(())
+    } else {
+        Err("Could not open network settings.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_wifi_wired_and_other_adapters_apart() {
+        assert_eq!(
+            [71, 6, 243, 53].map(kind),
+            [Kind::Wifi, Kind::Wired, Kind::Other, Kind::Other]
+        );
+    }
+}

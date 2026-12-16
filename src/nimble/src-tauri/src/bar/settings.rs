@@ -234,11 +234,20 @@ pub fn what_shows(
     }
     for id in styles::CAPSULES {
         if styles::draws(id) && !shown.iter().any(|seen| seen.id == id) {
-            shown.push(WidgetSetting {
-                id: id.into(),
-                enabled: style.shows_by_default(id),
-                zone: None,
+            let home = styles::home_zone(id);
+            let beside = shown.iter().map(|widget| {
+                let here = widget.zone.is_none_or(|zone| zone == home);
+                if here { widget.id.as_str() } else { "" }
             });
+            let at = styles::opt_in_slot(id, beside).unwrap_or(shown.len());
+            shown.insert(
+                at,
+                WidgetSetting {
+                    id: id.into(),
+                    enabled: style.shows_by_default(id),
+                    zone: None,
+                },
+            );
         }
     }
     shown
@@ -425,7 +434,12 @@ fn file_shows(
     for id in styles::CAPSULES {
         if styles::draws(id) && !listed.iter().any(|seen| seen.shown.id == id) {
             let given = styles::home_zone(id);
-            listed.push(Listed {
+            let beside = listed.iter().map(|seen| {
+                let here = seen.given == given;
+                if here { seen.shown.id.as_str() } else { "" }
+            });
+            let at = styles::opt_in_slot(id, beside).unwrap_or(listed.len());
+            let hidden = Listed {
                 shown: Shows {
                     id: id.to_owned(),
                     enabled: false,
@@ -434,7 +448,8 @@ fn file_shows(
                     zones: zones.clone(),
                 },
                 given,
-            });
+            };
+            listed.insert(at, hidden);
         }
     }
     in_bar_order(listed)
@@ -1366,15 +1381,20 @@ mod tests {
                 zone: None,
             },
             WidgetSetting {
-                id: "network".into(),
+                id: "weather".into(),
                 enabled: true,
                 zone: None,
             },
         ];
         let listed = ids(what_shows(&own, strip, false));
-        assert_eq!(listed[0], ("clock".into(), true));
-        assert_eq!(listed[1], ("cpu".into(), false));
-        assert!(!listed.iter().any(|(id, _)| id == "network"), "not drawn");
+        assert_eq!(
+            listed[0],
+            ("network".into(), false),
+            "a new widget waits, switched off, ahead of the ones it starts before"
+        );
+        assert_eq!(listed[1], ("clock".into(), true));
+        assert_eq!(listed[2], ("cpu".into(), false));
+        assert!(!listed.iter().any(|(id, _)| id == "weather"), "not drawn");
         if styles::draws("ai") {
             assert!(
                 listed.contains(&("ai".into(), false)),
@@ -1485,6 +1505,7 @@ mod tests {
             "workspaces",
             "cpu",
             "memory",
+            "network",
             "battery",
             "volume",
             "clock",
@@ -1494,7 +1515,13 @@ mod tests {
             chosen,
             "zone by zone, in the order the bar draws them"
         );
-        assert!(macbook.what_shows.iter().all(|shown| shown.enabled));
+        let hidden: Vec<_> = macbook
+            .what_shows
+            .iter()
+            .filter(|shown| !shown.enabled)
+            .map(|shown| shown.id.as_str())
+            .collect();
+        assert_eq!(hidden, ["network"], "a new widget waits to be added");
         assert!(
             !macbook.differs,
             "the MacBook's list draws the same bar as Monolith's own capsules"

@@ -12,6 +12,7 @@ import { DeviceReadings } from "./device/deviceReadings";
 import { DeviceReadingsContext, useDeviceSubscription } from "./device/useDeviceReading";
 import { moveFocus, stepsOut } from "./keyboard";
 import { AiUsageReadings } from "./ai-usage/AiUsageWidget";
+import { NetworkReadings } from "./network/NetworkWidget";
 import { SystemReadings } from "./system/SystemWidget";
 import { keepUnchanged } from "./keepUnchanged";
 import { widgetGroups } from "./widgets";
@@ -41,6 +42,7 @@ function preloadPanel(id: BarPanelId) {
   if (id === "overview") void import("./panels/Overview");
   else if (id === "cpu" || id === "memory") void import("./system/SystemPanel");
   else if (id === "aiUsage") void import("./ai-usage/AiUsagePanel");
+  else if (id === "network") void import("./network/NetworkPanel");
   else void import("./device/DevicePanel");
 }
 
@@ -90,6 +92,7 @@ function useSteadyActions(latest: BarActions): BarFaceActions {
     battery: (trigger: HTMLButtonElement) => actions.current.togglePanel("battery", trigger),
     volume: (trigger: HTMLButtonElement) => actions.current.togglePanel("volume", trigger),
     clock: (trigger: HTMLButtonElement) => actions.current.togglePanel("clock", trigger),
+    network: (trigger: HTMLButtonElement) => actions.current.togglePanel("network", trigger),
     toggleOverview: (trigger: HTMLButtonElement) => actions.current.toggleOverview(trigger),
     switchTo: (name: string) => actions.current.switchTo(name),
     stopAwake: () => actions.current.stopAwake(),
@@ -498,6 +501,8 @@ function Bar() {
     || panel?.id === "aiUsage"
   ));
 
+  const needsNetwork = Boolean(activeState && !activeNotchTab && activeWidgets.includes("network"));
+
   const platform = state?.platform ?? "macos";
   const host = useMemo<Host>(() => ({ platform, wayland: false }), [platform]);
 
@@ -524,11 +529,13 @@ function Bar() {
       <DeviceProvider enabled={needsDevice}>
         <SystemReadings enabled={needsSystem}>
           <AiUsageReadings enabled={needsAi}>
-            {activeState && (
-              <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
-                bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
-                keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
-            )}
+            <NetworkReadings enabled={needsNetwork}>
+              {activeState && (
+                <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
+                  bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
+                  keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
+              )}
+            </NetworkReadings>
           </AiUsageReadings>
         </SystemReadings>
       </DeviceProvider>

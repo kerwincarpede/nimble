@@ -31,6 +31,9 @@ use macos as platform;
 pub(super) use reading_types::Snapshot;
 use reading_types::{BatteryHealth, OutputChoice};
 
+#[cfg(target_os = "linux")]
+pub(super) use linux::dbus;
+
 #[cfg(not(target_os = "macos"))]
 pub(super) use desktop::{prepare, set_visible};
 #[cfg(target_os = "macos")]

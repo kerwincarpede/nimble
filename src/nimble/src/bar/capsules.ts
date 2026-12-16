@@ -6,6 +6,7 @@ const KIND: Record<string, string> = {
   cpu: "system",
   memory: "system",
   cup: "device",
+  network: "device",
   battery: "device",
   volume: "device",
   clock: "clock",

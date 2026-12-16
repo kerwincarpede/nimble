@@ -5,19 +5,19 @@ use gio::{
 
 const TIMEOUT_MS: i32 = 3_000;
 
-pub(super) const NO_CANCEL: Option<&Cancellable> = None;
+pub(in crate::bar) const NO_CANCEL: Option<&Cancellable> = None;
 
-pub(super) struct Target<'a> {
+pub(in crate::bar) struct Target<'a> {
     pub name: &'a str,
     pub path: &'a str,
     pub interface: &'a str,
 }
 
-pub(super) fn connect(bus: BusType) -> Result<DBusConnection, Error> {
+pub(in crate::bar) fn connect(bus: BusType) -> Result<DBusConnection, Error> {
     connect_to(&gio::dbus_address_get_for_bus_sync(bus, NO_CANCEL)?)
 }
 
-pub(super) fn connect_to(address: &str) -> Result<DBusConnection, Error> {
+pub(in crate::bar) fn connect_to(address: &str) -> Result<DBusConnection, Error> {
     DBusConnection::for_address_sync(
         address,
         DBusConnectionFlags::AUTHENTICATION_CLIENT | DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
@@ -26,7 +26,7 @@ pub(super) fn connect_to(address: &str) -> Result<DBusConnection, Error> {
     )
 }
 
-pub(super) fn call(
+pub(in crate::bar) fn call(
     connection: &DBusConnection,
     target: &Target,
     method: &str,

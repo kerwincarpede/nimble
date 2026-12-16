@@ -1,6 +1,6 @@
 mod awake;
 mod clock;
-mod dbus;
+pub(in crate::bar) mod dbus;
 mod power;
 mod pulse;
 mod sound;
