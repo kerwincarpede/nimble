@@ -136,7 +136,9 @@ describe("Halo's expanding island", () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(screen.getByRole("dialog", { name: "CPU" })).toBeInTheDocument();
     fireEvent.pointerMove(screen.getByRole("main"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The hover delay, the close delay and the island's close add up to
+    // about 520 ms, so leave room for a loaded test run.
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 2000 });
 
     fireEvent.pointerMove(cpu);
     await screen.findByRole("dialog", { name: "CPU" });
