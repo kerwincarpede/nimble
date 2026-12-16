@@ -101,7 +101,7 @@ impl Devices {
             })
             .collect();
         self.disconnects.retain(|id, _| connected.contains(id));
-        devices
+        listed_once(devices)
     }
 
     fn follow_disconnect(&mut self, id: &str, device: &AnyObject) {
@@ -120,6 +120,19 @@ impl Devices {
                 .insert(id.to_owned(), Registration(registration));
         }
     }
+}
+
+// IOBluetooth can list one paired device twice under the same address.
+fn listed_once(devices: Vec<Device>) -> Vec<Device> {
+    let mut listed: Vec<Device> = Vec::with_capacity(devices.len());
+    for device in devices {
+        match listed.iter_mut().find(|seen| seen.id == device.id) {
+            Some(seen) if device.connected && !seen.connected => *seen = device,
+            Some(_) => {}
+            None => listed.push(device),
+        }
+    }
+    listed
 }
 
 fn describe(device: &AnyObject) -> Option<Device> {
@@ -281,6 +294,33 @@ fn connected_or_cancelled(attempt: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn device(id: &str, name: &str, connected: bool) -> Device {
+        Device {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            kind: Kind::Audio,
+            connected,
+            battery: None,
+            switchable: true,
+        }
+    }
+
+    #[test]
+    fn a_device_macos_lists_twice_shows_once_and_keeps_its_connection() {
+        let listed = listed_once(vec![
+            device("50-c2", "Earbuds", false),
+            device("88-66", "Tablet", false),
+            device("50-c2", "Earbuds", true),
+        ]);
+        assert_eq!(
+            listed,
+            vec![
+                device("50-c2", "Earbuds", true),
+                device("88-66", "Tablet", false)
+            ]
+        );
+    }
 
     #[test]
     fn earbuds_show_the_emptier_side_and_a_missing_reading_stays_out() {
