@@ -160,9 +160,24 @@ export class Island {
     return this.closing !== null && this.closing.host === host;
   }
 
-  centre(): number | null {
+  /**
+   * Where details of this length start along the row so they sit under the
+   * reading that opened them, kept within the row when they fit. Without a
+   * reading they sit under the row's middle.
+   */
+  startUnder(reading: Element | null | undefined, length: number): number | null {
     const row = this.measure();
-    return row ? (row.start + row.end) / 2 : null;
+    if (!row) return null;
+    const surface = this.bar.querySelector<HTMLElement>(":scope > .bar-preset-surface");
+    let middle = (row.start + row.end) / 2;
+    if (reading?.isConnected && surface) {
+      const across = row.side === "top" || row.side === "bottom";
+      const box = reading.getBoundingClientRect();
+      const base = surface.getBoundingClientRect();
+      middle = row.start + (across ? box.left + box.width / 2 - base.left : box.top + box.height / 2 - base.top);
+    }
+    const start = middle - length / 2;
+    return length <= row.end - row.start ? Math.min(row.end - length, Math.max(row.start, start)) : start;
   }
 
   refresh() {

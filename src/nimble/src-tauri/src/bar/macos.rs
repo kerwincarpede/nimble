@@ -174,6 +174,9 @@ struct Panel {
     /// them passes through. Empty when the whole row takes clicks.
     parts: Vec<(f64, f64)>,
     island: Option<Island>,
+    /// The one frame a bottom or right Halo window keeps, open or not, and
+    /// its layout; see [`placement::Room::steady`].
+    steady: Option<(NSRect, Layout)>,
     bench_expanded: bool,
     notice_expanded: bool,
     original_class: Option<&'static objc2::runtime::AnyClass>,
@@ -213,7 +216,7 @@ fn resting_frame(panel: &Panel, layout: Layout) -> Option<NSRect> {
             panel.wing_limit,
         )))
     } else {
-        Some(closed)
+        Some(panel.steady.map_or(closed, |(frame, _)| frame))
     }
 }
 
@@ -747,6 +750,11 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
             }
             panel.closed_frame = Some(fitted);
             panel.visible_frame = Some(visible);
+            panel.steady = Layout::from_name(panel_state.display.layout).and_then(|layout| {
+                let room = Room::of(&panel_state.display);
+                placement::steady_frame(to_frame(fitted), to_frame(visible), room)
+                    .map(|frame| (to_rect(frame), layout))
+            });
             panel.wing_limit = wing_limit;
             panel.shadow_room = if panel_state.display.layout == Layout::Capsules.name() {
                 layout::SHADOW_BELOW
@@ -841,10 +849,10 @@ fn to_frame(rect: NSRect) -> Frame {
 fn refresh_pointer_watch() {
     let notice = DESKTOP.with(|desktop| {
         desktop.try_borrow().is_ok_and(|desktop| {
-            desktop
-                .panels
-                .values()
-                .any(|panel| (panel.notice_expanded || panel.island.is_some()) && panel.shown)
+            desktop.panels.values().any(|panel| {
+                (panel.notice_expanded || panel.island.is_some() || panel.steady.is_some())
+                    && panel.shown
+            })
         })
     });
     let watch = POINTER_WANTED.get() || HOVER.with_borrow(Option::is_some) || notice;
@@ -1085,7 +1093,8 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
             if (panel.shadow_room <= 0.0
                 && !panel.notice_expanded
                 && panel.parts.is_empty()
-                && panel.island.is_none())
+                && panel.island.is_none()
+                && panel.steady.is_none())
                 || !panel.shown
                 || panel.fold.pending()
             {
@@ -1106,8 +1115,17 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
 }
 
 fn beside_island(panel: &Panel, frame: NSRect, pointer: (f64, f64)) -> bool {
-    let (Some(island), Some(closed)) = (panel.island.as_ref(), panel.closed_frame) else {
+    let Some(closed) = panel.closed_frame else {
         return false;
+    };
+    // A steady window at rest has no island; only its row takes clicks.
+    let resting = panel
+        .steady
+        .filter(|&(steady, _)| panel.island.is_none() && steady == frame);
+    let layout = match (panel.island.as_ref(), resting) {
+        (Some(island), _) => island.layout,
+        (None, Some((_, layout))) => layout,
+        (None, None) => return false,
     };
     let Some((x, y)) = layout::inside(to_frame(frame), pointer) else {
         return false;
@@ -1120,25 +1138,17 @@ fn beside_island(panel: &Panel, frame: NSRect, pointer: (f64, f64)) -> bool {
         right: px(rect.size.width),
         bottom: px(rect.size.height),
     };
-    let hits = if island.closing {
-        appbar::island_hits(
-            island.layout,
-            local(frame),
-            local(closed),
-            1.0,
-            &panel.parts,
-            &[],
-        )
-    } else {
-        appbar::island_open_hits(
-            island.layout,
+    let hits = match panel.island.as_ref() {
+        Some(island) if !island.closing => appbar::island_open_hits(
+            layout,
             local(frame),
             local(closed),
             1.0,
             &island.detail,
             &panel.parts,
             island.drawn.as_ref(),
-        )
+        ),
+        _ => appbar::island_hits(layout, local(frame), local(closed), 1.0, &panel.parts, &[]),
     };
     !appbar::inside_hits((px(x.floor()), px(y.floor())), &hits)
 }
@@ -1294,6 +1304,7 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
             shadow_room: 0.0,
             parts: Vec::new(),
             island: None,
+            steady: None,
             bench_expanded: false,
             notice_expanded: false,
             original_class,

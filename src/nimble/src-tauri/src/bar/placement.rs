@@ -16,6 +16,9 @@ pub(super) const PANEL_EDGE: f64 = 10.0;
 
 pub(super) const INITIAL_PANEL_HEIGHT: f64 = 640.0;
 
+/// The widest details a bar opens: the Workspaces overview.
+const MOST_PANEL_WIDTH: f64 = 720.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Room {
     pub layout: Layout,
@@ -46,6 +49,21 @@ impl Room {
     fn gap(self) -> f64 {
         if self.island { 0.0 } else { PANEL_GAP }
     }
+
+    /// A Halo island on the bottom or right grows its window away from the
+    /// window's origin, so every new size would move the page under the bar
+    /// for a frame. Its window keeps one frame, the room the largest details
+    /// need, whatever opens and while nothing is open.
+    pub(super) const fn steady(self) -> bool {
+        self.island && matches!(self.layout, Layout::Bottom | Layout::RailRight)
+    }
+}
+
+/// The one frame a [steady](Room::steady) bar's window keeps, or `None` for
+/// a bar whose window follows its details.
+pub(super) fn steady_frame(closed: Frame, visible: Frame, room: Room) -> Option<Frame> {
+    room.steady()
+        .then(|| detail_frame(closed, visible, room, PanelId::Overview, 0, 1, None).0)
 }
 
 pub(super) fn switching_frame(current: Frame, next: Frame) -> Frame {
@@ -116,7 +134,7 @@ pub(super) fn fitted_frame(
     let visible_top = visible.y + visible.height;
     let (max_width, desired_height): (f64, f64) = match id {
         PanelId::Overview => (
-            720.0,
+            MOST_PANEL_WIDTH,
             OVERVIEW_CHROME + rows.clamp(1, MAX_DISPLAY_ROWS) as f64 * OVERVIEW_ROW,
         ),
         PanelId::Cpu => (380.0, INITIAL_PANEL_HEIGHT),
@@ -132,14 +150,16 @@ pub(super) fn fitted_frame(
         (PanelId::Overview, Some(height)) if !overview_fits => desired_height.max(height),
         (_, Some(height)) => height.max(1.0),
     };
+    let steady = Room { layout, island }.steady();
     let mut frame = closed;
     let centre_on = |frame: &mut Frame, side: f64| {
         let centre = closed.x + closed.width / 2.0;
         let room = 2.0 * (centre - visible.x).min(visible_right - centre);
-        let width = max_width.min((room - 2.0 * side).max(0.0));
-        frame.width = closed.width.max(width + 2.0 * side);
+        let most = if steady { MOST_PANEL_WIDTH } else { max_width };
+        let room_width = most.min((room - 2.0 * side).max(0.0));
+        frame.width = closed.width.max(room_width + 2.0 * side);
         frame.x = centre - frame.width / 2.0;
-        width
+        max_width.min(room_width)
     };
     let (width, height, inset, last_start) = if layout.is_rail() {
         let available_width = if layout == Layout::RailLeft {
@@ -147,24 +167,31 @@ pub(super) fn fitted_frame(
         } else {
             closed.x - visible.x
         };
-        let width = (available_width - gap - SHADOW_MARGIN).clamp(0.0, max_width);
+        let room_width = (available_width - gap - SHADOW_MARGIN).max(0.0);
+        let width = room_width.min(max_width);
         let inset = (top - visible_top).max(0.0);
         let height = desired_height.min((closed.height - inset - SHADOW_MARGIN).max(0.0));
-        frame.width += width + gap + SHADOW_MARGIN;
+        let grown = if steady {
+            room_width.min(MOST_PANEL_WIDTH)
+        } else {
+            width
+        };
+        frame.width += grown + gap + SHADOW_MARGIN;
         if layout == Layout::RailRight {
-            frame.x -= width + gap + SHADOW_MARGIN;
+            frame.x -= grown + gap + SHADOW_MARGIN;
         }
         (width, height, inset, closed.height - height - SHADOW_MARGIN)
     } else if layout == Layout::Bottom {
         // The panel opens upward, above the row.
-        let height = desired_height.min((visible_top - top - gap - SHADOW_MARGIN).max(0.0));
+        let room_height = (visible_top - top - gap - SHADOW_MARGIN).max(0.0);
+        let height = desired_height.min(room_height);
         let side = if island { SHADOW_MARGIN } else { PANEL_EDGE };
         let width = if island {
             centre_on(&mut frame, side)
         } else {
             visible.width.min(closed.width).min(max_width)
         };
-        frame.height += height + gap + SHADOW_MARGIN;
+        frame.height += if steady { room_height } else { height } + gap + SHADOW_MARGIN;
         (
             width,
             height,
@@ -533,7 +560,11 @@ mod tests {
             Some(360.0),
         );
         assert_eq!(frame.y, 0.0, "it stays on the bottom edge");
-        assert_eq!(frame.height, 42.0 + 360.0 + SHADOW_MARGIN);
+        assert_eq!(panel.height, 360.0);
+        assert_eq!(
+            frame.height, 1080.0,
+            "the window takes all the room above the row"
+        );
         assert_eq!(panel.width, 312.0);
         assert!((panel.inset..=panel.last_start).contains(&(960.0 - 156.0)));
         assert_eq!(panel.inset, SHADOW_MARGIN);
@@ -561,7 +592,83 @@ mod tests {
             Some(280.0),
         );
         assert_eq!(frame.x + frame.width, right.x + right.width);
-        assert_eq!(frame.x, right.x - panel.width - SHADOW_MARGIN);
+        assert_eq!(panel.width, 340.0);
+        assert_eq!(
+            frame.x,
+            right.x - MOST_PANEL_WIDTH - SHADOW_MARGIN,
+            "the window takes the widest details' room"
+        );
+    }
+
+    #[test]
+    fn a_bottom_or_right_halo_window_keeps_one_frame_while_details_switch_and_fit() {
+        // Those windows grow away from their origin, so a new size would
+        // move the page under the bar for a frame as the pointer crosses it.
+        let visible = area(0.0, 0.0, 1920.0, 1080.0);
+        let bottom = area(660.0, 0.0, 600.0, 42.0 + layout::SHADOW_BELOW);
+        let right = area(1868.0, 100.0, 44.0, 880.0);
+        for (closed, layout) in [(bottom, Layout::Bottom), (right, Layout::RailRight)] {
+            let frames: Vec<_> = [
+                PanelId::Overview,
+                PanelId::Cpu,
+                PanelId::Memory,
+                PanelId::Clock,
+                PanelId::Volume,
+            ]
+            .into_iter()
+            .flat_map(|id| [None, Some(120.0), Some(700.0)].map(|fit| (id, fit)))
+            .map(|(id, fit)| {
+                let (frame, panel) = detail_frame(closed, visible, island(layout), id, 1, 1, fit);
+                let along = if layout == Layout::Bottom {
+                    frame.width
+                } else {
+                    frame.height
+                };
+                let length = if layout == Layout::Bottom {
+                    panel.width
+                } else {
+                    panel.height
+                };
+                assert!(
+                    panel.inset >= 0.0 && panel.last_start + length <= along,
+                    "{layout:?} {id:?} fits its window"
+                );
+                frame
+            })
+            .collect();
+            assert!(
+                frames.iter().all(|frame| *frame == frames[0]),
+                "{layout:?}: {frames:?}"
+            );
+            assert_eq!(
+                steady_frame(closed, visible, island(layout)),
+                Some(frames[0]),
+                "{layout:?} keeps that frame while nothing is open"
+            );
+        }
+        let top = area(0.0, 1080.0 - 42.0, 1920.0, 42.0);
+        let left = area(8.0, 100.0, 44.0, 880.0);
+        assert_eq!(steady_frame(top, visible, island(Layout::Capsules)), None);
+        assert_eq!(steady_frame(left, visible, island(Layout::RailLeft)), None);
+        assert_eq!(steady_frame(bottom, visible, Layout::Bottom.into()), None);
+        let (frame, panel) = detail_frame(
+            bottom,
+            visible,
+            island(Layout::Bottom),
+            PanelId::Clock,
+            1,
+            1,
+            None,
+        );
+        assert_eq!(
+            (frame.x, frame.width),
+            (960.0 - 384.0, 768.0),
+            "a narrow bottom row's window fits the Overview"
+        );
+        assert!(
+            (panel.inset..=panel.last_start).contains(&(660.0 + 600.0 - 312.0 - frame.x)),
+            "the clock's details can end with the row"
+        );
     }
 
     #[test]
