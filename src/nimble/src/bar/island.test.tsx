@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockWindows } from "@tauri-apps/api/mocks";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, getConfig, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyCss } from "../test/css";
@@ -74,8 +74,17 @@ function mockHalo(state: BarState) {
 }
 
 describe("Halo's expanding island", () => {
-  beforeEach(() => mockWindows("bar-local"));
-  afterEach(() => vi.restoreAllMocks());
+  // These run the island's real motion, a few hundred milliseconds per open
+  // or close, which a busy coverage run can stretch past the usual second.
+  const timeout = getConfig().asyncUtilTimeout;
+  beforeEach(() => {
+    mockWindows("bar-local");
+    configure({ asyncUtilTimeout: 3000 });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    configure({ asyncUtilTimeout: timeout });
+  });
 
   it("draws the island behind a clear row, black at the camera and glass elsewhere", async () => {
     const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
@@ -136,9 +145,7 @@ describe("Halo's expanding island", () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(screen.getByRole("dialog", { name: "CPU" })).toBeInTheDocument();
     fireEvent.pointerMove(screen.getByRole("main"));
-    // The hover delay, the close delay and the island's close add up to
-    // about 520 ms, so leave room for a loaded test run.
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 2000 });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     fireEvent.pointerMove(cpu);
     await screen.findByRole("dialog", { name: "CPU" });
