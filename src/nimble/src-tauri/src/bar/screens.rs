@@ -181,6 +181,7 @@ pub(super) fn plan_in(
                 shape: chosen.shape,
                 kind: chosen.kind,
                 drawn_notch: chosen.drawn_notch,
+                show_percentages: saved.show_percentages,
             };
             let extras: Vec<Screen> = chosen
                 .extras
@@ -2250,6 +2251,41 @@ style = "all"
             .into_iter()
             .filter(|screen| screen.display.id == id)
             .collect()
+    }
+
+    #[test]
+    fn hidden_percentages_reach_every_bar_and_every_theme_s_preview() {
+        let desk = Desk {
+            areas: owner_desk(),
+            desktop_top: 982.0,
+            top_only: false,
+        };
+        for (theme, show) in [
+            ("monolith", true),
+            ("monolith", false),
+            ("ember", false),
+            ("halo", false),
+        ] {
+            let mut saved = owner_settings();
+            saved.theme.id = theme.into();
+            saved.show_percentages = show;
+            let screens = as_shown(
+                &desk,
+                &saved,
+                &Catalogue::default(),
+                true,
+                &Workspaces::default(),
+            );
+            assert!(screens.len() >= 3);
+            for screen in screens {
+                let sent = serde_json::to_value(&screen.display).unwrap();
+                assert_eq!(
+                    sent.get("showPercentages"),
+                    (!show).then_some(&serde_json::Value::Bool(false)),
+                    "{theme}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -98,6 +98,9 @@ pub(crate) struct Display {
     /// The bar draws a notch at the top of this display, which has none.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     drawn_notch: bool,
+    /// Left out while the % numbers show, as they do until they are hidden.
+    #[serde(skip_serializing_if = "std::clone::Clone::clone")]
+    show_percentages: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

@@ -30,6 +30,7 @@ export interface BarDisplay {
   fallback?: string;
   /** The bar draws a notch at the top of a display without one; the notch sizes describe it. */
   drawnNotch?: boolean;
+  showPercentages?: boolean;
 }
 
 export interface BarShape {
@@ -352,6 +353,7 @@ export interface BarSettingsStatus {
   enabled: boolean;
   menuBarAutoHide: boolean;
   layoutNotice: LayoutNoticeSettings;
+  showPercentages: boolean;
   /** This desktop places bars only at the top (GNOME). */
   topOnly: boolean;
   /** The gallery: shipped presets first, then files by file name. */
@@ -455,6 +457,7 @@ export interface BarSettingsRequest {
   enabled?: boolean;
   openMenuBarSettings?: boolean;
   layoutNotice?: LayoutNoticeSettings;
+  showPercentages?: boolean;
   /** Deletes a disconnected display's saved bar settings. */
   forget?: string;
   display?: BarDisplayRequest;

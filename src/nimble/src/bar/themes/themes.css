@@ -666,7 +666,6 @@
 }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-cap .bar-ai-providers { padding-inline: 3px; }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-ai-provider-balance { display: inline-grid; place-items: center; }
-.workspace-bar.bar-preset[data-skin="halo"] :is(.bar-ai-provider-balance, .bar-ai-reading)[data-stale] { opacity: .5; }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-ai-reading .bar-ai-value { padding-inline: 8px; color: var(--bar-ink-muted); font: 600 13px/1 var(--bar-mono); }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-ai-more { color: var(--halo-ink-2); font: 600 13px/1 var(--bar-mono); }
 .workspace-bar.bar-preset[data-skin="halo"] .bar-cap .bar-device-clock {

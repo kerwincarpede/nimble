@@ -109,6 +109,7 @@ export interface FakeBarSettings {
   palettes: Record<string, string>;
   focus: Record<string, FocusOverrides>;
   layoutNotice: LayoutNoticeSettings;
+  showPercentages?: boolean;
   displays: FakeDisplay[];
   kept: string[];
   more?: FakeTheme[];
@@ -252,7 +253,7 @@ function barDisplay(setup: FakeBarSettings, display: FakeDisplay, style: FakeSty
     id: display.id, notchWidth: camera?.width ?? 0, notchHeight: camera?.height ?? 0, notchOffset: 0, layout: "capsules",
     narrow: display.size[0] < 1500, widgets: shows.map(({ id, enabled }) => ({ id, enabled })),
     preset: { ...storedPreset(DEFAULT_PRESET), ...style.look, ...paletteColours(style, setup) }, barPreset: style.summary.id,
-    ...(drawn ? { drawnNotch: true } : {}), ...extra,
+    ...(drawn ? { drawnNotch: true } : {}), ...(setup.showPercentages === false ? { showPercentages: false } : {}), ...extra,
   };
 }
 
@@ -354,6 +355,7 @@ export function barStatus(setup: FakeBarSettings): FakeBarStatus {
     palettes: setup.palettes,
     focus: Object.fromEntries(stylesOf(setup).map((style) => [style.summary.id, focusOf(setup, style)])),
     layoutNotice: setup.layoutNotice,
+    showPercentages: setup.showPercentages ?? true,
     topOnly: setup.topOnly,
     presets: stylesOf(setup).map(({ summary }) => setup.topOnly ? {
       ...summary,
@@ -386,6 +388,7 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
   }
   if (request.enabled !== undefined) next.enabled = request.enabled;
   if (request.layoutNotice) next.layoutNotice = request.layoutNotice;
+  if (request.showPercentages !== undefined) next.showPercentages = request.showPercentages;
   if (request.forget) next.kept = next.kept.filter((id) => id !== request.forget);
   if (request.display) {
     const { id, position, widgets, resetWidgets, notch } = request.display;

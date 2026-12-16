@@ -122,6 +122,7 @@ export function BarFace({
   const look = display.shape ? barPresetStyle(display.preset, preset) : presetStyle(display.preset, preset);
   const theme = themeOf(look.data["data-skin"]);
   const glyphs = theme?.capsuleValues === "hover";
+  const stateIcons = glyphs || display.showPercentages === false;
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );
@@ -130,19 +131,19 @@ export function BarFace({
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} glyph={glyphs} still={still} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow} glyph={stateIcons} still={still} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
     if (id === "ai") {
       return (
-        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={glyphs}
+        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={stateIcons}
           most={look.data["data-skin"] ? (rail ? 1 : display.narrow ? 2 : 4) : undefined} onClick={actions.aiUsage} />
       );
     }
     if (id === "battery" || id === "volume" || id === "clock") {
       return <DeviceWidget key={id} kind={id} date={glyphs ? "none" : display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"}
-        stacked={rail && !glyphs} glyph={glyphs} expanded={panel?.id === id} onOpen={actions[id]} />;
+        stacked={rail && !glyphs} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "frontApp") {
       return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail || glyphs} />;
