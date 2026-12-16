@@ -1343,6 +1343,29 @@ impl Manager {
         });
     }
 
+    fn sample_window_app_for(
+        state: &mut State,
+        tiler: &mut Tiler,
+        focused: Option<crate::tiling::WindowId>,
+    ) -> bool {
+        if let Some(id) = focused
+            && state.observation.supported
+            && state.observation.permission
+            && let Some(window) = tiler.observed.iter().find(|window| window.id == id)
+        {
+            let next = Some(crate::tiling::FocusedWindowApp {
+                window: Some(window.id),
+                name: (!window.app_name.is_empty()).then(|| window.app_name.clone()),
+                bundle_id: window.bundle_id.clone(),
+                app_ids: window.app_ids.clone(),
+            });
+            let changed = next != state.focused_window_app;
+            state.focused_window_app = next;
+            return changed;
+        }
+        Self::sample_window_app(state, tiler)
+    }
+
     fn sample_window_app(state: &mut State, tiler: &mut Tiler) -> bool {
         let next = if state.observation.supported && state.observation.permission {
             tiler.desktop().focused_window_app()
@@ -1629,6 +1652,9 @@ impl Manager {
         let Some(change) = self.state.lock().unwrap().focus_change.take() else {
             return;
         };
+        if !change.chosen_by_user(self.tiler.lock().unwrap().desktop()) {
+            return;
+        }
         std::thread::sleep(focus::FOCUS_SETTLE);
         if !change.chosen_by_user(self.tiler.lock().unwrap().desktop()) {
             return;
@@ -2028,7 +2054,7 @@ impl Manager {
             };
         }
         let focus_result = if sent.is_none() && !matches!(request, DeskRequest::Reselect(_)) {
-            tiler.raise(&switch.raise);
+            tiler.raise_for_switch(&switch.raise, switch.focus);
             match switch.focus {
                 Some(id) => tiler.focus(id),
                 None => {
@@ -2039,13 +2065,22 @@ impl Manager {
         } else {
             Ok(())
         };
-        desks.acknowledge_focus(tiler.focused());
+        let confirmed_focus = sent.is_none()
+            && !matches!(request, DeskRequest::Reselect(_))
+            && focus_result.is_ok()
+            && tiler.desktop().confirms_focus();
+        let focused = if confirmed_focus && let Some(id) = switch.focus {
+            Some(id)
+        } else {
+            tiler.focused()
+        };
+        desks.acknowledge_focus(focused);
         tiler.set_desks(desks.view(&screens));
         if state.tiling() {
             let retiled = if topology.is_some() && switch.moves.is_empty() {
-                tiler.retile_sampled(&screens, Some(&effective_config))
+                tiler.retile_sampled_with_focus(&screens, Some(&effective_config), Some(focused))
             } else {
-                tiler.retile(&screens, Some(&effective_config))
+                tiler.retile_with_focus(&screens, Some(&effective_config), Some(focused))
             };
             match retiled {
                 Ok(()) => state.tiled = tiler.tiled(),
@@ -2067,10 +2102,20 @@ impl Manager {
         for (id, desk) in tiler.take_reassigned() {
             state.desks.assign(id, &desk);
         }
-        Self::sample_window_app(&mut state, &mut tiler);
+        if confirmed_focus {
+            Self::sample_window_app_for(&mut state, &mut tiler, focused);
+        } else {
+            Self::sample_window_app(&mut state, &mut tiler);
+        }
         #[cfg(any(target_os = "macos", test))]
         {
-            let owner = tiler.desktop().focus_owner();
+            let owner = if confirmed_focus {
+                focused
+                    .and_then(|id| tiler.desktop().focus_owner_of(id))
+                    .or_else(|| tiler.desktop().focus_owner())
+            } else {
+                tiler.desktop().focus_owner()
+            };
             state.focus_trail.switched(owner, std::time::Instant::now());
         }
         let current_desk = state.desks.focus().0.to_owned();
@@ -2817,6 +2862,11 @@ impl Manager {
             state.tiled = tiler.tiled();
             for (id, desk) in tiler.take_reassigned() {
                 state.desks.assign(id, &desk);
+            }
+            if matches!(action, Action::Focus(_) | Action::Next | Action::Previous)
+                && let Some(id) = tiler.engine_focus()
+            {
+                state.desks.focus_window(id, &displays);
             }
             let zone_placement_changed = tiler.take_zone_placement_changed();
             if (zone_placement_changed
@@ -11260,5 +11310,200 @@ mod tests {
             .unwrap();
         assert!(unlocked.load(Ordering::SeqCst));
         assert!(desk_updated.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn crossing_displays_with_focus_updates_the_focused_workspace_at_once() {
+        let screens = json!([
+            {
+                "id": "A",
+                "name": "Left",
+                "primary": true,
+                "workArea": {"x": 0, "y": 0, "width": 900, "height": 600}
+            },
+            {
+                "id": "B",
+                "name": "Right",
+                "primary": false,
+                "workArea": {"x": 900, "y": 0, "width": 900, "height": 600}
+            }
+        ]);
+        let desks_config = desks::Config::parse(Some(&json!({
+            "named": [
+                {"name": "Code", "display": "A"},
+                {"name": "Web", "display": "B"}
+            ]
+        })))
+        .unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            minimised: None,
+            windows: vec![
+                observed_win(1, "com.example.Code", "Code", 20, 20, 400, 400),
+                observed_win(2, "com.example.Web", "Web", 920, 20, 400, 400),
+            ],
+            hidden_or_protected: std::collections::BTreeSet::new(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: vec![
+                (
+                    1,
+                    crate::tiling::Rect {
+                        x: 0,
+                        y: 0,
+                        width: 900,
+                        height: 600,
+                    },
+                ),
+                (
+                    2,
+                    crate::tiling::Rect {
+                        x: 900,
+                        y: 0,
+                        width: 900,
+                        height: 600,
+                    },
+                ),
+            ],
+            stale: std::collections::BTreeSet::new(),
+            unavailable: std::collections::BTreeSet::new(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+            scans: 0,
+            away: false,
+            motion: Motion::default(),
+        }));
+        let manager = Manager::with_config(
+            move || Observation {
+                supported: true,
+                permission: true,
+                focused: None,
+                displays: screens.clone(),
+            },
+            move || Ok(desks_config.clone()),
+            Box::new(IsolatedFake(desktop.clone())),
+        );
+        manager.update(|state| {
+            state.requested = true;
+            true
+        });
+        let mut config = crate::tiling::TilingConfig::default();
+        for _ in 0..3 {
+            manager.tick(true, &mut config, || {
+                Ok(crate::tiling::TilingConfig::default())
+            });
+        }
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "Code");
+        manager
+            .window_action(
+                Action::Focus(crate::tiling::actions::Direction::Right),
+                &config,
+            )
+            .unwrap();
+        assert_eq!(desktop.lock().unwrap().focused, Some(2));
+        assert_eq!(manager.state.lock().unwrap().desks.focus().0, "Web");
+    }
+
+    #[test]
+    fn a_workspace_switch_reuses_the_confirmed_focus_without_extra_focus_reads() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingDesktop {
+            windows: Vec<crate::tiling::Observed>,
+            focused: std::sync::Mutex<crate::tiling::WindowId>,
+            focus_reads: Arc<AtomicUsize>,
+            focused_app_reads: Arc<AtomicUsize>,
+            focus_owner_reads: Arc<AtomicUsize>,
+        }
+
+        impl crate::tiling::Desktop for CountingDesktop {
+            fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
+                Ok(self.windows.clone())
+            }
+
+            fn apply(&mut self, _: &[crate::tiling::Move]) {}
+
+            fn focused(&self) -> Result<crate::tiling::WindowId, String> {
+                self.focus_reads.fetch_add(1, Ordering::Relaxed);
+                Ok(*self.focused.lock().unwrap())
+            }
+
+            fn confirms_focus(&self) -> bool {
+                true
+            }
+
+            fn focus(&self, id: crate::tiling::WindowId) -> Result<(), String> {
+                *self.focused.lock().unwrap() = id;
+                Ok(())
+            }
+
+            fn focused_window_app(&self) -> Option<crate::tiling::FocusedWindowApp> {
+                self.focused_app_reads.fetch_add(1, Ordering::Relaxed);
+                None
+            }
+
+            fn focus_owner(&self) -> Option<crate::tiling::FocusOwner> {
+                self.focus_owner_reads.fetch_add(1, Ordering::Relaxed);
+                None
+            }
+
+            fn focus_owner_of(
+                &self,
+                id: crate::tiling::WindowId,
+            ) -> Option<crate::tiling::FocusOwner> {
+                Some(crate::tiling::FocusOwner {
+                    app: 100 + id as i32,
+                    window: Some(id),
+                })
+            }
+        }
+
+        let focus_reads = Arc::new(AtomicUsize::new(0));
+        let focused_app_reads = Arc::new(AtomicUsize::new(0));
+        let focus_owner_reads = Arc::new(AtomicUsize::new(0));
+        let windows = vec![
+            observed_win(1, "com.example.Alpha", "Alpha", 0, 0, 800, 600),
+            observed_win(2, "com.example.Beta", "Beta", 0, 0, 800, 600),
+        ];
+        let manager = Manager::with_config(
+            || Observation {
+                supported: true,
+                permission: true,
+                focused: None,
+                displays: isolated_displays(),
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(CountingDesktop {
+                windows,
+                focused: std::sync::Mutex::new(1),
+                focus_reads: focus_reads.clone(),
+                focused_app_reads: focused_app_reads.clone(),
+                focus_owner_reads: focus_owner_reads.clone(),
+            }),
+        );
+        manager.update(|state| {
+            state.requested = true;
+            state.desks.assign(1, "1");
+            state.desks.assign(2, "2");
+            true
+        });
+        focus_reads.store(0, Ordering::Relaxed);
+        focused_app_reads.store(0, Ordering::Relaxed);
+        focus_owner_reads.store(0, Ordering::Relaxed);
+
+        manager
+            .desk_command("desk-switch", Some("2"), false)
+            .unwrap();
+        assert_eq!(focus_reads.load(Ordering::Relaxed), 1);
+        assert_eq!(focused_app_reads.load(Ordering::Relaxed), 0);
+        assert_eq!(focus_owner_reads.load(Ordering::Relaxed), 0);
+        let state = manager.state.lock().unwrap();
+        assert_eq!(state.desks.focus(), ("2", Some(2)));
+        assert_eq!(
+            state.focused_window_app.as_ref().and_then(|app| app.window),
+            Some(2)
+        );
     }
 }

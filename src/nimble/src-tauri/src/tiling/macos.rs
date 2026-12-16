@@ -236,11 +236,100 @@ fn away(locked: Option<bool>, on_console: Option<bool>, display_asleep: bool) ->
     locked == Some(true) || on_console == Some(false) || display_asleep
 }
 
-fn front_window_number(pid: i32) -> Option<u32> {
-    match front_windows()?.first()? {
+struct SendElement(CFType);
+
+unsafe impl Send for SendElement {}
+
+fn on_screen_windows() -> Option<Vec<(u32, Rect)>> {
+    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+    use core_graphics::window::{
+        copy_window_info, kCGNullWindowID, kCGWindowBounds, kCGWindowLayer,
+        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowNumber,
+    };
+    let list = copy_window_info(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID,
+    )?;
+    let (layer, number, bounds) = unsafe {
+        (
+            CFString::wrap_under_get_rule(kCGWindowLayer),
+            CFString::wrap_under_get_rule(kCGWindowNumber),
+            CFString::wrap_under_get_rule(kCGWindowBounds),
+        )
+    };
+    let windows = list.get_all_values().into_iter().filter_map(|item| {
+        if item.is_null() {
+            return None;
+        }
+        let info: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+        let int = |key: &CFString| {
+            info.find(key)
+                .and_then(|value| value.downcast::<CFNumber>())
+                .and_then(|value| value.to_i64())
+        };
+        if int(&layer) != Some(0) {
+            return None;
+        }
+        let number = u32::try_from(int(&number)?).ok()?;
+        let frame = cg_window_frame(&info, &bounds)?;
+        Some((number, frame))
+    });
+    Some(windows.collect())
+}
+
+fn rects_intersect(a: Rect, b: Rect) -> bool {
+    i64::from(a.x) < i64::from(b.x) + i64::from(b.width)
+        && i64::from(b.x) < i64::from(a.x) + i64::from(a.width)
+        && i64::from(a.y) < i64::from(b.y) + i64::from(b.height)
+        && i64::from(b.y) < i64::from(a.y) + i64::from(a.height)
+}
+
+fn windows_needing_raise(
+    ids: &[WindowId],
+    focus: Option<WindowId>,
+    numbers: &HashMap<WindowId, u32>,
+    on_screen: &[(u32, Rect)],
+) -> Vec<WindowId> {
+    let mut order = on_screen.to_vec();
+    let mut needed = Vec::new();
+    for (index, &id) in ids.iter().enumerate() {
+        let Some(&number) = numbers.get(&id) else {
+            needed.push(id);
+            continue;
+        };
+        let Some(pos) = order.iter().position(|&(candidate, _)| candidate == number) else {
+            needed.push(id);
+            continue;
+        };
+        let (_, frame) = order[pos];
+        let allowed_above = |other: u32| {
+            ids[index + 1..]
+                .iter()
+                .chain(focus.iter())
+                .any(|later| numbers.get(later) == Some(&other))
+        };
+        let obscured = order[..pos]
+            .iter()
+            .any(|&(other, bounds)| !allowed_above(other) && rects_intersect(bounds, frame));
+        if obscured {
+            needed.push(id);
+            let moved = order.remove(pos);
+            order.insert(0, moved);
+        }
+    }
+    needed
+}
+
+fn front_window_number_in(pid: i32, windows: &[FrontWindow]) -> Option<u32> {
+    match windows.first()? {
         (Some(owner), Some(number)) if *owner == i64::from(pid) => u32::try_from(*number).ok(),
         _ => None,
     }
+}
+
+fn front_window_number(pid: i32) -> Option<u32> {
+    front_window_number_in(pid, &front_windows()?)
 }
 
 type FrontWindow = (Option<i64>, Option<i64>);
@@ -333,23 +422,28 @@ pub(crate) fn unhide_app(bundle_id: &str) {
     });
 }
 
-fn front_window(pid: i32, element: &CFType) -> bool {
+fn front_window(pid: i32, element: &CFType, cached_number: Option<u32>) -> bool {
     let symbols = symbols();
-    let (Some(for_pid), Some(get_window), Some(set_front), Some(post)) = (
-        symbols.for_pid,
-        symbols.get_window,
-        symbols.set_front,
-        symbols.post,
-    ) else {
+    let (Some(for_pid), Some(set_front), Some(post)) =
+        (symbols.for_pid, symbols.set_front, symbols.post)
+    else {
         return false;
     };
     let mut psn = Psn::default();
-    let mut window = 0u32;
+    let mut window = cached_number.unwrap_or(0);
     unsafe {
-        if for_pid(pid, &raw mut psn) != 0
-            || get_window(element.as_CFTypeRef(), &raw mut window) != 0
-            || set_front(&raw const psn, window, USER_GENERATED) != 0
-        {
+        if for_pid(pid, &raw mut psn) != 0 {
+            return false;
+        }
+        if window == 0 {
+            let Some(get_window) = symbols.get_window else {
+                return false;
+            };
+            if get_window(element.as_CFTypeRef(), &raw mut window) != 0 || window == 0 {
+                return false;
+            }
+        }
+        if set_front(&raw const psn, window, USER_GENERATED) != 0 {
             return false;
         }
         for kind in [1u8, 2] {
@@ -465,7 +559,7 @@ const RESCAN: Duration = Duration::from_secs(3);
 
 type ServerWindow = (u32, i64, bool, Option<Rect>);
 
-type Placement = (WindowId, CFType, bool, Rect);
+type Placement = (WindowId, SendElement, bool, Rect);
 
 struct Scan {
     windows: Vec<ServerWindow>,
@@ -635,13 +729,14 @@ fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindow
 }
 
 fn matching_window<'a>(
-    mut known: impl Iterator<Item = &'a Known>,
+    mut known: impl Iterator<Item = &'a Known> + Clone,
     window: &CFType,
 ) -> Option<WindowId> {
-    let number = window_number(window);
-    known
-        .find(|k| k.element == *window || (number.is_some() && k.number == number))
-        .map(|k| k.id)
+    if let Some(found) = known.clone().find(|k| k.element == *window) {
+        return Some(found.id);
+    }
+    let number = window_number(window)?;
+    known.find(|k| k.number == Some(number)).map(|k| k.id)
 }
 
 fn string(element: &CFType, name: &str) -> Result<Option<String>, i32> {
@@ -816,6 +911,30 @@ fn eligible_attributes(overlay: bool) -> CFArray<CFString> {
     }
 }
 
+fn identity_eligible_attributes() -> CFArray<CFString> {
+    CFArray::from_CFTypes(&[
+        CFString::from_static_string("AXIdentifier"),
+        CFString::from_static_string("AXRole"),
+        CFString::from_static_string("AXSubrole"),
+        CFString::from_static_string("AXMinimized"),
+        CFString::from_static_string("AXFullScreen"),
+        CFString::from_static_string("AXPosition"),
+        CFString::from_static_string("AXSize"),
+    ])
+}
+
+fn identity_eligible_from_batch(
+    values: &[CFTypeRef],
+    expected_identifier: &str,
+    is_settable: impl FnMut(&str) -> bool,
+) -> Result<Option<Rect>, i32> {
+    let identifier = batch_string(decode_batch_item(values[0]))?.unwrap_or_default();
+    if identifier != expected_identifier {
+        return Ok(None);
+    }
+    eligible_from_batch(&values[1..], false, is_settable)
+}
+
 fn eligible_with_attributes(
     window: &CFType,
     overlay: bool,
@@ -971,6 +1090,18 @@ impl AxDesktop {
         let mut out = Vec::new();
         self.stale.clear();
         let mut complete = true;
+        enum Plan<'a> {
+            Cached(&'a App, Vec<Observed>, Option<Scan>),
+            Read {
+                app: &'a App,
+                listed: Option<Vec<ServerWindow>>,
+                confirmed: Vec<SendElement>,
+                at: Instant,
+            },
+        }
+        let mut plans = Vec::new();
+        let mut uncached_external = 0usize;
+        let own_pid = std::process::id();
         for app in apps.iter().filter(|app| !app.hidden) {
             let now = Instant::now();
             let listed = server
@@ -985,49 +1116,124 @@ impl AxDesktop {
                     window.bundle_id.clone_from(&app.bundle_id);
                     window.app_name.clone_from(&app.name);
                 }
-                out.extend(windows.iter().cloned());
-                last.insert(app.pid, windows);
-                if let Some(scan) = self.scanned.remove(&app.pid) {
-                    scanned.insert(app.pid, scan);
-                }
+                plans.push(Plan::Cached(app, windows, self.scanned.remove(&app.pid)));
                 continue;
             }
-            let read = if now < deadline {
-                self.read_app(app, listed.as_deref(), deadline)
+            let confirmed = if app.overlay {
+                Vec::new()
             } else {
-                Err(CANNOT_COMPLETE)
+                self.known
+                    .values()
+                    .filter(|known| known.pid == app.pid && known.settable)
+                    .map(|known| SendElement(known.element.clone()))
+                    .collect()
             };
-            let windows = match read {
-                Ok(mut windows) => {
-                    let missed = match &listed {
-                        Some(listed) if !app.overlay => self.missed(app.pid, &windows, listed, now),
-                        _ => Vec::new(),
-                    };
-                    if !missed.is_empty() {
-                        complete = false;
-                        self.stale.extend(missed.iter().map(|window| window.id));
-                        windows.extend(missed);
-                    } else if let Some(listed) = listed {
-                        scanned.insert(
-                            app.pid,
-                            Scan {
-                                windows: listed,
-                                at: now,
-                            },
-                        );
+            if app.pid.unsigned_abs() != own_pid {
+                uncached_external += 1;
+            }
+            plans.push(Plan::Read {
+                app,
+                listed,
+                confirmed,
+                at: now,
+            });
+        }
+        let mut reads: Vec<Option<Result<AppRead, i32>>> = (0..plans.len()).map(|_| None).collect();
+        if uncached_external > 1 {
+            std::thread::scope(|scope| {
+                let mut handles = Vec::new();
+                for (index, plan) in plans.iter_mut().enumerate() {
+                    if let Plan::Read { app, confirmed, .. } = plan
+                        && app.pid.unsigned_abs() != own_pid
+                    {
+                        let app = *app;
+                        let confirmed = std::mem::take(confirmed);
+                        handles.push((
+                            index,
+                            scope.spawn(move || {
+                                if Instant::now() < deadline {
+                                    read_app_windows(app, &confirmed, deadline)
+                                } else {
+                                    Err(CANNOT_COMPLETE)
+                                }
+                            }),
+                        ));
                     }
-                    windows
                 }
-                Err(API_DISABLED) => return Err(ACCESSIBILITY.into()),
-                Err(_) => {
-                    complete = false;
-                    let cached = self.last.get(&app.pid).cloned().unwrap_or_default();
-                    self.stale.extend(cached.iter().map(|w| w.id));
-                    cached
+                for (index, plan) in plans.iter().enumerate() {
+                    if let Plan::Read { app, confirmed, .. } = plan
+                        && app.pid.unsigned_abs() == own_pid
+                    {
+                        reads[index] = Some(if Instant::now() < deadline {
+                            read_app_windows(app, confirmed, deadline)
+                        } else {
+                            Err(CANNOT_COMPLETE)
+                        });
+                    }
                 }
-            };
-            out.extend(windows.iter().cloned());
-            last.insert(app.pid, windows);
+                for (index, handle) in handles {
+                    reads[index] = Some(handle.join().unwrap_or(Err(CANNOT_COMPLETE)));
+                }
+            });
+        }
+        for (index, plan) in plans.into_iter().enumerate() {
+            match plan {
+                Plan::Cached(app, windows, scan) => {
+                    out.extend(windows.iter().cloned());
+                    last.insert(app.pid, windows);
+                    if let Some(scan) = scan {
+                        scanned.insert(app.pid, scan);
+                    }
+                }
+                Plan::Read {
+                    app,
+                    listed,
+                    confirmed,
+                    at,
+                } => {
+                    let read = match reads[index].take() {
+                        Some(read) => read,
+                        None if Instant::now() < deadline => {
+                            read_app_windows(app, &confirmed, deadline)
+                        }
+                        None => Err(CANNOT_COMPLETE),
+                    };
+                    let windows = match read {
+                        Ok(app_read) => {
+                            let mut windows = self.apply_app_read(app, listed.as_deref(), app_read);
+                            let missed = match &listed {
+                                Some(listed) if !app.overlay => {
+                                    self.missed(app.pid, &windows, listed, at)
+                                }
+                                _ => Vec::new(),
+                            };
+                            if !missed.is_empty() {
+                                complete = false;
+                                self.stale.extend(missed.iter().map(|window| window.id));
+                                windows.extend(missed);
+                            } else if let Some(listed) = listed {
+                                scanned.insert(
+                                    app.pid,
+                                    Scan {
+                                        windows: listed,
+                                        at,
+                                    },
+                                );
+                            }
+                            windows
+                        }
+                        Err(API_DISABLED) => return Err(ACCESSIBILITY.into()),
+                        Err(_) => {
+                            complete = false;
+                            let cached = self.last.get(&app.pid).cloned().unwrap_or_default();
+                            self.stale.extend(cached.iter().map(|w| w.id));
+                            cached
+                        }
+                    };
+                    out.extend(windows.iter().cloned());
+                    last.insert(app.pid, windows);
+                }
+            }
         }
         self.missing.retain(|id, _| self.stale.contains(id));
         self.last = last;
@@ -1062,12 +1268,17 @@ impl AxDesktop {
             .collect()
     }
 
-    fn known_isolation_window(&self, identity: &Identity) -> Option<(WindowId, Rect)> {
+    fn known_isolation_window(
+        &self,
+        identity: &Identity,
+        patient: bool,
+    ) -> Option<(WindowId, Rect)> {
         let known = self
             .known
             .values()
             .find(|known| known.pid == identity.pid && known.number == Some(identity.number))?;
-        known_identity_frame(identity, &known.element).map(|frame| (known.id, frame))
+        known_identity_frame(identity, &known.element, known.settable, patient)
+            .map(|frame| (known.id, frame))
     }
 
     fn returning(&self) -> bool {
@@ -1075,77 +1286,14 @@ impl AxDesktop {
             .is_some_and(|until| Instant::now() < until)
     }
 
-    fn read_app(
+    fn apply_app_read(
         &mut self,
         app: &App,
         server: Option<&[ServerWindow]>,
-        deadline: Instant,
-    ) -> Result<Vec<Observed>, i32> {
-        let element = unsafe {
-            let element = AXUIElementCreateApplication(app.pid);
-            if element.is_null() {
-                return Ok(Vec::new());
-            }
-            let element = CFType::wrap_under_create_rule(element);
-            AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), APP_TIMEOUT);
-            element
-        };
-        let Some(windows) =
-            attribute(&element, "AXWindows")?.and_then(|value| value.downcast::<CFArray>())
-        else {
-            return Ok(Vec::new());
-        };
-        let windows = windows.get_all_values();
-        if withheld(
-            &element,
-            windows
-                .iter()
-                .filter(|window| !window.is_null())
-                .map(|&window| unsafe { CFType::wrap_under_get_rule(window) }),
-        ) {
-            return Err(CANNOT_COMPLETE);
-        }
+        read: AppRead,
+    ) -> Vec<Observed> {
         let mut found = Vec::new();
-        let mut identified = Vec::new();
-        let mut listed = Vec::new();
-        let attributes = eligible_attributes(app.overlay);
-        for window in windows {
-            if Instant::now() >= deadline {
-                return Err(CANNOT_COMPLETE);
-            }
-            let window = unsafe {
-                if window.is_null() {
-                    continue;
-                }
-                let value = CFType::wrap_under_get_rule(window);
-                if value.type_of() != AXUIElementGetTypeID() {
-                    continue;
-                }
-                AXUIElementSetMessagingTimeout(value.as_CFTypeRef(), APP_TIMEOUT);
-                value
-            };
-            if app.pid.unsigned_abs() == std::process::id()
-                && !crate::main_window::manages(
-                    std::process::id(),
-                    window_number(&window).map_or(0, u64::from),
-                )
-            {
-                continue;
-            }
-            listed.push(window.clone());
-            let confirmed = !app.overlay
-                && self
-                    .known
-                    .values()
-                    .any(|known| known.pid == app.pid && known.settable && known.element == window);
-            match eligible_with_attributes(&window, app.overlay, &attributes, confirmed) {
-                Ok(Some(frame)) => identified.push((window, frame)),
-                Ok(None) => {}
-                Err(INVALID_ELEMENT) => {}
-                Err(code) => return Err(code),
-            }
-        }
-        for (window, frame) in identified {
+        for (SendElement(window), frame) in read.identified {
             let id = self.identify(app.pid, window);
             if found.iter().any(|seen: &Observed| seen.id == id) {
                 continue;
@@ -1167,12 +1315,93 @@ impl AxDesktop {
         let returning = self.returning();
         self.known.retain(|_, known| {
             known.pid != app.pid
-                || listed.contains(&known.element)
+                || read.listed.iter().any(|SendElement(w)| *w == known.element)
                 || !matches!(attribute(&known.element, "AXRole"), Err(INVALID_ELEMENT))
                 || still_listed(known.number, server, returning)
         });
-        Ok(found)
+        found
     }
+}
+
+struct AppRead {
+    identified: Vec<(SendElement, Rect)>,
+    listed: Vec<SendElement>,
+}
+
+fn read_app_windows(
+    app: &App,
+    confirmed_elements: &[SendElement],
+    deadline: Instant,
+) -> Result<AppRead, i32> {
+    let element = unsafe {
+        let element = AXUIElementCreateApplication(app.pid);
+        if element.is_null() {
+            return Ok(AppRead {
+                identified: Vec::new(),
+                listed: Vec::new(),
+            });
+        }
+        let element = CFType::wrap_under_create_rule(element);
+        AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), APP_TIMEOUT);
+        element
+    };
+    let Some(windows) =
+        attribute(&element, "AXWindows")?.and_then(|value| value.downcast::<CFArray>())
+    else {
+        return Ok(AppRead {
+            identified: Vec::new(),
+            listed: Vec::new(),
+        });
+    };
+    let windows = windows.get_all_values();
+    if withheld(
+        &element,
+        windows
+            .iter()
+            .filter(|window| !window.is_null())
+            .map(|&window| unsafe { CFType::wrap_under_get_rule(window) }),
+    ) {
+        return Err(CANNOT_COMPLETE);
+    }
+    let mut identified = Vec::new();
+    let mut listed = Vec::new();
+    let attributes = eligible_attributes(app.overlay);
+    for window in windows {
+        if Instant::now() >= deadline {
+            return Err(CANNOT_COMPLETE);
+        }
+        let window = unsafe {
+            if window.is_null() {
+                continue;
+            }
+            let value = CFType::wrap_under_get_rule(window);
+            if value.type_of() != AXUIElementGetTypeID() {
+                continue;
+            }
+            AXUIElementSetMessagingTimeout(value.as_CFTypeRef(), APP_TIMEOUT);
+            value
+        };
+        if app.pid.unsigned_abs() == std::process::id()
+            && !crate::main_window::manages(
+                std::process::id(),
+                window_number(&window).map_or(0, u64::from),
+            )
+        {
+            continue;
+        }
+        listed.push(SendElement(window.clone()));
+        let confirmed = !app.overlay
+            && confirmed_elements
+                .iter()
+                .any(|SendElement(known)| *known == window);
+        match eligible_with_attributes(&window, app.overlay, &attributes, confirmed) {
+            Ok(Some(frame)) => identified.push((SendElement(window), frame)),
+            Ok(None) => {}
+            Err(INVALID_ELEMENT) => {}
+            Err(code) => return Err(code),
+        }
+    }
+    Ok(AppRead { identified, listed })
 }
 
 fn process_start(pid: i32) -> Result<Option<(u64, u64)>, String> {
@@ -1281,7 +1510,28 @@ fn identity_app_eligible(identity: &Identity) -> bool {
     })
 }
 
-fn known_identity_frame(identity: &Identity, element: &CFType) -> Option<Rect> {
+struct RestoreTimeout<'a>(&'a CFType);
+
+impl Drop for RestoreTimeout<'_> {
+    fn drop(&mut self) {
+        let _ = wait_up_to(self.0, APP_TIMEOUT);
+    }
+}
+
+fn should_retry_preflight_window_number(
+    patient: bool,
+    known_number: Option<u32>,
+    server_has: impl FnOnce(u32) -> Option<bool>,
+) -> bool {
+    patient && known_number.and_then(server_has) == Some(true)
+}
+
+fn known_identity_frame(
+    identity: &Identity,
+    element: &CFType,
+    confirmed: bool,
+    patient: bool,
+) -> Option<Rect> {
     if !unsafe { AXIsProcessTrusted() } {
         return None;
     }
@@ -1289,12 +1539,44 @@ fn known_identity_frame(identity: &Identity, element: &CFType) -> Option<Rect> {
         if !identity_app_eligible(identity) {
             return Ok(None);
         }
-        let read = wait_up_to(element, APP_TIMEOUT).is_ok()
-            && read_window_number(element, Some(identity.number))
+        let _restore = RestoreTimeout(element);
+        let timeout = if patient {
+            PATIENT_TIMEOUT
+        } else {
+            APP_TIMEOUT
+        };
+        if wait_up_to(element, timeout).is_err()
+            || !read_window_number(element, Some(identity.number))
                 .is_ok_and(|number| number == Some(identity.number))
-            && string(element, "AXIdentifier")
-                .is_ok_and(|found| found.unwrap_or_default() == identity.identifier);
-        Ok(read
+        {
+            return Ok(None);
+        }
+        let attributes = identity_eligible_attributes();
+        let mut values: CFArrayRef = ptr::null();
+        let result = unsafe {
+            AXUIElementCopyMultipleAttributeValues(
+                element.as_CFTypeRef(),
+                attributes.as_concrete_TypeRef(),
+                0,
+                &raw mut values,
+            )
+        };
+        if result == 0 && !values.is_null() {
+            let array: CFArray<*const c_void> = unsafe { CFArray::wrap_under_create_rule(values) };
+            let items = array.get_all_values();
+            if items.len() == attributes.len() as usize {
+                return Ok(
+                    identity_eligible_from_batch(&items, &identity.identifier, |name| {
+                        confirmed || settable(element, name)
+                    })
+                    .ok()
+                    .flatten(),
+                );
+            }
+        }
+        let matches = string(element, "AXIdentifier")
+            .is_ok_and(|found| found.unwrap_or_default() == identity.identifier);
+        Ok(matches
             .then(|| eligible(element, false).ok().flatten())
             .flatten())
     })
@@ -1424,6 +1706,159 @@ impl Desktop for AxDesktop {
         self.complete_snapshot
     }
 
+    fn preflight_isolation(&mut self, id: WindowId) -> Result<(Identity, Rect), IdentityError> {
+        if !unsafe { AXIsProcessTrusted() } {
+            return Err(IdentityError::Read(ACCESSIBILITY.into()));
+        }
+        let unavailable = |number| IdentityError::Window {
+            number,
+            reason: "This window has no recoverable Accessibility identity.",
+        };
+        let (pid, element, known_number, confirmed) = {
+            let known = self.known.get(&id).ok_or_else(|| unavailable(None))?;
+            (
+                known.pid,
+                known.element.clone(),
+                known.number,
+                known.settable,
+            )
+        };
+        let started = process_start(pid)?.ok_or_else(|| unavailable(known_number))?;
+        let bundle_id = autoreleasepool(|_| {
+            NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+                .filter(|app| !app.isHidden() && !app.isTerminated())
+                .and_then(|app| app.bundleIdentifier())
+                .map(|bundle| bundle.to_string())
+        })
+        .ok_or_else(|| unavailable(known_number))?;
+        let _restore = RestoreTimeout(&element);
+        let attributes = identity_eligible_attributes();
+        let (number, identifier, frame) = loop {
+            let patient = self
+                .patient_until
+                .is_some_and(|until| Instant::now() < until);
+            let timeout = if patient {
+                PATIENT_TIMEOUT
+            } else {
+                APP_TIMEOUT
+            };
+            let _ = wait_up_to(&element, timeout);
+            let number = match read_window_number(&element, known_number) {
+                Ok(Some(number)) => number,
+                Ok(None) => return Err(unavailable(known_number)),
+                Err(IdentityError::Window { .. })
+                    if should_retry_preflight_window_number(
+                        patient,
+                        known_number,
+                        server_has_window,
+                    ) && process_start(pid)? == Some(started)
+                        && self
+                            .patient_until
+                            .is_some_and(|until| Instant::now() < until) =>
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if known_number.is_some_and(|original| original != number) {
+                return Err(unavailable(Some(number)));
+            }
+            match server_has_window(number) {
+                Some(true) => {}
+                Some(false) => return Err(unavailable(Some(number))),
+                None => {
+                    return Err(IdentityError::Read(
+                        "Could not read the window server's window list.".into(),
+                    ));
+                }
+            }
+            let mut values: CFArrayRef = ptr::null();
+            let result = unsafe {
+                AXUIElementCopyMultipleAttributeValues(
+                    element.as_CFTypeRef(),
+                    attributes.as_concrete_TypeRef(),
+                    0,
+                    &raw mut values,
+                )
+            };
+            if result == API_DISABLED {
+                return Err(IdentityError::Read(ACCESSIBILITY.into()));
+            }
+            if result == CANNOT_COMPLETE
+                && patient
+                && self
+                    .patient_until
+                    .is_some_and(|until| Instant::now() < until)
+            {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            let read = if result == 0 && !values.is_null() {
+                let array: CFArray<*const c_void> =
+                    unsafe { CFArray::wrap_under_create_rule(values) };
+                let items = array.get_all_values();
+                if items.len() == attributes.len() as usize {
+                    batch_string(decode_batch_item(items[0])).map(|identifier| {
+                        let frame = eligible_from_batch(&items[1..], false, |name| {
+                            confirmed || settable(&element, name)
+                        })
+                        .ok()
+                        .flatten();
+                        (identifier.unwrap_or_default(), frame)
+                    })
+                } else {
+                    string(&element, "AXIdentifier").map(|identifier| {
+                        let frame = eligible(&element, false).ok().flatten();
+                        (identifier.unwrap_or_default(), frame)
+                    })
+                }
+            } else {
+                string(&element, "AXIdentifier").map(|identifier| {
+                    let frame = eligible(&element, false).ok().flatten();
+                    (identifier.unwrap_or_default(), frame)
+                })
+            };
+            match read {
+                Ok((identifier, frame)) => break (number, identifier, frame),
+                Err(API_DISABLED) => return Err(IdentityError::Read(ACCESSIBILITY.into())),
+                Err(_)
+                    if patient
+                        && self
+                            .patient_until
+                            .is_some_and(|until| Instant::now() < until) =>
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(code) => {
+                    return Err(IdentityError::Read(format!(
+                        "Could not read the Accessibility identifier ({code})."
+                    )));
+                }
+            }
+        };
+        let identity = Identity {
+            pid,
+            started,
+            bundle_id,
+            identifier,
+            number,
+        };
+        if process_start(pid)? != Some(started) {
+            return Err(identity.refusal("The window closed."));
+        }
+        if let Some(frame) = frame {
+            return Ok((identity, frame));
+        }
+        let (resolved, frame) = self
+            .resolve_isolation(&identity)?
+            .ok_or_else(|| identity.refusal("The window closed."))?;
+        if resolved != id {
+            return Err(identity.refusal("The window identity changed during preflight."));
+        }
+        Ok((identity, frame))
+    }
+
     fn isolation_identity(&self, id: WindowId) -> Result<Identity, IdentityError> {
         let unavailable = |number| IdentityError::Window {
             number,
@@ -1471,7 +1906,10 @@ impl Desktop for AxDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
-        if let Some(found) = self.known_isolation_window(identity) {
+        let patient = self
+            .patient_until
+            .is_some_and(|until| Instant::now() < until);
+        if let Some(found) = self.known_isolation_window(identity, patient) {
             return Ok(Some(found));
         }
         loop {
@@ -1498,7 +1936,7 @@ impl Desktop for AxDesktop {
     fn complete_windows(&mut self) -> Result<Vec<Observed>, String> {
         let deadline = Instant::now() + PATIENT_TIME;
         loop {
-            let windows = self.scan(true)?;
+            let windows = self.scan(false)?;
             if self.complete_snapshot {
                 self.patient_until = Some(Instant::now() + 2 * PATIENT_TIME);
                 return Ok(windows);
@@ -1563,13 +2001,17 @@ impl Desktop for AxDesktop {
         }
     }
 
+    fn confirms_focus(&self) -> bool {
+        true
+    }
+
     fn focus(&self, id: WindowId) -> Result<(), String> {
         use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
         let known = self.known.get(&id).ok_or("The window has closed.")?;
         autoreleasepool(|_| {
             let app = NSRunningApplication::runningApplicationWithProcessIdentifier(known.pid)
                 .ok_or("The application has closed.")?;
-            let activate = !front_window(known.pid, &known.element);
+            let activate = !front_window(known.pid, &known.element, known.number);
             let pid = known.pid;
             let element = known.element.clone();
             if activate && !own_element(&known.element) {
@@ -1616,16 +2058,19 @@ impl Desktop for AxDesktop {
 
     fn raise(&self, id: WindowId) -> Result<(), String> {
         let known = self.known.get(&id).ok_or("The window has closed.")?;
-        if front_window(known.pid, &known.element) {
+        if front_window(known.pid, &known.element, known.number) {
             poll_until(
                 Duration::from_millis(200),
                 Duration::from_millis(10),
                 || {
-                    autoreleasepool(|_| {
-                        NSWorkspace::sharedWorkspace()
-                            .frontmostApplication()
-                            .map(|app| app.processIdentifier())
-                    }) == Some(known.pid)
+                    known
+                        .number
+                        .is_some_and(|number| front_window_number(known.pid) == Some(number))
+                        || autoreleasepool(|_| {
+                            NSWorkspace::sharedWorkspace()
+                                .frontmostApplication()
+                                .map(|app| app.processIdentifier())
+                        }) == Some(known.pid)
                 },
             );
         }
@@ -1640,6 +2085,26 @@ impl Desktop for AxDesktop {
             0 => Ok(()),
             API_DISABLED => Err(ACCESSIBILITY.into()),
             _ => Err("The window did not rise.".into()),
+        }
+    }
+
+    fn raise_windows(&self, ids: &[WindowId], focus: Option<WindowId>) {
+        if ids.is_empty() {
+            return;
+        }
+        let to_raise = match on_screen_windows() {
+            Some(on_screen) => {
+                let numbers: HashMap<WindowId, u32> = ids
+                    .iter()
+                    .chain(focus.iter())
+                    .filter_map(|&id| Some((id, self.known.get(&id)?.number?)))
+                    .collect();
+                windows_needing_raise(ids, focus, &numbers, &on_screen)
+            }
+            None => ids.to_vec(),
+        };
+        for id in to_raise {
+            let _ = self.raise(id);
         }
     }
 
@@ -1687,17 +2152,32 @@ impl Desktop for AxDesktop {
                 .find(|known| known.pid == pid && known.number == Some(number))
                 .map(|known| known.id)
         };
+        let front = front_windows();
         if !answered
-            && let Some(id) =
-                front_windows().and_then(|windows| frontmost_known(pid, &windows, known))
+            && let Some(id) = front
+                .as_deref()
+                .and_then(|windows| frontmost_known(pid, windows, known))
         {
             return Ok(id);
         }
-        let number = front_window_number(pid).ok_or("No focused window.")?;
+        let number = front
+            .as_deref()
+            .and_then(|windows| front_window_number_in(pid, windows))
+            .ok_or("No focused window.")?;
         known(number).ok_or_else(|| "Focus an eligible visible window first.".into())
     }
     fn focused_window_app(&self) -> Option<FocusedWindowApp> {
         focused_window_app(&self.known)
+    }
+    fn focus_owner_of(&self, id: WindowId) -> Option<super::FocusOwner> {
+        let known = self.known.get(&id)?;
+        if u32::try_from(known.pid) == Ok(std::process::id()) && !crate::main_window::managed() {
+            return None;
+        }
+        Some(super::FocusOwner {
+            app: known.pid,
+            window: Some(id),
+        })
     }
     fn focus_owner(&self) -> Option<super::FocusOwner> {
         use objc2_app_kit::NSApplicationActivationPolicy;
@@ -1826,27 +2306,31 @@ impl Desktop for AxDesktop {
             let Some(known) = self.known.get(&m.id) else {
                 continue;
             };
-            let placement = (m.id, known.element.clone(), known.settable, m.frame);
+            let placement = (
+                m.id,
+                SendElement(known.element.clone()),
+                known.settable,
+                m.frame,
+            );
             match groups.iter_mut().find(|(pid, _)| *pid == known.pid) {
                 Some((_, placements)) => placements.push(placement),
                 None => groups.push((known.pid, vec![placement])),
             }
         }
-        let mut error = None;
-        for (pid, placements) in groups {
+        let place_group = |(pid, placements): (i32, Vec<Placement>)| {
             let enhanced = enhanced_interface(pid);
             if let Some(app) = &enhanced {
                 set_enhanced(app, false);
             }
+            let mut declined = Vec::new();
+            let mut error = None;
             let mut fatal = None;
-            for (id, element, confirmed, frame) in placements {
+            for (id, SendElement(element), confirmed, frame) in placements {
                 match place_frame(&element, frame, confirmed) {
                     Ok(None) => {}
-                    Ok(Some(declined)) => {
-                        error = Some(declined);
-                        if let Some(known) = self.known.get_mut(&id) {
-                            known.settable = false;
-                        }
+                    Ok(Some(reason)) => {
+                        error = Some(reason);
+                        declined.push(id);
                     }
                     Err(reason) => {
                         fatal = Some(reason);
@@ -1857,9 +2341,57 @@ impl Desktop for AxDesktop {
             if let Some(app) = &enhanced {
                 set_enhanced(app, true);
             }
-            if let Some(reason) = fatal {
-                return Err(reason);
+            (declined, error, fatal)
+        };
+        type GroupOutcome = (Vec<WindowId>, Option<String>, Option<String>);
+        let own_pid = std::process::id();
+        let results = if groups.len() > 1 {
+            std::thread::scope(|scope| {
+                let mut slots: Vec<Option<GroupOutcome>> =
+                    (0..groups.len()).map(|_| None).collect();
+                let mut handles = Vec::new();
+                let mut own = Vec::new();
+                for (index, group) in groups.into_iter().enumerate() {
+                    if group.0.unsigned_abs() == own_pid {
+                        own.push((index, group));
+                    } else {
+                        handles.push((index, scope.spawn(move || place_group(group))));
+                    }
+                }
+                for (index, group) in own {
+                    slots[index] = Some(place_group(group));
+                }
+                for (index, handle) in handles {
+                    slots[index] = Some(handle.join().unwrap_or_else(|_| {
+                        (
+                            Vec::new(),
+                            Some("An application declined window placement.".into()),
+                            None,
+                        )
+                    }));
+                }
+                slots.into_iter().flatten().collect::<Vec<_>>()
+            })
+        } else {
+            groups.into_iter().map(place_group).collect()
+        };
+        let mut error = None;
+        let mut fatal = None;
+        for (declined, group_error, group_fatal) in results {
+            for id in declined {
+                if let Some(known) = self.known.get_mut(&id) {
+                    known.settable = false;
+                }
             }
+            if fatal.is_none() {
+                fatal = group_fatal;
+            }
+            if let Some(reason) = group_error {
+                error = Some(reason);
+            }
+        }
+        if let Some(reason) = fatal {
+            return Err(reason);
         }
         error.map_or(Ok(()), Err)
     }
@@ -2606,5 +3138,137 @@ mod tests {
         let started = Instant::now();
         assert!(!poll_until(Duration::from_millis(30), longest, || false));
         assert!(started.elapsed() >= Duration::from_millis(30));
+    }
+
+    #[test]
+    fn windows_needing_raise_skips_unobstructed_windows_and_raises_only_covered_ones() {
+        let rect = |x, y, width, height| Rect {
+            x,
+            y,
+            width,
+            height,
+        };
+        let numbers = HashMap::from([(1, 101), (2, 102), (3, 103)]);
+
+        let tiled = [
+            (103, rect(1000, 0, 500, 800)),
+            (102, rect(500, 0, 500, 800)),
+            (101, rect(0, 0, 500, 800)),
+        ];
+        assert!(windows_needing_raise(&[1, 2], Some(3), &numbers, &tiled).is_empty());
+
+        let stacked_ordered = [
+            (103, rect(0, 0, 500, 800)),
+            (102, rect(0, 0, 500, 800)),
+            (101, rect(0, 0, 500, 800)),
+        ];
+        assert!(windows_needing_raise(&[1, 2], Some(3), &numbers, &stacked_ordered).is_empty());
+
+        let stacked_reversed = [
+            (101, rect(0, 0, 500, 800)),
+            (102, rect(0, 0, 500, 800)),
+            (103, rect(0, 0, 500, 800)),
+        ];
+        assert_eq!(
+            windows_needing_raise(&[1, 2], Some(3), &numbers, &stacked_reversed),
+            vec![2]
+        );
+
+        let covered_by_other = [
+            (999, rect(0, 0, 1500, 800)),
+            (103, rect(1000, 0, 500, 800)),
+            (102, rect(500, 0, 500, 800)),
+            (101, rect(0, 0, 500, 800)),
+        ];
+        assert_eq!(
+            windows_needing_raise(&[1, 2], Some(3), &numbers, &covered_by_other),
+            vec![1, 2]
+        );
+
+        let partial_numbers = HashMap::from([(2, 102), (3, 103)]);
+        assert_eq!(
+            windows_needing_raise(&[1, 2], Some(3), &partial_numbers, &tiled),
+            vec![1]
+        );
+    }
+
+    #[test]
+    fn identity_batch_checks_identifier_and_eligibility_in_one_read() {
+        let make_ax_val = |kind: u32, data: *const c_void| unsafe {
+            CFType::wrap_under_create_rule(AXValueCreate(kind, data))
+        };
+        let point = CGPoint::new(10.0, 20.0);
+        let size = CGSize::new(800.0, 600.0);
+        let pos_val = make_ax_val(POSITION, (&raw const point).cast());
+        let size_val = make_ax_val(SIZE, (&raw const size).cast());
+        let id_val = CFString::new("MainWindow").as_CFType();
+        let role_window = CFString::new("AXWindow").as_CFType();
+        let subrole_std = CFString::new("AXStandardWindow").as_CFType();
+        let f = CFBoolean::false_value().as_CFType();
+        let batch = [
+            id_val.as_CFTypeRef(),
+            role_window.as_CFTypeRef(),
+            subrole_std.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            pos_val.as_CFTypeRef(),
+            size_val.as_CFTypeRef(),
+        ];
+        assert_eq!(
+            identity_eligible_from_batch(&batch, "MainWindow", |_| true),
+            Ok(Some(Rect {
+                x: 10,
+                y: 20,
+                width: 800,
+                height: 600,
+            }))
+        );
+        assert_eq!(
+            identity_eligible_from_batch(&batch, "OtherWindow", |_| unreachable!()),
+            Ok(None)
+        );
+        let missing_id = [
+            ptr::null(),
+            role_window.as_CFTypeRef(),
+            subrole_std.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            f.as_CFTypeRef(),
+            pos_val.as_CFTypeRef(),
+            size_val.as_CFTypeRef(),
+        ];
+        assert_eq!(
+            identity_eligible_from_batch(&missing_id, "", |_| true),
+            Ok(Some(Rect {
+                x: 10,
+                y: 20,
+                width: 800,
+                height: 600,
+            }))
+        );
+    }
+
+    #[test]
+    fn preflight_retries_window_number_only_when_patient_and_listed_in_window_server() {
+        assert!(should_retry_preflight_window_number(true, Some(42), |_| {
+            Some(true)
+        }));
+        assert!(!should_retry_preflight_window_number(
+            false,
+            Some(42),
+            |_| { Some(true) }
+        ));
+        assert!(!should_retry_preflight_window_number(true, None, |_| {
+            unreachable!()
+        }));
+        assert!(!should_retry_preflight_window_number(
+            true,
+            Some(42),
+            |_| { Some(false) }
+        ));
+        assert!(!should_retry_preflight_window_number(
+            true,
+            Some(42),
+            |_| { None }
+        ));
     }
 }
