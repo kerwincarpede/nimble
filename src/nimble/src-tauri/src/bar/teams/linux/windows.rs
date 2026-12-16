@@ -1,6 +1,5 @@
 use x11rb::{
-    connection::Connection,
-    protocol::xproto::{Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask},
+    protocol::xproto::{Atom, AtomEnum, ConnectionExt as _},
     rust_connection::RustConnection,
 };
 
@@ -36,7 +35,6 @@ pub(super) struct Window {
     pub class: String,
     pub form: Form,
     title: String,
-    minimised: bool,
 }
 
 pub(super) fn form_of_class(class: &str) -> Option<Form> {
@@ -58,7 +56,7 @@ fn shows_page(title: &str) -> bool {
     })
 }
 
-fn teams_window(id: WindowId, classes: &[&str], title: &str, minimised: bool) -> Option<Window> {
+fn teams_window(id: WindowId, classes: &[&str], title: &str) -> Option<Window> {
     let form = classes
         .iter()
         .filter_map(|class| form_of_class(class))
@@ -73,7 +71,6 @@ fn teams_window(id: WindowId, classes: &[&str], title: &str, minimised: bool) ->
             .unwrap_or_default(),
         form,
         title: title.to_owned(),
-        minimised,
     })
 }
 
@@ -112,35 +109,20 @@ impl Desktop {
                         window.id,
                         &[&window.app_id, &window.wm_class],
                         &window.title,
-                        window.minimised,
                     )
                 })
                 .collect(),
         )
     }
-
-    pub fn focus(&self, window: &Window) -> Result<(), String> {
-        if let Some(x11) = &self.x11 {
-            return x11.focus(window.id);
-        }
-        let compositor = compositor().ok_or("Could not reach your desktop to show Teams.")?;
-        if window.minimised {
-            compositor.set_minimised(window.id, false)?;
-        }
-        compositor.focus(window.id)
-    }
 }
 
 x11rb::atom_manager! {
     Atoms: AtomCookies {
-        _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
         _NET_WM_NAME,
         UTF8_STRING,
     }
 }
-
-const PAGER: u32 = 2;
 
 struct X11 {
     conn: RustConnection,
@@ -198,30 +180,10 @@ impl X11 {
                 let mut parts = class.split('\0');
                 let instance = parts.next().unwrap_or_default();
                 let class = parts.next().unwrap_or_default();
-                teams_window(WindowId::from(window), &[class, instance], &title, false)
+                teams_window(WindowId::from(window), &[class, instance], &title)
             })
             .collect();
         Some(windows)
-    }
-
-    fn focus(&self, id: WindowId) -> Result<(), String> {
-        let error = |_| "Could not show the Teams window.".to_owned();
-        let window = u32::try_from(id).map_err(error)?;
-        let message = ClientMessageEvent::new(
-            32,
-            window,
-            self.atoms._NET_ACTIVE_WINDOW,
-            [PAGER, x11rb::CURRENT_TIME, 0, 0, 0],
-        );
-        self.conn
-            .send_event(
-                false,
-                self.root,
-                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-                message,
-            )
-            .and_then(|_| self.conn.flush())
-            .map_err(|_| "Could not show the Teams window.".to_owned())
     }
 }
 
@@ -230,7 +192,7 @@ mod tests {
     use super::*;
 
     fn form(class: &str, title: &str) -> Option<Form> {
-        teams_window(1, &[class], title, false).map(|window| window.form)
+        teams_window(1, &[class], title).map(|window| window.form)
     }
 
     #[test]
@@ -265,7 +227,7 @@ mod tests {
 
     #[test]
     fn unread_comes_from_the_window_that_shows_the_most() {
-        let window = |title| teams_window(1, &["teams-for-linux"], title, false).unwrap();
+        let window = |title| teams_window(1, &["teams-for-linux"], title).unwrap();
         let (chat, meeting) = (
             window("(4) Chat | Microsoft Teams"),
             window("Standup | Microsoft Teams"),

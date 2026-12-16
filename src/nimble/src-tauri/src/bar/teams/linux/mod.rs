@@ -4,10 +4,7 @@ mod windows;
 use tauri::AppHandle;
 
 use super::{super::device::recordings, Probe, launch, unread::Unread};
-use crate::{
-    manager::{DeskOutcome, show_leader_app},
-    runtime::action::AppId,
-};
+use crate::{manager::show_leader_app, runtime::action::AppId, workspace::show_window};
 use windows::{Desktop, Form, Window};
 
 #[derive(Default)]
@@ -50,9 +47,8 @@ impl Probe for Native {
     }
 }
 
-pub(super) fn open(_: &AppHandle) -> Result<(), String> {
-    let mut desktop = Desktop::default();
-    let windows = desktop.teams().unwrap_or_default();
+pub(super) fn open(handle: &AppHandle) -> Result<(), String> {
+    let windows = Desktop::default().teams().unwrap_or_default();
     let window = windows.iter().min_by_key(|window| window.form);
     let in_tray = window.is_none_or(|window| window.form != Form::App) && apps::app_is_running();
     let entry = || apps::installed().map(|id| AppId::DesktopId { id });
@@ -67,8 +63,6 @@ pub(super) fn open(_: &AppHandle) -> Result<(), String> {
     let app = AppId::DesktopId {
         id: window.class.clone(),
     };
-    if show_leader_app(&app, &[window.id])? == DeskOutcome::Done {
-        return Ok(());
-    }
-    desktop.focus(window)
+    show_leader_app(&app, &[window.id])?;
+    show_window(handle, window.id)
 }

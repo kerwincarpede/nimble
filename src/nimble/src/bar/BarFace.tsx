@@ -158,7 +158,7 @@ export function BarFace({
       return <BluetoothWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.bluetooth} />;
     }
     if (id === "teams") {
-      return <TeamsWidget key={id} glyph={glyphs} expanded={panel?.id === id} onOpen={actions.teams} />;
+      return <TeamsWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.teams} />;
     }
     if (id === "frontApp") {
       return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail || glyphs} />;

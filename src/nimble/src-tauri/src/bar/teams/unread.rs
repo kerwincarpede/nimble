@@ -37,7 +37,15 @@ impl Unread {
 
     #[cfg(any(target_os = "windows", test))]
     pub fn on_taskbar(status: &str) -> Option<Self> {
-        first_number(status).map(Self::items)
+        let mut words = status.split_whitespace();
+        let count = words.next()?;
+        let count = count.strip_suffix('+').unwrap_or(count).parse().ok()?;
+        let words: Vec<_> = words.map(str::to_lowercase).collect();
+        let is_badge = words.is_empty()
+            || words
+                .iter()
+                .any(|word| word == "unread" || word.starts_with("notification"));
+        is_badge.then(|| Self::items(count))
     }
 
     #[cfg(target_os = "linux")]
@@ -56,7 +64,7 @@ impl Unread {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows", test))]
+#[cfg(any(target_os = "macos", test))]
 fn first_number(text: &str) -> Option<u32> {
     text.split(|character: char| !character.is_ascii_digit())
         .find(|digits| !digits.is_empty())?
@@ -83,14 +91,26 @@ mod tests {
     }
 
     #[test]
-    fn a_taskbar_status_without_a_number_says_nothing_about_unread_items() {
+    fn only_a_taskbar_badge_count_says_how_many_items_are_unread() {
         assert_eq!(
             Unread::on_taskbar("4 unread notifications"),
             Some(Unread::items(4))
         );
         assert_eq!(Unread::on_taskbar("0"), Some(Unread::NONE));
-        assert_eq!(Unread::on_taskbar("Available"), None, "a presence icon");
-        assert_eq!(Unread::on_taskbar(""), None);
+        assert_eq!(Unread::on_taskbar("99+"), Some(Unread::items(99)));
+        assert_eq!(Unread::on_taskbar("1 notification"), Some(Unread::items(1)));
+        for other in [
+            "Available",
+            "Microsoft Teams - 2 running windows",
+            "2 running windows",
+            "Meeting at 9:30",
+            "9:30 unread",
+            "Version 25",
+            "+",
+            "",
+        ] {
+            assert_eq!(Unread::on_taskbar(other), None, "{other}");
+        }
     }
 
     #[test]

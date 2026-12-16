@@ -59,6 +59,8 @@ pub const OPENED_FOLDER: &str = "nimble-desktop-folder";
 pub const HIGHLIGHT_WIDTH: i32 = 8;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const OTHER_WINDOW: &str = "Other window 1";
+#[cfg(target_os = "linux")]
+pub const TEAMS_WINDOW: &str = "Chat | Microsoft Teams 1";
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub const LAUNCHED_WINDOW: &str = "Launched window 1";
 
@@ -1171,15 +1173,32 @@ impl Nimble {
         &self,
         seen: impl FnMut() -> Result<bool, String>,
     ) -> Result<(), String> {
+        self.start_app("other-app", "Other window")?;
+        wait_until("the other app is open", seen)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn open_teams(&self, system: &System) -> Result<TestWindows, String> {
+        let (pid, output) = self.start_app("teams-for-linux", "Chat | Microsoft Teams")?;
+        wait_until("Teams is open", || {
+            system.frame(TEAMS_WINDOW).map(|frame| frame.is_some())
+        })?;
+        Ok(TestWindows {
+            pid,
+            output: lines(output),
+        })
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn start_app(&self, name: &str, prefix: &str) -> Result<(u32, ChildStdout), String> {
         let program = self
             .home
-            .join(format!("other-app{}", std::env::consts::EXE_SUFFIX));
+            .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         fs::copy(test_app_path(), &program).map_err(|error| error.to_string())?;
         let mut command = Command::new(program);
         isolate(&mut command, &self.home);
-        command.env("NIMBLE_TEST_WINDOW_PREFIX", "Other window");
-        start("The other app", command)?;
-        wait_until("the other app is open", seen)
+        command.env("NIMBLE_TEST_WINDOW_PREFIX", prefix);
+        start("The other app", command)
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]

@@ -700,8 +700,8 @@ mod tests {
         assert_eq!(slot("network", &["cpu", "memory"]), None);
         assert_eq!(slot("bluetooth", &end), Some(2));
         assert_eq!(slot("network", &["cpu", "bluetooth", "battery"]), Some(1));
-        assert_eq!(slot("teams", &["cpu", "network", "battery"]), Some(2));
-        assert_eq!(slot("network", &["cpu", "teams", "battery"]), Some(1));
+        assert_eq!(slot("teams", &["network", "bluetooth", "battery"]), Some(2));
+        assert_eq!(slot("bluetooth", &["cpu", "teams", "battery"]), Some(1));
         assert_eq!(slot("ai", &end), None, "AI usage starts on the left");
         assert_eq!(slot("cpu", &end), None, "only opt-in widgets");
     }
