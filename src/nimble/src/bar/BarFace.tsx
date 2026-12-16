@@ -291,7 +291,7 @@ export function BarFace({
     return (
       <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle} data-narrow={display.narrow || undefined}
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
-        data-notch={atCamera || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
+        data-notch={atCamera || undefined} data-problem={Boolean(themedProblem) || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {layoutChange}
         {island && (

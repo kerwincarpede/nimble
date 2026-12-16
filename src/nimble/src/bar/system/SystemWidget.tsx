@@ -67,6 +67,11 @@ export function SystemReadings({ enabled = true, value, children }: { enabled?: 
   return <LiveSystemReadings enabled={enabled}>{children}</LiveSystemReadings>;
 }
 
+function levelOf(kind: "cpu" | "memory", percent: number | null, pressure: SystemPressure | null) {
+  const { tone } = kind === "cpu" ? cpuLook(percent) : memoryLook(percent, pressure);
+  return tone === "warn" || tone === "bad" ? tone : undefined;
+}
+
 function glyphWords(kind: "cpu" | "memory", percent: number | null, pressure: SystemPressure | null) {
   const word = kind === "cpu" ? cpuLook(percent).word : memoryLook(percent, pressure).word;
   return percent === null || !word ? "" : `, ${word}`;
@@ -102,7 +107,7 @@ export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, glyph =
   const description = glyph ? reading + glyphWords(kind, percent, pressure) : reading;
   return (
     <button type="button" className={`bar-slot bar-system-reading bar-system-${kind}`} aria-label={description}
-      title={glyph ? description : undefined} data-glyph={glyph || undefined}
+      title={glyph ? description : undefined} data-level={levelOf(kind, percent, pressure)} data-glyph={glyph || undefined}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={onClick}>
       {glyph ? (kind === "cpu" ? <CpuGlyph percent={percent} /> : <MemoryGlyph percent={percent} pressure={pressure} />) : kind === "cpu" ? CPU_ICON : MEMORY_ICON}
       {!iconOnly && !glyph && (still ? <StaticPercent percent={percent} /> : <PercentGlyphs percent={percent} />)}

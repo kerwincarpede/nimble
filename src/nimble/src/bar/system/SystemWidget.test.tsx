@@ -87,3 +87,19 @@ it("draws static percentage digits without rolling strips in still mode", () => 
   const memory = screen.getByRole("button", { name: "Memory unavailable" });
   expect(Array.from(memory.querySelectorAll(".bar-system-glyph-clip"), (clip) => clip.textContent)).toEqual([" ", " ", " ", "—"]);
 });
+
+it.each([
+  [69, "normal", undefined, undefined],
+  [70, "warning", "warn", "warn"],
+  [90, "critical", "bad", "bad"],
+] as const)("marks a CPU at %i%% and %s memory pressure with the level their panels name", (percent, pressure, cpu, memory) => {
+  const detail = { coreLoad: [], coreCounts: null, memory: null, pressure, swap: null, busiestApps: [], largestApps: [], systemMonitor: null };
+  render(
+    <SystemReadings value={{ ...reading(1, percent, 40), detail }}>
+      <SystemWidget kind="cpu" iconOnly={false} still expanded={false} onClick={() => {}} />
+      <SystemWidget kind="memory" iconOnly={false} still expanded={false} onClick={() => {}} />
+    </SystemReadings>,
+  );
+  expect(screen.getByRole("button", { name: `CPU: ${percent}%` }).dataset.level).toBe(cpu);
+  expect(screen.getByRole("button", { name: "Memory: 40%" }).dataset.level).toBe(memory);
+});

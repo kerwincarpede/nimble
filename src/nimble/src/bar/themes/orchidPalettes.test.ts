@@ -82,5 +82,7 @@ describe("Orchid's palettes", () => {
       expect(apart(parse(palette[own]!).rgb, parse(palette.ok).rgb, SIGHTS.normal), `${own} and ok`).toBeGreaterThan(0.1);
       expect(apart(parse(palette[own]!).rgb, parse(palette.warn).rgb, SIGHTS.normal), `${own} and warn`).toBeGreaterThan(0.07);
     }
+    expect(apart(parse(palette.accent).rgb, parse(palette.warn).rgb, SIGHTS.normal), "accent and warn").toBeGreaterThan(0.13);
+    expect(apart(parse(palette.accent2!).rgb, parse(palette.bad).rgb, SIGHTS.normal), "accent2 and bad").toBeGreaterThan(0.12);
   });
 });

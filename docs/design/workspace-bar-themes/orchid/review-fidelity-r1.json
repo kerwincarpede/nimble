@@ -1,0 +1,194 @@
+{
+  "round": "fidelity",
+  "designer": "opus",
+  "date": "2026-12-17",
+  "subject": "The real build (orchid-final and orchid-linux frames) against the approved prototype",
+  "ai": {
+    "scores": null,
+    "note": "The AI usage capsule and panel are reviewed as part of the theme.",
+    "fixes": []
+  },
+  "themes": [
+    {
+      "id": "opus-orchid",
+      "name": "Orchid",
+      "style": "Riced",
+      "scores": {
+        "visualAppeal": 9.5,
+        "polish": 9.0,
+        "cohesiveness": 9.5,
+        "cleanliness": 9.5,
+        "usability": 9.0,
+        "easeOfUse": 9.5,
+        "palettes": 9.0
+      },
+      "min": 9.0,
+      "verdict": "Faithful and close to shipping. The real build matches the prototype to within a pixel or two on every edge, panel, state, Bench card and notice, and nothing in PANELS.md is missing. Polish, Usability and Palettes stay at 9.0 for a clipped bar error beside the notch, critical CPU and memory that look normal, Overview thumbnails and light stale meters under 3:1, and state colours too close to the accents in Marigold and Eucalyptus.",
+      "holds": {
+        "polish": [
+          1,
+          5,
+          6,
+          7,
+          8
+        ],
+        "usability": [
+          1,
+          2,
+          3
+        ],
+        "palettes": [
+          3,
+          4
+        ],
+        "visualAppeal": [],
+        "cohesiveness": [],
+        "cleanliness": [],
+        "easeOfUse": []
+      },
+      "missing": [],
+      "missingNote": "Nothing in PANELS.md is missing. Behaviour a still cannot prove (hover, pinning, Esc, keyboard, focus, motion, tooltips, Windows drawing no AI usage, a few alternative messages) is marked 'not in stills' in the checklist, not missing.",
+      "fixes": [
+        "1. Bar error is clipped to 'Window mana…' on a notched top bar (s-dark-error-mac.png, s-light-error-mac.png). Give the error the room by dropping the readings to icons, or show the warning icon alone; never a cut word.",
+        "2. Critical CPU and memory look like normal: only an 8 px chip dot changes at 94% or Critical pressure (q-dark-cpuCritical.png, q-light-cpuCritical.png, q-light-memCritical.png, q-dark-memWarn.png), while low battery gets a red figure, a triangle and a red capsule. Tone the hero figure and the capsule figure with warn and bad at the chip thresholds.",
+        "3. Graphics under 3:1: Overview window tiles 1.5:1 light and 1.9:1 dark, dashed empty layout 1.6:1 and 2.1:1 (p-light-overview.png, p-dark-overview.png); stale AI meter 1.9:1 and stale ring 2.2:1 in light (p-light-aiUsage.png, edge-top-external-light.png). Darken the tile fill to 3:1; fade stale by pattern or track, not below 3:1.",
+        "4. State colours too close to accents: bad against the accent2 meter fill is dE 22 (Eucalyptus) and 25 (Marigold) in dark, 16 in light, 13 to 17 under protanopia and deuteranopia; Marigold warn against accent is dE 37 light and 34 dark, 7 under deuteranopia in light (palette-eucalyptus-dark-aiUsage.png, palette-marigold-dark-aiUsage.png, palette-marigold-light-aiUsage.png). Fill normal meters with accent in those palettes or move accent2 towards plum; separate Marigold's warn from its accent.",
+        "5. The waiting (429) account's figure sits about 1.5 px above the baseline of its neighbours in the bar, with the clock badge below it (q-dark-aiError.png, q-light-aiError.png). Centre the badge and keep the baseline.",
+        "6. With 13 Workspaces the front app is cut to 'Gh…' (s-dark-overflow.png, s-light-overflow.png). Show the icon alone when under about five characters fit.",
+        "7. The empty and loading Overview is a 720 px slab for two words; the prototype's fits its content (q-dark-overviewEmpty.png, q-dark-overviewLoading.png). Let it shrink to its content, minimum about 320 px.",
+        "8. orchid-linux/left-dark.png marks today in mauve and shows no Workspace numbers; every other frame shows peach and the numbers. It is the oldest capture. Retake it; if it repeats, it is a WebKitGTK defect."
+      ],
+      "nitpicks": [
+        "Battery panel: title 'Battery' with subtitle 'Battery' (p-dark-battery.png). App copy.",
+        "Rails: icon-only readings take a full cell, so the readings island has an uneven rhythm (edge-left-external-dark.png).",
+        "The keycap in the display-awake note is hard to read at its size (q-dark-batteryCharge.png).",
+        "High and Very high load frames show 78% and 94% over a chart that peaks at 61% (q-light-cpuHigh.png). Harness data.",
+        "ok and bad are dE 16 to 21 apart under deuteranopia in the dark palettes; lightness and the triangle keep them apart.",
+        "The slider's empty track is 1.3:1 in light (p-light-volume.png); its outline saves it.",
+        "Disabled 'Today' is 2.4:1 in light (exempt, but 3:1 would read better).",
+        "WebKitGTK sets text slightly wider than Chromium (orchid-linux/top-dark-anemone-cpu.png)."
+      ],
+      "wording": [
+        "Battery panel: title 'Battery' with subtitle 'Battery'"
+      ],
+      "prototypeDifferences": [
+        "Real bar has Network, Bluetooth and Teams capsules; the prototype's live bar has none (its panel sheet has the panels)",
+        "Front app cut to 'Gh…' with 13 Workspaces; the prototype shows 'Ghostty'",
+        "Bar error clipped to 'Window mana…' on a notched top bar; the prototype only draws it on an external display",
+        "MacBook side rails start 10 px from the top of the display in the real frames, under the menu bar strip in the prototype (probably the harness; check on a Mac)",
+        "Network panel shows '—' for Download and Upload in the real frames, rates in the prototype (recorded data)",
+        "Empty and loading Overview is 720 px wide in the real build, content width in the prototype",
+        "Wallpapers Moonrise and Petal are not in the real frames (harness backdrop), so they were not judged",
+        "orchid-linux/left-dark.png: mauve today marker and no Workspace numbers, unlike every other frame",
+        "WebKitGTK text is set slightly wider than Chromium"
+      ],
+      "shippedDifferences": [
+        "The clock keeps a short date ('Mon 14') on narrow displays and rails; PANELS.md says the date is dropped",
+        "Overview thumbnails are silhouettes without app initials or six tones (the app changed before this branch)",
+        "Network, Bluetooth and Teams panels exist",
+        "Not-configured AI copy now links to 'AI usage settings'"
+      ]
+    }
+  ],
+  "page": {
+    "scores": null,
+    "note": "The prototype page was the reference, not the subject.",
+    "fixes": [
+      "Regenerate the prototype's live bar with the Network, Bluetooth and Teams capsules so it stays the reference."
+    ]
+  },
+  "measured": {
+    "contrast": {
+      "inkOnPanel": {
+        "dark": 13.6,
+        "light": 12.1
+      },
+      "mutedOnPanel": {
+        "dark": 7.0,
+        "light": 6.0
+      },
+      "mutedOnBar": {
+        "dark": 7.2,
+        "light": 5.8
+      },
+      "panelSubtitle": {
+        "dark": 6.0,
+        "light": 5.4
+      },
+      "warnFigureOnPanel": {
+        "dark": 8.8,
+        "light": 5.7
+      },
+      "warnCaptionOnCard": {
+        "dark": 6.7,
+        "light": 4.9
+      },
+      "outsideMonthDays": {
+        "dark": 5.7,
+        "light": 4.6
+      },
+      "benchSubtitle": {
+        "dark": 7.0,
+        "light": 6.0
+      },
+      "benchMode": {
+        "dark": 9.0,
+        "light": 4.6
+      },
+      "normalAiMeterOnPanel": {
+        "dark": 9.0,
+        "light": 3.1
+      },
+      "staleAiMeterOnPanel": {
+        "dark": 3.6,
+        "light": 1.9
+      },
+      "staleAiRingOnBar": {
+        "light": 2.2
+      },
+      "overviewTileOnThumbnail": {
+        "dark": 1.9,
+        "light": 1.5
+      },
+      "overviewEmptyDashOnThumbnail": {
+        "dark": 2.1,
+        "light": 1.6
+      },
+      "disabledToday": {
+        "dark": 3.6,
+        "light": 2.4
+      },
+      "lowestAccentOnPanel": "4.6 (Marigold light)"
+    },
+    "stateSeparation": {
+      "method": "dE76 in Lab on palettes.json tokens; Machado protanopia and deuteranopia at full severity",
+      "okWarnBadNormalMin": 49,
+      "warnAgainstOkOrBadCvdMin": 25,
+      "okBadDeuteranopiaDark": "16 to 21",
+      "badVsAccent2": {
+        "Eucalyptus dark": 22,
+        "Eucalyptus light": 16,
+        "Marigold dark": 25,
+        "Marigold light": 16,
+        "cvd": "13 to 17"
+      },
+      "warnVsAccent": {
+        "Marigold dark": 34,
+        "Marigold light": 37,
+        "Marigold light deuteranopia": 7
+      }
+    },
+    "framesViewed": "About 150 of 460 in orchid-final (all 16 bare edges, panels on 6 of 16 edge, display and mode combinations, all p-, q- and capsule-state s- frames, 23 Bench and notice frames, bar, AI usage and Battery in 6 palettes x 2 modes) and all 15 in orchid-linux",
+    "notExercised": [
+      "hover",
+      "pinning",
+      "Esc",
+      "keyboard movement",
+      "focus rings",
+      "motion",
+      "tooltips"
+    ],
+    "captures": "/home/kerwinc/dev/nimble/feature-orchid-bar-theme/.playwright-mcp/orchid-fidelity-proto/ (494 prototype frames)"
+  },
+  "summary": "Orchid's real build is a faithful copy of the approved prototype and nothing in PANELS.md is missing. Visual appeal, Cohesiveness, Cleanliness and Ease of use are 9.5; Polish, Usability and Palettes are 9.0 until findings 1 to 7 are fixed and the one odd Linux frame is retaken."
+}

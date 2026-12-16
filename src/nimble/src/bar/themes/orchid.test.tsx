@@ -75,6 +75,23 @@ describe("Orchid", () => {
     }
   });
 
+  it("gives a failure beside the camera the room of its neighbours' figures, but never a low battery's", () => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css", "src/bar/themes/orchid.css");
+    try {
+      const { container, rerender } = render(<SampleReadings><BarFace state={orchid("top", 32)} /></SampleReadings>);
+      const shown = (name: RegExp, figure: string) => getComputedStyle(within(container).getByRole("button", { name }).querySelector(figure)!).display !== "none";
+      expect([shown(/^CPU/, ".bar-system-value"), shown(/^Volume/, ":scope > span")]).toEqual([true, true]);
+      rerender(<SampleReadings><BarFace state={orchid("top", 32)} failure="Window management is off." /></SampleReadings>);
+      expect(within(container).getByRole("alert")).toHaveTextContent("Window management is off.");
+      expect([shown(/^CPU/, ".bar-system-value"), shown(/^Volume/, ":scope > span")]).toEqual([false, false]);
+      const battery = within(container).getByRole("button", { name: /^Battery/ });
+      battery.dataset.power = "low";
+      expect(shown(/^Battery/, ":scope > span")).toBe(true);
+    } finally {
+      removeCss();
+    }
+  });
+
   it("draws the clock's island only once there is a time to show", async () => {
     const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/orchid.css");
     const readings = new DeviceReadings();
