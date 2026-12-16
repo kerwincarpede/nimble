@@ -1,21 +1,22 @@
 ---
-// The app's own highlight presets and marks, drawn over sample windows.
+// The app's own window focus looks and marks, drawn over sample windows.
 import { PRESETS } from '../../../nimble/src/focus/highlight';
 ---
 
 <focus-demo class="demo not-content">
-	<div class="seg" role="group" aria-label="Preset">{PRESETS.map((preset, i) => <button type="button" data-preset={preset.id} aria-pressed={String(i === 0)}>{preset.name}</button>)}</div>
+	<div class="seg" role="group" aria-label="Look">{PRESETS.map((preset, i) => <button type="button" data-preset={preset.id} aria-pressed={String(i === 0)}>{preset.name}</button>)}</div>
 	<div class="room" aria-hidden="true"></div>
 	<div class="foot"><p role="status">{PRESETS[0].hint}</p><button type="button" data-move>Move focus</button></div>
 </focus-demo>
 
 <script>
 	import '../../../nimble/src/focus/focus.css';
-	import { DEFAULT_HIGHLIGHT, PRESETS, applyPreset, markColor, radius, type PresetId } from '../../../nimble/src/focus/highlight';
+	import { PRESETS, markColor, presetLook, radius, type Look, type PresetId } from '../../../nimble/src/focus/highlight';
 	import { appWindow } from '../landing/kit.js';
 	import { tiles } from '../walkthroughs/geometry';
 
-	const WORKSPACE = "#1f9d72";
+	const BASE: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", motion: "jump" };
+	const ACCENT = { dark: "var(--accent)", light: "var(--accent)" };
 
 	class FocusDemo extends HTMLElement {
 		connectedCallback() {
@@ -29,23 +30,23 @@ import { PRESETS } from '../../../nimble/src/focus/highlight';
 			const overlay = document.createElement("div");
 			overlay.className = "marks";
 			room.append(overlay);
-			let settings = DEFAULT_HIGHLIGHT, focused = 1;
+			let look = presetLook(PRESETS[0].id, BASE), focused = 1;
 
 			const draw = () => {
 				const rects = tiles({ x: 18, y: 22, w: room.clientWidth - 36, h: room.clientHeight - 40 }, [1, 1, 1], 18);
 				windows.forEach((el, i) => Object.assign(el.style, { left: `${rects[i].x}px`, top: `${rects[i].y}px`, width: `${rects[i].w}px`, height: `${rects[i].h}px` }));
-				const { x, y, w, h } = rects[focused], r = radius(settings, "");
+				const { x, y, w, h } = rects[focused], r = radius(look, "");
 				const mark = document.createElement("div");
-				mark.className = `hl-mark hl-${settings.mark} hl-${settings.motion}`;
-				Object.assign(mark.style, { left: `${x - settings.width}px`, top: `${y - settings.width}px`, width: `${w + settings.width * 2}px`, height: `${h + settings.width * 2}px` });
-				const look = { color: markColor(settings, WORKSPACE), w: `${settings.width}px`, r: `${r + settings.width}px`, o: settings.opacity / 100, blend: settings.blend / 100 };
-				for (const [name, value] of Object.entries(look)) mark.style.setProperty(`--hl-${name}`, String(value));
+				mark.className = `hl-mark hl-${look.mark} hl-${look.motion}`;
+				Object.assign(mark.style, { left: `${x - look.width}px`, top: `${y - look.width}px`, width: `${w + look.width * 2}px`, height: `${h + look.width * 2}px` });
+				const values = { color: markColor(look.color, ACCENT), w: `${look.width}px`, r: `${r + look.width}px`, o: look.opacity / 100, blend: look.blend / 100 };
+				for (const [name, value] of Object.entries(values)) mark.style.setProperty(`--hl-${name}`, String(value));
 				overlay.replaceChildren(mark);
 			};
 			const focus = (i: number) => { focused = i; draw(); };
 
 			buttons.forEach((button) => button.addEventListener("click", () => {
-				settings = applyPreset(settings, button.dataset.preset as PresetId);
+				look = presetLook(button.dataset.preset as PresetId, BASE);
 				buttons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
 				hint.textContent = PRESETS.find((preset) => preset.id === button.dataset.preset)!.hint;
 				draw();

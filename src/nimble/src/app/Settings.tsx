@@ -664,21 +664,21 @@ function systemName(host: Host): string {
 function systemSummary(host: Host): string {
   const { platform } = host;
   if (platform === "macos") {
-    return "Benches, Leader Cuts, Workspaces, the Workspace bar and the focus highlight all work on macOS.";
+    return "Benches, Leader Cuts, Workspaces, the Workspace bar and window focus all work on macOS.";
   }
   if (platform === "windows") {
-    return "Benches, Leader Cuts, Workspaces and the focus highlight work on Windows. The Workspace bar runs on macOS.";
+    return "Benches, Leader Cuts, Workspaces and window focus work on Windows. The Workspace bar runs on macOS.";
   }
   if (host.wayland) {
-    return "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland, KDE, and GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, the focus highlight and Workspaces need Sway, KDE Plasma 6, Hyprland with a Lua config, or GNOME with Nimble's extension.";
+    return "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland, KDE, and GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, window focus and Workspaces need Sway, KDE Plasma 6, Hyprland with a Lua config, or GNOME with Nimble's extension.";
   }
   if (host.compositor) {
-    return `Benches, Workspaces, the Workspace bar, the focus highlight and shortcut Leader Cuts work on ${host.compositor.name}. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Dragging tiled windows and animating them aren't available.`;
+    return `Benches, Workspaces, the Workspace bar, window focus and shortcut Leader Cuts work on ${host.compositor.name}. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Dragging tiled windows and animating them aren't available.`;
   }
   if (waylandKeys(host)) {
-    return "Benches, Workspaces, the Workspace bar, the focus highlight and shortcut Leader Cuts work on GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Dragging tiled windows and animating them aren't available.";
+    return "Benches, Workspaces, the Workspace bar, window focus and shortcut Leader Cuts work on GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Dragging tiled windows and animating them aren't available.";
   }
-  return "Benches, Leader Cuts, Workspaces, the Workspace bar and the focus highlight work on X11.";
+  return "Benches, Leader Cuts, Workspaces, the Workspace bar and window focus work on X11.";
 }
 
 function About({ version, updates, onUpdates }: { version: string | null; updates: Updates; onUpdates: () => void }) {

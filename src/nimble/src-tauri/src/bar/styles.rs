@@ -2,6 +2,7 @@ use serde::Serialize;
 
 use super::bar_presets::{Bar, Edge, Finish, Length};
 use super::preset::Preset;
+use crate::highlight::look::FocusStyle;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -24,6 +25,11 @@ pub fn surface_zones(at_camera: bool) -> &'static [Zone] {
 }
 
 impl Zone {
+    fn away_from(self, other: Self) -> usize {
+        let place = |zone| ZONES.iter().position(|one| *one == zone).unwrap_or(0);
+        place(self).abs_diff(place(other))
+    }
+
     /// A saved zone's name; anything else is no choice at all.
     pub fn parse(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
@@ -67,6 +73,12 @@ pub struct Style {
     pub positions: &'static [Edge],
     pub default_position: Edge,
     pub default_capsules: &'static [&'static str],
+    pub zones: &'static [Zone],
+    pub homes: &'static [(&'static str, Zone)],
+    pub around_notch: &'static [&'static str],
+    pub workspace_tab: bool,
+    pub accent: (&'static str, &'static str),
+    pub focus: FocusStyle,
     look: fn() -> Preset,
     template: fn(Edge) -> Bar,
 }
@@ -86,22 +98,40 @@ impl Style {
             .unwrap_or(self.default_position)
     }
 
-    pub fn zone(&self, capsule: &str) -> Zone {
-        home_zone(capsule)
+    pub fn nearest(&self, wanted: Zone, home: Zone) -> Zone {
+        self.zones
+            .iter()
+            .copied()
+            .min_by_key(|zone| (zone.away_from(wanted), zone.away_from(home)))
+            .unwrap_or(wanted)
     }
 
-    /// The zones this theme draws on a display, in bar order: no middle at
-    /// the top of a notched display, where the camera sits.
-    pub fn zones(&self, at_camera: bool) -> &'static [Zone] {
-        surface_zones(at_camera)
+    pub fn home(&self, capsule: &str) -> Zone {
+        let home = home_in(self.homes, capsule);
+        self.nearest(home, home)
     }
 
-    /// Where `capsule` sits: the display's `saved` zone when this theme can
-    /// hold it there, else the theme's own place for it.
+    pub fn zones_here(&self, at_camera: bool) -> Vec<Zone> {
+        let beside: Vec<Zone> = self
+            .zones
+            .iter()
+            .copied()
+            .filter(|zone| !at_camera || *zone != Zone::Centre)
+            .collect();
+        if beside.is_empty() {
+            self.zones.to_vec()
+        } else {
+            beside
+        }
+    }
+
     pub fn place(&self, capsule: &str, saved: Option<Zone>, at_camera: bool) -> Zone {
-        saved
-            .filter(|zone| self.zones(at_camera).contains(zone))
-            .unwrap_or_else(|| self.zone(capsule))
+        let home = self.home(capsule);
+        match saved {
+            Some(Zone::Centre) if at_camera => home,
+            Some(zone) => self.nearest(zone, home),
+            None => home,
+        }
     }
 
     pub fn shows_by_default(&self, capsule: &str) -> bool {
@@ -111,7 +141,7 @@ impl Style {
     #[cfg(test)]
     pub fn bar(&self, position: Edge, shown: &[String]) -> Bar {
         let placed: Vec<(String, Zone)> =
-            shown.iter().map(|id| (id.clone(), self.zone(id))).collect();
+            shown.iter().map(|id| (id.clone(), self.home(id))).collect();
         self.bar_placed(position, &placed)
     }
 
@@ -209,14 +239,26 @@ fn ember_template(position: Edge) -> Bar {
     }
 }
 
-/// Where a capsule sits unless a display moves it: the front app and AI
-/// usage lead, the Workspaces take the middle and the readings close.
+const HOMES: [(&str, Zone); 8] = [
+    ("frontApp", Zone::Start),
+    ("workspaces", Zone::Centre),
+    ("cpu", Zone::End),
+    ("memory", Zone::End),
+    ("ai", Zone::Start),
+    ("battery", Zone::End),
+    ("volume", Zone::End),
+    ("clock", Zone::End),
+];
+
+fn home_in(homes: &[(&str, Zone)], capsule: &str) -> Zone {
+    homes
+        .iter()
+        .find(|(id, _)| *id == capsule)
+        .map_or(Zone::End, |(_, zone)| *zone)
+}
+
 pub fn home_zone(capsule: &str) -> Zone {
-    match capsule {
-        "frontApp" | "ai" => Zone::Start,
-        "workspaces" => Zone::Centre,
-        _ => Zone::End,
-    }
+    home_in(&HOMES, capsule)
 }
 
 const EVERY_EDGE: [Edge; 5] = [
@@ -245,6 +287,12 @@ static SHIPPED: [Style; 2] = [
         positions: &EVERY_EDGE,
         default_position: Edge::Top,
         default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &HOMES,
+        around_notch: &["workspaces"],
+        workspace_tab: true,
+        accent: ("#ecedef", "#0e1014"),
+        focus: FocusStyle::themed(90),
         look: monolith_look,
         template: monolith_template,
     },
@@ -255,6 +303,12 @@ static SHIPPED: [Style; 2] = [
         positions: &EVERY_EDGE,
         default_position: Edge::Top,
         default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &HOMES,
+        around_notch: &["workspaces"],
+        workspace_tab: false,
+        accent: ("#f4a259", "#e48f3a"),
+        focus: FocusStyle::themed(55),
         look: ember_look,
         template: ember_template,
     },
@@ -339,6 +393,26 @@ pub fn split_rule(rule: &str) -> (&str, Option<Edge>) {
             (id, parse_position(position))
         }
         _ => (rule, None),
+    }
+}
+
+#[cfg(test)]
+pub(super) fn spine() -> Style {
+    Style {
+        id: "spine",
+        name: "Spine",
+        blurb: "One column down the middle",
+        positions: &[Edge::Left, Edge::Right],
+        default_position: Edge::Left,
+        default_capsules: &["workspaces", "clock"],
+        zones: &[Zone::Centre],
+        homes: &HOMES,
+        around_notch: &[],
+        workspace_tab: false,
+        accent: ("#ffffff", "#000000"),
+        focus: FocusStyle::themed(70),
+        look: monolith_look,
+        template: monolith_template,
     }
 }
 
@@ -497,7 +571,41 @@ mod tests {
             Zone::End,
             "nothing sits under the camera"
         );
-        assert_eq!(monolith.zones(true), [Zone::Start, Zone::End]);
+        assert_eq!(monolith.zones_here(true), [Zone::Start, Zone::End]);
+    }
+
+    #[test]
+    fn a_theme_with_fewer_zones_takes_each_capsule_in_the_nearest_one_it_has() {
+        let spine = spine();
+        for capsule in CAPSULES {
+            assert_eq!(spine.place(capsule, None, false), Zone::Centre, "{capsule}");
+            assert_eq!(
+                spine.place(capsule, Some(Zone::Start), false),
+                Zone::Centre,
+                "{capsule}"
+            );
+            assert_eq!(spine.place(capsule, None, true), Zone::Centre, "{capsule}");
+        }
+        assert_eq!(spine.zones_here(false), [Zone::Centre]);
+        assert_eq!(spine.zones_here(true), [Zone::Centre], "its only zone");
+        let bar = spine.bar(Edge::Left, &all());
+        assert!(bar.start.is_empty() && bar.end.is_empty());
+        assert_eq!(bar.centre, CAPSULES, "in the order given");
+
+        let ends = Style {
+            zones: &[Zone::Start, Zone::End],
+            ..spine
+        };
+        assert_eq!(ends.home("workspaces"), Zone::Start);
+        assert_eq!(
+            ends.place("clock", Some(Zone::Centre), false),
+            Zone::End,
+            "between two as near, the one by its home"
+        );
+        assert_eq!(
+            ends.place("frontApp", Some(Zone::Centre), false),
+            Zone::Start
+        );
     }
 
     #[test]

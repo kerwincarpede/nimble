@@ -98,11 +98,17 @@ A bar above your windows switches Workspaces and changes layouts. On Linux it ru
 
 [Try the Workspace bar →](https://kerwincarpede.github.io/nimble/workspace-bar/#try-it-here)
 
-### Focus highlight: always know where you're typing
+### Themes: one look for the bar and your windows
 
-A **Frame** or **Aura** mark follows the window you're typing in, on Windows, macOS and Linux with X11 or a [supported Wayland desktop](#where-each-part-works).
+Choose **Monolith** or **Ember**, pick its colours, and every display follows. Each display keeps its own widgets, bar position and notch. You can also add a theme of your own as a TOML file.
 
-[Read about the focus highlight →](https://kerwincarpede.github.io/nimble/focus-highlight/)
+[Read about themes →](https://kerwincarpede.github.io/nimble/themes/)
+
+### Window focus: always know where you're typing
+
+A **Frame** or **Aura** mark follows the window you're typing in, in your theme's colour, on Windows, macOS and Linux with X11 or a [supported Wayland desktop](#where-each-part-works).
+
+[Read about window focus →](https://kerwincarpede.github.io/nimble/focus-highlight/)
 
 ## Where each part works
 

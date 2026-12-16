@@ -690,7 +690,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
     })
 }
 
-/// What Settings shows on the Workspace bar page, built the way
+/// What Settings shows on the Themes page, built the way
 /// `bar_settings` builds it, so a desktop test can read it with the bar off.
 #[cfg(feature = "desktop-tests")]
 pub(super) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, type RefObject } from "react";
 import { MOTION_EVENT } from "./barMotion";
+import { themeOf } from "./themes/themes";
 
 export interface GlassRect {
   x: number;
@@ -18,12 +19,12 @@ export function barGlassUpdate(rects: GlassRect[]): Promise<void> {
 
 /**
  * Native glass goes behind Nimble's capsules, panels, and a preset's surface
- * or islands; a preset's capsules sit flat on its surface. Monolith has no
- * surface. Its capsules have separate panes and the Workspaces tab uses
+ * or islands; a preset's capsules sit flat on its surface. A theme made of
+ * capsules has no surface: they have separate panes and the Workspaces tab uses
  * CSS alone so its square and rounded corners can share an edge.
  */
 export function glassSelector(theme: string, sleeve: string, skin?: string): string {
-  const surface = skin === "monolith" ? [".bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)"] : [".bar-preset-surface", ".bar-preset-island"];
+  const surface = themeOf(skin)?.bar.body === "capsules" ? [".bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)"] : [".bar-preset-surface", ".bar-preset-island"];
   const parts = theme === "glass" ? [".bar-cap:not(.bar-preset .bar-cap)", ".bar-panel", ...surface] : [];
   if (sleeve === "glass") parts.push(".bar-capsules .bar-centre");
   if (sleeve === "split") parts.push(".bar-capsules .bar-centre.bar-split .bar-workspace-row");

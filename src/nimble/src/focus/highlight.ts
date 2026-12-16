@@ -1,30 +1,21 @@
-export type Mark = "frame" | "aura";
-export type Placement = "outside" | "inside" | "center";
-export type Motion = "jump" | "glide";
+import type { FocusOverrides, FocusStyle, ThemeFocus } from "../bar/api";
+
+export type ThemeAccent = ThemeFocus["accent"];
+export type Look = FocusStyle;
+
+export const LOOK_KEYS = ["mark", "color", "blend", "width", "opacity", "roundness", "placement", "motion"] as const;
+
+export interface SavedPreset extends Look {
+  name: string;
+}
 
 export interface HighlightSettings {
   enabled: boolean;
-  mark: Mark;
-  color: string;
-  blend: number;
-  width: number;
-  opacity: number;
-  roundness: "auto" | number;
-  placement: Placement;
-  motion: Motion;
   signals: boolean;
   hideInFullScreen: boolean;
   hideWhileMoving: boolean;
   ignore: string[];
   presets: SavedPreset[];
-  custom: Look | null;
-}
-
-export const LOOK_KEYS = ["mark", "color", "blend", "width", "opacity", "roundness", "placement", "motion"] as const;
-export type Look = Pick<HighlightSettings, (typeof LOOK_KEYS)[number]>;
-
-export interface SavedPreset extends Look {
-  name: string;
 }
 
 export interface HighlightRect {
@@ -33,8 +24,6 @@ export interface HighlightRect {
   width: number;
   height: number;
 }
-
-export type HighlightSignal = "leader" | "paused" | null;
 
 export type Backend = "macos" | "windows" | "x11" | "gnome" | "compositor" | "wayland" | "none";
 export type Compositor = "hyprland" | "sway" | "niri" | "other";
@@ -45,18 +34,16 @@ export interface HighlightSupport {
   composited: boolean;
 }
 
-const FRAME: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", motion: "jump" };
-
 export const DEFAULT_HIGHLIGHT: HighlightSettings = {
   enabled: false,
-  ...FRAME,
   signals: true,
   hideInFullScreen: true,
   hideWhileMoving: false,
   ignore: [],
   presets: [],
-  custom: null,
 };
+
+const PLAIN_LOOK: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", motion: "jump" };
 
 export type PresetId = "frame" | "aura";
 
@@ -64,80 +51,75 @@ export interface Preset {
   id: PresetId;
   name: string;
   hint: string;
-  look: Look;
 }
 
 export const PRESETS: Preset[] = [
-  { id: "frame", name: "Frame", hint: "A thin line around the window.", look: FRAME },
-  { id: "aura", name: "Aura", hint: "A soft glow that spills past the edge.", look: { ...FRAME, mark: "aura", width: 4, opacity: 65 } },
+  { id: "frame", name: "Frame", hint: "A thin line around the window." },
+  { id: "aura", name: "Aura", hint: "A soft glow that spills past the edge." },
 ];
 
 export const MAX_PRESET_NAME = 32;
 
-export function lookOf(settings: Look): Look {
-  return Object.fromEntries(LOOK_KEYS.map((key) => [key, settings[key]])) as unknown as Look;
+export type LookKey = (typeof LOOK_KEYS)[number];
+
+export function lookOf(look: Look): Look {
+  return Object.fromEntries(LOOK_KEYS.map((key) => [key, look[key]])) as unknown as Look;
 }
 
 export function sameLook(a: Look, b: Look): boolean {
   return LOOK_KEYS.every((key) => a[key] === b[key]);
 }
 
-export type Choice = { kind: "preset"; id: PresetId } | { kind: "saved"; name: string } | { kind: "custom" };
+export function effectiveFocus(focus: ThemeFocus): FocusStyle {
+  return lookOf({ ...focus.defaults, ...focus.overrides });
+}
 
-function presetFor(settings: HighlightSettings, look: Look): Choice | null {
-  const builtIn = PRESETS.find((preset) => sameLook(preset.look, look));
+export function sparseFocus(style: FocusStyle, defaults: FocusStyle): FocusOverrides {
+  return Object.fromEntries(LOOK_KEYS.filter((key) => style[key] !== defaults[key]).map((key) => [key, style[key]]));
+}
+
+export function presetLook(id: PresetId, defaults: FocusStyle): Look {
+  const plain = { ...PLAIN_LOOK, color: defaults.color, opacity: defaults.opacity };
+  return id === "aura" ? { ...plain, mark: "aura", width: 4, opacity: 65 } : plain;
+}
+
+export type Choice = { kind: "preset"; id: PresetId } | { kind: "saved"; name: string };
+
+export function currentChoice(style: FocusStyle, defaults: FocusStyle, saved: SavedPreset[]): Choice | null {
+  const builtIn = PRESETS.find((preset) => sameLook(presetLook(preset.id, defaults), style));
   if (builtIn) return { kind: "preset", id: builtIn.id };
-  const saved = settings.presets.find((preset) => sameLook(preset, look));
-  return saved ? { kind: "saved", name: saved.name } : null;
+  const own = saved.find((preset) => sameLook(preset, style));
+  return own ? { kind: "saved", name: own.name } : null;
 }
 
-export function currentChoice(settings: HighlightSettings): Choice {
-  return presetFor(settings, settings) ?? { kind: "custom" };
-}
+const COLOR_WORDS: Record<string, string> = { theme: "theme colour", accent: "accent colour", system: "system colour", desk: "Workspace colour" };
 
-export function customLook(settings: HighlightSettings): Look | null {
-  if (!presetFor(settings, settings)) return lookOf(settings);
-  return settings.custom && !presetFor(settings, settings.custom) ? settings.custom : null;
-}
-
-export function applyLook(settings: HighlightSettings, look: Look): HighlightSettings {
-  return { ...settings, ...lookOf(look) };
-}
-
-export function applyPreset(settings: HighlightSettings, id: PresetId): HighlightSettings {
-  const preset = PRESETS.find((p) => p.id === id);
-  return preset ? applyLook(settings, preset.look) : settings;
-}
-
-export function tune(settings: HighlightSettings, change: Partial<Look>): HighlightSettings {
-  const next = { ...settings, ...change };
-  return { ...next, custom: lookOf(next) };
+export function focusSummary(style: FocusStyle): string {
+  return `${style.mark === "aura" ? "Aura" : "Frame"} · ${COLOR_WORDS[style.color] ?? style.color} · ${style.opacity}%`;
 }
 
 export function presetNameProblem(name: string): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return "Give the preset a name.";
+  if (!trimmed) return "Give the look a name.";
   if (trimmed.length > MAX_PRESET_NAME) return `Keep the name to ${MAX_PRESET_NAME} characters.`;
-  if (PRESETS.some((preset) => preset.name.toLowerCase() === trimmed.toLowerCase())) return `${trimmed} is a built-in preset. Choose another name.`;
+  if (PRESETS.some((preset) => preset.name.toLowerCase() === trimmed.toLowerCase())) return `${trimmed} is a built-in look. Choose another name.`;
   return null;
 }
 
-export function savePreset(settings: HighlightSettings, name: string): HighlightSettings {
+export function savePreset(settings: HighlightSettings, name: string, look: Look): HighlightSettings {
   const trimmed = name.trim();
   if (presetNameProblem(trimmed)) return settings;
   const others = settings.presets.filter((preset) => preset.name.toLowerCase() !== trimmed.toLowerCase());
-  return { ...settings, presets: [...others, { name: trimmed, ...lookOf(settings) }], custom: null };
+  return { ...settings, presets: [...others, { name: trimmed, ...lookOf(look) }] };
 }
 
 export function deletePreset(settings: HighlightSettings, name: string): HighlightSettings {
-  const presets = settings.presets.filter((preset) => preset.name !== name);
-  const next = { ...settings, presets };
-  return presetFor(next, next) ? next : { ...next, custom: lookOf(next) };
+  return { ...settings, presets: settings.presets.filter((preset) => preset.name !== name) };
 }
 
-const MARKS: Mark[] = ["frame", "aura"];
-const PLACEMENTS: Placement[] = ["outside", "inside", "center"];
-const MOTIONS: Motion[] = ["jump", "glide"];
+const MARKS: Look["mark"][] = ["frame", "aura"];
+const PLACEMENTS: Look["placement"][] = ["outside", "inside", "center"];
+const MOTIONS: Look["motion"][] = ["jump", "glide"];
 const HEX = /^#[0-9a-f]{6}$/i;
 
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
@@ -149,7 +131,7 @@ function oneOf<T extends string>(value: unknown, options: T[], fallback: T): T {
 }
 
 export function validColor(color: string): boolean {
-  return color === "accent" || color === "system" || color === "desk" || HEX.test(color);
+  return color === "theme" || color === "accent" || color === "system" || color === "desk" || HEX.test(color);
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -157,7 +139,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function normaliseLook(raw: Record<string, unknown>): Look {
-  const d = DEFAULT_HIGHLIGHT;
+  const d = PLAIN_LOOK;
   return {
     mark: oneOf(raw.mark, MARKS, d.mark),
     color: typeof raw.color === "string" && validColor(raw.color) ? raw.color.toLowerCase() : d.color,
@@ -184,39 +166,48 @@ function normalisePresets(value: unknown): SavedPreset[] {
   return presets;
 }
 
+const KEPT_LOOK = "Custom look";
+
+function withKeptLook(presets: SavedPreset[], value: unknown): SavedPreset[] {
+  const raw = record(value);
+  if (!Object.keys(raw).length) return presets;
+  const look = normaliseLook(raw);
+  const known = [...PRESETS.map(({ id }) => presetLook(id, PLAIN_LOOK)), ...presets];
+  if (known.some((other) => sameLook(other, look)) || presets.some(({ name }) => name.toLowerCase() === KEPT_LOOK.toLowerCase())) return presets;
+  return [...presets, { name: KEPT_LOOK, ...look }];
+}
+
 export function normalise(value: unknown): HighlightSettings {
   const raw = record(value);
   const d = DEFAULT_HIGHLIGHT;
   return {
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : d.enabled,
-    ...normaliseLook(raw),
     signals: typeof raw.signals === "boolean" ? raw.signals : d.signals,
     hideInFullScreen: typeof raw.hideInFullScreen === "boolean" ? raw.hideInFullScreen : d.hideInFullScreen,
     hideWhileMoving: typeof raw.hideWhileMoving === "boolean" ? raw.hideWhileMoving : d.hideWhileMoving,
     ignore: Array.isArray(raw.ignore) ? raw.ignore.filter((item): item is string => typeof item === "string" && item.trim() !== "").map((item) => item.trim()) : d.ignore,
-    presets: normalisePresets(raw.presets),
-    custom: raw.custom && typeof raw.custom === "object" && !Array.isArray(raw.custom) ? normaliseLook(record(raw.custom)) : null,
+    presets: withKeptLook(normalisePresets(raw.presets), raw.custom),
   };
 }
 
-export function markColor(settings: HighlightSettings, deskColor: string | null, signal: HighlightSignal = null): string {
-  if (settings.signals && signal === "leader") return "var(--signal)";
-  if (settings.color === "accent") return "var(--accent)";
-  if (settings.color === "system") return "AccentColor";
-  if (settings.color === "desk") return deskColor ?? "var(--accent)";
-  return settings.color;
+export function markColor(color: string, accent: ThemeAccent, deskColor: string | null = null): string {
+  if (color === "theme") return accent.light === accent.dark ? accent.dark : `var(--light-only, ${accent.light}) var(--dark-only, ${accent.dark})`;
+  if (color === "system") return "AccentColor";
+  if (color === "desk") return deskColor ?? "var(--accent)";
+  if (color === "accent") return "var(--accent)";
+  return color;
 }
 
-export function radius(settings: HighlightSettings, platform: string): number {
-  if (settings.roundness !== "auto") return settings.roundness;
+export function radius(look: Pick<Look, "roundness">, platform: string): number {
+  if (look.roundness !== "auto") return look.roundness;
   if (platform === "macos") return 10;
   if (platform === "windows") return 8;
   return 6;
 }
 
-export function markOffset(settings: HighlightSettings): number {
-  if (settings.placement === "outside") return settings.width;
-  if (settings.placement === "center") return settings.width / 2;
+export function markOffset(look: Pick<Look, "placement" | "width">): number {
+  if (look.placement === "outside") return look.width;
+  if (look.placement === "center") return look.width / 2;
   return 0;
 }
 
@@ -224,15 +215,15 @@ export function parseIgnore(text: string): string[] {
   return [...new Set(text.split(/[\n,]/).map((item) => item.trim()).filter(Boolean))];
 }
 
-export function hexOf(color: string): string {
-  return HEX.test(color) ? color.toLowerCase() : "#4b62e3";
+export function hexOf(color: string, fallback = "#4b62e3"): string {
+  return [color, fallback].find((value) => HEX.test(value))?.toLowerCase() ?? "#4b62e3";
 }
 
-export function waylandSnippet(compositor: Compositor | null, settings: HighlightSettings): string | null {
-  const hex = HEX.test(settings.color) ? settings.color.slice(1).toLowerCase() : "4b62e3";
-  const alpha = Math.round((settings.opacity / 100) * 255).toString(16).padStart(2, "0");
-  const width = settings.width;
-  const round = settings.roundness === "auto" ? 8 : settings.roundness;
+export function waylandSnippet(compositor: Compositor | null, look: Look, themeAccent: string): string | null {
+  const hex = hexOf(look.color === "theme" ? themeAccent : look.color).slice(1);
+  const alpha = Math.round((look.opacity / 100) * 255).toString(16).padStart(2, "0");
+  const { width } = look;
+  const round = look.roundness === "auto" ? 8 : look.roundness;
   switch (compositor) {
     case "hyprland":
       return [
@@ -284,24 +275,10 @@ export function previewRects(width: number, height: number): { focused: Highligh
   return { focused: scale({ x: 70, y: 58, width: 270, height: 160 }), other: scale({ x: 236, y: 26, width: 180, height: 130 }) };
 }
 
-export function controlsFor(look: Look): { blend: boolean } {
-  return {
-    blend: look.mark === "frame",
-  };
-}
-
-export function choiceName(choice: Choice): string {
-  if (choice.kind === "preset") return PRESETS.find((preset) => preset.id === choice.id)?.name ?? "";
-  if (choice.kind === "saved") return choice.name;
-  return "Custom";
-}
-
 export function rangeFill(value: number, min: number, max: number): number {
   if (max <= min) return 0;
   return Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
 }
-
-export const THUMB_RECTS = { focused: { x: 16, y: 26, width: 66, height: 38 }, other: { x: 54, y: 9, width: 56, height: 32 } };
 
 export function thumbWidth(width: number): number {
   return Math.min(width, 4);
@@ -309,4 +286,12 @@ export function thumbWidth(width: number): number {
 
 export function swapFocus(rects: { focused: HighlightRect; other: HighlightRect }, moved: boolean): { focused: HighlightRect; other: HighlightRect } {
   return moved ? { focused: rects.other, other: rects.focused } : rects;
+}
+
+export function placed(rect: HighlightRect): { left: number; top: number; width: number; height: number } {
+  return { left: rect.x, top: rect.y, width: rect.width, height: rect.height };
+}
+
+export function canDraw(support: HighlightSupport | null): boolean {
+  return support?.backend !== "wayland" && support?.backend !== "none";
 }

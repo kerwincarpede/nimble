@@ -36,7 +36,7 @@ function underneath(own: HTMLElement | null): HTMLElement | null {
 export default function Dialog({ title, eyebrow, onClose, children, footer, className = "", below, top, scrimCloses = true, headerActions, page, label, onKeyDown: handleKey }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const [before] = useState(() => document.activeElement as HTMLElement | null);
+  const [before] = useState(() => document.activeElement === document.body ? null : document.activeElement as HTMLElement | null);
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;

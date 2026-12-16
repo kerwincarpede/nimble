@@ -23,6 +23,7 @@ mod layout;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub(crate) mod migrate;
 pub(crate) mod notice;
 pub(crate) mod overview;
 mod palettes;
@@ -39,6 +40,7 @@ pub(crate) mod settings;
 mod spaces;
 pub(crate) mod styles;
 pub(crate) mod system;
+pub(crate) mod theme;
 pub(crate) mod tooltip;
 pub(crate) mod window;
 #[cfg(target_os = "windows")]
@@ -257,6 +259,11 @@ pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)>
     session::connected(app)
 }
 
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+pub(crate) fn connected_displays(_app: &AppHandle) -> Vec<(String, String, bool)> {
+    Vec::new()
+}
+
 #[cfg(target_os = "macos")]
 fn current_desk(app: &AppHandle) -> Option<registry::Desk> {
     macos::desk(app)
@@ -270,6 +277,11 @@ fn current_desk(app: &AppHandle) -> Option<registry::Desk> {
 #[cfg(target_os = "linux")]
 fn current_desk(app: &AppHandle) -> Option<registry::Desk> {
     session::desk(app)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn current_desk(_app: &AppHandle) -> Option<registry::Desk> {
+    None
 }
 
 pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
@@ -286,6 +298,7 @@ pub(crate) fn start(app: &AppHandle) {
     session::start(app);
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     system::start(app);
+    settings::settle_theme_in_background(app);
 }
 
 /// Gives back what the bar holds from the system before Nimble exits.
@@ -738,7 +751,11 @@ pub(crate) fn preset_resolution_to_measure(count: usize) -> impl Fn() -> usize {
         );
     }
     let catalogue = bar_presets::load(&folder);
-    let mut bar = settings::BarSettings::default();
+    let mut bar: settings::BarSettings = serde_json::from_value(serde_json::json!({
+        "theme": { "id": "ember" },
+        "rules": { "external": "custom-0", "ultrawide": "monolith:bottom" }
+    }))
+    .expect("bar settings");
     let kinds = [
         (DisplayKind::NotchedBuiltIn, (1512.0, 982.0)),
         (DisplayKind::External, (2560.0, 1440.0)),
@@ -749,11 +766,6 @@ pub(crate) fn preset_resolution_to_measure(count: usize) -> impl Fn() -> usize {
         .map(|n| {
             let key = format!("display-{n}");
             let choice = settings::DisplaySettings {
-                preset: match n % 3 {
-                    0 => Some(format!("custom-{}", n % 8)),
-                    1 => Some("ember".into()),
-                    _ => None,
-                },
                 position: (n % 3 == 1).then(|| "left".into()),
                 ..settings::DisplaySettings::default()
             };
@@ -765,7 +777,7 @@ pub(crate) fn preset_resolution_to_measure(count: usize) -> impl Fn() -> usize {
         displays
             .iter()
             .map(|(key, (kind, size))| {
-                settings::resolve_display(&bar.displays[key], *kind, *size, &bar.rules, &catalogue)
+                settings::resolve_display(&bar.displays[key], *kind, *size, &bar, &catalogue)
                     .source
                     .id()
                     .len()

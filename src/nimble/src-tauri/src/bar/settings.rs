@@ -5,84 +5,53 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::bar_presets::{self, Catalogue, DisplayKind, Edge, Entry, Rules};
+use super::migrate;
 use super::notice::LayoutNoticeSettings;
-use super::palettes::{self, FocusOpacity, FocusOpacityChange, PaletteChange, PaletteChoices};
 use super::preset::Preset;
 use super::styles::{self, Style};
+use super::theme::{self, FocusChange, PaletteChange, Source, ThemeFocus, ThemeSettings};
 use crate::runtime::known_displays::display_label;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
-pub struct ThemeColours {
-    #[serde(skip_serializing_if = "PaletteChoices::empty")]
-    pub palettes: PaletteChoices,
-    pub dark: BTreeMap<String, String>,
-    pub light: BTreeMap<String, String>,
-    #[serde(
-        skip_serializing_if = "FocusOpacity::empty",
-        deserialize_with = "palettes::lenient_focus_opacity"
-    )]
-    #[schemars(with = "FocusOpacity")]
-    pub focus_opacity: FocusOpacity,
-}
-
-impl ThemeColours {
-    fn empty(&self) -> bool {
-        self.dark.is_empty()
-            && self.light.is_empty()
-            && self.palettes.empty()
-            && self.focus_opacity.empty()
-    }
-
-    pub(super) fn apply(&self, look: &mut Preset) {
-        if let Some(selected) = self.palettes.get(&look.skin) {
-            look.dark.extend(selected.dark.clone());
-            look.light.extend(selected.light.clone());
-        }
-        for (palette, overrides) in [(&mut look.dark, &self.dark), (&mut look.light, &self.light)] {
-            for (name, value) in overrides {
-                if crate::manager::desk_config::is_hex_color(value) {
-                    palette.insert(name.clone(), value.clone());
-                }
-            }
-        }
-    }
-
-    pub(crate) fn accent(&self, dark: bool) -> Option<&str> {
-        let palette = if dark { &self.dark } else { &self.light };
-        palette
-            .get("accent")
-            .filter(|value| crate::manager::desk_config::is_hex_color(value))
-            .map(String::as_str)
-            .or_else(|| self.palettes.focus_accent(dark))
-    }
-
-    /// How strongly the focus highlight draws in the theme's colour, from 0
-    /// to 100: the theme the focus follows sets it, and a highlight coloured
-    /// by hand alone draws at full strength.
-    pub(crate) fn focus_strength(&self) -> u8 {
-        self.focus_opacity.get(&self.palettes.focus).unwrap_or(100)
-    }
-}
-
-#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(default, rename_all = "camelCase")]
 pub struct BarSettings {
-    #[serde(skip_serializing_if = "ThemeColours::empty")]
-    pub theme: ThemeColours,
+    pub theme: ThemeSettings,
     pub enabled: bool,
     pub displays: BTreeMap<String, DisplaySettings>,
     pub preset: String,
     pub presets: BTreeMap<String, Preset>,
     pub layout_notice: LayoutNoticeSettings,
-    /// The preset each kind of display uses unless it chooses one. The page
-    /// sets these with Make default; they can also be edited by hand.
     #[serde(skip_serializing_if = "Rules::is_default")]
+    #[schemars(skip)]
     pub rules: Rules,
-    /// Set by a backend that can only place a bar at the top, so presets with
-    /// side bars fall back to Floating bar there.
     #[serde(skip)]
     pub top_only: bool,
+}
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum NotchChoice {
+    #[default]
+    Automatic,
+    Notch,
+    None,
+}
+
+impl NotchChoice {
+    pub fn shows_one(self, real: bool) -> bool {
+        match self {
+            Self::Automatic => real,
+            Self::Notch => true,
+            Self::None => false,
+        }
+    }
+
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_automatic(&self) -> bool {
+        *self == Self::Automatic
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -90,186 +59,46 @@ pub struct BarSettings {
 pub struct DisplaySettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// A Nimble layout saved before presets, read once when settings load.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub layout: String,
-    /// Nimble's capsules, saved before it retired, read once when settings
-    /// load.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub widgets: Vec<WidgetSetting>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "lenient_text"
-    )]
-    #[schemars(with = "Option<String>")]
-    pub preset: Option<String>,
     #[serde(
         skip_serializing_if = "Option::is_none",
         deserialize_with = "lenient_text"
     )]
     #[schemars(with = "Option<String>")]
     pub position: Option<String>,
-    /// What shows for each preset other than Nimble, by preset ID. Nimble's
-    /// list is `widgets`, as on main. A preset without an entry shows its
-    /// own capsules.
     #[serde(
-        default,
-        skip_serializing_if = "BTreeMap::is_empty",
-        deserialize_with = "lenient_shows"
+        skip_serializing_if = "NotchChoice::is_automatic",
+        deserialize_with = "lenient"
     )]
-    #[schemars(with = "BTreeMap<String, Vec<WidgetSetting>>")]
-    pub shows: BTreeMap<String, Vec<WidgetSetting>>,
-    /// Draws a notch at the top of a display without one, so the bar lays
-    /// out as on a notched MacBook.
+    #[schemars(with = "NotchChoice")]
+    pub notch: NotchChoice,
     #[serde(
-        default,
-        skip_serializing_if = "std::ops::Not::not",
-        deserialize_with = "lenient_flag"
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient_list"
     )]
-    #[schemars(with = "bool")]
-    pub drawn_notch: bool,
+    #[schemars(with = "Vec<WidgetSetting>")]
+    pub widgets: Vec<WidgetSetting>,
 }
 
-fn lenient_flag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
-    Ok(serde_json::Value::deserialize(deserializer)?
-        .as_bool()
-        .unwrap_or(false))
+fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    Ok(serde_json::from_value(serde_json::Value::deserialize(deserializer)?).unwrap_or_default())
 }
 
-/// Reads `shows` without ever failing: a value that isn't a table, an entry
-/// that isn't a list and a capsule Nimble can't read are left out.
-fn lenient_shows<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<BTreeMap<String, Vec<WidgetSetting>>, D::Error> {
-    let serde_json::Value::Object(table) = serde_json::Value::deserialize(deserializer)? else {
-        return Ok(BTreeMap::new());
+fn lenient_list<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let serde_json::Value::Array(items) = serde_json::Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
     };
-    Ok(table
+    Ok(items
         .into_iter()
-        .filter_map(|(preset, list)| match list {
-            serde_json::Value::Array(items) => Some((
-                preset,
-                items
-                    .into_iter()
-                    .filter_map(|item| serde_json::from_value(item).ok())
-                    .collect(),
-            )),
-            _ => None,
-        })
+        .filter_map(|item| serde_json::from_value(item).ok())
         .collect())
-}
-
-impl DisplaySettings {
-    /// What this display shows under `preset`, as it arranged it: that
-    /// preset's own entry, empty when it has none.
-    pub fn widgets_for(&self, preset: &str) -> &[WidgetSetting] {
-        self.shows.get(preset).map_or(&[], Vec::as_slice)
-    }
-
-    fn set_widgets_for(&mut self, preset: &str, widgets: Vec<WidgetSetting>) {
-        if widgets.is_empty() {
-            self.shows.remove(preset);
-        } else {
-            self.shows.insert(preset.to_owned(), widgets);
-        }
-    }
-
-    /// This display's choice with each retired preset replaced by the theme
-    /// that took its place, keeping its position and the capsules it
-    /// arranged. `named` lists the presets the display rules named before,
-    /// so a display that follows a rule keeps that preset's capsules.
-    fn upgrade(&mut self, named: &[String]) {
-        let own = self
-            .preset
-            .clone()
-            .filter(|id| !id.trim().is_empty())
-            .map(|id| {
-                (
-                    id,
-                    self.position.as_deref().and_then(styles::parse_position),
-                )
-            })
-            .or_else(|| {
-                legacy_position(&self.layout)
-                    .map(|position| (OLD_DEFAULT.to_owned(), Some(position)))
-            });
-        if let Some((id, wanted)) = &own
-            && let Some((style, position)) = retired_choice(id, *wanted)
-        {
-            self.preset = Some(style.id.to_owned());
-            self.position = (wanted.is_some() || position != style.default_position)
-                .then(|| styles::position_name(position).to_owned());
-        }
-        self.layout.clear();
-        let mut lists: BTreeMap<String, Vec<WidgetSetting>> = BTreeMap::new();
-        let widgets = std::mem::take(&mut self.widgets);
-        if !widgets.is_empty() {
-            lists.insert(OLD_DEFAULT.to_owned(), widgets);
-        }
-        for id in styles::retired() {
-            if let Some(list) = self.shows.remove(id) {
-                lists.entry(id.to_owned()).or_insert(list);
-            }
-        }
-        let mut order: Vec<&str> = own.iter().map(|(id, _)| id.as_str()).collect();
-        order.extend(named.iter().map(String::as_str));
-        order.push(OLD_DEFAULT);
-        for id in styles::retired() {
-            order.push(id);
-        }
-        for id in order {
-            let Some((style, _)) = styles::alias(id) else {
-                continue;
-            };
-            let Some(list) = lists.remove(id).filter(|list| !list.is_empty()) else {
-                continue;
-            };
-            if self.shows.get(style.id).is_none_or(Vec::is_empty) {
-                self.shows.insert(style.id.to_owned(), list);
-            }
-        }
-    }
-}
-
-/// The preset every display used before themes, whose capsules were saved
-/// as `widgets`.
-const OLD_DEFAULT: &str = "nimble";
-
-/// Where a Nimble layout saved before presets put the bar.
-fn legacy_position(stored: &str) -> Option<Edge> {
-    match stored {
-        "capsules" | "wings" | "full" | "centre-wing" => Some(Edge::Top),
-        "rail-left" => Some(Edge::Left),
-        "rail-right" => Some(Edge::Right),
-        _ => None,
-    }
-}
-
-/// The theme and position that replace a retired preset `id` a display or
-/// rule chose, keeping the `wanted` position when the theme offers it.
-fn retired_choice(id: &str, wanted: Option<Edge>) -> Option<(&'static Style, Edge)> {
-    if styles::get(id).is_some() {
-        return None;
-    }
-    let (style, position) = styles::alias(id)?;
-    Some((
-        style,
-        wanted
-            .filter(|wanted| style.offers(*wanted))
-            .unwrap_or(position),
-    ))
-}
-
-/// A rule naming a retired preset, rewritten to name its theme.
-fn upgraded_rule(rule: &mut String) {
-    let (id, wanted) = styles::split_rule(rule);
-    if let Some((style, position)) = retired_choice(id, wanted) {
-        *rule = if position == style.default_position {
-            style.id.to_owned()
-        } else {
-            format!("{}:{}", style.id, styles::position_name(position))
-        };
-    }
 }
 
 fn lenient_text<'de, D: serde::Deserializer<'de>>(
@@ -282,45 +111,9 @@ fn lenient_text<'de, D: serde::Deserializer<'de>>(
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Source<'a> {
-    Shipped(&'static Style),
-    File(&'a Entry),
-}
-
-impl Source<'_> {
-    pub fn id(&self) -> &str {
-        match self {
-            Self::Shipped(style) => style.id,
-            Self::File(entry) => &entry.id,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
 pub(super) struct Resolved<'a> {
     pub source: Source<'a>,
     pub position: Edge,
-    pub explicit: bool,
-}
-
-fn lookup<'a>(
-    id: &str,
-    wanted: Option<Edge>,
-    catalogue: &'a Catalogue,
-) -> Option<(Source<'a>, Edge)> {
-    if let Some(style) = styles::get(id) {
-        return Some((Source::Shipped(style), style.position(wanted)));
-    }
-    if let Some(entry) = catalogue.get(id) {
-        let edge = entry.preset.bars.first().map_or(Edge::Top, |bar| bar.edge);
-        return Some((Source::File(entry), edge));
-    }
-    styles::alias(id).map(|(style, position)| {
-        (
-            Source::Shipped(style),
-            style.position(wanted.or(Some(position))),
-        )
-    })
 }
 
 pub fn display_kind(built_in: bool, notched: bool) -> DisplayKind {
@@ -344,54 +137,27 @@ pub fn display_kind_name(kind: DisplayKind, (width, height): (f64, f64)) -> &'st
     }
 }
 
-pub(super) fn default_for<'a>(
-    kind: DisplayKind,
-    size: (f64, f64),
-    rules: &Rules,
-    catalogue: &'a Catalogue,
-) -> (Source<'a>, Edge) {
-    let defaults = Rules::default();
-    let rule = |rules: &Rules| match kind {
-        DisplayKind::NotchedBuiltIn => rules.notched.clone(),
-        DisplayKind::BuiltIn => rules.builtin.clone(),
-        DisplayKind::External => rules.external.clone(),
-    };
-    let ultrawide = (display_kind_name(kind, size) == "ultrawide").then(|| rules.ultrawide.clone());
-    ultrawide
-        .into_iter()
-        .chain([rule(rules), rule(&defaults)])
-        .find_map(|rule| {
-            let (id, position) = styles::split_rule(&rule);
-            lookup(id, position, catalogue)
-        })
-        .unwrap_or((Source::Shipped(styles::default_style()), Edge::Top))
-}
-
 pub(super) fn resolve_display<'a>(
     choice: &DisplaySettings,
     kind: DisplayKind,
     size: (f64, f64),
-    rules: &Rules,
+    saved: &BarSettings,
     catalogue: &'a Catalogue,
 ) -> Resolved<'a> {
-    let wanted = choice.position.as_deref().and_then(styles::parse_position);
-    let own = choice
-        .preset
+    let source = saved.theme.source(catalogue);
+    let wanted = choice
+        .position
         .as_deref()
-        .filter(|id| !id.trim().is_empty())
-        .and_then(|id| lookup(id, wanted, catalogue));
-    if let Some((source, position)) = own {
-        return Resolved {
-            source,
-            position,
-            explicit: true,
-        };
-    }
-    let (source, position) = default_for(kind, size, rules, catalogue);
+        .and_then(styles::parse_position)
+        .or_else(|| {
+            saved
+                .rules
+                .applying(kind, size, catalogue)
+                .map(|(_, position)| position)
+        });
     Resolved {
         source,
-        position,
-        explicit: false,
+        position: source.edge(wanted),
     }
 }
 
@@ -401,8 +167,6 @@ pub struct WidgetSetting {
     pub id: String,
     #[serde(default = "shown")]
     pub enabled: bool,
-    /// Where the display puts this capsule. Missing, or anything but
-    /// `start`, `centre` or `end`, leaves it in the preset's own place.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -476,26 +240,9 @@ pub fn what_shows(
 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct OwnChoice {
-    pub preset: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub position: Option<&'static str>,
-}
-
-#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
 pub struct Using {
-    pub preset: String,
     pub position: &'static str,
     pub side: &'static str,
-    pub explicit: bool,
-}
-
-#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct DefaultChoice {
-    pub preset: String,
-    pub position: &'static str,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
@@ -505,6 +252,8 @@ pub struct Shows {
     pub enabled: bool,
     /// Where it sits now.
     pub zone: styles::Zone,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved: Option<styles::Zone>,
     /// Where it may sit under this preset on this display.
     pub zones: Vec<styles::Zone>,
 }
@@ -529,6 +278,7 @@ pub struct PresetSummary {
     pub default_capsules: Vec<String>,
     pub placeable: BTreeMap<&'static str, Placeable>,
     pub fixed_position: bool,
+    pub zones: Vec<styles::Zone>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -553,35 +303,20 @@ pub(super) struct Place {
     pub size: (f64, f64),
     pub screen: crate::tiling::Rect,
     pub others: Vec<crate::tiling::Rect>,
+    pub top_only: bool,
 }
 
 pub(super) struct Described {
     pub kind: &'static str,
-    /// The zones the preset draws on this display, in bar order.
     pub zones: Vec<styles::Zone>,
-    pub own: Option<OwnChoice>,
     pub using: Using,
-    pub rule: String,
-    pub default_choice: DefaultChoice,
     pub what_shows: Vec<Shows>,
     pub differs: bool,
+    pub at_notch: bool,
+    pub around_notch: Vec<&'static str>,
 }
 
 const TOP_ONLY: &str = "This desktop shows the Workspace bar only at the top.";
-
-pub(super) fn own_choice(choice: &DisplaySettings) -> Option<OwnChoice> {
-    if let Some(preset) = choice.preset.as_deref().filter(|id| !id.trim().is_empty()) {
-        return Some(OwnChoice {
-            preset: preset.to_owned(),
-            position: choice
-                .position
-                .as_deref()
-                .and_then(styles::parse_position)
-                .map(styles::position_name),
-        });
-    }
-    None
-}
 
 fn side_name(side: super::geometry::Side) -> &'static str {
     match side {
@@ -672,6 +407,7 @@ fn file_shows(
                                 .as_ref()
                                 .and_then(|drawn| drawn_zone(drawn, id))
                                 .unwrap_or(given),
+                            saved: saved_zone(widgets, id),
                             zones: zones.clone(),
                         },
                         given,
@@ -688,6 +424,7 @@ fn file_shows(
                     id: id.to_owned(),
                     enabled: false,
                     zone: beside_camera(given, at_camera),
+                    saved: saved_zone(widgets, id),
                     zones: zones.clone(),
                 },
                 given,
@@ -697,6 +434,13 @@ fn file_shows(
     in_bar_order(listed)
 }
 
+fn saved_zone(widgets: &[WidgetSetting], id: &str) -> Option<styles::Zone> {
+    widgets
+        .iter()
+        .find(|widget| widget.id == id)
+        .and_then(|widget| widget.zone)
+}
+
 fn style_shows(
     widgets: &[WidgetSetting],
     style: &Style,
@@ -704,6 +448,7 @@ fn style_shows(
     (position, side, at_camera): (Edge, super::geometry::Side, bool),
 ) -> Vec<Shows> {
     let shows = what_shows(widgets, style, ai_configured);
+    let zones = style.zones_here(at_camera);
     let placed: Vec<(String, styles::Zone)> = shows
         .iter()
         .filter(|widget| widget.enabled)
@@ -726,8 +471,9 @@ fn style_shows(
                 .unwrap_or_else(|| beside_camera(given, at_camera));
             Listed {
                 shown: Shows {
-                    zones: style.zones(at_camera).to_vec(),
-                    zone,
+                    zones: zones.clone(),
+                    zone: style.nearest(zone, given),
+                    saved: widget.zone,
                     id: widget.id,
                     enabled: widget.enabled,
                 },
@@ -738,13 +484,6 @@ fn style_shows(
     in_bar_order(listed)
 }
 
-fn rule_value(source: &Source<'_>, position: Edge) -> String {
-    match source {
-        Source::Shipped(style) => format!("{}:{}", style.id, styles::position_name(position)),
-        Source::File(entry) => entry.id.clone(),
-    }
-}
-
 pub(super) fn describe(
     choice: &DisplaySettings,
     saved: &BarSettings,
@@ -752,56 +491,51 @@ pub(super) fn describe(
     place: &Place,
     ai_configured: bool,
 ) -> Described {
-    let rules = &saved.rules;
     let kind = display_kind(place.built_in, place.notched);
-    let resolved = resolve_display(choice, kind, place.size, rules, catalogue);
-    let fallback = match resolved.source {
-        Source::Shipped(style) => style.template(resolved.position).fallback,
-        Source::File(entry) => entry
-            .preset
-            .bars
-            .first()
-            .map_or(bar_presets::Fallback::Left, |bar| bar.fallback),
+    let Resolved { source, position } = resolve_display(choice, kind, place.size, saved, catalogue);
+    let side = if place.top_only {
+        super::geometry::Side::Top
+    } else {
+        super::geometry::resolve_side(
+            position,
+            source.fallback(position),
+            place.screen,
+            &place.others,
+        )
     };
-    let side =
-        super::geometry::resolve_side(resolved.position, fallback, place.screen, &place.others);
-    let at_top = side == super::geometry::Side::Top;
-    let at_camera = at_top && (place.notched || choice.drawn_notch);
-    let own = choice.widgets_for(resolved.source.id());
-    let (zones, what_shows, defaults) = match resolved.source {
+    let at_notch = side == super::geometry::Side::Top && choice.notch.shows_one(place.notched);
+    let own = choice.widgets.as_slice();
+    let (zones, what_shows, defaults) = match source {
         Source::Shipped(style) => {
-            let here = (resolved.position, side, at_camera);
+            let here = (position, side, at_notch);
             (
-                style.zones(at_camera).to_vec(),
+                style.zones_here(at_notch),
                 style_shows(own, style, ai_configured, here),
                 style_shows(&[], style, ai_configured, here),
             )
         }
         Source::File(entry) => (
-            file_zones(at_camera),
-            file_shows(entry, own, side, at_camera),
-            file_shows(entry, &[], side, at_camera),
+            file_zones(at_notch),
+            file_shows(entry, own, side, at_notch),
+            file_shows(entry, &[], side, at_notch),
         ),
     };
     let differs = !own.is_empty() && enabled_places(&what_shows) != enabled_places(&defaults);
-    let (default_source, default_position) = default_for(kind, place.size, rules, catalogue);
     Described {
         kind: display_kind_name(kind, place.size),
         zones,
-        own: own_choice(choice),
-        rule: rule_value(&resolved.source, resolved.position),
         using: Using {
-            preset: resolved.source.id().to_owned(),
-            position: styles::position_name(resolved.position),
+            position: styles::position_name(position),
             side: side_name(side),
-            explicit: resolved.explicit,
-        },
-        default_choice: DefaultChoice {
-            preset: default_source.id().to_owned(),
-            position: styles::position_name(default_position),
         },
         what_shows,
         differs,
+        at_notch,
+        around_notch: if at_notch {
+            source.around_notch().to_vec()
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -842,6 +576,7 @@ pub(super) fn preset_summaries(catalogue: &Catalogue, top_only: bool) -> Vec<Pre
                 .collect(),
             placeable: placeable(&positions, top_only),
             fixed_position: false,
+            zones: style.zones.to_vec(),
         }
     });
     let files = catalogue.presets.iter().map(|entry| {
@@ -864,6 +599,7 @@ pub(super) fn preset_summaries(catalogue: &Catalogue, top_only: bool) -> Vec<Pre
             .collect(),
             placeable: placeable(&[edge], top_only),
             fixed_position: true,
+            zones: styles::ZONES.to_vec(),
         }
     });
     shipped.chain(files).collect()
@@ -897,6 +633,7 @@ pub(super) fn place_of(
                 .filter(|other| other.id != id)
                 .map(|other| super::screens::rect(other.full))
                 .collect(),
+            top_only: desk.top_only,
         };
     }
     let area = showing
@@ -913,102 +650,41 @@ pub(super) fn place_of(
             .filter(|shown| shown.id != id)
             .map(|shown| rect(shown.area))
             .collect(),
+        top_only: desk.is_some_and(|desk| desk.top_only),
     }
 }
 
-pub(super) struct Inputs<'a> {
-    pub id: &'a str,
-    pub connected: &'a [(String, String, bool)],
-    pub place: Place,
-    pub saved: &'a BarSettings,
-    pub catalogue: &'a Catalogue,
-    pub desk: Option<&'a super::registry::Desk>,
-    pub windows: &'a [super::Display],
-    pub workspaces: &'a super::Workspaces,
-    pub summaries: &'a [PresetSummary],
-    pub ai_configured: bool,
+pub(super) type Previews = BTreeMap<String, Vec<super::screens::Screen>>;
+
+pub(super) fn previews(inputs: &StatusInputs<'_>) -> Previews {
+    inputs.desk.map_or_else(Previews::new, |desk| {
+        theme::gallery(inputs.catalogue)
+            .map(|source| {
+                let mut saved = inputs.saved.clone();
+                source.id().clone_into(&mut saved.theme.id);
+                let screens = super::screens::as_shown(
+                    desk,
+                    &saved,
+                    inputs.catalogue,
+                    inputs.ai_configured,
+                    inputs.workspaces,
+                );
+                (source.id().to_owned(), screens)
+            })
+            .collect()
+    })
 }
 
-pub(super) struct DisplayParts {
-    pub built_in: bool,
-    pub size: [f64; 2],
-    pub described: Described,
-    pub bars: Vec<BarPreview>,
-    pub previews: BTreeMap<String, Vec<BarPreview>>,
-}
-
-pub(super) fn display_parts(inputs: &Inputs<'_>) -> DisplayParts {
-    let Inputs {
-        id,
-        connected,
-        saved,
-        catalogue,
-        desk,
-        windows,
-        workspaces,
-        summaries,
-        ai_configured,
-        ..
-    } = *inputs;
-    let place = &inputs.place;
-    let choice = saved.choice(id, connected);
-    let mut described = describe(&choice, saved, catalogue, place, ai_configured);
-    if desk.is_some_and(|desk| desk.top_only) {
-        described.using.side = "top";
-    }
-    let desk = desk.filter(|desk| desk.areas.iter().any(|area| area.id == id));
-    let live: Vec<BarPreview> = windows
-        .iter()
+fn bars_on<'a>(
+    id: &str,
+    displays: impl IntoIterator<Item = &'a super::Display>,
+) -> Vec<BarPreview> {
+    displays
+        .into_iter()
         .filter(|display| display.id == id)
         .cloned()
         .map(BarPreview::of)
-        .collect();
-    let planned = |saved: &BarSettings| -> Vec<BarPreview> {
-        desk.map(|desk| {
-            super::screens::as_shown(desk, saved, catalogue, ai_configured, workspaces)
-                .into_iter()
-                .filter(|screen| screen.display.id == id)
-                .map(|screen| BarPreview::of(screen.display))
-                .collect()
-        })
-        .unwrap_or_default()
-    };
-    let bars = if saved.enabled && !live.is_empty() {
-        live
-    } else {
-        planned(saved)
-    };
-    let previews = desk
-        .map(|desk| {
-            summaries
-                .iter()
-                .map(|summary| {
-                    let bars = super::screens::preview(
-                        desk,
-                        saved,
-                        catalogue,
-                        ai_configured,
-                        workspaces,
-                        id,
-                        &summary.id,
-                    );
-                    (
-                        summary.id.clone(),
-                        bars.into_iter()
-                            .map(|screen| BarPreview::of(screen.display))
-                            .collect(),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    DisplayParts {
-        built_in: place.built_in,
-        size: [place.size.0, place.size.1],
-        described,
-        bars,
-        previews,
-    }
+        .collect()
 }
 
 pub(super) fn drawn_capsules() -> Vec<&'static str> {
@@ -1032,24 +708,23 @@ pub struct DisplayStatus {
     pub built_in: bool,
     pub size: [f64; 2],
     pub kind: &'static str,
-    /// The zones this display's preset draws, in bar order.
     pub zones: Vec<styles::Zone>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub own: Option<OwnChoice>,
     pub using: Using,
-    pub default_choice: DefaultChoice,
     pub what_shows: Vec<Shows>,
     pub what_shows_differs: bool,
     pub bars: Vec<BarPreview>,
     pub previews: BTreeMap<String, Vec<BarPreview>>,
-    /// The bar draws a notch at the top of this display; always false on a
-    /// display with a real one.
-    pub drawn_notch: bool,
+    pub notch: NotchChoice,
+    pub at_notch: bool,
+    pub around_notch: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
+    theme: String,
+    palettes: BTreeMap<String, String>,
+    focus: BTreeMap<String, ThemeFocus>,
     enabled: bool,
     menu_bar_auto_hide: bool,
     displays: Vec<DisplayStatus>,
@@ -1058,9 +733,6 @@ pub struct Status {
     top_only: bool,
     presets: Vec<PresetSummary>,
     capsules: Vec<&'static str>,
-    palettes: PaletteChoices,
-    /// The focus highlight's opacity for each theme, defaults included.
-    focus_opacity: palettes::FocusOpacities,
     layout_notice: LayoutNoticeSettings,
     /// The preset files Nimble skipped, with why.
     preset_problems: Vec<PresetProblem>,
@@ -1086,19 +758,68 @@ fn problems(catalogue: &Catalogue) -> Vec<PresetProblem> {
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct DisplayChange {
+pub struct DisplayChange {
     id: String,
     widgets: Option<Vec<WidgetSetting>>,
-    /// The bar preset for this display, or "" to follow its kind's rule.
-    preset: Option<String>,
     position: Option<String>,
     reset_widgets: Option<bool>,
-    drawn_notch: Option<bool>,
-    #[serde(skip)]
-    using: Option<String>,
+    notch: Option<NotchChoice>,
+}
+
+#[derive(Default)]
+struct Change {
+    theme: Option<String>,
+    palette: Option<PaletteChange>,
+    focus: Option<FocusChange>,
+    enabled: Option<bool>,
+    layout_notice: Option<LayoutNoticeSettings>,
+    forget: Option<String>,
+    display: Option<DisplayChange>,
+}
+
+impl Change {
+    fn asks(&self) -> bool {
+        self.theme.is_some()
+            || self.palette.is_some()
+            || self.focus.is_some()
+            || self.enabled.is_some()
+            || self.layout_notice.is_some()
+            || self.forget.is_some()
+            || self.display.is_some()
+    }
 }
 
 impl BarSettings {
+    fn accept(
+        &mut self,
+        change: Change,
+        connected: &[(String, String, bool)],
+        catalogue: &Catalogue,
+    ) -> Result<(), String> {
+        if let Some(id) = &change.theme {
+            self.theme.choose(id, catalogue)?;
+        }
+        if let Some(palette) = change.palette {
+            self.theme.choose_palette(palette, catalogue)?;
+        }
+        if let Some(focus) = change.focus {
+            self.theme.change_focus(focus, catalogue)?;
+        }
+        if let Some(enabled) = change.enabled {
+            self.enabled = enabled;
+        }
+        if let Some(layout_notice) = change.layout_notice {
+            self.layout_notice = layout_notice;
+        }
+        if let Some(display) = change.display {
+            self.change_connected(display, connected)?;
+        }
+        if let Some(id) = &change.forget {
+            self.displays.remove(id);
+        }
+        Ok(())
+    }
+
     pub(super) fn saved_key<'a>(
         &'a self,
         id: &str,
@@ -1146,7 +867,7 @@ impl BarSettings {
         {
             return Err("Choose top, bottom, left, right or outer side.".into());
         }
-        let Some((_, name, notched)) = connected.iter().find(|(id, _, _)| id == &change.id) else {
+        let Some((_, name, _)) = connected.iter().find(|(id, _, _)| id == &change.id) else {
             // A display that is not connected keeps its saved settings, which
             // can still change.
             if !self.displays.contains_key(&change.id) {
@@ -1155,9 +876,6 @@ impl BarSettings {
             self.change(change);
             return Ok(());
         };
-        if *notched && change.drawn_notch == Some(true) {
-            return Err("This display has a notch of its own.".into());
-        }
         let previous = self.saved_key(&change.id, connected).map(str::to_owned);
         let mut choice = previous
             .and_then(|id| self.displays.remove(&id))
@@ -1170,47 +888,18 @@ impl BarSettings {
 
     fn change(&mut self, change: DisplayChange) {
         let entry = self.displays.entry(change.id).or_default();
-        // A list belongs to the preset the display uses now; choosing
-        // another preset in the same request touches no list.
-        let using = change.using.unwrap_or_else(|| styles::DEFAULT.into());
         if let Some(widgets) = change.widgets {
-            entry.set_widgets_for(&using, widgets);
-        }
-        if let Some(preset) = change.preset {
-            entry.position = None;
-            entry.preset = (!preset.is_empty()).then_some(preset);
-        }
-        if let Some(position) = change.position.as_deref().and_then(styles::parse_position) {
-            if entry.preset.is_none() {
-                entry.preset = Some(using.clone());
-            }
-            entry.position = Some(styles::position_name(position).into());
+            entry.widgets = widgets;
         }
         if change.reset_widgets == Some(true) {
-            entry.set_widgets_for(&using, Vec::new());
+            entry.widgets.clear();
         }
-        if let Some(drawn_notch) = change.drawn_notch {
-            entry.drawn_notch = drawn_notch;
+        if let Some(position) = change.position.as_deref().and_then(styles::parse_position) {
+            entry.position = Some(styles::position_name(position).into());
         }
-    }
-
-    fn make_default(&mut self, key: &str, kind: &str, rule: String) {
-        match kind {
-            "notched" => self.rules.notched = rule,
-            "builtin" => self.rules.builtin = rule,
-            "external" => self.rules.external = rule,
-            "ultrawide" => self.rules.ultrawide = rule,
-            _ => return,
+        if let Some(notch) = change.notch {
+            entry.notch = notch;
         }
-        if let Some(entry) = self.displays.get_mut(key) {
-            entry.preset = None;
-            entry.position = None;
-        }
-    }
-
-    /// Deletes what the bar kept for one display: its layout and readings.
-    fn forget(&mut self, id: &str) {
-        self.displays.remove(id);
     }
 
     /// Saved displays missing from `connected`.
@@ -1218,51 +907,20 @@ impl BarSettings {
         self.displays
             .iter()
             .filter(|(id, choice)| {
-                !connected.contains(&id.as_str())
-                    && (!choice.layout.is_empty()
-                        || !choice.widgets.is_empty()
-                        || !choice.shows.is_empty()
-                        || choice.preset.is_some()
-                        || choice.drawn_notch
-                        || choice.name.is_some())
+                !connected.contains(&id.as_str()) && **choice != DisplaySettings::default()
             })
             .map(|(id, _)| id.clone())
             .collect()
     }
-
-    /// Settings saved by an earlier build, with every retired preset ID in a
-    /// rule or a display's choice replaced by the theme that took its
-    /// place. Each display keeps its position and the capsules it arranged.
-    pub(super) fn upgraded(mut self) -> Self {
-        let rules = [
-            &mut self.rules.notched,
-            &mut self.rules.builtin,
-            &mut self.rules.external,
-            &mut self.rules.ultrawide,
-        ];
-        let named: Vec<String> = rules
-            .iter()
-            .map(|rule| styles::split_rule(rule).0.to_owned())
-            .collect();
-        for rule in rules {
-            upgraded_rule(rule);
-        }
-        for display in self.displays.values_mut() {
-            display.upgrade(&named);
-        }
-        self
-    }
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 pub(super) fn load(app: &tauri::AppHandle) -> BarSettings {
     use tauri::Manager;
     let runtime = app.state::<crate::runtime::RuntimeState>();
     let mut settings = runtime
         .setting("bar")
         .and_then(|value| serde_json::from_value::<BarSettings>(value).ok())
-        .unwrap_or_default()
-        .upgraded();
+        .unwrap_or_default();
     if settings
         .displays
         .values()
@@ -1314,157 +972,141 @@ pub(super) fn menu_bar_auto_hide() -> bool {
     }
 }
 
+fn settle_theme(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    if !super::window::support().shows_bar {
+        return;
+    }
+    let catalogue = bar_presets::current();
+    let store = app.state::<crate::runtime::RuntimeState>().store();
+    let settled = crate::runtime::settings::settle_theme(&store, |bar| {
+        if !migrate::unsettled(bar, &catalogue) {
+            return None;
+        }
+        let desk = super::current_desk(app)?;
+        let main = desk
+            .areas
+            .iter()
+            .find(|area| area.primary)
+            .or_else(|| desk.areas.first())?;
+        let saved = load(app);
+        Some(migrate::theme_of_the_main_display(
+            bar,
+            &migrate::MainDisplay {
+                key: saved.saved_key(&main.id, &super::screens::connected(&desk)),
+                kind: display_kind(main.built_in, main.notch_height > 0.0),
+                size: (main.full.width, main.full.height),
+            },
+            &catalogue,
+        ))
+    });
+    match settled {
+        Ok(Some(revision)) => crate::runtime::announce_change(app, &revision),
+        Ok(None) => {}
+        Err(error) => eprintln!("Nimble could not save the Workspace bar theme: {error}"),
+    }
+}
+
+pub(super) fn settle_theme_in_background(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || settle_theme(&app));
+}
+
 #[tauri::command]
-#[allow(clippy::too_many_arguments)] // One optional argument per change Settings sends.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn bar_settings(
     window: tauri::WebviewWindow,
+    theme: Option<String>,
+    palette: Option<PaletteChange>,
+    focus: Option<FocusChange>,
     enabled: Option<bool>,
     open_menu_bar_settings: Option<bool>,
-    display: Option<serde_json::Value>,
-    forget: Option<String>,
-    palette: Option<PaletteChange>,
-    focus_opacity: Option<FocusOpacityChange>,
     layout_notice: Option<LayoutNoticeSettings>,
-    set_default: Option<String>,
+    forget: Option<String>,
+    display: Option<DisplayChange>,
     reveal_presets_folder: Option<bool>,
 ) -> Result<Status, String> {
+    use tauri::Manager;
     if window.label() != crate::background::MAIN {
         return Err("Open Nimble Settings to change the Workspace bar.".into());
     }
-    #[cfg(target_os = "linux")]
-    if !super::window::support().shows_bar {
+    let app = window.app_handle().clone();
+    let change = Change {
+        theme,
+        palette,
+        focus,
+        enabled,
+        layout_notice,
+        forget,
+        display,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(not(target_os = "macos"))]
         let _ = open_menu_bar_settings;
-        return Ok(unavailable());
-    }
-    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-    {
-        use tauri::Manager;
-        let app = window.app_handle().clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            #[cfg(not(target_os = "macos"))]
-            let _ = open_menu_bar_settings;
-            #[cfg(target_os = "macos")]
-            if open_menu_bar_settings == Some(true) {
-                use crate::runtime::executor::{Launcher, SystemLauncher};
-                let pane = if objc2::available!(macos = 13.0) {
-                    "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension"
-                } else {
-                    "x-apple.systempreferences:com.apple.preference.dock"
-                };
-                SystemLauncher.spawn_detached("open", &[pane.into()])?;
-            }
-            let connected = super::connected_displays(&app);
-            let showing = super::registry::showing(&app);
-            let desk = super::current_desk(&app)
-                .filter(|desk| !desk.areas.is_empty())
-                .or_else(super::registry::last_desk);
-            let catalogue = bar_presets::current();
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            let ai_configured = super::ai_usage::configured(&app);
-            #[cfg(target_os = "windows")]
-            let ai_configured = false;
-            let place = |id: &str| {
-                let notched = connected
-                    .iter()
-                    .any(|(seen, _, notched)| seen == id && *notched);
-                place_of(id, notched, desk.as_ref(), &showing)
+        #[cfg(target_os = "macos")]
+        if open_menu_bar_settings == Some(true) {
+            use crate::runtime::executor::{Launcher, SystemLauncher};
+            let pane = if objc2::available!(macos = 13.0) {
+                "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension"
+            } else {
+                "x-apple.systempreferences:com.apple.preference.dock"
             };
-            if reveal_presets_folder == Some(true) {
-                let folder = app
-                    .state::<crate::runtime::RuntimeState>()
-                    .store()
-                    .folder()
-                    .to_path_buf();
-                crate::runtime::reveal_folder(&bar_presets::folder(&folder))?;
-            }
-            if enabled.is_some()
-                || set_default.is_some()
-                || display.is_some()
-                || forget.is_some()
-                || palette.is_some()
-                || focus_opacity.is_some()
-                || layout_notice.is_some()
-            {
-                let runtime = app.state::<crate::runtime::RuntimeState>();
-                let mut settings = load(&app);
-                if let Some(enabled) = enabled {
-                    settings.enabled = enabled;
-                }
-                if let Some(display) = display {
-                    let mut change: DisplayChange =
-                        serde_json::from_value(display).map_err(|e| e.to_string())?;
-                    let choice = settings.choice(&change.id, &connected);
-                    let described = describe(
-                        &choice,
-                        &settings,
-                        &catalogue,
-                        &place(&change.id),
-                        ai_configured,
-                    );
-                    change.using = Some(described.using.preset);
-                    settings.change_connected(change, &connected)?;
-                }
-                if let Some(id) = &set_default {
-                    let choice = settings.choice(id, &connected);
-                    let described =
-                        describe(&choice, &settings, &catalogue, &place(id), ai_configured);
-                    let key = settings
-                        .saved_key(id, &connected)
-                        .map_or_else(|| id.clone(), str::to_owned);
-                    settings.make_default(&key, described.kind, described.rule);
-                }
-                if let Some(id) = &forget {
-                    settings.forget(id);
-                }
-                if let Some(palette) = palette {
-                    settings.theme.palettes.choose(palette)?;
-                }
-                if let Some(change) = focus_opacity {
-                    settings.theme.focus_opacity.set(change)?;
-                }
-                if let Some(layout_notice) = layout_notice {
-                    settings.layout_notice = layout_notice;
-                }
-                let revision = runtime.set_setting(
-                    "bar",
-                    serde_json::to_value(settings).map_err(|e| e.to_string())?,
-                )?;
-                crate::runtime::announce_change(&app, &revision);
-            }
-            let saved = load(&app);
-            Ok(build_status(&StatusInputs {
-                saved: &saved,
-                connected: &connected,
-                showing: &showing,
-                desk: desk.as_ref(),
-                windows: &super::registry::windows(&app),
-                workspaces: &super::registry::workspaces(&app),
-                catalogue: &bar_presets::current(),
-                ai_configured,
-                #[cfg(target_os = "macos")]
-                menu_bar_auto_hide: menu_bar_auto_hide(),
-                #[cfg(not(target_os = "macos"))]
-                menu_bar_auto_hide: false,
-            }))
-        })
-        .await
-        .map_err(|error| error.to_string())?
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        let _ = (
-            enabled,
-            open_menu_bar_settings,
-            display,
-            forget,
-            palette,
-            focus_opacity,
-            layout_notice,
-            set_default,
-            reveal_presets_folder,
-        );
-        Ok(unavailable())
-    }
+            SystemLauncher.spawn_detached("open", &[pane.into()])?;
+        }
+        let shows_bar = super::window::support().shows_bar;
+        let connected = if shows_bar {
+            super::connected_displays(&app)
+        } else {
+            Vec::new()
+        };
+        if reveal_presets_folder == Some(true) {
+            let folder = app
+                .state::<crate::runtime::RuntimeState>()
+                .store()
+                .folder()
+                .to_path_buf();
+            crate::runtime::reveal_folder(&bar_presets::folder(&folder))?;
+        }
+        settle_theme(&app);
+        if change.asks() {
+            let mut settings = load(&app);
+            settings.accept(change, &connected, &bar_presets::current())?;
+            let revision = app.state::<crate::runtime::RuntimeState>().set_setting(
+                "bar",
+                serde_json::to_value(settings).map_err(|e| e.to_string())?,
+            )?;
+            crate::runtime::announce_change(&app, &revision);
+        }
+        let desk = shows_bar
+            .then(|| super::current_desk(&app))
+            .flatten()
+            .filter(|desk| !desk.areas.is_empty())
+            .or_else(super::registry::last_desk);
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let ai_configured = super::ai_usage::configured(&app);
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let ai_configured = false;
+        let mut status = build_status(&StatusInputs {
+            saved: &load(&app),
+            connected: &connected,
+            showing: &super::registry::showing(&app),
+            desk: desk.as_ref(),
+            windows: &super::registry::windows(&app),
+            workspaces: &super::registry::workspaces(&app),
+            catalogue: &bar_presets::current(),
+            ai_configured,
+            #[cfg(target_os = "macos")]
+            menu_bar_auto_hide: menu_bar_auto_hide(),
+            #[cfg(not(target_os = "macos"))]
+            menu_bar_auto_hide: false,
+        });
+        if !shows_bar {
+            status.kept.clear();
+        }
+        Ok(status)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 pub(super) struct StatusInputs<'a> {
@@ -1486,41 +1128,48 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
         showing,
         desk,
         windows,
-        workspaces,
         catalogue,
         ai_configured,
         menu_bar_auto_hide,
         ..
     } = *inputs;
     let top_only = desk.is_some_and(|desk| desk.top_only);
-    let summaries = preset_summaries(catalogue, top_only);
     let ids: Vec<&str> = connected
         .iter()
         .filter_map(|(id, _, _)| saved.saved_key(id, connected))
         .collect();
     let kept = saved.kept(&ids);
+    let previews = previews(inputs);
+    let theme = saved.theme.source(catalogue).id();
     let displays = connected
         .iter()
         .map(|(id, name, notched)| {
             let shown = showing.iter().find(|shown| &shown.id == id);
-            let parts = display_parts(&Inputs {
-                id,
-                connected,
-                place: place_of(id, *notched, desk, showing),
-                saved,
-                catalogue,
-                desk,
-                windows,
-                workspaces,
-                summaries: &summaries,
-                ai_configured,
-            });
+            let place = place_of(id, *notched, desk, showing);
+            let choice = saved.choice(id, connected);
+            let described = describe(&choice, saved, catalogue, &place, ai_configured);
+            let previews: BTreeMap<String, Vec<BarPreview>> = previews
+                .iter()
+                .map(|(theme, screens)| {
+                    let bars = bars_on(id, screens.iter().map(|screen| &screen.display));
+                    (theme.clone(), bars)
+                })
+                .collect();
+            let live = if saved.enabled {
+                bars_on(id, windows)
+            } else {
+                Vec::new()
+            };
+            let bars = if live.is_empty() {
+                previews.get(theme).cloned().unwrap_or_default()
+            } else {
+                live
+            };
             DisplayStatus {
                 id: id.clone(),
                 name: name.clone(),
                 notched: *notched,
-                fallback: parts
-                    .bars
+                fallback: bars
                     .first()
                     .and_then(|bar| bar.display.fallback.clone())
                     .or_else(|| shown.and_then(|shown| shown.fallback.clone())),
@@ -1528,271 +1177,136 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
                     || desk.is_some_and(|desk| {
                         desk.areas.iter().any(|area| &area.id == id && area.primary)
                     }),
-                built_in: parts.built_in,
-                size: parts.size,
-                kind: parts.described.kind,
-                zones: parts.described.zones,
-                own: parts.described.own,
-                using: parts.described.using,
-                default_choice: parts.described.default_choice,
-                what_shows: parts.described.what_shows,
-                what_shows_differs: parts.described.differs,
-                bars: parts.bars,
-                previews: parts.previews,
-                drawn_notch: !*notched && saved.choice(id, connected).drawn_notch,
+                built_in: place.built_in,
+                size: [place.size.0, place.size.1],
+                kind: described.kind,
+                zones: described.zones,
+                using: described.using,
+                what_shows: described.what_shows,
+                what_shows_differs: described.differs,
+                bars,
+                previews,
+                notch: choice.notch,
+                at_notch: described.at_notch,
+                around_notch: described.around_notch,
             }
         })
         .collect();
     Status {
+        theme: theme.to_owned(),
+        palettes: saved.theme.palettes.clone(),
+        focus: theme::gallery(catalogue)
+            .map(|source| (source.id().to_owned(), saved.theme.focus_of(&source)))
+            .collect(),
         enabled: saved.enabled,
         menu_bar_auto_hide,
         displays,
         kept,
         top_only,
-        presets: summaries,
+        presets: preset_summaries(catalogue, top_only),
         capsules: drawn_capsules(),
-        palettes: saved.theme.palettes.clone(),
-        focus_opacity: saved.theme.focus_opacity.effective(),
         layout_notice: saved.layout_notice.clone(),
         preset_problems: problems(catalogue),
-    }
-}
-
-/// What Settings reads on a system that can't show the bar.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-fn unavailable() -> Status {
-    Status {
-        enabled: false,
-        menu_bar_auto_hide: false,
-        displays: Vec::new(),
-        kept: Vec::new(),
-        top_only: false,
-        presets: Vec::new(),
-        capsules: drawn_capsules(),
-        palettes: PaletteChoices::default(),
-        focus_opacity: FocusOpacity::default().effective(),
-        layout_notice: LayoutNoticeSettings::default(),
-        preset_problems: Vec::new(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        BarSettings, Described, DisplayChange, DisplayKind, DisplaySettings, Resolved,
+        BarSettings, Change, Described, DisplayChange, DisplayKind, DisplaySettings, NotchChoice,
         WidgetSetting, bar_presets, describe, place_of, preset_summaries, resolve_display,
-        what_shows, with_ai_default,
+        style_shows, what_shows, with_ai_default,
     };
     use crate::bar::bar_presets::{Catalogue, Edge, Entry};
+    use crate::bar::geometry::Side;
     use crate::bar::styles;
     use crate::runtime::{config::ConfigStore, settings};
     use serde_json::json;
 
-    fn resolved<'a>(
+    fn resolved(
         settings: &BarSettings,
-        catalogue: &'a Catalogue,
+        catalogue: &Catalogue,
         choice: serde_json::Value,
         kind: DisplayKind,
         size: (f64, f64),
-    ) -> Resolved<'a> {
+    ) -> (String, Edge) {
         let choice: DisplaySettings = serde_json::from_value(choice).unwrap();
-        resolve_display(&choice, kind, size, &settings.rules, catalogue)
-    }
-
-    fn named(resolved: &Resolved<'_>) -> (String, Edge, bool) {
-        (
-            resolved.source.id().to_string(),
-            resolved.position,
-            resolved.explicit,
-        )
+        let used = resolve_display(&choice, kind, size, settings, catalogue);
+        (used.source.id().to_string(), used.position)
     }
 
     const EXTERNAL: (DisplayKind, (f64, f64)) = (DisplayKind::External, (3840.0, 2160.0));
 
-    fn upgraded(saved: serde_json::Value) -> BarSettings {
-        serde_json::from_value::<BarSettings>(saved)
-            .unwrap()
-            .upgraded()
-    }
-
-    fn widget(id: &str, enabled: bool) -> serde_json::Value {
-        json!({ "id": id, "enabled": enabled })
+    fn saved(value: serde_json::Value) -> BarSettings {
+        serde_json::from_value(value).unwrap()
     }
 
     #[test]
-    fn a_layout_saved_on_main_becomes_monolith_on_the_same_side_with_its_capsules() {
-        let capsules = vec![widget("cpu", false), widget("clock", true)];
-        let saved = upgraded(json!({
-            "displays": {
-                "top": { "layout": "full", "widgets": capsules },
-                "wing": { "layout": "centre-wing" },
-                "left": { "layout": "rail-left" },
-                "right": { "layout": "rail-right" },
-                "auto": { "layout": "auto", "widgets": capsules },
-            }
-        }));
-        let choice = |id: &str| {
-            let display = &saved.displays[id];
-            (
-                display.preset.as_deref(),
-                display.position.as_deref(),
-                display.layout.as_str(),
-            )
-        };
-        assert_eq!(choice("top"), (Some("monolith"), Some("top"), ""));
-        assert_eq!(choice("wing"), (Some("monolith"), Some("top"), ""));
-        assert_eq!(choice("left"), (Some("monolith"), Some("left"), ""));
-        assert_eq!(choice("right"), (Some("monolith"), Some("right"), ""));
-        assert_eq!(choice("auto"), (None, None, ""), "no layout, no choice");
-        for id in ["top", "auto"] {
-            let display = &saved.displays[id];
-            assert!(display.widgets.is_empty(), "{id}");
-            assert_eq!(
-                serde_json::to_value(display.widgets_for("monolith")).unwrap(),
-                json!(capsules),
-                "{id} keeps the capsules it arranged for Nimble"
-            );
-        }
-        let written = serde_json::to_value(&saved).unwrap();
-        for gone in ["layout", "widgets"] {
-            assert!(written["displays"]["top"].get(gone).is_none(), "{gone}");
-        }
-    }
-
-    #[test]
-    fn a_retired_preset_becomes_its_theme_and_keeps_the_position_and_capsules() {
-        let mine = vec![widget("ai", true), widget("cpu", false)];
-        let others = vec![widget("clock", false)];
-        let saved = upgraded(json!({
-            "rules": {
-                "notched": "nimble",
-                "builtin": "rail:left",
-                "external": "strip:bottom",
-                "ultrawide": "studio"
-            },
-            "displays": {
-                "card": { "preset": "card", "position": "bottom", "shows": { "card": mine } },
-                "rail": { "preset": "rail", "shows": { "rail": mine, "islands": others } },
-                "outer": { "preset": "outer-rail", "position": "right" },
-                "strip": { "preset": "strip", "shows": { "strip": mine, "ember": others } },
-                "pill": { "preset": "centre-pill", "shows": { "pill": mine } },
-                "kept": { "preset": "ember", "position": "left", "shows": { "ember": others } },
-                "follows": { "shows": { "strip": mine } },
-            }
-        }));
-        assert_eq!(
-            [
-                saved.rules.notched.as_str(),
-                &saved.rules.builtin,
-                &saved.rules.external,
-                &saved.rules.ultrawide
-            ],
-            ["monolith", "monolith:left", "ember:bottom", "studio"],
-            "a rule naming a file stays"
-        );
-        let choice = |id: &str| {
-            let display = &saved.displays[id];
-            (display.preset.as_deref(), display.position.as_deref())
-        };
-        assert_eq!(choice("card"), (Some("monolith"), Some("bottom")));
-        assert_eq!(
-            choice("rail"),
-            (Some("monolith"), Some("outer")),
-            "Rail stood on the outer side unless the display chose one"
-        );
-        assert_eq!(choice("outer"), (Some("monolith"), Some("right")));
-        assert_eq!(choice("strip"), (Some("ember"), None));
-        assert_eq!(choice("pill"), (Some("monolith"), None));
-        assert_eq!(choice("kept"), (Some("ember"), Some("left")));
-        let shows = |id: &str| serde_json::to_value(&saved.displays[id].shows).unwrap();
-        assert_eq!(shows("card"), json!({ "monolith": mine }));
-        assert_eq!(
-            shows("rail"),
-            json!({ "monolith": mine }),
-            "the list of the preset in use wins"
-        );
-        assert_eq!(
-            shows("strip"),
-            json!({ "ember": others }),
-            "a theme's own list is never replaced"
-        );
-        assert_eq!(shows("pill"), json!({ "monolith": mine }));
-        assert_eq!(
-            shows("follows"),
-            json!({ "ember": mine }),
-            "a display that follows a rule keeps that preset's capsules"
-        );
-        assert_eq!(upgraded(json!({})), BarSettings::default());
-        assert_eq!(
-            saved.clone().upgraded(),
-            saved,
-            "upgrading twice changes nothing"
-        );
-    }
-
-    #[test]
-    fn every_display_kind_defaults_to_monolith_at_the_top() {
-        let rules = bar_presets::Rules::default();
-        for rule in [
-            &rules.notched,
-            &rules.builtin,
-            &rules.external,
-            &rules.ultrawide,
-        ] {
-            assert_eq!(rule, "monolith");
-        }
-    }
-
-    #[test]
-    fn a_display_without_a_choice_follows_the_default_for_its_kind() {
-        let mut bar = BarSettings::default();
+    fn every_display_shows_the_one_theme_and_only_its_side_differs() {
         let catalogue = Catalogue::default();
-        for (choice, kind, size) in [
-            (json!({"layout": "auto"}), EXTERNAL.0, EXTERNAL.1),
-            (json!({}), DisplayKind::External, (5120.0, 1440.0)),
-            (
-                json!({"layout": "bottom"}),
-                DisplayKind::BuiltIn,
-                (1920.0, 1200.0),
-            ),
-            (json!({}), DisplayKind::NotchedBuiltIn, (1512.0, 982.0)),
+        let (kind, size) = EXTERNAL;
+        let pick = |bar: &BarSettings, choice| resolved(bar, &catalogue, choice, kind, size);
+        let mut bar = BarSettings::default();
+        assert_eq!(pick(&bar, json!({})), ("monolith".into(), Edge::Top));
+        bar.theme.id = "ember".into();
+        for (choice, edge) in [
+            (json!({}), Edge::Top),
+            (json!({ "position": "outer" }), Edge::Outer),
+            (json!({ "position": " Right " }), Edge::Right),
+            (json!({ "position": "sideways" }), Edge::Top),
+            (json!({ "position": 3 }), Edge::Top),
         ] {
-            let used = resolved(&bar, &catalogue, choice.clone(), kind, size);
             assert_eq!(
-                named(&used),
-                ("monolith".into(), Edge::Top, false),
+                pick(&bar, choice.clone()),
+                ("ember".into(), edge),
                 "{choice}"
             );
         }
-        bar.rules.external = "outer-rail".into();
-        bar.rules.ultrawide = "islands".into();
-        let (kind, size) = EXTERNAL;
-        let external = resolved(&bar, &catalogue, json!({}), kind, size);
+        bar.theme.id = "deleted".into();
         assert_eq!(
-            named(&external),
-            ("monolith".into(), Edge::Outer, false),
-            "a rule that names a retired preset draws its theme before settings upgrade"
+            pick(&bar, json!({ "position": "left" })),
+            ("monolith".into(), Edge::Left),
+            "a theme file that is gone gives way to Monolith"
         );
-        let wide = resolved(&bar, &catalogue, json!({}), kind, (5120.0, 1440.0));
-        assert_eq!(named(&wide), ("monolith".into(), Edge::Top, false));
-        bar.rules.ultrawide = "neon".into();
-        let wide = resolved(&bar, &catalogue, json!({}), kind, (5120.0, 1440.0));
-        assert_eq!(
-            named(&wide),
-            ("monolith".into(), Edge::Outer, false),
-            "an unknown preset falls through to the external rule"
-        );
-        bar.rules.external = "ember:bottom".into();
-        let ember = resolved(&bar, &catalogue, json!({}), kind, size);
-        assert_eq!(named(&ember), ("ember".into(), Edge::Bottom, false));
-        bar.rules.external = "deleted".into();
-        let missing = resolved(&bar, &catalogue, json!({}), kind, size);
-        assert_eq!(named(&missing), ("monolith".into(), Edge::Top, false));
     }
 
     #[test]
-    fn a_chosen_preset_and_position_win_and_old_ids_are_read_as_aliases() {
-        let bar = BarSettings::default();
+    fn a_side_an_earlier_build_gave_a_kind_of_display_still_places_its_bar() {
+        let mut bar = saved(json!({
+            "theme": { "id": "monolith" },
+            "rules": { "external": "ember:bottom", "ultrawide": "outer-rail", "notched": 4 }
+        }));
+        let catalogue = Catalogue::default();
+        let (external, size) = EXTERNAL;
+        let edge =
+            |bar: &BarSettings, choice, kind, size| resolved(bar, &catalogue, choice, kind, size).1;
+        assert_eq!(edge(&bar, json!({}), external, size), Edge::Bottom);
+        assert_eq!(
+            edge(&bar, json!({ "position": "left" }), external, size),
+            Edge::Left,
+            "the display's own side wins"
+        );
+        let wide = (5120.0, 1440.0);
+        assert_eq!(edge(&bar, json!({}), external, wide), Edge::Outer);
+        assert_eq!(
+            edge(
+                &bar,
+                json!({}),
+                DisplayKind::NotchedBuiltIn,
+                (1512.0, 982.0)
+            ),
+            Edge::Top
+        );
+        bar.rules.ultrawide = "deleted".into();
+        assert_eq!(
+            edge(&bar, json!({}), external, wide),
+            Edge::Bottom,
+            "a rule Nimble cannot use gives way to the external one"
+        );
+    }
+
+    #[test]
+    fn a_theme_file_keeps_its_own_side() {
         let catalogue = Catalogue {
             presets: vec![Entry {
                 id: "studio".into(),
@@ -1806,149 +1320,12 @@ mod tests {
             }],
             problems: Vec::new(),
         };
+        let bar = saved(json!({ "theme": { "id": "studio" } }));
         let (kind, size) = EXTERNAL;
-        let pick = |choice| named(&resolved(&bar, &catalogue, choice, kind, size));
         assert_eq!(
-            pick(json!({"preset": "ember", "position": "right"})),
-            ("ember".into(), Edge::Right, true)
+            resolved(&bar, &catalogue, json!({ "position": "top" }), kind, size),
+            ("studio".into(), Edge::Bottom)
         );
-        assert_eq!(
-            pick(json!({"preset": "monolith", "position": "outer"})),
-            ("monolith".into(), Edge::Outer, true)
-        );
-        assert_eq!(
-            pick(json!({"preset": "ember", "position": "sideways"})),
-            ("ember".into(), Edge::Top, true),
-            "an unknown position gives the theme's default"
-        );
-        assert_eq!(
-            pick(json!({"preset": "outer-rail"})),
-            ("monolith".into(), Edge::Outer, true)
-        );
-        assert_eq!(
-            pick(json!({"preset": "left-rail", "position": "right"})),
-            ("monolith".into(), Edge::Right, true)
-        );
-        assert_eq!(
-            pick(json!({"preset": "strip", "position": "bottom"})),
-            ("ember".into(), Edge::Bottom, true)
-        );
-        assert_eq!(
-            pick(json!({"preset": "bottom-bar"})),
-            ("ember".into(), Edge::Bottom, true)
-        );
-        assert_eq!(
-            pick(json!({"preset": "studio", "position": "top"})),
-            ("studio".into(), Edge::Bottom, true),
-            "a file sets its own position"
-        );
-        assert_eq!(
-            pick(json!({"preset": "neon", "layout": ""})),
-            ("monolith".into(), Edge::Top, false),
-            "a preset that does not exist follows the default"
-        );
-    }
-
-    #[test]
-    fn a_file_saved_by_an_earlier_build_still_loads_and_keeps_the_bar_on() {
-        let folder = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(folder.path());
-        settings::save(
-            &store,
-            "bar",
-            json!({
-                "enabled": true,
-                "shared": {
-                    "aiUsage": { "intervalMinutes": 2, "display": "lowest" },
-                    "clock": { "seconds": true }
-                },
-                "rules": { "external": "outer-rail", "ultrawide": "islands" },
-                "displays": {
-                    "built-in": {
-                        "layout": "capsules",
-                        "builtIn": true,
-                        "kind": "notched",
-                        "used": ["strip", "outer-rail"],
-                        "position": 3
-                    },
-                    "dell": {
-                        "preset": "outer-rail",
-                        "kind": "external",
-                        "used": ["outer-rail"]
-                    }
-                }
-            }),
-        )
-        .unwrap();
-        let value = settings::resolve(&store, "bar").unwrap();
-        assert!(settings::check_settings(&json!({ "bar": value.clone() })).is_ok());
-        let loaded = serde_json::from_value::<BarSettings>(value)
-            .unwrap()
-            .upgraded();
-        assert!(loaded.enabled);
-        assert_eq!(loaded.displays["built-in"].layout, "");
-        assert_eq!(
-            loaded.displays["built-in"].preset.as_deref(),
-            Some("monolith")
-        );
-        assert_eq!(loaded.rules.external, "monolith:outer");
-        assert_eq!(loaded.rules.ultrawide, "monolith");
-        let catalogue = Catalogue::default();
-        let (kind, size) = EXTERNAL;
-        let dell = resolve_display(
-            &loaded.displays["dell"],
-            kind,
-            size,
-            &loaded.rules,
-            &catalogue,
-        );
-        assert_eq!(named(&dell), ("monolith".into(), Edge::Outer, true));
-        let saved = serde_json::to_value(&loaded).unwrap();
-        assert!(saved.get("shared").is_none(), "shared settings are dropped");
-        for gone in ["builtIn", "kind", "used", "layout"] {
-            assert!(saved["displays"]["built-in"].get(gone).is_none(), "{gone}");
-        }
-        assert!(
-            settings::check_settings(&json!({ "bar": saved })).is_ok(),
-            "the upgraded settings save"
-        );
-    }
-
-    #[test]
-    fn choosing_a_preset_replaces_the_position_and_the_default_clears_it_but_keeps_capsules() {
-        let mut bar = BarSettings::default();
-        let catalogue = Catalogue::default();
-        bar.change(DisplayChange {
-            id: "dell".into(),
-            widgets: Some(vec![WidgetSetting {
-                id: "cpu".into(),
-                enabled: false,
-                zone: None,
-            }]),
-            ..DisplayChange::default()
-        });
-        bar.displays.get_mut("dell").unwrap().position = Some("right".into());
-        bar.change(DisplayChange {
-            id: "dell".into(),
-            preset: Some("ember".into()),
-            ..DisplayChange::default()
-        });
-        let dell = &bar.displays["dell"];
-        assert_eq!(dell.preset.as_deref(), Some("ember"));
-        assert_eq!(dell.position, None);
-        let (kind, size) = EXTERNAL;
-        let used = resolve_display(dell, kind, size, &bar.rules, &catalogue);
-        assert_eq!(named(&used), ("ember".into(), Edge::Top, true));
-        bar.change(DisplayChange {
-            id: "dell".into(),
-            preset: Some(String::new()),
-            ..DisplayChange::default()
-        });
-        let dell = &bar.displays["dell"];
-        assert_eq!(dell.preset, None);
-        assert_eq!(dell.widgets_for("monolith").len(), 1, "What shows stays");
-        let used = resolve_display(dell, kind, size, &bar.rules, &catalogue);
-        assert_eq!(named(&used), ("monolith".into(), Edge::Top, false));
     }
 
     #[test]
@@ -2007,15 +1384,12 @@ mod tests {
     }
 
     fn owner_bar() -> BarSettings {
-        serde_json::from_value(json!({
+        saved(json!({
             "enabled": true,
-            "preset": "",
+            "theme": { "id": "monolith" },
             "displays": {
                 MACBOOK: {
-                    "layout": "capsules",
                     "name": "Built-in Retina Display",
-                    "builtIn": true,
-                    "kind": "notched",
                     "widgets": [
                         { "enabled": true, "id": "cpu" },
                         { "enabled": true, "id": "workspaces" },
@@ -2027,11 +1401,9 @@ mod tests {
                         { "enabled": true, "id": "clock" }
                     ]
                 },
-                HISENSE: { "layout": "auto", "widgets": [], "name": "HISENSE" }
+                HISENSE: { "name": "HISENSE" }
             }
         }))
-        .map(BarSettings::upgraded)
-        .unwrap()
     }
 
     const MACBOOK: &str = "37D8832A-2D66-02CA-B9F7-8F30A301B230";
@@ -2090,14 +1462,12 @@ mod tests {
         let desk = owner_desk();
         let macbook = described(&bar, MACBOOK, &desk);
         assert_eq!(
-            serde_json::to_value(&macbook.own).unwrap(),
-            json!({ "preset": "monolith", "position": "top" })
-        );
-        assert_eq!(
             serde_json::to_value(&macbook.using).unwrap(),
-            json!({ "preset": "monolith", "position": "top", "side": "top", "explicit": true })
+            json!({ "position": "top", "side": "top" })
         );
         assert_eq!(macbook.kind, "notched");
+        assert!(macbook.at_notch);
+        assert_eq!(macbook.around_notch, ["workspaces"]);
         let order: Vec<_> = macbook
             .what_shows
             .iter()
@@ -2129,15 +1499,8 @@ mod tests {
             "no middle under the camera"
         );
         let hisense = described(&bar, HISENSE, &desk);
-        assert_eq!(hisense.own, None);
-        assert_eq!(
-            serde_json::to_value(&hisense.using).unwrap(),
-            json!({ "preset": "monolith", "position": "top", "side": "top", "explicit": false })
-        );
-        assert_eq!(
-            serde_json::to_value(&hisense.default_choice).unwrap(),
-            json!({ "preset": "monolith", "position": "top" })
-        );
+        assert!(!hisense.at_notch);
+        assert!(hisense.around_notch.is_empty());
         assert_eq!(hisense.kind, "external");
         assert!(!hisense.differs);
         let zones: Vec<_> = hisense
@@ -2167,7 +1530,7 @@ mod tests {
         let hisense = described(&bar, HISENSE, &desk);
         assert_eq!(zone_of(&hisense, "workspaces"), Some(styles::Zone::Centre));
         let display = bar.displays.entry(HISENSE.into()).or_default();
-        display.drawn_notch = true;
+        display.notch = NotchChoice::Notch;
         let hisense = described(&bar, HISENSE, &desk);
         assert_eq!(hisense.zones, [styles::Zone::Start, styles::Zone::End]);
         assert_eq!(
@@ -2175,9 +1538,11 @@ mod tests {
             Some(styles::Zone::End),
             "listed beside the notch, as on the MacBook"
         );
+        assert!(hisense.at_notch);
         bar.displays.get_mut(HISENSE).unwrap().position = Some("bottom".into());
-        bar.displays.get_mut(HISENSE).unwrap().preset = Some("ember".into());
+        bar.theme.id = "ember".into();
         let hisense = described(&bar, HISENSE, &desk);
+        assert!(!hisense.at_notch);
         assert_eq!(
             hisense.zones,
             styles::ZONES,
@@ -2244,14 +1609,8 @@ mod tests {
             .collect()
     }
 
-    /// Moves capsules in the list of the preset the display chose.
     fn moved(bar: &mut BarSettings, id: &str, moves: &[(&str, styles::Zone)]) {
-        let display = bar.displays.entry(id.into()).or_default();
-        let preset = display
-            .preset
-            .clone()
-            .unwrap_or_else(|| styles::DEFAULT.into());
-        let list = display.shows.entry(preset).or_default();
+        let list = &mut bar.displays.entry(id.into()).or_default().widgets;
         for (capsule, zone) in moves {
             if let Some(widget) = list.iter_mut().find(|w| w.id == *capsule) {
                 widget.zone = Some(*zone);
@@ -2270,7 +1629,7 @@ mod tests {
         use styles::Zone::{Centre, End, Start};
         let mut bar = owner_bar();
         let desk = owner_desk();
-        for (preset, position, macbook_zones, hisense_zones) in [
+        for (theme, position, macbook_zones, hisense_zones) in [
             (
                 "monolith",
                 "top",
@@ -2291,14 +1650,14 @@ mod tests {
                 vec![Start, Centre, End],
             ),
         ] {
+            bar.theme.id = theme.into();
             for (id, wanted) in [(MACBOOK, &macbook_zones), (HISENSE, &hisense_zones)] {
                 let display = bar.displays.entry(id.into()).or_default();
-                display.preset = Some(preset.into());
                 display.position = Some(position.into());
                 let described = described(&bar, id, &desk);
-                assert_eq!(&described.zones, wanted, "{preset} {position} on {id}");
+                assert_eq!(&described.zones, wanted, "{theme} {position} on {id}");
                 for (capsule, _, zones) in zones_of(&described) {
-                    assert_eq!(&zones, wanted, "{preset} {capsule} on {id}");
+                    assert_eq!(&zones, wanted, "{theme} {capsule} on {id}");
                 }
             }
         }
@@ -2335,142 +1694,152 @@ mod tests {
     }
 
     #[test]
-    fn choosing_a_position_on_a_display_that_follows_the_default_gives_it_its_own_choice() {
-        let mut bar = owner_bar();
-        let connected = [(HISENSE.to_string(), "HISENSE".to_string(), false)];
-        let change: DisplayChange = serde_json::from_value(json!({
-            "id": HISENSE, "position": "left"
-        }))
+    fn a_theme_with_one_column_lists_and_places_every_widget_there() {
+        let spine = styles::spine();
+        let widgets: Vec<WidgetSetting> = serde_json::from_value(json!([
+            { "id": "clock", "enabled": true, "zone": "end" },
+            { "id": "cpu", "enabled": true },
+            { "id": "battery", "enabled": false, "zone": "start" }
+        ]))
         .unwrap();
-        bar.change_connected(
-            DisplayChange {
-                using: Some("monolith".into()),
-                ..change
-            },
-            &connected,
-        )
-        .unwrap();
-        let hisense = &bar.displays[HISENSE];
-        assert_eq!(hisense.preset.as_deref(), Some("monolith"));
-        assert_eq!(hisense.position.as_deref(), Some("left"));
-        let sideways: DisplayChange =
-            serde_json::from_value(json!({ "id": HISENSE, "position": "sideways" })).unwrap();
-        assert!(bar.change_connected(sideways, &connected).is_err());
-        let ember: DisplayChange = serde_json::from_value(
-            json!({ "id": HISENSE, "preset": "ember", "position": "right" }),
-        )
-        .unwrap();
-        bar.change_connected(ember, &connected).unwrap();
-        assert_eq!(bar.displays[HISENSE].preset.as_deref(), Some("ember"));
-        assert_eq!(bar.displays[HISENSE].position.as_deref(), Some("right"));
-    }
-
-    #[test]
-    fn resetting_capsules_clears_the_display_s_list() {
-        let mut bar = owner_bar();
-        let reset: DisplayChange =
-            serde_json::from_value(json!({ "id": MACBOOK, "resetWidgets": true })).unwrap();
-        bar.change(reset);
-        assert!(bar.displays[MACBOOK].widgets_for("monolith").is_empty());
-        assert_eq!(
-            bar.displays[MACBOOK].preset.as_deref(),
-            Some("monolith"),
-            "the choice stays"
-        );
-    }
-
-    fn ask(bar: &mut BarSettings, using: &str, request: serde_json::Value) {
-        let mut change: DisplayChange = serde_json::from_value(request).unwrap();
-        change.using = Some(using.into());
-        bar.change(change);
-    }
-
-    #[test]
-    fn each_preset_keeps_its_own_arrangement_when_the_display_tries_another() {
-        let mut bar = owner_bar();
-        let monolith = bar.displays[MACBOOK].widgets_for("monolith").to_vec();
-        assert!(!monolith.is_empty());
-        ask(
-            &mut bar,
-            "monolith",
-            json!({ "id": MACBOOK, "preset": "ember" }),
-        );
-        assert_eq!(
-            bar.displays[MACBOOK].widgets_for("monolith"),
-            monolith,
-            "choosing touches no list"
-        );
-        ask(
-            &mut bar,
-            "ember",
-            json!({ "id": MACBOOK, "widgets": [{ "id": "clock", "enabled": true, "zone": "start" }] }),
-        );
-        assert_eq!(bar.displays[MACBOOK].widgets_for("monolith"), monolith);
-        ask(
-            &mut bar,
-            "ember",
-            json!({ "id": MACBOOK, "preset": "monolith" }),
-        );
-        ask(
-            &mut bar,
-            "monolith",
-            json!({ "id": MACBOOK, "preset": "ember" }),
-        );
-        let display = &bar.displays[MACBOOK];
-        assert_eq!(display.widgets_for("monolith"), monolith);
-        assert_eq!(
-            serde_json::to_value(display.widgets_for("ember")).unwrap(),
-            json!([{ "id": "clock", "enabled": true, "zone": "start" }])
-        );
-        let ember = described(&bar, MACBOOK, &owner_desk());
-        assert_eq!(ember.using.preset, "ember");
-        let clock = ember
-            .what_shows
-            .iter()
-            .find(|shown| shown.id == "clock")
-            .unwrap();
-        assert_eq!(clock.zone, styles::Zone::Start);
-        assert!(ember.differs);
-        ask(
-            &mut bar,
-            "ember",
-            json!({ "id": MACBOOK, "resetWidgets": true }),
-        );
-        assert!(bar.displays[MACBOOK].widgets_for("ember").is_empty());
-        assert_eq!(
-            bar.displays[MACBOOK].widgets_for("monolith"),
-            monolith,
-            "reset clears only Ember's list"
-        );
-    }
-
-    #[test]
-    fn a_shows_table_nimble_cannot_read_loads_and_keeps_the_bar_on() {
-        for shows in [
-            json!("pill"),
-            json!(7),
-            json!({ "nonsense": [{ "id": "clock" }], "ember": 3, "monolith": [{ "id": "cpu", "enabled": "no" }, { "id": "clock", "zone": "end" }] }),
-        ] {
-            let loaded: BarSettings = serde_json::from_value(json!({
-                "enabled": true,
-                "displays": { "d": { "preset": "ember", "shows": shows } }
-            }))
-            .unwrap();
-            assert!(loaded.enabled);
-            assert!(loaded.displays["d"].widgets_for("ember").is_empty());
+        for at_notch in [false, true] {
+            let shows = style_shows(&widgets, &spine, false, (Edge::Left, Side::Left, at_notch));
+            assert_eq!(shows.len(), styles::drawn(&styles::CAPSULES).len());
+            for shown in shows {
+                assert_eq!(shown.zones, [styles::Zone::Centre], "{}", shown.id);
+                assert_eq!(shown.zone, styles::Zone::Centre, "{}", shown.id);
+            }
         }
-        let loaded: BarSettings = serde_json::from_value(json!({
-            "displays": { "d": { "shows": { "monolith": [{ "id": "cpu", "enabled": "no" }, { "id": "clock", "zone": "end" }] } } }
-        }))
-        .unwrap();
+    }
+
+    fn connected() -> [(String, String, bool); 2] {
+        [
+            (MACBOOK.into(), "Built-in Retina Display".into(), true),
+            (HISENSE.into(), "HISENSE".into(), false),
+        ]
+    }
+
+    fn send(bar: &mut BarSettings, request: serde_json::Value) -> Result<(), String> {
+        let change: DisplayChange = serde_json::from_value(request).unwrap();
+        bar.change_connected(change, &connected())
+    }
+
+    #[test]
+    fn the_page_places_a_bar_on_any_side_and_a_side_nimble_lacks_is_refused() {
+        let mut bar = owner_bar();
+        send(&mut bar, json!({ "id": HISENSE, "position": "left" })).unwrap();
+        assert_eq!(bar.displays[HISENSE].position.as_deref(), Some("left"));
+        assert_eq!(described(&bar, HISENSE, &owner_desk()).using.side, "left");
+        let before = bar.clone();
         assert_eq!(
-            serde_json::to_value(loaded.displays["d"].widgets_for("monolith")).unwrap(),
-            json!([{ "id": "clock", "enabled": true, "zone": "end" }])
+            send(&mut bar, json!({ "id": HISENSE, "position": "sideways" })).unwrap_err(),
+            "Choose top, bottom, left, right or outer side."
         );
+        assert_eq!(bar, before);
+    }
+
+    #[test]
+    fn a_change_of_theme_palette_and_focus_is_saved_once_and_a_wrong_one_changes_nothing() {
+        let change = |value: serde_json::Value| Change {
+            theme: value["theme"].as_str().map(str::to_owned),
+            palette: serde_json::from_value(value["palette"].clone()).ok(),
+            focus: serde_json::from_value(value["focus"].clone()).ok(),
+            enabled: value["enabled"].as_bool(),
+            ..Change::default()
+        };
+        let catalogue = Catalogue::default();
+        let mut bar = owner_bar();
+        assert!(!change(json!({})).asks());
+        let request = change(json!({
+            "theme": "ember",
+            "palette": { "theme": "ember", "name": "Garnet" },
+            "focus": { "theme": "ember", "overrides": { "opacity": 40, "color": "theme" } },
+            "enabled": false
+        }));
+        assert!(request.asks());
+        bar.accept(request, &connected(), &catalogue).unwrap();
+        let written = serde_json::to_value(&bar).unwrap();
         assert_eq!(
-            serde_json::to_value(&loaded.displays["d"]).unwrap(),
-            json!({ "shows": { "monolith": [{ "id": "clock", "enabled": true, "zone": "end" }] } })
+            written["theme"],
+            json!({
+                "id": "ember",
+                "palettes": { "ember": "Garnet" },
+                "focus": { "ember": { "opacity": 40 } }
+            })
         );
+        assert_eq!(written["enabled"], false);
+        assert_eq!(
+            bar.accept(
+                change(json!({ "theme": "folio" })),
+                &connected(),
+                &catalogue
+            )
+            .unwrap_err(),
+            "Nimble can’t find that theme."
+        );
+        assert_eq!(serde_json::to_value(&bar).unwrap(), written);
+    }
+
+    #[test]
+    fn resetting_widgets_clears_the_display_s_list_and_keeps_its_side() {
+        let mut bar = owner_bar();
+        send(&mut bar, json!({ "id": MACBOOK, "position": "bottom" })).unwrap();
+        send(&mut bar, json!({ "id": MACBOOK, "resetWidgets": true })).unwrap();
+        assert!(bar.displays[MACBOOK].widgets.is_empty());
+        assert_eq!(bar.displays[MACBOOK].position.as_deref(), Some("bottom"));
+    }
+
+    #[test]
+    fn a_saved_zone_is_reported_even_where_the_notch_moves_the_widget() {
+        let mut bar = owner_bar();
+        let list = json!([
+            { "id": "clock", "enabled": true, "zone": "centre" },
+            { "id": "battery", "enabled": true }
+        ]);
+        send(&mut bar, json!({ "id": MACBOOK, "widgets": list })).unwrap();
+        let macbook = described(&bar, MACBOOK, &owner_desk());
+        let of = |id: &str| macbook.what_shows.iter().find(|shown| shown.id == id);
+        let clock = of("clock").unwrap();
+        assert_eq!(
+            clock.zone,
+            styles::Zone::End,
+            "nothing sits under the notch"
+        );
+        assert_eq!(clock.saved, Some(styles::Zone::Centre));
+        assert_eq!(of("battery").unwrap().saved, None);
+    }
+
+    #[test]
+    fn a_display_s_widgets_stay_with_it_when_the_theme_changes() {
+        let mut bar = owner_bar();
+        let list = json!([{ "id": "clock", "enabled": true, "zone": "start" }]);
+        send(&mut bar, json!({ "id": MACBOOK, "widgets": list })).unwrap();
+        for theme in ["monolith", "ember"] {
+            bar.theme.id = theme.into();
+            let macbook = described(&bar, MACBOOK, &owner_desk());
+            let clock = macbook.what_shows.iter().find(|shown| shown.id == "clock");
+            assert_eq!(clock.unwrap().zone, styles::Zone::Start, "{theme}");
+            assert!(macbook.differs, "{theme}");
+        }
+        assert_eq!(
+            serde_json::to_value(&bar.displays[MACBOOK].widgets).unwrap(),
+            list
+        );
+        assert!(bar.displays[HISENSE].widgets.is_empty());
+    }
+
+    #[test]
+    fn a_widget_list_nimble_cannot_read_keeps_the_rest_and_the_bar_on() {
+        let list = json!([{ "id": "cpu", "enabled": "no" }, 7, { "id": "clock", "zone": "end" }]);
+        for (widgets, kept) in [(json!("pill"), 0), (json!({}), 0), (list, 1)] {
+            let loaded = saved(json!({
+                "enabled": true,
+                "displays": { "d": { "widgets": widgets, "notch": "wide" } }
+            }));
+            assert!(loaded.enabled);
+            assert_eq!(loaded.displays["d"].widgets.len(), kept);
+            assert_eq!(loaded.displays["d"].notch, NotchChoice::Automatic);
+        }
     }
 
     #[test]
@@ -2487,7 +1856,7 @@ mod tests {
         .unwrap();
         bar.change(save);
         assert_eq!(
-            serde_json::to_value(bar.displays[MACBOOK].widgets_for("monolith")).unwrap(),
+            serde_json::to_value(&bar.displays[MACBOOK].widgets).unwrap(),
             json!([
                 { "id": "clock", "enabled": true, "zone": "start" },
                 { "id": "frontApp", "enabled": true },
@@ -2497,110 +1866,81 @@ mod tests {
         let reset: DisplayChange =
             serde_json::from_value(json!({ "id": MACBOOK, "resetWidgets": true })).unwrap();
         bar.change(reset);
-        assert!(bar.displays[MACBOOK].widgets_for("monolith").is_empty());
+        assert!(bar.displays[MACBOOK].widgets.is_empty());
     }
 
     #[test]
-    fn a_display_without_a_notch_saves_a_drawn_one_and_a_notched_display_refuses_it() {
+    fn each_display_saves_its_notch_choice_and_automatic_is_saved_as_no_choice() {
         let mut bar = owner_bar();
         let desk = owner_desk();
-        let connected: Vec<_> = desk
-            .areas
-            .iter()
-            .map(|area| (area.id.clone(), area.name.clone(), area.notch_height > 0.0))
-            .collect();
-        let send = |bar: &mut BarSettings, request: serde_json::Value| {
-            let change: DisplayChange = serde_json::from_value(request).unwrap();
-            bar.change_connected(change, &connected)
-        };
-        send(&mut bar, json!({ "id": HISENSE, "drawnNotch": true })).unwrap();
-        assert!(bar.displays[HISENSE].drawn_notch);
-        assert_eq!(bar.displays[HISENSE].preset, None, "the choice stays");
-        let saved = serde_json::to_value(&bar).unwrap();
-        assert_eq!(saved["displays"][HISENSE]["drawnNotch"], true);
-        assert!(saved["displays"][MACBOOK].get("drawnNotch").is_none());
-        assert!(send(&mut bar, json!({ "id": MACBOOK, "drawnNotch": true })).is_err());
-        assert!(!bar.displays[MACBOOK].drawn_notch);
-        send(&mut bar, json!({ "id": HISENSE, "drawnNotch": false })).unwrap();
-        assert!(!bar.displays[HISENSE].drawn_notch);
-        let loaded: BarSettings = serde_json::from_value(json!({
-            "enabled": true,
-            "displays": { "d": { "drawnNotch": "yes" } }
-        }))
-        .unwrap();
+        for (id, choice, at_notch) in [
+            (HISENSE, "notch", true),
+            (HISENSE, "none", false),
+            (HISENSE, "automatic", false),
+            (MACBOOK, "notch", true),
+            (MACBOOK, "none", false),
+            (MACBOOK, "automatic", true),
+        ] {
+            send(&mut bar, json!({ "id": id, "notch": choice })).unwrap();
+            assert_eq!(
+                described(&bar, id, &desk).at_notch,
+                at_notch,
+                "{id} {choice}"
+            );
+            let saved = serde_json::to_value(&bar).unwrap();
+            let wanted = (choice != "automatic").then(|| json!(choice));
+            assert_eq!(saved["displays"][id].get("notch"), wanted.as_ref(), "{id}");
+        }
         assert!(
-            loaded.enabled,
-            "a hand-edited flag that is not true or false"
+            serde_json::from_value::<DisplayChange>(json!({ "id": "d", "notch": "wide" })).is_err()
         );
-        assert!(!loaded.displays["d"].drawn_notch);
     }
 
     #[test]
-    fn the_page_reads_each_theme_s_focus_opacity_and_each_display_s_drawn_notch() {
+    fn a_notch_turned_off_lists_the_widgets_as_on_a_plain_display() {
         let mut bar = owner_bar();
-        bar.displays.entry(HISENSE.into()).or_default().drawn_notch = true;
-        bar.displays.get_mut(MACBOOK).unwrap().drawn_notch = true;
+        send(&mut bar, json!({ "id": MACBOOK, "notch": "none" })).unwrap();
         let status = owner_status(&bar);
-        assert_eq!(
-            status["focusOpacity"],
-            json!({ "monolith": 90, "ember": 55 })
-        );
-        assert_eq!(status["displays"][0]["drawnNotch"], false, "a real notch");
-        assert_eq!(status["displays"][1]["drawnNotch"], true);
-        let hisense = &status["displays"][1]["bars"][0]["display"];
-        assert_eq!(hisense["drawnNotch"], true);
-        assert_eq!(hisense["notchWidth"], 185.0);
-        bar.theme
-            .focus_opacity
-            .set(serde_json::from_value(json!({ "skin": "ember", "opacity": 40 })).unwrap())
-            .unwrap();
-        assert_eq!(
-            owner_status(&bar)["focusOpacity"],
-            json!({ "monolith": 90, "ember": 40 })
-        );
-        let saved = serde_json::to_value(&bar).unwrap();
-        assert_eq!(saved["theme"]["focusOpacity"], json!({ "ember": 40 }));
+        let macbook = &status["displays"][0];
+        assert_eq!(macbook["notched"], true, "the page still offers the choice");
+        assert_eq!(macbook["kind"], "notched");
+        assert_eq!(macbook["notch"], "none");
+        assert_eq!(macbook["atNotch"], false);
+        assert_eq!(macbook["aroundNotch"], json!([]));
+        assert_eq!(macbook["zones"], json!(["start", "centre", "end"]));
+        assert_eq!(macbook["bars"][0]["display"]["notchWidth"], 0.0);
     }
 
     #[test]
-    fn setting_a_default_writes_the_rule_and_returns_the_display_to_it() {
+    fn the_page_reads_every_theme_s_focus_style_and_each_display_s_notch() {
         let mut bar = owner_bar();
-        bar.displays.insert(
-            "studio".into(),
-            DisplaySettings {
-                name: Some("Studio".into()),
-                ..DisplaySettings::default()
-            },
-        );
-        bar.change(DisplayChange {
-            id: HISENSE.into(),
-            preset: Some("ember".into()),
-            position: Some("right".into()),
-            ..DisplayChange::default()
-        });
-        let desk = owner_desk();
-        let before = described(&bar, HISENSE, &desk);
-        bar.make_default(HISENSE, before.kind, before.rule.clone());
-        assert_eq!(bar.rules.external, "ember:right");
-        let hisense = &bar.displays[HISENSE];
+        send(&mut bar, json!({ "id": HISENSE, "notch": "notch" })).unwrap();
+        bar.theme.palettes.insert("ember".into(), "Garnet".into());
+        bar.theme.focus = serde_json::from_value(json!({ "ember": { "opacity": 40 } })).unwrap();
+        let status = owner_status(&bar);
+        assert_eq!(status["theme"], "monolith");
+        assert_eq!(status["palettes"], json!({ "ember": "Garnet" }));
+        let focus = status["focus"].as_object().unwrap();
+        assert_eq!(focus.keys().collect::<Vec<_>>(), ["ember", "monolith"]);
+        assert_eq!(focus["ember"]["defaults"]["opacity"], 55);
+        assert_eq!(focus["ember"]["overrides"], json!({ "opacity": 40 }));
+        assert_eq!(focus["monolith"]["overrides"], json!({}));
         assert_eq!(
-            (hisense.preset.as_ref(), hisense.position.as_ref()),
-            (None, None)
+            focus["monolith"]["accent"],
+            json!({ "dark": "#ecedef", "light": "#0e1014" })
         );
-        let after = described(&bar, HISENSE, &desk);
-        assert_eq!(after.own, None);
-        assert_eq!(
-            (
-                after.using.preset.as_str(),
-                after.using.position,
-                after.using.explicit
-            ),
-            ("ember", "right", false)
+        let hisense = &status["displays"][1];
+        assert_eq!(hisense["notched"], false);
+        assert_eq!(hisense["notch"], "notch");
+        assert_eq!(hisense["atNotch"], true);
+        assert_eq!(hisense["aroundNotch"], json!(["workspaces"]));
+        assert_eq!(hisense["bars"][0]["display"]["drawnNotch"], true);
+        assert_eq!(hisense["bars"][0]["display"]["notchWidth"], 185.0);
+        assert!(
+            status["displays"][0]["bars"][0]["display"]
+                .get("drawnNotch")
+                .is_none()
         );
-        assert_eq!(after.default_choice.preset, "ember");
-        let saved = serde_json::to_value(&bar).unwrap();
-        assert_eq!(saved["rules"]["external"], "ember:right");
-        assert_eq!(bar.rules.notched, "monolith", "other kinds keep theirs");
     }
 
     #[test]
@@ -2645,6 +1985,9 @@ mod tests {
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
+        for theme in [&value, &ember, &studio] {
+            assert_eq!(theme["zones"], json!(["start", "centre", "end"]));
+        }
         assert_eq!(
             studio["defaultCapsules"],
             json!(styles::drawn(&["workspaces", "ai", "clock"]))
@@ -2655,113 +1998,92 @@ mod tests {
         assert!(gnome[2].placeable["left"].reason.is_some());
     }
 
-    fn parts_for(
-        bar: &BarSettings,
-        id: &str,
-        desk: &crate::bar::registry::Desk,
-        windows: &[crate::bar::Display],
-    ) -> super::DisplayParts {
-        let connected: Vec<_> = desk
-            .areas
-            .iter()
-            .map(|area| (area.id.clone(), area.name.clone(), area.notch_height > 0.0))
-            .collect();
-        let catalogue = Catalogue::default();
-        let summaries = preset_summaries(&catalogue, desk.top_only);
-        super::display_parts(&super::Inputs {
-            id,
-            connected: &connected,
-            place: place_of(id, false, Some(desk), &[]),
-            saved: bar,
-            catalogue: &catalogue,
-            desk: Some(desk),
-            windows,
-            workspaces: &crate::bar::Workspaces::default(),
-            summaries: &summaries,
-            ai_configured: true,
-        })
-    }
-
     #[test]
     fn with_the_bar_off_the_page_still_gets_each_display_s_bar_and_previews() {
         let mut bar = owner_bar();
         bar.enabled = false;
-        let desk = owner_desk();
-        for id in [MACBOOK, HISENSE] {
-            let parts = parts_for(&bar, id, &desk, &[]);
-            assert!(!parts.bars.is_empty(), "{id}");
-            assert_eq!(parts.bars[0].display.layout, "capsules");
-            assert_eq!(parts.bars[0].display.bar_preset, "monolith");
-            let ids: Vec<_> = parts.previews.keys().map(String::as_str).collect();
-            assert_eq!(ids, ["ember", "monolith"], "{id}");
-            assert!(parts.previews.values().all(|bars| !bars.is_empty()), "{id}");
-            assert!(parts.size[0] > 0.0 && parts.size[1] > 0.0);
+        let status = status_of(&bar, &owner_desk(), &[]);
+        assert_eq!(status["enabled"], false);
+        for (n, size) in [(0, json!([1512.0, 982.0])), (1, json!([3840.0, 2160.0]))] {
+            let display = &status["displays"][n];
+            assert_eq!(display["size"], size);
+            assert_eq!(display["bars"], display["previews"]["monolith"]);
+            let shown = &display["bars"][0]["display"];
+            assert_eq!(shown["layout"], "capsules");
+            assert_eq!(shown["barPreset"], "monolith");
         }
-        let ember = &parts_for(&bar, HISENSE, &desk, &[]).previews["ember"][0];
-        assert_eq!(ember.display.shape.as_ref().unwrap().side, "top");
-        assert_eq!(ember.display.layout, "full");
+        let ember = &status["displays"][1]["previews"]["ember"][0]["display"];
+        assert_eq!(ember["shape"]["side"], "top");
+        assert_eq!(ember["layout"], "full");
+    }
+
+    #[test]
+    fn without_a_display_the_page_still_gets_the_themes_and_their_focus_styles() {
+        let status = serde_json::to_value(super::build_status(&super::StatusInputs {
+            saved: &owner_bar(),
+            connected: &[],
+            showing: &[],
+            desk: None,
+            windows: &[],
+            workspaces: &crate::bar::Workspaces::default(),
+            catalogue: &Catalogue::default(),
+            ai_configured: false,
+            menu_bar_auto_hide: false,
+        }))
+        .unwrap();
+        assert_eq!(status["displays"], json!([]));
+        assert_eq!(status["theme"], "monolith");
+        let themes: Vec<_> = status["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|theme| theme["id"].clone())
+            .collect();
+        assert_eq!(themes, ["monolith", "ember"]);
+        assert_eq!(status["focus"].as_object().unwrap().len(), 2);
     }
 
     #[test]
     fn the_status_before_any_bar_is_drawn_matches_the_status_once_it_is() {
+        let on = owner_bar();
         let mut off = owner_bar();
         off.enabled = false;
-        let on = owner_bar();
-        let desk = owner_desk();
-        let drawn: Vec<crate::bar::Display> = crate::bar::screens::as_shown(
-            &desk,
-            &on,
-            &Catalogue::default(),
-            true,
-            &crate::bar::Workspaces::default(),
-        )
-        .into_iter()
-        .map(|screen| screen.display)
-        .collect();
-        for id in [MACBOOK, HISENSE] {
-            let before = parts_for(&off, id, &desk, &[]);
-            let after = parts_for(&on, id, &desk, &drawn);
-            assert_eq!(before.bars, after.bars, "{id}");
-            assert_eq!(before.previews, after.previews, "{id}");
-            assert_eq!(before.size, after.size);
-            assert_eq!(before.built_in, after.built_in);
-            assert_eq!(before.described.using, after.described.using);
-            assert_eq!(before.described.kind, after.described.kind);
-        }
-        assert!(parts_for(&off, MACBOOK, &desk, &[]).built_in);
-        assert!(!parts_for(&off, HISENSE, &desk, &[]).built_in);
+        let after = owner_status(&on);
+        let mut before = status_of(&off, &owner_desk(), &[]);
+        before["enabled"] = true.into();
+        assert_eq!(before, after);
+        assert_eq!(after["displays"][0]["builtIn"], true);
+        assert_eq!(after["displays"][1]["builtIn"], false);
     }
 
-    fn owner_status(bar: &BarSettings) -> serde_json::Value {
-        let desk = owner_desk();
-        let catalogue = Catalogue::default();
-        let workspaces = crate::bar::Workspaces::default();
-        let windows: Vec<crate::bar::Display> =
-            crate::bar::screens::as_shown(&desk, bar, &catalogue, true, &workspaces)
-                .into_iter()
-                .map(|screen| screen.display)
-                .collect();
-        let showing = crate::bar::registry::showing_of(windows.iter());
-        let connected = [
-            (
-                MACBOOK.to_string(),
-                "Built-in Retina Display".to_string(),
-                true,
-            ),
-            (HISENSE.to_string(), "HISENSE".to_string(), false),
-        ];
+    fn status_of(
+        bar: &BarSettings,
+        desk: &crate::bar::registry::Desk,
+        windows: &[crate::bar::Display],
+    ) -> serde_json::Value {
         let status = super::build_status(&super::StatusInputs {
             saved: bar,
-            connected: &connected,
-            showing: &showing,
-            desk: Some(&desk),
-            windows: &windows,
-            workspaces: &workspaces,
-            catalogue: &catalogue,
+            connected: &connected(),
+            showing: &crate::bar::registry::showing_of(windows.iter()),
+            desk: Some(desk),
+            windows,
+            workspaces: &crate::bar::Workspaces::default(),
+            catalogue: &Catalogue::default(),
             ai_configured: true,
             menu_bar_auto_hide: true,
         });
         serde_json::to_value(&status).unwrap()
+    }
+
+    fn owner_status(bar: &BarSettings) -> serde_json::Value {
+        let desk = owner_desk();
+        let workspaces = crate::bar::Workspaces::default();
+        let windows: Vec<crate::bar::Display> =
+            crate::bar::screens::as_shown(&desk, bar, &Catalogue::default(), true, &workspaces)
+                .into_iter()
+                .map(|screen| screen.display)
+                .collect();
+        status_of(bar, &desk, &windows)
     }
 
     #[test]
@@ -2774,13 +2096,6 @@ mod tests {
             let text = serde_json::to_string_pretty(&value).unwrap();
             std::fs::write(&path, text + "\n").unwrap();
         }
-        assert_eq!(
-            value["displays"][0]["own"],
-            json!({ "preset": "monolith", "position": "top" })
-        );
-        assert!(value["displays"][1].get("own").is_none());
-        // The fixture is the owner's Mac; a platform that draws no AI usage
-        // lists fewer capsules.
         if styles::draws("ai") {
             let saved: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -2789,43 +2104,6 @@ mod tests {
                 "the bar status no longer matches {}; rerun with NIMBLE_UPDATE_BAR_FIXTURE=1 and check the page tests",
                 path.display()
             );
-        }
-    }
-
-    #[test]
-    fn a_preset_and_position_apply_together_and_undo_restores_the_choice_before() {
-        let mut bar = owner_bar();
-        let desk = owner_desk();
-        let connected: Vec<_> = desk
-            .areas
-            .iter()
-            .map(|area| (area.id.clone(), area.name.clone(), area.notch_height > 0.0))
-            .collect();
-        let send = |bar: &mut BarSettings, request: serde_json::Value| {
-            let change: DisplayChange = serde_json::from_value(request).unwrap();
-            bar.change_connected(change, &connected).unwrap();
-        };
-        for id in [MACBOOK, HISENSE] {
-            let before = described(&bar, id, &desk);
-            send(
-                &mut bar,
-                json!({ "id": id, "preset": "ember", "position": "right" }),
-            );
-            let after = described(&bar, id, &desk);
-            assert_eq!(
-                serde_json::to_value(&after.own).unwrap(),
-                json!({ "preset": "ember", "position": "right" })
-            );
-            assert_eq!((after.using.side, after.using.explicit), ("right", true));
-            let undo = match &before.own {
-                Some(own) => json!({ "id": id, "preset": own.preset, "position": own.position }),
-                None => json!({ "id": id, "preset": "" }),
-            };
-            send(&mut bar, undo);
-            let restored = described(&bar, id, &desk);
-            assert_eq!(restored.own, before.own, "{id}");
-            assert_eq!(restored.using, before.using, "{id}");
-            assert_eq!(restored.what_shows, before.what_shows, "{id}");
         }
     }
 
@@ -2842,22 +2120,6 @@ mod tests {
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].file, "notch.toml");
         assert_eq!(problems[0].message, "Reserved");
-    }
-
-    #[test]
-    fn rules_and_display_presets_are_saved_only_when_chosen() {
-        let saved = serde_json::to_value(BarSettings::default()).unwrap();
-        assert!(saved.get("rules").is_none());
-        let settings: BarSettings = serde_json::from_value(json!({
-            "rules": { "external": "ember:left" },
-            "displays": { "a": { "preset": "ember" } }
-        }))
-        .unwrap();
-        assert_eq!(settings.rules.external, "ember:left");
-        assert_eq!(settings.rules.notched, "monolith");
-        let saved = serde_json::to_value(&settings).unwrap();
-        assert_eq!(saved["displays"]["a"], json!({ "preset": "ember" }));
-        assert_eq!(saved["rules"]["external"], "ember:left");
     }
 
     #[test]
@@ -2900,7 +2162,6 @@ mod tests {
         let mut bar = BarSettings::default();
         bar.change(DisplayChange {
             id: "external".into(),
-            preset: Some("ember".into()),
             widgets: Some(vec![
                 WidgetSetting {
                     id: "clock".into(),
@@ -2928,29 +2189,27 @@ mod tests {
         let loaded: BarSettings =
             serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap();
         assert_eq!(loaded, bar);
-        assert_eq!(loaded.displays["external"].preset.as_deref(), Some("ember"));
         assert_eq!(
             loaded.displays["external"].position.as_deref(),
             Some("right")
         );
-        assert_eq!(loaded.displays["external"].widgets_for("monolith").len(), 2);
+        assert_eq!(loaded.displays["external"].widgets.len(), 2);
         assert_eq!(loaded.displays["built-in"], DisplaySettings::default());
         assert!(
-            settings::check_settings(&json!({"bar": {"displays": {"x": {"layout": 3}}}})).is_err()
+            settings::check_settings(&json!({"bar": {"displays": {"x": {"name": 3}}}})).is_err()
         );
     }
 
     #[test]
-    fn a_hand_edited_preset_or_rule_that_is_not_text_leaves_the_bar_on() {
-        let loaded: BarSettings = serde_json::from_value(json!({
+    fn a_hand_edited_side_or_rule_that_is_not_text_leaves_the_bar_on() {
+        let loaded = saved(json!({
             "enabled": true,
-            "displays": { "d": { "preset": 1, "position": "left" } },
+            "displays": { "d": { "position": 1, "notch": "none" } },
             "rules": { "external": 3, "notched": "rail" }
-        }))
-        .unwrap();
+        }));
         assert!(loaded.enabled);
-        assert_eq!(loaded.displays["d"].preset, None);
-        assert_eq!(loaded.displays["d"].position.as_deref(), Some("left"));
+        assert_eq!(loaded.displays["d"].position, None);
+        assert_eq!(loaded.displays["d"].notch, NotchChoice::None);
         assert_eq!(loaded.rules.external, styles::DEFAULT);
         assert_eq!(loaded.rules.notched, "rail");
     }
@@ -2960,7 +2219,6 @@ mod tests {
         let mut bar = BarSettings::default();
         let change = |id: &str, position: &str| DisplayChange {
             id: id.into(),
-            preset: Some("rail".into()),
             position: Some(position.into()),
             ..DisplayChange::default()
         };
@@ -2992,28 +2250,24 @@ mod tests {
     }
 
     #[test]
-    fn a_display_that_is_not_connected_can_still_change_its_preset() {
+    fn a_display_that_is_not_connected_can_still_change_its_side() {
         let mut bar = BarSettings::default();
-        let pick = |id: &str| DisplayChange {
+        let pick = |id: &str, position: &str| DisplayChange {
             id: id.into(),
-            preset: Some("islands".into()),
+            position: Some(position.into()),
             ..DisplayChange::default()
         };
         bar.change_connected(
-            pick("macbook"),
+            pick("macbook", "left"),
             &[("macbook".into(), "MacBook Pro".into(), true)],
         )
         .unwrap();
-        bar.change_connected(
-            DisplayChange {
-                preset: Some("notch".into()),
-                ..pick("macbook")
-            },
-            &[],
-        )
-        .unwrap();
-        assert_eq!(bar.displays["macbook"].preset.as_deref(), Some("notch"));
-        assert!(bar.change_connected(pick("never-seen"), &[]).is_err());
+        bar.change_connected(pick("macbook", "right"), &[]).unwrap();
+        assert_eq!(bar.displays["macbook"].position.as_deref(), Some("right"));
+        assert!(
+            bar.change_connected(pick("never-seen", "left"), &[])
+                .is_err()
+        );
     }
 
     #[test]
@@ -3022,12 +2276,20 @@ mod tests {
         for id in ["external", "built-in", "plain"] {
             bar.change(DisplayChange {
                 id: id.into(),
-                preset: (id != "plain").then(|| "rail".into()),
+                position: (id != "plain").then(|| "left".into()),
                 ..DisplayChange::default()
             });
         }
         assert_eq!(bar.kept(&["built-in"]), ["external"]);
-        bar.forget("external");
+        bar.accept(
+            Change {
+                forget: Some("external".into()),
+                ..Change::default()
+            },
+            &[],
+            &Catalogue::default(),
+        )
+        .unwrap();
         assert!(!bar.displays.contains_key("external"));
         assert!(bar.kept(&["built-in"]).is_empty());
         assert!(bar.displays.contains_key("built-in"));
@@ -3094,10 +2356,9 @@ mod tests {
                 .unwrap_or_default();
             assert!(saved.enabled);
             let choice = saved.choice(id, &connected);
-            let capsules = choice.widgets_for("monolith").len() + choice.widgets_for("ember").len();
-            (choice.preset, choice.position, capsules)
+            (saved.theme.id, choice.position, choice.widgets.len())
         };
-        assert_eq!(choice_at_launch(), (None, None, 0));
+        assert_eq!(choice_at_launch(), (String::new(), None, 0));
         for (layout, theme, position) in [
             (Layout::Full, "ember", "top"),
             (Layout::RailLeft, "monolith", "left"),
@@ -3108,7 +2369,7 @@ mod tests {
             std::fs::write(&path, next).unwrap();
             assert_eq!(
                 choice_at_launch(),
-                (Some(theme.into()), Some(position.into()), 1),
+                (theme.into(), Some(position.into()), 1),
                 "{layout:?}"
             );
         }
@@ -3117,19 +2378,5 @@ mod tests {
             crate::test_build::bar_layout_settings(&current, id, Layout::CentreWing.name())
                 .is_err()
         );
-    }
-
-    #[test]
-    fn shared_theme_matches_focus_and_keeps_unspecified_preset_colours() {
-        let saved: BarSettings =
-            toml::from_str("[theme.dark]\naccent = '#72e3cc'\n[theme.light]\naccent = 'invalid'")
-                .unwrap();
-        let mut look = super::Preset::default();
-        look.light.insert("accent".into(), "#204050".into());
-        saved.theme.apply(&mut look);
-        assert_eq!(saved.theme.accent(true), Some(look.dark["accent"].as_str()));
-        assert_eq!(look.dark["accent"], "#72e3cc");
-        assert_eq!(look.light["accent"], "#204050");
-        assert_eq!(saved.theme.accent(false), None);
     }
 }

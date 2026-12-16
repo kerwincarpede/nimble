@@ -1,0 +1,99 @@
+---
+title: Themes
+description: Choose one look for the Workspace bar and the focused window, then choose what each display shows.
+---
+
+<p class="lead">A theme sets how the Workspace bar looks and how Nimble marks the window you're typing in. Pick one and every display follows.</p>
+
+Open **Workspaces → Themes**. The themes and the settings every display shares are on the left. On the right are the settings of the display you select on the map, then the theme's colours. In a narrow window the right side moves below the left. Changes save as you make them. The map draws each display with its bar, its windows and the mark on the focused window, so you can see a change before you look up at the real thing.
+
+On a desktop where Nimble can't show the bar, the page still offers the theme, its colours and window focus.
+
+## Choose a theme
+
+Choose a card under **Theme** and every display uses it at once. Point to a card to see it on the map first, without changing your settings. With more themes than fit, use the arrows beside the title to see the rest.
+
+| Theme | What you see | Window focus |
+| --- | --- | --- |
+| **Monolith** | Smoked glass: the front app and readings in separate 30 pt capsules, the Workspaces in a glass tab hanging from the edge, and the current Workspace drawn in inverted ink. At the top of a display with a notch, the Workspaces sit in a black sleeve round the camera. At the bottom or down a side there, a small black tab round the camera holds them. Down a side, a 48 pt column of capsules. | A 2 px frame in the theme's colour, at 90% opacity |
+| **Ember** | A solid warm strip, 28 pt high, with its widgets on slanted segments in a monospaced face. The current Workspace is a glowing amber block, and each reading has its own colour. At the top of a display with a notch, the Workspace segment breaks round the camera. Down a side, a 44 pt column. | A 2 px frame in the theme's colour, at 55% opacity |
+
+Both start with the front app on the left, the Workspaces in the middle, and CPU, memory, battery, volume and the clock on the right. Both can sit on any edge. Monolith is the theme until you choose another.
+
+Monolith and Ember follow your system's light or dark appearance. Their panels, Bench progress and layout notices take the theme's look too: Monolith's smoked glass under a black collar, and Ember's warm panels with an amber header and slanted meters.
+
+Each theme moves its own way. Monolith's capsules drop in one after another as its sleeve unrolls, and Ember's amber block snaps into place. When your system asks for less motion, the bar doesn't animate.
+
+## Choose its colours
+
+**Monolith colours** or **Ember colours**, on the right, changes every display. It shows each palette with its dark and light colours side by side.
+
+| Theme | Palettes |
+| --- | --- |
+| **Monolith** | Original, Lagoon, Iris, Glacier, Orchid and Lichen |
+| **Ember** | Original, Saffron, Garnet, Copper, Juniper, Damson and Carbon |
+
+Carbon keeps the bar and panels black even when your system uses light mode. Nimble remembers the palette for each theme, so it's still there when you come back to that theme. To change one colour at a time, [write your own](/nimble/config-files/#bar-colours-and-window-focus).
+
+## Customise the theme
+
+The rows under **Customise Monolith**, or the theme you chose, apply to every display.
+
+- **Window focus** shows how the theme marks the focused window. Choose **Change…** to adjust it, and use the switch to turn it on or off. See [Window focus](/nimble/focus-highlight/).
+- **Workspace bar** shows or hides the bar on every display. Your theme and what each display shows are kept while it's off. See [Workspace bar](/nimble/workspace-bar/).
+- **Layout changes** sets the notice the bar shows when a layout changes. See [Layout changes](/nimble/workspace-bar/#layout-changes).
+
+## What each display shows
+
+Each display has its own widgets, bar position and notch, and keeps them whichever theme you choose. Click a display on the map and its settings show on the right. In a narrow window, you can also pick the display above them.
+
+### Arrange widgets
+
+**Widgets** says how many the bar shows on that display and where. Choose **Arrange…** to change them. The columns are the places the theme has: **Left**, **Centre** and **Right** for a bar along the top or bottom, and **Top**, **Middle** and **Bottom** for a bar down a side.
+
+- Drag a widget to move it. You can also click its handle to choose where it goes, or focus the handle and press the arrow keys.
+- Choose **✕** beside a widget, or drag it to **Not shown**, to hide it. Choose it under **Not shown** to show it again.
+- At the top of a display with a notch, Monolith and Ember draw the Workspaces either side of it. They have their own column, **Around the notch**, where you can hide them but not move them.
+- **AI usage** says **Uses the network**, and **Configure…** beside it opens its [settings](/nimble/workspace-bar/#set-up-ai-usage). Windows doesn't have this widget.
+
+The row says **Changed** when a display differs from the theme. Choose **Reset**, or **Use Monolith's widgets** in the dialog, to go back to the theme's own.
+
+### Choose a position
+
+**Position** lists the edges the theme offers: **Top**, **Bottom**, **Left**, **Right** and **Outer side**. Choosing one moves the bar at once.
+
+**Outer side** is the side away from your other displays, so a bar on a display to the left of your laptop sits on its left edge. It appears only when you have more than one display. With displays on both sides, the bar takes the left side.
+
+On GNOME the bar goes only at the top, so the other positions can't be chosen.
+
+### Choose the notch
+
+**Notch** sets whether the bar at the top of a display leaves room in the middle.
+
+| Choice | What the bar does |
+| --- | --- |
+| **Automatic** | Keeps clear of a real notch at its real size, and uses the full width on any other display. This is where every display starts. |
+| **Notch** | Always keeps the middle clear. On a display without a notch, the bar draws one, 185 by 32 points and centred. |
+| **No notch** | Uses the full width, even on a display with a notch. The middle of the bar may sit behind the camera. |
+
+**Automatic** finds notches only on macOS. On Windows and Linux, choose **Notch** if your laptop has one.
+
+With a notch there is no **Centre** column. A widget you put there goes back to the theme's own place for it until the notch is gone. You can change the notch only while the bar is at the top of that display.
+
+### Displays you unplug
+
+Nimble remembers each display's widgets, position and notch while it's unplugged, and uses them again when it returns. Turn on **Show disconnected** on the map to see unplugged displays, and select one to choose **Forget its bar settings**.
+
+## Undo a change
+
+**Undo** appears beside a section after you change it: the theme, its colours, window focus and what a display shows. It steps back through your changes one at a time, until you leave the page.
+
+## Your own themes
+
+Put a theme file in the `presets` folder of your [config folder](/nimble/config-files/#find-or-move-your-configuration) and it appears under **Theme**, marked **Yours**. **Open presets folder**, under the cards, opens the folder, and creates it when there isn't one. Nimble reloads the themes when a file changes. [Config files](/nimble/config-files/#theme-files) describes the format.
+
+A theme file sets its own bar position, so **Position** says **Set in the file**. It has its own window focus too, starting from the theme it draws. If Nimble can't read a file, a note at the top of the page names it and the reason, and its card says **Can't be read**.
+
+## If you used an earlier version
+
+Earlier versions let each display have its own theme. There is now one theme for every display, and the one your main display used wins. Each display keeps its bar position, its widgets and its drawn notch, and window focus keeps the look you gave it. [Older settings](/nimble/config-files/#older-bar-settings) says how each setting carries over.

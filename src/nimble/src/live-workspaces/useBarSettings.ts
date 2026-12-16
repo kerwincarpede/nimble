@@ -1,8 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
-import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone, type PresetSummary } from "../bar/api";
-import { THEMES } from "../bar/themes/themes";
+import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone } from "../bar/api";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 
 export interface BarSettings {
@@ -12,32 +11,35 @@ export interface BarSettings {
   save: (request: BarSettingsRequest) => Promise<BarSettingsStatus | null>;
 }
 
-function changed(entry: BarDisplayStatus, { preset, position, widgets, drawnNotch }: BarDisplayRequest, presets: PresetSummary[]): BarDisplayStatus {
-  let next = entry;
+function changed(entry: BarDisplayStatus, { position, widgets, notch }: BarDisplayRequest, topOnly: boolean): BarDisplayStatus {
+  const next = { ...entry };
   if (widgets) {
     const placed: { id: CapsuleId; enabled: boolean; zone?: CapsuleZone }[] = widgets;
-    const listed = placed.flatMap(({ id, enabled, zone }) => next.whatShows.filter((row) => row.id === id).map((row) => ({ ...row, enabled, ...(zone && { zone }) })));
-    next = { ...next, whatShows: [...listed, ...next.whatShows.filter((row) => !widgets.some(({ id }) => id === row.id))] };
+    const listed = placed.flatMap(({ id, enabled, zone }) => entry.whatShows.filter((row) => row.id === id).map((row) => (
+      { ...row, enabled, saved: zone, zone: zone && (row.zones ?? [zone]).includes(zone) ? zone : row.zone }
+    )));
+    next.whatShows = [...listed, ...entry.whatShows.filter((row) => !widgets.some(({ id }) => id === row.id))];
   }
-  if (drawnNotch !== undefined) next = { ...next, drawnNotch };
-  if (preset === "") return { ...next, own: undefined, using: { ...next.using, ...next.defaultChoice, explicit: false } };
-  if (preset === undefined && position === undefined) return next;
-  const id = preset ?? next.using.preset;
-  const at = position ?? (preset === undefined ? next.using.position : presets.find((entry) => entry.id === id)?.defaultPosition ?? next.using.position);
-  return { ...next, own: { preset: id, position: at }, using: { ...next.using, preset: id, position: at, explicit: true } };
-}
-
-export function afterRequest(status: BarSettingsStatus, { enabled, display, layoutNotice, palette, focusOpacity }: BarSettingsRequest): BarSettingsStatus {
-  const next = { ...status };
-  if (enabled !== undefined) next.enabled = enabled;
-  if (display) next.displays = status.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.presets) : entry));
-  if (palette) next.palettes = { monolith: "", ember: "", ...status.palettes, [palette.skin]: palette.name, focus: palette.skin };
-  if (layoutNotice) next.layoutNotice = layoutNotice;
-  if (focusOpacity) next.focusOpacity = { monolith: THEMES.monolith.focus.opacity, ember: THEMES.ember.focus.opacity, ...status.focusOpacity, [focusOpacity.skin]: focusOpacity.opacity };
+  if (notch) next.notch = notch;
+  if (position) next.using = { position, side: topOnly || position === "outer" ? entry.using.side : position };
   return next;
 }
 
-export function useBarSettings(shown: boolean, displays: string): BarSettings {
+export function afterRequest(status: BarSettingsStatus, { theme, palette, focus, enabled, display, layoutNotice }: BarSettingsRequest): BarSettingsStatus {
+  const next = { ...status };
+  if (enabled !== undefined) next.enabled = enabled;
+  if (theme !== undefined) {
+    next.theme = theme;
+    next.displays = next.displays.map((entry) => ({ ...entry, bars: entry.previews[theme] ?? entry.bars }));
+  }
+  if (palette) next.palettes = { ...status.palettes, [palette.theme]: palette.name };
+  if (focus && status.focus[focus.theme]) next.focus = { ...status.focus, [focus.theme]: { ...status.focus[focus.theme], overrides: focus.overrides } };
+  if (display) next.displays = next.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.topOnly) : entry));
+  if (layoutNotice) next.layoutNotice = layoutNotice;
+  return next;
+}
+
+export function useBarSettings(displays: string): BarSettings {
   const toast = useToast();
   const [status, setStatus] = useState<BarSettingsStatus | null>(null);
   const [pending, setPending] = useState(0);
@@ -53,7 +55,6 @@ export function useBarSettings(shown: boolean, displays: string): BarSettings {
   }, []);
 
   useEffect(() => {
-    if (!shown) return;
     load();
     window.addEventListener("focus", load);
     const stop = listen<{ file?: string }>(CONFIG_CHANGED_EVENT, ({ payload }) => {
@@ -63,7 +64,7 @@ export function useBarSettings(shown: boolean, displays: string): BarSettings {
       window.removeEventListener("focus", load);
       void stop.then((unlisten) => unlisten()).catch(() => {});
     };
-  }, [shown, displays, load]);
+  }, [displays, load]);
 
   const save = useCallback(async (change: BarSettingsRequest) => {
     request.current += 1;

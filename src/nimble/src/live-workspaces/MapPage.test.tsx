@@ -116,21 +116,23 @@ describe("the Workspaces map", () => {
     expect(screen.getByRole("heading", { name: "HISENSE", level: 2 })).toBeVisible();
   });
 
-  it("hides disconnected displays on the Workspace bar page until asked, and forgets one's bar settings", async () => {
+  it("hides disconnected displays on the Themes page until asked, and forgets one's bar settings", async () => {
     const user = userEvent.setup();
     const { bars } = backend();
-    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage start={{ kind: "bar" }} /></ToastProvider></HostContext.Provider>);
-    await screen.findByRole("heading", { name: "Built-in", level: 2 });
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage start={{ kind: "themes" }} /></ToastProvider></HostContext.Provider>);
+    const shows = await screen.findByRole("region", { name: "What each display shows" });
+    expect(within(shows).getByRole("radio", { name: "Built-in" })).toBeChecked();
     expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull();
     await user.click(screen.getByRole("switch", { name: "Show disconnected displays" }));
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
-    const side = screen.getByRole("complementary", { name: "HISENSE" });
-    expect(within(side).getByText("Not connected")).toBeVisible();
-    await user.click(within(side).getByRole("button", { name: "Forget its bar settings" }));
+    expect(within(shows).getByRole("heading", { name: "HISENSE" })).toBeVisible();
+    expect(within(shows).getByText("Not connected")).toBeVisible();
+    await user.click(within(shows).getByRole("button", { name: "Forget its bar settings" }));
     await waitFor(() => expect(bars).toContainEqual({ forget: "H" }));
+    expect(shows).toHaveFocus();
     await user.click(screen.getByRole("switch", { name: "Show disconnected displays" }));
     expect(screen.queryByRole("button", { name: "HISENSE, not connected" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "Built-in", level: 2 })).toBeVisible();
+    expect(within(shows).getByRole("radio", { name: "Built-in" })).toBeChecked();
   });
 
   it("starts on the focused display, and keeps its size and place between Displays and a Workspace", async () => {
@@ -358,7 +360,7 @@ describe("the Workspaces map", () => {
   });
 
   it("draws each display's real bar, and keeps tiled windows clear of a rail", async () => {
-    const setup = applyBarRequest(ownerSetup(), { display: { id: HISENSE.id, preset: "ember", position: "left" } });
+    const setup = applyBarRequest(ownerSetup(), { display: { id: HISENSE.id, position: "left" } });
     const bar = mockBarSettings(setup);
     const snapshot: WorkspaceSnapshot = {
       folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
@@ -377,7 +379,7 @@ describe("the Workspaces map", () => {
     const hisenseArea = hisense.querySelector(".dd-area");
     const rail = screen.getByRole("button", { name: "Workspace bar on HISENSE" });
     expect(percent(hisenseArea, "top")).toBe(0);
-    expect(percent(hisenseArea, "left")).toBeCloseTo(percent(rail, "left") + percent(rail, "width"));
+    expect(percent(hisenseArea, "left")).toBeGreaterThanOrEqual(percent(rail, "left") + percent(rail, "width"));
     expect(percent(hisenseArea, "left")).toBeGreaterThanOrEqual(44 * 100 / 3840);
     const macbook = await screenOf("Built-in Retina Display");
     expect(macbook.querySelector("main.workspace-bar")).toHaveClass("bar-capsules");

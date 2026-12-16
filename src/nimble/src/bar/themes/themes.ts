@@ -4,7 +4,6 @@
  * prototype in docs/design/workspace-bar-themes (`gemini-monolith`,
  * `opus-ember`) and its Spec section.
  */
-export type ThemeId = "monolith" | "ember";
 export type Appearance = "light" | "dark";
 
 export interface ThemePalette {
@@ -39,8 +38,7 @@ export interface ThemePalette {
 
 export interface ThemeWallpaper { id: string; name: string; appearance: Appearance; description: string }
 
-export interface Theme {
-  id: ThemeId;
+interface ThemeDefinition {
   name: string;
   font: string;
   palettes: Record<Appearance, ThemePalette>;
@@ -48,16 +46,19 @@ export interface Theme {
    * radius on each edge come from the backend's bar shape, so they have one
    * source. */
   panel: { radius: number; blur: number };
-  /** How strongly the focus highlight draws in the theme's accent unless the
-   * user chose, from 0 to 100. The backend's palettes.rs keeps the same
-   * defaults. */
-  focus: { opacity: number };
+  sample: { body: "groups" | "segments"; markerRadius: number };
+  bar: {
+    body: "capsules" | "surface";
+    notch: "sleeve" | "split";
+    notice?: { corner: number; flare: number };
+    chartHead: boolean;
+    usage: "banner" | "hero";
+  };
   wallpapers: ThemeWallpaper[];
 }
 
-export const THEMES: Record<ThemeId, Theme> = {
+const DEFINITIONS = {
   monolith: {
-    id: "monolith",
     name: "Monolith",
     font: '"Geist Variable", system-ui, sans-serif',
     palettes: {
@@ -75,14 +76,14 @@ export const THEMES: Record<ThemeId, Theme> = {
       },
     },
     panel: { radius: 10, blur: 28 },
-    focus: { opacity: 90 },
+    sample: { body: "groups", markerRadius: 6 },
+    bar: { body: "capsules", notch: "sleeve", chartHead: true, usage: "banner" },
     wallpapers: [
       { id: "monolith-obsidian", name: "Obsidian Monolith", appearance: "dark", description: "Raking silver-grey light planes over deep slate obsidian." },
       { id: "monolith-limestone", name: "Limestone Gallery", appearance: "light", description: "Sculpted limestone planes with cast gallery shadows." },
     ],
   },
   ember: {
-    id: "ember",
     name: "Ember",
     // JetBrains Mono is not bundled, so Ember uses the bundled Geist Mono (D1).
     font: '"Geist Mono Variable", ui-monospace, monospace',
@@ -101,13 +102,19 @@ export const THEMES: Record<ThemeId, Theme> = {
       },
     },
     panel: { radius: 6, blur: 0 },
-    focus: { opacity: 55 },
+    sample: { body: "segments", markerRadius: 3 },
+    bar: { body: "surface", notch: "split", notice: { corner: 6, flare: 0 }, chartHead: false, usage: "hero" },
     wallpapers: [
       { id: "ember-dusk", name: "Dusk", appearance: "dark", description: "Dunes at dusk on the same slant as the segments." },
       { id: "ember-noon", name: "Noon", appearance: "light", description: "Sunlit dunes in sandstone and cream." },
     ],
   },
-};
+} satisfies Record<string, ThemeDefinition>;
+
+export type ThemeId = keyof typeof DEFINITIONS;
+export interface Theme extends ThemeDefinition { id: ThemeId }
+
+export const THEMES = Object.fromEntries(Object.entries(DEFINITIONS).map(([id, definition]) => [id, { id, ...definition }])) as Record<ThemeId, Theme>;
 
 export function themeOf(skin: unknown): Theme | null {
   return typeof skin === "string" && Object.prototype.hasOwnProperty.call(THEMES, skin) ? THEMES[skin as ThemeId] : null;

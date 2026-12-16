@@ -3,8 +3,6 @@ import { Icon } from "../app/icons";
 import { showsBar, useHost } from "../app/platform";
 import { useToast } from "../app/toast";
 import { useNarrowerThan } from "../app/useNarrowerThan";
-import FocusSettings from "../focus/FocusSettings";
-import { choiceName, currentChoice } from "../focus/highlight";
 import { useHighlight } from "../focus/useHighlight";
 import PanelRow from "../leader/PanelRow";
 import { remember, remembered } from "../leader/storage";
@@ -14,8 +12,7 @@ import { useInstalledApps } from "../workspace/apps";
 import { liveWorkspaces, saveTiling, type Management, type NamedWorkspace, type WorkspaceEdit, type WorkspaceSnapshot } from "./api";
 import AppRulesPage from "./AppRulesPage";
 import AwayDisplay, { type KeptPart } from "./AwayDisplay";
-import BarPage, { type BarMapOptions } from "./BarPage";
-import { barSummary } from "./bar-page/words";
+import { themeText } from "./bar-page/words";
 import { DisplayBarCard, DisplayGapsCard, DisplayLayoutCard } from "./DisplayCards";
 import EventsPage from "./EventsPage";
 import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
@@ -37,6 +34,7 @@ import { clearDisplayPeek } from "./scrolling";
 import type { SetupProps } from "./SetupControls";
 import SetupChecklist from "./SetupChecklist";
 import { allDisplays, clearDisplayGaps, restoreRule, ruleFor, setDisplayLayout } from "./tiling";
+import ThemesPage, { type ThemeMapOptions } from "./themes-page/ThemesPage";
 import { useAppRules } from "./useAppRules";
 import { useBarSettings } from "./useBarSettings";
 import { useWorkspaceSnapshot } from "./useWorkspaceSnapshot";
@@ -54,7 +52,7 @@ import "./scrolling.css";
 
 const UPGRADE_DISMISSED_KEY = "nimble.workspaces.upgradeNoticeDismissed";
 /** The bar page keeps its map short, so the deck below it stays in view. */
-const BAR_MAP_TALLEST = 220;
+const THEMES_MAP_TALLEST = 220;
 const SHOW_AWAY_KEY = "nimble.workspaces.showDisconnectedDisplays";
 const KEPT_FIELDS: Record<KeptPart, Parameters<typeof restoreRule>[2]> = { layout: ["layout"], gaps: ["inner", "outer"], "side windows": ["scrolling"] };
 
@@ -76,7 +74,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const { snapshot, loading, error, accept: show, reload } = useWorkspaceSnapshot();
   const installed = useInstalledApps();
   const connected = (snapshot?.status.displays ?? []).map((display) => display.id).sort().join("\n");
-  const bar = useBarSettings(barShown, connected);
+  const bar = useBarSettings(connected);
   const [highlight] = useHighlight();
   const settingsSaving = useSyncExternalStore(subscribeSettings, savingSettings);
   const [page, setPage] = useState<Page>(start);
@@ -116,7 +114,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   useEffect(() => {
     if (main.current) main.current.scrollTop = 0;
   }, [openKey]);
-  useEffect(() => { onPage?.(page); }, [page, onPage]);
+  useEffect(() => { onPage?.(page.kind === "themes" ? { ...page, open: undefined } : page); }, [page, onPage]);
+  useEffect(() => { if (page.kind === "themes") noteFocusSeen(); }, [page]);
   useEffect(() => {
     latest.current = snapshot;
   }, [snapshot]);
@@ -129,10 +128,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const rules = useAppRules({ queue, revision: rulesRevision, saved: rulesSaved });
 
   const rows = snapshot?.workspaces ?? [];
-  const openPage = (next: Page) => {
-    if (next.kind === "focus") noteFocusSeen();
-    setPage(next);
-  };
+  const openPage = (next: Page) => setPage(next);
   const goTo = (next: Page, focus = TITLE_ID) => {
     openPage(next);
     requestAnimationFrame(() => focusOn(focus));
@@ -330,7 +326,6 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const exists = [...status.displays, ...away].some((display) => display.id === page.display);
     if (!exists && page.display !== (firstDisplay?.id ?? null)) setPage({ kind: "displays", display: firstDisplay?.id ?? null });
   }
-  if (page.kind === "bar" && !barShown) setPage(DISPLAYS);
   if (page.kind === "workspace") {
     const index = rows.findIndex((row) => row.name === page.workspace);
     const nearest = index >= 0 ? index : Math.min(page.index, rows.length - 1);
@@ -394,8 +389,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       summary: !managed ? "Available with window management"
         : `${layoutTitle(tiling?.layout ?? "tiles")}${ownLayouts ? ` · ${plural(ownLayouts, "display differs", "displays differ")}` : (macos || status.capabilities?.animation) && tiling?.animation?.retile ? " · Animated" : ""}`,
     },
-    ...(barShown ? [{ page: "bar" as const, icon: "menu" as const, title: "Workspace bar", summary: barSummary(bar.status) }] : []),
-    { page: "focus", icon: "capture", title: "Focus highlight", summary: highlight.enabled ? choiceName(currentChoice(highlight)) : "Off" },
+    { page: "themes", icon: "palette", title: "Themes", summary: themeText(bar.status) },
     { page: "keys", icon: "key", title: "Keys", problem: !!status.shortcutError,
       summary: refused ? `${plural(refused, "key")} held by another app` : status.shortcutError ? "Keys are off" : keyCount ? `${keyCount} set` : "None set" },
     { page: "rules", icon: "exclude", title: "App rules", problem: blockedReleases > 0 || emptyRules > 0,
@@ -404,7 +398,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   ];
 
   const onRules = page.kind === "rules";
-  const onBar = page.kind === "bar" || page.kind === "displays";
+  const onBar = page.kind === "themes" || page.kind === "displays";
   const saveState: SaveState = pendingSaves > 0 || bar.busy || settingsSaving ? "saving"
     : failure?.kind === "save" || (onRules && rules.saveFailed) || (onBar && bar.failed) ? "failed"
       : snapshot.problem || (onRules && rules.rules?.problem) ? "blocked" : "saved";
@@ -432,10 +426,10 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         if (target) moveWorkspace(name, displayPreference(target, status.displays), target.name);
       } : undefined} {...options} />
   );
-  const barMap = (selected: string | null, { onSelect, labels, off, preview }: BarMapOptions) => map(selected, undefined, {
-    onMove: undefined, shelf: false, labels, bareWhenOff: off, fitPage: false, tallest: BAR_MAP_TALLEST,
-    ...(preview && drawnBar && { bar: { ...drawnBar, displays: drawnBar.displays.map((entry) => entry.id === preview.display ? { ...entry, bars: preview.bars } : entry) } }),
-    onOpen: (next) => next.kind === "displays" && next.display ? onSelect(next.display) : openFromMap(next),
+  const themesMap = (selected: string | null, { onSelect, labels, off, bars, focus }: ThemeMapOptions) => map(selected, undefined, {
+    onMove: undefined, shelf: false, labels, bareWhenOff: off, fitPage: false, tallest: THEMES_MAP_TALLEST, focus,
+    ...(bars && drawnBar && { bar: { ...drawnBar, displays: drawnBar.displays.map((entry) => ({ ...entry, bars: bars[entry.id] ?? entry.bars })) } }),
+    onOpen: (next) => onSelect && next.kind === "displays" && next.display ? onSelect(next.display) : openFromMap(next),
   });
   const displaysPage = (selected: string | null) => {
     const display = status.displays.find((entry) => entry.id === selected);
@@ -510,8 +504,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       case "workspace": return rows[page.index] ? workspacePage(page.index) : null;
       case "layout": return <LayoutPage {...setupProps} away={away} onOpen={openFromPage} openZones={() => setZoneEditor({ level: DEFAULT_LEVEL })}
         />;
-      case "bar": return <BarPage key={page.display ?? ""} bar={bar} saveStatus={saveStatus} display={page.display} map={barMap} away={showAway ? away : []} />;
-      case "focus": return <div className="wp-page"><PageHead title="Focus highlight" scope="Every window" saveStatus={saveStatus} /><FocusSettings /></div>;
+      case "themes": return <ThemesPage key={page.open ? `${page.open} ${answered}` : page.display ?? ""} bar={bar} connected={status.displays} saveStatus={saveStatus} display={page.display} aiUsage={page.open === "aiUsage"} map={themesMap} away={showAway ? away : []} />;
       case "keys": return <KeysPage {...setupProps} />;
       case "rules": return <AppRulesPage state={rules} platform={platform} overlay={snapshot.overlay} status={status} saveStatus={saveStatus}
         editable={!snapshot.problem} busy={saving} onOverlay={(app) => void save({ kind: "overlay", app })}

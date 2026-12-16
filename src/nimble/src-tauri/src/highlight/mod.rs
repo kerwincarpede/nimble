@@ -9,6 +9,10 @@ use serde_json::{Value, json};
 use tauri::WebviewWindow;
 use tauri::{AppHandle, Listener, Manager, Runtime};
 
+use crate::bar::theme::{Accent, FocusLook};
+use look::{FocusStyle, THEME_COLOUR};
+
+pub mod look;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -151,6 +155,57 @@ impl Default for Roundness {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
+pub struct HighlightSwitches {
+    pub enabled: bool,
+    pub signals: bool,
+    pub hide_in_full_screen: bool,
+    pub hide_while_moving: bool,
+    pub ignore: Vec<String>,
+    pub presets: Vec<Value>,
+}
+
+impl Default for HighlightSwitches {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            signals: true,
+            hide_in_full_screen: true,
+            hide_while_moving: false,
+            ignore: Vec::new(),
+            presets: Vec::new(),
+        }
+    }
+}
+
+impl HighlightSwitches {
+    pub fn read(saved: Option<&Value>) -> Self {
+        let normal = Self::default();
+        let field = |key: &str| saved.and_then(|saved| saved.get(key));
+        let switch =
+            |key: &str, normal: bool| field(key).and_then(Value::as_bool).unwrap_or(normal);
+        let list = |key: &str| {
+            field(key)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        };
+        Self {
+            enabled: switch("enabled", normal.enabled),
+            signals: switch("signals", normal.signals),
+            hide_in_full_screen: switch("hideInFullScreen", normal.hide_in_full_screen),
+            hide_while_moving: switch("hideWhileMoving", normal.hide_while_moving),
+            ignore: list("ignore")
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            presets: list("presets"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HighlightSettings {
     pub enabled: bool,
     pub mark: Mark,
@@ -165,52 +220,30 @@ pub struct HighlightSettings {
     pub hide_in_full_screen: bool,
     pub hide_while_moving: bool,
     pub ignore: Vec<String>,
-    pub presets: Vec<Value>,
-    pub custom: Option<Value>,
 }
 
 impl Default for HighlightSettings {
     fn default() -> Self {
-        Self {
-            enabled: false,
-            mark: Mark::Frame,
-            color: "accent".into(),
-            blend: 0,
-            width: 2,
-            opacity: 100,
-            roundness: Roundness::Pixels(16),
-            placement: Placement::Outside,
-            motion: Motion::Jump,
-            signals: true,
-            hide_in_full_screen: true,
-            hide_while_moving: false,
-            ignore: Vec::new(),
-            presets: Vec::new(),
-            custom: None,
-        }
+        Self::new(HighlightSwitches::default(), &FocusStyle::plain())
     }
 }
 
 impl HighlightSettings {
-    pub fn clamped(self) -> Self {
-        let color = self.color.trim().to_ascii_lowercase();
-        let color = if matches!(color.as_str(), "accent" | "system" | "desk")
-            || crate::manager::desk_config::is_hex_color(&color)
-        {
-            color
-        } else {
-            "accent".into()
-        };
+    pub fn new(switches: HighlightSwitches, style: &FocusStyle) -> Self {
         Self {
-            color,
-            blend: self.blend.min(100),
-            width: self.width.clamp(1, MAX_WIDTH),
-            opacity: self.opacity.clamp(MIN_OPACITY, 100),
-            roundness: match self.roundness {
-                Roundness::Pixels(px) => Roundness::Pixels(px.min(MAX_ROUNDNESS)),
-                auto => auto,
-            },
-            ..self
+            enabled: switches.enabled,
+            mark: style.mark,
+            color: style.color.clone().into_owned(),
+            blend: style.blend,
+            width: style.width,
+            opacity: style.opacity,
+            roundness: style.roundness,
+            placement: style.placement,
+            motion: style.motion,
+            signals: switches.signals,
+            hide_in_full_screen: switches.hide_in_full_screen,
+            hide_while_moving: switches.hide_while_moving,
+            ignore: switches.ignore,
         }
     }
 
@@ -220,13 +253,6 @@ impl HighlightSettings {
                 .ignore
                 .iter()
                 .any(|i| i.trim().eq_ignore_ascii_case(app))
-    }
-
-    pub fn from_value(value: Option<Value>) -> Self {
-        value
-            .and_then(|value| serde_json::from_value::<Self>(value).ok())
-            .unwrap_or_default()
-            .clamped()
     }
 }
 
@@ -633,8 +659,6 @@ fn state_on(inner: &Inner, display: Display, mark: bool) -> HighlightState {
         visible: visible && mark && rect.is_some(),
         rect,
         settings: HighlightSettings {
-            presets: Vec::new(),
-            custom: None,
             ignore: Vec::new(),
             ..inner.settings.clone()
         },
@@ -1066,61 +1090,31 @@ fn native_color(settings: &HighlightSettings) -> Option<u32> {
     Some((b << 16) | (g << 8) | r)
 }
 
-/// The highlight's colour and opacity in each appearance: the Workspace
-/// bar theme's focus colour, drawn at the theme's focus opacity, where the
-/// theme gives one, else the highlight's own.
 #[derive(Default)]
 struct FocusColours {
-    light: Option<String>,
-    dark: Option<String>,
-    strength: u8,
-    own: (String, u8),
+    theme: Option<Accent>,
 }
 
 impl FocusColours {
-    fn from_bar(bar: Option<Value>, settings: &HighlightSettings) -> Self {
-        let theme = bar
-            .and_then(|mut bar| bar.get_mut("theme").map(Value::take))
-            .and_then(|value| {
-                serde_json::from_value::<crate::bar::settings::ThemeColours>(value).ok()
-            })
-            .unwrap_or_default();
+    fn of(look: &FocusLook) -> Self {
         Self {
-            light: theme.accent(false).map(str::to_owned),
-            dark: theme.accent(true).map(str::to_owned),
-            strength: theme.focus_strength(),
-            own: (settings.color.clone(), settings.opacity),
-        }
-    }
-
-    fn for_appearance(&self, dark: bool) -> &str {
-        let themed = if dark { &self.dark } else { &self.light };
-        themed.as_deref().unwrap_or(&self.own.0)
-    }
-
-    fn opacity(&self, dark: bool) -> u8 {
-        let themed = if dark { &self.dark } else { &self.light };
-        let (_, own) = self.own;
-        if themed.is_some() {
-            // At most 100 × 100, so the share is at most 100.
-            #[allow(clippy::cast_possible_truncation)]
-            let share = ((u32::from(own) * u32::from(self.strength) + 50) / 100) as u8;
-            share.max(MIN_OPACITY)
-        } else {
-            own
+            theme: (look.style.color == THEME_COLOUR).then(|| look.accent.clone()),
         }
     }
 
     fn paint(&self, settings: &mut HighlightSettings, dark: bool) {
-        settings.color = self.for_appearance(dark).to_owned();
-        settings.opacity = self.opacity(dark);
+        if let Some(accent) = &self.theme {
+            accent.on(dark).clone_into(&mut settings.color);
+        }
     }
 }
 
 fn apply<R: Runtime>(app: &AppHandle<R>) {
     let runtime = app.state::<crate::runtime::RuntimeState>();
-    let mut settings = HighlightSettings::from_value(runtime.setting(SETTING));
-    let colours = FocusColours::from_bar(runtime.setting("bar"), &settings);
+    let switches = HighlightSwitches::read(runtime.setting(SETTING).as_ref());
+    let look = crate::bar::theme::focus_look(runtime.setting("bar").as_ref());
+    let mut settings = HighlightSettings::new(switches, &look.style);
+    let colours = FocusColours::of(&look);
     let watcher = platform::supported();
     // On GNOME Wayland Nimble's extension draws the highlight: no overlay
     // windows or layer surfaces there.
@@ -1449,82 +1443,59 @@ pub fn highlight_request(request: HighlightRequest) -> Result<Value, String> {
 mod tests {
     use super::*;
 
-    fn own(color: &str, opacity: u8) -> HighlightSettings {
-        HighlightSettings {
-            color: color.into(),
-            opacity,
-            ..HighlightSettings::default()
+    fn painted(bar: Value, dark: bool) -> HighlightSettings {
+        let look = crate::bar::theme::focus_look(Some(&bar));
+        let mut settings = HighlightSettings::new(on_switches(), &look.style);
+        FocusColours::of(&look).paint(&mut settings, dark);
+        settings
+    }
+
+    fn on_switches() -> HighlightSwitches {
+        HighlightSwitches {
+            enabled: true,
+            ..HighlightSwitches::default()
         }
     }
 
-    fn painted(colours: &FocusColours, dark: bool) -> (String, u8) {
-        let mut settings = own("", 0);
-        colours.paint(&mut settings, dark);
-        (settings.color, settings.opacity)
+    #[test]
+    fn the_highlight_takes_the_theme_s_colour_in_each_appearance_at_its_one_opacity() {
+        let ember = json!({ "theme": { "id": "ember" } });
+        let dark = painted(ember.clone(), true);
+        assert_eq!((dark.color.as_str(), dark.opacity), ("#f4a259", 55));
+        let light = painted(ember, false);
+        assert_eq!((light.color.as_str(), light.opacity), ("#e48f3a", 55));
+        let chosen = painted(
+            json!({ "theme": {
+                "id": "ember",
+                "palettes": { "ember": "Copper" },
+                "focus": { "ember": { "opacity": 40 } }
+            } }),
+            true,
+        );
+        assert_ne!(chosen.color, "#f4a259", "a palette gives its own accent");
+        assert_eq!(chosen.opacity, 40);
     }
 
     #[test]
-    fn a_theme_overrides_focus_only_in_the_configured_appearance() {
-        let colours = FocusColours::from_bar(
-            Some(serde_json::json!({
-                "theme": {"dark": {"accent": "#73e5cf"}, "light": {"accent": "invalid"}}
-            })),
-            &own("desk", 80),
-        );
-        assert_eq!(painted(&colours, true), ("#73e5cf".into(), 80));
-        assert_eq!(painted(&colours, false), ("desk".into(), 80));
-        assert_eq!(
-            painted(&FocusColours::from_bar(None, &own("system", 70)), true),
-            ("system".into(), 70)
-        );
-    }
-
-    #[test]
-    fn a_theme_s_focus_colour_draws_at_its_share_of_the_highlight_s_opacity() {
-        let bar = |theme: serde_json::Value| Some(serde_json::json!({ "theme": theme }));
-        let monolith = FocusColours::from_bar(
-            bar(serde_json::json!({"palettes": {"focus": "monolith"}})),
-            &own("accent", 100),
-        );
-        assert_eq!(
-            painted(&monolith, true),
-            ("#ecedef".into(), 90),
-            "the Original palette gives Monolith's ink at 90%"
-        );
-        assert_eq!(painted(&monolith, false), ("#0e1014".into(), 90));
-        let ember = FocusColours::from_bar(
-            bar(serde_json::json!({"palettes": {"focus": "ember"}})),
-            &own("accent", 80),
-        );
-        assert_eq!(painted(&ember, true), ("#f4a259".into(), 44), "80% × 55%");
-        let chosen = FocusColours::from_bar(
-            bar(serde_json::json!({
-                "palettes": {"focus": "ember", "ember": "Copper"},
-                "focusOpacity": {"ember": 40}
-            })),
-            &own("accent", 100),
-        );
-        let (colour, opacity) = painted(&chosen, true);
-        assert_ne!(colour, "#f4a259", "a palette gives its own accent");
-        assert_eq!(opacity, 40);
-        let faint = FocusColours::from_bar(
-            bar(serde_json::json!({"palettes": {"focus": "ember"}, "focusOpacity": {"ember": 0}})),
-            &own("accent", 15),
-        );
-        assert_eq!(
-            painted(&faint, true).1,
-            MIN_OPACITY,
-            "never fainter than the highlight's own least opacity"
-        );
-        let mut settings = own("#ff0000", 100);
-        settings.width = 1;
-        settings.enabled = true;
-        chosen.paint(&mut settings, true);
-        assert_eq!(
-            native_color(&settings),
-            None,
-            "a see-through highlight is never drawn as the system's solid border"
-        );
+    fn a_colour_chosen_for_one_theme_stays_the_same_in_both_appearances_and_off_the_others() {
+        let bar = |id: &str| {
+            json!({ "theme": {
+                "id": id,
+                "focus": { "monolith": { "color": "#ff0000", "opacity": 100, "width": 1 } }
+            } })
+        };
+        for dark in [true, false] {
+            let monolith = painted(bar("monolith"), dark);
+            assert_eq!((monolith.color.as_str(), monolith.width), ("#ff0000", 1));
+            assert!(native_color(&monolith).is_some());
+            let ember = painted(bar("ember"), dark);
+            assert_ne!(ember.color, "#ff0000");
+            assert_eq!(
+                native_color(&ember),
+                None,
+                "a see-through highlight is never drawn as the system's solid border"
+            );
+        }
     }
 
     fn state_for(inner: &Inner, display: Display) -> HighlightState {
@@ -1787,57 +1758,20 @@ mod tests {
     }
 
     #[test]
-    fn missing_keys_take_the_frame_preset_and_off() {
-        let settings = HighlightSettings::from_value(Some(json!({})));
-        assert_eq!(settings, HighlightSettings::default());
-        assert!(!settings.enabled);
-        assert_eq!(settings.mark, Mark::Frame);
-        assert_eq!(settings.width, 2);
-        assert_eq!(settings.roundness, Roundness::Pixels(16));
-        assert!(settings.signals && settings.hide_in_full_screen);
-        let value = serde_json::to_value(&settings).unwrap();
-        assert_eq!(value["roundness"], json!(16));
-        assert_eq!(
-            HighlightSettings::from_value(Some(json!({"roundness": "auto"}))).roundness,
-            Roundness::Auto(Auto::Auto)
-        );
-        assert_eq!(value["hideInFullScreen"], json!(true));
-    }
-
-    #[test]
-    fn every_key_reads_and_comes_into_range() {
-        let settings = HighlightSettings::from_value(Some(json!({
-            "enabled": true, "mark": "aura", "color": "#AABBCC", "blend": 250,
-            "width": 30, "opacity": 2, "roundness": 90, "placement": "inside",
-            "dimOthers": 99, "motion": "glide", "signals": false,
-            "hideInFullScreen": false, "ignore": ["com.apple.Finder"]
+    fn missing_and_wrong_switches_take_their_usual_values() {
+        let fresh = HighlightSwitches::read(None);
+        assert_eq!(fresh, HighlightSwitches::default());
+        assert!(!fresh.enabled && !fresh.hide_while_moving);
+        assert!(fresh.signals && fresh.hide_in_full_screen);
+        let saved = HighlightSwitches::read(Some(&json!({
+            "enabled": true, "signals": false, "hideInFullScreen": "no",
+            "ignore": ["com.apple.Finder", 3], "presets": [{ "name": "Mine" }, "broken"]
         })));
-        assert_eq!(settings.mark, Mark::Aura);
-        assert_eq!(settings.color, "#aabbcc");
-        assert_eq!(settings.blend, 100);
-        assert_eq!(settings.width, MAX_WIDTH);
-        assert_eq!(settings.opacity, MIN_OPACITY);
-        assert_eq!(settings.roundness, Roundness::Pixels(MAX_ROUNDNESS));
-        assert_eq!(settings.placement, Placement::Inside);
-        assert_eq!(settings.motion, Motion::Glide);
-        assert!(!settings.signals && !settings.hide_in_full_screen);
+        assert!(saved.enabled && !saved.signals && saved.hide_in_full_screen);
+        assert_eq!(saved.presets.len(), 2);
+        let settings = HighlightSettings::new(saved, &FocusStyle::plain());
         assert!(settings.ignores("com.apple.finder"));
-        for removed in ["corners", "tag", "none"] {
-            let legacy =
-                HighlightSettings::from_value(Some(json!({"enabled": true, "mark": removed})));
-            assert!(legacy.enabled);
-            assert_eq!(legacy.mark, Mark::Frame);
-        }
-        let legacy_motion =
-            HighlightSettings::from_value(Some(json!({"enabled": true, "motion": "flash"})));
-        assert!(legacy_motion.enabled);
-        assert_eq!(legacy_motion.motion, Motion::Jump);
-        let bad = HighlightSettings::from_value(Some(json!({"color": "red", "enabled": true})));
-        assert_eq!(bad.color, "accent");
-        assert_eq!(
-            HighlightSettings::from_value(Some(json!({"mark": "neon"}))),
-            HighlightSettings::default()
-        );
+        assert_eq!(settings.ignore.len(), 1);
     }
 
     #[test]
@@ -1953,26 +1887,21 @@ mod tests {
     }
 
     #[test]
-    fn presets_belong_to_focus_and_never_spoil_the_settings() {
-        let settings = HighlightSettings::from_value(Some(json!({
-            "enabled": true,
-            "width": 3,
-            "presets": [{"name": "Mine", "mark": "neon"}, "broken"],
-            "custom": {"mark": "aura"}
-        })));
-        assert!(settings.enabled);
-        assert_eq!(settings.width, 3);
-        assert_eq!(settings.presets.len(), 2);
+    fn the_overlay_gets_the_look_and_never_the_saved_looks() {
+        let switches = HighlightSwitches {
+            presets: vec![json!({ "name": "Mine" })],
+            ..on_switches()
+        };
         let inner = Inner {
-            settings,
+            settings: HighlightSettings::new(switches, &FocusStyle::themed(90)),
             focused: Some(window(0.0)),
             ..Inner::default()
         };
-        let state = state_for(&inner, screen(0.0, 1.0));
-        assert!(state.settings.presets.is_empty() && state.settings.custom.is_none());
-        let json = serde_json::to_value(&state).unwrap();
-        assert_eq!(json["settings"]["width"], json!(3));
+        let json = serde_json::to_value(state_for(&inner, screen(0.0, 1.0))).unwrap();
+        assert_eq!(json["settings"]["width"], json!(2));
+        assert_eq!(json["settings"]["roundness"], json!(16));
         assert_eq!(json["moving"], json!(false));
+        assert!(json["settings"].get("presets").is_none());
     }
 
     fn screen(x: f64, css: f64) -> Display {

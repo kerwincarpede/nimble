@@ -13,12 +13,10 @@ use crate::session::{
     wait_within,
 };
 
-/// The bar on, as a floating top bar on an external display such as a
-/// headless output.
-pub const BAR_ON: &str = "\n[bar]\nenabled = true\n\n[bar.rules]\nexternal = \"floating-bar\"\n";
+pub const BAR_ON: &str = "\n[bar]\nenabled = true\n\n[bar.theme]\nid = \"monolith\"\n";
 /// The bar on as an Outer rail. Every kind of display starts with Nimble at
 /// the top, so the rail needs its rule.
-pub const RAIL_ON: &str = "\n[bar]\nenabled = true\n\n[bar.rules]\nexternal = \"outer-rail\"\nultrawide = \"outer-rail\"\n";
+pub const RAIL_ON: &str = "\n[bar]\nenabled = true\n\n[bar.theme]\nid = \"monolith\"\n\n[bar.rules]\nexternal = \"outer-rail\"\nultrawide = \"outer-rail\"\n";
 const TOLERANCE: u32 = 3;
 const DISPLAY_WIDTH: i32 = 1280;
 /// How long a screenshot may take. A compositor that never draws a display

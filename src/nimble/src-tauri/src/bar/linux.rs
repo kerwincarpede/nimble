@@ -508,7 +508,7 @@ pub(super) fn open_panel(
             return Err("Window management is off.".into());
         }
         if id == PanelId::AiUsage && !ai_usage::shows_widget(&panel.display) {
-            return Err("Turn on the AI usage widget on the Workspace bar page first.".into());
+            return Err("Show the AI usage widget on the Themes page first.".into());
         }
         let rows = registry
             .workspaces
@@ -875,7 +875,6 @@ mod tests {
         saved.displays.insert(
             "DP-1".into(),
             settings::DisplaySettings {
-                preset: Some("monolith".into()),
                 position: Some("left".into()),
                 ..settings::DisplaySettings::default()
             },
