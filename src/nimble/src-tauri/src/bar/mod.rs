@@ -44,6 +44,7 @@ pub(crate) mod settings;
 mod spaces;
 pub(crate) mod styles;
 pub(crate) mod system;
+pub(crate) mod teams;
 pub(crate) mod theme;
 pub(crate) mod tooltip;
 pub(crate) mod window;
@@ -296,6 +297,7 @@ pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
     device::prepare(app);
     network::prepare(app);
     bluetooth::prepare(app);
+    teams::prepare(app);
 }
 
 pub(crate) fn start(app: &AppHandle) {

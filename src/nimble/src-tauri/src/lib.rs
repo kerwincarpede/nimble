@@ -135,6 +135,8 @@ pub fn run() {
             bar::network::network_reading,
             bar::network::open_network_settings,
             bar::network::show_network_name,
+            bar::teams::open_teams,
+            bar::teams::teams_reading,
             bar::panels::bar_panel_open,
             bar::panels::bar_panel_close,
             bar::panels::bar_panel_fit,

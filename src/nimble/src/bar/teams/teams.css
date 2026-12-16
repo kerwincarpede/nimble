@@ -1,0 +1,11 @@
+.bar-teams-handset { fill: currentColor; }
+.bar-teams-app[data-off] { opacity: .75; }
+.bar-teams-icon { overflow: visible; }
+.bar-teams-icon .bar-glyph-line { stroke-width: 2; }
+
+.bar-rail .bar-teams.bar-device-widget .bar-teams-icon { width: 16px; height: 16px; }
+
+.bar-preset[data-skin="monolith"] .bar-teams .bar-teams-icon { color: color-mix(in oklab, var(--bar-accent) 82%, var(--bar-ink)); }
+.bar-preset[data-skin="ember"] .bar-teams .bar-teams-icon { color: var(--ember-amber); }
+.bar-preset[data-skin] .bar-teams[data-state="call"] .bar-teams-icon { color: var(--theme-ok); }
+.bar-preset[data-skin] .bar-teams[data-state="off"] .bar-teams-icon { color: var(--bar-ink-muted); }

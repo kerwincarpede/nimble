@@ -1420,8 +1420,9 @@ mod tests {
             "a new widget waits, switched off, ahead of the ones it starts before"
         );
         assert_eq!(listed[1], ("bluetooth".into(), false));
-        assert_eq!(listed[2], ("clock".into(), true));
-        assert_eq!(listed[3], ("cpu".into(), false));
+        assert_eq!(listed[2], ("teams".into(), false));
+        assert_eq!(listed[3], ("clock".into(), true));
+        assert_eq!(listed[4], ("cpu".into(), false));
         assert!(!listed.iter().any(|(id, _)| id == "weather"), "not drawn");
         if styles::draws("ai") {
             assert!(
@@ -1535,6 +1536,7 @@ mod tests {
             "memory",
             "network",
             "bluetooth",
+            "teams",
             "battery",
             "volume",
             "clock",
@@ -1552,8 +1554,8 @@ mod tests {
             .collect();
         assert_eq!(
             hidden,
-            ["network", "bluetooth"],
-            "a new widget waits to be added"
+            ["network", "bluetooth", "teams"],
+            "new widgets wait to be added"
         );
         assert!(
             !macbook.differs,

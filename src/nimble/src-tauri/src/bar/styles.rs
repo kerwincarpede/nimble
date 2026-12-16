@@ -44,7 +44,7 @@ impl Zone {
     }
 }
 
-pub const CAPSULES: [&str; 10] = [
+pub const CAPSULES: [&str; 11] = [
     "frontApp",
     "workspaces",
     "cpu",
@@ -52,6 +52,7 @@ pub const CAPSULES: [&str; 10] = [
     "ai",
     "network",
     "bluetooth",
+    "teams",
     "battery",
     "volume",
     "clock",
@@ -280,7 +281,7 @@ fn halo_template(position: Edge) -> Bar {
     }
 }
 
-const HOMES: [(&str, Zone); 10] = [
+const HOMES: [(&str, Zone); 11] = [
     ("frontApp", Zone::Start),
     ("workspaces", Zone::Centre),
     ("cpu", Zone::End),
@@ -288,6 +289,7 @@ const HOMES: [(&str, Zone); 10] = [
     ("ai", Zone::Start),
     ("network", Zone::End),
     ("bluetooth", Zone::End),
+    ("teams", Zone::End),
     ("battery", Zone::End),
     ("volume", Zone::End),
     ("clock", Zone::End),
@@ -523,7 +525,7 @@ mod tests {
             for capsule in style.default_capsules {
                 assert!(CAPSULES.contains(capsule), "{} {capsule}", style.id);
             }
-            for capsule in ["ai", "network", "bluetooth"] {
+            for capsule in ["ai", "network", "bluetooth", "teams"] {
                 assert!(!style.shows_by_default(capsule), "{capsule} is opt-in");
             }
         }
@@ -633,6 +635,7 @@ mod tests {
                 "memory",
                 "network",
                 "bluetooth",
+                "teams",
                 "battery",
                 "volume",
                 "clock"
@@ -679,6 +682,7 @@ mod tests {
                 "memory",
                 "network",
                 "bluetooth",
+                "teams",
                 "battery",
                 "volume",
                 "clock"
@@ -696,6 +700,8 @@ mod tests {
         assert_eq!(slot("network", &["cpu", "memory"]), None);
         assert_eq!(slot("bluetooth", &end), Some(2));
         assert_eq!(slot("network", &["cpu", "bluetooth", "battery"]), Some(1));
+        assert_eq!(slot("teams", &["cpu", "network", "battery"]), Some(2));
+        assert_eq!(slot("network", &["cpu", "teams", "battery"]), Some(1));
         assert_eq!(slot("ai", &end), None, "AI usage starts on the left");
         assert_eq!(slot("cpu", &end), None, "only opt-in widgets");
     }

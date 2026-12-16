@@ -1977,3 +1977,55 @@ describe("The opt-in Bluetooth widget", () => {
     expect(await within(panel).findByRole("button", { name: "Disconnect Buds" })).toBeInTheDocument();
   });
 });
+
+describe("The opt-in Teams widget", () => {
+  beforeEach(() => mockWindows("bar-local"));
+
+  const reading = { revision: 1, status: { running: true, inCall: true, unread: { any: true, count: 2 } } };
+
+  it("asks for no reading while it is hidden", async () => {
+    const state = displayState(3, false, "full", [{ id: "teams", enabled: false }]);
+    const calls = mockCommands({ bar_state: () => state, teams_reading: () => reading });
+    render(<BarWindow />);
+    await screen.findByRole("main");
+    expect(screen.queryByRole("button", { name: /^Teams/ })).toBeNull();
+    expect(calls.some(({ cmd }) => cmd === "teams_reading")).toBe(false);
+  });
+
+  it.each(["monolith", "halo"])("redraws in %s when Teams closes", async (skin) => {
+    const base = displayState(3, false, "full", [{ id: "teams", enabled: true }]);
+    const state: BarState = {
+      ...base,
+      display: {
+        ...base.display,
+        preset: { ...storedPreset(DEFAULT_PRESET), skin },
+        shape: {
+          side: "top", length: "full", thickness: 30, margin: 0, radius: 0, align: "centre", finish: "plain",
+          start: ["workspaces"], centre: [], end: ["teams"],
+        },
+      },
+    };
+    mockCommands({ bar_state: () => state, teams_reading: () => reading });
+    render(<BarWindow />);
+    await screen.findByRole("button", { name: "Teams: In a call, 2 unread" });
+    await act(() => emit("bar://teams-reading/bar-local", {
+      revision: 2, status: { running: false, inCall: null, unread: null },
+    }));
+    expect(screen.getByRole("button", { name: "Teams: Not running" })).toBeInTheDocument();
+  });
+
+  it("opens its panel from the bar", async () => {
+    const user = userEvent.setup();
+    const state = displayState(3, false, "full", [{ id: "teams", enabled: true }]);
+    const calls = mockCommands({ bar_state: () => state, teams_reading: () => reading, bar_panel_open: () => null });
+    render(<BarWindow />);
+    await user.click(await screen.findByRole("button", { name: "Teams: In a call, 2 unread" }));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "teams" } }));
+    await act(() => emit(BAR_STATE_EVENT, {
+      ...state, revision: state.revision + 1,
+      panel: { id: "teams", session: 1, width: 300, height: 220, inset: 0, lastStart: 400, overview: null },
+    }));
+    const panel = await screen.findByRole("dialog", { name: "Teams" });
+    expect(await within(panel).findByRole("button", { name: "Open Teams" })).toBeInTheDocument();
+  });
+});

@@ -1298,7 +1298,11 @@ pub(super) fn open_detail(
         }
         if !matches!(
             id,
-            PanelId::Overview | PanelId::Clock | PanelId::Network | PanelId::Bluetooth
+            PanelId::Overview
+                | PanelId::Clock
+                | PanelId::Network
+                | PanelId::Bluetooth
+                | PanelId::Teams
         ) {
             return Err("This reading is not available on Windows yet.".into());
         }

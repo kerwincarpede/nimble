@@ -249,6 +249,14 @@ const BluetoothDetailPanel = lazy(() => import("../bluetooth/BluetoothPanel").th
   ),
 })));
 
+const TeamsDetailPanel = lazy(() => import("../teams/TeamsPanel").then(({ TeamsPanel }) => ({
+  default: ({ panel, layout, trigger, island }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="Teams">
+      <TeamsPanel />
+    </PanelFrame>
+  ),
+})));
+
 export function PanelHost(props: PanelHostProps) {
   const { id } = props.panel;
   const content = id === "overview" ? <OverviewPanel {...props} />
@@ -256,6 +264,7 @@ export function PanelHost(props: PanelHostProps) {
     : id === "aiUsage" ? <AiUsageDetailPanel {...props} />
     : id === "network" ? <NetworkDetailPanel {...props} />
     : id === "bluetooth" ? <BluetoothDetailPanel {...props} />
+    : id === "teams" ? <TeamsDetailPanel {...props} />
     : <DeviceDetailPanel {...props} />;
   return <Suspense fallback={null}>{content}</Suspense>;
 }

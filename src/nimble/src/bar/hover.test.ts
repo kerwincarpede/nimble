@@ -7,12 +7,14 @@ it("finds the panel a reading opens on hover and ignores everything else", () =>
     <button data-panel-trigger class="bar-slot bar-device-clock" id="clock"></button>
     <button data-panel-trigger class="bar-slot bar-device-widget bar-network" id="network"></button>
     <button data-panel-trigger class="bar-slot bar-device-widget bar-bluetooth" id="bluetooth"></button>
+    <button data-panel-trigger class="bar-slot bar-device-widget bar-teams" id="teams"></button>
     <button data-panel-trigger class="bar-slot" id="workspace"></button>
     <button class="bar-slot bar-system-cpu" id="plain"></button>`;
   expect(hoverPanel(document.getElementById("mark"))?.id).toBe("aiUsage");
   expect(hoverPanel(document.getElementById("clock"))?.id).toBe("clock");
   expect(hoverPanel(document.getElementById("network"))?.id).toBe("network");
   expect(hoverPanel(document.getElementById("bluetooth"))?.id).toBe("bluetooth");
+  expect(hoverPanel(document.getElementById("teams"))?.id).toBe("teams");
   expect(hoverPanel(document.getElementById("workspace"))).toBeNull();
   expect(hoverPanel(document.getElementById("plain"))).toBeNull();
   expect(hoverPanel(null)).toBeNull();

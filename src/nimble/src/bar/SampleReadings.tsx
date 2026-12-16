@@ -8,6 +8,8 @@ import type { BluetoothReading } from "./bluetooth/api";
 import { BluetoothReadings } from "./bluetooth/BluetoothWidget";
 import type { NetworkReading } from "./network/api";
 import { NetworkReadings } from "./network/NetworkWidget";
+import type { TeamsReading } from "./teams/api";
+import { TeamsReadings } from "./teams/TeamsWidget";
 import type { SystemReading } from "./system/api";
 import { SystemReadings } from "./system/SystemWidget";
 
@@ -58,6 +60,11 @@ const SAMPLE_BLUETOOTH: BluetoothReading = {
   },
 };
 
+const SAMPLE_TEAMS: TeamsReading = {
+  revision: 1,
+  status: { running: true, inCall: false, unread: { any: true, count: 3 } },
+};
+
 export function SampleReadings({ children }: { children: ReactNode }) {
   if (useContext(DeviceReadingsContext) === SAMPLE_DEVICE_READINGS) return <>{children}</>;
   return (
@@ -65,7 +72,9 @@ export function SampleReadings({ children }: { children: ReactNode }) {
       <SystemReadings value={SAMPLE_SYSTEM}>
         <AiUsageReadings value={SAMPLE_AI}>
           <NetworkReadings value={SAMPLE_NETWORK}>
-            <BluetoothReadings value={SAMPLE_BLUETOOTH}>{children}</BluetoothReadings>
+            <BluetoothReadings value={SAMPLE_BLUETOOTH}>
+              <TeamsReadings value={SAMPLE_TEAMS}>{children}</TeamsReadings>
+            </BluetoothReadings>
           </NetworkReadings>
         </AiUsageReadings>
       </SystemReadings>

@@ -13,6 +13,7 @@ const COOKIE_LENGTH: usize = 256;
 const LARGEST_PACKET: usize = 16 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(2);
 const SINK_FIELDS: usize = 15;
+const SOURCE_OUTPUT_FIELDS: usize = 12;
 const DEFAULT_SINK_FIELD: usize = 5;
 const SINK_AND_SERVER_EVENTS: u32 = 0x81;
 
@@ -22,10 +23,17 @@ pub(super) mod command {
     pub const SET_CLIENT_NAME: u32 = 9;
     pub const GET_SERVER_INFO: u32 = 20;
     pub const GET_SINK_INFO_LIST: u32 = 22;
+    pub const GET_SOURCE_OUTPUT_INFO_LIST: u32 = 32;
     pub const SUBSCRIBE: u32 = 35;
     pub const SET_SINK_VOLUME: u32 = 36;
     pub const SET_SINK_MUTE: u32 = 39;
     pub const SET_DEFAULT_SINK: u32 = 44;
+}
+
+type Properties = Vec<(String, String)>;
+
+pub(in crate::bar) fn recordings() -> Option<Vec<Properties>> {
+    Client::connect(&socket_paths()).ok()?.recordings().ok()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,7 +43,7 @@ pub(super) enum Value {
     Flag(bool),
     Volumes(Vec<u32>),
     Bytes(Vec<u8>),
-    Properties(Vec<(String, String)>),
+    Properties(Properties),
     Skipped,
 }
 
@@ -165,6 +173,17 @@ impl Client {
         reply
             .chunks(SINK_FIELDS)
             .map(|fields| sink(fields).ok_or_else(malformed))
+            .collect()
+    }
+
+    fn recordings(&mut self) -> io::Result<Vec<Properties>> {
+        let reply = self.call(command::GET_SOURCE_OUTPUT_INFO_LIST, &[])?;
+        reply
+            .chunks(SOURCE_OUTPUT_FIELDS)
+            .map(|fields| match fields.get(SOURCE_OUTPUT_FIELDS - 1) {
+                Some(Value::Properties(properties)) => Ok(properties.clone()),
+                _ => Err(malformed()),
+            })
             .collect()
     }
 
@@ -400,6 +419,28 @@ mod tests {
         L\0\0\0\x0atheadphones.monitor\0U\0\0\0\0\0\0\0\0tmodule-null-sink.c\0L\0\0\x01\xa2\
         Ptdevice.class\0L\0\0\0\x09x\0\0\0\x09abstract\0N\
         U\0\0\0\0\0\x1e\x84\x80";
+
+    const SOURCE_OUTPUT_LIST_REPLY: &[u8] = b"L\0\0\0\x02L\0\0\0\x01\
+        L\0\0\0\x07tRecordStream\0L\xff\xff\xff\xffL\0\0\0\x03L\0\0\0\x01\
+        a\x03\x01\0\0\xbb\x80m\x01\0U\0\0\0\0\0\0\0\0U\0\0\0\0\0\0\0\0\
+        tcopy\0tprotocol-native.c\0\
+        Ptapplication.process.binary\0L\0\0\0\x10x\0\0\0\x10teams-for-linux\0N";
+
+    #[test]
+    fn lists_who_is_recording_in_the_format_pulseaudio_sends() {
+        let (mut client, _server) = client_receiving(SOURCE_OUTPUT_LIST_REPLY);
+        assert_eq!(
+            client.recordings().unwrap(),
+            [[(
+                "application.process.binary".to_owned(),
+                "teams-for-linux".to_owned()
+            )]]
+        );
+        let (mut client, _server) = client_receiving(b"L\0\0\0\x02L\0\0\0\x01");
+        assert!(client.recordings().unwrap().is_empty());
+        let (mut client, _server) = client_receiving(SINK_LIST_REPLY);
+        assert!(client.recordings().is_err());
+    }
 
     fn client_receiving(reply: &[u8]) -> (Client, UnixStream) {
         let (stream, mut server) = UnixStream::pair().unwrap();

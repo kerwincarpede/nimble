@@ -1,0 +1,6 @@
+.bar-teams-status { margin: 0; font: 550 20px/1.15 var(--bar-ui); letter-spacing: -0.02em; }
+.bar-preset[data-skin] .bar-panel .bar-teams-status { font-family: var(--theme-font); }
+.bar-panel .bar-teams-facts { grid-template-columns: 1fr; }
+.bar-panel .bar-teams-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-inline: 0; border-left: 0; }
+.bar-teams-facts dd { font-variant-numeric: tabular-nums; }
+.bar-teams-open { justify-content: center; width: 100%; }
