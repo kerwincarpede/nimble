@@ -305,8 +305,8 @@
 .workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island[data-zone="centre"] { --fx-at: translateX(0); margin-inline-start: auto; }
 .workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island:is([data-zone="camera-left"], [data-zone="camera-right"]) { flex: none; }
 .workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island[data-zone="camera-left"] { margin-inline-start: auto; }
-.workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island[data-zone="centre"]:has(> .bar-preset-zone:empty) + [data-zone="end"] { margin-inline-start: auto; }
-.bar-preset-flank > .bar-preset-island:has(.bar-preset-workspaces:empty) { display: none; }
+.workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island[data-zone="centre"]:not(:has(.bar-cap:not(:empty))) + [data-zone="end"] { margin-inline-start: auto; }
+.workspace-bar.bar-preset[data-skin="orchid"] .bar-preset-island:not(:has(.bar-cap:not(:empty))) { display: none; }
 
 .workspace-bar.bar-preset[data-skin="orchid"]:is([data-side="left"], [data-side="right"]) .bar-preset-island {
   flex-direction: column;
