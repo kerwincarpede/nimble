@@ -22,6 +22,7 @@ import { barPresetStyle, presetStyle } from "./presetStyle";
 import { themeOf } from "./themes/themes";
 import { HaloShape } from "./HaloShape";
 import { growsIsland } from "./island";
+import { BarIsland } from "./BarIsland";
 import { islandFlanks } from "./flanks";
 
 const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
@@ -231,7 +232,7 @@ export function BarFace({
         )}
       </div>
     );
-    const islandOfZone = ([ids, name]: [string[], string]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>;
+    const islandOfZone = ([ids, name]: [string[], string]) => <BarIsland key={name} zone={name}>{zone(ids, name)}</BarIsland>;
     const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
     const zones = withCup(broken ? {
       start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],

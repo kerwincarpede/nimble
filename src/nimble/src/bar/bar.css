@@ -630,7 +630,7 @@
 
 /* Islands: no bar surface, each zone floats as its own group. */
 .bar-preset[data-length="islands"] { --preset-gap: 6px; --preset-pad: 6px; --preset-pad-end: 6px; }
-.bar-preset[data-length="islands"] .bar-preset-island:has(> .bar-preset-zone:empty) { display: none; }
+.bar-preset[data-length="islands"] .bar-preset-island[data-empty] { display: none; }
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="start"] { left: var(--preset-margin); }
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="centre"] { left: 50%; transform: translateX(-50%); }
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="end"] { right: var(--preset-margin); }

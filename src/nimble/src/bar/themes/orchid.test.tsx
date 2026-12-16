@@ -1,4 +1,4 @@
-import { cleanup, render, within } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyCss } from "../../test/css";
 import type { BarShape, BarState } from "../api";
@@ -75,13 +75,16 @@ describe("Orchid", () => {
     }
   });
 
-  it("draws no island until it has something to show", () => {
+  it("draws the clock's island only once there is a time to show", async () => {
     const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/orchid.css");
+    const readings = new DeviceReadings();
     try {
-      const { container } = render(<DeviceReadingsContext.Provider value={new DeviceReadings()}><BarFace state={orchid("top")} /></DeviceReadingsContext.Provider>);
-      const shown = [...container.querySelectorAll<HTMLElement>(".bar-preset-island")].filter((island) => getComputedStyle(island).display !== "none");
-      expect(shown.map((island) => island.dataset.zone)).not.toContain("centre");
-      expect(shown.map((island) => island.dataset.zone)).toContain("start");
+      const { container } = render(<DeviceReadingsContext.Provider value={readings}><BarFace state={orchid("top")} /></DeviceReadingsContext.Provider>);
+      const shown = () => [...container.querySelectorAll<HTMLElement>(".bar-preset-island")]
+        .filter((island) => getComputedStyle(island).display !== "none").map((island) => island.dataset.zone);
+      expect(shown()).toEqual(["start", "end"]);
+      act(() => { readings.observe({ revision: 1, clock: { time: "10:42", minuteMs: 0, offsetSeconds: 0, firstWeekday: 1 }, battery: null, audio: null, displayAwake: null }); });
+      await waitFor(() => expect(shown()).toEqual(["start", "centre", "end"]));
     } finally {
       removeCss();
     }
