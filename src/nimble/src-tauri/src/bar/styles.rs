@@ -44,12 +44,13 @@ impl Zone {
     }
 }
 
-pub const CAPSULES: [&str; 8] = [
+pub const CAPSULES: [&str; 9] = [
     "frontApp",
     "workspaces",
     "cpu",
     "memory",
     "ai",
+    "network",
     "battery",
     "volume",
     "clock",
@@ -278,12 +279,13 @@ fn halo_template(position: Edge) -> Bar {
     }
 }
 
-const HOMES: [(&str, Zone); 8] = [
+const HOMES: [(&str, Zone); 9] = [
     ("frontApp", Zone::Start),
     ("workspaces", Zone::Centre),
     ("cpu", Zone::End),
     ("memory", Zone::End),
     ("ai", Zone::Start),
+    ("network", Zone::End),
     ("battery", Zone::End),
     ("volume", Zone::End),
     ("clock", Zone::End),
@@ -298,6 +300,22 @@ fn home_in(homes: &[(&str, Zone)], capsule: &str) -> Zone {
 
 pub fn home_zone(capsule: &str) -> Zone {
     home_in(&HOMES, capsule)
+}
+
+pub fn opt_in_slot<'a>(capsule: &str, beside: impl Iterator<Item = &'a str>) -> Option<usize> {
+    if DEFAULT_CAPSULES.contains(&capsule) {
+        return None;
+    }
+    let later = CAPSULES
+        .iter()
+        .skip_while(|id| **id != capsule)
+        .skip(1)
+        .filter(|id| home_zone(id) == home_zone(capsule))
+        .collect::<Vec<_>>();
+    beside
+        .enumerate()
+        .find(|(_, id)| later.iter().any(|later| **later == *id))
+        .map(|(at, _)| at)
 }
 
 const EVERY_EDGE: [Edge; 5] = [
@@ -503,7 +521,9 @@ mod tests {
             for capsule in style.default_capsules {
                 assert!(CAPSULES.contains(capsule), "{} {capsule}", style.id);
             }
-            assert!(!style.shows_by_default("ai"), "AI usage is opt-in");
+            for capsule in ["ai", "network"] {
+                assert!(!style.shows_by_default(capsule), "{capsule} is opt-in");
+            }
         }
         for id in ["nimble", "strip", "rail", "card", "islands", "pill"] {
             assert!(get(id).is_none(), "{id} is retired");
@@ -604,7 +624,10 @@ mod tests {
             ["workspaces"],
             "the Workspaces sit in the middle"
         );
-        assert_eq!(bar.end, ["cpu", "memory", "battery", "volume", "clock"]);
+        assert_eq!(
+            bar.end,
+            ["cpu", "memory", "network", "battery", "volume", "clock"]
+        );
     }
 
     #[test]
@@ -639,8 +662,22 @@ mod tests {
             ["workspaces"],
             "the Workspaces sit in the middle"
         );
-        assert_eq!(bar.end, ["cpu", "memory", "battery", "volume", "clock"]);
+        assert_eq!(
+            bar.end,
+            ["cpu", "memory", "network", "battery", "volume", "clock"]
+        );
         assert!(!halo.shows_by_default("ai"), "AI usage is opt-in");
+    }
+
+    #[test]
+    fn a_new_opt_in_widget_starts_before_the_battery() {
+        let slot = |capsule, beside: &[&'static str]| opt_in_slot(capsule, beside.iter().copied());
+        let end = ["cpu", "memory", "battery", "volume", "clock"];
+        assert_eq!(slot("network", &end), Some(2));
+        assert_eq!(slot("network", &["clock", "cpu", "battery"]), Some(0));
+        assert_eq!(slot("network", &["cpu", "memory"]), None);
+        assert_eq!(slot("ai", &end), None, "AI usage starts on the left");
+        assert_eq!(slot("cpu", &end), None, "only opt-in widgets");
     }
 
     #[test]

@@ -1,0 +1,11 @@
+.bar-network-arc { opacity: .28; }
+.bar-network-arc[data-on] { opacity: 1; }
+.bar-network-waves[data-offline] { opacity: .75; }
+.bar-network-waves[data-offline] .bar-network-arc { opacity: .6; }
+.bar-network-icon .bar-glyph-line { stroke-width: 2.1; }
+
+.bar-rail .bar-network.bar-device-widget .bar-network-icon { width: 16px; height: 16px; }
+
+.bar-preset[data-skin="monolith"] .bar-network .bar-network-icon { color: color-mix(in oklab, var(--bar-accent) 82%, var(--bar-ink)); }
+.bar-preset[data-skin="ember"] .bar-network .bar-network-icon { color: var(--ember-sage); }
+.bar-preset[data-skin] .bar-network[data-connection="offline"] .bar-network-icon { color: var(--bar-ink-muted); }

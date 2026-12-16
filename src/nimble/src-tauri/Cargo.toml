@@ -81,6 +81,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = [
+  "Networking_Connectivity",
   "Win32_Foundation",
   "Win32_Devices_Display",
   "Win32_Graphics_Dwm",
@@ -106,6 +107,9 @@ windows = { version = "0.62", features = [
   "Win32_Devices_DeviceAndDriverInstallation",
   "Win32_Devices_FunctionDiscovery",
   "Win32_Media_Audio_Endpoints",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
   "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",
   "Win32_System_Console",

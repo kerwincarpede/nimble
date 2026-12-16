@@ -7,6 +7,9 @@ mod sampler;
 #[cfg(target_os = "windows")]
 mod windows;
 
+#[cfg(target_os = "linux")]
+pub(super) use linux::{find_binary, path_dirs};
+
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;

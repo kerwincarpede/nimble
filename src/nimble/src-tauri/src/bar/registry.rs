@@ -4,17 +4,18 @@
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::bench::BenchProgress;
 use super::layout::{Layout, Reservation};
+use super::opt_in::Wanted;
 use super::panels::{OpenPanel, PanelId, Panels};
 use super::wing::Presentation;
-use super::{Display, Snapshot, Workspaces, ai_usage, device, front_app, system};
+use super::{Display, Snapshot, Workspaces, ai_usage, device, front_app, network, opt_in, system};
 
 /// The bars' shared state, managed on every system. A backend updates it;
 /// the system, device and AI readings read it to decide which bars to
@@ -86,6 +87,7 @@ pub(crate) fn has_visible_panels() -> bool {
 /// that show, so nothing is sampled or checked while no bar shows them.
 /// Returns whether any bar started or stopped showing.
 pub(super) fn follow_visibility(app: &AppHandle, any_shown: bool, ai_widget_shown: bool) -> bool {
+    follow_opt_in(app);
     follow(
         &VISIBLE,
         any_shown,
@@ -111,6 +113,33 @@ fn follow(
     }
     readings(any_shown);
     true
+}
+
+pub(super) fn follow_opt_in(app: &AppHandle) {
+    for (label, widget) in take_returned(app) {
+        let _ = app.emit_to(&label, &opt_in::again_event(widget, &label), ());
+    }
+
+    let wanted = read(app, Wanted::default(), |registry| {
+        registry.wants(network::WIDGET, PanelId::Network)
+    });
+    network::follow(app, wanted);
+}
+
+fn take_returned(app: &AppHandle) -> Vec<(String, &'static str)> {
+    app.try_state::<State>().map_or_else(Vec::new, |state| {
+        state
+            .registry
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take_returned()
+    })
+}
+
+pub(super) fn widget_targets(app: &AppHandle, widget: &str, panel: PanelId) -> Vec<(String, bool)> {
+    read(app, Vec::new(), |registry| {
+        registry.widget_targets(widget, panel)
+    })
 }
 
 /// One display's bar as the page sees it.
@@ -176,6 +205,7 @@ pub(super) struct Registry {
     pub(super) bench: Option<BenchProgress>,
     pub(super) panels: BTreeMap<String, PanelState>,
     pub(super) details: Panels,
+    pub(super) followed: BTreeMap<&'static str, BTreeSet<String>>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -429,6 +459,38 @@ impl Registry {
         self.panels
             .values()
             .any(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
+    }
+
+    pub(super) fn widget_targets(&self, widget: &str, id: PanelId) -> Vec<(String, bool)> {
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown && opt_in::shows(&panel.display, widget))
+            .map(|(label, _)| (label.clone(), self.shows_detail(label, id)))
+            .collect()
+    }
+
+    pub(super) fn take_returned(&mut self) -> Vec<(String, &'static str)> {
+        let mut returned = Vec::new();
+        for (panel, widget) in opt_in::watched() {
+            let now: BTreeSet<String> = self
+                .widget_targets(widget, panel)
+                .into_iter()
+                .map(|(label, _)| label)
+                .collect();
+            let before = self.followed.insert(widget, now.clone());
+            if let Some(before) = before.filter(|before| !before.is_empty()) {
+                returned.extend(now.difference(&before).map(|label| (label.clone(), widget)));
+            }
+        }
+        returned
+    }
+
+    pub(super) fn wants(&self, widget: &str, id: PanelId) -> Wanted {
+        let targets = self.widget_targets(widget, id);
+        Wanted {
+            shown: !targets.is_empty(),
+            detail: targets.iter().any(|(_, open)| *open),
+        }
     }
 
     pub(super) fn showing(&self) -> Vec<Showing> {
@@ -928,6 +990,92 @@ mod tests {
         });
         registry.panels.insert(a.clone(), enabled);
         assert_eq!(registry.device_reading_targets(&changes), vec![a, b]);
+    }
+
+    #[test]
+    fn a_returning_bar_catches_up_while_another_bar_kept_the_watch_running() {
+        let network = vec![settings::WidgetSetting {
+            id: "network".into(),
+            enabled: true,
+            zone: None,
+        }];
+        let (a, mut first) = panel("a", true, 32);
+        let (b, mut second) = panel("b", true, 32);
+        first.display.widgets = network.clone();
+        second.display.widgets = network;
+        let mut registry = Registry {
+            panels: BTreeMap::from([
+                (a.clone(), first),
+                (b.clone(), second),
+                panel("c", true, 32),
+            ]),
+            ..Registry::default()
+        };
+        let mut show = |shown: [bool; 2]| {
+            for (label, shown) in [&a, &b].into_iter().zip(shown) {
+                registry.panels.get_mut(label).unwrap().shown = shown;
+            }
+            registry.take_returned()
+        };
+        assert_eq!(show([true, true]), [], "the first reading reaches both");
+        assert_eq!(show([true, false]), []);
+        assert_eq!(show([true, true]), [(b.clone(), "network")]);
+        assert_eq!(show([true, true]), [], "once");
+        assert_eq!(show([true, false]), []);
+        assert_eq!(show([false, true]), [(b.clone(), "network")]);
+        assert_eq!(show([false, false]), []);
+        assert_eq!(show([true, true]), [], "the watch starts again for both");
+        assert_eq!(
+            opt_in::again_event("network", &b),
+            "bar://network-reading/bar-b/again"
+        );
+    }
+
+    #[test]
+    fn an_opt_in_widget_is_watched_only_while_a_visible_bar_shows_it() {
+        let (a, mut shown) = panel("a", true, 32);
+        let mut registry = Registry {
+            panels: BTreeMap::from([(a.clone(), shown.clone()), panel("b", true, 32)]),
+            ..Registry::default()
+        };
+        let wants = |registry: &Registry| registry.wants("network", PanelId::Network);
+        assert_eq!(wants(&registry), Wanted::default(), "nobody added it");
+
+        shown.display.widgets = vec![settings::WidgetSetting {
+            id: "network".into(),
+            enabled: true,
+            zone: None,
+        }];
+        registry.panels.insert(a.clone(), shown.clone());
+        assert_eq!(
+            registry.widget_targets("network", PanelId::Network),
+            [(a.clone(), false)]
+        );
+        assert_eq!(
+            wants(&registry),
+            Wanted {
+                shown: true,
+                detail: false
+            }
+        );
+        registry.details.open(
+            &a,
+            OpenPanel {
+                id: PanelId::Network,
+                session: 1,
+                width: 340.0,
+                height: 240.0,
+                inset: 0.0,
+                last_start: 0.0,
+                overview: None,
+            },
+        );
+        assert!(wants(&registry).detail);
+        assert!(!registry.wants("ai", PanelId::AiUsage).shown);
+
+        shown.shown = false;
+        registry.panels.insert(a, shown);
+        assert_eq!(wants(&registry), Wanted::default(), "its bar is hidden");
     }
 
     #[test]

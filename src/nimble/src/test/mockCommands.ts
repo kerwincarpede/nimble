@@ -6,6 +6,7 @@ import type { TextSizeStep } from "../app/textSize";
 import type { Theme } from "../app/theme";
 import type { GnomeExtensionState } from "../app/gnomeExtension";
 import type { InstallProgress, UpdateChannel, UpdateInfo } from "../app/updates";
+import type { NetworkReading } from "../bar/network/api";
 import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState, BarTooltip } from "../bar/api";
 import type { AiConnected, AiUsage } from "../bar/ai-usage/api";
 import type { DeviceBatteryHealth, DeviceBatterySample, DeviceOutputChoice, DeviceReading } from "../bar/device/api";
@@ -65,6 +66,9 @@ type Commands = {
   set_audio_output: (args: { outputId: number }) => null;
   battery_health: () => DeviceBatteryHealth | null;
   battery_history: () => DeviceBatterySample[];
+  network_reading: () => NetworkReading;
+  open_network_settings: () => null;
+  show_network_name: () => null;
   text_scale: () => number;
   set_text_scale: (args: { scale: number }) => number;
   step_text_scale: (args: { step: TextSizeStep }) => number;

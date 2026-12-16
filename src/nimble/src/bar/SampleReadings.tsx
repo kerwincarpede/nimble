@@ -4,6 +4,8 @@ import { AiUsageReadings } from "./ai-usage/AiUsageWidget";
 import type { DeviceReading } from "./device/api";
 import { DeviceReadings } from "./device/deviceReadings";
 import { DeviceReadingsContext } from "./device/useDeviceReading";
+import type { NetworkReading } from "./network/api";
+import { NetworkReadings } from "./network/NetworkWidget";
 import type { SystemReading } from "./system/api";
 import { SystemReadings } from "./system/SystemWidget";
 
@@ -40,12 +42,20 @@ const SAMPLE_DEVICE_READINGS = (() => {
   return readings;
 })();
 
+const SAMPLE_NETWORK: NetworkReading = {
+  revision: 1,
+  connection: { kind: "wifi", name: "Home", strength: 4, address: "192.168.1.20", nameAccess: null },
+  speed: null,
+};
+
 export function SampleReadings({ children }: { children: ReactNode }) {
   if (useContext(DeviceReadingsContext) === SAMPLE_DEVICE_READINGS) return <>{children}</>;
   return (
     <DeviceReadingsContext.Provider value={SAMPLE_DEVICE_READINGS}>
       <SystemReadings value={SAMPLE_SYSTEM}>
-        <AiUsageReadings value={SAMPLE_AI}>{children}</AiUsageReadings>
+        <AiUsageReadings value={SAMPLE_AI}>
+          <NetworkReadings value={SAMPLE_NETWORK}>{children}</NetworkReadings>
+        </AiUsageReadings>
       </SystemReadings>
     </DeviceReadingsContext.Provider>
   );

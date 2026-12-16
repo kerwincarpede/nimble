@@ -27,6 +27,7 @@ pub(crate) enum PanelId {
     Battery,
     Volume,
     Clock,
+    Network,
 }
 
 impl PanelId {

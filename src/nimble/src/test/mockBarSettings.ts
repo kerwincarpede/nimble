@@ -7,7 +7,7 @@ import { paletteOf, paletteOptions } from "../bar/themes/paletteChoices";
 import { themeOf } from "../bar/themes/themes";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
 
-export const CAPSULES: CapsuleId[] = ["frontApp", "workspaces", "cpu", "memory", "ai", "battery", "volume", "clock"];
+export const CAPSULES: CapsuleId[] = ["frontApp", "workspaces", "cpu", "memory", "ai", "network", "battery", "volume", "clock"];
 
 const SHADOW_BELOW = 24;
 const GAP = 8;

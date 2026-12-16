@@ -25,7 +25,9 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 pub(crate) mod migrate;
+pub(crate) mod network;
 pub(crate) mod notice;
+mod opt_in;
 pub(crate) mod overview;
 mod palettes;
 pub(crate) mod panels;
@@ -291,6 +293,7 @@ fn current_desk(_app: &AppHandle) -> Option<registry::Desk> {
 pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
     registry::prepare(app);
     device::prepare(app);
+    network::prepare(app);
 }
 
 pub(crate) fn start(app: &AppHandle) {

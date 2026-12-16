@@ -618,7 +618,9 @@ pub(super) fn file_bars(
         .collect();
     if let Some(first) = bars.first_mut() {
         for id in added {
-            first.zone_mut(styles::home_zone(&id)).push(id);
+            let zone = first.zone_mut(styles::home_zone(&id));
+            let at = styles::opt_in_slot(&id, zone.iter().map(String::as_str));
+            zone.insert(at.unwrap_or(zone.len()), id);
         }
         for (id, zone) in moved {
             first.zone_mut(zone).push(id);
