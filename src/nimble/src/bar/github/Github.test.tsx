@@ -105,6 +105,12 @@ describe("GitHub hover summary", () => {
     expect(summary).toHaveTextContent("northwind/relayPassed");
   });
 
+  it("says a running build is building, as Astra's card does", () => {
+    const running = card({ commits: [{ oid: "x", url: "u", check: "running" }], reviews: [card().reviews[0]], yours: [] });
+    render(<GithubReadings value={reading({ repositories: [{ name: "kerwincarpede/nimble", card: running }] })}><GithubSummary now={NOW} /></GithubReadings>);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Building · 1 review");
+  });
+
   it("explains saved results and set-up states", () => {
     const { unmount } = render(<GithubReadings value={reading({ retryAt: NOW + 720 })}><GithubSummary now={NOW} /></GithubReadings>);
     expect(screen.getByRole("tooltip")).toHaveTextContent("Last count · 3");

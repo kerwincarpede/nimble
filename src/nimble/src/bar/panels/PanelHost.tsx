@@ -261,8 +261,8 @@ const TeamsDetailPanel = lazy(() => import("../teams/TeamsPanel").then(({ TeamsP
   ),
 })));
 
-/** Astra's hover summary is 294 px of content inside the frame's 16 px sides, narrower than the panel. */
-const GITHUB_SUMMARY_WIDTH = 326;
+/** Astra's hover summary card is 320 px wide, narrower than the panel; github-panel.css trims the frame padding to its 13 px. */
+const GITHUB_SUMMARY_WIDTH = 320;
 
 const GithubDetailPanel = lazy(() => import("../github/GithubPanel").then(({ GithubPanel, GithubSummary }) => ({
   default: ({ panel, layout, trigger, island, peek }: PanelHostProps) => (

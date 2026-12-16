@@ -84,6 +84,13 @@
 .bar-github-notice { background: color-mix(in srgb, var(--gh-warn) 12%, transparent); border-radius: var(--gh-radius); padding: 10px; margin-bottom: 12px !important; gap: 9px; color: var(--gh-ink) !important; }
 .bar-github-notice svg, .bar-github-problem strong svg { color: var(--gh-warn); }
 .bar-github-summary { --gh-ink: var(--p-ink); --gh-muted: var(--p-ink-2); --gh-ok: var(--p-good); --gh-bad: var(--p-bad); --gh-warn: var(--p-warn); font: 12px/1.4 var(--bar-ui); color: var(--gh-ink); font-variant-numeric: tabular-nums; }
+/* Astra's card has 13 px of padding inside a 320 px card. The shared panel
+   frame keeps its own padding (16 px, 13 px under Monolith's accent rule,
+   12/16/16 for an attached Halo body), so the card's margins take up the
+   difference without changing the frame. */
+.bar-github-summary { margin: -3px; }
+.bar-preset[data-skin="monolith"] .bar-github-summary { margin: 0 -3px -3px; }
+.workspace-bar.bar-preset[data-skin="halo"][data-island] .bar-github-summary { margin: 2px -2px -2px; }
 .bar-preset[data-skin="ember"] .bar-github-summary { font-family: var(--bar-mono); }
 .bar-github-summary strong { justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
 .bar-github-summary div { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; align-items: center; margin-top: 5px; }
