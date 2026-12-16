@@ -1,0 +1,597 @@
+/* Dynamic Capsule (gemini-dynamic-capsule): one centred crystal pill with a
+   double rim, a white specular line along its top and a hairline in the
+   palette's second colour along its bottom. The Workspaces lead it in a
+   recessed well, the current one a glowing disc that springs to its new
+   slot. At the top of a notched display the pill wraps the camera as two
+   ears sized to their content, the camera core black between them. On
+   another edge of a notched display it leaves the camera's strip to the
+   system menu bar. Panels are crystal drawers with a crown handle. */
+.workspace-bar.bar-preset[data-skin="capsule"] {
+  --theme-font: "Geist Variable", system-ui, sans-serif;
+  --theme-panel-r: 18px;
+  --theme-panel-blur: 36px;
+  --theme-dark-surface: rgb(14 17 28 / 92%);
+  --theme-dark-segment: rgb(255 255 255 / 7%);
+  --theme-dark-segment-high: rgb(130 151 255 / 18%);
+  --theme-dark-ink: #f4f6ff;
+  --theme-dark-ink-muted: #a3adcc;
+  --theme-dark-accent: #8297ff;
+  --theme-dark-accent-2: #b4c2ff;
+  --theme-dark-on-accent: #070914;
+  --theme-dark-ok: #6cd9c6;
+  --theme-dark-warn: #f2b866;
+  --theme-dark-bad: #ff6b81;
+  --theme-dark-panel: rgb(14 17 28 / 95%);
+  --theme-dark-line: rgb(130 151 255 / 16%);
+  --theme-dark-track: rgb(255 255 255 / 11%);
+  --theme-dark-fill: rgb(255 255 255 / 5.5%);
+  --theme-dark-chart: #8297ff;
+  --theme-dark-meter: #8297ff;
+  --theme-dark-pace: #dfe5ff;
+  --theme-light-surface: rgb(250 251 255 / 92%);
+  --theme-light-segment: rgb(34 48 96 / 7%);
+  --theme-light-segment-high: rgb(72 95 223 / 14%);
+  --theme-light-ink: #121628;
+  --theme-light-ink-muted: #4c5675;
+  --theme-light-accent: #485fdf;
+  --theme-light-accent-2: #7b8cf0;
+  --theme-light-on-accent: #ffffff;
+  --theme-light-ok: #0b6e99;
+  --theme-light-warn: #8a5d00;
+  --theme-light-bad: #c2185b;
+  --theme-light-panel: rgb(250 251 255 / 97%);
+  --theme-light-line: rgb(72 95 223 / 16%);
+  --theme-light-track: rgb(34 48 96 / 11%);
+  --theme-light-fill: rgb(34 48 96 / 5%);
+  --theme-light-chart: #485fdf;
+  --theme-light-meter: #485fdf;
+  --theme-light-pace: #121628;
+}
+
+/* The crystal: the palette's surface over a slightly deeper foot, a white
+   specular rim, the second colour's hairline, a 1 pt accent edge, a soft
+   shadow and a halo of the accent. */
+.workspace-bar.bar-preset[data-skin="capsule"] {
+  --bar-size: 13px;
+  --capsule-glass: linear-gradient(180deg, var(--theme-surface), color-mix(in oklab, var(--theme-surface) 88%, #000));
+  --capsule-rim: rgb(226 234 255 / 30%);
+  --capsule-edge: color-mix(in oklab, var(--bar-accent) 34%, transparent);
+  --capsule-hairline: color-mix(in oklab, var(--bar-accent-2) 30%, transparent);
+  --capsule-shadow: 0 10px 26px -12px rgb(0 0 0 / 72%), 0 0 22px -10px color-mix(in oklab, var(--bar-accent) 60%, transparent);
+  --capsule-well: var(--theme-segment);
+  --capsule-hover: var(--theme-segment-high);
+  --capsule-sep: color-mix(in oklab, var(--bar-ink) 16%, transparent);
+  --capsule-disc: linear-gradient(180deg, color-mix(in oklab, var(--bar-accent) 78%, #fff), var(--bar-accent));
+  --capsule-disc-glow: 0 0 10px color-mix(in oklab, var(--bar-accent) 55%, transparent);
+  --capsule-chip: color-mix(in oklab, var(--bar-accent) 16%, transparent);
+  --capsule-chip-ink: color-mix(in oklab, var(--bar-accent) 55%, var(--bar-ink));
+  --capsule-chip-ring: color-mix(in oklab, var(--bar-accent) 28%, transparent);
+  --preset-glass: var(--capsule-glass);
+}
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset[data-skin="capsule"] {
+    --capsule-glass: linear-gradient(180deg, var(--theme-surface), color-mix(in oklab, var(--theme-surface) 94%, var(--bar-accent)));
+    --capsule-rim: #fff;
+    --capsule-edge: color-mix(in oklab, var(--bar-accent) 28%, transparent);
+    --capsule-hairline: color-mix(in oklab, var(--bar-accent-2) 24%, transparent);
+    --capsule-shadow: 0 10px 24px -12px rgb(34 48 96 / 30%), 0 1px 3px rgb(34 48 96 / 10%);
+    --capsule-disc: linear-gradient(180deg, var(--bar-accent), color-mix(in oklab, var(--bar-accent) 86%, #000));
+    --capsule-disc-glow: 0 2px 8px color-mix(in oklab, var(--bar-accent) 38%, transparent);
+    --capsule-chip: color-mix(in oklab, var(--bar-accent) 12%, transparent);
+    --capsule-chip-ink: color-mix(in oklab, var(--bar-accent) 80%, var(--bar-ink));
+    --capsule-chip-ring: color-mix(in oklab, var(--bar-accent) 24%, transparent);
+  }
+}
+
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-surface {
+  --preset-gap: 5px;
+  gap: 5px;
+  padding-inline: 4px 6px;
+  border-radius: var(--preset-radius);
+  background: var(--capsule-glass);
+  box-shadow:
+    inset 0 1px 0 var(--capsule-rim),
+    inset 0 -1px 0 var(--capsule-hairline),
+    0 0 0 1px var(--capsule-edge),
+    var(--capsule-shadow);
+  color: var(--bar-ink);
+  font-size: var(--bar-size);
+  font-variant-numeric: tabular-nums;
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-zone { gap: 5px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-zone > .bar-cap { position: relative; gap: 1px; }
+
+/* The Workspaces lead the pill, then the front app, AI usage, the readings
+   and the clock. The DOM keeps its order, so keyboard order follows zones. */
+.workspace-bar.bar-preset[data-skin="capsule"]:not([data-notch]) .bar-preset-surface > .bar-preset-centre { order: -1; }
+
+/* Thin separators part the groups: none inside a group, and none between
+   the system readings and the device readings that follow them. */
+.workspace-bar.bar-preset[data-skin="capsule"][data-length]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty) { margin-inline-start: 0; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-length]:is([data-side="top"], [data-side="bottom"]) .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty)::before { content: none; }
+/* Readings keep no room for digits they do not have, and the percent sign
+   only its own width. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-system-glyph-clip[data-blank] { display: none; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-system-value { inline-size: auto; contain: layout paint style; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-system-glyph-clip:last-child { inline-size: .82em; }
+.workspace-bar.bar-preset[data-skin="capsule"]:not([data-notch]) .bar-preset-zone > .bar-cap:not(.bar-preset-workspaces, :empty),
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty) {
+  padding-inline-start: 6px;
+}
+.workspace-bar.bar-preset[data-skin="capsule"]:not([data-notch]) .bar-preset-zone > .bar-cap:not(.bar-preset-workspaces, :empty)::after,
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-zone > .bar-cap:not(:empty) ~ .bar-cap:not(:empty)::after {
+  position: absolute;
+  top: calc(50% - 7px);
+  left: 0;
+  width: 1px;
+  height: 14px;
+  background: var(--capsule-sep);
+  content: "";
+  pointer-events: none;
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-zone > .bar-cap:has(.bar-system-reading) + .bar-cap:has(> .bar-device-widget:first-child, > .bar-device-cup:first-child) { padding-inline-start: 0; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-zone > .bar-cap:has(.bar-system-reading) + .bar-cap:has(> .bar-device-widget:first-child, > .bar-device-cup:first-child)::after { content: none; }
+
+/* The recessed Workspace well: a round track, its slots 26 pt discs. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-workspaces {
+  gap: 0;
+  padding: 1px;
+  border-radius: 999px;
+  background: var(--capsule-well);
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-workspace {
+  isolation: isolate;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 0 1px;
+  border: 0;
+  border-radius: 50%;
+  color: color-mix(in oklab, var(--bar-ink) 48%, transparent);
+  font: 600 13px/1 var(--theme-font);
+  font-variant-numeric: tabular-nums;
+  transition: color 150ms, background-color 140ms;
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-workspace[data-occupied] { color: color-mix(in oklab, var(--bar-ink) 78%, transparent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-workspace[data-occupied]:not([aria-current])::after {
+  bottom: 2px;
+  left: calc(50% - 1.5px);
+  width: 3px;
+  height: 3px;
+  background: var(--bar-accent);
+}
+/* Showing on another display: a ring inside the slot. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-workspace[data-showing-elsewhere]:not([aria-current]) {
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--bar-ink) 58%, transparent);
+  color: var(--bar-ink);
+}
+.workspace-bar.bar-preset[data-skin="capsule"][data-hover] .bar-workspace:not([aria-current]):hover {
+  background: var(--capsule-hover);
+  color: var(--bar-ink);
+}
+/* The current Workspace: a 22 pt glowing disc. It is the slot's ::after,
+   which the morph motion slides from the old slot with a spring. */
+.workspace-bar.bar-preset[data-skin="capsule"][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--bar-on-accent);
+  font-weight: 700;
+}
+.workspace-bar.bar-preset[data-skin="capsule"][data-marker] .bar-workspace[aria-current]::before { content: none; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-marker] .bar-workspace[aria-current]::after {
+  position: absolute;
+  z-index: -1;
+  inset: 2px;
+  width: auto;
+  height: auto;
+  border-radius: 50%;
+  background: var(--capsule-disc);
+  box-shadow: var(--capsule-disc-glow);
+  content: "";
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-overflow {
+  width: auto;
+  min-width: 30px;
+  height: 22px;
+  margin-inline: 2px 1px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--capsule-chip);
+  box-shadow: inset 0 0 0 1px var(--capsule-chip-ring);
+  color: var(--capsule-chip-ink);
+  font: 650 12.5px/1 var(--theme-font);
+}
+
+/* The front app is its icon alone; its name is the tooltip. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-front-app {
+  justify-content: center;
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  gap: 0;
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-front-app .bar-app-icon { inline-size: 18px; block-size: 18px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-front-app-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Readings: 24 pt pills that light on hover and while their panel is open. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-device-cup, .bar-ai-reading) {
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  padding: 0 5px;
+  gap: 4px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--bar-ink);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 140ms;
+}
+.workspace-bar.bar-preset[data-skin="capsule"][data-hover] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-device-cup, .bar-ai-reading):hover,
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-ai-reading)[aria-expanded="true"] {
+  background: var(--capsule-hover);
+}
+.workspace-bar.bar-preset[data-skin="capsule"] :is(.bar-device-unit, .bar-system-value > :last-child) { color: inherit; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-system-reading .i { color: color-mix(in oklab, var(--bar-ink) 88%, var(--bar-accent)); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-device-battery:is([data-power="charging"], [data-power="full"]) { color: var(--theme-ok); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-device-cup { color: var(--theme-warn); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-device-volume[aria-label$="muted"] { color: var(--bar-ink-muted); }
+/* The clock: bold time, no date in the pill. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-device-clock {
+  padding-inline: 6px 5px;
+  font-weight: 700;
+  letter-spacing: -.005em;
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-device-clock:not(:has(.bar-device-stack)) .bar-device-date { display: none; }
+
+/* AI usage sits in an accent chip. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-ai-reading {
+  padding: 0 7px 0 5px;
+  background: var(--capsule-chip);
+  box-shadow: inset 0 0 0 1px var(--capsule-chip-ring);
+  color: var(--capsule-chip-ink);
+  font-weight: 600;
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-ai-reading:is(:hover, [aria-expanded="true"]) { background: color-mix(in oklab, var(--bar-accent) 26%, transparent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-providers { gap: 7px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-provider-balance { gap: 3px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-arc { stroke: currentColor; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-reading .bar-ai-value { color: inherit; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-provider-balance[data-tone="warn"] .bar-ai-value,
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-reading:has(.bar-ai-ring) [data-tone="warn"] { color: var(--theme-warn); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-provider-balance[data-tone="bad"] .bar-ai-value { color: var(--theme-bad); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-more { color: var(--capsule-chip-ink); font-weight: 650; }
+
+.workspace-bar.bar-preset[data-skin="capsule"][data-keyboard] .bar-preset-surface button:focus {
+  outline: 1.5px solid var(--bar-accent);
+  outline-offset: -1px;
+}
+
+/* A failure is its own warn pill at the end. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-error-cap .bar-error {
+  height: 24px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--theme-bad) 14%, transparent);
+  font-weight: 500;
+}
+
+/* At the top of a notched display the pill wraps the camera: two crystal
+   ears, each as wide as its content and flush with the top edge, their
+   outer foot rounded, and the camera core black between them. */
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-surface {
+  grid-template-columns: 1fr var(--bar-camera-width) 1fr;
+  gap: 0;
+  top: 0;
+  height: var(--preset-thickness);
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-surface > :is(.bar-preset-start, .bar-preset-end) {
+  align-self: stretch;
+  max-width: none;
+  overflow: visible;
+  background: var(--capsule-glass);
+  box-shadow:
+    inset 0 -1px 0 var(--capsule-hairline),
+    0 0 0 1px var(--capsule-edge),
+    var(--capsule-shadow);
+}
+/* Each ear runs on under the camera to its middle, where the two meet, so
+   a strip of crystal shows below the camera; neither draws its edge there. */
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-surface > .bar-preset-start {
+  margin-inline-end: calc(var(--bar-camera-width) / -2);
+  padding-inline: 10px calc(var(--bar-camera-width) / 2 + 10px);
+  border-radius: 0 0 0 18px;
+  clip-path: inset(0 0 -40px -40px);
+}
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-surface > .bar-preset-end {
+  margin-inline-start: calc(var(--bar-camera-width) / -2);
+  padding-inline: calc(var(--bar-camera-width) / 2 + 10px) 10px;
+  border-radius: 0 0 18px 0;
+  clip-path: inset(0 -40px -40px 0);
+}
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-surface::after {
+  position: absolute;
+  top: 0;
+  height: var(--notch-height);
+  left: calc(50% - var(--bar-camera-width) / 2);
+  width: var(--bar-camera-width);
+  border-radius: 0 0 11px 11px;
+  background: #000;
+  content: "";
+  pointer-events: none;
+}
+
+/* Down a side the pill stands on end, centred, 46 pt wide: the Workspaces
+   in a column well, each reading its icon over its value, the clock hours
+   over minutes, and a short rule between the groups. */
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-preset-surface {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: var(--preset-thickness);
+  padding: 7px 0;
+}
+.workspace-bar.bar-preset[data-skin="capsule"][data-length="fit"][data-side="left"] .bar-preset-surface { left: var(--preset-margin); right: auto; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-length="fit"][data-side="right"] .bar-preset-surface { right: var(--preset-margin); left: auto; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-preset-surface > .bar-preset-zone { grid-row: auto; align-self: center; gap: 6px; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-preset-workspaces { height: auto; padding: 2px; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-workspace { width: 28px; min-width: 28px; height: 26px; border-radius: 13px; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-marker]:is([data-side="left"], [data-side="right"]) .bar-workspace[aria-current]::after { inset: 2px 3px; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-preset-zone > .bar-cap:not(.bar-preset-workspaces, :empty) {
+  padding: 6px 0 0;
+}
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-preset-zone > .bar-cap:has(.bar-system-reading) + .bar-cap:has(> .bar-device-widget:first-child, > .bar-device-cup:first-child) { padding-top: 0; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-preset-zone > .bar-cap:not(.bar-preset-workspaces, :empty)::after {
+  top: 0;
+  left: calc(50% - 9px);
+  width: 18px;
+  height: 1px;
+}
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-cap :is(.bar-system-reading, .bar-device-widget, .bar-device-cup, .bar-ai-reading) {
+  flex-direction: column;
+  justify-content: center;
+  width: 38px;
+  min-height: 34px;
+  height: auto;
+  padding: 4px 0;
+  gap: 2px;
+  border-radius: 16px;
+  font-size: 11.5px;
+  line-height: 1.1;
+  text-align: center;
+}
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-cap .bar-ai-reading { width: 38px; padding: 5px 0; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-system-glyph-clip[data-blank] { display: none; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-cap .bar-device-clock {
+  width: 36px;
+  min-height: 42px;
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-device-stack .bar-device-date { display: none; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-device-stack > span:last-child { color: var(--bar-ink-muted); }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-front-app { width: 30px; height: 28px; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-error-cap .bar-error { width: 30px; height: 30px; padding: 0; }
+
+/* The pill drops in from its edge with the morph motion's spring. */
+.workspace-bar.bar-preset[data-skin="capsule"][data-intro]:not([data-notch]) .bar-preset-surface { animation: capsule-drop 320ms cubic-bezier(.34, 1.42, .64, 1) backwards; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-intro][data-side="bottom"] .bar-preset-surface { animation-name: capsule-rise; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-intro][data-side="left"] .bar-preset-surface { animation-name: capsule-from-left; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-intro][data-side="right"] .bar-preset-surface { animation-name: capsule-from-right; }
+@keyframes capsule-drop { from { opacity: 0; translate: 0 -6px; scale: .96; } }
+@keyframes capsule-rise { from { opacity: 0; translate: 0 6px; scale: .96; } }
+@keyframes capsule-from-left { from { opacity: 0; translate: -6px 0; scale: .96; } }
+@keyframes capsule-from-right { from { opacity: 0; translate: 6px 0; scale: .96; } }
+
+/* Panels: crystal drawers, 18 pt round, with the bar's double rim, a crown
+   handle at the top, pill-shaped controls and the glowing disc for the
+   chosen layout and today. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel {
+  --panel-r: 18px;
+  border: 0;
+  background: linear-gradient(180deg, var(--p-surface), color-mix(in oklab, var(--p-surface) 92%, #000));
+  box-shadow:
+    inset 0 1px 0 var(--capsule-rim),
+    inset 0 -1px 0 color-mix(in oklab, var(--p-accent-2) 24%, transparent),
+    0 0 0 1px color-mix(in oklab, var(--p-accent) 34%, transparent),
+    0 20px 46px -14px rgb(0 0 0 / 70%),
+    0 0 26px -10px color-mix(in oklab, var(--p-accent) 50%, transparent);
+  padding-top: 20px;
+}
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel {
+    background: linear-gradient(180deg, var(--p-surface), color-mix(in oklab, var(--p-surface) 95%, var(--p-accent)));
+    box-shadow:
+      inset 0 1px 0 #fff,
+      inset 0 -1px 0 color-mix(in oklab, var(--p-accent-2) 22%, transparent),
+      0 0 0 1px color-mix(in oklab, var(--p-accent) 26%, transparent),
+      0 18px 36px -12px rgb(34 48 96 / 28%);
+  }
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel::after {
+  position: absolute;
+  top: 7px;
+  left: calc(50% - 17px);
+  width: 34px;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--p-accent) 36%, transparent);
+  content: "";
+  pointer-events: none;
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel :is(
+  .bar-chip, .bar-btn, .bar-ai-plan, .bar-ai-stale, .bar-overview-badge, .bar-device-output, .bar-app-tile, .bar-overview-layout-options button
+) { border-radius: 999px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel :is(
+  .bar-system-card, .bar-device-card, .bar-device-battery-card, .bar-overview-card, .bar-overview-layout-options,
+  .bar-system-chart-frame, .bar-device-history-bars, .bar-device-awake, .bar-device-volume-row, .bar-ai-banner, .bar-ai-hero
+) { border-radius: 14px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-overview-thumbnail { border-radius: 10px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge) { border-radius: 999px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-core { border-radius: 7px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-core > span { border-radius: 4px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel :is(.bar-app-track, .bar-system-memory-track, .bar-ai-meter, .bar-device-gauge) :is(i, span:not(.bar-ai-pace)) { border-radius: 999px; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-panel-title { font-weight: 650; letter-spacing: -.01em; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--p-accent) 78%, #fff), var(--p-accent));
+  box-shadow: 0 0 10px color-mix(in oklab, var(--p-accent) 50%, transparent);
+  color: var(--p-on-accent);
+}
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel :is(.bar-overview-layout button[aria-pressed="true"], .bar-device-month-grid td[aria-current] > span) {
+    background: linear-gradient(180deg, var(--p-accent), color-mix(in oklab, var(--p-accent) 86%, #000));
+    box-shadow: 0 2px 8px color-mix(in oklab, var(--p-accent) 35%, transparent);
+  }
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-month-grid td > span { border-radius: 50%; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-overview-card[aria-current],
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-overview-card:has([data-badge="current"]) {
+  box-shadow: 0 0 0 1.5px var(--p-accent), 0 0 14px -4px var(--p-accent);
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-overview-layout-options { background: var(--p-fill); box-shadow: inset 0 0 0 1px var(--p-line); }
+
+/* AI meters say their state in colour: ok, then warn and bad; each
+   percentage takes its meter's tone. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-ai-limit:not([data-tone="warn"], [data-tone="bad"], [data-behind]) .bar-ai-fill { background: var(--p-good); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-ai-limit[data-tone="bad"] > strong { color: var(--p-bad); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-device-history-bars i { border-radius: 3px 3px 1px 1px; }
+
+/* Chips: soft tone pills, no dot. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-chip { background: color-mix(in oklab, var(--p-good) 15%, transparent); color: var(--p-good); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-chip[data-level="warning"] { background: color-mix(in oklab, var(--p-warn) 16%, transparent); color: var(--p-warn); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-chip[data-level="critical"] { background: color-mix(in oklab, var(--p-bad) 16%, transparent); color: var(--p-bad); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-chip::before { content: none; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-ai-plan { background: var(--p-fill-2); color: var(--p-ink-2); }
+
+/* Charts: a smooth accent line over a soft accent wash, the peak a beacon. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-chart-frame { background: var(--p-fill); box-shadow: inset 0 0 0 1px var(--p-line); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-fill-top { stop-opacity: .34; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-chart polyline {
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px color-mix(in oklab, var(--p-chart) 70%, transparent));
+}
+/* A header row over the plot (scale · now · peak), with no labels inside it. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-history { grid-template-areas: "head" "chart" "x" "readout"; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-chart-head {
+  grid-area: head;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: baseline;
+  margin-bottom: 6px;
+  color: var(--p-ink-2);
+  font-size: 11.5px;
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-chart-head > strong { color: var(--p-ink); font: 600 11.5px/1 var(--bar-mono); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-chart-head > span:last-child { text-align: right; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel :is(.bar-system-axis-y, .bar-system-peak) { display: none; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-now { background: var(--p-chart); box-shadow: 0 0 0 3px color-mix(in oklab, var(--p-chart) 24%, transparent), 0 0 8px var(--p-chart); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-cores { --cc-p: var(--p-accent); --cc-e: color-mix(in oklab, var(--p-accent) 50%, var(--p-ink-2)); --cc-hot: var(--p-warn); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-core > span { background: var(--p-accent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="apps"] { --memory-part: var(--p-accent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="wired"] { --memory-part: color-mix(in oklab, var(--p-accent-2) 80%, var(--p-ink)); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="compressed"] { --memory-part: color-mix(in oklab, var(--p-accent) 45%, var(--p-ink-2)); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="cached"] { --memory-part: color-mix(in oklab, var(--p-ink) 26%, transparent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-footer { padding-top: 10px; border-top: 1px solid var(--p-line); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-footer button {
+  padding: 7px 13px;
+  border-radius: 999px;
+  background: var(--p-fill);
+  box-shadow: inset 0 0 0 1px var(--p-line);
+  white-space: nowrap;
+}
+
+/* Battery, Sound and the clock. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-battery-card { padding: 14px; background: var(--p-fill); box-shadow: inset 0 0 0 1px var(--p-line); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-awake { background: color-mix(in oklab, var(--p-warn) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--p-warn) 30%, transparent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-volume-row { padding: 10px 12px; background: var(--p-fill); box-shadow: inset 0 0 0 1px var(--p-line); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-volume-row input[type="range"]::-webkit-slider-runnable-track {
+  background: linear-gradient(var(--p-accent), var(--p-accent)) 0 / var(--p) 100% no-repeat, var(--p-track);
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-volume-row input[type="range"]::-webkit-slider-thumb {
+  background: var(--p-accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--p-accent) 22%, transparent), 0 0 10px color-mix(in oklab, var(--p-accent) 60%, transparent);
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-output[aria-pressed="true"] { background: color-mix(in oklab, var(--p-accent) 16%, transparent); color: var(--p-ink); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-output[aria-pressed="true"] .bar-device-output-icon { background: none; color: var(--p-accent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-output-icon { background: none; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-month-header .bar-btn-square { border-radius: 50%; }
+
+/* Bench progress and the layout notice wear the crystal too. Under the
+   camera they hang from it in the camera's black; floating, they are a
+   crystal card with the double rim. */
+.bar-preset[data-skin="capsule"] { --bench-card-r: 20px; }
+.bar-preset[data-skin="capsule"] .bar-bench-floating .bar-bench-surface {
+  -webkit-backdrop-filter: blur(var(--theme-panel-blur));
+  backdrop-filter: blur(var(--theme-panel-blur));
+  border-radius: var(--bench-card-r);
+  box-shadow: inset 0 1px 0 var(--capsule-rim), 0 0 0 1px var(--capsule-edge);
+}
+.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] {
+  --bench-under: calc(var(--preset-margin, 0px) + var(--preset-thickness, 0px) + 5px);
+}
+.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating {
+  --notch-height: 0px;
+  --bar-camera-width: 0px;
+  --bench-notch-h: min(80px, calc(124px - var(--bench-under) - 4px));
+  top: var(--bench-under);
+}
+.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench { grid-template-rows: 30px 1fr; }
+.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-shell {
+  border-radius: var(--bench-card-r);
+  outline: 1px solid color-mix(in oklab, var(--bar-accent) 28%, transparent);
+  outline-offset: 3px;
+}
+.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-surface {
+  inset: 0;
+  padding-inline: 0;
+  clip-path: inset(0 0 100% 0 round var(--bench-card-r));
+  animation-name: bar-bench-unroll;
+}
+.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-shell[data-open] > .bar-bench-surface { clip-path: inset(0 round var(--bench-card-r)); }
+.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-surface::after { inset: 0; border-radius: inherit; }
+.bar-preset[data-skin="capsule"] .bar-bench-plate { border-radius: 50%; }
+.bar-preset[data-skin="capsule"] .bar-bench-ring-arc { stroke: var(--bar-accent); }
+.bar-preset[data-skin="capsule"] .bar-bench-details { border-radius: 999px; }
+
+.bar-preset[data-skin="capsule"] .bar-notice {
+  --notice-bg: var(--theme-dark-panel);
+  --notice-ink: var(--theme-dark-ink);
+  --notice-ink-2: var(--theme-dark-ink-muted);
+  --notice-ink-3: color-mix(in oklab, var(--theme-dark-ink) 40%, transparent);
+  --notice-accent: var(--theme-dark-accent);
+  --notice-on-accent: var(--theme-dark-on-accent);
+}
+@media (prefers-color-scheme: light) {
+  .bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice {
+    --notice-bg: var(--theme-light-panel);
+    --notice-ink: var(--theme-light-ink);
+    --notice-ink-2: var(--theme-light-ink-muted);
+    --notice-ink-3: color-mix(in oklab, var(--theme-light-ink) 40%, transparent);
+    --notice-accent: var(--theme-light-accent);
+    --notice-on-accent: var(--theme-light-on-accent);
+  }
+}
+.bar-preset[data-skin="capsule"] .bar-notice-marker { border-radius: 999px; box-shadow: 0 0 10px color-mix(in oklab, var(--notice-accent) 50%, transparent); }
+.bar-preset[data-skin="capsule"] :is(.bar-notice-card, .bar-notice-row) { border-radius: 999px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-surface { animation: none; }
+  .workspace-bar.bar-preset[data-skin="capsule"] .bar-workspace { transition: none; }
+}

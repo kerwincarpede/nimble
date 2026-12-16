@@ -711,7 +711,7 @@ fn at_camera(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> bar_prese
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let camera = notch_height.ceil() as u32;
         bar.margin = 0;
-        bar.thickness = camera;
+        bar.thickness = camera + bar.below_camera;
     }
     bar
 }
@@ -1490,6 +1490,37 @@ mod tests {
         assert_eq!(json["drawnNotch"], true);
         let macbook_json = serde_json::to_value(&screen_of(&screens, MACBOOK).display).unwrap();
         assert!(macbook_json.get("drawnNotch").is_none());
+    }
+
+    #[test]
+    fn dynamic_capsule_wraps_the_camera_in_ears_a_little_deeper_than_it() {
+        let mut saved = owner_settings();
+        saved.theme.id = "capsule".into();
+        for id in [MACBOOK, HISENSE] {
+            let display = saved.displays.entry(id.into()).or_default();
+            display.position = Some("top".into());
+        }
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let macbook = screen_of(&screens, MACBOOK);
+        let shape = macbook.display.shape.as_ref().unwrap();
+        assert_eq!((shape.side, shape.length), ("top", Length::Fit));
+        assert_eq!(
+            (shape.margin, shape.thickness),
+            (0, 38),
+            "flush with the top edge, 6 pt below the camera"
+        );
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(shape.start.last().map(String::as_str), Some("workspaces"));
+        assert_eq!(macbook.display.preset.skin, "capsule");
+        assert_eq!(
+            macbook.frame.height,
+            f64::from(38 + shape_gap()) + layout::SHADOW_BELOW,
+            "windows start just below the ears"
+        );
+        let hisense = screen_of(&screens, HISENSE);
+        let shape = hisense.display.shape.as_ref().unwrap();
+        assert_eq!((shape.margin, shape.thickness, shape.radius), (8, 34, 17));
+        assert_eq!(shape.centre, ["workspaces"]);
     }
 
     #[test]
@@ -2392,11 +2423,14 @@ style = "all"
                     let silhouette: Vec<_> = bars
                         .iter()
                         .map(|bar| {
+                            // Two themes may share a pill's size, as Halo and
+                            // Dynamic Capsule do, and still draw it in their own skin.
                             (
                                 bar.display.layout,
                                 bar.display.shape.as_ref().map(|shape| {
                                     (shape.side, shape.length, shape.thickness, shape.finish)
                                 }),
+                                bar.display.preset.skin.clone(),
                             )
                         })
                         .collect();
