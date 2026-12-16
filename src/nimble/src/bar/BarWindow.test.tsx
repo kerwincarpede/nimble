@@ -2034,7 +2034,7 @@ describe("The opt-in Teams widget", () => {
 describe("The opt-in GitHub widget", () => {
   beforeEach(() => mockWindows("bar-local"));
   const reading: GithubReading = { revision: 1, status: "empty", repositories: [] };
-  const githubPanel: BarPanel = { id: "github", session: 1, width: 428, height: 220, inset: 0, lastStart: 400, overview: null };
+  const githubPanel: BarPanel = { id: "github", session: 1, width: 396, height: 220, inset: 0, lastStart: 400, overview: null };
 
   function setup() {
     const state = displayState(3, false, "full", [{ id: "github", enabled: true }]);

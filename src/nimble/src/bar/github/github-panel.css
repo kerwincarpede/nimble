@@ -17,7 +17,7 @@
 .bar-preset[data-skin="ember"] .bar-github-panel { font: 12px/1.4 var(--bar-mono); --gh-radius: 4px; }
 .bar-preset[data-skin="halo"] .bar-github-panel { --gh-radius: 8px; }
 .bar-github-panel svg { flex: none; display: block; }
-.bar-github-panel a, .bar-github-btn { color: inherit; text-decoration: none; font: inherit; }
+:where(.bar-github-panel a), .bar-github-btn { color: inherit; text-decoration: none; font: inherit; }
 .bar-github-panel a:hover, .bar-github-btn:enabled:hover, a.bar-github-btn:hover { background: color-mix(in srgb, var(--gh-ink) 9%, transparent); }
 .bar-github-panel a:focus-visible, .bar-github-btn:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }
 .bar-github-heading, .bar-github-repo, .bar-github-build, .bar-github-group, .bar-github-result, .bar-github-branch, .bar-github-workflow, .bar-github-stats a, .bar-github-ticket, .bar-github-problem strong, .bar-github-notice, .bar-github-summary strong, .bar-github-btn, .bar-github-signal { display: flex; align-items: center; gap: 6px; }
@@ -86,7 +86,6 @@
 .bar-github-summary { --gh-ink: var(--p-ink); --gh-muted: var(--p-ink-2); --gh-ok: var(--p-good); --gh-bad: var(--p-bad); --gh-warn: var(--p-warn); font: 12px/1.4 var(--bar-ui); color: var(--gh-ink); font-variant-numeric: tabular-nums; }
 .bar-preset[data-skin="ember"] .bar-github-summary { font-family: var(--bar-mono); }
 .bar-github-summary strong { justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
-.bar-github-summary strong span { font-size: 11.5px; font-weight: 400; color: var(--gh-muted); }
 .bar-github-summary div { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; align-items: center; margin-top: 5px; }
 .bar-github-summary div > span:last-child { grid-column: 2; font-size: 11.5px; color: var(--gh-muted); text-wrap: balance; }
 .bar-github-summary b { font-weight: 560; }

@@ -261,9 +261,12 @@ const TeamsDetailPanel = lazy(() => import("../teams/TeamsPanel").then(({ TeamsP
   ),
 })));
 
+/** Astra's hover summary is 294 px of content inside the frame's 16 px sides, narrower than the panel. */
+const GITHUB_SUMMARY_WIDTH = 326;
+
 const GithubDetailPanel = lazy(() => import("../github/GithubPanel").then(({ GithubPanel, GithubSummary }) => ({
   default: ({ panel, layout, trigger, island, peek }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} keepFocus={peek} title="GitHub">
+    <PanelFrame panel={peek ? { ...panel, width: Math.min(panel.width, GITHUB_SUMMARY_WIDTH) } : panel} layout={layout} trigger={trigger} island={island} keepFocus={peek} title="GitHub">
       {peek ? <GithubSummary /> : <GithubPanel />}
     </PanelFrame>
   ),
