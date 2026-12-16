@@ -1,0 +1,63 @@
+import type { LayoutNoticeStyle } from "../api";
+
+const GAP = 6;
+const CARD_RADIUS = 18;
+const BODY_HEIGHT = { drop: 36, all: 62 } as const;
+
+export interface IslandSpan {
+  left: number;
+  right: number;
+}
+
+export interface IslandNoticeSpace {
+  bar: { width: number; height: number };
+  edge: "top" | "bottom";
+  inset: { near: number; far: number };
+  margin: number;
+  workspaces: IslandSpan;
+  island: IslandSpan;
+  camera: { middle: number; width: number } | null;
+}
+
+export interface IslandNoticeShape {
+  middle: number;
+  width: number;
+  height: number;
+  offset: number;
+  radius: number;
+  closed: string;
+  opened: string;
+}
+
+const clip = (top: number, side: number, bottom: number, radius: number) =>
+  `inset(${top}px ${side}px ${bottom}px round ${radius}px)`;
+
+function within(middle: number, width: number, { bar, margin }: IslandNoticeSpace) {
+  const half = width / 2;
+  const least = margin + half;
+  return Math.max(least, Math.min(middle, bar.width - margin - half));
+}
+
+export function islandNotice(style: LayoutNoticeStyle, need: number, space: IslandNoticeSpace): IslandNoticeShape {
+  const { workspaces, island, inset, camera, edge } = space;
+  const thickness = inset.far - inset.near;
+  if (style === "bar") {
+    const radius = thickness / 2;
+    const middle = camera?.middle ?? within(Math.max((island.left + island.right) / 2, island.left + need / 2), need, space);
+    const reach = Math.max(middle - island.left, island.right - middle);
+    const width = Math.max(need, 2 * reach);
+    return {
+      middle, width, height: thickness, offset: inset.near, radius,
+      closed: clip(0, width / 2, 0, radius), opened: clip(0, 0, 0, radius),
+    };
+  }
+  const height = BODY_HEIGHT[style];
+  const radius = Math.min(CARD_RADIUS, height / 2);
+  const middle = within(camera?.middle ?? (workspaces.left + workspaces.right) / 2, need, space);
+  const squeezed = need * 0.1;
+  return {
+    middle, width: need, height, offset: inset.far + GAP, radius,
+    closed: edge === "top" ? clip(0, squeezed, height, radius) : clip(height, squeezed, 0, radius),
+    opened: clip(0, 0, 0, radius),
+  };
+}

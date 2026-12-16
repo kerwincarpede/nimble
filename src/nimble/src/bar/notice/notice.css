@@ -19,6 +19,12 @@
 .bar-centre-wing .bar-notice { left: 50%; }
 .bar-notice:is([data-join="row"], [data-join="stem"]) { z-index: 7; }
 
+.bar-notice[data-join="island"] { z-index: 7; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 30%)); }
+.bar-notice[data-join="island"][data-edge="bottom"] { top: auto; bottom: var(--notice-top, 0px); }
+.bar-notice[data-join="island"] .bar-notice-skin { border-radius: var(--notice-r); }
+.bar-notice[data-join="island"][data-style="drop"] .bar-notice-body { height: 100%; }
+.workspace-bar:has(> .bar-notice[data-join="island"]) .bar-drawn-notch { z-index: 8; }
+
 .bar-notice-skin {
   position: absolute;
   inset-block: calc(-1 * var(--notice-rise, 0px)) 0;

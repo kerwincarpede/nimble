@@ -22,6 +22,7 @@ import { barPresetStyle, presetStyle } from "./presetStyle";
 import { themeOf } from "./themes/themes";
 import { HaloShape } from "./HaloShape";
 import { growsIsland } from "./island";
+import { islandFlanks } from "./flanks";
 
 const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
 
@@ -230,6 +231,7 @@ export function BarFace({
         )}
       </div>
     );
+    const islandOfZone = ([ids, name]: [string[], string]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>;
     const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
     const zones = withCup(broken ? {
       start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],
@@ -295,7 +297,9 @@ export function BarFace({
           <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
         )}
         {shape.length === "islands"
-          ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)
+          ? broken
+            ? islandFlanks(zones).map(([flank, islands]) => <div key={flank} className="bar-preset-flank" data-flank={flank}>{islands.map(islandOfZone)}</div>)
+            : zones.map(islandOfZone)
           : <div className="bar-preset-surface">{zones.map(([ids, name]) => <Fragment key={name}>{zone(ids, name)}</Fragment>)}</div>}
         {atCamera && display.drawnNotch && <span className="bar-drawn-notch" aria-hidden="true" />}
         {sleeve && (

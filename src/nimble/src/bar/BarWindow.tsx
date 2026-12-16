@@ -28,6 +28,7 @@ import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, panelTrigge
 import "./bar.css";
 import "./themes/themes.css";
 import "./themes/theme-panels.css";
+import "./themes/orchid.css";
 import "./motion.css";
 import "./effects/nimble.css";
 import "./effects/quiet.css";
