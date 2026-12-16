@@ -174,3 +174,55 @@ it("keeps Nimble's glide and sweep, scaled by the look's speed", () => {
   expect(animate).toHaveBeenCalledTimes(2);
   expect(animate.mock.calls[0][1]).toEqual({ duration: 210, easing: "cubic-bezier(.3, .7, .1, 1)" });
 });
+
+function haloBar(notched: boolean) {
+  const bar = document.createElement("main");
+  bar.innerHTML = notched
+    ? '<div class="bar-preset-surface"><nav data-half="left"><button></button><button></button></nav><nav data-half="right"><button></button></nav></div>'
+    : '<div class="bar-preset-surface"><nav><button></button><button></button><button></button></nav></div>';
+  const slots = Array.from(bar.querySelectorAll("button"));
+  slots.forEach((slot, index) => { slot.getBoundingClientRect = () => new DOMRect(100 + index * 22 + (notched && index === 2 ? 200 : 0), 6, 22, 28); });
+  bar.querySelectorAll("nav").forEach((nav) => { nav.getBoundingClientRect = () => nav.dataset.half === "right" ? new DOMRect(340, 6, 30, 28) : new DOMRect(96, 6, 52, 28); });
+  const surface = bar.querySelector<HTMLElement>(".bar-preset-surface")!;
+  const make = (index: number) => slots.forEach((slot, at) => { if (at === index) slot.setAttribute("aria-current", "true"); else slot.removeAttribute("aria-current"); });
+  return { root: { current: bar }, surface, make };
+}
+
+it("stretches Halo's pill to the next slot, its lead first, and turns the rim once", () => {
+  const surfaceAnimate = vi.fn();
+  const { root, surface, make } = haloBar(false);
+  surface.animate = surfaceAnimate;
+  make(0);
+  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, false, "x", "morph", "stretch"), { initialProps: { current: "1" } });
+  make(2);
+  rerender({ current: "3" });
+  expect(animate).toHaveBeenCalledTimes(1);
+  const [frames, timing] = animate.mock.calls[0];
+  expect(frames).toEqual([
+    { left: "-48px", right: "40px", easing: "cubic-bezier(.23, 1, .32, 1)" },
+    { left: "-48px", right: "-4px", offset: 0.42, easing: "cubic-bezier(.05, .9, .1, 1.05)" },
+    { left: "-4px", right: "-4px" },
+  ]);
+  expect(timing).toEqual({ duration: 180, pseudoElement: "::before" });
+  expect(surfaceAnimate).toHaveBeenCalledWith([{ "--rim-angle": "45deg" }, { "--rim-angle": "405deg" }], expect.objectContaining({ duration: 320, pseudoElement: "::after" }));
+
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  animate.mockClear();
+  surfaceAnimate.mockClear();
+  make(1);
+  rerender({ current: "2" });
+  expect(animate).not.toHaveBeenCalled();
+  expect(surfaceAnimate).not.toHaveBeenCalled();
+});
+
+it("grows Halo's pill out of the camera's edge when the switch crosses the notch", () => {
+  const { root, surface, make } = haloBar(true);
+  surface.animate = vi.fn();
+  make(1);
+  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, false, "x", "morph", "stretch"), { initialProps: { current: "2" } });
+  make(2);
+  rerender({ current: "3" });
+  const [frames, timing] = animate.mock.calls[0];
+  expect(frames[0]).toEqual({ left: "-4px", right: "26px", opacity: 0 });
+  expect(timing).toEqual({ duration: 120, delay: 40, easing: "cubic-bezier(.05, .9, .1, 1.05)", fill: "backwards", pseudoElement: "::before" });
+});

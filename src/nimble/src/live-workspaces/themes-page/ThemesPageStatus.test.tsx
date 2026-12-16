@@ -47,7 +47,11 @@ describe("the Themes page with the backend's status for a MacBook and an externa
     const themes = within(await screen.findByRole("radiogroup", { name: "Theme" })).getAllByRole("radio");
     expect(themes.map((card) => card.getAttribute("aria-label"))).toEqual(STATUS.presets.map(({ name }) => name));
     expect(themes.filter((card) => card.getAttribute("aria-checked") === "true")).toHaveLength(1);
-    for (const card of themes) expect(card.querySelector("svg"), card.getAttribute("aria-label")!).toHaveTextContent("123");
+    for (const card of themes) {
+      // Halo's island numbers only the current Workspace; the others are dots.
+      const numbers = card.getAttribute("aria-label") === "Halo" ? "2" : "123";
+      expect(card.querySelector("svg"), card.getAttribute("aria-label")!).toHaveTextContent(numbers);
+    }
 
     expect(screen.getByRole("group", { name: "Window focus" })).toHaveTextContent("Frame");
     expect(within(screen.getByRole("region", { name: "Your displays" })).getAllByTestId("map-focus")).toHaveLength(2);

@@ -54,6 +54,17 @@ const STYLES: Record<string, FakeStyle> = {
     across: { length: "full", thickness: 28, margin: 1, radius: 0, finish: "segments" },
     down: { length: "full", thickness: 44, margin: 1, radius: 0, finish: "segments" },
   },
+  halo: {
+    summary: shipped({
+      id: "halo", name: "Halo", blurb: "A centred island of icons",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES, zones: ZONES,
+    }),
+    zone: HOME_ZONE,
+    focus: { ...FRAME, opacity: 60 },
+    look: { skin: "halo", theme: "glass", tint: 78, cur: "pill", curFill: "accent", effects: "morph", dividers: false },
+    across: { length: "fit", thickness: 34, margin: 8, radius: 17, finish: "plain" },
+    down: { length: "fit", thickness: 44, margin: 8, radius: 14, finish: "plain" },
+  },
 };
 
 export interface FakeDisplay {

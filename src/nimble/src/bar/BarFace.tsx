@@ -17,6 +17,8 @@ import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { presetStyle } from "./presetStyle";
 import { themeOf } from "./themes/themes";
+import { HaloShape } from "./HaloShape";
+import { growsIsland } from "./island";
 
 const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
 
@@ -149,6 +151,7 @@ export function BarFace({
   const centreWing = display.layout === "centre-wing";
   const [left, right] = splitSlots(buttons, split || centreWing);
   const look = presetStyle(display.preset);
+  const glyphs = themeOf(look.data["data-skin"])?.capsuleValues === "hover";
   const geometry = {
     "--bar-height": `${Math.max(capsuleLayout ? capsuleRow(preset, display.notchHeight > 0) : 32, display.notchHeight)}px`,
     "--notch-height": `${display.notchHeight}px`,
@@ -165,7 +168,7 @@ export function BarFace({
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow} glyph={glyphs} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
@@ -173,16 +176,16 @@ export function BarFace({
       // Only a shipped theme trades accounts for a +N cue; the original
       // themes keep every reading they always showed.
       return (
-        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"}
+        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={glyphs}
           most={look.data["data-skin"] ? (rail ? 1 : display.narrow ? 2 : 4) : undefined} onClick={actions.aiUsage} />
       );
     }
     if (id === "battery" || id === "volume" || id === "clock") {
-      return <DeviceWidget key={id} kind={id} date={display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"} stacked={rail}
-        expanded={panel?.id === id} onOpen={actions[id]} />;
+      return <DeviceWidget key={id} kind={id} date={glyphs ? "none" : display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"}
+        stacked={rail && !glyphs} glyph={glyphs} expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "frontApp") {
-      return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail} />;
+      return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail || glyphs} />;
     }
     if (id !== "workspaces" || !workspaceContent) return null;
     const benchInCentre = !inline && Boolean(bench.shown);
@@ -215,7 +218,7 @@ export function BarFace({
       </nav>
     );
   };
-  const cup = <DisplayAwakeCup key="display-awake" onStop={actions.stopAwake} />;
+  const cup = <DisplayAwakeCup key="display-awake" glyph={glyphs} onStop={actions.stopAwake} />;
   const cupBefore = groups.right.includes("battery") ? "battery"
     : groups.right.find((id) => id === "volume" || id === "clock");
   const rightWidgets = cupBefore
@@ -314,6 +317,7 @@ export function BarFace({
     // At the top of a notched display each end keeps clear of the camera.
     const atCamera = notched && shape.side === "top";
     const atNotch = themeOf(look.data["data-skin"])?.bar.notch;
+    const island = growsIsland(display);
     const shown = [...shape.start, ...shape.centre, ...shape.end].includes("workspaces");
     const sleeve = atCamera && atNotch === "sleeve" && shown && workspaceContent;
     const tabbed = atNotch === "sleeve" && display.notchHeight > 0 && shape.side !== "top";
@@ -344,9 +348,12 @@ export function BarFace({
     return (
       <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle} data-narrow={display.narrow || undefined}
         data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
-        data-notch={atCamera || undefined} data-keyboard={keyboard || undefined} {...look.data}
+        data-notch={atCamera || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
         data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
         {!rail && layoutChange}
+        {island && (
+          <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
+        )}
         {shape.length === "islands"
           ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)
           : <div className="bar-preset-surface">{zones.map(([ids, name]) => <Fragment key={name}>{zone(ids, name)}</Fragment>)}</div>}

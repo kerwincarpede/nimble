@@ -21,11 +21,18 @@ export function barGlassUpdate(rects: GlassRect[]): Promise<void> {
  * Native glass goes behind Nimble's capsules, panels, and a preset's surface
  * or islands; a preset's capsules sit flat on its surface. A theme made of
  * capsules has no surface: they have separate panes and the Workspaces tab uses
- * CSS alone so its square and rounded corners can share an edge.
+ * CSS alone so its square and rounded corners can share an edge. Halo's
+ * island takes glass except where it is the black camera housing; its
+ * panels take none.
  */
 export function glassSelector(theme: string, sleeve: string, skin?: string): string {
-  const surface = themeOf(skin)?.bar.body === "capsules" ? [".bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)"] : [".bar-preset-surface", ".bar-preset-island"];
-  const parts = theme === "glass" ? [".bar-cap:not(.bar-preset .bar-cap)", ".bar-panel", ...surface] : [];
+  const surface = themeOf(skin)?.bar.body === "capsules" ? [".bar-preset-zone > .bar-cap:not(.bar-preset-workspaces)"]
+    : skin === "halo" ? [".bar-preset:not([data-notch]) > .bar-preset-surface"]
+    : [".bar-preset-surface", ".bar-preset-island"];
+  // Halo's panels are near-opaque on their own: native glass behind one that
+  // fades out would linger as a pane after its contents have gone.
+  const panels = skin === "halo" ? [] : [".bar-panel"];
+  const parts = theme === "glass" ? [".bar-cap:not(.bar-preset .bar-cap)", ...panels, ...surface] : [];
   if (sleeve === "glass") parts.push(".bar-capsules .bar-centre");
   if (sleeve === "split") parts.push(".bar-capsules .bar-centre.bar-split .bar-workspace-row");
   return parts.join(", ") || ":not(*)";
@@ -169,7 +176,7 @@ export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sle
     const moves = (records: MutationRecord[]) => {
       let relevant = false;
       for (const record of records) {
-        const quiet = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(".bar-system-value");
+        const quiet = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(".bar-system-value, .halo-shape, .halo-reach");
         if (quiet) continue;
         relevant = true;
         if (record.type === "childList" || record.attributeName === "class") {

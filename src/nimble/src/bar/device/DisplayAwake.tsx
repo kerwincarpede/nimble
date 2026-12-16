@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { CupGlyph } from "../glyphs/Glyphs";
 import { useDeviceReading } from "./useDeviceReading";
 import "./device.css";
 
@@ -10,13 +11,13 @@ export function CupIcon() {
   );
 }
 
-export const DisplayAwakeCup = memo(function DisplayAwakeCup({ onStop }: { onStop: () => void }) {
+export const DisplayAwakeCup = memo(function DisplayAwakeCup({ glyph = false, onStop }: { glyph?: boolean; onStop: () => void }) {
   const reading = useDeviceReading();
   if (!reading?.displayAwake) return null;
   return (
     <button type="button" className="bar-slot bar-device-cup" aria-label="Let the display sleep"
-      title="Display is kept awake. Click to let it sleep." onClick={onStop}>
-      <CupIcon />
+      title="Display is kept awake. Click to let it sleep." data-glyph={glyph || undefined} onClick={onStop}>
+      {glyph ? <CupGlyph /> : <CupIcon />}
     </button>
   );
 });

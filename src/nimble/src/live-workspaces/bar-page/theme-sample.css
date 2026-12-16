@@ -19,6 +19,7 @@
   --sample-surface: var(--theme-dark-surface);
   --sample-ink: var(--theme-dark-ink);
   --sample-accent: var(--theme-dark-accent);
+  --sample-accent-2: var(--theme-dark-accent-2);
   --sample-on: var(--theme-dark-on-accent);
   --sample-segment: var(--theme-dark-segment);
   --sample-high: var(--theme-dark-segment-high);
@@ -38,6 +39,7 @@
     --sample-surface: var(--theme-light-surface);
     --sample-ink: var(--theme-light-ink);
     --sample-accent: var(--theme-light-accent);
+    --sample-accent-2: var(--theme-light-accent-2);
     --sample-on: var(--theme-light-on-accent);
     --sample-segment: var(--theme-light-segment);
     --sample-high: var(--theme-light-segment-high);

@@ -1,4 +1,5 @@
 use super::super::appbar::{self, ScreenRect};
+use super::super::island::Drawn;
 use super::super::layout::{Frame, Layout, Reservation};
 use super::super::panels::OpenPanel;
 use crate::tiling::Rect;
@@ -90,6 +91,7 @@ pub(in crate::bar) struct Shape<'a> {
     /// `(left, right)`, or `(top, bottom)` on a rail; empty when the whole
     /// row takes clicks.
     pub parts: &'a [(f64, f64)],
+    pub island: Option<Option<&'a Drawn>>,
 }
 
 pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
@@ -99,6 +101,26 @@ pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
         right: bounds.width,
         bottom: bounds.height,
     };
+    if let (Some(drawn), Some(panel)) = (shape.island, shape.panel) {
+        let rects = appbar::island_open_hits(
+            shape.layout,
+            sized(window),
+            sized(shape.closed),
+            shape.scale,
+            panel,
+            shape.parts,
+            drawn,
+        );
+        return rects
+            .into_iter()
+            .map(|hit| Rect {
+                x: hit.left,
+                y: hit.top,
+                width: hit.width().max(0),
+                height: hit.height().max(0),
+            })
+            .collect();
+    }
     let rects = appbar::hit_rects(
         shape.layout,
         sized(window),
@@ -351,6 +373,7 @@ mod tests {
             bench: false,
             tab: None,
             parts: &[],
+            island: None,
         }
     }
 

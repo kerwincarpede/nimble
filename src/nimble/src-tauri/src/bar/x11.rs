@@ -18,9 +18,11 @@ use self::geometry::{
 };
 pub(super) use self::server::lock;
 use self::server::{Connected, View, with_connection};
+use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
+use super::placement::{Room, switching_frame};
 use super::registry::{
     PanelState, State, combine, commit_detail, keyboard_sibling, label_for, pass_start,
     reservations,
@@ -72,6 +74,8 @@ struct Bar {
     refused: Option<Rect>,
     painted: Option<Option<Vec<Rect>>>,
     card_start: Option<f64>,
+    island: bool,
+    drawn: Option<Drawn>,
     layout: layout::Layout,
     bench_expanded: bool,
     notice_expanded: bool,
@@ -296,6 +300,8 @@ impl BarWindows for X11<'_> {
             refused: None,
             painted: None,
             card_start: None,
+            island: false,
+            drawn: None,
             layout: layout::Layout::Full,
             bench_expanded: false,
             notice_expanded: false,
@@ -370,6 +376,7 @@ fn move_bar(bar: &mut Bar, frame: Frame, panel: Option<&OpenPanel>) {
             scale: bar.scale,
             panel,
             card_start: bar.card_start,
+            island: (bar.island && panel.is_some()).then_some(bar.drawn.as_ref()),
             bench: bar.bench_expanded,
             tab: bar.tab,
             parts: &bar.parts,
@@ -538,6 +545,7 @@ fn reconcile(app: &AppHandle) {
             if open && (geometry_changed || !shown) {
                 forget_detail(app, &label);
                 bar.card_start = None;
+                bar.drawn = None;
                 end_keyboard(app, &bar, &label);
                 emit_snapshot(app, &label);
             } else if open {
@@ -620,7 +628,7 @@ pub(super) fn openable(
     app: &AppHandle,
     label: &str,
     id: PanelId,
-) -> Result<(layout::Layout, u64, usize), String> {
+) -> Result<(Room, u64, usize, bool), String> {
     let state = app.state::<State>();
     let registry = state.registry.lock().unwrap();
     let panel = registry
@@ -635,9 +643,10 @@ pub(super) fn openable(
         return Err("Show the AI usage widget on the Themes page first.".into());
     }
     Ok((
-        layout::Layout::from_name(panel.display.layout).unwrap_or(layout::Layout::Full),
+        Room::of(&panel.display),
         registry.revision + 1,
         workspace_rows(&registry),
+        registry.details.get(label).is_some(),
     ))
 }
 
@@ -654,7 +663,7 @@ pub(super) fn send_readings(app: &AppHandle, label: &str, id: PanelId) {
 }
 
 fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
-    let (layout, session, rows) = openable(app, label, id)?;
+    let (room, session, rows, switching) = openable(app, label, id)?;
     let state = app.state::<State>();
     let others: BTreeSet<String> = {
         let registry = state.registry.lock().unwrap();
@@ -680,13 +689,21 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
         let (frame, detail) = super::placement::detail_frame(
             bar.closed?,
             bar.visible?,
-            layout,
+            room,
             id,
             session,
             rows,
             fitted,
         );
+        let frame = match bar.frame {
+            Some(current) if room.island && switching => switching_frame(current, frame),
+            _ => frame,
+        };
         bar.card_start = None;
+        bar.island = room.island;
+        if !switching {
+            bar.drawn = None;
+        }
         move_bar(bar, frame, Some(&detail));
         Some(detail)
     })
@@ -782,6 +799,33 @@ pub(super) fn place_card(
     })
 }
 
+pub(super) fn place_drawn(app: &AppHandle, label: &str, drawn: Drawn) -> Result<(), String> {
+    let handle = app.clone();
+    let label = label.to_owned();
+    on_main(app, move || {
+        let state = handle.state::<State>();
+        let open = state
+            .registry
+            .lock()
+            .unwrap()
+            .details
+            .get_session(&label, drawn.session)
+            .cloned();
+        let Some(open) = open else {
+            return;
+        };
+        desktop(|desktop| {
+            if let Some(bar) = desktop.bars.get_mut(&label)
+                && bar.island
+                && let Some(frame) = bar.frame
+            {
+                bar.drawn = Some(drawn);
+                move_bar(bar, frame, Some(&open));
+            }
+        });
+    })
+}
+
 fn change_resting(
     app: &AppHandle,
     label: &str,
@@ -833,8 +877,9 @@ pub(super) fn fit_detail(
     app: &AppHandle,
     label: &str,
     session: u64,
-    height: f64,
+    fit: Fit,
 ) -> Result<(), String> {
+    let height = fit.height;
     if !height.is_finite() {
         return Err("The panel height must be a number.".into());
     }
@@ -842,7 +887,7 @@ pub(super) fn fit_detail(
     let label = label.to_owned();
     on_main(app, move || {
         let state = handle.state::<State>();
-        let (layout, open, rows) = {
+        let (room, open, rows) = {
             let registry = state.registry.lock().unwrap();
             let (Some(open), Some(panel)) = (
                 registry.details.get_session(&label, session).cloned(),
@@ -850,19 +895,18 @@ pub(super) fn fit_detail(
             ) else {
                 return;
             };
-            (
-                layout::Layout::from_name(panel.display.layout).unwrap_or(layout::Layout::Full),
-                open,
-                workspace_rows(&registry),
-            )
+            (Room::of(&panel.display), open, workspace_rows(&registry))
         };
+        if !fresh_fit(&label, session, fit.seq) {
+            return;
+        }
         lock(&FITTED).insert(open.id, height);
         let detail = desktop(|desktop| {
             let bar = desktop.bars.get_mut(&label)?;
             let (frame, detail) = super::placement::detail_frame(
                 bar.closed?,
                 bar.visible?,
-                layout,
+                room,
                 open.id,
                 open.session,
                 rows,
@@ -873,7 +917,15 @@ pub(super) fn fit_detail(
                 overview: open.overview.clone(),
                 ..detail
             };
+            let frame = if room.island {
+                fitted_island_frame(bar.frame, frame, fit.phase)
+            } else {
+                frame
+            };
             if detail == open {
+                if room.island {
+                    move_bar(bar, frame, Some(&detail));
+                }
                 return None;
             }
             move_bar(bar, frame, Some(&detail));
@@ -916,6 +968,7 @@ fn close_detail(app: &AppHandle, label: &str) {
     desktop(|desktop| {
         if let Some(bar) = desktop.bars.get_mut(label) {
             bar.card_start = None;
+            bar.drawn = None;
             if closed
                 && bar.shown
                 && let Some(frame) = resting(bar)

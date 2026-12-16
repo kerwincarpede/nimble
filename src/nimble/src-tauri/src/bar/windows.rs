@@ -38,10 +38,11 @@ use windows::core::PCWSTR;
 
 use super::appbar::{self, AppWindow, Edge, ScreenRect};
 use super::bench::BenchProgress;
+use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Layout, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
-use super::placement;
+use super::placement::{self, Room};
 use super::registry::{PanelState, State, commit_detail, label_for, reservations};
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
@@ -120,6 +121,8 @@ struct Bar {
     /// The parts of the window that take clicks, relative to the window;
     /// empty when the whole window does.
     hits: std::cell::RefCell<Vec<ScreenRect>>,
+    island: std::cell::Cell<bool>,
+    drawn: std::cell::RefCell<Option<Drawn>>,
 }
 
 struct Desktop {
@@ -884,6 +887,8 @@ impl BarWindows for Win32<'_> {
             tab: std::cell::Cell::new(None),
             parts: std::cell::RefCell::new(Vec::new()),
             hits: std::cell::RefCell::new(Vec::new()),
+            island: std::cell::Cell::new(false),
+            drawn: std::cell::RefCell::new(None),
         })
     }
 
@@ -1013,7 +1018,19 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
     bar.applied.set(Some(frame));
     if panel.is_none() {
         bar.card_start.set(None);
+        bar.drawn.replace(None);
     }
+    let island = panel.filter(|_| bar.island.get()).map(|panel| {
+        appbar::island_open_hits(
+            bar.layout,
+            window,
+            closed,
+            bar.scale,
+            panel,
+            &bar.parts.borrow(),
+            bar.drawn.borrow().as_ref(),
+        )
+    });
     let hits = appbar::hit_rects(
         bar.layout,
         window,
@@ -1034,6 +1051,7 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
         }
         _ => hits,
     };
+    let hits = island.or(hits);
     bar.hits.replace(hits.clone().unwrap_or_default());
     if !bar.shown {
         return;
@@ -1088,6 +1106,7 @@ pub(super) fn place_card(
     if !start.is_finite() {
         return Err("The panel start must be a number.".into());
     }
+    let desktop = desktop();
     let Some(open) = app
         .state::<State>()
         .registry
@@ -1099,12 +1118,34 @@ pub(super) fn place_card(
     else {
         return Ok(());
     };
-    let desktop = desktop();
     if let Some(bar) = desktop.bars.get(label)
         && let Some(frame) = bar.applied.get()
         && bar.card_start.get() != Some(start)
     {
         bar.card_start.set(Some(start));
+        resize(bar, frame, &desktop.measured, Some(&open));
+    }
+    Ok(())
+}
+
+pub(super) fn place_drawn(app: &AppHandle, label: &str, drawn: Drawn) -> Result<(), String> {
+    let desktop = desktop();
+    let Some(open) = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .details
+        .get_session(label, drawn.session)
+        .cloned()
+    else {
+        return Ok(());
+    };
+    if let Some(bar) = desktop.bars.get(label)
+        && bar.island.get()
+        && let Some(frame) = bar.applied.get()
+    {
+        bar.drawn.replace(Some(drawn));
         resize(bar, frame, &desktop.measured, Some(&open));
     }
     Ok(())
@@ -1245,7 +1286,7 @@ pub(super) fn open_detail(
     hover: bool,
 ) -> Result<(), String> {
     let state = app.state::<State>();
-    let (layout, session, rows) = {
+    let (room, session, rows, switching) = {
         let registry = state.registry.lock().unwrap();
         let panel = registry
             .panels
@@ -1259,9 +1300,10 @@ pub(super) fn open_detail(
             return Err("This reading is not available on Windows yet.".into());
         }
         (
-            Layout::from_name(panel.display.layout).unwrap_or(Layout::Full),
+            Room::of(&panel.display),
             registry.revision + 1,
             workspace_rows(&registry),
+            registry.details.get(label).is_some(),
         )
     };
     let others: Vec<String> = desktop()
@@ -1288,7 +1330,16 @@ pub(super) fn open_detail(
             .zip(bar.visible_frame)
             .ok_or("The Workspace bar is not placed yet.")?;
         let (frame, detail) =
-            placement::detail_frame(closed, visible, layout, id, session, rows, None);
+            placement::detail_frame(closed, visible, room, id, session, rows, None);
+        let frame = match bar.applied.get() {
+            Some(current) if room.island && switching => placement::switching_frame(current, frame),
+            _ => frame,
+        };
+        bar.island.set(room.island);
+        bar.card_start.set(None);
+        if !switching {
+            bar.drawn.replace(None);
+        }
         if !hover {
             hold_keyboard(app, bar, &measured);
         }
@@ -1367,8 +1418,9 @@ pub(super) fn fit_detail(
     app: &AppHandle,
     label: &str,
     session: u64,
-    height: f64,
+    fit: Fit,
 ) -> Result<(), String> {
+    let height = fit.height;
     if !height.is_finite() {
         return Err("The panel height must be a number.".into());
     }
@@ -1376,7 +1428,7 @@ pub(super) fn fit_detail(
     // Held from reading the open panel to recording its new size, so a panel
     // closed meanwhile does not come back.
     let desktop = desktop();
-    let (layout, open, rows) = {
+    let (room, open, rows) = {
         let registry = state.registry.lock().unwrap();
         let Some(open) = registry.details.get_session(label, session).cloned() else {
             return Ok(());
@@ -1384,12 +1436,11 @@ pub(super) fn fit_detail(
         let Some(panel) = registry.panels.get(label) else {
             return Ok(());
         };
-        (
-            Layout::from_name(panel.display.layout).unwrap_or(Layout::Full),
-            open,
-            workspace_rows(&registry),
-        )
+        (Room::of(&panel.display), open, workspace_rows(&registry))
     };
+    if !fresh_fit(label, session, fit.seq) {
+        return Ok(());
+    }
     let Some(bar) = desktop.bars.get(label) else {
         return Ok(());
     };
@@ -1400,7 +1451,7 @@ pub(super) fn fit_detail(
     let (frame, detail) = placement::fitted_frame(
         closed,
         visible,
-        layout,
+        room,
         open.id,
         open.session,
         rows,
@@ -1411,7 +1462,15 @@ pub(super) fn fit_detail(
         overview: open.overview.clone(),
         ..detail
     };
+    let frame = if room.island {
+        fitted_island_frame(bar.applied.get(), frame, fit.phase)
+    } else {
+        frame
+    };
     if detail == open {
+        if room.island && bar.applied.get() != Some(frame) {
+            resize(bar, frame, &desktop.measured, Some(&detail));
+        }
         return Ok(());
     }
     resize(bar, frame, &desktop.measured, Some(&detail));

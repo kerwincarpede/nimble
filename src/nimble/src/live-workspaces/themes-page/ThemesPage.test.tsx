@@ -16,7 +16,7 @@ import WorkspacesPage from "../WorkspacesPage";
 
 const MAC: Host = { platform: "macos", wayland: false };
 const NO_BAR: Host = { platform: "linux", wayland: true, bar: { showsBar: false, menuBar: false, reservesSpace: false } };
-const TWELVE = Array.from({ length: 10 }, (_, index) => ({ id: `theme-${index + 3}`, name: `Theme ${index + 3}` }));
+const TWELVE = Array.from({ length: 9 }, (_, index) => ({ id: `theme-${index + 4}`, name: `Theme ${index + 4}` }));
 
 function snapshotOf(setup: FakeBarSettings): WorkspaceSnapshot {
   return {
@@ -69,7 +69,7 @@ describe("choosing a theme", () => {
     const user = userEvent.setup();
     const bar = backend(ownerSetup());
     const view = open();
-    expect(names(await themes())).toEqual(["Monolith", "Ember"]);
+    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo"]);
     expect(await theme("Monolith")).toBeChecked();
     expect(await theme("Ember")).toHaveAccessibleDescription("Warm slanted segments");
     await user.click(await theme("Ember"));
@@ -164,7 +164,7 @@ describe("choosing a theme", () => {
       problems: [{ file: "broken.toml", message: "line 12, edge must be top, bottom, left, right or outer." }],
     });
     open();
-    expect(names(await themes())).toEqual(["Monolith", "Ember", "Night", "broken.toml, can’t be read"]);
+    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Night", "broken.toml, can’t be read"]);
     expect(await theme("Night")).toHaveAccessibleDescription("presets/night.toml Yours");
     expect(await theme("broken.toml, can’t be read")).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText(/Nimble skipped/)).toHaveTextContent("Nimble skipped presets/broken.toml: line 12, edge must be top, bottom, left, right or outer.");

@@ -1921,7 +1921,10 @@ mod tests {
         assert_eq!(status["theme"], "monolith");
         assert_eq!(status["palettes"], json!({ "ember": "Garnet" }));
         let focus = status["focus"].as_object().unwrap();
-        assert_eq!(focus.keys().collect::<Vec<_>>(), ["ember", "monolith"]);
+        assert_eq!(
+            focus.keys().collect::<Vec<_>>(),
+            ["ember", "halo", "monolith"]
+        );
         assert_eq!(focus["ember"]["defaults"]["opacity"], 55);
         assert_eq!(focus["ember"]["overrides"], json!({ "opacity": 40 }));
         assert_eq!(focus["monolith"]["overrides"], json!({}));
@@ -1963,7 +1966,7 @@ mod tests {
         };
         let all = preset_summaries(&catalogue, false);
         let ids: Vec<_> = all.iter().map(|summary| summary.id.as_str()).collect();
-        assert_eq!(ids, ["monolith", "ember", "studio"]);
+        assert_eq!(ids, ["monolith", "ember", "halo", "studio"]);
         let value = serde_json::to_value(&all[0]).unwrap();
         assert_eq!(value["name"], "Monolith");
         assert_eq!(
@@ -1981,7 +1984,12 @@ mod tests {
         );
         assert_eq!(ember["name"], "Ember");
         assert_eq!(ember["blurb"], "Warm slanted segments");
-        let studio = serde_json::to_value(&all[2]).unwrap();
+        let halo = serde_json::to_value(&all[2]).unwrap();
+        assert_eq!(
+            (halo["name"].as_str(), halo["source"].as_str()),
+            (Some("Halo"), Some("shipped"))
+        );
+        let studio = serde_json::to_value(&all[3]).unwrap();
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
@@ -1995,7 +2003,7 @@ mod tests {
         let gnome = preset_summaries(&catalogue, true);
         assert!(gnome[0].placeable["top"].ok);
         assert!(!gnome[0].placeable["left"].ok);
-        assert!(gnome[2].placeable["left"].reason.is_some());
+        assert!(gnome[3].placeable["left"].reason.is_some());
     }
 
     #[test]
@@ -2039,8 +2047,8 @@ mod tests {
             .iter()
             .map(|theme| theme["id"].clone())
             .collect();
-        assert_eq!(themes, ["monolith", "ember"]);
-        assert_eq!(status["focus"].as_object().unwrap().len(), 2);
+        assert_eq!(themes, ["monolith", "ember", "halo"]);
+        assert_eq!(status["focus"].as_object().unwrap().len(), 3);
     }
 
     #[test]

@@ -4,4 +4,5 @@ export const PanelTitleContext = createContext<{
   id: string;
   ref: RefObject<HTMLHeadingElement | null>;
   focusable: boolean;
+  autoFocus?: boolean;
 } | null>(null);

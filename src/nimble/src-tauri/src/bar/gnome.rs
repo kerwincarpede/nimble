@@ -8,6 +8,7 @@ use tauri::{
     AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
+use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Layout, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
@@ -75,6 +76,8 @@ struct Bar {
     strip: Option<Rect>,
     desktop_height: i32,
     card_start: Option<f64>,
+    island: bool,
+    drawn: Option<Drawn>,
     /// The parts of the bar the page drew, `(left, right)` in points; the
     /// row beside them lets clicks through.
     parts: Vec<(f64, f64)>,
@@ -441,6 +444,8 @@ impl Bar {
             strip: plan.strip,
             desktop_height: plan.desktop_height,
             card_start: None,
+            island: false,
+            drawn: None,
             parts: Vec::new(),
             frame: plan.closed,
             bench: false,
@@ -478,6 +483,7 @@ impl Bar {
                 scale: 1.0,
                 panel,
                 card_start: self.card_start,
+                island: (self.island && panel.is_some()).then_some(self.drawn.as_ref()),
                 bench: self.bench,
                 tab: None,
                 parts: &self.parts,
@@ -639,6 +645,7 @@ fn is_open(app: &AppHandle, label: &str) -> bool {
 
 fn rest(app: &AppHandle, label: &str, bar: &mut Bar) {
     bar.card_start = None;
+    bar.drawn = None;
     if std::mem::take(&mut bar.keyboard) {
         let _ = app.emit_to(label, super::RESIGNED_EVENT, ());
     }
@@ -656,7 +663,7 @@ pub(super) fn open_detail(
 }
 
 fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
-    let (layout, session, rows) = x11::openable(app, label, id)?;
+    let (room, session, rows, switching) = x11::openable(app, label, id)?;
     let others: Vec<String> = BARS.with_borrow(|bars| {
         bars.keys()
             .filter(|other| *other != label)
@@ -671,8 +678,17 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
         .with_borrow_mut(|bars| {
             let bar = bars.get_mut(label)?;
             let (frame, detail) =
-                placement::detail_frame(bar.closed, bar.visible, layout, id, session, rows, fitted);
+                placement::detail_frame(bar.closed, bar.visible, room, id, session, rows, fitted);
+            let frame = if room.island && switching {
+                placement::switching_frame(bar.frame, frame)
+            } else {
+                frame
+            };
             bar.card_start = None;
+            bar.island = room.island;
+            if !switching {
+                bar.drawn = None;
+            }
             bar.keyboard |= !hover;
             bar.show(frame, Some(&detail));
             Some(detail)
@@ -685,7 +701,7 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
 
 pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
     let label = label.to_owned();
-    change_open(app, label, |bar| {
+    change_open(app, label, None, |bar| {
         !std::mem::replace(&mut bar.keyboard, true)
     })
 }
@@ -723,32 +739,30 @@ pub(super) fn place_card(
     if !start.is_finite() {
         return Err("The panel start must be a number.".into());
     }
-    let current = app
-        .state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .details
-        .get_session(label, session)
-        .is_some();
-    if !current {
-        return Ok(());
-    }
-    change_open(app, label.to_owned(), move |bar| {
+    change_open(app, label.to_owned(), Some(session), move |bar| {
         bar.card_start.replace(start) != Some(start)
+    })
+}
+
+pub(super) fn place_drawn(app: &AppHandle, label: &str, drawn: Drawn) -> Result<(), String> {
+    let session = drawn.session;
+    change_open(app, label.to_owned(), Some(session), move |bar| {
+        bar.island && bar.drawn.replace(drawn.clone()).as_ref() != Some(&drawn)
     })
 }
 
 fn change_open(
     app: &AppHandle,
     label: String,
+    session: Option<u64>,
     change: impl FnOnce(&mut Bar) -> bool + Send + 'static,
 ) -> Result<(), String> {
     let handle = app.clone();
     x11::on_main(app, move || {
         let state = handle.state::<State>();
         let open = state.registry.lock().unwrap().details.get(&label).cloned();
-        let Some(open) = open else {
+        let Some(open) = open.filter(|open| session.is_none_or(|session| open.session == session))
+        else {
             return;
         };
         BARS.with_borrow_mut(|bars| {
@@ -765,8 +779,9 @@ pub(super) fn fit_detail(
     app: &AppHandle,
     label: &str,
     session: u64,
-    height: f64,
+    fit: Fit,
 ) -> Result<(), String> {
+    let height = fit.height;
     if !height.is_finite() {
         return Err("The panel height must be a number.".into());
     }
@@ -774,23 +789,34 @@ pub(super) fn fit_detail(
     let label = label.to_owned();
     x11::on_main(app, move || {
         let state = handle.state::<State>();
-        let (open, rows) = {
+        let (open, rows, island) = {
             let registry = state.registry.lock().unwrap();
             (
                 registry.details.get_session(&label, session).cloned(),
                 x11::workspace_rows(&registry),
+                registry
+                    .panels
+                    .get(&label)
+                    .is_some_and(|panel| placement::Room::of(&panel.display).island),
             )
         };
         let Some(open) = open else {
             return;
         };
+        if !fresh_fit(&label, session, fit.seq) {
+            return;
+        }
         x11::lock(&x11::FITTED).insert(open.id, height);
         let detail = BARS.with_borrow_mut(|bars| {
             let bar = bars.get_mut(&label)?;
+            let room = placement::Room {
+                layout: bar.layout,
+                island,
+            };
             let (frame, detail) = placement::detail_frame(
                 bar.closed,
                 bar.visible,
-                bar.layout,
+                room,
                 open.id,
                 open.session,
                 rows,
@@ -801,7 +827,15 @@ pub(super) fn fit_detail(
                 overview: open.overview.clone(),
                 ..detail
             };
+            let frame = if island {
+                fitted_island_frame(Some(bar.frame), frame, fit.phase)
+            } else {
+                frame
+            };
             if detail == open {
+                if island {
+                    bar.show(frame, Some(&detail));
+                }
                 return None;
             }
             bar.show(frame, Some(&detail));

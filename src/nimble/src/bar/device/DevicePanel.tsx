@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { keyLabel } from "../../app/keys";
 import { useHost } from "../../app/platform";
 import { audioOutputs, batteryHealth, batteryHistory, setAudioOutput, type DeviceAudio,type DeviceBatteryHealth, type DeviceBatterySample, type DeviceOutputChoice } from "./api";
@@ -8,6 +8,7 @@ import { SpeakerIcon } from "./DeviceWidget";
 import { CupIcon } from "./DisplayAwake";
 import { awakeDuration, batteryStatus, monthCalendar, orderedChord, todayLabel, weekNumber } from "./format";
 import { PanelHeader } from "../panels/PanelHeader";
+import { PanelTitleContext } from "../panels/titleContext";
 import "./device-panel.css";
 import { useDeviceReading, useDeviceReadings } from "./useDeviceReading";
 
@@ -177,9 +178,11 @@ export function BatteryPanel() {
 export function VolumePanel() {
   const audio = useDeviceReading()?.audio ?? null;
   const root = useRef<HTMLDivElement>(null);
+  const heading = useContext(PanelTitleContext);
+  const focusSlider = heading?.autoFocus !== false;
   useLayoutEffect(() => {
-    root.current?.querySelector<HTMLInputElement>("input[type=range]")?.focus({ preventScroll: true });
-  }, []);
+    if (focusSlider) root.current?.querySelector<HTMLInputElement>("input[type=range]")?.focus({ preventScroll: true });
+  }, [focusSlider]);
   const subtitle = audio?.name ? audio.name : audio ? "Output name unavailable" : "No sound output";
   return (
     <div ref={root} className="bar-device-detail">

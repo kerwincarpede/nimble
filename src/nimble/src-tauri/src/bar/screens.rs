@@ -648,6 +648,12 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
         .iter()
         .map(|bar| geometry::resolve_side(bar.edge, bar.fallback, screen, others))
         .collect();
+    let bars: Vec<bar_presets::Bar> = bars
+        .iter()
+        .zip(&sides)
+        .map(|(bar, side)| at_camera(bar, *side, notch_height))
+        .collect();
+    let bars = bars.as_slice();
     let unplaced = geometry::unplaced_reason(bars, &sides);
     let beside = across(bars, &sides, screen);
     let first = bars.first().map_or(Placed::capsules(), |bar| {
@@ -685,6 +691,17 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
         kind: rule_kind,
         drawn_notch: false,
     }
+}
+
+fn at_camera(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> bar_presets::Bar {
+    let mut bar = bar.clone();
+    if bar.hugs_camera && side == Side::Top && notch_height > 0.0 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let camera = notch_height.ceil() as u32;
+        bar.margin = 0;
+        bar.thickness = camera;
+    }
+    bar
 }
 
 /// How one bar shows: its layout, and a side bar's or full-length bar's
@@ -1433,6 +1450,75 @@ mod tests {
         assert_eq!(json["drawnNotch"], true);
         let macbook_json = serde_json::to_value(&screen_of(&screens, MACBOOK).display).unwrap();
         assert!(macbook_json.get("drawnNotch").is_none());
+    }
+
+    #[test]
+    fn halo_hangs_from_the_camera_with_its_workspaces_either_side_and_floats_elsewhere() {
+        let mut saved = owner_settings();
+        saved.theme.id = "halo".into();
+        for id in [MACBOOK, HISENSE] {
+            let display = saved.displays.entry(id.into()).or_default();
+            display.position = Some("top".into());
+        }
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let macbook = screen_of(&screens, MACBOOK);
+        let shape = macbook.display.shape.as_ref().unwrap();
+        assert_eq!((shape.side, shape.length), ("top", Length::Fit));
+        assert_eq!(
+            (shape.margin, shape.thickness),
+            (0, 32),
+            "flush with the top edge, as tall as the camera"
+        );
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(
+            shape.start.last().map(String::as_str),
+            Some("workspaces"),
+            "the Workspaces end the left of the camera, and the bar splits them round it"
+        );
+        assert_eq!(shape.end.first().map(String::as_str), Some("cpu"));
+        assert_eq!(macbook.display.preset.skin, "halo");
+        assert_eq!(
+            macbook.frame.height,
+            f64::from(32 + shape_gap()) + layout::SHADOW_BELOW,
+            "windows start just below the housing"
+        );
+
+        let hisense = screen_of(&screens, HISENSE);
+        let shape = hisense.display.shape.as_ref().unwrap();
+        assert_eq!(
+            (shape.margin, shape.thickness, shape.radius),
+            (8, 34, 17),
+            "a floating island away from a camera"
+        );
+        assert_eq!(shape.centre, ["workspaces"]);
+        assert_eq!(shape.align, bar_presets::Align::Centre);
+
+        drawn_notch(&mut saved, HISENSE, "top", "halo");
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let drawn = screen_of(&screens, HISENSE);
+        assert!(drawn.display.drawn_notch);
+        let shape = drawn.display.shape.as_ref().unwrap();
+        assert_eq!(
+            (shape.margin, shape.thickness),
+            (0, 32),
+            "a drawn notch's housing, as on the MacBook"
+        );
+        assert!(shape.centre.is_empty());
+
+        for position in ["bottom", "left"] {
+            saved.displays.get_mut(MACBOOK).unwrap().position = Some(position.into());
+            let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+            let shape = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
+            assert_eq!(
+                shape.margin, 8,
+                "{position}: only the top hangs from the camera"
+            );
+            assert_eq!(shape.centre, ["workspaces"], "{position}");
+        }
+    }
+
+    fn shape_gap() -> u32 {
+        bar_presets::Bar::default().gap
     }
 
     #[test]

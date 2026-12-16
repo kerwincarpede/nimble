@@ -1,5 +1,5 @@
 pub(crate) mod ai_usage;
-#[cfg(any(test, target_os = "windows", target_os = "linux"))]
+#[cfg(any(test, target_os = "windows", target_os = "linux", target_os = "macos"))]
 mod appbar;
 pub(crate) mod bar_presets;
 pub(crate) mod bench;
@@ -10,6 +10,7 @@ mod front_app;
 pub(crate) mod geometry;
 #[cfg(target_os = "linux")]
 mod gnome;
+pub(crate) mod island;
 #[cfg(target_os = "linux")]
 pub(crate) use front_app::{report as report_front_app, wanted as shows_front_app};
 #[cfg(target_os = "linux")]

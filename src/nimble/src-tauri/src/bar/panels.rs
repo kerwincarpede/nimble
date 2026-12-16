@@ -158,26 +158,81 @@ pub(crate) async fn bar_panel_fit(
     window: WebviewWindow,
     session: u64,
     height: f64,
+    phase: Option<super::island::FitPhase>,
+    seq: Option<u64>,
 ) -> Result<(), String> {
+    let fit = super::island::Fit {
+        height,
+        phase: phase.unwrap_or_default(),
+        seq,
+    };
     #[cfg(target_os = "macos")]
     {
         use tauri::Manager;
-        super::macos::fit_detail(window.app_handle(), window.label(), session, height)
+        super::macos::fit_detail(window.app_handle(), window.label(), session, fit)
     }
     #[cfg(target_os = "windows")]
     {
         use tauri::Manager;
-        super::windows::fit_detail(window.app_handle(), window.label(), session, height)
+        super::windows::fit_detail(window.app_handle(), window.label(), session, fit)
     }
     #[cfg(target_os = "linux")]
     {
         use tauri::Manager;
-        super::session::fit_panel(window.app_handle(), window.label(), session, height)
+        super::session::fit_panel(window.app_handle(), window.label(), session, fit)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
-        let _ = (window, session, height);
+        let _ = (window, session, fit);
         Err(crate::bar::window::UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn bar_island_draw(
+    window: WebviewWindow,
+    session: u64,
+    seq: u64,
+    rects: Vec<(f64, f64, f64, f64)>,
+) -> Result<(), String> {
+    let rects = super::island::checked_drawn(rects)?;
+    if !super::island::fresh_drawing(window.label(), session, seq) {
+        return Ok(());
+    }
+    let drawn = super::island::Drawn { session, rects };
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        super::macos::place_drawn(window.app_handle(), window.label(), drawn)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        super::windows::place_drawn(window.app_handle(), window.label(), drawn)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::place_drawn(window.app_handle(), window.label(), drawn)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (window, drawn);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn bar_panel_closed(window: WebviewWindow, session: u64) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Manager;
+        super::macos::finish_close(window.app_handle(), window.label(), session)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, session);
+        Ok(())
     }
 }
 

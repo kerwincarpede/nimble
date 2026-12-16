@@ -4,6 +4,7 @@
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
+use super::bar_presets::Length;
 use super::layout::{self, Frame, Layout};
 use super::panels::{OpenPanel, PanelId};
 
@@ -15,16 +16,59 @@ pub(super) const PANEL_EDGE: f64 = 10.0;
 
 pub(super) const INITIAL_PANEL_HEIGHT: f64 = 640.0;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Room {
+    pub layout: Layout,
+    pub island: bool,
+}
+
+impl From<Layout> for Room {
+    fn from(layout: Layout) -> Self {
+        Self {
+            layout,
+            island: false,
+        }
+    }
+}
+
+impl Room {
+    pub(super) fn of(display: &super::Display) -> Self {
+        Self {
+            layout: Layout::from_name(display.layout).unwrap_or(Layout::Full),
+            island: display.preset.skin == "halo"
+                && display
+                    .shape
+                    .as_ref()
+                    .is_some_and(|shape| shape.length != Length::Islands),
+        }
+    }
+
+    fn gap(self) -> f64 {
+        if self.island { 0.0 } else { PANEL_GAP }
+    }
+}
+
+pub(super) fn switching_frame(current: Frame, next: Frame) -> Frame {
+    let x = current.x.min(next.x);
+    let y = current.y.min(next.y);
+    Frame {
+        x,
+        y,
+        width: (current.x + current.width).max(next.x + next.width) - x,
+        height: (current.y + current.height).max(next.y + next.height) - y,
+    }
+}
+
 pub(super) fn detail_frame(
     closed: Frame,
     visible: Frame,
-    layout: Layout,
+    room: impl Into<Room>,
     id: PanelId,
     session: u64,
     rows: usize,
     fit: Option<f64>,
 ) -> (Frame, OpenPanel) {
-    fitted_frame(closed, visible, layout, id, session, rows, fit, false)
+    fitted_frame(closed, visible, room, id, session, rows, fit, false)
 }
 
 /// Like [`detail_frame`], but when `overview_fits` the Overview also takes
@@ -36,13 +80,15 @@ pub(super) fn detail_frame(
 pub(super) fn fitted_frame(
     closed: Frame,
     visible: Frame,
-    layout: Layout,
+    room: impl Into<Room>,
     id: PanelId,
     session: u64,
     rows: usize,
     fit: Option<f64>,
     overview_fits: bool,
 ) -> (Frame, OpenPanel) {
+    let room: Room = room.into();
+    let (layout, gap, island) = (room.layout, room.gap(), room.island);
     let room = if layout == Layout::Capsules {
         layout::SHADOW_BELOW.min(closed.height)
     } else {
@@ -86,48 +132,55 @@ pub(super) fn fitted_frame(
         (_, Some(height)) => height.max(1.0),
     };
     let mut frame = closed;
+    let centre_on = |frame: &mut Frame, side: f64| {
+        let centre = closed.x + closed.width / 2.0;
+        let room = 2.0 * (centre - visible.x).min(visible_right - centre);
+        let width = max_width.min((room - 2.0 * side).max(0.0));
+        frame.width = closed.width.max(width + 2.0 * side);
+        frame.x = centre - frame.width / 2.0;
+        width
+    };
     let (width, height, inset, last_start) = if layout.is_rail() {
         let available_width = if layout == Layout::RailLeft {
             visible_right - closed.x - closed.width
         } else {
             closed.x - visible.x
         };
-        let width = (available_width - PANEL_GAP - SHADOW_MARGIN).clamp(0.0, max_width);
+        let width = (available_width - gap - SHADOW_MARGIN).clamp(0.0, max_width);
         let inset = (top - visible_top).max(0.0);
         let height = desired_height.min((closed.height - inset - SHADOW_MARGIN).max(0.0));
-        frame.width += width + PANEL_GAP + SHADOW_MARGIN;
+        frame.width += width + gap + SHADOW_MARGIN;
         if layout == Layout::RailRight {
-            frame.x -= width + PANEL_GAP + SHADOW_MARGIN;
+            frame.x -= width + gap + SHADOW_MARGIN;
         }
         (width, height, inset, closed.height - height - SHADOW_MARGIN)
     } else if layout == Layout::Bottom {
         // The panel opens upward, above the row.
-        let height = desired_height.min((visible_top - top - PANEL_GAP - SHADOW_MARGIN).max(0.0));
-        let width = visible.width.min(closed.width).min(max_width);
-        frame.height += height + PANEL_GAP + SHADOW_MARGIN;
-        (
-            width,
-            height,
-            (visible.x - frame.x).max(PANEL_EDGE),
-            (visible_right - frame.x).min(frame.width - PANEL_EDGE) - width,
-        )
-    } else {
-        let height =
-            desired_height.min((closed.y - visible.y - PANEL_GAP - SHADOW_MARGIN).max(0.0));
-        let centred = matches!(layout, Layout::CentreWing | Layout::NotchTab);
-        let side = if centred { SHADOW_MARGIN } else { PANEL_EDGE };
-        let width = if centred {
-            let centre = closed.x + closed.width / 2.0;
-            let room = 2.0 * (centre - visible.x).min(visible_right - centre);
-            let width = max_width.min((room - 2.0 * side).max(0.0));
-            frame.width = closed.width.max(width + 2.0 * side);
-            frame.x = centre - frame.width / 2.0;
-            width
+        let height = desired_height.min((visible_top - top - gap - SHADOW_MARGIN).max(0.0));
+        let side = if island { SHADOW_MARGIN } else { PANEL_EDGE };
+        let width = if island {
+            centre_on(&mut frame, side)
         } else {
             visible.width.min(closed.width).min(max_width)
         };
-        frame.y -= height + PANEL_GAP + SHADOW_MARGIN;
-        frame.height += height + PANEL_GAP + SHADOW_MARGIN;
+        frame.height += height + gap + SHADOW_MARGIN;
+        (
+            width,
+            height,
+            (visible.x - frame.x).max(side),
+            (visible_right - frame.x).min(frame.width - side) - width,
+        )
+    } else {
+        let height = desired_height.min((closed.y - visible.y - gap - SHADOW_MARGIN).max(0.0));
+        let centred = island || matches!(layout, Layout::CentreWing | Layout::NotchTab);
+        let side = if centred { SHADOW_MARGIN } else { PANEL_EDGE };
+        let width = if centred {
+            centre_on(&mut frame, side)
+        } else {
+            visible.width.min(closed.width).min(max_width)
+        };
+        frame.y -= height + gap + SHADOW_MARGIN;
+        frame.height += height + gap + SHADOW_MARGIN;
         (
             width,
             height,
@@ -383,6 +436,176 @@ mod tests {
         assert_eq!(frame.x + frame.width, 1512.0);
         assert_eq!(frame.x, right.x - PANEL_GAP - panel.width - SHADOW_MARGIN);
         assert_eq!(frame.height, right.height);
+    }
+
+    fn island(layout: Layout) -> Room {
+        Room {
+            layout,
+            island: true,
+        }
+    }
+
+    #[test]
+    fn halo_details_touch_the_island_and_centre_on_the_camera() {
+        let notched = area(0.0, 0.0, 1512.0, 950.0);
+        let housing = area(
+            0.0,
+            982.0 - 32.0 - layout::SHADOW_BELOW,
+            1512.0,
+            32.0 + layout::SHADOW_BELOW,
+        );
+        let (frame, panel) = detail_frame(
+            housing,
+            notched,
+            island(Layout::Capsules),
+            PanelId::AiUsage,
+            1,
+            1,
+            Some(300.0),
+        );
+        assert_eq!(frame.y + frame.height, 982.0, "it hangs from the top edge");
+        assert_eq!(
+            frame.height,
+            32.0 + panel.height + SHADOW_MARGIN,
+            "no gap between the housing and its details"
+        );
+        assert_eq!((frame.x, frame.width), (0.0, 1512.0));
+        assert_eq!(panel.width, 400.0);
+        let camera = 756.0 - 10.0;
+        let start = camera - panel.width / 2.0;
+        assert!(
+            (panel.inset..=panel.last_start).contains(&start),
+            "the details can centre on the camera"
+        );
+        assert_eq!(
+            (panel.inset, panel.last_start),
+            (SHADOW_MARGIN, 1512.0 - SHADOW_MARGIN - 400.0)
+        );
+
+        let external = area(0.0, 0.0, 1920.0, 1038.0);
+        let island_row = area(
+            0.0,
+            1080.0 - 42.0 - layout::SHADOW_BELOW,
+            1920.0,
+            42.0 + layout::SHADOW_BELOW,
+        );
+        let (frame, panel) = detail_frame(
+            island_row,
+            external,
+            island(Layout::Capsules),
+            PanelId::Overview,
+            1,
+            1,
+            None,
+        );
+        assert_eq!(frame.height, 42.0 + panel.height + SHADOW_MARGIN);
+        assert_eq!((frame.x, frame.width, panel.width), (0.0, 1920.0, 720.0));
+        assert!((panel.inset..=panel.last_start).contains(&(960.0 - 360.0)));
+
+        let (separate, _) = detail_frame(
+            island_row,
+            external,
+            Layout::Capsules,
+            PanelId::Overview,
+            1,
+            1,
+            None,
+        );
+        assert_eq!(
+            separate.height,
+            frame.height + PANEL_GAP,
+            "other themes keep their gap"
+        );
+    }
+
+    #[test]
+    fn halo_details_rise_from_a_bottom_island_and_open_beside_a_side_one() {
+        let visible = area(0.0, 0.0, 1920.0, 1080.0);
+        let bottom = area(0.0, 0.0, 1920.0, 42.0 + layout::SHADOW_BELOW);
+        let (frame, panel) = detail_frame(
+            bottom,
+            visible,
+            island(Layout::Bottom),
+            PanelId::Clock,
+            1,
+            1,
+            Some(360.0),
+        );
+        assert_eq!(frame.y, 0.0, "it stays on the bottom edge");
+        assert_eq!(frame.height, 42.0 + 360.0 + SHADOW_MARGIN);
+        assert_eq!(panel.width, 312.0);
+        assert!((panel.inset..=panel.last_start).contains(&(960.0 - 156.0)));
+        assert_eq!(panel.inset, SHADOW_MARGIN);
+
+        let left = area(8.0, 100.0, 44.0, 880.0);
+        let (frame, panel) = detail_frame(
+            left,
+            visible,
+            island(Layout::RailLeft),
+            PanelId::Battery,
+            1,
+            1,
+            Some(280.0),
+        );
+        assert_eq!(frame.x, left.x);
+        assert_eq!(frame.width, 44.0 + panel.width + SHADOW_MARGIN);
+        let right = area(1868.0, 100.0, 44.0, 880.0);
+        let (frame, panel) = detail_frame(
+            right,
+            visible,
+            island(Layout::RailRight),
+            PanelId::Battery,
+            1,
+            1,
+            Some(280.0),
+        );
+        assert_eq!(frame.x + frame.width, right.x + right.width);
+        assert_eq!(frame.x, right.x - panel.width - SHADOW_MARGIN);
+    }
+
+    #[test]
+    fn a_wide_overview_on_a_narrow_display_keeps_its_shadow_room_on_both_sides() {
+        let visible = area(0.0, 0.0, 640.0, 900.0);
+        let closed = area(0.0, 900.0 - 34.0, 640.0, 34.0 + layout::SHADOW_BELOW);
+        let (frame, panel) = detail_frame(
+            closed,
+            visible,
+            island(Layout::Capsules),
+            PanelId::Overview,
+            1,
+            1,
+            None,
+        );
+        assert_eq!(panel.width, 640.0 - 2.0 * SHADOW_MARGIN);
+        assert_eq!((frame.x, frame.width), (0.0, 640.0));
+        assert_eq!(
+            (panel.inset, panel.last_start),
+            (SHADOW_MARGIN, SHADOW_MARGIN)
+        );
+    }
+
+    #[test]
+    fn switching_details_keeps_room_for_both_until_the_morph_settles() {
+        let cpu = area(
+            0.0,
+            982.0 - 32.0 - 540.0 - SHADOW_MARGIN,
+            1512.0,
+            32.0 + 540.0 + SHADOW_MARGIN,
+        );
+        let clock = area(
+            0.0,
+            982.0 - 32.0 - 360.0 - SHADOW_MARGIN,
+            1512.0,
+            32.0 + 360.0 + SHADOW_MARGIN,
+        );
+        assert_eq!(switching_frame(cpu, clock), cpu, "shrinking waits");
+        assert_eq!(switching_frame(clock, cpu), cpu, "growing comes first");
+        let left = area(8.0, 100.0, 44.0 + 380.0 + SHADOW_MARGIN, 880.0);
+        let right = area(1500.0, 100.0, 412.0, 880.0);
+        assert_eq!(
+            switching_frame(left, right),
+            area(8.0, 100.0, 1904.0, 880.0)
+        );
     }
 
     #[test]

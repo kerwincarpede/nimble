@@ -66,8 +66,8 @@ palettes = { ember = "Garnet" }
 
 | Key | Values | Starts as |
 | --- | --- | --- |
-| `id` | `"monolith"`, `"ember"` or the ID of [your own theme file](/nimble/config-files/#theme-files) | `"monolith"` |
-| `palettes.<theme>` | For `monolith`: `"Lagoon"`, `"Iris"`, `"Glacier"`, `"Orchid"` or `"Lichen"`. For `ember`: `"Saffron"`, `"Garnet"`, `"Copper"`, `"Juniper"`, `"Damson"` or `"Carbon"`. | The theme's original colours |
+| `id` | `"monolith"`, `"ember"`, `"halo"` or the ID of [your own theme file](/nimble/config-files/#theme-files) | `"monolith"` |
+| `palettes.<theme>` | For `monolith`: `"Lagoon"`, `"Iris"`, `"Glacier"`, `"Orchid"` or `"Lichen"`. For `ember`: `"Saffron"`, `"Garnet"`, `"Copper"`, `"Juniper"`, `"Damson"` or `"Carbon"`. For `halo`: `"Orchid"`, `"Dusk"`, `"Frost"`, `"Moss"` or `"Graphite"`. | The theme's original colours |
 | `dark`, `light` | [Single colours](/nimble/config-files/#bar-colours-and-window-focus) that replace the theme's in that appearance | None |
 
 <span id="focus-highlight"></span>
@@ -88,16 +88,16 @@ ignore = ["com.example.videos"]
 
 `[settings.bar.theme.focus.<theme>]` holds your changes to one theme's style. A key you leave out keeps the theme's own value:
 
-| Key | Values | Monolith | Ember |
-| --- | --- | --- | --- |
-| `mark` | `"frame"` or `"aura"` | `"frame"` | `"frame"` |
-| `color` | `"theme"` for the palette's accent, `"accent"` for Nimble's, `"system"`, `"desk"` for the Workspace's colour, or a colour such as `"#1f9d72"` | `"theme"` | `"theme"` |
-| `opacity` | 10 to 100 | `90` | `55` |
-| `blend` | 0 to 100 | `0` | `0` |
-| `width` | 1 to 12 | `2` | `2` |
-| `roundness` | 0 to 24, or `"auto"` to match the window | `16` | `16` |
-| `placement` | `"outside"`, `"center"` or `"inside"` | `"outside"` | `"outside"` |
-| `motion` | `"jump"` or `"glide"` | `"jump"` | `"jump"` |
+| Key | Values | Monolith | Ember | Halo |
+| --- | --- | --- | --- | --- |
+| `mark` | `"frame"` or `"aura"` | `"frame"` | `"frame"` | `"frame"` |
+| `color` | `"theme"` for the palette's accent, `"accent"` for Nimble's, `"system"`, `"desk"` for the Workspace's colour, or a colour such as `"#1f9d72"` | `"theme"` | `"theme"` | `"theme"` |
+| `opacity` | 10 to 100 | `90` | `55` | `60` |
+| `blend` | 0 to 100 | `0` | `0` | `0` |
+| `width` | 1 to 12 | `2` | `2` | `2` |
+| `roundness` | 0 to 24, or `"auto"` to match the window | `16` | `16` | `16` |
+| `placement` | `"outside"`, `"center"` or `"inside"` | `"outside"` | `"outside"` | `"outside"` |
+| `motion` | `"jump"` or `"glide"` | `"jump"` | `"jump"` | `"jump"` |
 
 A theme file starts with the values of the theme in its `skin`. Without one, it starts with `color = "accent"` and `opacity = 100`, and the rest as above.
 

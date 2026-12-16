@@ -1,5 +1,6 @@
 import { memo } from "react";
 import { useHost } from "../../app/platform";
+import { BatteryGlyph, VolumeGlyph } from "../glyphs/Glyphs";
 import { batteryPower } from "./batteryPower";
 import { batteryStatus, clockDate, clockShortDate, stackedTime } from "./format";
 import { useDeviceReading } from "./useDeviceReading";
@@ -27,11 +28,12 @@ export function SpeakerIcon({ muted }: { muted: boolean }) {
   );
 }
 
-export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength, stacked = false, expanded, onOpen }: {
+export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength, stacked = false, glyph = false, expanded, onOpen }: {
   kind: DeviceWidgetId;
-  date: "full" | "short";
+  date: "full" | "short" | "none";
   /** Stacks the clock for a side bar. */
   stacked?: boolean;
+  glyph?: boolean;
   expanded: boolean;
   onOpen: (trigger: HTMLButtonElement) => void;
 }) {
@@ -54,6 +56,7 @@ export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength,
           <span className="bar-device-date">{short}</span>
           <span>{parts[0]}</span><span>{parts[1]}</span>
         </span>
+        : dateLength === "none" ? <span>{clock.time}</span>
         : <><span className="bar-device-date">{dateLength === "full" ? date : short}</span><span>{clock.time}</span></>;
       break;
     }
@@ -61,19 +64,26 @@ export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength,
       if (!battery) return null;
       title = `Battery: ${battery.percent}%. ${batteryStatus(battery, platform)}`;
       power = batteryPower(battery);
-      content = <><BatteryIcon percent={battery.percent} charging={battery.power.kind === "charging"} /><span>{battery.percent}<span className="bar-device-unit">%</span></span></>;
+      content = glyph ? <BatteryGlyph battery={battery} />
+        : <><BatteryIcon percent={battery.percent} charging={battery.power.kind === "charging"} /><span>{battery.percent}<span className="bar-device-unit">%</span></span></>;
       break;
     }
     case "volume": {
       if (!audio && platform !== "macos") return null;
       const volume = audio?.volume;
       title = `${volume == null ? "Volume unavailable" : `Volume: ${volume}%`}${audio?.muted ? ", muted" : ""}`;
+      if (glyph) {
+        title = !audio ? "Volume: no sound output" : audio.volume == null ? `Volume: level unavailable${audio.muted ? ", muted" : ""}` : title;
+        content = <VolumeGlyph audio={audio} />;
+        break;
+      }
       content = <><SpeakerIcon muted={audio?.muted === true} /><span>{volume == null ? "—" : <>{volume}<span className="bar-device-unit">%</span></>}</span></>;
       break;
     }
   }
   return (
     <button type="button" className={`bar-slot bar-device-widget bar-device-${kind}`} aria-label={title}
+      title={glyph ? title : undefined} data-glyph={glyph || undefined}
       aria-haspopup="dialog" aria-expanded={expanded} data-power={power} data-panel-trigger onClick={(event) => onOpen(event.currentTarget)}>
       {content}
     </button>

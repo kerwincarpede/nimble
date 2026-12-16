@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::bar_presets::{Bar, Edge, Finish, Length};
+use super::bar_presets::{Align, Bar, Edge, Finish, Length};
 use super::preset::Preset;
 use crate::highlight::look::FocusStyle;
 
@@ -208,6 +208,29 @@ fn ember_look() -> Preset {
     }
 }
 
+fn halo_look() -> Preset {
+    Preset {
+        theme: "glass".into(),
+        tint: 78,
+        ptint: 94,
+        blur: h(22),
+        sat: 140,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: h(14),
+        slot: h(22),
+        slot_h: h(20),
+        slot_r: h(10),
+        size: h(13),
+        weight: h(600),
+        panel_r: h(11),
+        dividers: false,
+        effects: "morph".into(),
+        skin: "halo".into(),
+        ..Preset::default()
+    }
+}
+
 const fn h(whole: i32) -> i32 {
     whole * 100
 }
@@ -235,6 +258,19 @@ fn ember_template(position: Edge) -> Bar {
         margin: 1,
         radius: 0,
         finish: Finish::Segments,
+        ..Bar::default()
+    }
+}
+
+fn halo_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Fit,
+        align: Align::Centre,
+        thickness: if side(position) { 44 } else { 34 },
+        margin: 8,
+        radius: if side(position) { 14 } else { 17 },
+        hugs_camera: true,
         ..Bar::default()
     }
 }
@@ -279,7 +315,7 @@ const DEFAULT_CAPSULES: [&str; 7] = [
     "clock",
 ];
 
-static SHIPPED: [Style; 2] = [
+static SHIPPED: [Style; 3] = [
     Style {
         id: DEFAULT,
         name: "Monolith",
@@ -311,6 +347,22 @@ static SHIPPED: [Style; 2] = [
         focus: FocusStyle::themed(55),
         look: ember_look,
         template: ember_template,
+    },
+    Style {
+        id: "halo",
+        name: "Halo",
+        blurb: "A centred island of icons",
+        positions: &EVERY_EDGE,
+        default_position: Edge::Top,
+        default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &HOMES,
+        around_notch: &["workspaces"],
+        workspace_tab: false,
+        accent: ("#33ccff", "#087aad"),
+        focus: FocusStyle::themed(60),
+        look: halo_look,
+        template: halo_template,
     },
 ];
 
@@ -425,9 +477,9 @@ mod tests {
     }
 
     #[test]
-    fn only_monolith_and_ember_ship_and_monolith_is_the_default() {
+    fn monolith_ember_and_halo_ship_and_monolith_is_the_default() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
-        assert_eq!(ids, ["monolith", "ember"]);
+        assert_eq!(ids, ["monolith", "ember", "halo"]);
         assert_eq!(default_style().id, "monolith");
         for style in shipped() {
             assert!(style.offers(style.default_position), "{}", style.id);
@@ -484,17 +536,19 @@ mod tests {
             assert!(style.offers(position), "{old}");
         }
         assert_eq!(retired().count(), 16);
-        assert!(is_reserved("monolith") && is_reserved("ember"));
+        assert!(is_reserved("monolith") && is_reserved("ember") && is_reserved("halo"));
+        assert!(alias("halo").is_none());
         assert!(alias("monolith").is_none());
         assert!(alias("studio").is_none());
         assert!(!is_reserved("studio"));
     }
 
     #[test]
-    fn monolith_and_ember_sit_on_every_edge_with_their_own_theme_and_sizes() {
+    fn every_theme_sits_on_every_edge_with_its_own_theme_and_sizes() {
         for (id, top, sides) in [
             ("monolith", (30, 4, 9), (48, 8, 10)),
             ("ember", (28, 1, 0), (44, 1, 0)),
+            ("halo", (34, 8, 17), (44, 8, 14)),
         ] {
             let style = get(id).unwrap();
             assert_eq!(style.look().skin, id, "{id} draws its own theme");
@@ -536,6 +590,42 @@ mod tests {
             "the Workspaces sit in the middle"
         );
         assert_eq!(bar.end, ["cpu", "memory", "battery", "volume", "clock"]);
+    }
+
+    #[test]
+    fn halo_is_a_centred_island_of_icons_with_the_workspaces_in_the_middle() {
+        let halo = get("halo").unwrap();
+        assert_eq!(halo.positions, EVERY_EDGE);
+        for position in EVERY_EDGE {
+            let bar = halo.bar(position, &all());
+            assert_eq!(
+                (bar.length, bar.align),
+                (Length::Fit, Align::Centre),
+                "{position:?}"
+            );
+        }
+        let look = halo.look();
+        assert_eq!((look.theme.as_str(), look.skin.as_str()), ("glass", "halo"));
+        assert_eq!(
+            (look.cur.as_str(), look.cur_fill.as_str()),
+            ("pill", "accent")
+        );
+        assert_eq!((look.tint, look.blur, look.sat), (78, h(22), 140));
+        assert_eq!((look.slot, look.slot_h, look.slot_r), (h(22), h(20), h(10)));
+        assert_eq!(
+            (look.size, look.weight, look.panel_r),
+            (h(13), h(600), h(11))
+        );
+        assert!(super::super::preset::EFFECTS.contains(&look.effects.as_str()));
+        let bar = halo.bar(Edge::Top, &all());
+        assert_eq!(bar.start, ["frontApp", "ai"], "front app and AI lead");
+        assert_eq!(
+            bar.centre,
+            ["workspaces"],
+            "the Workspaces sit in the middle"
+        );
+        assert_eq!(bar.end, ["cpu", "memory", "battery", "volume", "clock"]);
+        assert!(!halo.shows_by_default("ai"), "AI usage is opt-in");
     }
 
     #[test]

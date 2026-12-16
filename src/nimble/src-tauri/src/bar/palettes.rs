@@ -41,4 +41,23 @@ mod tests {
         assert!(named("ember", "Garnet").is_some());
         assert!(named("ember", "Lagoon").is_none(), "Lagoon is Monolith's");
     }
+
+    #[test]
+    fn halo_palettes_carry_a_gradient_pair_in_both_appearances() {
+        let halo = &PALETTES["halo"];
+        let names: Vec<_> = halo.keys().map(String::as_str).collect();
+        assert_eq!(names, ["Dusk", "Frost", "Graphite", "Moss", "Orchid"]);
+        for (name, palette) in halo {
+            for colours in [&palette.dark, &palette.light] {
+                for key in [
+                    "surface", "panel", "accent", "accent2", "onAccent", "warn", "bad",
+                ] {
+                    assert!(colours.contains_key(key), "{name} {key}");
+                }
+            }
+        }
+        assert_eq!(named("halo", "Frost").unwrap().dark["accent"], "#8ab4ff");
+        assert_eq!(named("halo", "Frost").unwrap().dark["accent2"], "#c6a8ff");
+        assert!(named("halo", "Lagoon").is_none(), "Lagoon is Monolith's");
+    }
 }

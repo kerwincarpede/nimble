@@ -13,6 +13,7 @@
 
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
+use super::island::{Drawn, DrawnRect};
 use super::layout::{BENCH_MIN_WIDTH, Layout, SHADOW_BELOW};
 use super::panels::OpenPanel;
 use super::placement::SHADOW_MARGIN;
@@ -150,6 +151,68 @@ pub(super) fn part_hits(
         })
         .filter(|part| part.right > part.left && part.bottom > part.top);
     drawn.chain(rects).collect()
+}
+
+pub(super) fn island_hits(
+    layout: Layout,
+    window: ScreenRect,
+    closed: ScreenRect,
+    scale: f64,
+    parts: &[(f64, f64)],
+    drawn: &[DrawnRect],
+) -> Vec<ScreenRect> {
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |value: f64| (value * scale).round() as i32;
+    let (width, height) = (window.width(), window.height());
+    let rect = |left: i32, top: i32, right: i32, bottom: i32| ScreenRect {
+        left: left.clamp(0, width),
+        top: top.clamp(0, height),
+        right: right.clamp(0, width),
+        bottom: bottom.clamp(0, height),
+    };
+    let room = if matches!(layout, Layout::Capsules | Layout::Bottom) {
+        px(SHADOW_BELOW).min(closed.height())
+    } else {
+        0
+    };
+    let row = match layout {
+        Layout::RailLeft => rect(0, 0, closed.width(), height),
+        Layout::RailRight => rect(width - closed.width(), 0, width, height),
+        Layout::Bottom => rect(0, height - (closed.height() - room), width, height),
+        _ => rect(0, 0, width, closed.height() - room),
+    };
+    let drawn = drawn.iter().map(|part| {
+        rect(
+            px(part.x),
+            px(part.y),
+            px(part.x + part.width),
+            px(part.y + part.height),
+        )
+    });
+    part_hits(vec![row], parts, scale, layout.is_rail())
+        .into_iter()
+        .chain(drawn)
+        .filter(|hit| hit.right > hit.left && hit.bottom > hit.top)
+        .collect()
+}
+
+pub(super) fn island_open_hits(
+    layout: Layout,
+    window: ScreenRect,
+    closed: ScreenRect,
+    scale: f64,
+    panel: &OpenPanel,
+    parts: &[(f64, f64)],
+    drawn: Option<&Drawn>,
+) -> Vec<ScreenRect> {
+    let rects = drawn.map_or(&[][..], |drawn| &drawn.rects[..]);
+    let mut hits = island_hits(layout, window, closed, scale, parts, rects);
+    if drawn.is_none_or(|drawn| drawn.session != panel.session) {
+        let card =
+            hit_rects(layout, window, closed, scale, Some(panel), None, false).unwrap_or_default();
+        hits.extend(card.into_iter().skip(1));
+    }
+    hits
 }
 
 /// Whether a bar in `layout` lets the page narrow its row to the parts it
@@ -533,6 +596,166 @@ mod tests {
             "a floating player on top"
         );
         assert!(!covered(SECOND, &[]));
+    }
+
+    #[test]
+    fn clicks_beside_an_islands_drawn_shape_reach_the_window_beneath() {
+        let open = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 1512,
+            bottom: 32 + 640 + 24,
+        };
+        let closed = ScreenRect {
+            bottom: 32 + 24,
+            ..open
+        };
+        let body = [
+            DrawnRect {
+                x: 546.0,
+                y: 32.0,
+                width: 400.0,
+                height: 300.0,
+            },
+            DrawnRect {
+                x: 532.0,
+                y: 32.0,
+                width: 428.0,
+                height: 14.0,
+            },
+        ];
+        let hits = island_hits(
+            Layout::Capsules,
+            open,
+            closed,
+            1.0,
+            &[(400.0, 1100.0)],
+            &body,
+        );
+        assert!(inside_hits((700, 200), &hits), "inside the body");
+        assert!(inside_hits((538, 40), &hits), "in a fillet");
+        assert!(!inside_hits((530, 60), &hits), "the shadow beside the body");
+        assert!(
+            !inside_hits((530, 200), &hits),
+            "beside the body, farther down"
+        );
+        assert!(
+            !inside_hits((700, 500), &hits),
+            "below the body, in room the window kept"
+        );
+        assert!(inside_hits((840, 20), &hits), "the island's row");
+        assert!(!inside_hits((300, 20), &hits), "beside the island");
+        let doubled = island_hits(
+            Layout::Capsules,
+            ScreenRect {
+                right: 3024,
+                bottom: 1392,
+                ..open
+            },
+            ScreenRect {
+                right: 3024,
+                bottom: 112,
+                ..open
+            },
+            2.0,
+            &[],
+            &body,
+        );
+        assert!(inside_hits((1400, 400), &doubled));
+        assert!(!inside_hits((1060, 400), &doubled));
+
+        let left = ScreenRect {
+            right: 44 + 380 + 24,
+            bottom: 900,
+            ..open
+        };
+        let rail = ScreenRect { right: 44, ..left };
+        let card = [DrawnRect {
+            x: 44.0,
+            y: 300.0,
+            width: 380.0,
+            height: 245.0,
+        }];
+        let hits = island_hits(Layout::RailLeft, left, rail, 1.0, &[], &card);
+        assert!(inside_hits((20, 10), &hits));
+        assert!(inside_hits((200, 400), &hits));
+        assert!(!inside_hits((200, 200), &hits), "above the body on a rail");
+        let bottom = island_hits(Layout::Bottom, open, closed, 1.0, &[], &[]);
+        assert_eq!(bottom.len(), 1);
+        assert_eq!(bottom[0].top, open.bottom - 32);
+    }
+
+    #[test]
+    fn a_switching_island_keeps_its_outgoing_details_drawn_until_the_page_reports_the_new_ones() {
+        let window = ScreenRect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 42 + 600 + 24,
+        };
+        let closed = ScreenRect {
+            bottom: 42 + 24,
+            ..window
+        };
+        let overview = Drawn {
+            session: 1,
+            rects: vec![DrawnRect {
+                x: 600.0,
+                y: 42.0,
+                width: 720.0,
+                height: 600.0,
+            }],
+        };
+        let clock = OpenPanel {
+            id: super::super::panels::PanelId::Clock,
+            session: 2,
+            width: 312.0,
+            height: 360.0,
+            inset: SHADOW_MARGIN,
+            last_start: 1920.0 - SHADOW_MARGIN - 312.0,
+            overview: None,
+        };
+        let midway = island_open_hits(
+            Layout::Capsules,
+            window,
+            closed,
+            1.0,
+            &clock,
+            &[],
+            Some(&overview),
+        );
+        assert!(
+            inside_hits((610, 600), &midway),
+            "the outgoing Overview's corner still draws"
+        );
+        assert!(
+            inside_hits((960, 100), &midway),
+            "and so does the incoming Clock"
+        );
+        let settled = Drawn {
+            session: 2,
+            rects: vec![DrawnRect {
+                x: 804.0,
+                y: 42.0,
+                width: 312.0,
+                height: 360.0,
+            }],
+        };
+        let after = island_open_hits(
+            Layout::Capsules,
+            window,
+            closed,
+            1.0,
+            &clock,
+            &[],
+            Some(&settled),
+        );
+        assert!(!inside_hits((610, 600), &after));
+        assert!(
+            !inside_hits((790, 100), &after),
+            "no shadow room beside the Clock"
+        );
+        assert!(inside_hits((960, 100), &after));
     }
 
     #[test]

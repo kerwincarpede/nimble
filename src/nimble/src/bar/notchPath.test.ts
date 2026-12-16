@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { notchPath } from "./notchPath";
+import { islandBody, islandPath, notchPath, type IslandRow } from "./notchPath";
 
 const commands = (path: string) => path.replace(/[^MLCZ]/g, "");
 const numbers = (path: string) => (path.match(/-?[\d.]+/g) ?? []).map(Number);
@@ -19,4 +19,107 @@ it("keeps the same commands in every pose so the outline can animate", () => {
 
 it("starts the flares below the overlap with the extension above", () => {
   expect(notchPath(118, { width: 100, height: 36, corner: 13, flare: 9 }, 1)).toContain("M0 0 L0 1 C");
+});
+
+const floating: IslandRow = { side: "top", start: 0, end: 578, edge: 8, thickness: 34, radius: 17, flare: 0 };
+const housing: IslandRow = { side: "top", start: 400, end: 1100, edge: 0, thickness: 32, radius: 17, flare: 10 };
+const FLOATING = { row: 17, open: 22, fillet: 14 };
+const HOUSING = { row: 14, open: 24, fillet: 14 };
+const points = (path: string) => {
+  const values = numbers(path);
+  return values.flatMap((value, index) => index % 2 ? [] : [[value, values[index + 1]]]);
+};
+
+it("hangs narrower details from a floating island as a T, its fillets where they meet the row", () => {
+  const { fill, rim, box } = islandPath(floating, { start: 89, end: 489, depth: 300 }, FLOATING);
+  expect(rim).toBe(fill);
+  expect(fill).toContain("L503 42");
+  expect(fill).toContain("489 56");
+  expect(fill).toContain("L111 342");
+  expect(fill).toContain("89 48.27 82.73 42 75 42 L17 42");
+  expect(box).toEqual({ x: 0, y: 8, width: 578, height: 334 });
+});
+
+it("joins details as wide as the row into one slab, with no fillets", () => {
+  const { fill } = islandPath(floating, { start: 0, end: 578, depth: 200 }, FLOATING);
+  expect(fill).toContain("L578 42");
+  expect(points(fill).filter(([, y]) => y === 42).every(([x]) => x === 0 || x === 578)).toBe(true);
+  expect(fill).toContain("L578 220");
+  const wider = islandPath(floating, { start: -71, end: 649, depth: 400 }, FLOATING);
+  expect(wider.box).toEqual({ x: -71, y: 8, width: 720, height: 434 });
+  expect(wider.fill).toMatch(/^M-54 8 L632 8/);
+});
+
+it("keeps one set of commands from shut to open, floating and at the camera", () => {
+  for (const [row, corners] of [[floating, FLOATING], [housing, HOUSING]] as const) {
+    const shut = islandPath(row, { start: 200, end: 400, depth: 0 }, corners);
+    const open = islandPath(row, { start: 89, end: 789, depth: 540 }, corners);
+    expect(commands(shut.fill)).toBe(commands(open.fill));
+    expect(numbers(shut.fill)).toHaveLength(numbers(open.fill).length);
+    expect(commands(shut.rim)).toBe(commands(open.rim));
+    expect(shut.box.height).toBe(row.edge === 0 ? 32 : 34);
+  }
+});
+
+it("flares a camera housing into the screen edge and leaves its top edge out of the rim", () => {
+  const { fill, rim, box } = islandPath(housing, { start: 550, end: 950, depth: 300 }, HOUSING);
+  expect(fill).toMatch(/^M390 0 L1110 0 C.* 1100 10 L1100 18/);
+  expect(rim).toMatch(/^M1100 10 L1100 18/);
+  expect(rim).not.toContain("Z");
+  expect(rim).not.toContain(" 0 ");
+  expect(box).toEqual({ x: 390, y: 0, width: 720, height: 332 });
+  expect(fill).toContain("L950 308");
+  const shut = islandPath(housing, { start: 600, end: 900, depth: 0 }, HOUSING);
+  expect(shut.fill).toContain("L1100 18");
+});
+
+it("grows the body's corners as it opens", () => {
+  const corner = (depth: number) => {
+    const fill = islandPath(housing, { start: 550, end: 950, depth }, HOUSING).fill;
+    const foot = [...fill.matchAll(new RegExp(`L([\\d.]+) ${32 + depth} `, "g"))].map((match) => Number(match[1]));
+    return Math.min(...foot) - 550;
+  };
+  expect(corner(40)).toBeCloseTo(14 + 10 * 40 / 160, 1);
+  expect(corner(300)).toBe(24);
+});
+
+it("grows away from the edge it stands on", () => {
+  const body = { start: 89, end: 489, depth: 300 };
+  const bottom = islandPath({ ...floating, side: "bottom", edge: 1072 }, body, FLOATING);
+  expect(bottom.box).toEqual({ x: 0, y: 1072 - 334, width: 578, height: 334 });
+  expect(bottom.fill).toContain("L503 1038");
+  const left = islandPath({ ...floating, side: "left", edge: 0, thickness: 44, radius: 14 }, body, FLOATING);
+  expect(left.box).toEqual({ x: 0, y: 0, width: 344, height: 578 });
+  expect(left.fill).toContain("L44 503");
+  const right = islandPath({ ...floating, side: "right", edge: 344, thickness: 44, radius: 14 }, body, FLOATING);
+  expect(right.box).toEqual({ x: 0, y: 0, width: 344, height: 578 });
+  expect(right.fill).toContain("L300 503");
+});
+
+it("settles details within 20 pt of the row into a slab and widens the row for wider ones", () => {
+  const row = { start: 100, end: 500 };
+  expect(islandBody(row, { start: 150, end: 450 }, 20)).toEqual({ start: 150, end: 450 });
+  expect(islandBody(row, { start: 110, end: 490 }, 20)).toEqual({ start: 100, end: 500 });
+  expect(islandBody(row, { start: 40, end: 560 }, 20)).toEqual({ start: 40, end: 560 });
+});
+
+it("draws from its own corner for an element the size of its box", () => {
+  const outline = islandPath(housing, { start: 550, end: 950, depth: 300 }, HOUSING, true);
+  expect(outline.fill).toMatch(/^M0 0 L720 0 /);
+  expect(outline.box).toEqual({ x: 390, y: 0, width: 720, height: 332 });
+});
+
+it("draws one closed silhouette with every corner rounded, wherever the shut body was", () => {
+  for (const row of [floating, housing, { ...floating, side: "bottom" as const, edge: 1072 }, { ...floating, side: "left" as const, edge: 8, thickness: 44, radius: 14 }]) {
+    const corners = row.flare ? HOUSING : FLOATING;
+    const first = islandPath(row, { start: 0, end: 0, depth: 0 }, corners);
+    const afterOverview = islandPath(row, { start: row.start - 71, end: row.end + 71, depth: 0 }, corners);
+    const afterClock = islandPath(row, { start: row.start + 100, end: row.start + 300, depth: 0 }, corners);
+    expect(afterOverview.fill).toBe(first.fill);
+    expect(afterClock.fill).toBe(first.fill);
+    expect(first.box.width).toBe(row.side === "left" ? row.thickness : row.end - row.start + 2 * row.flare);
+  }
+  const shut = islandPath(floating, { start: 0, end: 0, depth: 0 }, FLOATING).fill;
+  expect(shut).not.toContain("L0 42 C0 42 0 42 0 42");
+  expect(shut).toContain("L17 42 C7.61 42 0 34.39 0 25");
 });

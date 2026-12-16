@@ -19,6 +19,7 @@ import { presetValues } from "./preset";
 import { themeOf } from "./themes/themes";
 import { useGlass } from "./glass";
 import { closeIntoCapsule, useMarkerGlide } from "./barMotion";
+import { growsIsland, islandOf } from "./island";
 import { partsKey, useDrawnParts } from "./parts";
 import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, panelTriggerFor } from "./hover";
 import "./bar.css";
@@ -163,7 +164,7 @@ function Bar() {
   };
   const hoverMoved = ({ target, clientX, clientY }: { target: EventTarget | null; clientX: number; clientY: number }) => {
     if (keyboard) return;
-    if (target instanceof Element && target.closest(".bar-panel")) {
+    if (target instanceof Element && target.closest(".bar-panel, .halo-shape")) {
       cancelHover();
       return;
     }
@@ -209,6 +210,8 @@ function Bar() {
     run(action().finally(() => { changingPanel.current = false; }));
   };
   const closeFromBar = () => {
+    const island = islandOf(bar.current);
+    if (island) return island.close().then((closed) => closed ? barPanelClose() : undefined);
     const shrinking = capsuleMotion ? closeIntoCapsule(bar.current, active.speed) : null;
     return shrinking ? shrinking.then(barPanelClose) : barPanelClose();
   };
@@ -249,7 +252,7 @@ function Bar() {
   const steady = useSteadyActions({ togglePanel, toggleOverview, switchTo, stopAwake: () => run(stopDisplayAwake()) });
 
   const switchFromOverview = (name: string) => changePanel(async () => {
-    await barPanelClose();
+    await (islandOf(bar.current) ? closeFromBar() : barPanelClose());
     await barSwitchWorkspace(name);
   });
 
@@ -283,9 +286,23 @@ function Bar() {
     }
     const active = document.activeElement;
     if (panel) {
-      if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && arrowsFree(active)) {
+      const island = islandOf(bar.current);
+      const side = bar.current?.dataset.side ?? "top";
+      const across = !island || side === "top" || side === "bottom";
+      const [back, forward] = across ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+      const inward = { top: "ArrowDown", bottom: "ArrowUp", left: "ArrowRight", right: "ArrowLeft" }[side];
+      if ((event.key === back || event.key === forward) && arrowsFree(active)) {
         event.preventDefault();
-        switchPanel(event.key === "ArrowRight" ? 1 : -1);
+        switchPanel(event.key === forward ? 1 : -1);
+      } else if (island && event.key === inward && active?.matches("[data-panel-trigger]")) {
+        const details = bar.current?.querySelector<HTMLElement>(".bar-panel[data-panel]");
+        const entry = details?.querySelector<HTMLElement>("input[type=range]")
+          ?? details?.querySelector<HTMLElement>(".bar-panel-title[tabindex]")
+          ?? details?.querySelector<HTMLElement>("button, [tabindex='0']");
+        if (entry) {
+          event.preventDefault();
+          entry.focus({ preventScroll: true });
+        }
       }
       return;
     }
@@ -335,7 +352,7 @@ function Bar() {
   useEffect(() => {
     if (!panel) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Element && !event.target.closest(".bar-panel, [data-panel-trigger], .bar-device-cup")) {
+      if (event.target instanceof Element && !event.target.closest(".bar-panel, .halo-shape, [data-panel-trigger], .bar-device-cup")) {
         closePanel();
       }
     };
@@ -439,7 +456,8 @@ function Bar() {
   }, []);
 
   useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null, state?.display.preset?.skin);
-  useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep, glideAxis, active.effects);
+  useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep, glideAxis, active.effects,
+    themeOf(state?.display.preset?.skin)?.workspaceMarker ?? null);
   const partsShape = state && !parked ? partsKey(state.display.shape) : null;
   useDrawnParts(bar, partsShape && failure ? `${partsShape}:failed` : partsShape);
 
@@ -496,6 +514,7 @@ function Bar() {
         onLayout={(name, layout) => run(barSetWorkspaceLayout(name, layout))}
         focusLayout={focusLayout}
         theme={themeOf(activeState.display.preset?.skin)?.id ?? null}
+        island={growsIsland(activeState.display)}
       />
     </Suspense>
   );

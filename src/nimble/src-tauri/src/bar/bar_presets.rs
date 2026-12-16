@@ -71,6 +71,8 @@ pub struct Bar {
     pub finish: Finish,
     pub fallback: Fallback,
     pub main_display_readings: bool,
+    #[serde(skip)]
+    pub hugs_camera: bool,
     pub start: Vec<String>,
     pub centre: Vec<String>,
     pub end: Vec<String>,
@@ -89,6 +91,7 @@ impl Default for Bar {
             finish: Finish::Plain,
             fallback: Fallback::Left,
             main_display_readings: false,
+            hugs_camera: false,
             start: Vec::new(),
             centre: Vec::new(),
             end: Vec::new(),

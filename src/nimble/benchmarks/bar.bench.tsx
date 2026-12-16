@@ -5,6 +5,8 @@ import { expect, test } from "vitest";
 import { BAR_STATE_EVENT, type BarShape, type BarState } from "../src/bar/api";
 import BarWindow from "../src/bar/BarWindow";
 import { hoverPanel } from "../src/bar/hover";
+import { Island } from "../src/bar/island";
+import { islandPath } from "../src/bar/notchPath";
 import { DEFAULT_PRESET, storedPreset } from "../src/bar/preset";
 import { mockCommands } from "../src/test/mockCommands";
 import { barState, deviceReading, systemReading } from "./fixtures";
@@ -195,4 +197,51 @@ test("Workspace bar finds the reading nearest the pointer in a capsule", async (
   }
   expect(hoverPanel(capsule, 62, 2)?.id).toBe("memory");
   await bench("bar/capsule-hover", () => { hoverPanel(capsule, 62, 2); }).run();
+});
+
+test("Halo's island draws one frame of its morph", async ({ bench }) => {
+  const row = { side: "top" as const, start: 467, end: 1045, edge: 0, thickness: 32, radius: 0, flare: 10 };
+  const corners = { row: 14, open: 24, fillet: 14 };
+  let depth = 0;
+  expect(islandPath(row, { start: 556, end: 956, depth: 300 }, corners, true).fill).toMatch(/^M0 0 /);
+  await bench("bar/island-frame", () => {
+    depth = (depth + 7) % 540;
+    islandPath(row, { start: 556, end: 956, depth }, corners, true);
+  }).run();
+});
+
+test("Halo's island writes one frame of its morph to the page", async ({ bench }) => {
+  document.body.innerHTML = `
+    <main class="workspace-bar" data-side="top" style="--preset-radius: 17px">
+      <div class="halo-reach" hidden></div>
+      <div class="halo-shape"><i class="halo-shade"></i><i class="halo-shade" hidden></i><div class="halo-fill"></div>
+        <svg><linearGradient></linearGradient><path></path></svg></div>
+      <div class="bar-preset-surface"></div>
+      <section class="bar-panel"><div class="bar-panel-body"></div></section>
+      <section class="bar-panel"><div class="bar-panel-body"></div></section>
+    </main>`;
+  const bar = document.querySelector<HTMLElement>("main")!;
+  const sized = (element: Element, box: Record<string, number>) => {
+    for (const [key, value] of Object.entries(box)) Object.defineProperty(element, key, { configurable: true, get: () => value });
+  };
+  sized(bar.querySelector(".bar-preset-surface")!, { offsetLeft: 400, offsetTop: 8, offsetWidth: 578, offsetHeight: 34 });
+  const [cpu, clock] = bar.querySelectorAll<HTMLElement>(".bar-panel");
+  sized(cpu, { offsetLeft: 499, offsetTop: 42, offsetWidth: 380, offsetHeight: 540 });
+  sized(clock, { offsetLeft: 533, offsetTop: 42, offsetWidth: 312, offsetHeight: 360 });
+  const shades = bar.querySelectorAll<HTMLElement>(".halo-shade");
+  const original = window.matchMedia;
+  window.matchMedia = (query: string) => ({ matches: query.includes("reduce"), media: query }) as MediaQueryList;
+  const island = new Island(bar, {
+    shape: bar.querySelector(".halo-shape")!, fill: bar.querySelector(".halo-fill")!, rim: bar.querySelector("path")!,
+    gradient: bar.querySelector("linearGradient")!, row: shades[0], body: shades[1], reach: bar.querySelector(".halo-reach")!,
+  });
+  let session = 0;
+  island.present(cpu, ++session);
+  expect(bar.querySelector<HTMLElement>(".halo-fill")!.style.clipPath).toMatch(/^path\(/);
+  await bench("bar/island-dom-frame", () => {
+    island.present(session % 2 ? clock : cpu, ++session);
+  }).run();
+  island.detach();
+  window.matchMedia = original;
+  document.body.innerHTML = "";
 });

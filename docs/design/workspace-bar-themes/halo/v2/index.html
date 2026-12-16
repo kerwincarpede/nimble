@@ -1,0 +1,1335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Halo bar theme · v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column; the live desktop is the hero, then a real-size close-up with its own overlay for peeks and the Overview. */
+:root {
+  --bg: #0a0c12; --bg2: #11141d; --fg: #e7eaf2; --muted: #9aa1b4; --line: rgb(255 255 255 / 10%); --chip: rgb(255 255 255 / 6%);
+  --cyan: #33ccff; --mint: #00ff99; --link: #74dbff; --ok-page: #51d89a; --bad-page: #ff6b81;
+  --f-ui: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --quint: cubic-bezier(0.23, 1, 0.32, 1);
+  --over: cubic-bezier(0.05, 0.9, 0.1, 1.05);
+  /* Bar palette (set by the Palette picker): --pd-* for Dark, --pl-* for Light. */
+  --pd-c1: #33ccff; --pd-c2: #00ff99; --pd-on: #03141c; --pd-warn: #ffc266; --pd-bad: #ff6b81;
+  --pd-surface: rgb(13 15 23 / 78%); --pd-tip: rgb(13 15 23 / 94%); --pd-b1: #0b0f1a; --pd-b2: #06070c; --pd-b3: #07100e; --pd-focus: 0.5;
+  --pl-c1: #087aad; --pl-c2: #007c53; --pl-on: #ffffff; --pl-warn: #955500; --pl-bad: #d0304f;
+  --pl-surface: rgb(250 251 254 / 80%); --pl-tip: rgb(250 251 254 / 96%); --pl-b1: #eef3f9; --pl-b2: #e2e8f1; --pl-b3: #e5f0eb; --pl-focus: 0.75;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { --bg: #f3f5f9; --bg2: #ffffff; --fg: #10131b; --muted: #596073; --line: rgb(16 19 27 / 12%); --chip: rgb(16 19 27 / 5%); --cyan: #0786bd; --mint: #00915c; --link: #066f9f; --ok-page: #08754d; --bad-page: #b80021; color-scheme: light; }
+}
+:root[data-theme="light"] { --bg: #f3f5f9; --bg2: #ffffff; --fg: #10131b; --muted: #596073; --line: rgb(16 19 27 / 12%); --chip: rgb(16 19 27 / 5%); --cyan: #0786bd; --mint: #00915c; --link: #066f9f; --ok-page: #08754d; --bad-page: #b80021; color-scheme: light; }
+
+@property --rim-angle { syntax: "<angle>"; inherits: true; initial-value: 45deg; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.55 var(--f-ui); -webkit-font-smoothing: antialiased; }
+a { color: var(--link); text-underline-offset: 3px; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; align-items: center; gap: 18px; height: 52px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; }
+.brand-mark { width: 22px; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--pd-c1), var(--pd-c2)); }
+.ver { font: 500 12px/1 var(--f-mono); padding: 4px 6px; border-radius: 6px; background: var(--chip); border: 1px solid var(--line); color: var(--muted); }
+.nav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin-left: auto; }
+.nav::-webkit-scrollbar { display: none; }
+.nav a { color: var(--muted); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
+.nav a:hover { color: var(--fg); background: var(--chip); }
+
+.intro { padding-block: 36px 18px; display: grid; gap: 14px; }
+.eyebrow { font: 500 12px/1 var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1.02; letter-spacing: -0.035em; margin: 0; font-weight: 650; text-wrap: balance; }
+h1 em { font-style: normal; background: linear-gradient(90deg, var(--cyan), var(--mint)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lede { max-width: 62ch; color: var(--muted); font-size: 17px; margin: 0; }
+.changes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 8px 22px; margin: 4px 0 0; padding: 0; list-style: none; }
+.changes li { font-size: 14px; color: var(--muted); padding-left: 16px; position: relative; }
+.changes li::before { content: ""; position: absolute; left: 0; top: 0.6em; width: 7px; height: 7px; border-radius: 2px; background: linear-gradient(135deg, var(--cyan), var(--mint)); }
+.changes b { color: var(--fg); font-weight: 600; }
+
+section { padding-block: 28px; border-top: 1px solid var(--line); scroll-margin-top: 60px; }
+h2 { font-size: 26px; letter-spacing: -0.02em; margin: 0 0 6px; font-weight: 650; text-wrap: balance; }
+h3 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+.sub { color: var(--muted); margin: 0 0 18px; max-width: 70ch; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 14px; }
+.ctl { display: flex; align-items: center; gap: 8px; }
+.ctl > span { font: 500 12px/1 var(--f-mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--chip); border: 1px solid var(--line); }
+.seg button { border: 0; background: none; padding: 6px 11px; border-radius: 7px; font-size: 13.5px; cursor: pointer; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--bg2); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 20%), inset 0 0 0 1px var(--line); }
+.btn { border: 1px solid var(--line); background: var(--chip); padding: 7px 12px; border-radius: 9px; font-size: 13.5px; cursor: pointer; }
+.btn:hover { border-color: color-mix(in srgb, var(--cyan) 50%, var(--line)); }
+.btn.primary { background: linear-gradient(90deg, var(--pd-c1), var(--pd-c2)); color: var(--pd-on); border: 0; font-weight: 600; }
+.caption { min-height: 24px; font: 500 13px/1.4 var(--f-mono); color: var(--muted); margin-top: 10px; }
+.caption b { color: var(--fg); font-weight: 600; }
+
+.frame { position: relative; width: 100%; border-radius: 14px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px var(--line), 0 24px 60px -24px rgb(0 0 0 / 60%); }
+.frame .desk { position: absolute; top: 0; left: 0; transform-origin: 0 0; overflow: hidden; }
+.label-row { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 22px 0 8px; align-items: baseline; }
+.label-row h3 { margin: 0; }
+.label-row p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.closeup-wrap { position: relative; z-index: 8; transition: padding-bottom 0.18s var(--quint); }
+.closeup-scroll { overflow-x: auto; border-radius: 14px; box-shadow: 0 0 0 1px var(--line); -webkit-overflow-scrolling: touch; }
+.closeup-stage { position: relative; height: 150px; min-width: 100%; }
+.overlay { position: absolute; inset: 0; pointer-events: none; background: none !important; }
+.overlay > * { pointer-events: auto; }
+
+/* ---------- The Halo bar ---------- */
+.halo {
+  --h-surface: var(--pd-surface); --h-cut: var(--pd-b1); --h-ink: #eef1f8; --h-muted: rgb(238 241 248 / 50%); --h-muted2: rgb(238 241 248 / 68%); --h-faint: rgb(238 241 248 / 18%);
+  --h-hover: rgb(255 255 255 / 9%); --h-c1: var(--pd-c1); --h-c2: var(--pd-c2); --h-on: var(--pd-on); --h-warn: var(--pd-warn); --h-bad: var(--pd-bad);
+  --h-power: #51d89a; --h-awake: #ffbf52; --h-focus: var(--pd-focus);
+  --h-rim-o: 0.55; --h-shadow: 0 10px 30px -6px rgb(0 0 0 / 55%); --h-tip: var(--pd-tip); --h-line: rgb(255 255 255 / 10%); --h-fill: rgb(255 255 255 / 6%);
+  --h-win: #12151f; --h-win-2: #1a1e2b; --h-win-line: rgb(238 241 248 / 9%); --h-inactive: rgb(89 89 89 / 67%);
+  --rim-angle: 45deg;
+  font-family: var(--f-ui);
+}
+.halo.light {
+  --h-surface: var(--pl-surface); --h-cut: var(--pl-b1); --h-ink: #12151e; --h-muted: rgb(18 21 30 / 52%); --h-muted2: rgb(18 21 30 / 68%); --h-faint: rgb(18 21 30 / 16%);
+  --h-hover: rgb(18 21 30 / 7%); --h-c1: var(--pl-c1); --h-c2: var(--pl-c2); --h-on: var(--pl-on); --h-warn: var(--pl-warn); --h-bad: var(--pl-bad);
+  --h-power: #08754d; --h-awake: #915000; --h-focus: var(--pl-focus);
+  --h-rim-o: 0.75; --h-shadow: 0 8px 24px -6px rgb(20 30 50 / 22%); --h-tip: var(--pl-tip); --h-line: rgb(18 21 30 / 10%); --h-fill: rgb(18 21 30 / 5%);
+  --h-win: #fbfcfe; --h-win-2: #eef1f6; --h-win-line: rgb(18 21 30 / 8%); --h-inactive: rgb(18 21 30 / 14%);
+}
+.halo.rim-loop { animation: rimloop 8s linear infinite; }
+@keyframes rimloop { from { --rim-angle: 45deg; } to { --rim-angle: 405deg; } }
+
+.wall-dark {
+  background:
+    radial-gradient(60% 55% at 16% 4%, color-mix(in srgb, var(--pd-c1) 20%, transparent), transparent 62%),
+    radial-gradient(55% 60% at 90% 100%, color-mix(in srgb, var(--pd-c2) 14%, transparent), transparent 60%),
+    linear-gradient(135deg, transparent 47%, color-mix(in srgb, var(--pd-c1) 6%, transparent) 50%, transparent 53%),
+    linear-gradient(135deg, transparent 58%, color-mix(in srgb, var(--pd-c2) 4%, transparent) 60%, transparent 62%),
+    linear-gradient(160deg, var(--pd-b1), var(--pd-b2) 58%, var(--pd-b3));
+}
+.wall-light {
+  background:
+    radial-gradient(60% 55% at 16% 4%, color-mix(in srgb, var(--pl-c1) 17%, transparent), transparent 62%),
+    radial-gradient(55% 60% at 90% 100%, color-mix(in srgb, var(--pl-c2) 13%, transparent), transparent 60%),
+    linear-gradient(135deg, transparent 47%, color-mix(in srgb, var(--pl-c1) 7%, transparent) 50%, transparent 53%),
+    linear-gradient(135deg, transparent 58%, color-mix(in srgb, var(--pl-c2) 5%, transparent) 60%, transparent 62%),
+    linear-gradient(160deg, var(--pl-b1), var(--pl-b2) 58%, var(--pl-b3));
+}
+
+.hw-notch { position: absolute; top: 0; left: 50%; translate: -50% 0; background: #000; border-radius: 0 0 9px 9px; z-index: 4; pointer-events: none; }
+.hw-notch::after { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; translate: -50% -50%; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #26324a, #070a12 70%); }
+
+.island-pos { position: absolute; left: 50%; translate: -50% 0; z-index: 3; }
+.island {
+  position: relative; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 5px;
+  border-radius: 17px; background: var(--h-surface); color: var(--h-ink);
+  backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: var(--h-shadow);
+}
+.island::after, .tip::after, .ovw::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(var(--rim-angle), var(--h-c1), color-mix(in srgb, var(--h-c1) 20%, transparent) 40%, color-mix(in srgb, var(--h-c2) 20%, transparent) 60%, var(--h-c2));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: var(--h-rim-o);
+}
+.island.notched {
+  --h-surface: #000; --h-cut: #000; --h-ink: #eef1f8; --h-muted: rgb(238 241 248 / 50%); --h-muted2: rgb(238 241 248 / 68%); --h-faint: rgb(238 241 248 / 18%); --h-hover: rgb(255 255 255 / 10%);
+  --h-c1: var(--pd-c1); --h-c2: var(--pd-c2); --h-on: var(--pd-on); --h-warn: var(--pd-warn); --h-bad: var(--pd-bad); --h-power: #51d89a; --h-awake: #ffbf52; --h-rim-o: 0.6;
+  height: 32px; border-radius: 0 0 14px 14px; gap: 0; padding: 0 8px; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.island.notched::after { padding: 0 1px 1px; }
+.shoulder { position: absolute; top: 0; width: 10px; height: 10px; pointer-events: none; }
+.shoulder.l { left: -10px; background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px); }
+.shoulder.r { right: -10px; background: radial-gradient(circle at 100% 100%, transparent 9.5px, #000 10px); }
+.notch-gap { flex: none; margin: 0 6px; }
+
+.side { display: flex; align-items: center; gap: 10px; flex: none; }
+.side.l, .side.solo-l { justify-content: flex-end; }
+.side.r, .side.solo-r { justify-content: flex-start; }
+.cluster { display: flex; align-items: center; gap: 2px; flex: none; }
+.cluster:not(:has(> :not([hidden]))) { display: none; }
+
+.mod {
+  position: relative; flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; padding: 0; border-radius: 14px;
+  background: transparent; color: var(--h-ink); cursor: pointer; transition: background 0.15s, color 0.25s, opacity 0.25s;
+}
+.mod:hover, .mod.peek { background: var(--h-hover); }
+.mod:focus-visible, .slot:focus-visible, .more-n:focus-visible { outline: 1.5px solid var(--h-c1); outline-offset: -1px; }
+.mod svg { width: 18px; height: 18px; overflow: visible; }
+.mod.ai svg { width: 22px; height: 22px; }
+.mod.app { cursor: default; }
+.mod.clock { width: auto; padding: 0 8px; font: 600 13px/1 var(--f-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.mod.ai-text { width: auto; padding: 0 8px; font: 600 13px/1 var(--f-mono); color: var(--h-muted); }
+.mod.err { width: auto; padding: 0 8px 0 5px; gap: 6px; display: flex; color: var(--h-bad); }
+.mod.err span { font: 500 13px/1 var(--f-ui); white-space: nowrap; overflow: hidden; max-width: 240px; transition: max-width 0.4s var(--quint), opacity 0.25s; }
+.mod.err.folded span { max-width: 0; opacity: 0; }
+.mod.err.folded { padding-right: 5px; gap: 0; }
+.mod.is-stale { opacity: 0.5; }
+
+.tone-warn { color: var(--h-warn); }
+.tone-bad { color: var(--h-bad); }
+.tone-muted { color: var(--h-muted); }
+.tone-power { color: var(--h-power); }
+.pop svg { animation: popin 0.18s var(--quint); }
+@keyframes popin { from { transform: scale(0.87); opacity: 0.5; } }
+
+/* Icon parts */
+.ico-line { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ico-thin { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.cell, .wave, .die, .core, .bolt, .plug, .mute-x, .vdash, .alert { transition: opacity 0.2s, fill-opacity 0.2s, transform 0.25s var(--over); }
+.cell { fill: currentColor; opacity: 0.16; }
+.cell.on { opacity: 1; }
+.is-charging .cell.on { opacity: 0.35; }
+.bolt { fill: var(--h-power); stroke: var(--h-cut); stroke-width: 1.8; paint-order: stroke; stroke-linejoin: round; opacity: 0; transform: scale(0.5); transform-origin: 11px 12px; transform-box: view-box; }
+.bolt.on { opacity: 1; transform: none; }
+.plug { opacity: 0; }
+.plug.on { opacity: 1; }
+.plug .under { fill: none; stroke: var(--h-cut); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+.plug .over { fill: var(--h-power); stroke: var(--h-power); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.wave { opacity: 0; stroke-width: 1.5; }
+.wave.on { opacity: 1; }
+.mute-x, .vdash { opacity: 0; }
+.mute-x.on, .vdash.on { opacity: 1; }
+.die { fill: currentColor; opacity: 0.2; }
+.die.on { opacity: 1; }
+.core { fill: currentColor; }
+.alert { fill: var(--h-bad); stroke: var(--h-cut); stroke-width: 1.6; opacity: 0; }
+.sev-bad .alert { opacity: 1; }
+.dashed { stroke-dasharray: 2 2.4; }
+
+/* AI rings */
+.ring .track { fill: none; stroke: var(--h-faint); stroke-width: 2; }
+.ring .track.dash { stroke: var(--h-muted); stroke-dasharray: 2 2.6; }
+.ring .arc { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray 0.26s var(--quint), opacity 0.2s; }
+.ring .arc.flat { stroke-linecap: butt; }
+.ring .arc.faded { opacity: 0.45; }
+.ring .pip { fill: var(--h-ink); stroke: var(--h-cut); stroke-width: 1; }
+.ring .glyph { fill: none; stroke: var(--h-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ring .glyph.dim { opacity: 0.5; }
+.ring .glyph .solid { fill: var(--h-ink); stroke: none; }
+
+/* Workspaces */
+.ws { position: relative; display: flex; align-items: center; height: 28px; padding: 0 4px; flex: none; }
+.ws-ind {
+  position: absolute; top: 50%; height: 20px; margin-top: -10px; border-radius: 10px; z-index: 0; opacity: 0;
+  background: linear-gradient(90deg, var(--h-c1), var(--h-c2));
+  box-shadow: 0 0 16px -3px color-mix(in srgb, var(--h-c1) 70%, transparent);
+}
+.slot { position: relative; z-index: 1; width: 22px; height: 28px; display: grid; place-items: center; border: 0; background: none; padding: 0; cursor: pointer; color: var(--h-ink); border-radius: 8px; }
+.slot .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--h-ink); opacity: 0.7; transition: transform 0.25s var(--over), opacity 0.15s; }
+.slot.empty .dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--h-muted); width: 7px; height: 7px; opacity: 1; }
+.slot.elsewhere .dot { background: transparent; box-shadow: inset 0 0 0 2px var(--h-c1); width: 10px; height: 10px; border-radius: 3px; opacity: 1; }
+.slot b { position: absolute; inset: 0; display: grid; place-items: center; font: 650 13px/1 var(--f-mono); color: var(--h-on); opacity: 0; transform: scale(0.6); transition: opacity 0.12s, transform 0.22s var(--over); pointer-events: none; }
+.slot.current .dot { transform: scale(0); opacity: 0; }
+.slot.current b { opacity: 1; transform: none; transition-delay: 0.08s; }
+.slot:not(.current):hover .dot { transform: scale(1.35); }
+.more-n { position: relative; z-index: 1; height: 24px; padding: 0 6px; margin-left: 2px; border: 0; border-radius: 12px; background: var(--h-fill); color: var(--h-muted2); font: 600 13px/1 var(--f-mono); cursor: pointer; }
+.more-n:hover { color: var(--h-ink); }
+
+/* Peek: hover shows a reading; click pins it with details and actions */
+.tip {
+  position: absolute; z-index: 6; padding: 8px 12px; border-radius: 11px; background: var(--h-tip); color: var(--h-ink);
+  font: 500 13px/1.45 var(--f-ui); width: max-content; max-width: min(400px, calc(100% - 16px)); box-shadow: var(--h-shadow); opacity: 0; translate: 0 -4px; visibility: hidden;
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  transition: opacity 0.14s, translate 0.14s var(--quint), visibility 0s 0.14s;
+}
+.tip::after { background: linear-gradient(var(--rim-angle), var(--h-c1), transparent 45%, transparent 55%, var(--h-c2)); opacity: 0.5; }
+.tip.on { opacity: 1; translate: 0 0; visibility: visible; transition: opacity 0.14s, translate 0.14s var(--quint), left 0.18s var(--quint); }
+.tip strong { font-weight: 650; }
+.tip .more { display: none; color: var(--h-muted2); margin-top: 3px; }
+.tip.pinned .more { display: block; }
+.tip.pinned::after { opacity: 0.9; }
+.tip .num { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.tip .acts { display: none; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.tip.pinned .acts { display: flex; }
+.tip .acts button, .ovw button.chip { border: 0; border-radius: 8px; padding: 6px 10px; background: var(--h-fill); color: var(--h-ink); font: 500 13px/1 var(--f-ui); cursor: pointer; box-shadow: inset 0 0 0 1px var(--h-line); }
+.tip .acts button:hover, .ovw button.chip:hover { background: var(--h-hover); }
+.tip .hint { display: none; margin-top: 6px; font: 500 12px/1.3 var(--f-mono); color: var(--h-muted2); }
+.tip.pinned .hint { display: block; }
+
+/* Workspaces overview */
+.ovw { position: absolute; z-index: 7; width: min(720px, calc(100% - 16px)); padding: 14px; border-radius: 14px; background: var(--h-tip); color: var(--h-ink); box-shadow: var(--h-shadow); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.ovw header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.ovw h4 { margin: 0; font-size: 15px; font-weight: 650; }
+.ovw .x { width: 28px; height: 28px; border: 0; border-radius: 14px; background: var(--h-fill); cursor: pointer; font-size: 16px; line-height: 1; }
+.ovw .lay { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ovw .lay button[aria-pressed="true"] { background: linear-gradient(90deg, var(--h-c1), var(--h-c2)); color: var(--h-on); box-shadow: none; }
+.ovw .status { font: 500 12.5px/1.4 var(--f-mono); color: var(--h-muted2); margin: 8px 0 4px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ovw .status button { border: 0; background: none; color: var(--h-c1); font: 500 12.5px/1 var(--f-ui); cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+.ovw h5 { margin: 12px 0 8px; font-size: 13px; font-weight: 600; color: var(--h-muted2); }
+.ovw .row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.wcard { flex: none; width: 150px; border: 0; border-radius: 10px; padding: 8px; background: var(--h-fill); color: var(--h-ink); text-align: left; cursor: pointer; display: grid; gap: 4px; box-shadow: inset 0 0 0 1px var(--h-line); }
+.wcard:hover { background: var(--h-hover); }
+.wcard.is-current { box-shadow: inset 0 0 0 1.5px var(--h-c1); }
+.wcard .thumb { position: relative; height: 76px; border-radius: 6px; background: color-mix(in srgb, var(--h-ink) 6%, transparent); overflow: hidden; }
+.wcard .thumb i { position: absolute; border-radius: 3px; display: grid; place-items: center; font: 600 10px/1 var(--f-mono); font-style: normal; color: #eef1f8; }
+.wcard b { font-size: 13px; font-weight: 600; }
+.wcard .meta2 { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12.5px; color: var(--h-muted2); }
+.wcard .badge { font: 600 11px/1 var(--f-mono); padding: 3px 5px; border-radius: 5px; background: var(--h-hover); color: var(--h-ink); }
+.wcard kbd { font: 500 11.5px/1 var(--f-mono); padding: 3px 5px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--h-line); }
+
+/* Windows in the desktop (Hyprland: no title bars, gaps, rounded, gradient border on focus) */
+.layer { position: absolute; inset: 0; }
+.win { position: absolute; border-radius: 10px; background: var(--h-win); overflow: hidden; box-shadow: 0 0 0 2px var(--h-inactive), 0 18px 40px -18px rgb(0 0 0 / 55%); }
+.win.focus { box-shadow: 0 18px 40px -18px rgb(0 0 0 / 55%); }
+.win.focus::after { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 2px; pointer-events: none; background: linear-gradient(var(--rim-angle), var(--h-c1), var(--h-c2)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; opacity: var(--h-focus); }
+.win .body { position: absolute; inset: 0; padding: 22px 26px; }
+.win.term .body { background: repeating-linear-gradient(transparent 0 22px, var(--h-win-line) 22px 24px); }
+.win.term .body::before { content: "~/dev/nimble  main  ❯ npm run tauri dev"; font: 500 15px/1 var(--f-mono); color: var(--h-c2); opacity: 0.85; }
+.win.code .body { background: linear-gradient(90deg, var(--h-win-2) 0 56px, transparent 56px), repeating-linear-gradient(transparent 0 26px, var(--h-win-line) 26px 28px); }
+.win.web .body { background: linear-gradient(var(--h-win-2) 0 54px, transparent 54px); }
+.win.web .body::before { content: ""; position: absolute; left: 26px; right: 26px; top: 90px; height: 180px; border-radius: 10px; background: linear-gradient(120deg, color-mix(in srgb, var(--h-c1) 30%, transparent), color-mix(in srgb, var(--h-c2) 20%, transparent)); }
+.win.notes .body { background: repeating-linear-gradient(transparent 0 30px, var(--h-win-line) 30px 32px); }
+.empty-note { position: absolute; left: 50%; top: 55%; translate: -50% -50%; font: 500 28px/1.3 var(--f-ui); color: var(--h-muted); text-align: center; }
+
+/* Palettes */
+.swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+.sw { width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; background: linear-gradient(135deg, var(--a), var(--b)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%); }
+.sw[aria-pressed="true"] { outline: 2px solid var(--fg); outline-offset: 2px; }
+.palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 12px; }
+.pcard { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg2); display: grid; align-content: start; cursor: pointer; min-width: 0; text-align: left; padding: 0; color: inherit; }
+.pcard:hover { border-color: color-mix(in srgb, var(--pd-c1) 45%, var(--line)); }
+.pcard[aria-pressed="true"] { border-color: var(--pd-c1); box-shadow: 0 0 0 1px var(--pd-c1); }
+.pcard .scene { display: grid; height: 66px; display: grid; place-items: center; overflow: hidden; padding: 0 8px; }
+.pcard .island { gap: 8px; }
+.pcard .meta { padding: 11px 13px 13px; display: grid; gap: 6px; border-top: 1px solid var(--line); }
+.pcard .meta header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pcard .meta h3 { margin: 0; }
+.pcard .meta p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.pcard .hexes { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 500 12px/1.4 var(--f-mono); color: var(--muted); }
+.pcard .hexes span { display: inline-flex; align-items: center; gap: 5px; }
+.pcard .hexes i { width: 10px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(127 127 127 / 30%); }
+.pcard .ratios { font: 500 12px/1.5 var(--f-mono); color: var(--muted); display: grid; gap: 1px; }
+.pcard .ratios b { color: var(--fg); font-weight: 600; }
+.pcard .use { font: 500 12px/1 var(--f-mono); color: var(--muted); white-space: nowrap; }
+
+/* State sheet */
+.sheet { display: grid; gap: 22px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(118px, 100%), 1fr)); gap: 10px; }
+.tile { border-radius: 12px; border: 1px solid var(--line); overflow: hidden; background: var(--bg2); display: flex; flex-direction: column; padding: 0; text-align: left; cursor: pointer; color: inherit; }
+.tile:hover { border-color: color-mix(in srgb, var(--pd-c1) 45%, var(--line)); }
+.tile.wide { grid-column: span 2; }
+.tile .stage { height: 76px; display: grid; place-items: center; width: 100%; }
+.tile .stage .big { transform: scale(1.6); pointer-events: none; display: flex; align-items: center; }
+.tile .meta { padding: 9px 11px 11px; display: grid; gap: 2px; border-top: 1px solid var(--line); width: 100%; }
+.tile .meta .t { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.tile .meta b { font-size: 13.5px; font-weight: 600; }
+.tile .meta > span:last-child { font: 400 12.5px/1.35 var(--f-mono); color: var(--muted); }
+.tile .meta .t { font: 600 13.5px/1.3 var(--f-ui); color: var(--fg); }
+.tile .one { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; flex: none; }
+.tile .one .mod { width: 24px; height: 24px; pointer-events: none; }
+.slot-demo { display: flex; align-items: center; height: 28px; position: relative; }
+.slot-demo .pill { width: 30px; height: 20px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(90deg, var(--h-c1), var(--h-c2)); color: var(--h-on); font: 650 13px/1 var(--f-mono); box-shadow: 0 0 16px -3px color-mix(in srgb, var(--h-c1) 70%, transparent); }
+
+/* Motion */
+.motion { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.mcard { border: 1px solid var(--line); background: var(--bg2); border-radius: 12px; padding: 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.mcard header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mcard code { font: 500 12.5px/1.4 var(--f-mono); }
+.mcard p { margin: 0; color: var(--muted); font-size: 14px; }
+.mcard .curve { width: 100%; height: 64px; }
+.curve path.c { fill: none; stroke: var(--cyan); stroke-width: 2; }
+.curve .axis { stroke: var(--line); stroke-width: 1; fill: none; }
+.tag { display: inline-block; font: 500 12px/1 var(--f-mono); padding: 5px 7px; border-radius: 6px; background: var(--chip); border: 1px solid var(--line); color: var(--fg); }
+
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px 28px; }
+.cols > * { min-width: 0; }
+ul.clean { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+pre { margin: 0; overflow-x: auto; padding: 14px 16px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); font: 500 12.5px/1.6 var(--f-mono); max-height: 520px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 12px/1.3 var(--f-mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; background: var(--chip); }
+tr:last-child td { border-bottom: 0; }
+td code { font: 500 12.5px/1.4 var(--f-mono); white-space: nowrap; }
+footer { padding-block: 30px 50px; color: var(--muted); font-size: 13.5px; border-top: 1px solid var(--line); }
+
+@media (max-width: 520px) {
+  .tile .stage { height: 64px; }
+  .tile.wide { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Halo <span class="ver">v2</span></div>
+    <nav class="nav" aria-label="Sections">
+      <a href="../index.html">All versions</a><a href="#live">Live</a><a href="#palettes">Palettes</a><a href="#states">States</a><a href="#motion">Motion</a><a href="#spec">Spec</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="intro">
+    <div class="eyebrow">Workspace bar theme · prototype 2</div>
+    <h1>Halo: a centred island with <em>icons that change shape</em></h1>
+    <p class="lede">Round 2 fixes everything in the GPT-6.3 Astra review. The look is the same; the icons, palettes, actions, peeks and motion are reworked. Version 1 is unchanged under All versions.</p>
+    <ul class="changes">
+      <li><b>Actions work.</b> The current Workspace and +N open the Overview, the cup lets the display sleep, Sound mutes and AI refreshes from the pinned peek, and ⌥ shortcuts open each capsule.</li>
+      <li><b>Palettes pass contrast.</b> New Light pairs for Halo, Orchid, Dusk and Moss, calmer Graphite, separate focus opacity for Dark and Light, and live contrast ratios on every card.</li>
+      <li><b>Icons read at real size.</b> New memory and battery shapes, a red badge on every problem, a plug and a power colour for the battery, and a square ring for "showing elsewhere".</li>
+      <li><b>No loops by default.</b> No blinking, pulsing or spinning; reduced motion turns every animation off, and the timings are shorter.</li>
+      <li><b>Peeks fit a phone.</b> They sit in their own layer, wrap at 400 px, stay pinned until you choose, and the pointer can reach their buttons.</li>
+      <li><b>More states.</b> Plugged in, full, 0%, volume at zero or unknown, pressure unavailable, AI failed, no reading and two accounts on one provider, a named Workspace, and +N overflow.</li>
+    </ul>
+  </div>
+
+  <section id="live">
+    <h2>Live desktop</h2>
+    <p class="sub">Click a Workspace to switch, or click the current one for the Overview. Press 1 to 6, or ⌥A, ⌥B, ⌥P, ⌥M, ⌥S, ⌥D and ⌥W for each capsule. Play states runs through each state.</p>
+    <div class="controls">
+      <div class="ctl"><span>Display</span><div class="seg" data-key="display"><button data-v="macbook">MacBook</button><button data-v="external">External</button></div></div>
+      <div class="ctl"><span>Look</span><div class="seg" data-key="appearance"><button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+      <div class="ctl"><span>Palette</span><div class="swatches" id="swatches" role="group" aria-label="Palette"></div></div>
+      <div class="ctl"><span>Rim</span><div class="seg" data-key="rim"><button data-v="once">Once</button><button data-v="loop">Loop</button><button data-v="still">Still</button></div></div>
+      <div class="ctl"><span>AI</span><div class="seg" data-key="aiMode"><button data-v="provider">By provider</button><button data-v="lowest">Lowest</button></div></div>
+      <button class="btn primary" id="play">Play states</button>
+      <button class="btn" id="replay">Replay entrance</button>
+      <button class="btn" id="reset">Reset</button>
+    </div>
+    <div class="frame" id="frame"><div class="desk halo" id="desk" aria-hidden="true"></div></div>
+    <div class="caption" id="caption" aria-live="polite"></div>
+
+    <div class="label-row"><h3>Real size</h3><p>Hover or Tab to an icon for its reading. Click to pin details and actions; click again, click outside or press Esc to close.</p></div>
+    <div class="closeup-wrap" id="closeupWrap">
+      <div class="closeup-scroll" id="closeupScroll"><div class="closeup-stage halo" id="closeup"></div></div>
+      <div class="overlay halo" id="overlay">
+        <div class="tip" role="tooltip" id="peek" aria-hidden="true"></div>
+        <div class="ovw" id="overview" role="dialog" aria-label="Workspaces overview" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="palettes">
+    <h2>Palettes</h2>
+    <p class="sub">Each palette sets a gradient pair for the Workspace pill, the rim and the focused window, a tinted surface, matching wallpapers, and a focus opacity for each look. Warnings and problems never share a hue with the accent, and every problem also carries a red badge, so it reads without colour. The ratios are measured live: the Workspace number against both gradient ends, then warning, problem and ink against the bar over its wallpaper.</p>
+    <div class="palettes" id="paletteCards"></div>
+  </section>
+
+  <section id="states">
+    <h2>Every state, as an icon</h2>
+    <p class="sub">Click any example to load it into the real-size bar and open its peek. The small icon beside each name is the real 1× size. Exact values live in the peek and in each icon's accessible label.</p>
+    <div class="sheet" id="sheet"></div>
+  </section>
+
+  <section id="motion">
+    <h2>Motion, borrowed from Hyprland</h2>
+    <p class="sub">Each animation maps to a Hyprland animation. Hyprland's example config uses easeOutQuint for layers and almostLinear for Workspaces; Halo's stretching pill and 20% slide are its own additions on top. The live bar uses these same values. Reduced motion turns them all off.</p>
+    <div class="motion" id="motionCards"></div>
+  </section>
+
+  <section id="spec">
+    <h2>Spec</h2>
+    <p class="sub">Tokens for <code>themes.ts</code>, <code>palettes.json</code> and <code>styles.rs</code>, then the fields Nimble doesn't have yet.</p>
+    <div class="cols">
+      <div class="table-wrap"><table>
+        <thead><tr><th>Geometry</th><th>External</th><th>MacBook (notch)</th></tr></thead>
+        <tbody>
+          <tr><td>Bar shape</td><td>Floating island, hugs content</td><td>Extends the camera housing, black in both looks</td></tr>
+          <tr><td>Height</td><td><code>34</code></td><td><code>32</code> (notch height)</td></tr>
+          <tr><td>Top margin</td><td><code>8</code></td><td><code>0</code>, flush</td></tr>
+          <tr><td>Radius</td><td><code>17</code></td><td><code>0 0 14 14</code> + 10 px concave shoulders</td></tr>
+          <tr><td>Centre</td><td colspan="2">Workspaces on the display's centre line; side widths equalised; the smaller side hugs the Workspaces and the spare space sits at the outer end. Camera gap = measured notch width + 6 px each side.</td></tr>
+          <tr><td>Clusters</td><td colspan="2">App · AI on the left; CPU, Memory · cup, Battery, Volume · Clock on the right. 2 px inside a cluster, 10 px between.</td></tr>
+          <tr><td>Capsule</td><td colspan="2"><code>28 × 28</code> target, 18 px icon, 1.7 stroke; red badge r 3.4 at top right for problems</td></tr>
+          <tr><td>Workspace slot</td><td colspan="2"><code>22</code> wide; occupied dot 6, empty ring 7, elsewhere square 10 with 2 px border; pill <code>slot + 8</code> × 20; +N chip 24 high</td></tr>
+          <tr><td>AI ring</td><td colspan="2">22 px, r 8, 2 px stroke; pace pip r 1.4 outside the track at r 11 with a 1 px surface halo; warn &lt; 30%, bad &lt; 10%</td></tr>
+          <tr><td>Clock</td><td colspan="2">Geist Mono 600, 13 px, tabular; follows the system 12- or 24-hour setting</td></tr>
+          <tr><td>Peek</td><td colspan="2">Radius 11, 6 px below the island, max width 400 px, 140 ms open, 60 ms hand-off, 280 ms grace</td></tr>
+        </tbody>
+      </table></div>
+      <pre id="tokens"></pre>
+    </div>
+    <div class="table-wrap" style="margin-top:14px"><table>
+      <thead><tr><th>New field</th><th>Values</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>shape = "island"</code></td><td>island, notch-housing</td><td>The bar sizes to its content and centres on the display. On a notched top edge it merges into the camera housing.</td></tr>
+        <tr><td><code>capsuleValues</code></td><td>"text", "hover"</td><td>"hover" hides values in the bar; the peek and the accessible label carry them.</td></tr>
+        <tr><td><code>workspaceMarker = "stretch"</code></td><td>pill, ring, bar, dot, stretch</td><td>Only the current slot shows its label, inside a gradient pill that stretches to the next slot.</td></tr>
+        <tr><td><code>accent2</code></td><td>colour, per look</td><td>The second gradient stop. Today a palette has one accent.</td></tr>
+        <tr><td><code>focusOpacity</code></td><td>0–100, per look</td><td>Today a theme has one focus opacity. Halo needs one for Dark and one for Light, and a user override must still win.</td></tr>
+        <tr><td><code>power</code>, <code>awake</code></td><td>colour, per look</td><td>Fixed signal colours for power (battery on a charger) and the awake cup, independent of the accent.</td></tr>
+        <tr><td><code>rim</code>, <code>rimMotion</code></td><td>once, loop, still</td><td>A 1 px gradient border on the island, peeks and focused window. Loop is opt-in because it redraws every frame.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+</main>
+<footer><div class="wrap">Halo v2 · sample data follows the theme brief. Panel interiors other than the Overview stay as they are in the app and take the theme's tokens. The Bench progress sleeve, layout notice and narrow-display variants are unchanged from the shipped bar and left to implementation.</div></footer>
+
+<script>
+(() => {
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+const motionOK = () => !reduce.matches;
+const anim = (el, kf, opts) => (motionOK() && el ? el.animate(kf, opts) : null);
+const EASE = { quint: "cubic-bezier(0.23, 1, 0.32, 1)", over: "cubic-bezier(0.05, 0.9, 0.1, 1.05)", almost: "cubic-bezier(0.5, 0.5, 0.75, 1)" };
+const T = { pill: 280, notchOut: 140, notchIn: 180, notchInDelay: 100, windows: 240, entrance: 400, stagger: 12, icon: 180, arc: 260, rim: 500, peekDelay: 140, peekHandoff: 60, peekGrace: 280, fold: 3200 };
+const DISPLAYS = { macbook: { w: 1512, h: 982, notch: 185, notchH: 32, name: "MacBook Pro" }, external: { w: 1920, h: 1080, name: "HISENSE 4K" } };
+
+/* ---------- Palettes ---------- */
+const dk = (c1, c2, on, [r, g, b], [b1, b2, b3], focus, warn = "#ffc266", bad = "#ff6b81") => ({ c1, c2, on, warn, bad, surface: `rgb(${r} ${g} ${b} / 78%)`, tip: `rgb(${r} ${g} ${b} / 94%)`, b1, b2, b3, focus });
+const lt = (c1, c2, [r, g, b], [b1, b2, b3], focus, warn = "#955500", bad = "#d0304f", on = "#ffffff") => ({ c1, c2, on, warn, bad, surface: `rgb(${r} ${g} ${b} / 80%)`, tip: `rgb(${r} ${g} ${b} / 96%)`, b1, b2, b3, focus });
+const PALETTES = [
+  { name: "Halo", blurb: "Hyprland's own border colours, cyan into mint.",
+    dark: dk("#33ccff", "#00ff99", "#03141c", [13, 15, 23], ["#0b0f1a", "#06070c", "#07100e"], 50), light: lt("#087aad", "#007c53", [250, 251, 254], ["#eef3f9", "#e2e8f1", "#e5f0eb"], 75) },
+  { name: "Orchid", blurb: "Violet into pink, with a coral red for problems.",
+    dark: dk("#b18cff", "#ff7ac8", "#1a0b24", [20, 14, 28], ["#120d1e", "#08060d", "#160a14"], 60, "#ffc266", "#ff6250"), light: lt("#7048d6", "#b73291", [252, 250, 255], ["#f1edfb", "#e8e2f4", "#f5e6ef"], 70, "#955500", "#b80021") },
+  { name: "Dusk", blurb: "Amber into orchid, with yellow warnings.",
+    dark: dk("#ffb36b", "#ed8bcd", "#24100a", [24, 16, 14], ["#1a110d", "#0b0807", "#170b10"], 55, "#ffe066", "#ff6250"), light: lt("#b05009", "#ba356c", [255, 251, 248], ["#faf1e8", "#f1e5dc", "#f6e6ea"], 75, "#805900", "#b80021") },
+  { name: "Frost", blurb: "Ice blue into lavender, the calmest pair.",
+    dark: dk("#8ab4ff", "#c6a8ff", "#0c1224", [14, 17, 28], ["#0d1322", "#07090f", "#100d1c"], 55), light: lt("#3f6fd8", "#7b55d6", [250, 251, 255], ["#edf2fb", "#e3e8f3", "#ece8f7"], 80) },
+  { name: "Moss", blurb: "Lime into teal, like a terminal at dawn.",
+    dark: dk("#b5e26a", "#3fd6b4", "#0d1a0b", [12, 19, 16], ["#0d140e", "#070a08", "#0a1413"], 50), light: lt("#557f16", "#097c66", [250, 253, 250], ["#eef5ea", "#e3ecdf", "#e3f1ee"], 80) },
+  { name: "Graphite", blurb: "No hue at all: silver into steel, for a quiet bar.",
+    dark: dk("#cbd1dc", "#8f98ab", "#0b0d12", [16, 16, 19], ["#111317", "#08090b", "#0e0f12"], 60), light: lt("#1a1d24", "#5a6272", [250, 250, 251], ["#f2f3f5", "#e6e8ec", "#eceef1"], 70) },
+];
+const PALETTE_VARS = ["c1", "c2", "on", "warn", "bad", "surface", "tip", "b1", "b2", "b3"];
+function paletteVars(el, p) {
+  for (const k of PALETTE_VARS) { el.style.setProperty(`--pd-${k}`, p.dark[k]); el.style.setProperty(`--pl-${k}`, p.light[k]); }
+  el.style.setProperty("--pd-focus", String(p.dark.focus / 100));
+  el.style.setProperty("--pl-focus", String(p.light.focus / 100));
+}
+/* WCAG contrast, with the translucent surface composited over the wallpaper base */
+const hex = h => { h = h.replace("#", ""); if (h.length === 3) h = [...h].map(c => c + c).join(""); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+const rgba = s => { const m = s.match(/rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)/); return m ? { c: [+m[1], +m[2], +m[3]], a: +m[4] / 100 } : { c: hex(s), a: 1 }; };
+const lum = c => c.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const over = (fg, a, bg) => fg.map((v, i) => Math.round(v * a + bg[i] * (1 - a)));
+function measure(look, dark) {
+  const s = rgba(look.surface);
+  const surfs = [look.b1, look.b2, look.b3].map(b => over(s.c, s.a, hex(b)));
+  const worst = c => Math.min(...surfs.map(sf => ratio(hex(c), sf)));
+  return { num: [ratio(hex(look.on), hex(look.c1)), ratio(hex(look.on), hex(look.c2))], warn: worst(look.warn), bad: worst(look.bad), ink: worst(dark ? "#eef1f8" : "#12151e") };
+}
+
+/* ---------- Sample data ---------- */
+const APPS = {
+  term: { name: "Ghostty", tone: "#1f2a3a", glyph: '<path d="M7.5 9l3 3-3 3M12.5 15.5h4"/>' },
+  code: { name: "Zed", tone: "#2b3355", glyph: '<path d="M9.5 8l-3.5 4 3.5 4M14.5 8l3.5 4-3.5 4"/>' },
+  web: { name: "Arc", tone: "#173f4e", glyph: '<circle cx="12" cy="12" r="5.5"/><path d="M6.5 12h11M12 6.5c-2.2 3.3-2.2 7.7 0 11M12 6.5c2.2 3.3 2.2 7.7 0 11"/>' },
+  notes: { name: "Notes", tone: "#4a3d16", glyph: '<path d="M8 8.5h8M8 12h8M8 15.5h5"/>' },
+};
+const appIcon = kind => { const a = APPS[kind]; return `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5.5" fill="${a ? a.tone : "#2a2f3c"}" stroke="rgb(255 255 255 / 20%)"/><g fill="none" stroke="#eaf6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${a ? a.glyph : '<path d="M8 12h8"/>'}</g></svg>`; };
+const ACCOUNTS = () => [
+  { id: "claude-personal", provider: "claude", name: "Claude · Personal", left: 58, pace: 0.7, limit: "5-hour session", reset: "2 h 10 min", state: "" },
+  { id: "codex-work", provider: "codex", name: "Codex · Work", left: 81, pace: 0.55, limit: "Weekly", reset: "5 d 2 h", state: "" },
+  { id: "copilot-personal", provider: "copilot", name: "Copilot · Personal", left: 94, pace: 0.42, limit: "Premium interactions", reset: "17 d", state: "" },
+  { id: "antigravity-personal", provider: "antigravity", name: "Antigravity · Personal", left: 76, pace: 0.5, limit: "Claude Sonnet", reset: "3 h 12 min", state: "stale" },
+];
+const WORKSPACES = () => [
+  { n: 1, name: "1", apps: ["code", "term"] }, { n: 2, name: "2", apps: ["web", "code", "term"] }, { n: 3, name: "3", apps: [] },
+  { n: 4, name: "4", apps: ["web"], elsewhere: true }, { n: 5, name: "5", apps: [] }, { n: 6, name: "Mail", apps: ["notes"] },
+];
+const TWELVE = () => [...WORKSPACES(), ...[7, 8, 9, 10, 11, 12].map(n => ({ n, name: String(n), apps: n % 2 ? ["term"] : [] }))];
+const LIVE = () => ({
+  battery: { level: 82, charging: false, plugged: false, present: true }, volume: { level: 45, muted: false, output: true },
+  cpu: { load: 18 }, mem: { used: 54, pressure: "normal" }, cup: true, ai: ACCOUNTS(), error: null, managed: true, ws: WORKSPACES(), layouts: {},
+});
+let stored = {};
+try { stored = JSON.parse(localStorage.getItem("halo-v2") || "{}"); } catch {}
+const S = Object.assign({ display: "macbook", appearance: matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark", rim: "once", aiMode: "provider", palette: "Halo", current: 2 }, stored, LIVE());
+const save = () => { try { localStorage.setItem("halo-v2", JSON.stringify({ display: S.display, appearance: S.appearance, rim: S.rim, aiMode: S.aiMode, palette: S.palette })); } catch {} };
+const wsLabel = w => (/^\d+$/.test(w.name) ? w.name : String(w.n));
+const wsTitle = w => `Workspace ${w.name}`;
+
+/* ---------- Icons: each returns { key, svg|html, tone, sev, cls, hidden, label, title, line, more, acts } ---------- */
+const svg = (inner, extra = "") => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}>${inner}<circle class="alert" cx="19.6" cy="4.4" r="3.4"/></svg>`;
+
+function battery(b) {
+  if (!b || b.present === false) return { hidden: true, key: "none", svg: svg(""), label: "No battery", title: "Battery", line: "No battery" };
+  const l = b.level, power = b.charging || b.plugged;
+  const cells = l >= 88 ? 4 : l >= 63 ? 3 : l >= 38 ? 2 : l >= 5 ? 1 : 0;
+  const low = !power && l <= 20;
+  const state = b.charging ? "charging" : b.plugged ? (l >= 98 ? "full" : "connected") : "battery";
+  const cellsSvg = [0, 1, 2, 3].map(i => `<rect class="cell ${i < cells ? "on" : ""}" x="${4.5 + i * 3.4}" y="9.2" width="2.4" height="5.6" rx="0.7"/>`).join("");
+  const hours = (l / 100 * 6.5).toFixed(1).replace(".0", "");
+  const words = { charging: `Charging, full in ${Math.max(5, Math.round((100 - l) * 1.4))} min`, connected: "Plugged in, not charging", full: "Full, on power", battery: low ? `Low battery · about ${hours} h left` : `About ${hours} h left` }[state];
+  return {
+    key: `b${cells}${state}${low}`, tone: power ? "tone-power" : low ? "tone-bad" : "", sev: low ? "sev-bad" : "", cls: b.charging ? "is-charging" : "",
+    svg: svg(`<rect class="ico-line" x="2.5" y="7" width="16.6" height="10" rx="2.8"/><rect x="19.9" y="10" width="2.2" height="4" rx="0.8" fill="currentColor"/>${cellsSvg}<path class="bolt ${b.charging ? "on" : ""}" d="M12.2 4.4 7.6 12.6h3.5l-1.1 7 4.8-8.6h-3.6z"/><g class="plug ${state === "connected" || state === "full" ? "on" : ""}"><path class="under" d="M9.4 7.6v2.6M13 7.6v2.6M7.9 10.4h6.6v1.7a3.3 3.3 0 0 1-6.6 0zM11.2 15.4v2.2"/><path class="over" d="M9.4 7.6v2.6M13 7.6v2.6M7.9 10.4h6.6v1.7a3.3 3.3 0 0 1-6.6 0zM11.2 15.4v2.2"/></g>`),
+    label: `Battery ${l}%, ${words}`, title: "Battery", line: state === "full" ? "Full · on power" : `<span class="num">${l}%</span> · ${words}`,
+    more: [power ? "Power adapter connected" : "On battery since 08:12", "Health: Normal · 312 cycles"],
+  };
+}
+function volume(v) {
+  const spk = `<path d="M3.8 9.4h3.1l4.6-4v13.2l-4.6-4H3.8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>`;
+  const W = ["M14.6 9.8a3.1 3.1 0 0 1 0 4.4", "M17 7.6a6.3 6.3 0 0 1 0 8.8", "M19.4 5.4a9.5 9.5 0 0 1 0 13.2"];
+  const parts = (waves, x, dash, body = spk) => `${body}${W.map((d, i) => `<path class="ico-line wave ${i < waves ? "on" : ""}" d="${d}"/>`).join("")}<path class="ico-line mute-x ${x ? "on" : ""}" d="M15.6 9.2l5.6 5.6m0-5.6-5.6 5.6"/><path class="ico-line vdash ${dash ? "on" : ""}" d="M15.8 12h5.4"/>`;
+  if (!v || v.output === false) return { key: "vnone", tone: "tone-muted", svg: svg(parts(0, false, false, `<path class="ico-thin dashed" d="M3.8 9.4h3.1l4.6-4v13.2l-4.6-4H3.8z"/>`)), label: "No sound output", title: "Sound", line: "No sound output", more: ["Connect speakers or headphones"] };
+  if (v.level == null) return { key: "vna", tone: "", svg: svg(parts(0, false, true)), label: "Volume level unavailable", title: "Sound", line: "Level unavailable · MacBook Pro Speakers", more: ["The output does not report its level"], acts: [["mute", "Mute"]] };
+  const waves = v.muted || v.level === 0 ? 0 : v.level < 34 ? 1 : v.level < 67 ? 2 : 3;
+  return {
+    key: `v${waves}${v.muted}`, tone: v.muted ? "tone-muted" : "",
+    svg: svg(parts(waves, v.muted, false)),
+    label: v.muted ? `Volume muted, level ${v.level}%` : `Volume ${v.level}%`,
+    title: "Sound", line: v.muted ? `Muted · level <span class="num">${v.level}%</span>` : `<span class="num">${v.level}%</span> · MacBook Pro Speakers`,
+    more: ["Output: MacBook Pro Speakers"], acts: [["mute", v.muted ? "Unmute" : "Mute"]],
+  };
+}
+function cpu(c) {
+  const pins = `<path class="ico-line" d="M9.5 2.6v2.6M14.5 2.6v2.6M9.5 18.8v2.6M14.5 18.8v2.6M2.6 9.5h2.6M2.6 14.5h2.6M18.8 9.5h2.6M18.8 14.5h2.6"/>`;
+  if (c.load == null) return { key: "cna", tone: "tone-muted", svg: svg(`<rect class="ico-line dashed" x="5.5" y="5.5" width="13" height="13" rx="2.8"/>${pins}<rect class="ico-thin" x="8.8" y="8.8" width="6.4" height="6.4" rx="1.2"/><rect class="core" x="8.8" y="15.2" width="6.4" height="0"/>`), label: "CPU: no reading", title: "CPU", line: "No reading · —", more: ["Measuring… a reading expires after 4 s"] };
+  const l = c.load, b = l < 30 ? 0 : l < 70 ? 1 : l < 90 ? 2 : 3;
+  const y = [15.2, 12, 8.8, 8.8][b], h = [0, 3.2, 6.4, 6.4][b];
+  const word = ["Normal load", "Normal load", "High load", "Very high load"][b];
+  return {
+    key: `c${b}`, tone: ["", "", "tone-warn", "tone-bad"][b], sev: b === 3 ? "sev-bad" : "",
+    svg: svg(`<rect class="ico-line" x="5.5" y="5.5" width="13" height="13" rx="2.8"/>${pins}<rect class="ico-thin" x="8.8" y="8.8" width="6.4" height="6.4" rx="1.2"/><rect class="core" x="8.8" y="${y}" width="6.4" height="${h}"/>`),
+    label: `CPU ${l}%, ${word}`, title: "CPU", line: `<span class="num">${l}%</span> · ${word}`,
+    more: ["10 cores · 4 performance · 6 efficiency", "Busiest: Code Helper 12.4%"],
+  };
+}
+function memory(m) {
+  const body = (dash = "") => `<rect class="ico-line ${dash}" x="2.8" y="6.4" width="18.4" height="9.2" rx="1.8"/><path class="ico-line" d="M6 15.6v2.6M9.4 15.6v2.6M12.8 15.6v2.6M16.2 15.6v2.6"/>`;
+  if (m.used == null) return { key: "mna", tone: "tone-muted", svg: svg(`${body("dashed")}${[0, 1, 2].map(i => `<rect class="die" x="${5.4 + i * 4.8}" y="8.9" width="3.6" height="3.8" rx="0.6"/>`).join("")}`), label: "Memory: no reading", title: "Memory", line: "No reading · —", more: [] };
+  const lit = m.used < 40 ? 1 : m.used < 75 ? 2 : 3;
+  const tone = m.pressure === "critical" ? "tone-bad" : m.pressure === "warning" ? "tone-warn" : "";
+  const word = { normal: "Normal pressure", warning: "Pressure warning", critical: "Critical pressure", unavailable: "Pressure unavailable", none: "" }[m.pressure || "none"];
+  return {
+    key: `m${lit}${m.pressure}`, tone, sev: m.pressure === "critical" ? "sev-bad" : "",
+    svg: svg(`${body()}${[0, 1, 2].map(i => `<rect class="die ${i < lit ? "on" : ""}" x="${5.4 + i * 4.8}" y="8.9" width="3.6" height="3.8" rx="0.6"/>`).join("")}`),
+    label: `Memory ${m.used}% used${word ? ", " + word : ""}`, title: "Memory", line: `<span class="num">${m.used}%</span> used${word ? " · " + word : ""}`,
+    more: [`${(m.used / 100 * 16).toFixed(1)} of 16 GB · swap 0.4 GB`, "Busiest: Arc 2.1 GB"],
+  };
+}
+const cup = () => ({
+  key: "cup", tone: "",
+  svg: svg(`<path class="ico-line" d="M5 10h11v4.6a4.4 4.4 0 0 1-4.4 4.4h-2.2A4.4 4.4 0 0 1 5 14.6z"/><path class="ico-line" d="M16 11.4h1.4a2.3 2.3 0 0 1 0 4.6H16"/><path class="ico-line" d="M8.6 3.4c-.9 1.1.9 1.9 0 3.2M12.4 3.4c-.9 1.1.9 1.9 0 3.2" style="stroke:var(--h-awake)"/>`),
+  label: "Display is kept awake. Click to let it sleep.", title: "Display awake", line: "Display is kept awake", more: [], hint: "Click to let the display sleep",
+});
+const GLYPH = {
+  claude: `<path d="M12 7.2v9.6M7.2 12h9.6M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8"/>`,
+  codex: `<path d="M12 7.3l4.1 2.35v4.7L12 16.7l-4.1-2.35v-4.7z"/>`,
+  copilot: `<circle cx="9.3" cy="12.6" r="1.9"/><circle cx="14.7" cy="12.6" r="1.9"/><path d="M7.4 9.4c1.4-1.5 7.8-1.5 9.2 0"/>`,
+  antigravity: `<path d="M12 7.4l4.4 8.2H7.6z"/>`,
+  pause: `<path d="M10 9v6M14 9v6"/>`,
+  refresh: `<path d="M16.2 10a4.6 4.6 0 1 0 .3 3.4"/><path d="M16.6 6.8v3.4h-3.4"/>`,
+  error: `<path d="M12 8v4.6"/><circle class="solid" cx="12" cy="15.6" r="1.1"/>`,
+};
+function paceNote(a) {
+  const behind = Math.round(a.pace * 100 - a.left);
+  return behind > 0 ? `${behind}% behind pace` : "On pace or ahead";
+}
+function ring(a) {
+  if (!a) return { key: "ai-none", html: "AI —", tone: "", label: "AI usage: no reading", title: "AI usage", line: "No reading yet", more: ["Nimble checks again at the next interval"] };
+  const st = a.state || "";
+  const hasArc = a.left != null && !["signin", "none"].includes(st);
+  const left = a.left ?? 0;
+  const r = 8, C = 2 * Math.PI * r;
+  const tone = ["signin", "none", "waiting", "error"].includes(st) ? "tone-muted" : left < 10 ? "tone-bad" : left < 30 ? "tone-warn" : "";
+  const sev = st === "signin" || (hasArc && left === 0 && !st) ? "sev-bad" : "";
+  const glyph = st === "waiting" ? GLYPH.pause : st === "checking" ? GLYPH.refresh : st === "error" ? GLYPH.error : (GLYPH[a.provider] || `<text x="12" y="15.4" text-anchor="middle" font-size="9" font-weight="700" fill="currentColor" stroke="none">${(a.provider || "?")[0].toUpperCase()}</text>`);
+  const ang = (a.pace ?? 0) * 2 * Math.PI, px = 12 + 11 * Math.sin(ang), py = 12 - 11 * Math.cos(ang);
+  const arcLen = hasArc && left > 0 ? (left / 100 * C).toFixed(2) : 0;
+  const info = {
+    "": [`<span class="num">${left}%</span> left · ${a.limit} · resets in ${a.reset}`, [paceNote(a), "Checked 2 min ago"]],
+    stale: [`<span class="num">${left}%</span> left · last checked 22 min ago`, [`${a.limit} · resets in ${a.reset}`]],
+    waiting: ["Waiting · next check at 10:52", ["Claude is limiting usage checks, so Nimble is waiting.", `Last reading: ${left}% left`]],
+    signin: ["Needs sign-in", ["Sign in again from the AI usage panel"]],
+    checking: ["Checking…", [`Last reading: ${left}% left`]],
+    error: ["Last check failed", ["Nimble tries again at the next check", `Last reading: ${left}% left`]],
+    none: ["No reading yet", ["Nimble checks at the next interval"]],
+  }[st];
+  const status = { "": "", stale: ", stale", waiting: ", waiting to check again", signin: ", needs sign-in", checking: ", checking", error: ", last check failed", none: ", no reading" }[st];
+  return {
+    key: `a${a.id}${tone}${st}${left === 0}`, tone, sev, cls: st === "stale" ? "is-stale" : "",
+    svg: svg(`<g class="ring"><circle class="track ${["stale", "signin", "none"].includes(st) ? "dash" : ""}" cx="12" cy="12" r="${r}"/><circle class="arc ${left > 0 ? "" : "flat"} ${["waiting", "error", "checking"].includes(st) ? "faded" : ""}" cx="12" cy="12" r="${r}" stroke-dasharray="${arcLen} ${C.toFixed(2)}" transform="rotate(-90 12 12)"/>${hasArc && a.pace != null ? `<circle class="pip" cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="1.4"/>` : ""}<g class="glyph ${["signin", "none"].includes(st) ? "dim" : ""}">${glyph}</g></g>`),
+    label: `${a.name}, ${a.limit}: ${hasArc ? `${left}% left` : "no balance"}${status}`,
+    title: a.name, line: info[0], more: info[1], acts: [["refresh", "Refresh"]],
+  };
+}
+const errIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" style="width:17px;height:17px"><path class="ico-line" d="M12 4.2 2.9 19.5h18.2z"/><path class="ico-line" d="M12 10v4.2"/><circle cx="12" cy="16.9" r="1" fill="currentColor"/></svg>`;
+const tilesOff = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="ico-line" x="4" y="4" width="7" height="7" rx="1.6"/><rect class="ico-line" x="13" y="4" width="7" height="7" rx="1.6"/><rect class="ico-line" x="4" y="13" width="7" height="7" rx="1.6"/><path class="ico-line" d="M3 21 21 3"/></svg>`;
+const OFF_TEXT = "Window management is off. Turn it on from Workspaces in Nimble.";
+
+function lowest(ai) {
+  const c = ai.filter(a => a.left != null && !["signin", "none"].includes(a.state));
+  return c.reduce((lo, a) => (lo && lo.left <= a.left ? lo : a), null);
+}
+function clockText(d = new Date()) { return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+function weekNo(d) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)); return Math.ceil(((t - y) / 864e5 + 1) / 7); }
+
+/* Up to 10 slots: with more, 9 (current, then showing elsewhere, then the rest) in display order, plus +N */
+function visibleWs() {
+  const all = S.ws;
+  if (all.length <= 10) return { list: all, more: 0 };
+  const pick = new Set([S.current]);
+  for (const w of all) if (pick.size < 9 && w.elsewhere) pick.add(w.n);
+  for (const w of all) if (pick.size < 9) pick.add(w.n);
+  return { list: all.filter(w => pick.has(w.n)), more: all.length - 9 };
+}
+function layoutRects(n, W, H, top, g = 18, gi = 10) {
+  const x = g, y = top, ww = W - 2 * g, hh = H - top - g;
+  if (n === 0) return [];
+  if (n === 1) return [[x, y, ww, hh]];
+  if (n === 2) return [[x, y, ww * 0.58 - gi / 2, hh], [x + ww * 0.58 + gi / 2, y, ww * 0.42 - gi / 2, hh]];
+  return [[x, y, ww * 0.55 - gi / 2, hh], [x + ww * 0.55 + gi / 2, y, ww * 0.45 - gi / 2, hh * 0.6 - gi / 2], [x + ww * 0.55 + gi / 2, y + hh * 0.6 + gi / 2, ww * 0.45 - gi / 2, hh * 0.4 - gi / 2]];
+}
+
+/* ---------- Bar ---------- */
+class Bar {
+  constructor(root, { desk = false } = {}) { this.root = root; this.desk = desk; this.keys = {}; }
+  clusters() {
+    const ai = S.aiMode === "lowest" ? [{ id: "ai-lowest", kind: "ai" }] : S.ai.map(a => ({ id: "ai-" + a.id, kind: "ai", acc: a.id }));
+    return {
+      left: [[{ id: "app", kind: "app" }, { id: "err", kind: "err" }], ai],
+      right: [[{ id: "cpu", kind: "cpu" }, { id: "mem", kind: "mem" }], [{ id: "cup", kind: "cup" }, { id: "bat", kind: "bat" }, { id: "vol", kind: "vol" }], [{ id: "clock", kind: "clock" }]],
+    };
+  }
+  defs() { const c = this.clusters(); return [...c.left.flat(), ...c.right.flat()]; }
+  info(def) {
+    const w = S.ws.find(x => x.n === S.current);
+    switch (def.kind) {
+      case "app": {
+        const kind = w && w.apps[0];
+        if (!kind || !S.managed) return { hidden: true, key: "app-none", html: "", label: "No front app" };
+        const a = APPS[kind];
+        return { key: "app" + kind, html: appIcon(kind), label: `Front app: ${a.name}`, title: a.name, line: `Front app · ${w.apps.length} window${w.apps.length > 1 ? "s" : ""} here`, more: [] };
+      }
+      case "err": {
+        const e = S.error && S.error.ws === S.current ? S.error : null;
+        if (!e) return { hidden: true, key: "err-none", html: "" };
+        return { key: "err" + e.text, html: `${errIcon}<span>${e.text}</span>`, label: e.text + (e.remedy ? " " + e.remedy : ""), title: "Problem", line: e.text, more: e.remedy ? [e.remedy] : [] };
+      }
+      case "ai": return ring(S.aiMode === "lowest" ? lowest(S.ai) : S.ai.find(a => a.id === def.acc));
+      case "cup": return S.cup ? cup() : { hidden: true, key: "cup-off", svg: svg(""), label: "" };
+      case "cpu": return cpu(S.cpu);
+      case "mem": return memory(S.mem);
+      case "vol": return volume(S.volume);
+      case "bat": return battery(S.battery);
+      case "clock": { const d = new Date(); return { key: "clock", html: clockText(d), label: "Clock " + clockText(d), title: d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }), line: `Week ${weekNo(d)}`, more: [] }; }
+    }
+  }
+  modHTML(def) {
+    const cls = { ai: "ai", clock: "clock", err: "err", app: "app" }[def.kind] || "";
+    return `<button class="mod ${cls}" data-id="${def.id}" data-kind="${def.kind}" ${this.desk ? 'tabindex="-1"' : ""}></button>`;
+  }
+  wsGroups() {
+    if (!S.managed) return null;
+    const { list, more } = visibleWs();
+    if (this.notched) { const k = Math.ceil(list.length / 2); return [{ list: list.slice(0, k), more: 0 }, { list: list.slice(k), more }]; }
+    return [{ list, more }];
+  }
+  slotClass(w) { return w.n === S.current ? "current" : w.elsewhere ? "elsewhere" : w.apps.length ? "occ" : "empty"; }
+  slotLabel(w) {
+    const where = w.n === S.current ? "current on this display" : w.elsewhere ? "showing on another display" : w.apps.length ? "on this display" : "empty";
+    return `${wsTitle(w)}, ${where}, ${w.apps.length} window${w.apps.length === 1 ? "" : "s"}`;
+  }
+  wsHTML(g) {
+    const ti = this.desk ? 'tabindex="-1"' : "";
+    return `<div class="ws" role="group" aria-label="Workspaces"><span class="ws-ind" aria-hidden="true"></span>${g.list.map(w =>
+      `<button class="slot ${this.slotClass(w)}" data-n="${w.n}" aria-label="${this.slotLabel(w)}" ${w.n === S.current ? 'aria-current="true"' : ""} ${ti}><i class="dot"></i><b>${wsLabel(w)}</b></button>`).join("")}${g.more ? `<button class="more-n" data-id="more" aria-label="${g.more} more Workspaces" ${ti}>+${g.more}</button>` : ""}</div>`;
+  }
+  render() {
+    const d = DISPLAYS[S.display];
+    this.notched = !!d.notch;
+    const c = this.clusters();
+    const groups = this.wsGroups();
+    const off = `<button class="mod ws-off" data-id="wsoff" data-kind="wsoff" aria-label="${OFF_TEXT}" ${this.desk ? 'tabindex="-1"' : ""}>${tilesOff}</button>`;
+    const cl = list => `<div class="cluster">${list.map(x => this.modHTML(x)).join("")}</div>`;
+    const L = c.left.map(cl).join(""), R = c.right.map(cl).join("");
+    let inner;
+    if (this.notched) {
+      inner = `<span class="shoulder l"></span><span class="shoulder r"></span>
+        <div class="side l">${L}${groups ? this.wsHTML(groups[0]) : off}</div>
+        <div class="notch-gap" style="width:${d.notch}px"></div>
+        <div class="side r">${groups ? this.wsHTML(groups[1]) : ""}${R}</div>`;
+    } else {
+      inner = `<div class="side solo-l">${L}</div>${groups ? this.wsHTML(groups[0]) : off}<div class="side solo-r">${R}</div>`;
+    }
+    this.root.classList.toggle("light", S.appearance === "light");
+    this.root.classList.toggle("rim-loop", S.rim === "loop" && motionOK());
+    this.root.classList.remove("wall-dark", "wall-light");
+    this.root.classList.add(`wall-${S.appearance}`);
+    const notch = this.notched ? `<div class="hw-notch" style="width:${d.notch}px;height:${d.notchH}px"></div>` : "";
+    this.root.innerHTML = `${this.desk ? '<div class="layers"></div>' : ""}${notch}<div class="island-pos" style="top:${this.notched ? 0 : 8}px"><div class="island ${this.notched ? "notched" : ""}">${inner}</div></div>`;
+    this.island = $(".island", this.root);
+    this.keys = {};
+    this.update(false);
+    this.placeIndicators();
+    if (this.desk) this.renderWindows(null);
+  }
+  update(animate = true) {
+    const defs = this.defs();
+    const ids = $$(".mod[data-kind]:not(.ws-off)", this.root).map(m => m.dataset.id);
+    if (ids.join() !== defs.map(d => d.id).join()) { this.render(); return; }
+    for (const def of defs) {
+      const el = $(`.mod[data-id="${def.id}"]`, this.root);
+      const i = this.info(def);
+      el.hidden = !!i.hidden;
+      if (i.label) el.setAttribute("aria-label", i.label);
+      (el.dataset.cls || "").split(" ").filter(Boolean).forEach(c => el.classList.remove(c));
+      const add = [i.tone, i.sev, i.cls].filter(Boolean).join(" ");
+      if (add) el.classList.add(...add.split(" "));
+      el.dataset.cls = add;
+      el.classList.toggle("ai-text", def.kind === "ai" && i.html != null);
+      if (i.html != null) { if (el.dataset.html !== i.html) { el.innerHTML = i.html; el.dataset.html = i.html; } }
+      else { delete el.dataset.html; morph(el, i.svg); }
+      if (animate && this.keys[def.id] && this.keys[def.id] !== i.key && motionOK()) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
+      this.keys[def.id] = i.key;
+    }
+    this.equalize();
+  }
+  equalize() {
+    const sides = $$(".side", this.root);
+    const natural = s => { const kids = [...s.children].filter(c => c.offsetWidth > 0); return kids.reduce((w, c) => w + c.offsetWidth, 0) + 10 * Math.max(0, kids.length - 1); };
+    const w = Math.max(...sides.map(natural));
+    sides.forEach(s => { s.style.width = w + "px"; });
+  }
+  box(slot) { return { l: slot.offsetLeft - 4, w: slot.offsetWidth + 8 }; }
+  placeIndicators() {
+    $$(".ws", this.root).forEach(g => {
+      const ind = $(".ws-ind", g), s = $(`.slot[data-n="${S.current}"]`, g);
+      if (s) { const b = this.box(s); Object.assign(ind.style, { left: b.l + "px", width: b.w + "px", opacity: 1 }); } else ind.style.opacity = 0;
+    });
+  }
+  switchWs(prev, next) {
+    $$(".slot", this.root).forEach(s => {
+      const w = S.ws.find(x => x.n === +s.dataset.n);
+      s.className = `slot ${this.slotClass(w)}`;
+      s.setAttribute("aria-label", this.slotLabel(w));
+      if (w.n === next) s.setAttribute("aria-current", "true"); else s.removeAttribute("aria-current");
+    });
+    $$(".ws", this.root).forEach((g, gi) => {
+      const ind = $(".ws-ind", g), ns = $(`.slot[data-n="${next}"]`, g), ps = $(`.slot[data-n="${prev}"]`, g);
+      ind.getAnimations().forEach(a => a.cancel());
+      if (ns) {
+        const b = this.box(ns);
+        Object.assign(ind.style, { left: b.l + "px", width: b.w + "px", opacity: 1 });
+        if (ps) {
+          const a = this.box(ps), right = b.l > a.l;
+          const mid = right ? { left: a.l + "px", width: (b.l + b.w - a.l) + "px" } : { left: b.l + "px", width: (a.l + a.w - b.l) + "px" };
+          anim(ind, [{ left: a.l + "px", width: a.w + "px", easing: EASE.quint }, { ...mid, offset: 0.42, easing: EASE.over }, { left: b.l + "px", width: b.w + "px" }], { duration: T.pill });
+        } else {
+          const edge = gi > 0 || !this.notched ? 0 : g.offsetWidth;
+          anim(ind, [{ left: edge + "px", width: "0px", opacity: 0, easing: EASE.over }, { left: b.l + "px", width: b.w + "px", opacity: 1 }], { duration: T.notchIn, delay: T.notchInDelay, fill: "backwards" });
+        }
+      } else {
+        ind.style.opacity = 0;
+        if (ps) { const a = this.box(ps), edge = gi === 0 ? g.offsetWidth : 0; anim(ind, [{ left: a.l + "px", width: a.w + "px", opacity: 1, easing: EASE.quint }, { left: edge + "px", width: "0px", opacity: 0 }], { duration: T.notchOut }); }
+      }
+    });
+    if (this.desk) this.renderWindows(prev);
+    this.update(true);
+  }
+  renderWindows(prev) {
+    const host = $(".layers", this.root);
+    const d = DISPLAYS[S.display];
+    const top = (this.notched ? 32 : 8 + 34) + 14;
+    const w = S.ws.find(x => x.n === S.current);
+    const layer = document.createElement("div");
+    layer.className = "layer";
+    const rects = S.managed ? layoutRects(w.apps.length, d.w, d.h, top) : layoutRects(Math.max(1, w.apps.length), d.w, d.h, top);
+    layer.innerHTML = rects.length ? rects.map((r, i) => `<div class="win ${w.apps[i] || "term"} ${i === 0 ? "focus" : ""}" style="left:${r[0]}px;top:${r[1]}px;width:${r[2]}px;height:${r[3]}px"><div class="body"></div></div>`).join("") : `<div class="empty-note">${wsTitle(w)} is empty</div>`;
+    const old = $$(".layer", host);
+    host.appendChild(layer);
+    if (prev == null || !motionOK()) { old.forEach(o => o.remove()); return; }
+    const dir = S.current > prev ? 1 : -1;
+    old.forEach(o => { o.getAnimations().forEach(a => a.finish()); const a = o.animate([{ transform: "none", opacity: 1 }, { transform: `translateX(${-dir * 20}%)`, opacity: 0 }], { duration: T.windows, easing: EASE.quint, fill: "forwards" }); a.onfinish = () => o.remove(); });
+    layer.animate([{ transform: `translateX(${dir * 20}%)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: T.windows, easing: EASE.quint });
+  }
+  entrance() {
+    if (!motionOK()) return;
+    if (this.notched) {
+      const W = this.island.offsetWidth, x = Math.max(0, (W - DISPLAYS.macbook.notch) / 2);
+      this.island.animate([{ clipPath: `inset(0px ${x}px 0px ${x}px round 0px 0px 9px 9px)`, easing: EASE.quint }, { clipPath: "inset(-40px -40px -40px -40px round 0px 0px 14px 14px)" }], { duration: T.entrance });
+    } else {
+      this.island.animate([{ transform: "translateY(-150%)", opacity: 0, easing: EASE.quint }, { transform: "none", opacity: 1 }], { duration: T.entrance });
+    }
+    $$(".cluster > *:not([hidden]), .ws", this.island).forEach((m, i) => m.animate([{ opacity: 0, transform: "scale(0.87)" }, { opacity: 1, transform: "none" }], { duration: T.icon, delay: 60 + i * T.stagger, easing: EASE.quint, fill: "backwards" }));
+  }
+}
+
+/* Keep structure, copy attributes, so CSS transitions run between states. */
+function morph(el, html) {
+  const old = el.firstElementChild;
+  const tpl = document.createElement("template"); tpl.innerHTML = html;
+  const neu = tpl.content.firstElementChild;
+  const same = (a, b) => a && b && a.tagName === b.tagName && a.children.length === b.children.length && [...a.children].every((c, i) => same(c, b.children[i]));
+  if (!same(old, neu)) { el.replaceChildren(neu); return; }
+  const copy = (a, b) => {
+    for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+    for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+    [...a.children].forEach((c, i) => copy(c, b.children[i]));
+  };
+  copy(old, neu);
+}
+
+/* ---------- Peek and Overview (one overlay, outside the scroller) ---------- */
+const wrapEl = $("#closeupWrap"), scroller = $("#closeupScroll"), overlay = $("#overlay"), tip = $("#peek"), ovw = $("#overview");
+const P = { anchor: null, pinned: null, showT: 0, hideT: 0, foldT: 0, returnTo: null, ovOpen: false };
+function anchorTop() {
+  const wr = wrapEl.getBoundingClientRect(), sr = close.root.getBoundingClientRect(), pos = close.island.parentElement;
+  return sr.top - wr.top + pos.offsetTop + close.island.offsetHeight + 6;
+}
+function place(box, el) {
+  if (!el || !el.isConnected) return;
+  const wr = wrapEl.getBoundingClientRect(), er = el.getBoundingClientRect();
+  const w = box.offsetWidth;
+  let left = er.left - wr.left + er.width / 2 - w / 2;
+  left = Math.max(8, Math.min(left, wr.width - w - 8));
+  box.style.left = left + "px";
+  box.style.top = anchorTop() + "px";
+  roomFor();
+}
+/* Grow the space under the close-up so an open peek or the Overview never covers the next section. */
+function roomFor() {
+  const open = [tip.classList.contains("on") ? tip : null, P.ovOpen ? ovw : null].filter(Boolean);
+  const need = Math.max(0, ...open.map(b => b.offsetTop + b.offsetHeight + 12 - scroller.offsetHeight));
+  wrapEl.style.paddingBottom = need + "px";
+}
+function peekContent(el) {
+  if (el.classList.contains("slot")) {
+    const w = S.ws.find(x => x.n === +el.dataset.n);
+    const where = w.n === S.current ? "Current on this display" : w.elsewhere ? "Showing on another display" : w.apps.length ? "On this display" : "Empty";
+    return `<strong>${wsTitle(w)}</strong> · ${where} · ${w.apps.length} window${w.apps.length === 1 ? "" : "s"}<div class="more">${w.n === S.current ? "Click for the Workspaces overview" : `Press ⌥${w.n} to switch`}</div>`;
+  }
+  const id = el.dataset.id;
+  if (id === "wsoff") return `<strong>Window management is off.</strong><div class="more">Turn it on from Workspaces in Nimble.</div>`;
+  if (id === "more") return `<strong>${el.textContent.replace("+", "")} more Workspaces</strong><div class="more">Click for the Workspaces overview</div>`;
+  const def = close.defs().find(d => d.id === id);
+  const i = close.info(def);
+  const acts = (i.acts || []).map(([a, t]) => `<button data-act="${a}" data-for="${id}">${t}</button>`).join("");
+  return `<strong>${i.title}</strong> · ${i.line}${(i.more || []).map(m => `<div class="more">${m}</div>`).join("")}${acts ? `<div class="acts">${acts}</div>` : ""}${i.hint ? `<div class="hint">${i.hint}</div>` : ""}<div class="hint">← → next capsule · Esc to close</div>`;
+}
+function showPeek(el, pinned = false) {
+  clearTimeout(P.showT); clearTimeout(P.hideT);
+  $$(".peek", close.root).forEach(x => x.classList.remove("peek"));
+  $$("[aria-describedby='peek']", close.root).forEach(x => x.removeAttribute("aria-describedby"));
+  el.classList.add("peek");
+  el.setAttribute("aria-describedby", "peek");
+  P.anchor = el;
+  P.pinned = pinned ? (el.dataset.id || "slot" + el.dataset.n) : null;
+  tip.innerHTML = peekContent(el);
+  tip.classList.toggle("pinned", pinned);
+  tip.classList.add("on");
+  tip.setAttribute("aria-hidden", "false");
+  place(tip, el);
+}
+function hidePeek(restore = false) {
+  clearTimeout(P.showT); clearTimeout(P.hideT);
+  tip.classList.remove("on", "pinned");
+  tip.setAttribute("aria-hidden", "true");
+  $$(".peek", close.root).forEach(x => x.classList.remove("peek"));
+  if (P.anchor) P.anchor.removeAttribute("aria-describedby");
+  if (restore && P.anchor && P.anchor.isConnected) { P.quiet = true; P.anchor.focus(); P.quiet = false; }
+  P.anchor = null; P.pinned = null;
+  roomFor();
+}
+function refreshPeek() {
+  if (!P.anchor) return;
+  const sel = P.anchor.dataset.id ? `[data-id="${P.anchor.dataset.id}"]` : `.slot[data-n="${P.anchor.dataset.n}"]`;
+  const el = $(sel, close.root);
+  if (!el || el.hidden) { hidePeek(); return; }
+  showPeek(el, !!P.pinned);
+}
+function hoverIn(el) {
+  if (P.pinned || P.ovOpen) return;
+  clearTimeout(P.hideT); clearTimeout(P.showT);
+  P.showT = setTimeout(() => showPeek(el), tip.classList.contains("on") ? T.peekHandoff : T.peekDelay);
+}
+function hoverOut() {
+  clearTimeout(P.showT);
+  if (P.pinned) return;
+  P.hideT = setTimeout(() => hidePeek(), T.peekGrace);
+}
+tip.addEventListener("pointerenter", () => clearTimeout(P.hideT));
+tip.addEventListener("pointerleave", hoverOut);
+tip.addEventListener("click", e => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  act(b.dataset.act, b.dataset.for);
+});
+function act(what, id) {
+  if (what === "mute") { S.volume.muted = !S.volume.muted; updateAll(); }
+  if (what === "refresh") {
+    const ids = id === "ai-lowest" ? [lowest(S.ai)?.id].filter(Boolean) : [id.replace("ai-", "")];
+    const accs = S.ai.filter(a => ids.includes(a.id));
+    accs.forEach(a => { a._was = a.state; a.state = "checking"; });
+    updateAll();
+    setTimeout(() => { accs.forEach(a => { a.state = a._was === "stale" || a._was === "error" ? "" : a._was; }); updateAll(); }, 1200);
+  }
+}
+function togglePin(el) {
+  const key = el.dataset.id || "slot" + el.dataset.n;
+  if (P.pinned === key) { hidePeek(true); return; }
+  closeOverview(); showPeek(el, true);
+}
+
+/* Workspaces overview */
+const LAYOUTS = ["Tiles", "Accordion", "Scrolling", "Zones"];
+function overviewHTML() {
+  const cur = S.ws.find(w => w.n === S.current);
+  const L = S.layouts[S.current] || "Tiles";
+  const thumb = w => { const rs = layoutRects(w.apps.length, 160, 76, 6, 6, 4); return rs.map((r, i) => `<i style="left:${r[0]}px;top:${r[1]}px;width:${r[2]}px;height:${r[3]}px;background:${APPS[w.apps[i]].tone}" title="${APPS[w.apps[i]].name}">${APPS[w.apps[i]].name.slice(0, 2)}</i>`).join(""); };
+  const card = w => `<button class="wcard ${w.n === S.current ? "is-current" : ""}" data-n="${w.n}"><span class="thumb">${thumb(w)}</span><b>${wsTitle(w)}</b><span class="meta2"><span>${w.apps.length} window${w.apps.length === 1 ? "" : "s"}</span>${w.n === S.current ? '<span class="badge">Current</span>' : w.elsewhere ? '<span class="badge">Showing</span>' : !w.apps.length ? '<span class="badge">Empty</span>' : ""}<kbd>⌥${w.n}</kbd></span></button>`;
+  const here = S.ws.filter(w => !w.elsewhere), there = S.ws.filter(w => w.elsewhere);
+  const thisName = DISPLAYS[S.display].name, otherName = S.display === "macbook" ? DISPLAYS.external.name : DISPLAYS.macbook.name;
+  return `<header><h4>Workspaces overview</h4><button class="x" aria-label="Close the overview">×</button></header>
+    <div class="lay" role="group" aria-label="Layout for ${cur.name}">${LAYOUTS.map(l => `<button class="chip" aria-pressed="${l === L}" data-l="${l}">${l}</button>`).join("")}</div>
+    <div class="status"><span>${wsTitle(cur)} · ${L === "Zones" ? "Zones: Two columns" : L}</span>${L !== "Tiles" ? '<button data-l="default">Use default layout</button>' : ""}</div>
+    <h5>${thisName}</h5><div class="row">${here.map(card).join("")}</div>
+    ${there.length ? `<h5>${otherName}</h5><div class="row">${there.map(card).join("")}</div>` : ""}`;
+}
+function openOverview(anchor, focusLayout = false) {
+  if (!S.managed) return;
+  hidePeek();
+  P.returnTo = anchor || document.activeElement;
+  ovw.innerHTML = overviewHTML();
+  ovw.hidden = false;
+  P.ovOpen = true;
+  place(ovw, anchor || $(".ws", close.root) || close.island);
+  anim(ovw, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 160, easing: EASE.quint });
+  const f = focusLayout ? $(".lay [aria-pressed='true']", ovw) : $(".wcard.is-current", ovw);
+  f && f.focus({ preventScroll: true });
+}
+function closeOverview(restore = false) {
+  if (!P.ovOpen) return;
+  ovw.hidden = true; P.ovOpen = false; roomFor();
+  if (restore && P.returnTo && P.returnTo.isConnected) { P.quiet = true; P.returnTo.focus({ preventScroll: true }); P.quiet = false; }
+}
+ovw.addEventListener("click", e => {
+  if (e.target.closest(".x")) { closeOverview(true); return; }
+  const l = e.target.closest("[data-l]");
+  if (l) { if (l.dataset.l === "default") delete S.layouts[S.current]; else S.layouts[S.current] = l.dataset.l; ovw.innerHTML = overviewHTML(); const f = $(`[data-l="${S.layouts[S.current] || "Tiles"}"]`, ovw); f && f.focus(); return; }
+  const c = e.target.closest(".wcard");
+  if (c) { closeOverview(); setCurrent(+c.dataset.n); }
+});
+ovw.addEventListener("keydown", e => {
+  const items = $$(".lay button, .wcard", ovw);
+  const i = items.indexOf(document.activeElement);
+  if (i < 0) return;
+  if (["ArrowRight", "ArrowDown"].includes(e.key)) { items[Math.min(items.length - 1, i + 1)].focus(); e.preventDefault(); }
+  if (["ArrowLeft", "ArrowUp"].includes(e.key)) { items[Math.max(0, i - 1)].focus(); e.preventDefault(); }
+});
+
+/* ---------- Wiring ---------- */
+const deskRoot = $("#desk"), frame = $("#frame");
+const desk = new Bar(deskRoot, { desk: true });
+const close = new Bar($("#closeup"));
+const bars = [desk, close];
+let recentre = true;
+
+function fit() {
+  const d = DISPLAYS[S.display];
+  frame.style.aspectRatio = `${d.w} / ${d.h}`;
+  Object.assign(deskRoot.style, { width: d.w + "px", height: d.h + "px", transform: `scale(${frame.clientWidth / d.w})` });
+  const stage = $("#closeup");
+  stage.style.width = Math.max(scroller.clientWidth, close.island.offsetWidth + 80) + "px";
+  if (recentre) { scroller.scrollLeft = (stage.offsetWidth - scroller.clientWidth) / 2; recentre = false; }
+  if (P.anchor) place(tip, P.anchor);
+}
+function renderAll() {
+  hidePeek(); closeOverview();
+  overlay.classList.toggle("light", S.appearance === "light");
+  bars.forEach(b => b.render());
+  fit(); syncControls(); bindClose();
+}
+function updateAll() { bars.forEach(b => b.update(true)); fit(); refreshPeek(); }
+function turnRim() {
+  if (S.rim !== "once" || !motionOK()) return;
+  [desk.root, close.root, overlay].forEach(h => { h._rim && h._rim.cancel(); h._rim = h.animate([{ "--rim-angle": "45deg" }, { "--rim-angle": "405deg" }], { duration: T.rim, easing: EASE.quint }); });
+}
+function setCurrent(n) {
+  if (n === S.current || !S.managed || !S.ws.find(w => w.n === n)) return;
+  const prev = S.current; S.current = n;
+  if (S.error && S.error.ws !== n) S.error = null;
+  if (S.ws.length > 10) { renderAll(); return; }
+  bars.forEach(b => b.switchWs(prev, n));
+  fit();
+  if (P.anchor) refreshPeek();
+  turnRim();
+}
+function syncControls() {
+  $$(".seg").forEach(seg => $$("button", seg).forEach(b => b.setAttribute("aria-pressed", String(S[seg.dataset.key] === b.dataset.v))));
+}
+$$(".seg").forEach(seg => seg.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  S[seg.dataset.key] = b.dataset.v; save();
+  if (seg.dataset.key === "display") recentre = true;
+  renderAll();
+  if (seg.dataset.key === "display") bars.forEach(x => x.entrance());
+  renderSheet();
+}));
+$("#replay").onclick = () => bars.forEach(b => b.entrance());
+$("#reset").onclick = () => { stopTour(); const cur = S.current; Object.assign(S, LIVE()); S.current = S.ws.find(w => w.n === cur) ? cur : 2; renderAll(); say(""); };
+addEventListener("resize", fit);
+new ResizeObserver(fit).observe(frame);
+scroller.addEventListener("scroll", () => { if (P.anchor) place(tip, P.anchor); if (P.ovOpen) place(ovw, $(".ws", close.root) || close.island); }, { passive: true });
+setInterval(() => { const c = $('.mod[data-id="clock"]', close.root); if (c && c.textContent !== clockText()) bars.forEach(b => b.update(false)); }, 15000);
+const say = html => { $("#caption").innerHTML = html; };
+
+function activate(el, fromDesk = false) {
+  if (!el) return;
+  if (el.classList.contains("slot")) {
+    const n = +el.dataset.n;
+    if (n === S.current) openOverview($(`.slot[data-n="${n}"]`, close.root)); else setCurrent(n);
+    return;
+  }
+  const id = el.dataset.id, target = $(`[data-id="${id}"]`, close.root);
+  if (id === "more") { openOverview(target); return; }
+  if (id === "app") { if (fromDesk) showPeek(target, true); return; }
+  if (id === "cup") { S.cup = false; updateAll(); hidePeek(); say("<b>Display awake turned off</b> · the display can sleep again"); return; }
+  togglePin(target);
+}
+function bindClose() {
+  close.root.onclick = e => { const el = e.target.closest(".slot, .mod, .more-n"); if (el) activate(el); };
+  deskRoot.onclick = e => { const el = e.target.closest(".slot, .mod, .more-n"); if (el) activate(el, true); };
+  $$(".mod, .slot, .more-n", close.root).forEach(el => {
+    el.onpointerenter = () => hoverIn(el);
+    el.onpointerleave = hoverOut;
+    el.onfocus = () => { if (!P.pinned && !P.ovOpen && !P.quiet) showPeek(el); };
+    el.onblur = () => { if (!P.pinned) hoverOut(); };
+  });
+}
+document.addEventListener("pointerdown", e => {
+  if (P.ovOpen && !ovw.contains(e.target) && !e.target.closest(".slot, .more-n")) closeOverview();
+  if (P.pinned && !tip.contains(e.target) && !e.target.closest("#closeup .mod, #closeup .slot, #desk .mod, #desk .slot")) hidePeek();
+});
+const SHORT = { KeyA: () => $('.mod[data-kind="ai"]:not([hidden])', close.root), KeyB: () => $('[data-id="bat"]', close.root), KeyP: () => $('[data-id="cpu"]', close.root), KeyM: () => $('[data-id="mem"]', close.root), KeyS: () => $('[data-id="vol"]', close.root), KeyD: () => $('[data-id="clock"]', close.root) };
+addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("input, textarea")) return;
+  if (e.key === "Escape") { if (P.ovOpen) closeOverview(true); else if (P.anchor) hidePeek(true); return; }
+  if (e.altKey && !e.metaKey && !e.ctrlKey) {
+    if (e.code === "KeyW") { e.preventDefault(); if (P.ovOpen) closeOverview(true); else openOverview($(`.slot[data-n="${S.current}"]`, close.root), true); return; }
+    const f = SHORT[e.code]; const el = f && f();
+    if (el && !el.hidden) { e.preventDefault(); el.focus({ preventScroll: true }); togglePin(el); }
+    if (/^Digit[1-9]$/.test(e.code)) { e.preventDefault(); setCurrent(+e.code.slice(5)); }
+    return;
+  }
+  if (P.pinned && ["ArrowLeft", "ArrowRight"].includes(e.key) && !P.ovOpen) {
+    const list = $$(".mod:not([hidden]):not(.app), .slot, .more-n", close.root);
+    const i = list.indexOf(P.anchor);
+    const next = list[(i + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length];
+    e.preventDefault(); next.focus({ preventScroll: true }); showPeek(next, true); return;
+  }
+  if (!e.metaKey && !e.ctrlKey && /^[1-6]$/.test(e.key) && !e.target.closest(".ovw")) setCurrent(+e.key);
+});
+reduce.addEventListener("change", () => { document.getAnimations().forEach(a => a.finish()); renderAll(); });
+
+/* Palette */
+function setPalette(name, turn = true) {
+  const p = PALETTES.find(x => x.name === name) || PALETTES[0];
+  S.palette = p.name; save();
+  paletteVars(document.documentElement, p);
+  $$("#swatches .sw").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.p === p.name)));
+  $$("#paletteCards .pcard").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.p === p.name)));
+  if (turn) turnRim();
+  renderTokens();
+}
+$("#swatches").innerHTML = PALETTES.map(p => `<button class="sw" data-p="${p.name}" aria-label="${p.name} palette" title="${p.name}" style="--a:${p.dark.c1};--b:${p.dark.c2}"></button>`).join("");
+$("#swatches").onclick = e => { const b = e.target.closest(".sw"); if (b) setPalette(b.dataset.p); };
+function miniIsland() {
+  const slots = ["occ", "current", "elsewhere", "empty", "occ"].map((c, i) => `<span class="slot ${c}"><i class="dot"></i><b>${i + 1}</b></span>`).join("");
+  const m = i => `<span class="mod ${i.tone || ""} ${i.sev || ""} ${i.cls || ""}">${i.svg}</span>`;
+  return `<div class="island" aria-hidden="true"><span class="mod ai">${ring(ACCOUNTS()[0]).svg}</span><div class="ws"><span class="ws-ind" style="left:22px;width:30px;opacity:1"></span>${slots}</div><div class="cluster">${m(cpu({ load: 78 }))}${m(volume({ level: 60 }))}${m(battery({ level: 14 }))}<span class="mod clock">10:41</span></div></div>`;
+}
+function renderPaletteCards() {
+  const host = $("#paletteCards");
+  const chip = c => `<span><i style="background:${c}"></i>${c}</span>`;
+  const row = (label, m) => `<span><b>${label}</b> number ${m.num[0].toFixed(1)} / ${m.num[1].toFixed(1)} · warn ${m.warn.toFixed(1)} · bad ${m.bad.toFixed(1)} · ink ${m.ink.toFixed(1)}</span>`;
+  host.innerHTML = PALETTES.map(p => `<div class="pcard" data-p="${p.name}" role="button" tabindex="0" aria-pressed="false" aria-label="Use the ${p.name} palette">
+      <span class="scene halo wall-dark">${miniIsland()}</span>
+      <span class="scene halo light wall-light">${miniIsland()}</span>
+      <div class="meta"><header><h3>${p.name}</h3><span class="use">Focus ${p.dark.focus}% / ${p.light.focus}%</span></header><p>${p.blurb}</p>
+        <div class="hexes">${chip(p.dark.c1)}${chip(p.dark.c2)}${chip(p.light.c1)}${chip(p.light.c2)}</div>
+        <div class="ratios" aria-label="Contrast ratios">${row("Dark ", measure(p.dark, true))}${row("Light", measure(p.light, false))}</div></div>
+    </div>`).join("");
+  $$(".pcard", host).forEach(c => paletteVars(c, PALETTES.find(p => p.name === c.dataset.p)));
+  host.onclick = e => { const c = e.target.closest(".pcard"); if (c) setPalette(c.dataset.p); };
+  host.onkeydown = e => { const c = e.target.closest(".pcard"); if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setPalette(c.dataset.p); } };
+}
+
+/* Play states */
+const claude = () => S.ai.find(a => a.provider === "claude");
+const TOUR = [
+  ["Plugged in", "the bolt drops in and the battery turns the power colour", () => { S.battery = { level: 82, charging: true, plugged: true, present: true }; }],
+  ["Charged", "a plug replaces the bolt once it is full", () => { S.battery = { level: 100, charging: false, plugged: true, present: true }; }],
+  ["Volume up", "the waves appear one by one", () => { S.volume = { level: 88, muted: false, output: true }; }],
+  ["Muted", "the waves give way to a cross", () => { S.volume.muted = true; }],
+  ["Build running", "the CPU core fills and turns amber", () => { S.cpu.load = 78; }],
+  ["Very high load", "the core turns red and gets a badge", () => { S.cpu.load = 96; }],
+  ["Memory pressure", "the dies fill and turn amber", () => { S.mem = { used: 88, pressure: "warning" }; }],
+  ["Claude under 30%", "the ring shortens and turns amber", () => { claude().left = 24; }],
+  ["Claude under 10%", "the ring turns red", () => { claude().left = 7; }],
+  ["Claude limiting checks", "a pause mark; the last balance stays, faded", () => { claude().state = "waiting"; }],
+  ["Switch Workspace", "the pill dives under the notch and out the other side", () => { setCurrent(S.current <= 3 ? 5 : 2); }],
+  ["Unplugged at 12%", "low battery: red with a badge, no blinking", () => { S.battery = { level: 12, charging: false, plugged: false, present: true }; S.cpu.load = 22; S.mem = { used: 54, pressure: "normal" }; }],
+  ["Window management off", "the Workspaces become one icon; the reason shows, then folds", () => { S.managed = false; S.error = { text: "Window management is off.", ws: S.current, remedy: "Turn it on from Workspaces in Nimble." }; renderAll(); foldError(); }, 4200],
+  ["Back to normal", "", () => { const cur = S.current; Object.assign(S, LIVE()); S.current = cur; renderAll(); }],
+];
+let tourT = null, tourI = 0;
+function foldError() { clearTimeout(P.foldT); P.foldT = setTimeout(() => $$('.mod[data-id="err"]').forEach(m => m.classList.add("folded")), T.fold); }
+function stepTour() {
+  const [title, what, fn, hold] = TOUR[tourI];
+  fn(); updateAll();
+  say(`<b>${tourI + 1}/${TOUR.length} ${title}</b>${what ? " · " + what : ""}`);
+  tourI++;
+  if (tourI >= TOUR.length) { stopTour(false); return; }
+  tourT = setTimeout(stepTour, hold || 2300);
+}
+function stopTour(clear = true) { clearTimeout(tourT); tourT = null; tourI = 0; $("#play").textContent = "Play states"; if (clear) say(""); }
+$("#play").onclick = () => {
+  if (tourT) { stopTour(); $("#reset").click(); return; }
+  hidePeek(); $("#play").textContent = "Stop"; stepTour();
+};
+
+/* ---------- State sheet: every example loads into the real-size bar ---------- */
+const ACTS = [];
+function tile(big, one, name, note, fn, wide = false) {
+  ACTS.push(fn);
+  return `<button class="tile ${wide ? "wide" : ""}" data-a="${ACTS.length - 1}" aria-label="Show ${name} in the real-size bar"><span class="stage" aria-hidden="true"><span class="big">${big}</span></span><span class="meta"><span class="t"><b>${name}</b>${one ? `<span class="one" aria-hidden="true">${one}</span>` : ""}</span><span>${note}</span></span></button>`;
+}
+const modBig = (i, extra = "") => `<span class="mod ${extra} ${i.tone || ""} ${i.sev || ""} ${i.cls || ""}">${i.svg}</span>`;
+const modTile = (i, name, note, mutate, id, extra = "", wide = false) => tile(modBig(i, extra), modBig(i, extra), name, note, () => load(mutate, id), wide);
+function load(mutate, id) {
+  stopTour(); closeOverview();
+  mutate(); renderAll();
+  wrapEl.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "center" });
+  setTimeout(() => {
+    const el = typeof id === "function" ? id() : $(`[data-id="${id}"]`, close.root);
+    if (!el || el.hidden) return;
+    const sr = scroller.getBoundingClientRect(), er = el.getBoundingClientRect();
+    scroller.scrollLeft += er.left - sr.left - sr.width / 2 + er.width / 2;
+    if (el.classList.contains("slot") && +el.dataset.n === S.current && el.dataset.overview) openOverview(el); else showPeek(el, true);
+  }, motionOK() ? 450 : 30);
+}
+const fresh = () => { const cur = S.current; Object.assign(S, LIVE()); S.current = cur; };
+const setAcc = (patch, provider = "claude") => () => { fresh(); Object.assign(S.ai.find(a => a.provider === provider), patch); };
+function renderSheet() {
+  ACTS.length = 0;
+  const look = S.appearance === "light" ? "light" : "";
+  const A = ACCOUNTS()[0];
+  const slotOf = n => () => $(`.slot[data-n="${n}"]`, close.root);
+  const groups = [
+    ["Workspaces", [
+      tile(`<span class="slot-demo"><span class="pill">2</span></span>`, "", "Current", "Pill shows the label; click for the Overview", () => load(fresh, () => { const s = slotOf(S.current)(); s && (s.dataset.overview = "1"); return s; })),
+      tile(`<span class="slot-demo"><span class="slot occ"><i class="dot"></i></span></span>`, "", "Occupied", "Solid dot", () => load(fresh, slotOf(1))),
+      tile(`<span class="slot-demo"><span class="slot empty"><i class="dot"></i></span></span>`, "", "Empty", "Hollow ring", () => load(fresh, slotOf(3))),
+      tile(`<span class="slot-demo"><span class="slot elsewhere"><i class="dot"></i></span></span>`, "", "Elsewhere", "Accent square: on another display", () => load(fresh, slotOf(4))),
+      tile(`<span class="slot-demo"><span class="pill">6</span></span>`, "", "Named", "“Mail” shows its position, 6", () => load(() => { fresh(); S.current = 6; }, slotOf(6))),
+      tile(`<span class="slot-demo"><span class="more-n">+3</span></span>`, "", "Overflow", "12 Workspaces: 9 slots and +3", () => load(() => { fresh(); S.ws = TWELVE(); S.current = 12; }, "more")),
+      tile(`<span class="mod tone-muted">${tilesOff}</span>`, "", "Management off", "One icon replaces the slots", () => load(() => { fresh(); S.managed = false; }, "wsoff")),
+    ]],
+    ["Battery", [
+      modTile(battery({ level: 96 }), "On battery", "Four cells", () => { fresh(); S.battery.level = 96; }, "bat"),
+      modTile(battery({ level: 52 }), "Half", "Two cells", () => { fresh(); S.battery.level = 52; }, "bat"),
+      modTile(battery({ level: 74, charging: true, plugged: true }), "Charging", "Power colour and bolt", () => { fresh(); S.battery = { level: 74, charging: true, plugged: true, present: true }; }, "bat"),
+      modTile(battery({ level: 80, plugged: true }), "Plugged in", "Plug, not charging", () => { fresh(); S.battery = { level: 80, charging: false, plugged: true, present: true }; }, "bat"),
+      modTile(battery({ level: 100, plugged: true }), "Full", "Four cells and a plug", () => { fresh(); S.battery = { level: 100, charging: false, plugged: true, present: true }; }, "bat"),
+      modTile(battery({ level: 16 }), "Low", "20% or less: red, badge", () => { fresh(); S.battery.level = 16; }, "bat"),
+      modTile(battery({ level: 0 }), "Empty", "No cells", () => { fresh(); S.battery.level = 0; }, "bat"),
+      tile(`<span class="mod tone-muted" style="font:600 12px var(--f-mono)">—</span>`, "", "No battery", "The capsule is removed", () => load(() => { fresh(); S.battery.present = false; }, "vol")),
+    ]],
+    ["Volume", [
+      modTile(volume({ level: 85 }), "High", "Three waves", () => { fresh(); S.volume.level = 85; }, "vol"),
+      modTile(volume({ level: 50 }), "Medium", "Two waves", () => { fresh(); S.volume.level = 50; }, "vol"),
+      modTile(volume({ level: 20 }), "Low", "One wave", () => { fresh(); S.volume.level = 20; }, "vol"),
+      modTile(volume({ level: 0 }), "Zero", "Speaker only", () => { fresh(); S.volume.level = 0; }, "vol"),
+      modTile(volume({ level: 40, muted: true }), "Muted", "Cross, dimmed", () => { fresh(); S.volume.muted = true; }, "vol"),
+      modTile(volume({ level: null }), "Level unknown", "Dash", () => { fresh(); S.volume.level = null; }, "vol"),
+      modTile(volume({ output: false }), "No output", "Dashed speaker", () => { fresh(); S.volume.output = false; }, "vol"),
+    ]],
+    ["CPU", [
+      modTile(cpu({ load: 12 }), "Idle", "Empty core", () => { fresh(); S.cpu.load = 12; }, "cpu"),
+      modTile(cpu({ load: 45 }), "Normal", "Half-filled core", () => { fresh(); S.cpu.load = 45; }, "cpu"),
+      modTile(cpu({ load: 78 }), "High load", "70% or more: amber, full", () => { fresh(); S.cpu.load = 78; }, "cpu"),
+      modTile(cpu({ load: 95 }), "Very high", "90% or more: red, badge", () => { fresh(); S.cpu.load = 95; }, "cpu"),
+      modTile(cpu({ load: null }), "No reading", "Dashed; reads —", () => { fresh(); S.cpu.load = null; }, "cpu"),
+    ]],
+    ["Memory", [
+      modTile(memory({ used: 30, pressure: "normal" }), "Light use", "One die", () => { fresh(); S.mem = { used: 30, pressure: "normal" }; }, "mem"),
+      modTile(memory({ used: 62, pressure: "normal" }), "Normal", "Two dies", () => { fresh(); S.mem = { used: 62, pressure: "normal" }; }, "mem"),
+      modTile(memory({ used: 86, pressure: "warning" }), "Pressure warning", "Amber", () => { fresh(); S.mem = { used: 86, pressure: "warning" }; }, "mem"),
+      modTile(memory({ used: 94, pressure: "critical" }), "Critical", "Red, badge", () => { fresh(); S.mem = { used: 94, pressure: "critical" }; }, "mem"),
+      modTile(memory({ used: 70, pressure: "unavailable" }), "Pressure unavailable", "macOS; no colour", () => { fresh(); S.mem = { used: 70, pressure: "unavailable" }; }, "mem"),
+      modTile(memory({ used: null }), "No reading", "Dashed", () => { fresh(); S.mem = { used: null }; }, "mem"),
+    ]],
+    ["AI usage", [
+      modTile(ring(A), "Plenty left", "Ring = left; pip outside = even pace", setAcc({}), "ai-claude-personal", "ai"),
+      modTile(ring({ ...A, left: 24 }), "Under 30%", "Amber ring", setAcc({ left: 24 }), "ai-claude-personal", "ai"),
+      modTile(ring({ ...A, left: 7 }), "Under 10%", "Red ring", setAcc({ left: 7 }), "ai-claude-personal", "ai"),
+      modTile(ring({ ...A, left: 0 }), "0% left", "No arc, red badge", setAcc({ left: 0 }), "ai-claude-personal", "ai"),
+      modTile(ring(ACCOUNTS()[3]), "Stale", "Whole item faded, dashed track", setAcc({}, "antigravity"), "ai-antigravity-personal", "ai"),
+      modTile(ring({ ...A, state: "waiting" }), "Waiting (429)", "Pause mark, last balance", setAcc({ state: "waiting" }), "ai-claude-personal", "ai"),
+      modTile(ring({ ...A, state: "checking" }), "Checking…", "Refresh mark", setAcc({ state: "checking" }), "ai-claude-personal", "ai"),
+      modTile(ring({ ...A, state: "error" }), "Check failed", "! mark, last balance", setAcc({ state: "error" }), "ai-claude-personal", "ai"),
+      modTile(ring({ ...A, state: "signin" }), "Needs sign-in", "Dashed, red badge", setAcc({ state: "signin" }), "ai-claude-personal", "ai"),
+      modTile(ring({ ...A, left: null, state: "none" }), "No reading", "Dashed, no arc", setAcc({ left: null, state: "none" }), "ai-claude-personal", "ai"),
+      tile(`${modBig(ring(A), "ai")}${modBig(ring({ ...A, id: "claude-work", name: "Claude · Work", left: 33, pace: 0.4 }), "ai")}`, "", "Two Claude accounts", "Same mark; each has its own ring and name", () => load(() => { fresh(); S.ai.splice(1, 0, { ...ACCOUNTS()[0], id: "claude-work", name: "Claude · Work", left: 33, pace: 0.4, limit: "Weekly", reset: "4 d 6 h" }); S.aiMode = "provider"; }, "ai-claude-work")),
+      modTile(ring(ACCOUNTS()[0]), "Lowest balance", "One ring for the lowest account", () => { fresh(); S.aiMode = "lowest"; }, "ai-lowest", "ai"),
+      tile(`<span class="mod ai-text">AI —</span>`, "", "Lowest, no reading", "No account has a balance", () => load(() => { fresh(); S.aiMode = "lowest"; S.ai.forEach(a => { a.left = null; a.state = "none"; }); }, "ai-lowest")),
+    ]],
+    ["Everything else", [
+      modTile(cup(), "Display awake", "Cup with amber steam; click to stop", () => { fresh(); S.cup = true; }, "cup"),
+      tile(`<span class="mod clock">10:41</span>`, "", "Clock", "System time format; date in the peek", () => load(fresh, "clock")),
+      tile(`<span class="mod">${appIcon("code")}</span>`, `<span class="mod">${appIcon("code")}</span>`, "Front app", "Icon only; hidden on an empty Workspace", () => load(fresh, "app")),
+      tile(`<span class="mod err tone-bad">${errIcon}<span>Window management is off.</span></span>`, "", "Bar error", "Text for 3 s, then the icon; full text in the peek", () => load(() => { fresh(); S.error = { text: "The Workspace bar could not take the keyboard.", ws: S.current }; }, "err"), true),
+    ]],
+  ];
+  $("#sheet").innerHTML = groups.map(([name, tiles]) => `<div class="group"><h3>${name}</h3><div class="tiles">${tiles.join("")}</div></div>`).join("");
+  $$("#sheet .tile .stage, #sheet .tile .one").forEach(s => { s.classList.add("halo", `wall-${S.appearance}`); if (look) s.classList.add("light"); });
+}
+$("#sheet").addEventListener("click", e => { const t = e.target.closest(".tile"); if (t) ACTS[+t.dataset.a](); });
+
+/* ---------- Motion cards (same values as the live bar) ---------- */
+const MOTION = [
+  ["Bar arrives", "layersIn · fade", [0.23, 1, 0.32, 1], `${T.entrance} ms`, `The island drops in and fades; on the MacBook it grows out of the camera housing. Capsules pop in from 87% over ${T.icon} ms, ${T.stagger} ms apart, inside the same ${T.entrance} ms.`, () => close.entrance()],
+  ["Workspace pill", "workspaces · overshoot", [0.05, 0.9, 0.1, 1.05], `${T.pill} ms`, `The leading edge reaches the new slot at 42%, then the trailing edge catches up with a small overshoot. Across the notch: ${T.notchOut} ms out, then ${T.notchIn} ms in from ${T.notchInDelay} ms.`, () => setCurrent(S.current === 2 ? 1 : 2)],
+  ["Windows", "workspaces · slidefade 20%", [0.23, 1, 0.32, 1], `${T.windows} ms`, "Windows slide 20% toward the direction of travel while they fade. Hyprland's example uses a plain fade; the slide is Halo's choice.", () => setCurrent(S.current >= 6 ? 1 : S.current + 1)],
+  ["Rim", "borderangle · once", [0.23, 1, 0.32, 1], `${T.rim} ms`, "The gradient on the island, peek and focused window turns once per switch. Loop is opt-in: it redraws every frame.", () => turnRim()],
+  ["State change", "popin 87%", [0.23, 1, 0.32, 1], `${T.icon} ms`, `A new state pops in from 87% once. Rings change length over ${T.arc} ms. Nothing loops: alerts are a colour and a badge.`, () => { S.volume.muted = !S.volume.muted; updateAll(); }],
+  ["Peek", "layers · fade", [0.23, 1, 0.32, 1], "140 ms", `Opens ${T.peekDelay} ms after the pointer arrives, hands off to the next icon in ${T.peekHandoff} ms, and waits ${T.peekGrace} ms after the pointer leaves so it can reach the peek's buttons.`, () => showPeek($('[data-id="bat"]', close.root), true)],
+];
+function curveSVG([x1, y1, x2, y2]) {
+  const W = 240, H = 64, pad = 8, sx = v => pad + v * (W - 2 * pad), sy = v => H - pad - v * (H - 2 * pad) * 0.8;
+  return `<svg class="curve" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="axis" d="M${sx(0)} ${sy(0)}H${sx(1)}M${sx(0)} ${sy(1)}H${sx(1)}" stroke-dasharray="3 4"/><path class="c" d="M${sx(0)} ${sy(0)}C${sx(x1)} ${sy(y1)} ${sx(x2)} ${sy(y2)} ${sx(1)} ${sy(1)}"/></svg>`;
+}
+$("#motionCards").innerHTML = MOTION.map(([name, hypr, c, dur, text], i) => `<article class="mcard"><header><h3>${name}</h3><button class="btn" data-m="${i}">Play</button></header><div><span class="tag">${hypr}</span> <span class="tag">${dur}</span></div>${curveSVG(c)}<code>cubic-bezier(${c.join(", ")})</code><p>${text}</p></article>`).join("");
+$("#motionCards").onclick = e => { const b = e.target.closest("[data-m]"); if (!b) return; wrapEl.scrollIntoView({ behavior: motionOK() ? "smooth" : "auto", block: "center" }); setTimeout(MOTION[+b.dataset.m][5], motionOK() ? 350 : 0); };
+
+/* ---------- Spec tokens ---------- */
+function renderTokens() {
+  const look = (p, a) => ({
+    surface: p[a].surface, panel: p[a].tip, accent: p[a].c1, accent2: p[a].c2, onAccent: p[a].on,
+    ink: a === "dark" ? "#eef1f8" : "#12151e", inkMuted: a === "dark" ? "rgb(238 241 248 / 68%)" : "rgb(18 21 30 / 68%)",
+    ok: a === "dark" ? "#eef1f8" : "#12151e", warn: p[a].warn, bad: p[a].bad, power: a === "dark" ? "#51d89a" : "#08754d", awake: a === "dark" ? "#ffbf52" : "#915000",
+    segment: a === "dark" ? "rgb(255 255 255 / 6%)" : "rgb(18 21 30 / 5%)", segmentHigh: a === "dark" ? "rgb(255 255 255 / 9%)" : "rgb(18 21 30 / 7%)",
+    line: a === "dark" ? "rgb(255 255 255 / 10%)" : "rgb(18 21 30 / 10%)", track: a === "dark" ? "rgb(238 241 248 / 18%)" : "rgb(18 21 30 / 16%)", fill: a === "dark" ? "rgb(255 255 255 / 6%)" : "rgb(18 21 30 / 5%)",
+    chart: p[a].c1, meter: p[a].c1, pace: a === "dark" ? "#eef1f8" : "#12151e", focusOpacity: p[a].focus,
+  });
+  const pj = Object.fromEntries(PALETTES.map(p => [p.name, { dark: look(p, "dark"), light: look(p, "light") }]));
+  const theme = {
+    id: "halo", name: "Halo", font: '"Geist Variable", system-ui, sans-serif', mono: '"Geist Mono Variable", ui-monospace, monospace',
+    shape: "island", notchSurface: "#000", capsuleValues: "hover", workspaceMarker: "stretch",
+    rim: { width: 1, opacity: { dark: 0.55, light: 0.75 }, motion: "once" },
+    panel: { radius: 11, blur: 20 },
+    motion: { ...T },
+    wallpapers: [
+      { id: "halo-rimlight", name: "Rimlight", appearance: "dark", description: "Two palette glows on a near-black base, crossed by a 135° light streak." },
+      { id: "halo-frost", name: "Frost", appearance: "light", description: "The same glows and streak on a cool paper base." },
+    ],
+  };
+  $("#tokens").textContent = `// themes.ts (theme: Halo, palette shown: ${S.palette})\n${JSON.stringify(theme, null, 2)}\n\n// palettes.json\n"halo": ${JSON.stringify(pj, null, 2)}`;
+}
+
+renderPaletteCards();
+setPalette(S.palette, false);
+renderAll();
+renderSheet();
+requestAnimationFrame(() => bars.forEach(b => b.entrance()));
+})();
+</script>
+</body>
+</html>

@@ -8,7 +8,7 @@ import { themeOf } from "./themes/themes";
  * failure alert beside them. A theme made of capsules draws no surface, only those
  * and the sleeve round the camera, so clicks in the gaps between them pass.
  */
-const PARTS = ".bar-preset-surface, .bar-preset-island, .bar-preset-zone > .bar-cap, .bar-theme-sleeve, .bar-error";
+const PARTS = ".bar-preset-surface, .bar-preset-island, .bar-preset-zone > .bar-cap, .bar-theme-sleeve, .bar-error, .halo-reach";
 
 /** Whether a candidate is drawn as a part of its own: a capsule on a theme made of them, or a surface or island elsewhere. */
 function drawnAlone(element: Element): boolean {
