@@ -1268,12 +1268,16 @@ impl AxDesktop {
             .collect()
     }
 
-    fn known_isolation_window(&self, identity: &Identity) -> Option<(WindowId, Rect)> {
+    fn known_isolation_window(
+        &self,
+        identity: &Identity,
+        patient: bool,
+    ) -> Option<(WindowId, Rect)> {
         let known = self
             .known
             .values()
             .find(|known| known.pid == identity.pid && known.number == Some(identity.number))?;
-        known_identity_frame(identity, &known.element, known.settable)
+        known_identity_frame(identity, &known.element, known.settable, patient)
             .map(|frame| (known.id, frame))
     }
 
@@ -1506,7 +1510,28 @@ fn identity_app_eligible(identity: &Identity) -> bool {
     })
 }
 
-fn known_identity_frame(identity: &Identity, element: &CFType, confirmed: bool) -> Option<Rect> {
+struct RestoreTimeout<'a>(&'a CFType);
+
+impl Drop for RestoreTimeout<'_> {
+    fn drop(&mut self) {
+        let _ = wait_up_to(self.0, APP_TIMEOUT);
+    }
+}
+
+fn should_retry_preflight_window_number(
+    patient: bool,
+    known_number: Option<u32>,
+    server_has: impl FnOnce(u32) -> Option<bool>,
+) -> bool {
+    patient && known_number.and_then(server_has) == Some(true)
+}
+
+fn known_identity_frame(
+    identity: &Identity,
+    element: &CFType,
+    confirmed: bool,
+    patient: bool,
+) -> Option<Rect> {
     if !unsafe { AXIsProcessTrusted() } {
         return None;
     }
@@ -1514,7 +1539,13 @@ fn known_identity_frame(identity: &Identity, element: &CFType, confirmed: bool) 
         if !identity_app_eligible(identity) {
             return Ok(None);
         }
-        if wait_up_to(element, APP_TIMEOUT).is_err()
+        let _restore = RestoreTimeout(element);
+        let timeout = if patient {
+            PATIENT_TIMEOUT
+        } else {
+            APP_TIMEOUT
+        };
+        if wait_up_to(element, timeout).is_err()
             || !read_window_number(element, Some(identity.number))
                 .is_ok_and(|number| number == Some(identity.number))
         {
@@ -1700,61 +1731,111 @@ impl Desktop for AxDesktop {
                 .map(|bundle| bundle.to_string())
         })
         .ok_or_else(|| unavailable(known_number))?;
-        let _ = wait_up_to(&element, APP_TIMEOUT);
-        let number =
-            read_window_number(&element, known_number)?.ok_or_else(|| unavailable(known_number))?;
-        if known_number.is_some_and(|original| original != number) {
-            return Err(unavailable(Some(number)));
-        }
-        match server_has_window(number) {
-            Some(true) => {}
-            Some(false) => return Err(unavailable(Some(number))),
-            None => {
-                return Err(IdentityError::Read(
-                    "Could not read the window server's window list.".into(),
-                ));
-            }
-        }
+        let _restore = RestoreTimeout(&element);
         let attributes = identity_eligible_attributes();
-        let mut values: CFArrayRef = ptr::null();
-        let result = unsafe {
-            AXUIElementCopyMultipleAttributeValues(
-                element.as_CFTypeRef(),
-                attributes.as_concrete_TypeRef(),
-                0,
-                &raw mut values,
-            )
-        };
-        let (identifier, frame) = if result == 0 && !values.is_null() {
-            let array: CFArray<*const c_void> = unsafe { CFArray::wrap_under_create_rule(values) };
-            let items = array.get_all_values();
-            if items.len() == attributes.len() as usize {
-                let identifier = batch_string(decode_batch_item(items[0]))
-                    .map_err(|code| {
-                        format!("Could not read the Accessibility identifier ({code}).")
-                    })?
-                    .unwrap_or_default();
-                let frame = eligible_from_batch(&items[1..], false, |name| {
-                    confirmed || settable(&element, name)
-                })
-                .ok()
-                .flatten();
-                (identifier, frame)
+        let (number, identifier, frame) = loop {
+            let patient = self
+                .patient_until
+                .is_some_and(|until| Instant::now() < until);
+            let timeout = if patient {
+                PATIENT_TIMEOUT
             } else {
-                let identifier = string(&element, "AXIdentifier")
-                    .map_err(|code| {
-                        format!("Could not read the Accessibility identifier ({code}).")
-                    })?
-                    .unwrap_or_default();
-                let frame = eligible(&element, false).ok().flatten();
-                (identifier, frame)
+                APP_TIMEOUT
+            };
+            let _ = wait_up_to(&element, timeout);
+            let number = match read_window_number(&element, known_number) {
+                Ok(Some(number)) => number,
+                Ok(None) => return Err(unavailable(known_number)),
+                Err(IdentityError::Window { .. })
+                    if should_retry_preflight_window_number(
+                        patient,
+                        known_number,
+                        server_has_window,
+                    ) && process_start(pid)? == Some(started)
+                        && self
+                            .patient_until
+                            .is_some_and(|until| Instant::now() < until) =>
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if known_number.is_some_and(|original| original != number) {
+                return Err(unavailable(Some(number)));
             }
-        } else {
-            let identifier = string(&element, "AXIdentifier")
-                .map_err(|code| format!("Could not read the Accessibility identifier ({code})."))?
-                .unwrap_or_default();
-            let frame = eligible(&element, false).ok().flatten();
-            (identifier, frame)
+            match server_has_window(number) {
+                Some(true) => {}
+                Some(false) => return Err(unavailable(Some(number))),
+                None => {
+                    return Err(IdentityError::Read(
+                        "Could not read the window server's window list.".into(),
+                    ));
+                }
+            }
+            let mut values: CFArrayRef = ptr::null();
+            let result = unsafe {
+                AXUIElementCopyMultipleAttributeValues(
+                    element.as_CFTypeRef(),
+                    attributes.as_concrete_TypeRef(),
+                    0,
+                    &raw mut values,
+                )
+            };
+            if result == API_DISABLED {
+                return Err(IdentityError::Read(ACCESSIBILITY.into()));
+            }
+            if result == CANNOT_COMPLETE
+                && patient
+                && self
+                    .patient_until
+                    .is_some_and(|until| Instant::now() < until)
+            {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            let read = if result == 0 && !values.is_null() {
+                let array: CFArray<*const c_void> =
+                    unsafe { CFArray::wrap_under_create_rule(values) };
+                let items = array.get_all_values();
+                if items.len() == attributes.len() as usize {
+                    batch_string(decode_batch_item(items[0])).map(|identifier| {
+                        let frame = eligible_from_batch(&items[1..], false, |name| {
+                            confirmed || settable(&element, name)
+                        })
+                        .ok()
+                        .flatten();
+                        (identifier.unwrap_or_default(), frame)
+                    })
+                } else {
+                    string(&element, "AXIdentifier").map(|identifier| {
+                        let frame = eligible(&element, false).ok().flatten();
+                        (identifier.unwrap_or_default(), frame)
+                    })
+                }
+            } else {
+                string(&element, "AXIdentifier").map(|identifier| {
+                    let frame = eligible(&element, false).ok().flatten();
+                    (identifier.unwrap_or_default(), frame)
+                })
+            };
+            match read {
+                Ok((identifier, frame)) => break (number, identifier, frame),
+                Err(API_DISABLED) => return Err(IdentityError::Read(ACCESSIBILITY.into())),
+                Err(_)
+                    if patient
+                        && self
+                            .patient_until
+                            .is_some_and(|until| Instant::now() < until) =>
+                {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(code) => {
+                    return Err(IdentityError::Read(format!(
+                        "Could not read the Accessibility identifier ({code})."
+                    )));
+                }
+            }
         };
         let identity = Identity {
             pid,
@@ -1825,7 +1906,10 @@ impl Desktop for AxDesktop {
         &mut self,
         identity: &Identity,
     ) -> Result<Option<(WindowId, Rect)>, IdentityError> {
-        if let Some(found) = self.known_isolation_window(identity) {
+        let patient = self
+            .patient_until
+            .is_some_and(|until| Instant::now() < until);
+        if let Some(found) = self.known_isolation_window(identity, patient) {
             return Ok(Some(found));
         }
         loop {
@@ -3161,5 +3245,30 @@ mod tests {
                 height: 600,
             }))
         );
+    }
+
+    #[test]
+    fn preflight_retries_window_number_only_when_patient_and_listed_in_window_server() {
+        assert!(should_retry_preflight_window_number(true, Some(42), |_| {
+            Some(true)
+        }));
+        assert!(!should_retry_preflight_window_number(
+            false,
+            Some(42),
+            |_| { Some(true) }
+        ));
+        assert!(!should_retry_preflight_window_number(true, None, |_| {
+            unreachable!()
+        }));
+        assert!(!should_retry_preflight_window_number(
+            true,
+            Some(42),
+            |_| { Some(false) }
+        ));
+        assert!(!should_retry_preflight_window_number(
+            true,
+            Some(42),
+            |_| { None }
+        ));
     }
 }
