@@ -22,6 +22,8 @@ export interface PanelHostProps {
   /** The display's theme, when it has one; the six original themes pass nothing. */
   theme?: ThemeId | null;
   island?: boolean;
+  /** The panel opened on hover and shows its short summary, where it has one. */
+  peek?: boolean;
 }
 
 const keepsFocus = new Set<BarPanelId>(["overview", "volume", "clock", "battery"]);
@@ -257,6 +259,14 @@ const TeamsDetailPanel = lazy(() => import("../teams/TeamsPanel").then(({ TeamsP
   ),
 })));
 
+const GithubDetailPanel = lazy(() => import("../github/GithubPanel").then(({ GithubPanel, GithubSummary }) => ({
+  default: ({ panel, layout, trigger, island, peek }: PanelHostProps) => (
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="GitHub">
+      {peek ? <GithubSummary /> : <GithubPanel />}
+    </PanelFrame>
+  ),
+})));
+
 export function PanelHost(props: PanelHostProps) {
   const { id } = props.panel;
   const content = id === "overview" ? <OverviewPanel {...props} />
@@ -265,6 +275,7 @@ export function PanelHost(props: PanelHostProps) {
     : id === "network" ? <NetworkDetailPanel {...props} />
     : id === "bluetooth" ? <BluetoothDetailPanel {...props} />
     : id === "teams" ? <TeamsDetailPanel {...props} />
+    : id === "github" ? <GithubDetailPanel {...props} />
     : <DeviceDetailPanel {...props} />;
   return <Suspense fallback={null}>{content}</Suspense>;
 }

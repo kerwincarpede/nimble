@@ -1,0 +1,53 @@
+.bar-github-panel { display: grid; gap: 10px; font: 13px/1.4 var(--bar-ui); font-variant-numeric: tabular-nums; color: var(--p-ink); }
+.bar-preset[data-skin="ember"] .bar-github-panel { font: 12px/1.4 var(--bar-mono); }
+.bar-github-panel a { color: inherit; text-decoration: none; border-radius: var(--pc, 6px); }
+.bar-github-panel a:hover { background: color-mix(in srgb, var(--p-ink) 9%, transparent); }
+.bar-github-panel a:focus-visible { outline: 2px solid var(--p-accent); outline-offset: 1px; }
+.bar-github-chip { font-size: 11.5px; font-weight: 550; padding: 3px 6px; border-radius: var(--pc, 6px); background: var(--p-fill); white-space: nowrap; }
+.bar-github-refresh { gap: 4px; }
+.bar-github-card { padding: 12px; border-radius: var(--pc, 6px); background: var(--p-fill); display: grid; gap: 4px; }
+.bar-preset[data-skin="monolith"] .bar-github-card { background: none; box-shadow: inset 0 0 0 1px var(--p-line); }
+.bar-github-repo { display: flex; align-items: center; gap: 6px; font-size: 14px; letter-spacing: -.025em; color: var(--p-ink-2); }
+.bar-github-repo b { font-weight: 650; color: var(--p-ink); }
+.bar-github-repo small { margin-left: auto; font-size: 11.5px; letter-spacing: 0; white-space: nowrap; color: var(--p-ink-2); }
+.bar-github-build { display: grid; grid-template-columns: 54px 1fr auto; gap: 8px; align-items: center; font-size: 12px; }
+.bar-github-branch { font: 11.5px var(--bar-mono); color: var(--p-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-github-history { display: flex; min-width: 60px; }
+.bar-github-pip { flex: 1; display: grid; place-items: center; padding: 7px 1.5px; }
+.bar-github-pip i { display: block; width: 100%; height: 7px; border-radius: 2px; background: currentColor; opacity: .78; }
+.bar-github-pip[data-check="empty"] i { opacity: .15; }
+.bar-github-pip i[data-check="passed"] { color: var(--p-good); }
+.bar-github-pip i[data-check="failed"] { color: var(--p-bad); height: 11px; opacity: 1; }
+.bar-github-pip i[data-check="running"] { color: var(--p-warn); background: repeating-linear-gradient(115deg, currentColor 0 2px, transparent 2px 4px); }
+.bar-github-pip i[data-check="none"] { color: var(--p-ink-2); opacity: .35; }
+.bar-github-pip:last-child i { opacity: 1; }
+.bar-preset[data-skin="ember"] .bar-github-pip i { transform: skewX(-14deg); border-radius: 1px; }
+.bar-preset[data-skin="halo"] .bar-github-pip i { border-radius: 99px; }
+.bar-github-result { display: flex; align-items: center; gap: 4px; white-space: nowrap; font-weight: 580; justify-self: end; }
+.bar-github-workflow { justify-self: end; font-size: 11.5px; color: var(--p-bad); }
+.bar-github-status { display: inline-grid; place-items: center; }
+.bar-github-check { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.bar-github-status[data-check="passed"], .bar-github-result:has([data-check="passed"]) { color: var(--p-good); }
+.bar-github-status[data-check="failed"], .bar-github-result:has([data-check="failed"]) { color: var(--p-bad); }
+.bar-github-status[data-check="running"], .bar-github-result:has([data-check="running"]) { color: var(--p-warn); }
+.bar-github-status[data-check="none"] { color: var(--p-ink-2); }
+.bar-github-stats { display: grid; grid-template-columns: 1fr 1fr; row-gap: 3px; padding-top: 7px; border-top: 1px solid var(--p-line); }
+.bar-github-stats a { display: flex; align-items: center; gap: 6px; padding-block: 2px; }
+.bar-github-stats a:nth-child(odd) { border-right: 1px solid var(--p-line); padding-right: 13px; }
+.bar-github-stats a:nth-child(even) { padding-left: 13px; }
+.bar-github-stats a:nth-child(n+3) { font-size: 12px; color: var(--p-ink-2); }
+.bar-github-stats b { margin-left: auto; font-weight: 640; }
+.bar-github-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; border-top: 1px solid var(--p-line); font-size: 12px; }
+.bar-github-group > a:first-child { margin-right: auto; }
+.bar-github-group b { margin-left: 3px; font-weight: 550; color: var(--p-ink-2); }
+.bar-github-ticket { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--p-fill); font: 520 11.5px var(--bar-mono); }
+.bar-github-setup { display: grid; justify-items: center; text-align: center; gap: 9px; padding: 15px 8px; }
+.bar-github-setup strong { font-size: 16px; }
+.bar-github-setup p, .bar-github-problem p { margin: 0; color: var(--p-ink-2); max-width: 270px; }
+.bar-github-notice { margin: 0; padding: 10px; border-radius: var(--pc, 6px); background: color-mix(in srgb, var(--p-warn) 12%, transparent); }
+.bar-github-summary { display: grid; gap: 5px; font-size: 12px; color: var(--p-ink); }
+.bar-github-summary strong { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 2px; }
+.bar-github-summary div { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; align-items: center; }
+.bar-github-summary div > span:last-child { grid-column: 2; font-size: 11.5px; color: var(--p-ink-2); }
+.bar-github-summary b { font-weight: 560; }
+.bar-github-summary p { margin: 2px 0 0; color: var(--p-ink-2); }

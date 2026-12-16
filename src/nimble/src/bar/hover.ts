@@ -12,6 +12,7 @@ const READINGS: [string, BarPanelId][] = [
   [".bar-network", "network"],
   [".bar-bluetooth", "bluetooth"],
   [".bar-teams", "teams"],
+  [".bar-github", "github"],
   [".bar-device-battery", "battery"],
   [".bar-device-volume", "volume"],
   [".bar-device-clock", "clock"],

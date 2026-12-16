@@ -4,7 +4,7 @@ export type Page =
   | { kind: "displays"; display: string | null; part?: "bar" }
   | { kind: "workspace"; workspace: string; index: number }
   | { kind: Exclude<SharedPage, "themes"> }
-  | { kind: "themes"; display?: string; open?: "aiUsage" };
+  | { kind: "themes"; display?: string; open?: "aiUsage" | "github" };
 
 export const DISPLAYS: Page = { kind: "displays", display: null };
 

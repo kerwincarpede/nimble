@@ -72,7 +72,7 @@ describe("settingStore", () => {
         });
       },
     });
-    const keys = 4;
+    const keys = 5;
     startSettings();
     await waitFor(() => expect(requests(calls).filter((r) => r.kind === "setting")).toHaveLength(keys));
     const first = saveSetting("highlight", { width: 1 });

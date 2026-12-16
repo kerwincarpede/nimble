@@ -1,0 +1,607 @@
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use super::GithubSettings;
+use super::cards::{self, Entry};
+use crate::bar::ai_usage::providers::Error as CliError;
+use crate::bar::ai_usage::providers::transport::{
+    MAX_RESPONSE, Machine, capture, connection_error,
+};
+
+const GRAPHQL: &str = "https://api.github.com/graphql";
+const MINUTE: i64 = 60;
+const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
+
+pub(super) fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| i64::try_from(time.as_secs()).unwrap_or(i64::MAX))
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Status {
+    #[default]
+    Empty,
+    Missing,
+    SignedOut,
+    Ready,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Problem {
+    Format,
+    NotFound,
+    NoAccess,
+    Missing,
+    SignedOut,
+    Unavailable,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Snapshot {
+    status: Status,
+    login: Option<String>,
+    checked_at: Option<i64>,
+    retry_at: Option<i64>,
+    stale: bool,
+    checking: bool,
+    repositories: Vec<Entry>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Loaded { login: String, entries: Vec<Entry> },
+    Missing,
+    SignedOut,
+    RateLimited { retry_at: Option<i64> },
+    Failed,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Plan {
+    pub names: Vec<String>,
+    pub login: Option<String>,
+    pub publish_first: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Schedule {
+    shown: Snapshot,
+    last_attempt: Option<i64>,
+    checked: Vec<String>,
+    strikes: u32,
+}
+
+impl Schedule {
+    pub fn snapshot(&self) -> Snapshot {
+        self.shown.clone()
+    }
+
+    pub fn waiting(&self, now: i64) -> bool {
+        self.shown.retry_at.is_some_and(|at| now < at)
+    }
+
+    pub fn plan(
+        &mut self,
+        settings: &GithubSettings,
+        refresh: bool,
+        panel: bool,
+        now: i64,
+    ) -> Option<Plan> {
+        let names = &settings.repositories;
+        if names.is_empty() {
+            self.shown = Snapshot {
+                login: self.shown.login.take(),
+                ..Snapshot::default()
+            };
+            self.checked.clear();
+            return None;
+        }
+        self.shown
+            .repositories
+            .retain(|entry| names.contains(&entry.name));
+        if self.waiting(now) {
+            return None;
+        }
+        self.shown.retry_at = None;
+        let interval = i64::from(settings.interval_minutes) * MINUTE;
+        let due = self.last_attempt.is_none_or(|last| now - last >= interval);
+        let changed = names.iter().any(|name| !self.checked.contains(name));
+        if !(refresh || due || changed || (panel && due)) {
+            return None;
+        }
+        self.shown.checking = true;
+        Some(Plan {
+            names: names.clone(),
+            login: self.shown.login.clone(),
+            publish_first: true,
+        })
+    }
+
+    pub fn finish(&mut self, plan: &Plan, outcome: Outcome, now: i64) {
+        self.shown.checking = false;
+        self.last_attempt = Some(now);
+        self.checked.clone_from(&plan.names);
+        match outcome {
+            Outcome::Loaded { login, entries } => {
+                self.strikes = 0;
+                self.shown = Snapshot {
+                    status: Status::Ready,
+                    login: Some(login),
+                    checked_at: Some(now),
+                    retry_at: None,
+                    stale: false,
+                    checking: false,
+                    repositories: entries,
+                };
+            }
+            Outcome::Missing | Outcome::SignedOut => {
+                self.shown = Snapshot {
+                    status: if outcome == Outcome::Missing {
+                        Status::Missing
+                    } else {
+                        Status::SignedOut
+                    },
+                    ..Snapshot::default()
+                };
+            }
+            Outcome::RateLimited { retry_at } => {
+                self.strikes = (self.strikes + 1).min(3);
+                let earliest = now + 10 * MINUTE;
+                let latest = now + 30 * MINUTE;
+                let backoff = now + 10 * MINUTE * i64::from(self.strikes);
+                self.shown.retry_at = Some(
+                    retry_at
+                        .unwrap_or(backoff)
+                        .max(backoff)
+                        .clamp(earliest, latest),
+                );
+                self.shown.stale = true;
+            }
+            Outcome::Failed => self.shown.stale = true,
+        }
+    }
+}
+
+pub(super) struct Response {
+    pub status: u16,
+    pub retry_after: Option<i64>,
+    pub reset: Option<i64>,
+    pub remaining: Option<u64>,
+    pub body: Value,
+}
+
+pub(super) fn interpret(
+    response: Result<Response, CliError>,
+    names: &[String],
+    login: Option<&str>,
+    now: i64,
+) -> Outcome {
+    let Ok(response) = response else {
+        return Outcome::Failed;
+    };
+    let limited_at = response
+        .retry_after
+        .map(|seconds| now + seconds)
+        .or(response.reset);
+    if response.status == 429
+        || (response.status == 403
+            && (response.remaining == Some(0) || response.retry_after.is_some()))
+    {
+        return Outcome::RateLimited {
+            retry_at: limited_at,
+        };
+    }
+    if response.status == 401 {
+        return Outcome::SignedOut;
+    }
+    if !(200..300).contains(&response.status) {
+        return Outcome::Failed;
+    }
+    let errors = response.body["errors"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if errors
+        .iter()
+        .any(|error| error["type"].as_str() == Some("RATE_LIMITED"))
+    {
+        return Outcome::RateLimited {
+            retry_at: limited_at,
+        };
+    }
+    let data = &response.body["data"];
+    let Some(viewer) = data["viewer"]["login"].as_str() else {
+        return Outcome::Failed;
+    };
+    let mut entries = cards::entries(data, names, Some(viewer));
+    if login.is_none_or(|login| !login.eq_ignore_ascii_case(viewer)) {
+        for card in entries.iter_mut().filter_map(|entry| entry.card.as_mut()) {
+            card.assigned = None;
+        }
+    }
+    Outcome::Loaded {
+        login: viewer.to_owned(),
+        entries,
+    }
+}
+
+fn token(machine: &Machine) -> Result<String, Outcome> {
+    let command = machine.command("gh");
+    let bytes = command
+        .and_then(|mut command| {
+            capture(
+                command.args(["auth", "token", "--hostname", "github.com"]),
+                Duration::from_secs(5),
+            )
+        })
+        .map_err(|error| match error {
+            CliError::Missing => Outcome::Missing,
+            _ => Outcome::SignedOut,
+        })?;
+    let token = String::from_utf8(bytes).map_err(|_| Outcome::SignedOut)?;
+    let token = token.trim();
+    if token.is_empty() {
+        Err(Outcome::SignedOut)
+    } else {
+        Ok(token.to_owned())
+    }
+}
+
+fn cli_login(machine: &Machine) -> Option<String> {
+    let mut command = machine.command("gh").ok()?;
+    let bytes = capture(
+        command.args(["config", "get", "user", "--host", "github.com"]),
+        Duration::from_secs(5),
+    )
+    .ok()?;
+    let login = String::from_utf8(bytes).ok()?.trim().to_owned();
+    (!login.is_empty()).then_some(login)
+}
+
+fn header(response: &reqwest::Response, name: &str) -> Option<i64> {
+    response
+        .headers()
+        .get(name)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+fn post(token: &str, body: &Value) -> Result<Response, CliError> {
+    tauri::async_runtime::block_on(async {
+        if rustls::crypto::CryptoProvider::get_default().is_none() {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+        }
+        let client = reqwest::Client::builder()
+            .user_agent("Nimble")
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(HTTP_TIMEOUT)
+            .build()
+            .map_err(connection_error)?;
+        let mut response = client
+            .post(GRAPHQL)
+            .bearer_auth(token)
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_vec(body).map_err(|_| CliError::InvalidResponse)?)
+            .send()
+            .await
+            .map_err(connection_error)?;
+        let status = response.status().as_u16();
+        let retry_after = header(&response, "retry-after");
+        let reset = header(&response, "x-ratelimit-reset");
+        let remaining =
+            header(&response, "x-ratelimit-remaining").and_then(|left| u64::try_from(left).ok());
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(connection_error)? {
+            if bytes.len() + chunk.len() > 4 * MAX_RESPONSE as usize {
+                return Err(CliError::InvalidResponse);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(Response {
+            status,
+            retry_after,
+            reset,
+            remaining,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        })
+    })
+}
+
+fn request(names: &[String], login: Option<&str>) -> Value {
+    json!({
+        "query": cards::query(names.len(), login.is_some()),
+        "variables": cards::variables(names, login),
+    })
+}
+
+pub(super) fn run(names: &[String], saved_login: Option<&str>) -> Outcome {
+    let machine = Machine::current();
+    let token = match token(&machine) {
+        Ok(token) => token,
+        Err(outcome) => return outcome,
+    };
+    let login = cli_login(&machine).or_else(|| saved_login.map(str::to_owned));
+    let response = post(&token, &request(names, login.as_deref()));
+    interpret(response, names, login.as_deref(), now())
+}
+
+pub(super) fn account() -> (Status, Option<String>) {
+    let machine = Machine::current();
+    match token(&machine) {
+        Ok(_) => (Status::Ready, cli_login(&machine)),
+        Err(Outcome::Missing) => (Status::Missing, None),
+        Err(_) => (Status::SignedOut, None),
+    }
+}
+
+pub(super) fn probe(name: &str) -> Option<Problem> {
+    let machine = Machine::current();
+    let token = match token(&machine) {
+        Ok(token) => token,
+        Err(Outcome::Missing) => return Some(Problem::Missing),
+        Err(_) => return Some(Problem::SignedOut),
+    };
+    let names = [name.to_owned()];
+    probe_answer(post(&token, &request(&names, None)))
+}
+
+fn probe_answer(response: Result<Response, CliError>) -> Option<Problem> {
+    let Ok(response) = response else {
+        return Some(Problem::Unavailable);
+    };
+    if !(200..300).contains(&response.status) {
+        return Some(Problem::Unavailable);
+    }
+    if !response.body["data"]["r0"].is_null() {
+        return None;
+    }
+    let errors = response.body["errors"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if errors
+        .iter()
+        .any(|error| matches!(error["type"].as_str(), Some("FORBIDDEN")))
+    {
+        Some(Problem::NoAccess)
+    } else if errors.is_empty() {
+        Some(Problem::Unavailable)
+    } else {
+        Some(Problem::NotFound)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bar::github::cards::tests::repository;
+
+    fn settings(names: &[&str], minutes: u8) -> GithubSettings {
+        GithubSettings {
+            repositories: names.iter().map(|&name| name.to_owned()).collect(),
+            interval_minutes: minutes,
+        }
+    }
+
+    fn ok(body: Value) -> Result<Response, CliError> {
+        Ok(Response {
+            status: 200,
+            retry_after: None,
+            reset: None,
+            remaining: Some(4000),
+            body,
+        })
+    }
+
+    fn loaded() -> Outcome {
+        Outcome::Loaded {
+            login: "me".into(),
+            entries: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn checks_when_due_on_refresh_or_for_a_new_repository_and_not_otherwise() {
+        let mut schedule = Schedule::default();
+        let two = settings(&["a/one", "a/two"], 5);
+        assert_eq!(schedule.plan(&settings(&[], 5), false, false, 0), None);
+        let plan = schedule.plan(&two, false, false, 0).expect("first check");
+        assert!(schedule.snapshot().checking);
+        schedule.finish(&plan, loaded(), 0);
+        assert_eq!(schedule.plan(&two, false, false, 60), None, "not due yet");
+        assert_eq!(
+            schedule.plan(&two, false, true, 60),
+            None,
+            "the panel checks only when due"
+        );
+        assert!(
+            schedule.plan(&two, true, false, 60).is_some(),
+            "Refresh checks now"
+        );
+        schedule.finish(&plan, loaded(), 60);
+        let three = settings(&["a/one", "a/two", "a/three"], 5);
+        assert!(
+            schedule.plan(&three, false, false, 90).is_some(),
+            "a new repository is checked"
+        );
+        schedule.finish(
+            &Plan {
+                names: three.repositories.clone(),
+                login: None,
+                publish_first: true,
+            },
+            loaded(),
+            90,
+        );
+        assert!(
+            schedule.plan(&three, false, false, 90 + 300).is_some(),
+            "due after the interval"
+        );
+    }
+
+    #[test]
+    fn waits_ten_to_thirty_minutes_after_a_rate_limit_and_keeps_saved_results() {
+        let mut schedule = Schedule::default();
+        let one = settings(&["a/one"], 1);
+        let plan = schedule.plan(&one, false, false, 0).unwrap();
+        schedule.finish(
+            &plan,
+            Outcome::Loaded {
+                login: "me".into(),
+                entries: vec![Entry {
+                    name: "a/one".into(),
+                    card: None,
+                }],
+            },
+            0,
+        );
+        let plan = schedule.plan(&one, true, false, 100).unwrap();
+        schedule.finish(
+            &plan,
+            Outcome::RateLimited {
+                retry_at: Some(160),
+            },
+            100,
+        );
+        let shown = schedule.snapshot();
+        assert_eq!(shown.retry_at, Some(100 + 600), "at least ten minutes");
+        assert!(shown.stale && shown.checked_at == Some(0) && shown.repositories.len() == 1);
+        assert!(schedule.waiting(500));
+        assert_eq!(
+            schedule.plan(&one, true, false, 500),
+            None,
+            "Refresh is off meanwhile"
+        );
+        let plan = schedule.plan(&one, false, false, 700).unwrap();
+        schedule.finish(
+            &plan,
+            Outcome::RateLimited {
+                retry_at: Some(700 + 7200),
+            },
+            700,
+        );
+        assert_eq!(
+            schedule.snapshot().retry_at,
+            Some(700 + 1800),
+            "at most thirty minutes"
+        );
+    }
+
+    #[test]
+    fn signing_out_clears_personal_results_and_a_failure_keeps_them_stale() {
+        let mut schedule = Schedule::default();
+        let one = settings(&["a/one"], 1);
+        let plan = schedule.plan(&one, false, false, 0).unwrap();
+        schedule.finish(
+            &plan,
+            Outcome::Loaded {
+                login: "me".into(),
+                entries: vec![Entry {
+                    name: "a/one".into(),
+                    card: None,
+                }],
+            },
+            0,
+        );
+        let plan = schedule.plan(&one, true, false, 10).unwrap();
+        schedule.finish(&plan, Outcome::Failed, 10);
+        assert!(schedule.snapshot().stale);
+        assert_eq!(schedule.snapshot().repositories.len(), 1);
+        let plan = schedule.plan(&one, true, false, 20).unwrap();
+        schedule.finish(&plan, Outcome::SignedOut, 20);
+        assert_eq!(schedule.snapshot().status, Status::SignedOut);
+        assert!(schedule.snapshot().repositories.is_empty());
+    }
+
+    #[test]
+    fn reads_rate_limits_sign_out_and_a_changed_account_from_the_response() {
+        let names = vec!["kerwincarpede/nimble".to_owned()];
+        let limited = Response {
+            status: 403,
+            retry_after: Some(120),
+            reset: None,
+            remaining: Some(0),
+            body: Value::Null,
+        };
+        assert_eq!(
+            interpret(Ok(limited), &names, None, 1000),
+            Outcome::RateLimited {
+                retry_at: Some(1120)
+            }
+        );
+        let errors = json!({"errors": [{"type": "RATE_LIMITED"}]});
+        assert!(matches!(
+            interpret(ok(errors), &names, None, 0),
+            Outcome::RateLimited { .. }
+        ));
+        let unauthorised = Response {
+            status: 401,
+            retry_after: None,
+            reset: None,
+            remaining: None,
+            body: Value::Null,
+        };
+        assert_eq!(
+            interpret(Ok(unauthorised), &names, None, 0),
+            Outcome::SignedOut
+        );
+        assert_eq!(
+            interpret(Err(CliError::TimedOut), &names, None, 0),
+            Outcome::Failed
+        );
+        let body = json!({"data": {"viewer": {"login": "kerwincarpede"},
+            "r0": repository(vec![], json!({"totalCount": 0, "nodes": []}))}});
+        let Outcome::Loaded { entries, login } =
+            interpret(ok(body.clone()), &names, Some("kerwincarpede"), 0)
+        else {
+            panic!("loaded")
+        };
+        assert_eq!(login, "kerwincarpede");
+        assert_eq!(entries[0].card.as_ref().unwrap().assigned, Some(3));
+        let Outcome::Loaded { entries, .. } = interpret(ok(body), &names, Some("someone-else"), 0)
+        else {
+            panic!("loaded")
+        };
+        assert_eq!(
+            entries[0].card.as_ref().unwrap().assigned,
+            None,
+            "another account's count is dropped"
+        );
+    }
+
+    #[test]
+    fn adding_a_repository_tells_missing_from_forbidden() {
+        assert_eq!(
+            probe_answer(ok(
+                json!({"data": {"viewer": {"login": "me"}, "r0": {"nameWithOwner": "a/b"}}})
+            )),
+            None
+        );
+        assert_eq!(
+            probe_answer(ok(
+                json!({"data": {"r0": null}, "errors": [{"type": "NOT_FOUND"}]})
+            )),
+            Some(Problem::NotFound)
+        );
+        assert_eq!(
+            probe_answer(ok(
+                json!({"data": {"r0": null}, "errors": [{"type": "FORBIDDEN"}]})
+            )),
+            Some(Problem::NoAccess)
+        );
+        assert_eq!(
+            probe_answer(Err(CliError::Unavailable)),
+            Some(Problem::Unavailable)
+        );
+    }
+}

@@ -20,11 +20,11 @@ export function positionPhrase(position: BarPosition): string {
 export const OUTER_HINT = "The side away from your other displays";
 
 export const CAPSULE_NAME: Record<CapsuleId, string> = {
-  frontApp: "Front app", workspaces: "Workspaces", ai: "AI usage", cpu: "CPU", memory: "Memory", network: "Network", bluetooth: "Bluetooth", teams: "Teams", battery: "Battery", volume: "Volume", clock: "Clock",
+  frontApp: "Front app", workspaces: "Workspaces", ai: "AI usage", cpu: "CPU", memory: "Memory", network: "Network", bluetooth: "Bluetooth", teams: "Teams", github: "GitHub", battery: "Battery", volume: "Volume", clock: "Clock",
 };
 
 export const CAPSULE_ICON: Record<CapsuleId, IconName> = {
-  frontApp: "app", workspaces: "tiles", ai: "spark", cpu: "cpu", memory: "memory", network: "wifi", bluetooth: "bluetooth", teams: "people", battery: "battery", volume: "volume", clock: "history",
+  frontApp: "app", workspaces: "tiles", ai: "spark", cpu: "cpu", memory: "memory", network: "wifi", bluetooth: "bluetooth", teams: "people", github: "github", battery: "battery", volume: "volume", clock: "history",
 };
 
 export function listed(names: string[]): string {

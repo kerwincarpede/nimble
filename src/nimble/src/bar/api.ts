@@ -118,7 +118,7 @@ export interface WingPresentation {
   appeared: boolean;
 }
 
-export type BarPanelId = "overview" | "cpu" | "memory" | "aiUsage" | "battery" | "volume" | "clock" | "network" | "bluetooth" | "teams";
+export type BarPanelId = "overview" | "cpu" | "memory" | "aiUsage" | "battery" | "volume" | "clock" | "network" | "bluetooth" | "teams" | "github";
 
 export interface BarPanel {
   id: BarPanelId;
@@ -303,13 +303,13 @@ export function barOpenBenches(profileId?: string): Promise<void> {
 
 export const BAR_OPEN_PAGE_EVENT = "bar://open-bar-page";
 
-export function barOpenPage(): Promise<void> {
-  return invoke("bar_open_page");
+export function barOpenPage(configure?: "github"): Promise<void> {
+  return invoke("bar_open_page", configure ? { configure } : {});
 }
 
 export type BarPosition = "top" | "bottom" | "left" | "right" | "outer";
 export type BarSide = "top" | "bottom" | "left" | "right";
-export type CapsuleId = "frontApp" | "workspaces" | "cpu" | "memory" | "ai" | "network" | "bluetooth" | "teams" | "battery" | "volume" | "clock";
+export type CapsuleId = "frontApp" | "workspaces" | "cpu" | "memory" | "ai" | "network" | "bluetooth" | "teams" | "github" | "battery" | "volume" | "clock";
 export type CapsuleZone = "start" | "centre" | "end";
 export type DisplayKind = "notched" | "builtin" | "external" | "ultrawide";
 

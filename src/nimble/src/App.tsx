@@ -176,9 +176,9 @@ function App() {
         setFocusBench({ id: payload, request: focusBenchSeq.current });
       }
     }, { target: "main" });
-    const stopPage = listen(BAR_OPEN_PAGE_EVENT, () => {
+    const stopPage = listen<string | null>(BAR_OPEN_PAGE_EVENT, ({ payload }) => {
       setSettings(null);
-      openPage({ kind: "themes", open: "aiUsage" });
+      openPage({ kind: "themes", open: payload === "github" ? "github" : "aiUsage" });
     }, { target: "main" });
     return () => {
       void stop.then((unlisten) => unlisten()).catch(() => {});

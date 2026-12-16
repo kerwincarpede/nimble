@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import Dialog from "../../../app/Dialog";
 import { AiUsageChoices } from "../../../bar/AiUsageAccounts";
+import { GithubChoices } from "../../../bar/GithubChoices";
 import type { BarDisplayStatus, CapsuleId, WhatShows } from "../../../bar/api";
 import { BarMiniature } from "../../bar-page/BarMiniature";
 import { widgetsOf, type Widgets } from "../../bar-page/arrangement";
@@ -29,16 +30,18 @@ function Rail({ display }: { display: BarDisplayStatus }) {
   return <div className="wd-rail" data-side={display.using.side}><BarMiniature size={canvas.size} bars={canvas.bars} /></div>;
 }
 
-export default function WidgetsDialog({ display, themeName, capsules, aiUsage = false, onArrange, onReset, onClose }: {
+export type ConfigureId = "ai" | "github";
+
+export default function WidgetsDialog({ display, themeName, capsules, configure, onArrange, onReset, onClose }: {
   display: BarDisplayStatus;
   themeName: string;
   capsules: CapsuleId[];
-  aiUsage?: boolean;
+  configure?: ConfigureId;
   onArrange: (widgets: Widgets) => void;
   onReset: () => void;
   onClose: () => void;
 }) {
-  const [configuring, setConfiguring] = useState(aiUsage);
+  const [configuring, setConfiguring] = useState<ConfigureId | null>(configure ?? null);
   const done = useRef<HTMLButtonElement>(null);
   const [beforeReset, setBeforeReset] = useState<WhatShows[] | null>(null);
   const showing = display.bars.length > 0;
@@ -68,13 +71,13 @@ export default function WidgetsDialog({ display, themeName, capsules, aiUsage = 
         <div className="dlg-body">
           {!showing && <p className="wd-no-bar">The bar isn’t showing on {display.name} now.</p>}
           {showing && !side && <BarStrip size={display.size} bars={display.bars} />}
-          <WidgetBoard display={display} capsules={capsules} preview={showing && side ? <Rail display={display} /> : undefined} onArrange={arrange} onConfigure={() => setConfiguring(true)} />
+          <WidgetBoard display={display} capsules={capsules} preview={showing && side ? <Rail display={display} /> : undefined} onArrange={arrange} onConfigure={setConfiguring} />
           <p className="visually-hidden" role="status">{undoable ? `${display.name} shows ${themeName}’s widgets again.` : ""}</p>
         </div>
       </Dialog>
-      {configuring && <Dialog title="AI usage" className="ws-dialogue wd-ai-dialog" onClose={() => setConfiguring(false)}
-        footer={<button type="button" className="btn ink" onClick={() => setConfiguring(false)}>Done</button>}>
-        <div className="dlg-body"><AiUsageChoices /></div>
+      {configuring && <Dialog title={configuring === "ai" ? "AI usage" : "GitHub"} className="ws-dialogue wd-ai-dialog" onClose={() => setConfiguring(null)}
+        footer={<button type="button" className="btn ink" onClick={() => setConfiguring(null)}>Done</button>}>
+        <div className="dlg-body">{configuring === "ai" ? <AiUsageChoices /> : <GithubChoices />}</div>
       </Dialog>}
     </>
   );

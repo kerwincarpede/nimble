@@ -16,8 +16,8 @@ use super::opt_in::Wanted;
 use super::panels::{OpenPanel, PanelId, Panels};
 use super::wing::Presentation;
 use super::{
-    Display, Snapshot, Workspaces, ai_usage, bluetooth, device, front_app, network, opt_in, system,
-    teams,
+    Display, Snapshot, Workspaces, ai_usage, bluetooth, device, front_app, github, network, opt_in,
+    system, teams,
 };
 
 /// The bars' shared state, managed on every system. A backend updates it;
@@ -131,6 +131,7 @@ pub(super) fn follow_opt_in(app: &AppHandle) {
     network::follow(app, wanted(network::WIDGET, PanelId::Network));
     bluetooth::follow(app, wanted(bluetooth::WIDGET, PanelId::Bluetooth));
     teams::follow(app, wanted(teams::WIDGET, PanelId::Teams));
+    github::follow(app, wanted(github::WIDGET, PanelId::Github));
 }
 
 fn take_returned(app: &AppHandle) -> Vec<(String, &'static str)> {

@@ -1,3 +1,4 @@
+import type { ConfigureId } from "./dialogs/WidgetsDialog";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Segmented } from "../../app/controls";
@@ -42,7 +43,7 @@ function notchLine({ name, notch, notched }: BarDisplayStatus): string {
 interface Arranging {
   visit: number;
   display: string;
-  aiUsage?: boolean;
+  configure?: ConfigureId;
 }
 
 function Connected({ display, status, theme, arranging, onArranging, onChange }: {
@@ -82,25 +83,25 @@ function Connected({ display, status, theme, arranging, onArranging, onChange }:
             if (next !== notch) onChange({ notch: next }, { notch }, `Notch on ${name}: ${NOTCHES.find(({ value }) => value === next)?.label}.`);
           }} />
       </SettingRow>
-      {arranging && createPortal(<WidgetsDialog display={{ ...display, bars }} themeName={themeName} capsules={status.capsules} aiUsage={arranging.aiUsage} onClose={() => onArranging(null)}
+      {arranging && createPortal(<WidgetsDialog display={{ ...display, bars }} themeName={themeName} capsules={status.capsules} configure={arranging.configure} onClose={() => onArranging(null)}
         onArrange={(widgets) => onChange({ widgets }, widgetsBack, `${name}’s widgets changed.`, arranging.visit)} onReset={() => reset(arranging.visit)} />, document.body)}
     </div>
   );
 }
 
-export default function DisplaySection({ status, display, gone, away, theme, undo, aiUsage, onSelect, onChange, onForget }: {
+export default function DisplaySection({ status, display, gone, away, theme, undo, configure, onSelect, onChange, onForget }: {
   status: BarSettingsStatus;
   display?: BarDisplayStatus;
   gone?: NotConnected;
   away: NotConnected[];
   theme?: PresetSummary;
   undo?: Undo;
-  aiUsage: boolean;
+  configure?: ConfigureId;
   onSelect: (id: string) => void;
   onChange: (change: DisplayChange, undo: DisplayChange, text: string, visit?: number) => void;
   onForget: (id: string) => void;
 }) {
-  const [arranging, setArranging] = useState<Arranging | null>(() => aiUsage && display ? { visit: newVisit(), display: display.id, aiUsage } : null);
+  const [arranging, setArranging] = useState<Arranging | null>(() => configure && display ? { visit: newVisit(), display: display.id, configure } : null);
   const choices = [...status.displays, ...away].map(({ id, name }) => ({ value: id, label: name }));
   const value = display?.id ?? gone?.id ?? "";
   const many = status.displays.length > 1;

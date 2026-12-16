@@ -9,6 +9,7 @@ pub(crate) mod device;
 mod edge;
 mod front_app;
 pub(crate) mod geometry;
+pub(crate) mod github;
 #[cfg(target_os = "linux")]
 mod gnome;
 pub(crate) mod island;
@@ -298,6 +299,7 @@ pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
     network::prepare(app);
     bluetooth::prepare(app);
     teams::prepare(app);
+    github::prepare(app);
 }
 
 pub(crate) fn start(app: &AppHandle) {
@@ -709,8 +711,12 @@ pub(crate) fn bar_open_benches(
 }
 
 #[tauri::command]
-pub(crate) fn bar_open_page(window: WebviewWindow) -> Result<(), String> {
-    open_main_at(&window, "bar://open-bar-page", ())
+pub(crate) fn bar_open_page(
+    window: WebviewWindow,
+    configure: Option<String>,
+) -> Result<(), String> {
+    let configure = configure.filter(|widget| widget == github::WIDGET);
+    open_main_at(&window, "bar://open-bar-page", configure)
 }
 
 fn open_main_at<P: Serialize + Clone>(

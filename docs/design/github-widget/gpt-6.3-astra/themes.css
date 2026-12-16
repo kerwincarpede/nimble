@@ -1,0 +1,91 @@
+/* Default palettes from src/nimble/src/bar/themes/themes.css. */
+[data-mode="light"] .monolith {
+  --ink: #0e1014;
+  --ink-muted: rgb(14 16 20 / 68%);
+  --panel: rgb(255 255 255 / 95%);
+  --fill: rgb(17 19 24 / 6%);
+  --line: rgb(17 19 24 / 14%);
+  --ok: #15804f;
+  --warn: #9c5412;
+  --bad: #b8283e;
+  --accent: #0e1014;
+  --accent-2: #0e1014;
+  --on-accent: #fff;
+  --surface: rgb(255 255 255 / 92%);
+  --segment: #000;
+}
+[data-mode="dark"] .monolith {
+  --ink: #ecedef;
+  --ink-muted: rgb(236 237 239 / 66%);
+  --panel: rgb(20 22 27 / 90%);
+  --fill: rgb(255 255 255 / 8%);
+  --line: rgb(255 255 255 / 14%);
+  --ok: #5cd6a0;
+  --warn: #f0b470;
+  --bad: #ec7a80;
+  --accent: #ecedef;
+  --accent-2: #ecedef;
+  --on-accent: #0b0c10;
+  --surface: rgb(20 22 27 / 90%);
+  --segment: #000;
+}
+[data-mode="light"] .ember {
+  --ink: #2a1d14;
+  --ink-muted: rgb(42 29 20 / 66%);
+  --panel: #f8f0e4;
+  --fill: rgb(199 116 31 / 7%);
+  --line: rgb(199 116 31 / 16%);
+  --ok: #4f7a43;
+  --warn: #a8590f;
+  --bad: #c4512f;
+  --accent: #e48f3a;
+  --accent-2: #e48f3a;
+  --on-accent: #1e140e;
+  --surface: #f3e9da;
+  --segment: #e6d3ba;
+}
+[data-mode="dark"] .ember {
+  --ink: #f3e6d8;
+  --ink-muted: rgb(243 230 216 / 66%);
+  --panel: #1d1612;
+  --fill: rgb(244 162 89 / 7%);
+  --line: rgb(244 162 89 / 12%);
+  --ok: #8ab17d;
+  --warn: #f4a259;
+  --bad: #e76f51;
+  --accent: #f4a259;
+  --accent-2: #f4a259;
+  --on-accent: #15100d;
+  --surface: #15100d;
+  --segment: #34271f;
+}
+[data-mode="light"] .halo {
+  --ink: #12151e;
+  --ink-muted: rgb(18 21 30 / 68%);
+  --panel: rgb(250 251 254 / 96%);
+  --fill: rgb(18 21 30 / 5%);
+  --line: rgb(18 21 30 / 10%);
+  --ok: #12151e;
+  --warn: #955500;
+  --bad: #d0304f;
+  --accent: #087aad;
+  --accent-2: #007c53;
+  --on-accent: #ffffff;
+  --surface: rgb(250 251 254 / 80%);
+  --segment: rgb(18 21 30 / 5%);
+}
+[data-mode="dark"] .halo {
+  --ink: #eef1f8;
+  --ink-muted: rgb(238 241 248 / 68%);
+  --panel: rgb(13 15 23 / 94%);
+  --fill: rgb(255 255 255 / 6%);
+  --line: rgb(255 255 255 / 10%);
+  --ok: #eef1f8;
+  --warn: #ffc266;
+  --bad: #ff6b81;
+  --accent: #33ccff;
+  --accent-2: #00ff99;
+  --on-accent: #03141c;
+  --surface: rgb(13 15 23 / 78%);
+  --segment: rgb(255 255 255 / 6%);
+}

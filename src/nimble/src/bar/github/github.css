@@ -1,0 +1,12 @@
+.bar-github { gap: 6px; }
+.bar-github-mark { flex: none; width: 19px; height: 19px; overflow: visible; color: var(--bar-ink); }
+.bar-github-cat { fill: currentColor; }
+.bar-github[data-tone="failed"] .bar-github-mark { color: var(--theme-bad, var(--bad)); }
+.bar-github[data-tone="running"] .bar-github-mark { color: var(--theme-warn, var(--warn)); }
+.bar-github-badge-disc { fill: var(--glyph-surface, var(--theme-panel, #000)); }
+.bar-github-badge { fill: none; stroke: var(--bar-ink); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.bar-github-count { font: 560 13pt/1.1 var(--bar-ui); font-variant-numeric: tabular-nums; color: var(--bar-ink); }
+.bar-preset[data-skin] .bar-github-count { font-family: var(--theme-font, var(--bar-ui)); }
+.bar-rail .bar-github { flex-direction: column; gap: 2px; }
+.bar-rail .bar-github .bar-github-mark { width: 17px; height: 17px; }
+.bar-github:hover .bar-github-mark { filter: brightness(.91); }

@@ -1,0 +1,241 @@
+import { mockWindows } from "@tauri-apps/api/mocks";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it } from "vitest";
+import { ToastProvider } from "../../app/toasts";
+import { resetSettings } from "../../runtime/settingStore";
+import { mockCommands, type CommandHandlers } from "../../test/mockCommands";
+import { GithubChoices } from "../GithubChoices";
+import type { GithubCard, GithubReading } from "./api";
+import { GithubPanel, GithubSummary } from "./GithubPanel";
+import { GithubReadings, GithubWidget } from "./GithubWidget";
+import { brokenText, needsYou } from "./words";
+
+const NOW = 1_800_000_000;
+const last = <T,>(items: T[]): T | undefined => items[items.length - 1];
+
+function card(overrides: Partial<GithubCard> = {}): GithubCard {
+  const url = `https://github.com/${overrides.name ?? "kerwincarpede/nimble"}`;
+  return {
+    name: "kerwincarpede/nimble", url, pushedAt: NOW - 12 * 60, branch: "main",
+    commits: ["passed", "passed", "failed", "failed"].map((check, index) => ({
+      oid: `c${index}abcdef`, url: `${url}/commit/c${index}`, check: check as "passed" | "failed",
+    })),
+    brokenSince: NOW - 2 * 3600, brokenAtLeast: false,
+    failing: { name: "Main build", url: `${url}/actions/runs/9` },
+    pullRequests: 6, drafts: 1,
+    reviews: [{ number: 418, url: `${url}/pull/418`, draft: false, check: "passed" }, { number: 416, url: `${url}/pull/416`, draft: false, check: "running" }],
+    yours: [{ number: 411, url: `${url}/pull/411`, draft: true, check: "failed" }],
+    partial: false, issues: 24, assigned: 3,
+    ...overrides,
+  };
+}
+
+const green = card({
+  name: "northwind/relay", url: "https://github.com/northwind/relay",
+  commits: [{ oid: "r1", url: "https://github.com/northwind/relay/commit/r1", check: "passed" }],
+  brokenSince: null, failing: null, reviews: [], yours: [{ number: 86, url: "https://github.com/northwind/relay/pull/86", draft: false, check: "passed" }],
+});
+
+function reading(overrides: Partial<GithubReading> = {}): GithubReading {
+  return {
+    revision: 1, status: "ready", login: "kerwincarpede", checkedAt: NOW - 3 * 60, retryAt: null, stale: false, checking: false,
+    repositories: [{ name: "kerwincarpede/nimble", card: card() }, { name: "northwind/relay", card: green }],
+    ...overrides,
+  };
+}
+
+function widget(value: GithubReading) {
+  return render(<GithubReadings value={value}><GithubWidget expanded={false} onOpen={() => {}} now={NOW} /></GithubReadings>);
+}
+
+function panel(value: GithubReading, commands: CommandHandlers = {}) {
+  const calls = mockCommands({ open_github: () => null, github_refresh: () => null, bar_open_page: () => null, ...commands });
+  render(<GithubReadings value={value}><GithubPanel now={NOW} /></GithubReadings>);
+  return calls;
+}
+
+beforeEach(() => mockWindows("bar-local"));
+
+describe("GitHub capsule", () => {
+  it.each([
+    ["broken with requests", reading(), "GitHub: Broken build · Needs you · 3", "3", "failed", null],
+    ["passing with nothing to do", reading({ repositories: [{ name: "northwind/relay", card: green }] }), "GitHub: Passing · Nothing needs you", null, null, null],
+    ["building", reading({ repositories: [{ name: "a/b", card: card({ commits: [{ oid: "x", url: "u", check: "running" }], reviews: [], yours: [] }) }] }), "GitHub: Building · Nothing needs you", null, "running", null],
+    ["no repositories", reading({ status: "empty", repositories: [] }), "GitHub: No repositories yet", null, null, "plus"],
+    ["no GitHub CLI", reading({ status: "missing", repositories: [] }), "GitHub: Install GitHub CLI", null, null, "terminal"],
+    ["signed out", reading({ status: "signedOut", repositories: [] }), "GitHub: Sign in to GitHub", null, null, "terminal"],
+    ["waiting after a rate limit", reading({ retryAt: NOW + 600, stale: true }), "GitHub: Broken build · Last count · 3", "3", "failed", "clock"],
+    ["a lost repository", reading({ repositories: [{ name: "northwind/atlas", card: null }, { name: "northwind/relay", card: green }] }), "GitHub: Passing · Nothing needs you", null, null, "alert"],
+  ] as const)("shows %s", (_, value, label, count, tone, badge) => {
+    const { container } = widget(value);
+    const button = screen.getByRole("button", { name: label });
+    expect(button.textContent || null).toBe(count);
+    expect(button.dataset.tone ?? null).toBe(tone);
+    expect(container.querySelectorAll(".bar-github-badge")).toHaveLength(badge ? 1 : 0);
+  });
+
+  it("hides the count until truncated pull requests make it reliable", () => {
+    widget(reading({ repositories: [{ name: "a/b", card: card({ partial: true }) }] }));
+    expect(screen.getByRole("button", { name: /Some pull requests are missing/ }).textContent).toBe("");
+  });
+
+  it("counts a review and a failing pull request once each, drafts included", () => {
+    expect(needsYou(reading())).toEqual({ count: 3, partial: false });
+    const both = card({ reviews: [{ number: 411, url: "u", draft: true, check: "failed" }] });
+    expect(needsYou(reading({ repositories: [{ name: "a/b", card: both }] })).count).toBe(1);
+  });
+
+  it("says how long a build has been broken", () => {
+    expect(brokenText(card(), NOW)).toBe("Broken for 2 h");
+    expect(brokenText(card({ brokenAtLeast: true }), NOW)).toBe("Broken for at least 2 h");
+    expect(brokenText(card({ brokenSince: null }), NOW)).toBe("Build failed");
+  });
+});
+
+describe("GitHub hover summary", () => {
+  it("names each repository with its build and requests", () => {
+    render(<GithubReadings value={reading()}><GithubSummary now={NOW} /></GithubReadings>);
+    const summary = screen.getByRole("tooltip");
+    expect(summary).toHaveTextContent("Needs you · 3");
+    expect(summary).toHaveTextContent("Broken for 2 h · 2 reviews · 1 failing PR");
+    expect(summary).toHaveTextContent("northwind/relayPassed");
+  });
+
+  it("explains saved results and set-up states", () => {
+    const { unmount } = render(<GithubReadings value={reading({ retryAt: NOW + 720 })}><GithubSummary now={NOW} /></GithubReadings>);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Last count · 3");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("GitHub paused checks. Trying again in 12 min. Showing saved results.");
+    unmount();
+    render(<GithubReadings value={reading({ status: "empty", repositories: [] })}><GithubSummary now={NOW} /></GithubReadings>);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Add a repository to see its builds, pull requests and issues.");
+  });
+});
+
+describe("GitHub panel", () => {
+  it("opens every stat on github.com", async () => {
+    const user = userEvent.setup();
+    const calls = panel(reading());
+    const repository = screen.getAllByRole("article")[0];
+    const opened = async (name: string | RegExp) => {
+      await user.click(within(repository).getByRole("link", { name }));
+      return last(calls.filter(({ cmd }) => cmd === "open_github"))?.payload;
+    };
+    expect(await opened(/kerwincarpede \/ nimble/)).toEqual({ url: "https://github.com/kerwincarpede/nimble" });
+    expect(await opened("main")).toEqual({ url: "https://github.com/kerwincarpede/nimble/commits/main" });
+    expect(await opened("c3abcde · Failed")).toEqual({ url: "https://github.com/kerwincarpede/nimble/commit/c3" });
+    expect(await opened(/Broken for 2 h/)).toEqual({ url: "https://github.com/kerwincarpede/nimble/actions" });
+    expect(await opened(/Main build/)).toEqual({ url: "https://github.com/kerwincarpede/nimble/actions/runs/9" });
+    expect(await opened(/Pull requests/)).toEqual({ url: "https://github.com/kerwincarpede/nimble/pulls?q=is%3Aopen+is%3Apr" });
+    expect(await opened(/Drafts/)).toEqual({ url: "https://github.com/kerwincarpede/nimble/pulls?q=is%3Aopen+is%3Apr+draft%3Atrue" });
+    expect(await opened(/^Issues/)).toEqual({ url: "https://github.com/kerwincarpede/nimble/issues?q=is%3Aopen+is%3Aissue" });
+    expect(await opened(/Assigned to you/)).toEqual({ url: "https://github.com/kerwincarpede/nimble/issues?q=is%3Aopen+is%3Aissue+assignee%3A%40me" });
+    expect(await opened(/Review requested/)).toEqual({ url: "https://github.com/kerwincarpede/nimble/pulls?q=is%3Aopen+is%3Apr+review-requested%3A%40me" });
+    expect(await opened("#411 · Failed")).toEqual({ url: "https://github.com/kerwincarpede/nimble/pull/411" });
+  });
+
+  it("shows the count, checked time and ten build slots", () => {
+    const { container } = render(<GithubReadings value={reading()}><GithubPanel now={NOW} /></GithubReadings>);
+    expect(screen.getByText("Needs you · 3")).toBeInTheDocument();
+    expect(screen.getByText("Checked 3 min ago")).toBeInTheDocument();
+    expect(container.querySelectorAll("article")[0].querySelectorAll(".bar-github-pip")).toHaveLength(10);
+  });
+
+  it("refreshes, and turns Refresh off while GitHub pauses checks", async () => {
+    const calls = panel(reading());
+    await userEvent.setup().click(screen.getByRole("button", { name: "Refresh" }));
+    expect(calls.map(({ cmd }) => cmd)).toContain("github_refresh");
+  });
+
+  it.each([
+    ["no repositories", reading({ status: "empty", repositories: [] }), "No repositories yet"],
+    ["no GitHub CLI", reading({ status: "missing", repositories: [] }), "Install GitHub CLI"],
+    ["signed out", reading({ status: "signedOut", repositories: [] }), "Sign in to GitHub"],
+    ["stale", reading({ stale: true }), "Couldn’t reach GitHub. Showing saved results."],
+    ["waiting", reading({ retryAt: NOW + 720 }), "GitHub paused checks. Trying again in 12 min. Showing saved results."],
+    ["a lost repository", reading({ repositories: [{ name: "northwind/atlas", card: null }] }), "We couldn’t find this repository. It may be private or you may have lost access."],
+    ["missing pull requests", reading({ repositories: [{ name: "a/b", card: card({ partial: true }) }] }), "Some pull requests are missing"],
+  ] as const)("explains %s", (_, value, text) => {
+    panel(value);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("keeps Refresh off while waiting", () => {
+    panel(reading({ retryAt: NOW + 720 }));
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  });
+
+  it("opens Configure from a problem", async () => {
+    const calls = panel(reading({ status: "empty", repositories: [] }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Configure…" }));
+    expect(calls).toContainEqual({ cmd: "bar_open_page", payload: { configure: "github" } });
+  });
+});
+
+describe("Configure GitHub", () => {
+  function setup(check: CommandHandlers["github_check_repository"]) {
+    return mockCommands({
+      runtime_request: () => ({ revision: "r1" }) as never,
+      github_account: () => ({ status: "ready", login: "kerwincarpede" }),
+      github_check_repository: check,
+    });
+  }
+
+  const saved = (calls: { cmd: string; payload?: unknown }[]) => calls.flatMap(({ cmd, payload }) => {
+    const request = cmd === "runtime_request" ? (payload as { request: { kind: string; value?: { repositories: string[] } } }).request : null;
+    return request?.kind === "setSetting" && request.value ? [request.value.repositories] : [];
+  });
+
+  it("adds a pasted link after one check and refuses bad, missing, forbidden and repeated ones", async () => {
+    const user = userEvent.setup();
+    resetSettings({ github: { repositories: ["northwind/relay"], intervalMinutes: 5 } });
+    const answers: Record<string, ReturnType<NonNullable<CommandHandlers["github_check_repository"]>>> = {
+      nimble: { name: "nimble", problem: "format" },
+      "northwind/archiv": { name: "northwind/archiv", problem: "notFound" },
+      "northwind/private": { name: "northwind/private", problem: "noAccess" },
+      "northwind/relay": { name: "northwind/relay", problem: null },
+      "https://github.com/northwind/lens/pull/52": { name: "northwind/lens", problem: null },
+    };
+    const calls = setup(({ repository }) => answers[repository]);
+    render(<GithubChoices />);
+    expect(await screen.findByText("Using the GitHub CLI sign-in for @kerwincarpede")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add repository" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repository" });
+    const input = within(dialog).getByRole("textbox", { name: "Repository" });
+    for (const [text, error] of [
+      ["nimble", "Use a name like northwind/lens or a link to a repository on github.com."],
+      ["northwind/archiv", "We couldn’t find this repository. Check the spelling and your access."],
+      ["northwind/private", "You don’t have access to this repository. Ask its owner for access."],
+      ["northwind/relay", "You’ve already added this repository."],
+    ]) {
+      await user.clear(input);
+      await user.type(input, text);
+      await user.click(within(dialog).getByRole("button", { name: "Add repository" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(error);
+    }
+    await user.clear(input);
+    await user.type(input, "https://github.com/northwind/lens/pull/52");
+    await user.click(within(dialog).getByRole("button", { name: "Add repository" }));
+    await waitFor(() => expect(last(saved(calls))).toEqual(["northwind/relay", "northwind/lens"]));
+  });
+
+  it("reorders, removes and puts a repository back with Undo", async () => {
+    const user = userEvent.setup();
+    resetSettings({ github: { repositories: ["a/one", "a/two", "a/three"], intervalMinutes: 5 } });
+    const calls = setup(() => ({ name: "", problem: null }));
+    render(<ToastProvider><GithubChoices /></ToastProvider>);
+    await user.click(screen.getByRole("button", { name: "Move a/three up" }));
+    expect(last(saved(calls))).toEqual(["a/one", "a/three", "a/two"]);
+    await user.click(screen.getByRole("button", { name: "Remove a/one" }));
+    await waitFor(() => expect(last(saved(calls))).toEqual(["a/three", "a/two"]));
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(last(saved(calls))).toEqual(["a/one", "a/three", "a/two"]));
+  });
+
+  it("checks every 5 minutes until you choose another interval", async () => {
+    resetSettings({ github: {} });
+    setup(() => ({ name: "", problem: null }));
+    render(<GithubChoices />);
+    expect(screen.getByText("5 minutes")).toBeInTheDocument();
+  });
+});

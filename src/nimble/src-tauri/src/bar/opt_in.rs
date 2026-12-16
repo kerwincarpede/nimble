@@ -8,11 +8,12 @@ use super::{Display, ai_usage, layout::Layout, panels::PanelId};
 
 const SETTLE: Duration = Duration::from_millis(50);
 
-pub(super) const PANELS: [(PanelId, &str, &str); 4] = [
+pub(super) const PANELS: [(PanelId, &str, &str); 5] = [
     (PanelId::AiUsage, ai_usage::WIDGET, "AI usage"),
     (PanelId::Network, super::network::WIDGET, "Network"),
     (PanelId::Bluetooth, super::bluetooth::WIDGET, "Bluetooth"),
     (PanelId::Teams, super::teams::WIDGET, "Teams"),
+    (PanelId::Github, super::github::WIDGET, "GitHub"),
 ];
 
 pub(super) fn shows(display: &Display, id: &str) -> bool {

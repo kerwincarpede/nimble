@@ -12,6 +12,7 @@ import { AiUsageWidget } from "./ai-usage/AiUsageWidget";
 import { BluetoothWidget } from "./bluetooth/BluetoothWidget";
 import { NetworkWidget } from "./network/NetworkWidget";
 import { TeamsWidget } from "./teams/TeamsWidget";
+import { GithubWidget } from "./github/GithubWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
 import { limitSlots, sameSlot, splitSlots, workspaceSlots } from "./workspaces";
@@ -40,6 +41,7 @@ export interface BarFaceActions {
   network: (trigger: HTMLButtonElement) => void;
   bluetooth: (trigger: HTMLButtonElement) => void;
   teams: (trigger: HTMLButtonElement) => void;
+  github: (trigger: HTMLButtonElement) => void;
   toggleOverview: (trigger: HTMLButtonElement) => void;
   switchTo: (name: string) => void;
   stopAwake: () => void;
@@ -48,7 +50,7 @@ export interface BarFaceActions {
 const ignore = () => {};
 
 const NO_ACTIONS: BarFaceActions = {
-  cpu: ignore, memory: ignore, aiUsage: ignore, battery: ignore, volume: ignore, clock: ignore, network: ignore, bluetooth: ignore, teams: ignore,
+  cpu: ignore, memory: ignore, aiUsage: ignore, battery: ignore, volume: ignore, clock: ignore, network: ignore, bluetooth: ignore, teams: ignore, github: ignore,
   toggleOverview: ignore, switchTo: ignore, stopAwake: ignore,
 };
 
@@ -159,6 +161,9 @@ export function BarFace({
     }
     if (id === "teams") {
       return <TeamsWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.teams} />;
+    }
+    if (id === "github") {
+      return <GithubWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.github} />;
     }
     if (id === "frontApp") {
       return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail || glyphs} />;

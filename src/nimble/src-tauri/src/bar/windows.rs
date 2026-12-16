@@ -1303,6 +1303,7 @@ pub(super) fn open_detail(
                 | PanelId::Network
                 | PanelId::Bluetooth
                 | PanelId::Teams
+                | PanelId::Github
         ) {
             return Err("This reading is not available on Windows yet.".into());
         }
