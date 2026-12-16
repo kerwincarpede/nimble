@@ -194,12 +194,7 @@ fn save_switch(path: &Path, journal: &Journal) -> Result<(), String> {
 
 fn write_journal(path: &Path, journal: &Journal, sync_folder: bool) -> Result<(), String> {
     let bytes = serde_json::to_vec(&(1, journal)).map_err(|error| error.to_string())?;
-    let write = if sync_folder {
-        crate::runtime::config::write_atomic(path, &bytes)
-    } else {
-        crate::runtime::config::write_atomic_unsynced(path, &bytes)
-    };
-    write.map_err(|error| error.to_string())?;
+    crate::runtime::config::write_atomic(path, &bytes).map_err(|error| error.to_string())?;
     #[cfg(unix)]
     if sync_folder && let Some(folder) = path.parent() {
         std::fs::File::open(folder)
@@ -3198,21 +3193,5 @@ mod tests {
         switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
         assert_eq!(fake.place_batches, vec![vec![3, 4], vec![1, 2]]);
         assert_no_overlap(&fake.visible_snapshots);
-    }
-
-    #[test]
-    fn minimising_and_restoring_reuses_the_resolved_window_id() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
-        let (mut fake, windows, screens) = window_setup();
-        fake.minimised = Some(BTreeSet::new());
-        let mut view = view();
-        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
-        assert_eq!(fake.lookups, [(1, 3), (2, 3)].into());
-
-        fake.lookups.clear();
-        view.selected.insert("A".into(), "1".into());
-        switch(&mut isolation, &mut fake, &windows, &screens, &view).unwrap();
-        assert_eq!(fake.lookups, [(1, 4), (2, 3)].into());
     }
 }

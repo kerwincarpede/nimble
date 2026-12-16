@@ -950,14 +950,6 @@ pub fn last_written(file: &Path) -> Option<String> {
         .cloned()
 }
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
-    write_atomic_with_sync(path, bytes, true)
-}
-
-pub(crate) fn write_atomic_unsynced(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
-    write_atomic_with_sync(path, bytes, false)
-}
-
-fn write_atomic_with_sync(path: &Path, bytes: &[u8], sync_file: bool) -> Result<(), ConfigError> {
     let resolved = resolve_link(path)?;
     let path = resolved.as_path();
     let folder = path.parent().unwrap_or(Path::new("."));
@@ -973,9 +965,7 @@ fn write_atomic_with_sync(path: &Path, bytes: &[u8], sync_file: bool) -> Result<
     {
         let mut file = fs::File::create(&temporary).map_err(io)?;
         file.write_all(bytes).map_err(io)?;
-        if sync_file {
-            file.sync_all().map_err(io)?;
-        }
+        file.sync_all().map_err(io)?;
     }
     fs::rename(&temporary, path).map_err(io)
 }

@@ -867,10 +867,10 @@ impl Desks {
     }
 
     pub fn focus_window(&mut self, id: WindowId, screens: &[Screen]) {
-        self.observed_focus = Some(id);
         if let Some(desk) = self.members.get(&id).cloned()
             && self.is_selected(&desk, screens)
         {
+            self.observed_focus = Some(id);
             self.select(&desk, screens);
             self.remember(&desk, id);
         }

@@ -2131,6 +2131,9 @@ pub trait Desktop: Send {
     fn focus(&self, _: WindowId) -> Result<(), String> {
         Err("Focus is unavailable.".into())
     }
+    fn confirms_focus(&self) -> bool {
+        false
+    }
     fn focus_desktop(&self) {}
     fn raise(&self, _: WindowId) -> Result<(), String> {
         Ok(())
@@ -3493,10 +3496,16 @@ impl Tiler {
                 return Some(Err(error));
             }
             self.engine.focus = Some(target);
-            self.engine.tree_focus.insert(to.clone(), target);
             if self.engine.scrolls(&to) {
+                self.engine.tree_focus.insert(to.clone(), target);
                 self.engine.centre(&to, target);
-            } else {
+            } else if !self
+                .engine
+                .trees
+                .get(&to)
+                .is_some_and(tree::Container::follows_focus)
+            {
+                self.engine.tree_focus.insert(to.clone(), target);
                 return Some(Ok(()));
             }
         }
@@ -5162,6 +5171,48 @@ mod tests {
         assert_eq!(desktop.focused, 2);
         assert_eq!(desktop.focus_requests, [2]);
         assert_eq!(desktop.scans, 1);
+        drop(desktop);
+
+        let accordion: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0,
+            "outer": 0,
+            "layout": "accordion",
+            "accordionPadding": 30
+        }))
+        .unwrap();
+        let state = Arc::new(Mutex::new(Navigation {
+            windows: vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Mail", rect(910, 10, 300, 300)),
+                window(3, "Notes", rect(920, 10, 300, 300)),
+                window(4, "Chat", rect(930, 10, 300, 300)),
+            ],
+            focused: 4,
+            focus_requests: Vec::new(),
+            scans: 0,
+            refuse_focus: false,
+            unmanaged_in_front: false,
+            pointer: None,
+        }));
+        let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
+        settle_ticks(&mut tiler, &screens, &accordion);
+        state.lock().unwrap().focused = 1;
+        settle_ticks(&mut tiler, &screens, &accordion);
+        let spans = |desktop: &Navigation| {
+            desktop
+                .windows
+                .iter()
+                .map(|w| (w.id, w.frame.x, w.frame.x + w.frame.width))
+                .collect::<Vec<_>>()
+        };
+        let before = spans(&state.lock().unwrap());
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &accordion)
+            .unwrap();
+        let desktop = state.lock().unwrap();
+        assert_ne!(desktop.focused, 1);
+        assert_ne!(desktop.focused, 4);
+        assert_ne!(spans(&desktop), before);
     }
 
     #[test]

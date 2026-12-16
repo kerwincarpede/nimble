@@ -2065,11 +2065,11 @@ impl Manager {
         } else {
             Ok(())
         };
-        let focused = if sent.is_none()
+        let confirmed_focus = sent.is_none()
             && !matches!(request, DeskRequest::Reselect(_))
             && focus_result.is_ok()
-            && let Some(id) = switch.focus
-        {
+            && tiler.desktop().confirms_focus();
+        let focused = if confirmed_focus && let Some(id) = switch.focus {
             Some(id)
         } else {
             tiler.focused()
@@ -2102,12 +2102,20 @@ impl Manager {
         for (id, desk) in tiler.take_reassigned() {
             state.desks.assign(id, &desk);
         }
-        Self::sample_window_app_for(&mut state, &mut tiler, focused);
+        if confirmed_focus {
+            Self::sample_window_app_for(&mut state, &mut tiler, focused);
+        } else {
+            Self::sample_window_app(&mut state, &mut tiler);
+        }
         #[cfg(any(target_os = "macos", test))]
         {
-            let owner = focused
-                .and_then(|id| tiler.desktop().focus_owner_of(id))
-                .or_else(|| tiler.desktop().focus_owner());
+            let owner = if confirmed_focus {
+                focused
+                    .and_then(|id| tiler.desktop().focus_owner_of(id))
+                    .or_else(|| tiler.desktop().focus_owner())
+            } else {
+                tiler.desktop().focus_owner()
+            };
             state.focus_trail.switched(owner, std::time::Instant::now());
         }
         let current_desk = state.desks.focus().0.to_owned();
@@ -11420,6 +11428,10 @@ mod tests {
             fn focused(&self) -> Result<crate::tiling::WindowId, String> {
                 self.focus_reads.fetch_add(1, Ordering::Relaxed);
                 Ok(*self.focused.lock().unwrap())
+            }
+
+            fn confirms_focus(&self) -> bool {
+                true
             }
 
             fn focus(&self, id: crate::tiling::WindowId) -> Result<(), String> {

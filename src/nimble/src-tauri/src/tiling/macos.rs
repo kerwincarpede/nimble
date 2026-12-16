@@ -729,17 +729,14 @@ fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindow
 }
 
 fn matching_window<'a>(
-    known: impl Iterator<Item = &'a Known> + Clone,
+    mut known: impl Iterator<Item = &'a Known> + Clone,
     window: &CFType,
 ) -> Option<WindowId> {
     if let Some(found) = known.clone().find(|k| k.element == *window) {
         return Some(found.id);
     }
     let number = window_number(window)?;
-    known
-        .into_iter()
-        .find(|k| k.number == Some(number))
-        .map(|k| k.id)
+    known.find(|k| k.number == Some(number)).map(|k| k.id)
 }
 
 fn string(element: &CFType, name: &str) -> Result<Option<String>, i32> {
@@ -1920,6 +1917,10 @@ impl Desktop for AxDesktop {
         }
     }
 
+    fn confirms_focus(&self) -> bool {
+        true
+    }
+
     fn focus(&self, id: WindowId) -> Result<(), String> {
         use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
         let known = self.known.get(&id).ok_or("The window has closed.")?;
@@ -2085,7 +2086,11 @@ impl Desktop for AxDesktop {
         focused_window_app(&self.known)
     }
     fn focus_owner_of(&self, id: WindowId) -> Option<super::FocusOwner> {
-        self.known.get(&id).map(|known| super::FocusOwner {
+        let known = self.known.get(&id)?;
+        if u32::try_from(known.pid) == Ok(std::process::id()) && !crate::main_window::managed() {
+            return None;
+        }
+        Some(super::FocusOwner {
             app: known.pid,
             window: Some(id),
         })
@@ -2254,41 +2259,55 @@ impl Desktop for AxDesktop {
             }
             (declined, error, fatal)
         };
+        type GroupOutcome = (Vec<WindowId>, Option<String>, Option<String>);
+        let own_pid = std::process::id();
         let results = if groups.len() > 1 {
             std::thread::scope(|scope| {
-                let handles: Vec<_> = groups
-                    .into_iter()
-                    .map(|group| scope.spawn(move || place_group(group)))
-                    .collect();
-                handles
-                    .into_iter()
-                    .map(|handle| {
-                        handle.join().unwrap_or_else(|_| {
-                            (
-                                Vec::new(),
-                                Some("An application declined window placement.".into()),
-                                None,
-                            )
-                        })
-                    })
-                    .collect::<Vec<_>>()
+                let mut slots: Vec<Option<GroupOutcome>> =
+                    (0..groups.len()).map(|_| None).collect();
+                let mut handles = Vec::new();
+                let mut own = Vec::new();
+                for (index, group) in groups.into_iter().enumerate() {
+                    if group.0.unsigned_abs() == own_pid {
+                        own.push((index, group));
+                    } else {
+                        handles.push((index, scope.spawn(move || place_group(group))));
+                    }
+                }
+                for (index, group) in own {
+                    slots[index] = Some(place_group(group));
+                }
+                for (index, handle) in handles {
+                    slots[index] = Some(handle.join().unwrap_or_else(|_| {
+                        (
+                            Vec::new(),
+                            Some("An application declined window placement.".into()),
+                            None,
+                        )
+                    }));
+                }
+                slots.into_iter().flatten().collect::<Vec<_>>()
             })
         } else {
             groups.into_iter().map(place_group).collect()
         };
         let mut error = None;
-        for (declined, group_error, fatal) in results {
+        let mut fatal = None;
+        for (declined, group_error, group_fatal) in results {
             for id in declined {
                 if let Some(known) = self.known.get_mut(&id) {
                     known.settable = false;
                 }
             }
-            if let Some(reason) = fatal {
-                return Err(reason);
+            if fatal.is_none() {
+                fatal = group_fatal;
             }
             if let Some(reason) = group_error {
                 error = Some(reason);
             }
+        }
+        if let Some(reason) = fatal {
+            return Err(reason);
         }
         error.map_or(Ok(()), Err)
     }
