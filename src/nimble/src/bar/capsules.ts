@@ -8,6 +8,7 @@ const KIND: Record<string, string> = {
   cup: "device",
   network: "device",
   bluetooth: "device",
+  teams: "device",
   battery: "device",
   volume: "device",
   clock: "clock",

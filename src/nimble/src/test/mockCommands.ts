@@ -8,6 +8,7 @@ import type { GnomeExtensionState } from "../app/gnomeExtension";
 import type { InstallProgress, UpdateChannel, UpdateInfo } from "../app/updates";
 import type { BluetoothReading } from "../bar/bluetooth/api";
 import type { NetworkReading } from "../bar/network/api";
+import type { TeamsReading } from "../bar/teams/api";
 import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState, BarTooltip } from "../bar/api";
 import type { AiConnected, AiUsage } from "../bar/ai-usage/api";
 import type { DeviceBatteryHealth, DeviceBatterySample, DeviceOutputChoice, DeviceReading } from "../bar/device/api";
@@ -73,6 +74,8 @@ type Commands = {
   network_reading: () => NetworkReading;
   open_network_settings: () => null;
   show_network_name: () => null;
+  teams_reading: () => TeamsReading;
+  open_teams: () => null;
   text_scale: () => number;
   set_text_scale: (args: { scale: number }) => number;
   step_text_scale: (args: { step: TextSizeStep }) => number;

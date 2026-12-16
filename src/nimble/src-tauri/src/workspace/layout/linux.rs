@@ -94,6 +94,10 @@ impl Desktop {
         each!(self, d => d.focus_leader_window(selected))
     }
 
+    fn show_window(&self, id: WindowId) -> Result<(), String> {
+        each!(self, d => d.show_window(id))
+    }
+
     pub(in crate::workspace) fn running_apps(&self) -> Vec<RunningApp> {
         each!(self, d => d.running_apps())
     }
@@ -101,6 +105,10 @@ impl Desktop {
     pub(in crate::workspace) fn window_key(&self, handle: &(u32, String)) -> Option<String> {
         each!(self, d => d.window_key(handle))
     }
+}
+
+pub(crate) fn show_window(app: &AppHandle, id: WindowId) -> Result<(), String> {
+    Desktop::open(app)?.show_window(id)
 }
 
 fn managed_handle(window: u32) -> WindowHandle {

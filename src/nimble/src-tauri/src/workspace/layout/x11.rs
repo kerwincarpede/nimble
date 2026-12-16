@@ -498,6 +498,14 @@ impl Desktop {
         Err("The X11 window manager did not focus the application window.".into())
     }
 
+    pub(super) fn show_window(&self, id: u64) -> Result<(), String> {
+        let pid = u32::try_from(id).ok().and_then(|window| self.pid(window));
+        self.focus_leader_window(LeaderWindow {
+            id,
+            pid: pid.unwrap_or_default(),
+        })
+    }
+
     fn owned_by(&self, window: u32, id: &str, class: Option<&str>) -> bool {
         let pid = self.pid(window);
         if pid == Some(std::process::id()) {

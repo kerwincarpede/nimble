@@ -123,6 +123,21 @@ describe("percentages in the bar", () => {
     }
   });
 
+  it.each(PLACES)("draws Teams as a state icon only while percentages are hidden or the theme has none %s", (_, side, narrow) => {
+    for (const [, look] of THEMES) {
+      for (const choice of [false, true, undefined]) {
+        const state = barState(look, side, narrow, choice);
+        state.display.shape!.end.push("teams");
+        state.display.widgets.push({ id: "teams", enabled: true });
+        const teams = within(draw(state)).getByRole("button", { name: /^Teams/ });
+        const stateIcon = choice === false || look.skin === "halo";
+        expect(teams.querySelector(".bar-state-icon.bar-glyph-teams") !== null).toBe(stateIcon);
+        expect(teams.querySelector(".bar-device-icon.bar-teams-icon") === null).toBe(stateIcon);
+        cleanup();
+      }
+    }
+  });
+
   it("sizes the icons to each theme's bar and cuts them out of its own surface", () => {
     const removeCss = applyCss("src/bar/bar.css", "src/bar/glyphs/glyphs.css", "src/bar/themes/themes.css");
     try {

@@ -267,6 +267,16 @@ impl Desktop {
         }
     }
 
+    pub(super) fn show_window(&self, id: u64) -> Result<(), String> {
+        let window = self
+            .window(id)
+            .ok_or("The window closed before it could be shown.")?;
+        if window.minimised {
+            self.compositor.set_minimised(id, false)?;
+        }
+        self.compositor.focus(id)
+    }
+
     pub(in crate::workspace) fn running_apps(&self) -> Vec<RunningApp> {
         let mut apps: BTreeMap<String, String> = BTreeMap::new();
         for window in self.all().unwrap_or_default() {
@@ -607,6 +617,20 @@ mod tests {
         assert!(desktop.focus_leader_window(stranger).is_err());
         *fake.focused.lock().unwrap() = 3;
         assert_eq!(desktop.recent_windows(&editor).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn showing_a_window_reads_again_whether_it_is_minimised() {
+        let (fake, desktop) = desktop(vec![
+            window(1, "teams-for-linux", true),
+            window(3, "org.gnome.Nautilus", true),
+        ]);
+        *fake.focused.lock().unwrap() = 3;
+        fake.windows.lock().unwrap()[0].minimised = true;
+        desktop.show_window(1).unwrap();
+        assert_eq!(desktop.leader_front(), Some(1));
+        assert!(!fake.windows.lock().unwrap()[0].minimised);
+        assert!(desktop.show_window(9).is_err(), "a closed window");
     }
 
     #[test]

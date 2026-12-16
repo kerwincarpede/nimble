@@ -12,6 +12,7 @@ use super::desktop::Event;
 pub(super) use awake::DisplayAssertion;
 pub(super) use clock::read as clock;
 pub(super) use power::{battery, battery_health};
+pub(in crate::bar) use pulse::recordings;
 pub(super) use sound::{Output, choose_output, outputs};
 
 pub(super) struct Watch {

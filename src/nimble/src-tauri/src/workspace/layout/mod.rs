@@ -31,7 +31,7 @@ pub(crate) use windows::cached_display_names;
 #[cfg(target_os = "windows")]
 pub(super) use windows::{Desktop, display_dpi, frame_app_id};
 #[cfg(target_os = "linux")]
-mod linux;
+pub(super) mod linux;
 #[cfg(target_os = "linux")]
 pub(super) use linux::Desktop;
 #[cfg(target_os = "linux")]

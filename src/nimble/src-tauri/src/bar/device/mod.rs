@@ -31,8 +31,10 @@ use macos as platform;
 pub(super) use reading_types::Snapshot;
 use reading_types::{BatteryHealth, OutputChoice};
 
+#[cfg(target_os = "macos")]
+pub(super) use audio::recording_apps;
 #[cfg(target_os = "linux")]
-pub(super) use linux::dbus;
+pub(super) use linux::{dbus, recordings};
 
 #[cfg(not(target_os = "macos"))]
 pub(super) use desktop::{prepare, set_visible};

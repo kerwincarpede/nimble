@@ -17,6 +17,7 @@ use super::panels::{OpenPanel, PanelId, Panels};
 use super::wing::Presentation;
 use super::{
     Display, Snapshot, Workspaces, ai_usage, bluetooth, device, front_app, network, opt_in, system,
+    teams,
 };
 
 /// The bars' shared state, managed on every system. A backend updates it;
@@ -122,14 +123,14 @@ pub(super) fn follow_opt_in(app: &AppHandle) {
         let _ = app.emit_to(&label, &opt_in::again_event(widget, &label), ());
     }
 
-    let wanted = read(app, Wanted::default(), |registry| {
-        registry.wants(network::WIDGET, PanelId::Network)
-    });
-    network::follow(app, wanted);
-    let wanted = read(app, Wanted::default(), |registry| {
-        registry.wants(bluetooth::WIDGET, PanelId::Bluetooth)
-    });
-    bluetooth::follow(app, wanted);
+    let wanted = |widget, panel| {
+        read(app, Wanted::default(), |registry| {
+            registry.wants(widget, panel)
+        })
+    };
+    network::follow(app, wanted(network::WIDGET, PanelId::Network));
+    bluetooth::follow(app, wanted(bluetooth::WIDGET, PanelId::Bluetooth));
+    teams::follow(app, wanted(teams::WIDGET, PanelId::Teams));
 }
 
 fn take_returned(app: &AppHandle) -> Vec<(String, &'static str)> {
@@ -1035,6 +1036,26 @@ mod tests {
             opt_in::again_event("network", &b),
             "bar://network-reading/bar-b/again"
         );
+    }
+
+    #[test]
+    fn a_returning_bar_catches_up_on_teams() {
+        let widgets = vec![settings::WidgetSetting {
+            id: "teams".into(),
+            enabled: true,
+            zone: None,
+        }];
+        let (a, mut first) = panel("a", true, 32);
+        let (b, mut second) = panel("b", false, 32);
+        first.display.widgets = widgets.clone();
+        second.display.widgets = widgets;
+        let mut registry = Registry {
+            panels: BTreeMap::from([(a, first), (b.clone(), second)]),
+            ..Registry::default()
+        };
+        assert_eq!(registry.take_returned(), []);
+        registry.panels.get_mut(&b).unwrap().shown = true;
+        assert_eq!(registry.take_returned(), [(b, "teams")]);
     }
 
     #[test]

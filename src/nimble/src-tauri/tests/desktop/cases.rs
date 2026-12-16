@@ -4,8 +4,6 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-#[cfg(target_os = "linux")]
-use crate::system::Edge;
 use crate::{
     scrolling::{self, Strip},
     session::{
@@ -14,6 +12,8 @@ use crate::{
     },
     system::System,
 };
+#[cfg(target_os = "linux")]
+use crate::{session::TEAMS_WINDOW, system::Edge};
 
 type Case = fn() -> Result<(), String>;
 
@@ -420,6 +420,11 @@ pub const CASES: &[(&str, Case)] = &[
     (
         "X11 bar shows a Scrolling Workspace as it is on screen",
         x11_bar_scrolling,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "X11 Open Teams raises a covered window and one minimised on another Workspace",
+        x11_open_teams,
     ),
 ];
 
@@ -3924,6 +3929,55 @@ fn x11_overview_after_switch() -> Result<(), String> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+const TEAMS_PANEL: &str = ".bar-panel[data-panel='teams']";
+
+#[cfg(target_os = "linux")]
+fn x11_open_teams() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_managed_with_bar()?;
+    let display = bar_like(&mut nimble, "capsules")?["displayId"].to_string();
+    let settings = nimble.settings_path();
+    let current = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    let teams =
+        format!("{current}\n[settings.bar.displays.{display}]\nwidgets = [{{ id = \"teams\" }}]\n");
+    std::fs::write(&settings, teams).map_err(|error| error.to_string())?;
+    part_point(&mut nimble, "capsules", ".bar-teams")?;
+
+    let teams = nimble.open_teams(&system)?;
+    nimble.open_other_app(&system)?;
+    let open_teams = |nimble: &mut Nimble, what: &str| -> Result<(), String> {
+        system.focus(OTHER_WINDOW)?;
+        expect_lasting_focus(&system, OTHER_WINDOW)?;
+        nimble.cli(&["bar-panel", "teams"])?;
+        part_point(nimble, "capsules", TEAMS_PANEL)?;
+        expect_keys(&system, BAR, "the Teams panel takes the keyboard")?;
+        click_part(&system, nimble, "capsules", ".bar-teams-open")?;
+        expect_returned(&system, nimble, TEAMS_WINDOW, what)?;
+        wait_until("Teams is in front of the other window", || {
+            let front = system.stacking()?;
+            let apps = [TEAMS_WINDOW, OTHER_WINDOW];
+            let first = front.iter().find(|window| apps.contains(&window.as_str()));
+            if first.is_some_and(|window| window == TEAMS_WINDOW) {
+                Ok(true)
+            } else {
+                Err(format!("The windows are {front:?}."))
+            }
+        })?;
+        expect_lasting_focus(&system, TEAMS_WINDOW)
+    };
+    open_teams(&mut nimble, "Open Teams over a covered window")?;
+
+    nimble.cli(&["workspace-send-and-follow", "2"])?;
+    expect_workspace(&system, &nimble, "2", &[TEAMS_WINDOW], &[OTHER_WINDOW])?;
+    teams.tell("minimise 1")?;
+    wait_until("you minimised Teams", || system.minimised(TEAMS_WINDOW))?;
+    nimble.cli(&["workspace-switch", "1"])?;
+    expect_workspace(&system, &nimble, "1", &[OTHER_WINDOW], &[TEAMS_WINDOW])?;
+    open_teams(&mut nimble, "Open Teams on another Workspace")?;
+    expect_workspace(&system, &nimble, "2", &[TEAMS_WINDOW], &[OTHER_WINDOW])
 }
 
 #[cfg(target_os = "linux")]

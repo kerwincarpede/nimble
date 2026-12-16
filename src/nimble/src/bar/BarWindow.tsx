@@ -14,6 +14,7 @@ import { moveFocus, stepsOut } from "./keyboard";
 import { AiUsageReadings } from "./ai-usage/AiUsageWidget";
 import { BluetoothReadings } from "./bluetooth/BluetoothWidget";
 import { NetworkReadings } from "./network/NetworkWidget";
+import { TeamsReadings } from "./teams/TeamsWidget";
 import { SystemReadings } from "./system/SystemWidget";
 import { keepUnchanged } from "./keepUnchanged";
 import { widgetGroups } from "./widgets";
@@ -45,6 +46,7 @@ function preloadPanel(id: BarPanelId) {
   else if (id === "aiUsage") void import("./ai-usage/AiUsagePanel");
   else if (id === "network") void import("./network/NetworkPanel");
   else if (id === "bluetooth") void import("./bluetooth/BluetoothPanel");
+  else if (id === "teams") void import("./teams/TeamsPanel");
   else void import("./device/DevicePanel");
 }
 
@@ -96,6 +98,7 @@ function useSteadyActions(latest: BarActions): BarFaceActions {
     clock: (trigger: HTMLButtonElement) => actions.current.togglePanel("clock", trigger),
     network: (trigger: HTMLButtonElement) => actions.current.togglePanel("network", trigger),
     bluetooth: (trigger: HTMLButtonElement) => actions.current.togglePanel("bluetooth", trigger),
+    teams: (trigger: HTMLButtonElement) => actions.current.togglePanel("teams", trigger),
     toggleOverview: (trigger: HTMLButtonElement) => actions.current.toggleOverview(trigger),
     switchTo: (name: string) => actions.current.switchTo(name),
     stopAwake: () => actions.current.stopAwake(),
@@ -506,6 +509,7 @@ function Bar() {
 
   const needsNetwork = Boolean(activeState && !activeNotchTab && activeWidgets.includes("network"));
   const needsBluetooth = Boolean(activeState && !activeNotchTab && activeWidgets.includes("bluetooth"));
+  const needsTeams = Boolean(activeState && !activeNotchTab && activeWidgets.includes("teams"));
 
   const platform = state?.platform ?? "macos";
   const host = useMemo<Host>(() => ({ platform, wayland: false }), [platform]);
@@ -535,11 +539,13 @@ function Bar() {
           <AiUsageReadings enabled={needsAi}>
             <NetworkReadings enabled={needsNetwork}>
               <BluetoothReadings enabled={needsBluetooth}>
-                {activeState && (
-                  <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
-                    bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
-                    keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
-                )}
+                <TeamsReadings enabled={needsTeams}>
+                  {activeState && (
+                    <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
+                      bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
+                      keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
+                  )}
+                </TeamsReadings>
               </BluetoothReadings>
             </NetworkReadings>
           </AiUsageReadings>

@@ -15,6 +15,9 @@ const SYSTEM_OBJECT: u32 = 1;
 const DEFAULT_OUTPUT: Address = Address::global(*b"dOut");
 const DEVICES: Address = Address::global(*b"dev#");
 const OUTPUT_STREAMS: Address = Address::output(*b"stm#");
+const PROCESSES: Address = Address::global(*b"prs#");
+const PROCESS_BUNDLE: Address = Address::global(*b"pbid");
+const PROCESS_RECORDS: Address = Address::global(*b"piri");
 const NAME: Address = Address::global(*b"lnam");
 const VIRTUAL_VOLUME: Address = Address::output(*b"vmvc");
 const MAIN_VOLUME: Address = Address::output(*b"volm");
@@ -157,29 +160,9 @@ impl Output {
 }
 
 pub(super) fn outputs() -> Vec<OutputChoice> {
-    let mut size = 0;
-    let status =
-        unsafe { AudioObjectGetPropertyDataSize(SYSTEM_OBJECT, &DEVICES, 0, null(), &mut size) };
-    if status != 0 {
-        return Vec::new();
-    }
-    let mut ids = vec![0_u32; size as usize / size_of::<u32>()];
-    let mut size = (ids.len() * size_of::<u32>()) as u32;
-    let status = unsafe {
-        AudioObjectGetPropertyData(
-            SYSTEM_OBJECT,
-            &DEVICES,
-            0,
-            null(),
-            &mut size,
-            ids.as_mut_ptr().cast(),
-        )
-    };
-    if status != 0 {
-        return Vec::new();
-    }
-    ids.truncate(size as usize / size_of::<u32>());
-    ids.into_iter()
+    objects(&DEVICES)
+        .unwrap_or_default()
+        .into_iter()
         .filter(|&id| has_output_streams(id))
         .filter_map(|id| {
             Some(OutputChoice {
@@ -188,6 +171,43 @@ pub(super) fn outputs() -> Vec<OutputChoice> {
             })
         })
         .collect()
+}
+
+pub(in crate::bar) fn recording_apps() -> Option<Vec<String>> {
+    let processes = objects(&PROCESSES)?;
+    Some(
+        processes
+            .into_iter()
+            .filter(|&process| get::<u32>(process, &PROCESS_RECORDS).is_some_and(|on| on != 0))
+            .filter_map(|process| text(process, &PROCESS_BUNDLE))
+            .collect(),
+    )
+}
+
+fn objects(address: &Address) -> Option<Vec<u32>> {
+    let mut size = 0;
+    let status =
+        unsafe { AudioObjectGetPropertyDataSize(SYSTEM_OBJECT, address, 0, null(), &mut size) };
+    if status != 0 {
+        return None;
+    }
+    let mut ids = vec![0_u32; size as usize / size_of::<u32>()];
+    let mut size = (ids.len() * size_of::<u32>()) as u32;
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            SYSTEM_OBJECT,
+            address,
+            0,
+            null(),
+            &mut size,
+            ids.as_mut_ptr().cast(),
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    ids.truncate(size as usize / size_of::<u32>());
+    Some(ids)
 }
 
 fn has_output_streams(device: u32) -> bool {
@@ -205,9 +225,13 @@ pub(super) fn set_default_output(id: u32) -> Result<(), DeviceError> {
 }
 
 fn name(object: u32) -> Option<String> {
-    get::<CFStringRef>(object, &NAME)
-        .filter(|name| !name.is_null())
-        .map(|name| unsafe { CFString::wrap_under_create_rule(name) }.to_string())
+    text(object, &NAME)
+}
+
+fn text(object: u32, address: &Address) -> Option<String> {
+    get::<CFStringRef>(object, address)
+        .filter(|text| !text.is_null())
+        .map(|text| unsafe { CFString::wrap_under_create_rule(text) }.to_string())
 }
 
 fn get<T: Copy>(object: u32, address: &Address) -> Option<T> {

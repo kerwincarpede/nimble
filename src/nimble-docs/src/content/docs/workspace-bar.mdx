@@ -32,7 +32,7 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 
 - Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it, and other maximised windows can reach under the bar.
 - The bar hides on a display while an app there is fullscreen.
-- The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, network, Bluetooth, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
+- The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, network, Bluetooth, Teams, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
 - Monolith, Ember and Halo work in every position.
 - The rounded shadows around the bar need a compositor. Without one, the space around them is black.
 - Nimble can't tell whether a display has a camera notch. If yours does, [choose **Notch**](/nimble/themes/#choose-the-notch) to keep the middle of the bar clear.
@@ -84,6 +84,7 @@ Hover over the current Workspace or **+N** to see the overview. Hover anywhere i
 | **Memory** | See used and installed memory and the last minute of use. See swap too (**Page file** on Windows), and check the **Top apps by memory** to find the tab collector in the room. macOS adds pressure and a breakdown of apps, wired, compressed and cached memory. |
 | **Network** | See whether you're on Wi-Fi, wired or offline. The panel gives the connection's name, signal, IP address, and download and upload speeds while it's open. Choose **Open network settings** to change it. [Add it first](#add-network). |
 | **Bluetooth** | See whether Bluetooth is off, on or connected. The panel lists your paired devices, connected ones first, with the batteries they report. Choose **Connect** or **Disconnect** beside a device, or **Open Bluetooth settings**. [Add it first](#add-bluetooth). |
+| **Teams** | See whether Microsoft Teams is running, in a call or has unread items. Choose **Open Teams** to show its window or start it. [Add it first](#add-teams). |
 | **Battery** | See charge, estimated time left or charging status, and the last 12 hours of charge history. On supported hardware, check maximum capacity, cycle count, condition and temperature. |
 | **Volume** | Drag the slider, mute or unmute, and choose an output in the **Sound** panel when you have more than one. Some outputs set their volume on the device itself. |
 | **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months, and **Today** to come back. Weeks start on Monday. |
@@ -93,7 +94,7 @@ To keep the numbers out of the bar, [hide the percentages](/nimble/themes/#hide-
 
 ### Open a panel with a shortcut
 
-On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Bluetooth**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. Turn on window management and make sure the widget is on the active display. Press the key to open its panel and **Esc** to close it.
+On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Bluetooth**, **Show Teams**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. Turn on window management and make sure the widget is on the active display. Press the key to open its panel and **Esc** to close it.
 
 You can also bind the commands in your configuration. For example, under `[tiling.shortcuts.direct]`, add `"Alt+Shift+A" = "bar-panel ai"`.
 
@@ -132,6 +133,27 @@ What you get depends on your system:
 - On macOS, Nimble asks to use Bluetooth when the widget is first shown. If you refuse, the panel says so. You can change your mind in **System Settings → Privacy & Security → Bluetooth**.
 - On Linux, the widget needs BlueZ, the Bluetooth service most distributions include.
 - If a device doesn't connect, the reason shows beside it. Check that it's on and nearby, then try again.
+
+### Add Teams
+
+The **Teams** widget starts hidden in every theme, and needs no Microsoft sign-in.
+
+1. Open **Workspaces → Themes** and pick a display.
+2. Choose **Arrange…** beside **Widgets**.
+3. Choose **Teams** under **Not shown**. It starts on the right, before **Battery**.
+
+The icon changes when Teams starts, joins a call or closes, within about five seconds. A dot means you have unread items, and the panel gives their number when Teams shows one. While the widget is hidden, it reads nothing.
+
+Nimble shows a call while your system reports that Teams is using the microphone. It never opens the microphone or asks for permission to use it. What you see depends on your system, and the widget leaves out what it can't read:
+
+| System | Running | In a call | Unread items |
+| --- | --- | --- | --- |
+| Windows | The Teams app from Microsoft | Yes | From the number on its taskbar button, when Windows shares it with other apps |
+| macOS | The Teams app from Microsoft | On macOS 14 and later | From its badge in the Dock, when Nimble has **Accessibility** permission |
+| Linux, Teams for Linux app | Yes | With PulseAudio or PipeWire | From its window's title, so not while it's only in the tray |
+| Linux, web app or browser | While its window is open. In a browser, only while its tab is in front | No, because the system can't tell which page uses the microphone | From its window's title |
+
+**Open Teams** shows the Teams window, or starts the app if it's closed. On Linux, it starts Teams for Linux or an installed Teams web app. If you have neither, open Teams in your browser yourself.
 
 ### Keep the display awake
 
