@@ -1,0 +1,295 @@
+{
+  "round": "fidelity-r2",
+  "designer": "opus",
+  "date": "2026-12-17",
+  "subject": "The real build at 0a46fa84 (orchid-final and orchid-linux frames) against the approved prototype",
+  "ai": {
+    "scores": null,
+    "note": "The AI usage capsule and panel are reviewed as part of the theme.",
+    "fixes": []
+  },
+  "themes": [
+    {
+      "id": "opus-orchid",
+      "name": "Orchid",
+      "style": "Riced",
+      "scores": {
+        "visualAppeal": 9.5,
+        "polish": 9.0,
+        "cohesiveness": 9.5,
+        "cleanliness": 9.0,
+        "usability": 9.0,
+        "easeOfUse": 9.5,
+        "palettes": 9.0
+      },
+      "min": 9.0,
+      "verdict": "Faithful and shippable. The real build draws the same bar, rails, notch split, panels, states, Bench card and notices as the prototype, and nothing in PANELS.md is missing. Six of round 1's eight findings are resolved, one partly, one kept on purpose. Four scores stay at 9.0 for figure colours that share hues with the state colours, light-mode bad that turns to ink under protanopia in the bar, and a few finish details.",
+      "holds": {
+        "polish": [
+          3,
+          4,
+          5,
+          6
+        ],
+        "cleanliness": [
+          1
+        ],
+        "usability": [
+          1,
+          2
+        ],
+        "palettes": [
+          1,
+          2,
+          7
+        ],
+        "visualAppeal": [],
+        "cohesiveness": [],
+        "easeOfUse": []
+      },
+      "round1": [
+        {
+          "finding": 1,
+          "title": "Bar error clipped beside the notch",
+          "status": "resolved",
+          "proof": [
+            "s-dark-error-mac.png",
+            "s-light-error-mac.png"
+          ]
+        },
+        {
+          "finding": 2,
+          "title": "Critical CPU and memory look like normal",
+          "status": "resolved",
+          "proof": [
+            "q-dark-cpuHigh.png",
+            "q-light-cpuCritical.png",
+            "q-dark-memWarn.png",
+            "q-light-memCritical.png"
+          ]
+        },
+        {
+          "finding": 3,
+          "title": "Overview thumbnails and stale meters under 3:1",
+          "status": "resolved",
+          "proof": [
+            "p-light-overview.png",
+            "p-dark-overview.png",
+            "p-light-aiUsage.png",
+            "edge-top-external-light.png"
+          ],
+          "note": "Tile outline 4.1:1 light, 4.6:1 dark (fill still 1.5:1 and 1.9:1); stale stripe 3.9:1 and stale ring 3.4:1 in light."
+        },
+        {
+          "finding": 4,
+          "title": "State colours too close to accents in Eucalyptus and Marigold",
+          "status": "partly resolved",
+          "proof": [
+            "palette-eucalyptus-dark-aiUsage.png",
+            "palette-marigold-dark-cpu.png",
+            "palette-marigold-light-cpu.png"
+          ],
+          "note": "bad vs accent2 now dE 42 and 50 (Eucalyptus), 43 and 29 (Marigold). Marigold warn vs accent still 34 dark; 38 light, 12 under deuteranopia. Carried as finding 7."
+        },
+        {
+          "finding": 5,
+          "title": "Waiting account's figure sits high",
+          "status": "resolved",
+          "proof": [
+            "q-dark-aiError.png",
+            "q-light-aiError.png"
+          ]
+        },
+        {
+          "finding": 6,
+          "title": "Front app cut to 'Gh…'",
+          "status": "resolved",
+          "proof": [
+            "s-dark-overflow.png",
+            "s-light-overflow.png"
+          ]
+        },
+        {
+          "finding": 7,
+          "title": "Empty Overview is a 720 px slab",
+          "status": "open by design",
+          "proof": [
+            "q-dark-overviewLoading.png",
+            "q-dark-overviewEmpty.png"
+          ],
+          "note": "Kept at full width to avoid a jump while loading. Accepted; not scored against."
+        },
+        {
+          "finding": 8,
+          "title": "One Linux frame disagreed with the rest",
+          "status": "resolved",
+          "proof": [
+            "orchid-linux/left-dark.png",
+            "orchid-linux/left-dark-clock.png"
+          ]
+        }
+      ],
+      "missing": [],
+      "missingNote": "Nothing in PANELS.md is missing. Not shown in any frame, so unproven rather than missing: hover, pinning, Esc, keyboard, focus, motion (rim flash, sweep), the chart's inspect readout, calendar paging, tooltips and accessible labels, the bar error on a rail, Windows without AI, 'No active apps', 'No apps using memory', 'Measuring app memory…', 'Pressure unavailable', 'Installed memory unavailable', 'Page file', the Fully charged and On power chips and four of the six status lines, 'Output name unavailable', a letter monogram provider, the Linux sign-ins line, Bench modes Launch and Rearrange and its command, URL, folder and placing steps, and the front app hidden when nothing is in front.",
+      "fixes": [
+        "1. Figure colours share their hues with the state colours: resting bar icons take mauve, rose and peach by position, and rose is the bad hue and peach the warn hue (edge-top-external-light.png, q-light-cpuCritical.png, palette-sakura-light-cpu.png). bad vs the rose accent is dE 28 to 31 in Original and 25 to 32 in Sakura; warn vs accent3 is 23 to 30 in Original, Sakura and Eucalyptus light, 3 to 13 under protanopia. Fix: keep the hue for the panel disc and draw resting bar icons in one accent or ink, so colour in the bar always means state.",
+        "2. In light mode bad turns to ink under protanopia and the bar has no second cue: bad vs ink is dE 5 in Eucalyptus light, 11 in Anemone, 13 in Sakura, 22 in Original; the bar's 94%, 8% and 9% change colour and weight only (s-light-aitones.png, s-light-low.png). Panels are covered by the triangle. Fix: give a bad capsule the small triangle, or lighten light-mode bad towards red.",
+        "3. The pace marker breaks the meter's end at 100% (p-dark-aiUsage.png, p-light-aiUsage.png, Codex Session 5 h). Fix: clamp the marker inside the track by its own width.",
+        "4. 'Clock unavailable' is a bare line in a headerless slab while every other empty state keeps its header and disc (q-dark-clockNone.png, q-light-clockNone.png). Fix: keep the clock disc beside the message.",
+        "5. The Network panel was only captured with a dash in both rate tiles (p-dark-network.png, p-light-network.png); the prototype shows 4.2 MB/s and 310 KB/s. Fix: record a frame with rates; shrink the tiles to a row when there is no reading.",
+        "6. The Current and Showing badges cover the thumbnail they label (p-dark-overview.png, p-light-overview.png). Fix: move the badge to the card's text row.",
+        "7. Marigold's warn is still its accent's neighbour: dE 34 in dark, 38 in light and 12 under deuteranopia (palette-marigold-dark-cpu.png, palette-marigold-light-cpu.png). Fix: move Marigold dark's warn towards orange-red, as light already does."
+      ],
+      "nitpicks": [
+        "The keycap in the display-awake note is too small to read (q-dark-batteryCharge.png).",
+        "The Teams panel's disc is a speech bubble; its capsule is a 'T' badge (p-dark-teams.png).",
+        "The Memory chart's peak dot floats beside its label, about 14 pt above the line; CPU's sits on the line (p-dark-memory.png).",
+        "The 'all' layout notice has tighter corners than every other Orchid shape (s-dark-noticeAll.png).",
+        "Battery panel: title 'Battery' over subtitle 'Battery' (p-dark-battery.png). App copy.",
+        "Real Linux data: three rows of '0.0 GB' (orchid-linux/right-dark-marigold-memory.png). App formatting.",
+        "Rails: icon-only readings take a full cell, so the island's rhythm is uneven (edge-left-external-dark.png).",
+        "Disabled 'Today' is 2.4:1 in light (p-light-clock.png). Exempt.",
+        "Sample High and Very high load frames show 78% and 94% over a chart that peaks at 61%. Harness data."
+      ],
+      "wording": [
+        "Battery panel: title 'Battery' with subtitle 'Battery'"
+      ],
+      "prototypeDifferences": [
+        "Real bar has Network, Bluetooth and Teams capsules; the prototype's live bar and edge sheets have none (its panel sheet has the three panels)",
+        "Network panel reads '—' for Download and Upload in every real frame; the prototype shows 4.2 MB/s and 310 KB/s",
+        "MacBook, bar down a side: the prototype draws the menu bar and starts the rail under it; the real frames have no menu bar and start the rail 9 pt from the top (probably the harness; check on a Mac)",
+        "Empty and loading Overview keep the full width in the real build (deliberate); the prototype's shrinks to its content",
+        "Wallpapers: the prototype draws Moonrise and Petal; the real frames use the harness backdrop (separate PR)",
+        "The real Linux app (WebKitGTK, 1x, 1440 pt) sets text slightly wider and shows the short date"
+      ],
+      "shippedDifferences": [
+        "The clock keeps a short date ('Mon 14') on narrow displays and rails; PANELS.md says the date is dropped (deliberate)",
+        "Overview thumbnails are layout silhouettes without app tones or initials (app-wide)",
+        "Empty is text and a dashed thumbnail on the Overview card, not a badge",
+        "AI not-configured copy reads 'Add accounts to check in AI usage settings.'",
+        "On a MacBook with the bar down a side there is no notch tab: the strip beside the camera is left to the menu bar and the rail holds the Workspaces"
+      ]
+    }
+  ],
+  "page": {
+    "scores": null,
+    "note": "The prototype page was the reference, not the subject.",
+    "fixes": [
+      "Regenerate the prototype's live bar and edge sheets with the Network, Bluetooth and Teams capsules.",
+      "Show the empty and loading Overview at full width, as the app does."
+    ]
+  },
+  "measured": {
+    "contrast": {
+      "inkOnPanel": {
+        "dark": 13.6,
+        "light": 12.1
+      },
+      "mutedOnPanel": {
+        "dark": 7.0,
+        "light": 6.0
+      },
+      "mutedOnBar": {
+        "dark": 7.2,
+        "light": 5.8
+      },
+      "panelSubtitle": {
+        "dark": 6.0,
+        "light": 5.4
+      },
+      "overviewKeyAndCardText": {
+        "dark": 6.1,
+        "light": 5.5
+      },
+      "warnFigureOnPanel": {
+        "dark": 8.8,
+        "light": 5.7
+      },
+      "badCaptionOnCard": {
+        "dark": 5.1,
+        "light": 7.8
+      },
+      "outsideMonthDays": {
+        "dark": 5.7,
+        "light": 4.6
+      },
+      "normalAiMeterOnPanel": {
+        "dark": 9.0,
+        "light": 4.6
+      },
+      "staleAiMeterOnPanel": {
+        "dark": 7.2,
+        "light": 3.9
+      },
+      "staleAiRingOnBar": {
+        "dark": 5.7,
+        "light": 3.4
+      },
+      "overviewTileOutlineOnThumbnail": {
+        "dark": 4.6,
+        "light": 4.1
+      },
+      "overviewTileFillOnThumbnail": {
+        "dark": 1.9,
+        "light": 1.5
+      },
+      "disabledToday": {
+        "dark": 3.6,
+        "light": 2.4
+      },
+      "lowestTextTokenOnPanel": "4.57 (accent2 in Original light, accent3 in Hydrangea light)"
+    },
+    "stateSeparation": {
+      "method": "dE76 in Lab on the palette tokens (prototype data.js, matching src/nimble/src/bar/themes/palettes.json); Machado protanopia and deuteranopia at full severity",
+      "okWarnBadNormalMin": 51,
+      "warnAgainstOkCvdMin": 37,
+      "warnAgainstBadCvdMin": 25,
+      "okBadDeuteranopiaDark": "16 to 21",
+      "okBadProtanopiaLight": "22 to 28",
+      "badVsInkProtanopiaLight": {
+        "Eucalyptus": 5,
+        "Anemone": 11,
+        "Sakura": 13,
+        "Original": 22,
+        "Hydrangea": 25,
+        "Marigold": 30
+      },
+      "badVsAccentAnemoneLightProtanopia": 8,
+      "badVsRoseAccent": {
+        "Original dark (accent2)": 31,
+        "Original light (accent2)": 28,
+        "Sakura dark (accent)": 32,
+        "Sakura light (accent)": 25
+      },
+      "warnVsAccent3Light": {
+        "Original": "23 (3 protanopia, 8 deuteranopia)",
+        "Eucalyptus": "27 (3, 7)",
+        "Sakura": "30 (13, 6)"
+      },
+      "badVsAccent2": {
+        "Eucalyptus dark": 42,
+        "Eucalyptus light": 50,
+        "Marigold dark": 43,
+        "Marigold light": 29
+      },
+      "warnVsAccent": {
+        "Marigold dark": 34,
+        "Marigold light": 38,
+        "Marigold light deuteranopia": 12
+      }
+    },
+    "framesViewed": "orchid-final: all 16 bare edges at 2x; all 160 edge and panel frames in contact sheets, eight at full size; all 20 p-, all 44 q-, all 34 capsule-state s- frames, 24 of 48 Bench and 9 of 18 notice frames at full size; all 120 palette frames in sheets with bar, CPU and AI usage cropped at full size for every palette and mode. orchid-linux: all 14 top-level frames.",
+    "notExercised": [
+      "hover",
+      "pinning",
+      "Esc",
+      "keyboard movement",
+      "focus rings",
+      "chart inspect readout",
+      "calendar paging",
+      "motion"
+    ],
+    "captures": "24 prototype frames taken with Playwright from http://127.0.0.1:5288 into the reviewer's scratchpad; not kept in the worktree."
+  },
+  "summary": "Orchid's real build is a faithful copy of the approved prototype and nothing in PANELS.md is missing. Visual appeal, cohesiveness and ease of use are 9.5; polish, cleanliness, usability and palettes are 9.0. Six of round 1's findings are resolved, the Marigold half of finding 4 remains, and the full-width empty Overview is kept on purpose. Seven findings remain, led by figure colours that share hues with the state colours and light-mode bad that reads as ink under protanopia in the bar."
+}
