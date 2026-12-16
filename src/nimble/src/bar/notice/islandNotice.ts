@@ -2,6 +2,7 @@ import type { LayoutNoticeStyle } from "../api";
 
 const GAP = 6;
 const CARD_RADIUS = 18;
+const NUMBER_EDGE = 4;
 const BODY_HEIGHT = { drop: 36, all: 62 } as const;
 
 export interface IslandSpan {
@@ -43,9 +44,12 @@ export function islandNotice(style: LayoutNoticeStyle, need: number, space: Isla
   const thickness = inset.far - inset.near;
   if (style === "bar") {
     const radius = thickness / 2;
-    const middle = camera?.middle ?? within(Math.max((island.left + island.right) / 2, island.left + need / 2), need, space);
-    const reach = Math.max(middle - island.left, island.right - middle);
-    const width = Math.max(need, 2 * reach);
+    const spread = camera
+      ? 2 * Math.max(camera.middle - island.left, island.right - camera.middle)
+      : workspaces.right - workspaces.left + 2 * NUMBER_EDGE;
+    const width = Math.max(need, spread);
+    const beside = Math.max(island.left + width / 2, Math.min((workspaces.left + workspaces.right) / 2, island.right - width / 2));
+    const middle = camera?.middle ?? within(beside, width, space);
     return {
       middle, width, height: thickness, offset: inset.near, radius,
       closed: clip(0, width / 2, 0, radius), opened: clip(0, 0, 0, radius),

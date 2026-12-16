@@ -53,7 +53,7 @@ body { margin: 0; background: var(--page); color: var(--text); font: 400 15px/1.
 .oc :is(.bar-preset-island, .bar-panel, .bar-bench-floating .bar-bench-shell[data-open]) { pointer-events: auto; }
 .oc[data-rail="left"] { inset: 10px auto 10px 10px; width: 46px; }
 .oc[data-rail="right"] { inset: 10px 10px 10px auto; width: 46px; }
-.oc[data-under] { top: 32px; }
+.oc[data-under] { top: 42px; }
 .oc button { -webkit-tap-highlight-color: transparent; }
 
 .win { position: absolute; overflow: hidden; border-radius: 14px; background: var(--d-win); box-shadow: 0 0 0 1px var(--d-line), 0 18px 40px -22px rgb(0 0 0 / 60%); transition: left .32s cubic-bezier(.3,.7,.1,1), top .32s cubic-bezier(.3,.7,.1,1), width .32s cubic-bezier(.3,.7,.1,1), height .32s cubic-bezier(.3,.7,.1,1), opacity .2s; }
@@ -83,7 +83,7 @@ body { margin: 0; background: var(--page); color: var(--text); font: 400 15px/1.
 .card .oc { position: relative; inset: auto; display: grid; justify-content: center; width: max-content; min-width: 100%; }
 .card .workspace-bar { position: relative; width: auto; height: auto; display: contents; }
 .card .oc .bar-panel { position: relative !important; inset: auto !important; animation: none; max-height: none !important; overflow: visible; max-width: none; }
-@media (max-width: 480px) { .card { padding: 12px 0; border-radius: 18px; } .card:not(.scroll) .oc { min-width: 0; width: 100%; padding-inline: 8px; } .card:not(.scroll) .bar-panel { width: 100% !important; } .card.scroll { padding-inline: 12px; } }
+@media (max-width: 480px) { .card { padding: 12px 0; border-radius: 18px; } .card:not(.scroll) .oc { min-width: 0; width: 100%; padding-inline: 8px; } .card:not(.scroll) .bar-panel { width: 100% !important; } .card .oc .bar-panel .bar-ai-hero { grid-template-columns: minmax(0, 1fr); } .card .oc .bar-panel .bar-ai-hero-value { grid-area: auto / 1; justify-self: start; } .card.scroll { padding-inline: 12px; } }
 .states { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 20px 24px; }
 .chipcard { position: relative; overflow-x: auto; scrollbar-width: none; border-radius: 18px; padding: 18px; background: var(--wall) 20% 30% / 1500px auto; }
 .chipcard .oc { position: relative; inset: auto; width: max-content; height: 34px; }

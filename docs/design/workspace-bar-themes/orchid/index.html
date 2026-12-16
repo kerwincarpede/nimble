@@ -46,7 +46,7 @@
   <section id="states">
     <header><h2>States</h2><p>Capsules first, then what each panel shows when it is empty, waiting or wrong.</p></header>
     <div class="states" id="capsule-states"></div>
-    <figure><div class="frame scroll" tabindex="0"><div id="narrow-state"></div></div><figcaption class="caption"><b>Narrow display</b> The app is an icon, Memory is an icon and the clock drops its date. <span class="swipe">Swipe to see it all.</span></figcaption></figure>
+    <figure><div class="frame scroll" tabindex="0"><div id="narrow-state"></div></div><figcaption class="caption"><b>Narrow display</b> The app is an icon, Memory is an icon and the clock keeps a short date. <span class="swipe">Swipe to see it all.</span></figcaption></figure>
     <div class="sheet" id="panel-states"></div>
   </section>
 
@@ -77,14 +77,14 @@
     <div class="table"><table>
       <tr><th>Part</th><th>Value</th></tr>
       <tr><td>Type</td><td>Geist for words. Space Grotesk for every digit, % and sign, limited by <code>unicode-range</code>, and for names and titles</td></tr>
-      <tr><td>Workspace</td><td>26 × 26, corner 13, 13 px at 600. Current: filled with the main colour and a soft glow. Occupied: a 4 px dot in the second colour. Showing elsewhere: a 1.5 px ring. Empty: muted</td></tr>
-      <tr><td>Reading</td><td>26 high, corner 13, 15 px icon, 6 to its value. Hover fills with the segment colour; open fills a shade stronger</td></tr>
+      <tr><td>Workspace</td><td>26 × 26, corner 13, 13 px at 600, clickable over the island's whole height. Current: filled with the main colour and a soft glow. Occupied: a 4 px dot in the second colour. Showing elsewhere: a 1.5 px ring. Empty: muted</td></tr>
+      <tr><td>Reading</td><td>26 high, corner 13, 15 px icon, 6 to its value, clickable over the island's whole height. Hover fills with the segment colour; open fills a shade stronger</td></tr>
       <tr><td>Island</td><td>Surface at 90% (light 94%) over native glass, a 1 px inner rim and a soft shadow on horizontal edges</td></tr>
       <tr><td>Panel</td><td>Opaque, corner 18, 6 from the bar. Title 15 px at 600, text 12.5 px, hero 30 px. Buttons and chips are pills</td></tr>
       <tr><td>Panel colour</td><td>CPU, Overview and Network: main. Memory, AI usage and Bluetooth: second. Clock, Sound and Teams: third. Battery: good</td></tr>
       <tr><td>Meters</td><td>5 high in lists, 10 to 12 for a panel's main meter, fully round. In light, pastel fills at 78% of the colour</td></tr>
-      <tr><td>Pace marker</td><td>2 px line in the ink colour. Behind pace turns the meter and its value to warning</td></tr>
-      <tr><td>Motion</td><td>The shipped <code>spread</code> effects: islands fade in from the middle, lift 1 px on hover, and the Workspace fill glides. 187 ms in and 140 ms out for the notice. None with Reduce motion</td></tr>
+      <tr><td>Pace marker</td><td>2 px line in the ink colour. Behind pace, or under 30%, the meter and its value turn to warning and the meter gets a diagonal hatch. Under 10% both are red, and the figure is bold with a warning triangle, so no state depends on colour alone</td></tr>
+      <tr><td>Motion</td><td>The shipped <code>spread</code> effects: islands fade in from the middle, lift 1 px on hover, and the Workspace fill glides to its new slot in 280 ms with a small overshoot. 187 ms in and 140 ms out for the notice. None with Reduce motion</td></tr>
       <tr><td>New in Nimble</td><td>An <code>accent3</code> palette colour, islands that split round a camera, and a layout notice that floats as its own island</td></tr>
     </table></div>
   </section>

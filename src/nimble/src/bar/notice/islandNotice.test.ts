@@ -24,9 +24,13 @@ describe("a layout notice on a bar of islands", () => {
     expect(islandNotice("all", 400, space({ workspaces: { left: 1300, right: 1430 } })).middle).toBe(1230);
   });
 
-  it("covers the Workspaces' island when it shows in the bar", () => {
-    const card = islandNotice("bar", 120, space());
-    expect(card).toMatchObject({ middle: 135, width: 250, height: 34, offset: 10, radius: 17 });
+  it("covers only the Workspaces when it shows in the bar, so the rest of their island stays readable", () => {
+    const card = islandNotice("bar", 120, space({ workspaces: { left: 38, right: 178 } }));
+    expect(card).toMatchObject({ middle: 108, width: 148, height: 34, offset: 10, radius: 17 });
+  });
+
+  it("grows past a short row of Workspaces without leaving their island", () => {
+    expect(islandNotice("bar", 120, space({ workspaces: { left: 38, right: 66 } }))).toMatchObject({ middle: 70, width: 120 });
   });
 
   it("spans both islands beside a camera", () => {
