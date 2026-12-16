@@ -30,6 +30,17 @@ pub(super) fn check_panel(display: &Display, panel: PanelId) -> Result<(), Strin
     }
 }
 
+pub(super) fn watched() -> impl Iterator<Item = (PanelId, &'static str)> {
+    PANELS
+        .into_iter()
+        .filter(|(panel, _, _)| *panel != PanelId::AiUsage)
+        .map(|(panel, widget, _)| (panel, widget))
+}
+
+pub(super) fn again_event(widget: &str, label: &str) -> String {
+    format!("bar://{widget}-reading/{label}/again")
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Wanted {
     pub shown: bool,

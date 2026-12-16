@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use ::windows::{
     Networking::{
-        Connectivity::{ConnectionProfile, NetworkInformation, NetworkStatusChangedEventHandler},
+        Connectivity::{
+            ConnectionProfile, NetworkConnectivityLevel, NetworkInformation,
+            NetworkStatusChangedEventHandler,
+        },
         HostNameType,
     },
     Win32::{
@@ -19,6 +22,8 @@ use ::windows::{
 };
 
 use super::{super::opt_in::Changed, Connection, Kind, speed::Counters};
+
+const HARDWARE_INTERFACE: u8 = 1;
 
 pub(super) const IDLE_EVERY: Option<Duration> = Some(Duration::from_secs(60));
 pub(super) const READS_ON_TICK: bool = true;
@@ -44,7 +49,10 @@ impl Native {
         self.adapter = None;
         let profile = match NetworkInformation::GetInternetConnectionProfile() {
             Ok(profile) => profile,
-            Err(error) if error.code().is_ok() => return Some(Connection::offline()),
+            Err(error) if error.code().is_ok() => match local_profile()? {
+                Some(profile) => profile,
+                None => return Some(Connection::offline()),
+            },
             Err(_) => return None,
         };
         let adapter = profile.NetworkAdapter().ok()?;
@@ -65,11 +73,7 @@ impl Native {
 
     pub fn counters(&mut self) -> Option<Counters> {
         let adapter = self.adapter?;
-        let mut row = MIB_IF_ROW2::default();
-        unsafe { ConvertInterfaceGuidToLuid(&adapter, &mut row.InterfaceLuid) }
-            .ok()
-            .ok()?;
-        unsafe { GetIfEntry2(&mut row) }.ok().ok()?;
+        let row = interface_row(&adapter)?;
         Some(Counters {
             interface: format!("{adapter:?}"),
             received: row.InOctets,
@@ -84,6 +88,60 @@ impl Drop for Native {
             let _ = NetworkInformation::RemoveNetworkStatusChanged(token);
         }
     }
+}
+
+fn interface_row(adapter: &GUID) -> Option<MIB_IF_ROW2> {
+    let mut row = MIB_IF_ROW2::default();
+    unsafe { ConvertInterfaceGuidToLuid(adapter, &mut row.InterfaceLuid) }
+        .ok()
+        .ok()?;
+    unsafe { GetIfEntry2(&mut row) }.ok().ok()?;
+    Some(row)
+}
+
+fn local_profile() -> Option<Option<ConnectionProfile>> {
+    let mut profiles: Vec<_> = NetworkInformation::GetConnectionProfiles()
+        .ok()?
+        .into_iter()
+        .collect();
+    let links: Vec<_> = profiles.iter().map(link).collect();
+    Some(best_link(&links).map(|index| profiles.swap_remove(index)))
+}
+
+struct Link {
+    level: NetworkConnectivityLevel,
+    kind: Kind,
+    hardware: bool,
+}
+
+fn link(profile: &ConnectionProfile) -> Option<Link> {
+    let level = profile.GetNetworkConnectivityLevel().ok()?;
+    let adapter = profile.NetworkAdapter().ok()?;
+    let row = adapter
+        .NetworkAdapterId()
+        .ok()
+        .and_then(|id| interface_row(&id));
+    Some(Link {
+        level,
+        kind: kind(adapter.IanaInterfaceType().ok()?),
+        hardware: row
+            .is_none_or(|row| row.InterfaceAndOperStatusFlags._bitfield & HARDWARE_INTERFACE != 0),
+    })
+}
+
+fn best_link(links: &[Option<Link>]) -> Option<usize> {
+    let mut best: Option<(i32, usize)> = None;
+    for (index, link) in links.iter().enumerate() {
+        let Some(link) = link else { continue };
+        let physical = matches!(link.kind, Kind::Wifi | Kind::Wired) && link.hardware;
+        if link.level != NetworkConnectivityLevel::None
+            && physical
+            && best.is_none_or(|(level, _)| link.level.0 > level)
+        {
+            best = Some((link.level.0, index));
+        }
+    }
+    best.map(|(_, index)| index)
 }
 
 fn kind(interface_type: u32) -> Kind {
@@ -157,6 +215,33 @@ pub(super) fn open_settings(wifi: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_connected_network_without_internet_is_not_offline() {
+        let link = |level, kind, hardware| {
+            Some(Link {
+                level,
+                kind,
+                hardware,
+            })
+        };
+        let unplugged = || link(NetworkConnectivityLevel::None, Kind::Wired, true);
+        let virtual_switch = || link(NetworkConnectivityLevel::LocalAccess, Kind::Wired, false);
+        let local = || link(NetworkConnectivityLevel::LocalAccess, Kind::Wired, true);
+        let sign_in = || {
+            link(
+                NetworkConnectivityLevel::ConstrainedInternetAccess,
+                Kind::Wifi,
+                true,
+            )
+        };
+        assert_eq!(
+            best_link(&[unplugged(), virtual_switch(), None, local()]),
+            Some(3)
+        );
+        assert_eq!(best_link(&[local(), sign_in()]), Some(1));
+        assert_eq!(best_link(&[unplugged(), virtual_switch()]), None);
+    }
 
     #[test]
     fn tells_wifi_wired_and_other_adapters_apart() {

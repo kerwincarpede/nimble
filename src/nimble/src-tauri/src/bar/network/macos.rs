@@ -2,7 +2,7 @@ mod location;
 mod store;
 mod wifi;
 
-use std::time::Duration;
+use std::{net::IpAddr, time::Duration};
 
 use objc2::rc::autoreleasepool;
 
@@ -43,18 +43,16 @@ impl Native {
 
     fn read(&mut self) -> Option<Connection> {
         self.interface = None;
-        let Some(primary) = self.store.as_ref()?.primary_interface() else {
+        let store = self.store.as_ref()?;
+        let Some(primary) = store.primary_interface() else {
             return Some(Connection::offline());
         };
         let addresses = addresses();
-        let interface = beneath(
-            &primary,
-            addresses
-                .iter()
-                .filter(|(_, ip)| !ip.is_ipv6())
-                .map(|(name, _)| name.as_str()),
-        )
-        .to_owned();
+        let interface = if is_tunnel(&primary) {
+            beneath(&store.ranked_interfaces(), &addresses).unwrap_or(primary)
+        } else {
+            primary
+        };
         let signal = self
             .wifi
             .as_ref()
@@ -89,17 +87,29 @@ impl Native {
     }
 }
 
-fn beneath<'a>(primary: &'a str, connected: impl Iterator<Item = &'a str>) -> &'a str {
-    let tunnel = ["utun", "ipsec", "ppp", "tun", "tap", "feth"]
+fn is_tunnel(interface: &str) -> bool {
+    ["utun", "ipsec", "ppp", "tun", "tap", "feth"]
         .iter()
-        .any(|prefix| primary.starts_with(prefix));
-    if !tunnel {
-        return primary;
-    }
-    connected
-        .filter(|name| name.starts_with("en"))
-        .min()
-        .unwrap_or(primary)
+        .any(|prefix| interface.starts_with(prefix))
+}
+
+fn beneath(ranked: &[String], addresses: &[(String, IpAddr)]) -> Option<String> {
+    let connected = |name: &&String| {
+        (name.starts_with("en") || name.starts_with("bridge"))
+            && address_of(name, addresses).is_some()
+    };
+    ranked
+        .iter()
+        .find(connected)
+        .or_else(|| {
+            addresses
+                .iter()
+                .map(|(name, _)| name)
+                .filter(|name| name.starts_with("en"))
+                .filter(connected)
+                .min()
+        })
+        .cloned()
 }
 
 fn bars(rssi: isize) -> Option<u8> {
@@ -176,11 +186,29 @@ mod tests {
 
     #[test]
     fn a_vpn_shows_the_connection_it_runs_over() {
-        let connected = ["lo0", "en5", "en0", "utun4"];
-        let beneath = |primary| beneath(primary, connected.into_iter());
-        assert_eq!(beneath("en5"), "en5");
-        assert_eq!(beneath("utun4"), "en0");
-        assert_eq!(super::beneath("utun4", ["lo0"].into_iter()), "utun4");
+        assert!(is_tunnel("utun4"));
+        assert!(!is_tunnel("en5"));
+        let addresses: Vec<(String, IpAddr)> = [
+            ("lo0", "127.0.0.1"),
+            ("en0", "192.168.1.20"),
+            ("en3", "169.254.3.4"),
+            ("en3", "fe80::1"),
+            ("en5", "10.0.0.4"),
+            ("utun4", "10.8.0.2"),
+        ]
+        .map(|(name, ip)| (name.to_owned(), ip.parse().unwrap()))
+        .to_vec();
+        let beneath = |ranked: &[&str]| {
+            let ranked: Vec<String> = ranked.iter().map(ToString::to_string).collect();
+            beneath(&ranked, &addresses)
+        };
+        assert_eq!(
+            beneath(&["utun4", "en3", "en5", "en0"]).as_deref(),
+            Some("en5"),
+            "the system's order wins, past an address that reaches nothing"
+        );
+        assert_eq!(beneath(&[]).as_deref(), Some("en0"));
+        assert_eq!(super::beneath(&[], &addresses[2..4]), None);
     }
 
     #[test]

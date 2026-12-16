@@ -101,15 +101,38 @@ describe("Network widget", () => {
   });
 });
 
+it("reads again when its bar returns, having missed a change while hidden", async () => {
+  mockWindows("bar-local");
+  let now = reading(wifi);
+  const calls = mockCommands({ network_reading: () => now });
+  render(<NetworkReadings><NetworkWidget expanded={false} onOpen={() => {}} /></NetworkReadings>);
+  await screen.findByRole("button", { name: /Home/ });
+  now = reading(offline, { revision: 2 });
+  await act(() => emit("bar://network-reading/bar-local/again"));
+  expect(await screen.findByRole("button", { name: "Network: Offline" })).toBeInTheDocument();
+  expect(calls).toHaveLength(2);
+});
+
 describe("Network panel", () => {
   it("shows the connection, IP address and live speeds", () => {
-    showPanel(reading(wifi, { speed: { download: 12_400_000, upload: 830_000 } }));
+    const panel = (value: NetworkReading) => <NetworkReadings value={value}><NetworkPanel /></NetworkReadings>;
+    const { rerender } = render(panel(reading(wifi)));
+    rerender(panel(reading(wifi, { speed: { download: 12_400_000, upload: 830_000 } })));
     expect(screen.getByText("Home")).toBeInTheDocument();
     expect(fact("Connection")).toBe("Wi-Fi");
     expect(fact("Signal")).toBe("Good");
     expect(fact("IP address")).toBe("192.168.1.20");
     expect(fact("Download")).toBe("12.4 MB/s");
     expect(fact("Upload")).toBe("830 KB/s");
+  });
+
+  it("waits for a new speed instead of showing the last one from before it closed", () => {
+    const last = reading(wifi, { speed: { download: 12_400_000, upload: 830_000 } });
+    const panel = (value: NetworkReading) => <NetworkReadings value={value}><NetworkPanel /></NetworkReadings>;
+    const { rerender } = render(panel(last));
+    expect(fact("Download")).toBe("—");
+    rerender(panel({ ...last, revision: 2, speed: { download: 5_000, upload: 0 } }));
+    expect(fact("Download")).toBe("5.0 KB/s");
   });
 
   it("leaves out what the system does not say", () => {

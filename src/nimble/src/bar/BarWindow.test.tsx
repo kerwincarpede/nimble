@@ -9,6 +9,7 @@ import BarWindow from "./BarWindow";
 import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting } from "./api";
 import { systemReadingEvent, type SystemReading } from "./system/api";
 import { HOVER_OPEN_MS } from "./hover";
+import { DEFAULT_PRESET, storedPreset } from "./preset";
 import * as workspaceButtons from "./WorkspaceButtons";
 
 function displayState(
@@ -1877,6 +1878,28 @@ describe("The opt-in Network widget", () => {
     await screen.findByRole("main");
     expect(screen.queryByRole("button", { name: /^Network/ })).toBeNull();
     expect(calls.some(({ cmd }) => cmd === "network_reading")).toBe(false);
+  });
+
+  it.each(["monolith", "halo"])("redraws in %s when the connection changes", async (skin) => {
+    const base = displayState(3, false, "full", [{ id: "network", enabled: true }]);
+    const state: BarState = {
+      ...base,
+      display: {
+        ...base.display,
+        preset: { ...storedPreset(DEFAULT_PRESET), skin },
+        shape: {
+          side: "top", length: "full", thickness: 30, margin: 0, radius: 0, align: "centre", finish: "plain",
+          start: ["workspaces"], centre: [], end: ["network"],
+        },
+      },
+    };
+    mockCommands({ bar_state: () => state, network_reading: () => reading });
+    render(<BarWindow />);
+    await screen.findByRole("button", { name: "Network: Wi-Fi, Home, excellent signal" });
+    await act(() => emit("bar://network-reading/bar-local", {
+      ...reading, revision: 2, connection: { ...reading.connection, kind: "offline", name: null, strength: null, address: null },
+    }));
+    expect(screen.getByRole("button", { name: "Network: Offline" })).toBeInTheDocument();
   });
 
   it("opens its panel from the bar", async () => {

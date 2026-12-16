@@ -42,7 +42,9 @@ function title({ kind, name }: NetworkConnection) {
 
 export function NetworkPanel() {
   const reading = useNetworkReading();
+  const [opened] = useState(reading);
   const waited = useWaitedForSpeed();
+  const speed = reading && (reading !== opened || waited) ? reading.speed : null;
   const [failure, setFailure] = useState<string | null>(null);
   const run = (action: () => Promise<void>) => {
     setFailure(null);
@@ -62,7 +64,7 @@ export function NetworkPanel() {
       {facts.length > 0 && <dl className="bar-device-facts bar-network-facts">
         {facts.map(({ name, value }) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>}
-      {connection && connection.kind !== "offline" && (reading.speed || !waited) && <Speeds speed={reading.speed} />}
+      {connection && connection.kind !== "offline" && (speed || !waited) && <Speeds speed={speed} />}
       {connection?.nameAccess === "ask" && <div className="bar-network-ask">
         <p className="bar-device-card-note">macOS shares the network’s name only with apps allowed to use your location.</p>
         <button type="button" className="bar-btn" onClick={() => run(showNetworkName)}>Show network name</button>

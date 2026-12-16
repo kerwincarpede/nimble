@@ -52,6 +52,7 @@ unsafe extern "C" {
 }
 
 const GLOBAL: [&str; 2] = ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"];
+const ORDER: &str = "Setup:/Network/Global/IPv4";
 const INTERFACES: &str = "State:/Network/Interface/[^/]+/(IPv4|IPv6|AirPort)";
 
 pub(super) struct Store {
@@ -91,7 +92,7 @@ impl Store {
             return None;
         }
         let queue = unsafe { dispatch_queue_create(c"nimble.bar.network".as_ptr(), null()) };
-        let keys = CFArray::from_CFTypes(&GLOBAL.map(CFString::new));
+        let keys = CFArray::from_CFTypes(&[GLOBAL[0], GLOBAL[1], ORDER].map(CFString::new));
         let patterns = CFArray::from_CFTypes(&[CFString::new(INTERFACES)]);
         unsafe {
             SCDynamicStoreSetNotificationKeys(
@@ -109,28 +110,57 @@ impl Store {
     }
 
     pub fn primary_interface(&self) -> Option<String> {
-        GLOBAL.iter().find_map(|key| {
-            let value = unsafe {
-                SCDynamicStoreCopyValue(
-                    self.store.as_CFTypeRef(),
-                    CFString::new(key).as_concrete_TypeRef(),
-                )
-            };
-            if value.is_null() {
-                return None;
-            }
-            let value = unsafe { CFType::wrap_under_create_rule(value) };
-            let properties = value.downcast::<CFDictionary>()?;
-            let properties = unsafe {
-                CFDictionary::<CFString, CFType>::wrap_under_get_rule(
-                    properties.as_concrete_TypeRef(),
-                )
-            };
-            properties
-                .find(CFString::new("PrimaryInterface"))
-                .and_then(|name| name.downcast::<CFString>())
-                .map(|name| name.to_string())
-        })
+        GLOBAL
+            .iter()
+            .find_map(|key| self.text(key, "PrimaryInterface"))
+    }
+
+    pub fn ranked_interfaces(&self) -> Vec<String> {
+        let Some(order) = self
+            .value(ORDER, "ServiceOrder")
+            .and_then(|order| order.downcast::<CFArray>())
+        else {
+            return Vec::new();
+        };
+        let order = unsafe { CFArray::<CFType>::wrap_under_get_rule(order.as_concrete_TypeRef()) };
+        order
+            .iter()
+            .filter_map(|service| service.downcast::<CFString>())
+            .filter_map(|service| {
+                ["IPv4", "IPv6"].iter().find_map(|family| {
+                    self.text(
+                        &format!("State:/Network/Service/{service}/{family}"),
+                        "InterfaceName",
+                    )
+                })
+            })
+            .collect()
+    }
+
+    fn text(&self, key: &str, property: &str) -> Option<String> {
+        self.value(key, property)?
+            .downcast::<CFString>()
+            .map(|text| text.to_string())
+    }
+
+    fn value(&self, key: &str, property: &str) -> Option<CFType> {
+        let value = unsafe {
+            SCDynamicStoreCopyValue(
+                self.store.as_CFTypeRef(),
+                CFString::new(key).as_concrete_TypeRef(),
+            )
+        };
+        if value.is_null() {
+            return None;
+        }
+        let value = unsafe { CFType::wrap_under_create_rule(value) };
+        let properties = value.downcast::<CFDictionary>()?;
+        let properties = unsafe {
+            CFDictionary::<CFString, CFType>::wrap_under_get_rule(properties.as_concrete_TypeRef())
+        };
+        properties
+            .find(CFString::new(property))
+            .map(|value| value.clone())
     }
 }
 

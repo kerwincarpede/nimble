@@ -15,11 +15,16 @@ export function useBarReading<T extends { revision: number }>(source: Source<T>,
       if (!disposed) setReading((current) => !current || sample.revision > current.revision ? sample : current);
     };
     const window = getCurrentWindow();
-    const subscription = window.listen<T>(source.event(window.label), ({ payload }) => update(payload));
-    void subscription.then(() => disposed ? undefined : source.read().then(update)).catch(() => {});
+    const event = source.event(window.label);
+    const read = () => void source.read().then(update).catch(() => {});
+    const subscription = window.listen<T>(event, ({ payload }) => update(payload));
+    const returned = window.listen(`${event}/again`, read);
+    void subscription.then(() => {
+      if (!disposed) read();
+    }).catch(() => {});
     return () => {
       disposed = true;
-      void subscription.then((unlisten) => unlisten()).catch(() => {});
+      for (const listener of [subscription, returned]) void listener.then((unlisten) => unlisten()).catch(() => {});
     };
   }, [source, enabled]);
   return reading;
