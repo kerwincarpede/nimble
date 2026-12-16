@@ -132,9 +132,15 @@ function Bar() {
   const leaveForHoverRef = useRef(() => {});
   const pointerAtRef = useRef<(x: number, y: number) => void>(() => {});
   const cancelHoverRef = useRef(() => {});
+  const focusRef = useRef<(target: EventTarget | null, entering: boolean) => void>(() => {});
   const openPanel = useRef(panel);
   const openedByHover = useRef(false);
   const [peek, setPeek] = useState(false);
+  const [peekPanel, setPeekPanel] = useState(panel);
+  if (peekPanel !== panel) {
+    setPeekPanel(panel);
+    if (!panel && peek) setPeek(false);
+  }
   const markHover = (value: boolean) => {
     openedByHover.current = value;
     setPeek(value);
@@ -208,6 +214,16 @@ function Bar() {
       hoverMoved({ target, clientX: x, clientY: y });
     };
     cancelHoverRef.current = cancelHover;
+    focusRef.current = (target, entering) => {
+      const reading = hoverPanel(target);
+      if (reading?.id !== "github") return;
+      if (!entering) {
+        if (openedByHover.current) leaveForHover();
+        else cancelHover();
+      } else if (!openPanel.current || openedByHover.current) {
+        scheduleHover("open:github", HOVER_OPEN_MS, () => openOnHover("github", reading.trigger));
+      }
+    };
   });
   const pointerMoved = (event: React.PointerEvent) => {
     if (!hovering) setPointerSession(panelSession);
@@ -380,6 +396,19 @@ function Bar() {
   useEffect(() => {
     if (!panel) openedByHover.current = false;
   }, [panel]);
+
+  useEffect(() => {
+    const root = bar.current;
+    if (!keyboard || !root) return;
+    const entered = (event: FocusEvent) => focusRef.current(event.target, true);
+    const left = (event: FocusEvent) => focusRef.current(event.target, false);
+    root.addEventListener("focusin", entered);
+    root.addEventListener("focusout", left);
+    return () => {
+      root.removeEventListener("focusin", entered);
+      root.removeEventListener("focusout", left);
+    };
+  }, [keyboard]);
 
   const isNotchTab = state?.display.layout === "notch-tab";
   useEffect(() => {

@@ -152,7 +152,16 @@ impl Source for Checker {
             );
         if let Some(plan) = plan {
             if plan.publish_first {
-                publish_snapshot(&self.app, shared.schedule.lock().map(|s| s.snapshot()).ok());
+                let checking = shared
+                    .schedule
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner())
+                    .snapshot();
+                if let Some(watch) = self.app.try_state::<Watch<Reading>>()
+                    && watch.show(Some(checking))
+                {
+                    publish(&self.app);
+                }
             }
             let outcome = check::run(&plan.names, plan.login.as_deref());
             shared
@@ -212,16 +221,7 @@ fn current(app: &AppHandle) -> GithubReading {
 }
 
 fn publish(app: &AppHandle) {
-    let reading = current(app);
-    send(app, &reading);
-}
-
-fn publish_snapshot(app: &AppHandle, snapshot: Option<Snapshot>) {
-    let mut reading = current(app);
-    if snapshot.is_some() {
-        reading.snapshot = snapshot;
-    }
-    send(app, &reading);
+    send(app, &current(app));
 }
 
 fn send(app: &AppHandle, reading: &GithubReading) {
@@ -253,6 +253,14 @@ pub(crate) fn github_refresh(window: WebviewWindow) -> Result<(), String> {
         .waiting(check::now())
     {
         return Err("GitHub paused checks. Try again later.".into());
+    }
+    if shared
+        .schedule
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .checking()
+    {
+        return Ok(());
     }
     shared.refresh.store(true, Ordering::SeqCst);
     if let Some(watch) = app.try_state::<Watch<Reading>>() {

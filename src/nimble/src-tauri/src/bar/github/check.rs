@@ -82,6 +82,10 @@ impl Schedule {
         self.shown.clone()
     }
 
+    pub fn checking(&self) -> bool {
+        self.shown.checking
+    }
+
     pub fn waiting(&self, now: i64) -> bool {
         self.shown.retry_at.is_some_and(|at| now < at)
     }
@@ -116,6 +120,9 @@ impl Schedule {
             return None;
         }
         self.shown.checking = true;
+        if self.shown.status == Status::Empty {
+            self.shown.status = Status::Ready;
+        }
         Some(Plan {
             names: names.clone(),
             login: self.shown.login.clone(),
@@ -495,6 +502,23 @@ mod tests {
             Some(700 + 1800),
             "at most thirty minutes"
         );
+    }
+
+    #[test]
+    fn a_first_check_that_fails_or_is_rate_limited_keeps_the_saved_repositories_in_view() {
+        let one = settings(&["a/one"], 5);
+        for outcome in [Outcome::Failed, Outcome::RateLimited { retry_at: None }] {
+            let mut schedule = Schedule::default();
+            let plan = schedule.plan(&one, false, false, 0).unwrap();
+            let checking = schedule.snapshot();
+            assert!(checking.checking);
+            assert_eq!(checking.status, Status::Ready, "never No repositories yet");
+            assert!(schedule.checking());
+            schedule.finish(&plan, outcome, 0);
+            let shown = schedule.snapshot();
+            assert_eq!(shown.status, Status::Ready);
+            assert!(shown.stale && !shown.checking && shown.checked_at.is_none());
+        }
     }
 
     #[test]

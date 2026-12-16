@@ -28,7 +28,7 @@ export interface PanelHostProps {
 
 const keepsFocus = new Set<BarPanelId>(["overview", "volume", "clock", "battery"]);
 
-export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, showHeader, headerEnd, island: grows = false, children }: {
+export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, showHeader, headerEnd, island: grows = false, keepFocus = false, children }: {
   panel: BarPanel;
   layout: BarLayout;
   trigger: HTMLButtonElement | null;
@@ -37,6 +37,8 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   /** Drawn at the end of the shown header. */
   headerEnd?: ReactNode;
   island?: boolean;
+  /** Leaves focus on the reading, as a summary opened on hover or focus does. */
+  keepFocus?: boolean;
   children: ReactNode;
 }) {
   const [trigger] = useState(openedBy);
@@ -90,7 +92,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     host.style.setProperty("--panel-pivot", `${Math.max(0, Math.min(rail ? height : width, pivot - start))}px`);
   }, [trigger, layout, width, height, inset, lastStart, session, id]);
 
-  const takesFocus = !grows && !keepsFocus.has(panel.id);
+  const takesFocus = !grows && !keepFocus && !keepsFocus.has(panel.id);
   useLayoutEffect(() => {
     const host = element.current;
     const island = islandOf(host);
@@ -261,7 +263,7 @@ const TeamsDetailPanel = lazy(() => import("../teams/TeamsPanel").then(({ TeamsP
 
 const GithubDetailPanel = lazy(() => import("../github/GithubPanel").then(({ GithubPanel, GithubSummary }) => ({
   default: ({ panel, layout, trigger, island, peek }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="GitHub">
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} keepFocus={peek} title="GitHub">
       {peek ? <GithubSummary /> : <GithubPanel />}
     </PanelFrame>
   ),

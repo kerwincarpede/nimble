@@ -9,6 +9,7 @@ import BarWindow from "./BarWindow";
 import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, type BarLayout, type BarPanel, type BarPanelId, type BarState, type BarWidgetSetting } from "./api";
 import { systemReadingEvent, type SystemReading } from "./system/api";
 import { HOVER_OPEN_MS } from "./hover";
+import type { GithubReading } from "./github/api";
 import { DEFAULT_PRESET, storedPreset } from "./preset";
 import * as workspaceButtons from "./WorkspaceButtons";
 
@@ -2027,5 +2028,57 @@ describe("The opt-in Teams widget", () => {
     }));
     const panel = await screen.findByRole("dialog", { name: "Teams" });
     expect(await within(panel).findByRole("button", { name: "Open Teams" })).toBeInTheDocument();
+  });
+});
+
+describe("The opt-in GitHub widget", () => {
+  beforeEach(() => mockWindows("bar-local"));
+  const reading: GithubReading = { revision: 1, status: "empty", repositories: [] };
+  const githubPanel: BarPanel = { id: "github", session: 1, width: 428, height: 220, inset: 0, lastStart: 400, overview: null };
+
+  function setup() {
+    const state = displayState(3, false, "full", [{ id: "github", enabled: true }]);
+    const calls = mockCommands({
+      bar_state: () => state, github_reading: () => reading, bar_panel_open: () => null, bar_panel_pin: () => null, bar_panel_close: () => null,
+    });
+    render(<BarWindow />);
+    const show = (panel: BarPanel | null, revision: number) => act(() => emit(BAR_STATE_EVENT, { ...state, revision: state.revision + revision, panel }));
+    return { calls, show };
+  }
+
+  it("shows the summary on hover and the full panel once the capsule is clicked", async () => {
+    const { calls, show } = setup();
+    const capsule = await screen.findByRole("button", { name: "GitHub: No repositories yet" });
+    fireEvent.pointerMove(capsule);
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "github", hover: true } }));
+    await show(githubPanel, 1);
+    const panel = await screen.findByRole("dialog", { name: "GitHub" });
+    expect(await within(panel).findByRole("tooltip")).toHaveTextContent("Add a repository to see its builds, pull requests and issues.");
+    fireEvent.click(capsule);
+    await waitFor(() => expect(calls.filter(({ cmd }) => cmd === "bar_panel_pin")).toHaveLength(1));
+    expect(await within(panel).findByRole("button", { name: /Configure/ })).toBeInTheDocument();
+    expect(within(panel).queryByRole("tooltip")).toBeNull();
+  });
+
+  it("shows the full panel when a key opens it after a hover summary closed some other way", async () => {
+    const { calls, show } = setup();
+    fireEvent.pointerMove(await screen.findByRole("button", { name: "GitHub: No repositories yet" }));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "github", hover: true } }));
+    await show(githubPanel, 1);
+    expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+    await show(null, 2);
+    await show({ ...githubPanel, session: 2 }, 3);
+    const panel = await screen.findByRole("dialog", { name: "GitHub" });
+    expect(await within(panel).findByRole("button", { name: /Configure/ })).toBeInTheDocument();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("shows the summary when the keyboard reaches the capsule", async () => {
+    const { calls } = setup();
+    const capsule = await screen.findByRole("button", { name: "GitHub: No repositories yet" });
+    await act(() => emit(BAR_FOCUS_EVENT));
+    await waitFor(() => expect(screen.getByRole("main")).toHaveAttribute("data-keyboard", "true"));
+    act(() => capsule.focus());
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "github", hover: true } }));
   });
 });

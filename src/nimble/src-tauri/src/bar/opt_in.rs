@@ -155,6 +155,16 @@ impl<R: Clone + PartialEq> Watch<R> {
         }
     }
 
+    pub fn show(&self, reading: R) -> bool {
+        let mut state = self.state();
+        if state.worker.is_none() || state.reading.as_ref() == Some(&reading) {
+            return false;
+        }
+        state.revision += 1;
+        state.reading = Some(reading);
+        true
+    }
+
     fn detail(&self, generation: u64) -> Option<bool> {
         let state = self.state();
         (state.generation == generation).then_some(state.wanted.detail)
@@ -321,6 +331,22 @@ mod tests {
         let stopped = reads.load(Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(30));
         assert_eq!(reads.load(Ordering::SeqCst), stopped);
+    }
+
+    #[test]
+    fn an_interim_reading_gets_its_own_revision_only_while_watched() {
+        let watch = Watch::<u8>::default();
+        assert!(!watch.show(1), "nothing watches it");
+        let worker = watch.follow(SHOWN).unwrap();
+        let (before, _) = watch.current();
+        assert!(watch.show(1));
+        assert_eq!(watch.current(), (before + 1, Some(1)));
+        assert!(!watch.show(1), "no change");
+        assert!(
+            watch.keep(worker.generation, 2).is_some(),
+            "the result follows"
+        );
+        assert_eq!(watch.current(), (before + 2, Some(2)));
     }
 
     #[test]

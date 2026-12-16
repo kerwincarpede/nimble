@@ -6,6 +6,8 @@ import { useToast } from "../app/toast";
 import { Icon } from "../app/icons";
 import { RowSplit } from "../live-workspaces/PageParts";
 import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
+import { Octicon } from "./github/Octicon";
+import "./github-choices.css";
 import { githubAccount, githubCheckRepository, type GithubAccount } from "./github/api";
 import { GITHUB_INTERVALS, PROBLEM_TEXT, githubSettings, type GithubSettings } from "./githubSettings";
 
@@ -23,7 +25,7 @@ function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (nam
     }, () => setProblem("unavailable")).finally(() => setChecking(false));
   };
   return (
-    <Dialog top title="Add repository" onClose={onClose}
+    <Dialog top title="Add repository" className="github-add-dialog" onClose={onClose}
       footer={<>
         <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
         <button type="submit" form="github-add" className="btn ink" disabled={checking || !text.trim()}>Add repository</button>
@@ -57,7 +59,7 @@ function SignIn({ account }: { account: GithubAccount | null }) {
     return <p className="github-sign-in">Install GitHub CLI, then run <code>gh auth login</code> in a terminal. Nimble doesn’t save your token.</p>;
   }
   if (account.status === "signedOut") return <p className="github-sign-in">Run <code>gh auth login</code> to sign in to GitHub.</p>;
-  return <p className="github-sign-in"><Icon name="check" /><span>Using the GitHub CLI sign-in{account.login ? ` for @${account.login}` : ""}</span></p>;
+  return <p className="github-sign-in" data-ready><Octicon name="check-circle-fill" /><span>Using the GitHub CLI sign-in{account.login ? ` for @${account.login}` : ""}</span></p>;
 }
 
 export function GithubChoices() {
@@ -104,18 +106,17 @@ export function GithubChoices() {
       <h3>Repositories</h3>
       {repositories.length > 0 ? <ul className="github-repositories" aria-label="Repositories">
         {repositories.map((name, at) => (
-          <RowSplit key={name} as="li" title={name}>
+          <RowSplit key={name} as="li" title={<span className="github-repo-name"><Octicon name="repo" />{name}</span>}>
             <span className="ws-actions">
-              <button type="button" className="icon-btn" aria-label={`Move ${name} up`} disabled={at === 0} onClick={() => move(at, -1)}><Icon name="up" /></button>
-              <button type="button" className="icon-btn" aria-label={`Move ${name} down`} disabled={at === repositories.length - 1} onClick={() => move(at, 1)}><Icon name="down" /></button>
+              <button type="button" className="icon-btn" aria-label={`Move ${name} up`} disabled={at === 0} onClick={() => move(at, -1)}><Octicon name="arrow-up" size={14} /></button>
+              <button type="button" className="icon-btn" aria-label={`Move ${name} down`} disabled={at === repositories.length - 1} onClick={() => move(at, 1)}><Octicon name="arrow-down" size={14} /></button>
               <button type="button" className="btn sm danger" aria-label={`Remove ${name}`} onClick={() => remove(at)}>Remove</button>
             </span>
           </RowSplit>
         ))}
       </ul> : <p className="ws-muted">No repositories yet</p>}
-      <div className="wp-row-split">
-        <span className="ws-muted">Add a repository to see its builds, pull requests and issues.</span>
-        <button ref={addButton} type="button" className="btn sm" onClick={() => setAdding(true)}>Add repository</button>
+      <div className="github-add">
+        <button ref={addButton} type="button" className="btn sm" onClick={() => setAdding(true)}><Octicon name="plus" size={14} /> Add repository</button>
       </div>
       <p className="ai-usage-privacy"><Icon name="check" /><span>Nimble checks only the repositories you add, and only while a bar shows GitHub. It uses the GitHub CLI sign-in and doesn’t save your token.</span></p>
       {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import Dialog from "../../../app/Dialog";
 import { AiUsageChoices } from "../../../bar/AiUsageAccounts";
 import { GithubChoices } from "../../../bar/GithubChoices";
+import { Octicon } from "../../../bar/github/Octicon";
 import type { BarDisplayStatus, CapsuleId, WhatShows } from "../../../bar/api";
 import { BarMiniature } from "../../bar-page/BarMiniature";
 import { widgetsOf, type Widgets } from "../../bar-page/arrangement";
@@ -75,7 +76,7 @@ export default function WidgetsDialog({ display, themeName, capsules, configure,
           <p className="visually-hidden" role="status">{undoable ? `${display.name} shows ${themeName}’s widgets again.` : ""}</p>
         </div>
       </Dialog>
-      {configuring && <Dialog title={configuring === "ai" ? "AI usage" : "GitHub"} className="ws-dialogue wd-ai-dialog" onClose={() => setConfiguring(null)}
+      {configuring && <Dialog title={configuring === "ai" ? "AI usage" : <span className="github-title"><Octicon name="mark-github" size={19} /> GitHub</span>} className="ws-dialogue wd-ai-dialog" onClose={() => setConfiguring(null)}
         footer={<button type="button" className="btn ink" onClick={() => setConfiguring(null)}>Done</button>}>
         <div className="dlg-body">{configuring === "ai" ? <AiUsageChoices /> : <GithubChoices />}</div>
       </Dialog>}

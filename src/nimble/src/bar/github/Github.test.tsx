@@ -160,6 +160,29 @@ describe("GitHub panel", () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it("opens the pull requests behind the Needs you count", async () => {
+    const calls = panel(reading());
+    await userEvent.setup().click(screen.getByRole("link", { name: "Needs you · 3" }));
+    expect(last(calls.filter(({ cmd }) => cmd === "open_github"))?.payload).toEqual({
+      url: "https://github.com/pulls?q=is%3Aopen+is%3Apr+review-requested%3A%40me+repo%3Akerwincarpede/nimble",
+    });
+  });
+
+  it("says it is checking and keeps Refresh off until the check ends", () => {
+    panel(reading({ checking: true }));
+    expect(screen.getByText("Checking…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  });
+
+  it("draws Astra's icons beside the repository, branch and totals", () => {
+    const { container } = render(<GithubReadings value={reading()}><GithubPanel now={NOW} /></GithubReadings>);
+    const first = container.querySelector("article")!;
+    for (const selector of [".bar-github-repo svg", ".bar-github-branch svg", ".bar-github-stats a:nth-child(1) svg", ".bar-github-stats a:nth-child(2) svg", ".bar-github-workflow svg"]) {
+      expect(first.querySelector(selector), selector).not.toBeNull();
+    }
+    expect(first.querySelector(".bar-github-result .f")).not.toBeNull();
+  });
+
   it("keeps Refresh off while waiting", () => {
     panel(reading({ retryAt: NOW + 720 }));
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
