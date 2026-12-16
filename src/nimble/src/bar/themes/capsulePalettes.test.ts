@@ -87,6 +87,8 @@ describe("Dynamic Capsule palettes", () => {
   it.each(ALL)("%s %s: ok, warn and bad stay apart, also with each kind of colour blindness", (_name, appearance, palette) => {
     const panel = over(palette.panel, appearance === "dark" ? [1, 1, 1] : [0, 0, 0]);
     const tones = [palette.ok, palette.warn, palette.bad].map((tone) => over(tone, panel));
+    // A meter that is fine must not read as the accent, nor as a warning.
+    expect(distance(tones[0], over(palette.accent, panel))).toBeGreaterThanOrEqual(0.1);
     const pairs = [[0, 1], [0, 2], [1, 2]] as const;
     for (const [a, b] of pairs) {
       expect(distance(tones[a], tones[b])).toBeGreaterThanOrEqual(0.15);

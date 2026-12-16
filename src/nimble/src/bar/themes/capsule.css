@@ -16,9 +16,9 @@
   --theme-dark-ink: #f4f6ff;
   --theme-dark-ink-muted: #a3adcc;
   --theme-dark-accent: #8297ff;
-  --theme-dark-accent-2: #b4c2ff;
+  --theme-dark-accent-2: #7ee0ff;
   --theme-dark-on-accent: #070914;
-  --theme-dark-ok: #6cd9c6;
+  --theme-dark-ok: #5fe0a6;
   --theme-dark-warn: #f2b866;
   --theme-dark-bad: #ff6b81;
   --theme-dark-panel: rgb(14 17 28 / 95%);
@@ -34,9 +34,9 @@
   --theme-light-ink: #121628;
   --theme-light-ink-muted: #4c5675;
   --theme-light-accent: #485fdf;
-  --theme-light-accent-2: #7b8cf0;
+  --theme-light-accent-2: #0b7ea3;
   --theme-light-on-accent: #ffffff;
-  --theme-light-ok: #0b6e99;
+  --theme-light-ok: #176959;
   --theme-light-warn: #8a5d00;
   --theme-light-bad: #c2185b;
   --theme-light-panel: rgb(250 251 255 / 97%);
@@ -243,9 +243,12 @@
 }
 .workspace-bar.bar-preset[data-skin="capsule"] :is(.bar-device-unit, .bar-system-value > :last-child) { color: inherit; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-system-reading .i { color: color-mix(in oklab, var(--bar-ink) 88%, var(--bar-accent)); }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-device-battery:is([data-power="charging"], [data-power="full"]) { color: var(--theme-ok); }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-device-cup { color: var(--theme-warn); }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-device-volume[aria-label$="muted"] { color: var(--bar-ink-muted); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-device-battery:is([data-power="charging"], [data-power="full"]) { color: var(--theme-ok); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-device-battery[data-power="low"] { color: var(--theme-bad); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-device-battery .bar-battery-icon { color: inherit; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-device-battery .bar-battery-level { fill: currentColor; }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-device-cup { color: var(--theme-warn); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-device-volume[aria-label$="muted"] { color: var(--bar-ink-muted); }
 /* The clock: bold time, no date in the pill. */
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-device-clock {
   padding-inline: 6px 5px;
@@ -267,8 +270,18 @@
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-provider-balance { gap: 3px; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-arc { stroke: currentColor; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-reading .bar-ai-value { color: inherit; }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-provider-balance[data-tone="warn"] .bar-ai-value,
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-reading:has(.bar-ai-ring) [data-tone="warn"] { color: var(--theme-warn); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-provider-balance[data-tone="warn"] .bar-ai-value { color: var(--theme-warn); }
+/* Lowest balance: the chip takes its tone, ring and all, below 30% and 10%. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-ai-reading[data-tone="warn"] {
+  background: color-mix(in oklab, var(--theme-warn) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--theme-warn) 34%, transparent);
+  color: var(--theme-warn);
+}
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-cap .bar-ai-reading[data-tone="bad"] {
+  background: color-mix(in oklab, var(--theme-bad) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--theme-bad) 34%, transparent);
+  color: var(--theme-bad);
+}
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-provider-balance[data-tone="bad"] .bar-ai-value { color: var(--theme-bad); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-ai-more { color: var(--capsule-chip-ink); font-weight: 650; }
 
@@ -307,8 +320,10 @@
     0 0 0 1px var(--capsule-edge),
     var(--capsule-shadow);
 }
-/* Each ear runs on under the camera to its middle, where the two meet, so
-   a strip of crystal shows below the camera; neither draws its edge there. */
+/* Each ear runs on under the camera to its middle, where the two meet
+   under the black core, which runs the ears' full depth like the camera's
+   housing; neither ear draws its edge there. Shadows stay inside the 24 pt
+   the bar and panel windows keep for them. */
 .workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-surface > .bar-preset-start {
   margin-inline-end: calc(var(--bar-camera-width) / -2);
   padding-inline: 10px calc(var(--bar-camera-width) / 2 + 10px);
@@ -323,8 +338,7 @@
 }
 .workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-surface::after {
   position: absolute;
-  top: 0;
-  height: var(--notch-height);
+  inset-block: 0;
   left: calc(50% - var(--bar-camera-width) / 2);
   width: var(--bar-camera-width);
   border-radius: 0 0 11px 11px;
@@ -344,8 +358,10 @@
   width: var(--preset-thickness);
   padding: 7px 0;
 }
-.workspace-bar.bar-preset[data-skin="capsule"][data-length="fit"][data-side="left"] .bar-preset-surface { left: var(--preset-margin); right: auto; }
-.workspace-bar.bar-preset[data-skin="capsule"][data-length="fit"][data-side="right"] .bar-preset-surface { right: var(--preset-margin); left: auto; }
+/* A side bar's window already stands its margin off the edge, and a panel
+   that widens it never moves the pill. */
+.workspace-bar.bar-preset[data-skin="capsule"][data-length="fit"][data-side="left"] .bar-preset-surface { left: 0; right: auto; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-length="fit"][data-side="right"] .bar-preset-surface { right: 0; left: auto; }
 .workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-preset-surface > .bar-preset-zone { grid-row: auto; align-self: center; gap: 6px; }
 .workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-preset-workspaces { height: auto; padding: 2px; }
 .workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-workspace { width: 28px; min-width: 28px; height: 26px; border-radius: 13px; }
@@ -369,7 +385,7 @@
   padding: 4px 0;
   gap: 2px;
   border-radius: 16px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.1;
   text-align: center;
 }
@@ -408,8 +424,8 @@
     inset 0 1px 0 var(--capsule-rim),
     inset 0 -1px 0 color-mix(in oklab, var(--p-accent-2) 24%, transparent),
     0 0 0 1px color-mix(in oklab, var(--p-accent) 34%, transparent),
-    0 20px 46px -14px rgb(0 0 0 / 70%),
-    0 0 26px -10px color-mix(in oklab, var(--p-accent) 50%, transparent);
+    0 12px 24px -12px rgb(0 0 0 / 70%),
+    0 0 22px -10px color-mix(in oklab, var(--p-accent) 50%, transparent);
   padding-top: 20px;
 }
 @media (prefers-color-scheme: light) {
@@ -419,7 +435,7 @@
       inset 0 1px 0 #fff,
       inset 0 -1px 0 color-mix(in oklab, var(--p-accent-2) 22%, transparent),
       0 0 0 1px color-mix(in oklab, var(--p-accent) 26%, transparent),
-      0 18px 36px -12px rgb(34 48 96 / 28%);
+      0 10px 22px -10px rgb(34 48 96 / 28%);
   }
 }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel::after {
@@ -433,6 +449,13 @@
   content: "";
   pointer-events: none;
 }
+/* The handle sits on the edge that faces the bar. */
+.workspace-bar.bar-preset[data-skin="capsule"][data-side="bottom"] .bar-panel { padding-top: 16px; padding-bottom: 20px; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-side="bottom"] .bar-panel::after { top: auto; bottom: 7px; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-panel { padding-top: 16px; }
+.workspace-bar.bar-preset[data-skin="capsule"]:is([data-side="left"], [data-side="right"]) .bar-panel::after { top: calc(50% - 17px); width: 3px; height: 34px; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-side="left"] .bar-panel::after { left: 6px; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-side="right"] .bar-panel::after { left: auto; right: 6px; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel :is(
   .bar-chip, .bar-btn, .bar-ai-plan, .bar-ai-stale, .bar-overview-badge, .bar-device-output, .bar-app-tile, .bar-overview-layout-options button
 ) { border-radius: 999px; }
@@ -475,6 +498,8 @@
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-chip[data-level="warning"] { background: color-mix(in oklab, var(--p-warn) 16%, transparent); color: var(--p-warn); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-chip[data-level="critical"] { background: color-mix(in oklab, var(--p-bad) 16%, transparent); color: var(--p-bad); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-chip::before { content: none; }
+/* On battery is a state, not a good sign: its chip is neutral. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-chip:not([data-power="charging"], [data-power="full"], [data-power="low"]) { background: var(--p-fill-2); color: var(--p-ink-2); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-ai-plan { background: var(--p-fill-2); color: var(--p-ink-2); }
 
 /* Charts: a smooth accent line over a soft accent wash, the peak a beacon. */
@@ -505,9 +530,14 @@
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-core > span { background: var(--p-accent); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-warn); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="apps"] { --memory-part: var(--p-accent); }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="wired"] { --memory-part: color-mix(in oklab, var(--p-accent-2) 80%, var(--p-ink)); }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="compressed"] { --memory-part: color-mix(in oklab, var(--p-accent) 45%, var(--p-ink-2)); }
-.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="cached"] { --memory-part: color-mix(in oklab, var(--p-ink) 26%, transparent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="wired"] { --memory-part: var(--p-accent-2); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="compressed"] { --memory-part: var(--p-warn); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-card [data-part="cached"] { --memory-part: color-mix(in oklab, var(--p-ink) 34%, transparent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-history { --chart-top: var(--p-chart); --chart-mid: var(--p-chart); --chart-bottom: var(--p-chart); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-pressure:not([data-level]) { background: var(--p-fill-2); color: var(--p-ink-2); }
+/* Battery history: charging in the ok tone, time on battery neutral. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-history-key [data-state="battery"]::before { background: color-mix(in oklab, var(--p-ink) 42%, transparent); }
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-history-bars i[data-state="battery"] { background: color-mix(in oklab, var(--p-ink) 42%, transparent); opacity: 1; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-footer { padding-top: 10px; border-top: 1px solid var(--p-line); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-system-footer button {
   padding: 7px 13px;
@@ -532,6 +562,14 @@
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-output[aria-pressed="true"] .bar-device-output-icon { background: none; color: var(--p-accent); }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-output-icon { background: none; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-panel .bar-device-month-header .bar-btn-square { border-radius: 50%; }
+/* Errors are a soft alert pill in the bad tone. */
+.workspace-bar.bar-preset[data-skin="capsule"] .bar-panel :is(.bar-device-error, .bar-system-footer > [role="alert"]) {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--p-bad) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--p-bad) 30%, transparent);
+  color: var(--p-bad);
+}
 
 /* Bench progress and the layout notice wear the crystal too. Under the
    camera they hang from it in the camera's black; floating, they are a
@@ -555,8 +593,7 @@
 .bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench { grid-template-rows: 30px 1fr; }
 .bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-shell {
   border-radius: var(--bench-card-r);
-  outline: 1px solid color-mix(in oklab, var(--bar-accent) 28%, transparent);
-  outline-offset: 3px;
+  outline: 0;
 }
 .bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-surface {
   inset: 0;
@@ -579,7 +616,7 @@
   --notice-on-accent: var(--theme-dark-on-accent);
 }
 @media (prefers-color-scheme: light) {
-  .bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice {
+  .bar-preset[data-skin="capsule"] .bar-notice {
     --notice-bg: var(--theme-light-panel);
     --notice-ink: var(--theme-light-ink);
     --notice-ink-2: var(--theme-light-ink-muted);
@@ -588,6 +625,36 @@
     --notice-on-accent: var(--theme-light-on-accent);
   }
 }
+/* The notice's shape is clipped, so its rim and glow are drawn round the
+   clipped shape. */
+.bar-preset[data-skin="capsule"] .bar-notice-skin { background: linear-gradient(180deg, var(--notice-bg), color-mix(in oklab, var(--notice-bg) 90%, #000)); }
+@media (prefers-color-scheme: light) {
+  .bar-preset[data-skin="capsule"] .bar-notice-skin { background: linear-gradient(180deg, var(--notice-bg), color-mix(in oklab, var(--notice-bg) 93%, var(--notice-accent))); }
+}
+.bar-preset[data-skin="capsule"] .bar-notice {
+  filter:
+    drop-shadow(0 0 .75px color-mix(in oklab, var(--notice-accent) 70%, transparent))
+    drop-shadow(0 10px 18px rgb(0 0 0 / 35%));
+}
+/* Without a camera a notice drops from the middle of the pill; in the bar
+   it is a pill in the Workspace well, in place of the numbers. */
+.bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice:not([data-style="bar"]) { left: 50%; }
+.bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice[data-style="bar"] { top: 0; height: 100%; filter: none; }
+.bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice[data-style="bar"] .bar-notice-skin { display: none; }
+.bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice[data-style="bar"] .bar-notice-body {
+  top: calc(var(--preset-margin) + (var(--preset-thickness) - 26px) / 2);
+  height: 26px;
+  padding-inline: 12px 14px;
+  border-radius: 999px;
+}
+.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="bottom"] .bar-notice[data-style="bar"] .bar-notice-body { top: calc(100% - var(--preset-margin) - (var(--preset-thickness) + 26px) / 2); }
+.bar-preset[data-skin="capsule"]:not([data-notch]):has(.bar-notice[data-style="bar"][data-open]) .bar-preset-workspaces > * { opacity: 0; }
+/* At the camera, Bench progress and the in-the-bar notice spread along the
+   ears from the camera: the two groups nearest it on each side step aside
+   while they show, so nothing shows half covered, and the outer readings
+   and the clock stay. A notice that drops below the bar covers nothing. */
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-zone > .bar-cap { transition: opacity 150ms; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-notch]:has(.bar-bench-shell[data-open], .bar-notice[data-style="bar"][data-open]) :is(.bar-preset-start > .bar-cap:nth-last-child(-n + 2), .bar-preset-end > .bar-cap:nth-child(-n + 2)) { opacity: 0; }
 .bar-preset[data-skin="capsule"] .bar-notice-marker { border-radius: 999px; box-shadow: 0 0 10px color-mix(in oklab, var(--notice-accent) 50%, transparent); }
 .bar-preset[data-skin="capsule"] :is(.bar-notice-card, .bar-notice-row) { border-radius: 999px; }
 
