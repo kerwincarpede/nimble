@@ -5,7 +5,7 @@ const el = (markup) => { const t = document.createElement('template'); t.innerHT
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 const ORIGINAL = {
-  dark: { surface: 'rgb(31 26 46 / 90%)', segment: 'rgb(201 167 249 / 14%)', segmentHigh: 'rgb(201 167 249 / 24%)', panel: '#211b32', ink: '#ede6f8', inkMuted: '#b0a3c9', accent: '#c9a7f9', accent2: '#f7a8cb', accent3: '#fdba8c', onAccent: '#1a1426', ok: '#8fe6b4', warn: '#f2b23c', bad: '#ff6f84', line: 'rgb(237 230 248 / 11%)', track: 'rgb(237 230 248 / 13%)', fill: 'rgb(201 167 249 / 9%)', pace: '#ede6f8' },
+  dark: { surface: 'rgb(31 26 46 / 90%)', segment: 'rgb(201 167 249 / 14%)', segmentHigh: 'rgb(201 167 249 / 24%)', panel: '#211b32', ink: '#ede6f8', inkMuted: '#b0a3c9', accent: '#c9a7f9', accent2: '#f7a8cb', accent3: '#fdba8c', onAccent: '#1a1426', ok: '#8fe6b4', warn: '#f0b21b', bad: '#fb7188', line: 'rgb(237 230 248 / 11%)', track: 'rgb(237 230 248 / 13%)', fill: 'rgb(201 167 249 / 9%)', pace: '#ede6f8' },
   light: { surface: 'rgb(251 246 253 / 94%)', segment: 'rgb(124 79 224 / 10%)', segmentHigh: 'rgb(124 79 224 / 18%)', panel: '#fdfaff', ink: '#3a2d52', inkMuted: '#685a82', accent: '#7c4fe0', accent2: '#c93d7c', accent3: '#b85618', onAccent: '#ffffff', ok: '#146d71', warn: '#8a5a00', bad: '#841635', line: 'rgb(58 45 82 / 12%)', track: 'rgb(58 45 82 / 12%)', fill: 'rgb(124 79 224 / 7%)', pace: '#3a2d52' },
 };
 const PALETTES = { Original: ORIGINAL, ...DATA.palettes };
@@ -14,7 +14,7 @@ const NOTES = {
   Sakura: 'Blossom pink with wisteria and warm apricot on plum bark.',
   Hydrangea: 'Periwinkle, lilac and a cool sea blue, like a hedge after rain.',
   Eucalyptus: 'Grey-green leaves, a dusty clay pink and straw.',
-  Marigold: 'Honey, rosehip and a cool sage on dark soil.',
+  Marigold: 'Honey and rosehip on dark soil, with duck-egg blue by night and leaf green by day.',
   Anemone: 'Nearly black and white, with a violet centre and a dusty rose.',
 };
 const KEYS = { surface: 'surface', segment: 'segment', segmentHigh: 'segment-high', ink: 'ink', inkMuted: 'ink-muted', accent: 'accent', accent2: 'accent-2', accent3: 'accent-3', onAccent: 'on-accent', ok: 'ok', warn: 'warn', bad: 'bad', panel: 'panel', line: 'line', track: 'track', fill: 'fill', pace: 'pace' };
@@ -171,8 +171,12 @@ function mountPanel(scene, id, scale = 1, focus = false) {
   placePanel(scene, panel, trigger, scale);
   bindPanel(panel, scene);
   scene.open = { id, panel, trigger };
-  if (focus) $(id === 'volume' ? 'input[type=range]' : '.bar-panel-title', panel)?.focus({ preventScroll: true });
+  if (focus) focusPanel(scene.open);
   return panel;
+}
+function focusPanel({ id, panel }) {
+  const target = id === 'volume' ? $('input[type=range]', panel) : $('.bar-panel-title', panel) ?? $('[aria-current], button', panel);
+  target?.focus({ preventScroll: true });
 }
 function closePanel(scene, focus) {
   if (!scene?.open) return;
@@ -208,6 +212,7 @@ function calendar(panel) {
         if (inside) cell.removeAttribute('data-outside'); else cell.setAttribute('data-outside', 'true');
         if (day.getTime() === TODAY.getTime()) { cell.setAttribute('aria-current', 'date'); cell.setAttribute('data-today', 'true'); } else { cell.removeAttribute('aria-current'); cell.removeAttribute('data-today'); }
         (cell.firstElementChild ?? cell).textContent = day.getUTCDate();
+        if (cell.hasAttribute('aria-label')) cell.setAttribute('aria-label', `${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]} ${day.getUTCFullYear()}`);
         day.setUTCDate(day.getUTCDate() + 1);
       });
     });
@@ -218,14 +223,68 @@ function calendar(panel) {
   next.onclick = () => step(1);
   today.onclick = () => { month = new Date(Date.UTC(2026, 11, 1)); draw(); };
 }
+const speakerOf = (markup) => $('.bar-device-mute svg', el(markup)).innerHTML;
+const SPEAKERS = { true: speakerOf(DATA.panelStates.soundOne), false: speakerOf(DATA.panels.volume) };
+function chart(panel) {
+  for (const frame of $$('.bar-system-chart-frame:not([aria-disabled])', panel)) {
+    const line = $('polyline', frame), readout = $('.bar-system-readout', frame.parentElement), now = frame.getAttribute('aria-valuetext');
+    if (!line) continue;
+    const points = line.getAttribute('points').trim().split(/\s+/).map((pair) => pair.split(',').map(Number));
+    const memory = frame.parentElement.dataset.variant === 'memory', last = points.length - 1;
+    const pick = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    for (const [name, value] of Object.entries({ class: 'bar-system-pick', y1: 0, y2: 100, 'vector-effect': 'non-scaling-stroke', visibility: 'hidden' })) pick.setAttribute(name, value);
+    line.parentElement.append(pick);
+    let at = null;
+    const show = (index) => {
+      at = index;
+      pick.setAttribute('visibility', index === null ? 'hidden' : 'visible');
+      if (index !== null) for (const side of ['x1', 'x2']) pick.setAttribute(side, points[index][0]);
+      const value = index === null ? 0 : Math.round((98 - points[index][1]) / .96);
+      readout.textContent = index === null ? '' : `${index === last ? 'now' : `${(last - index) * 2} s ago`}: ${memory ? `${(value * .36).toFixed(1)} GB` : `${value}%`}`;
+      frame.setAttribute('aria-valuetext', readout.textContent || now);
+      frame.setAttribute('aria-valuenow', index ?? last);
+    };
+    frame.onfocus = () => { if (at === null) show(last); };
+    frame.onblur = frame.onpointerleave = () => show(null);
+    frame.onpointermove = (event) => {
+      const box = frame.getBoundingClientRect(), x = 120 * (event.clientX - box.left) / box.width;
+      show(points.reduce((best, [px], i) => Math.abs(px - x) < Math.abs(points[best][0] - x) ? i : best, 0));
+    };
+    frame.onkeydown = (event) => {
+      const from = at ?? last, to = { ArrowLeft: from - 1, ArrowDown: from - 1, ArrowRight: from + 1, ArrowUp: from + 1, Home: 0, End: last }[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      show(Math.max(0, Math.min(last, to)));
+    };
+  }
+}
+function overviewKeys(panel) {
+  panel.addEventListener('keydown', (event) => {
+    const target = event.target.closest('.bar-overview-layout-options button, .bar-overview-card');
+    if (!target || !/^(Arrow|Home|End)/.test(event.key)) return;
+    event.preventDefault();
+    const all = $$(target.matches('.bar-overview-card') ? '.bar-overview-card' : '.bar-overview-layout-options button', panel), at = all.indexOf(target);
+    if (/Up|Down/.test(event.key)) {
+      const down = event.key === 'ArrowDown', from = target.getBoundingClientRect();
+      const rows = all.filter((one) => { const box = one.getBoundingClientRect(); return down ? box.top > from.top + 4 : box.top < from.top - 4; });
+      const away = (one) => { const box = one.getBoundingClientRect(); return Math.abs(box.top - from.top) * 10 + Math.abs(box.left - from.left); };
+      rows.sort((a, b) => away(a) - away(b))[0]?.focus({ preventScroll: true });
+      return;
+    }
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: all.length - 1 }[event.key];
+    all[to]?.focus({ preventScroll: true });
+  });
+}
 function bindPanel(panel, scene) {
   calendar(panel);
+  chart(panel);
+  if (panel.dataset.panel === 'overview') overviewKeys(panel);
   const range = $('input[type=range]', panel), mute = $('.bar-device-mute', panel);
   if (range) {
     const show = () => { range.style.setProperty('--p', `${range.value}%`); range.closest('.bar-device-volume-row').style.setProperty('--p', `${range.value}%`); $('.bar-device-volume-row strong', panel).textContent = `${range.value}%`; const unit = scene && $('.bar-device-volume .bar-device-unit', scene.bar); if (unit) unit.previousSibling.textContent = range.value; };
     range.oninput = show;
   }
-  if (mute) mute.onclick = () => { const on = mute.getAttribute('aria-pressed') !== 'true'; mute.setAttribute('aria-pressed', String(on)); for (const name of ['title', 'aria-label']) if (mute.hasAttribute(name)) mute.setAttribute(name, on ? 'Unmute' : 'Mute'); range?.toggleAttribute('data-muted', on); if (range) range.style.opacity = on ? '.55' : ''; };
+  if (mute) mute.onclick = () => { const on = mute.getAttribute('aria-pressed') !== 'true'; mute.setAttribute('aria-pressed', String(on)); for (const name of ['title', 'aria-label']) if (mute.hasAttribute(name)) mute.setAttribute(name, on ? 'Unmute' : 'Mute'); range?.toggleAttribute('data-muted', on); if (range) range.style.opacity = on ? '.55' : ''; for (const icon of [$('svg', mute), scene && $('.bar-device-volume svg', scene.bar)]) if (icon) icon.innerHTML = SPEAKERS[on]; };
   $$('.bar-device-output', panel).forEach((button, _, all) => { button.onclick = () => {
     const tick = $('.bar-device-output-check', panel);
     all.forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
@@ -284,7 +343,9 @@ function switchTo(number) {
 }
 const livePane = $('#live-fit');
 livePane.addEventListener('click', (event) => {
-  if (event.target.closest('.bar-panel')) { pinned = true; return; }
+  clearTimeout(hoverTimer);
+  if (!event.target.isConnected) return;
+  if (scene.open?.panel.contains(event.target)) { pinned = true; return; }
   const slot = event.target.closest('.bar-workspace');
   if (slot && !slot.hasAttribute('aria-current')) { closePanel(scene); switchTo($$('.bar-workspace', scene.bar).indexOf(slot) + 1); return; }
   const button = event.target.closest('button');
@@ -292,7 +353,13 @@ livePane.addEventListener('click', (event) => {
   if (!id) { closePanel(scene); pinned = false; return; }
   if (scene.open?.id === id && pinned) { closePanel(scene); pinned = false; return; }
   pinned = true;
-  if (scene.open?.id !== id) mountPanel(scene, id, scene.scale, true);
+  if (scene.open?.id === id) focusPanel(scene.open);
+  else mountPanel(scene, id, scene.scale, true);
+});
+document.addEventListener('click', (event) => {
+  if (!pinned || !event.target.isConnected || event.target.closest('#live-fit, #live-controls, #global')) return;
+  closePanel(scene);
+  pinned = false;
 });
 livePane.addEventListener('pointerover', (event) => {
   if (event.pointerType !== 'mouse') return;
@@ -432,9 +499,9 @@ const CAPSULES = [
   ['error', 'Bar error', 'The message sits in its own pill, with the full text as a tooltip'],
 ];
 const PANEL_STATES = [
-  ['aiEmpty', 'AI usage, no accounts', ''], ['aiFirst', 'AI usage, first check', ''], ['aiError', 'AI usage, limited checks', 'After a 429'], ['aiRefreshError', 'AI usage, refresh failed', 'The last readings stay'], ['aiSignin', 'AI usage, signed out', ''], ['aiWarn', 'AI usage, nearly out', 'And a refresh in progress'],
+  ['aiEmpty', 'AI usage, no accounts', ''], ['aiFirst', 'AI usage, first check', ''], ['aiError', 'AI usage, limited checks', 'After a 429'], ['aiRefreshError', 'AI usage, refresh failed', 'The last readings stay'], ['aiSignin', 'AI usage, signed out', 'And a Codex account with no resets'], ['aiWarn', 'AI usage, nearly out', 'And a refresh in progress'],
   ['soundNone', 'Sound, no output', ''], ['soundError', 'Sound, error', ''], ['soundOne', 'Sound, one output, muted', 'No picker for a single output'],
-  ['batteryNone', 'Battery, no battery', ''], ['batteryLow', 'Battery, low', 'And no history yet'], ['batteryCharge', 'Battery, charging', 'With the display kept awake'], ['cpuFirst', 'CPU, measuring', 'No samples yet'], ['overviewEmpty', 'Overview, no Workspaces', ''], ['memError', 'Memory, Activity Monitor did not open', ''], ['overviewLoading', 'Overview, loading', ''], ['btOff', 'Bluetooth, off', ''],
+  ['batteryNone', 'Battery, no battery', ''], ['batteryLow', 'Battery, low', 'And no history yet'], ['batteryCharge', 'Battery, charging', 'With the display kept awake'], ['cpuFirst', 'CPU, measuring', 'No samples yet'], ['cpuHigh', 'CPU, high load', '70% or more'], ['cpuCritical', 'CPU, very high load', '90% or more'], ['memWarn', 'Memory, pressure warning', ''], ['memCritical', 'Memory, critical pressure', ''], ['clockNone', 'Clock, no time yet', ''], ['overviewEmpty', 'Overview, no Workspaces', ''], ['memError', 'Memory, Activity Monitor did not open', ''], ['overviewLoading', 'Overview, loading', ''], ['btOff', 'Bluetooth, off', ''],
 ];
 function drawStates() {
   for (const [id, title, text] of CAPSULES) {
@@ -469,6 +536,9 @@ function drawBench() {
     ['ext', 'top', 'Cancelled', 'How far it got, in the warning colour', () => benchNode('benchCancelled')],
     ['mac', 'top', 'Done', 'The ring closes to a tick. It leaves after 1.55 seconds', () => benchNode('benchOk')],
     ['ext', 'bottom', 'Problems', 'Details opens the run. It stays for 4.2 seconds', () => benchNode('benchBad')],
+    ['ext', 'top', 'Problem, an app is unavailable', 'The rest of the Bench still opens', () => benchNode('benchUnavailable')],
+    ['ext', 'top', 'Problem, a window was not placed', 'Details says which one', () => benchNode('benchUnplaced')],
+    ['ext', 'top', 'Problem, the layout is incomplete', 'A zone or a size was not applied', () => benchNode('benchLayout')],
     ['ext', 'top', 'Layout notice, drop', 'Under the Workspaces', (s) => noticeFor('Drop', s)],
     ['ext', 'top', 'Layout notice, in the bar', 'Over the Workspace numbers only. The app and AI usage stay readable', (s) => noticeFor('Bar', s)],
     ['mac', 'top', 'Layout notice, in the bar', 'One island across the camera, then the two return', (s) => noticeFor('Bar', s)],
@@ -481,7 +551,7 @@ function drawBench() {
     $('.frame', figure).append(s.desk);
     $('#bench-rows').append(figure);
     follow(s.desk);
-    if (/Running|Cancel|Done|Problems/.test(title) || display === 'mac') requestAnimationFrame(() => { const f = $('.frame', figure); f.scrollLeft = (1360 - f.clientWidth) / 2; });
+    if (/Running|Cancel|Done|Problem/.test(title) || display === 'mac') requestAnimationFrame(() => { const f = $('.frame', figure); f.scrollLeft = (1360 - f.clientWidth) / 2; });
   }
 }
 function drawPalettes() {
@@ -528,10 +598,10 @@ function drawCoverage() {
     ['Capsules and groups', 'Live desktop. App, Workspaces and AI share the first island, the clock has its own, system and device readings share the last'],
     ['Display awake cup', 'Charging, display kept awake'], ['Bar error', 'Bar error. Hidden on side edges'], ['Narrow displays', 'Narrow display'],
     ['Workspaces', 'Workspace states, Overflow, Window management off, and the split round the camera on a MacBook'],
-    ['Overview', 'Panels, and Overview with no Workspaces and while loading'], ['CPU', 'Panels, and CPU while measuring, with “No samples yet”'], ['Memory', 'Panels and Memory, Activity Monitor did not open'],
-    ['Battery', 'Panels, low with no history, charging, and no battery'], ['Volume and Sound', 'Panels, no output, error, one output'], ['Clock', 'Panels. The calendar pages through real months'],
+    ['Overview', 'Panels, and Overview with no Workspaces and while loading'], ['CPU', 'Panels, high load, very high load, and while measuring, with “No samples yet”. Point at a chart, or focus it and use the arrow keys, to read a sample'], ['Memory', 'Panels, pressure warning, critical pressure, and Activity Monitor did not open'],
+    ['Battery', 'Panels, low with no history, charging, and no battery'], ['Volume and Sound', 'Panels, no output, error, one output'], ['Clock', 'Panels, and no time yet. The calendar pages through real months'],
     ['AI usage', 'Panels. By provider and lowest balance in every tone, stale and without a reading. No accounts, first check, limited checks, refresh failed, signed out, nearly out. Windows draws no AI usage'], ['Front app', 'Every bar. Icon only on side edges and narrow displays'],
-    ['Bench progress', 'Bench and layout: running, cancelling, cancelled, done, problems'], ['Layout notice', 'Bench and layout: drop, in the bar with and without a camera, all'], ['Opening panels', 'Live desktop: hover, click to pin, Esc, click outside'],
+    ['Bench progress', 'Bench and layout: running, cancelling, cancelled, done, and all four kinds of problem'], ['Layout notice', 'Bench and layout: drop, in the bar with and without a camera, all'], ['Opening panels', 'Live desktop: hover, click to pin, Esc, click outside'],
     ['Edges and the camera', 'Every edge, at real size'],
   ];
   $('#coverage-table').innerHTML = '<tr><th>PANELS.md</th><th>Where</th></tr>' + rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('');

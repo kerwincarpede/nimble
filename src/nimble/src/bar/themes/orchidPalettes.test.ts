@@ -76,4 +76,11 @@ describe("Orchid's palettes", () => {
       }
     }
   });
+
+  it.each(PALETTES)("has no theme colour that reads as good or as a warning in %s", (_, palette) => {
+    for (const own of ["accent", "accent2", "accent3"] as const) {
+      expect(apart(parse(palette[own]!).rgb, parse(palette.ok).rgb, SIGHTS.normal), `${own} and ok`).toBeGreaterThan(0.1);
+      expect(apart(parse(palette[own]!).rgb, parse(palette.warn).rgb, SIGHTS.normal), `${own} and warn`).toBeGreaterThan(0.07);
+    }
+  });
 });

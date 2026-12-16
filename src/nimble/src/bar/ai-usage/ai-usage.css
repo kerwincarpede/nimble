@@ -56,7 +56,7 @@
   opacity: var(--ai-stale-opacity);
 }
 
-.bar-ai-reading[data-state="stale"] .bar-ai-arc {
+.bar-ai-reading[data-state="stale"]:not([data-skin="orchid"] *) .bar-ai-arc {
   stroke-dasharray: 3 2 !important;
 }
 

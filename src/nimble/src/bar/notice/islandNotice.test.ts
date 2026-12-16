@@ -26,7 +26,7 @@ describe("a layout notice on a bar of islands", () => {
 
   it("covers only the Workspaces when it shows in the bar, so the rest of their island stays readable", () => {
     const card = islandNotice("bar", 120, space({ workspaces: { left: 38, right: 178 } }));
-    expect(card).toMatchObject({ middle: 108, width: 148, height: 34, offset: 10, radius: 17 });
+    expect(card).toMatchObject({ middle: 108, width: 142, height: 28, offset: 13, radius: 14 });
   });
 
   it("grows past a short row of Workspaces without leaving their island", () => {
@@ -35,7 +35,7 @@ describe("a layout notice on a bar of islands", () => {
 
   it("spans both islands beside a camera", () => {
     const around = space({ camera: { middle: 720, width: 180 }, island: { left: 560, right: 870 } });
-    expect(islandNotice("bar", 120, around)).toMatchObject({ middle: 720, width: 320 });
+    expect(islandNotice("bar", 120, around)).toMatchObject({ middle: 720, width: 320, height: 34, offset: 10 });
     expect(islandNotice("drop", 120, around).middle).toBe(720);
   });
 });
