@@ -384,7 +384,7 @@ pub(super) const COMMANDS: &[Command] = &[
     ),
     command(
         "bar-panel",
-        "<ai|cpu|memory|network|battery|volume|clock|overview>",
+        "<ai|cpu|memory|network|bluetooth|battery|volume|clock|overview>",
         "Open a Workspace bar panel.",
         Windows,
         Window,

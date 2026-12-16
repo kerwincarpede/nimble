@@ -15,7 +15,9 @@ use super::layout::{Layout, Reservation};
 use super::opt_in::Wanted;
 use super::panels::{OpenPanel, PanelId, Panels};
 use super::wing::Presentation;
-use super::{Display, Snapshot, Workspaces, ai_usage, device, front_app, network, opt_in, system};
+use super::{
+    Display, Snapshot, Workspaces, ai_usage, bluetooth, device, front_app, network, opt_in, system,
+};
 
 /// The bars' shared state, managed on every system. A backend updates it;
 /// the system, device and AI readings read it to decide which bars to
@@ -124,6 +126,10 @@ pub(super) fn follow_opt_in(app: &AppHandle) {
         registry.wants(network::WIDGET, PanelId::Network)
     });
     network::follow(app, wanted);
+    let wanted = read(app, Wanted::default(), |registry| {
+        registry.wants(bluetooth::WIDGET, PanelId::Bluetooth)
+    });
+    bluetooth::follow(app, wanted);
 }
 
 fn take_returned(app: &AppHandle) -> Vec<(String, &'static str)> {

@@ -32,7 +32,7 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 
 - Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it, and other maximised windows can reach under the bar.
 - The bar hides on a display while an app there is fullscreen.
-- The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, network, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
+- The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, network, Bluetooth, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
 - Monolith, Ember and Halo work in every position.
 - The rounded shadows around the bar need a compositor. Without one, the space around them is black.
 - Nimble can't tell whether a display has a camera notch. If yours does, [choose **Notch**](/nimble/themes/#choose-the-notch) to keep the middle of the bar clear.
@@ -83,6 +83,7 @@ Hover over the current Workspace or **+N** to see the overview. Hover anywhere i
 | **CPU** | Check the last minute of CPU use, sampled every two seconds. See load by core and the **Top apps by CPU** too. **Open Activity Monitor**, or your system's own monitor, digs further. |
 | **Memory** | See used and installed memory and the last minute of use. See swap too (**Page file** on Windows), and check the **Top apps by memory** to find the tab collector in the room. macOS adds pressure and a breakdown of apps, wired, compressed and cached memory. |
 | **Network** | See whether you're on Wi-Fi, wired or offline. The panel gives the connection's name, signal, IP address, and download and upload speeds while it's open. Choose **Open network settings** to change it. [Add it first](#add-network). |
+| **Bluetooth** | See whether Bluetooth is off, on or connected. The panel lists your paired devices, connected ones first, with the batteries they report. Choose **Connect** or **Disconnect** beside a device, or **Open Bluetooth settings**. [Add it first](#add-bluetooth). |
 | **Battery** | See charge, estimated time left or charging status, and the last 12 hours of charge history. On supported hardware, check maximum capacity, cycle count, condition and temperature. |
 | **Volume** | Drag the slider, mute or unmute, and choose an output in the **Sound** panel when you have more than one. Some outputs set their volume on the device itself. |
 | **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months, and **Today** to come back. Weeks start on Monday. |
@@ -92,7 +93,7 @@ To keep the numbers out of the bar, [hide the percentages](/nimble/themes/#hide-
 
 ### Open a panel with a shortcut
 
-On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. Turn on window management and make sure the widget is on the active display. Press the key to open its panel and **Esc** to close it.
+On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Bluetooth**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. Turn on window management and make sure the widget is on the active display. Press the key to open its panel and **Esc** to close it.
 
 You can also bind the commands in your configuration. For example, under `[tiling.shortcuts.direct]`, add `"Alt+Shift+A" = "bar-panel ai"`.
 
@@ -109,6 +110,28 @@ On Wi-Fi, more of the icon lights up as the signal gets stronger. Wired connecti
 - On macOS, the widget says **Wi-Fi** without the network's name, because macOS shares the name only with apps allowed to use your location. To see it, open the panel, choose **Show network name** and allow Nimble. If you refuse, the widget keeps saying **Wi-Fi**. You can change your mind in **System Settings → Privacy & Security → Location Services**.
 - On Linux, the name and the signal come from NetworkManager. Without it, the widget shows the connection, IP address and speeds only.
 - On Windows, the signal can take up to a minute to update.
+
+### Add Bluetooth
+
+The **Bluetooth** widget starts hidden in every theme.
+
+1. Open **Workspaces → Themes** and pick a display.
+2. Choose **Arrange…** beside **Widgets**.
+3. Choose **Bluetooth** under **Not shown**. It starts on the right, before **Battery**.
+
+The symbol has a dot on each side when a device is connected, and a line crosses it out when Bluetooth is off. On a computer without Bluetooth, the widget is left out. While the widget is hidden, it reads nothing. To pair a device or turn Bluetooth on or off, choose **Open Bluetooth settings**.
+
+What you get depends on your system:
+
+| | Connect and disconnect | Batteries |
+| --- | --- | --- |
+| **macOS** | Every device in the list | Devices that report one to macOS, updated every minute |
+| **Windows** | Audio devices only, such as headphones and speakers | Devices that report one to Windows, updated every minute |
+| **Linux** | Every device in the list | Devices that report one to BlueZ, as they change |
+
+- On macOS, Nimble asks to use Bluetooth when the widget is first shown. If you refuse, the panel says so. You can change your mind in **System Settings → Privacy & Security → Bluetooth**.
+- On Linux, the widget needs BlueZ, the Bluetooth service most distributions include.
+- If a device doesn't connect, the reason shows beside it. Check that it's on and nearby, then try again.
 
 ### Keep the display awake
 

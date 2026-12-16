@@ -57,6 +57,7 @@ const PATHS = {
   battery: <><rect x="1.5" y="5" width="11.5" height="6" rx="1.3" /><path d="M14.5 7v2M3.5 7v2M5.5 7v2" /></>,
   volume: <><path d="M2.5 6.2h2.3L8 3.5v9L4.8 9.8H2.5z" /><path d="M10.5 6a3 3 0 0 1 0 4M12 4.3a5.5 5.5 0 0 1 0 7.4" /></>,
   wifi: <><path d="M2 6.3a8.5 8.5 0 0 1 12 0M4.2 8.7a5.3 5.3 0 0 1 7.6 0M6.4 11a2.2 2.2 0 0 1 3.2 0" /></>,
+  bluetooth: <path d="M4.4 4.9l7.2 6.2L8 14.2V1.8l3.6 3.1-7.2 6.2" />,
   spark: <path d="M8 1.8l1.6 4.6L14.2 8l-4.6 1.6L8 14.2l-1.6-4.6L1.8 8l4.6-1.6z" />,
 } as const;
 

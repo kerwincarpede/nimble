@@ -4,6 +4,8 @@ import { AiUsageReadings } from "./ai-usage/AiUsageWidget";
 import type { DeviceReading } from "./device/api";
 import { DeviceReadings } from "./device/deviceReadings";
 import { DeviceReadingsContext } from "./device/useDeviceReading";
+import type { BluetoothReading } from "./bluetooth/api";
+import { BluetoothReadings } from "./bluetooth/BluetoothWidget";
 import type { NetworkReading } from "./network/api";
 import { NetworkReadings } from "./network/NetworkWidget";
 import type { SystemReading } from "./system/api";
@@ -48,13 +50,23 @@ const SAMPLE_NETWORK: NetworkReading = {
   speed: null,
 };
 
+const SAMPLE_BLUETOOTH: BluetoothReading = {
+  revision: 1,
+  bluetooth: {
+    state: "connected",
+    devices: [{ id: "headphones", name: "Headphones", kind: "audio", connected: true, battery: 80, switchable: true }],
+  },
+};
+
 export function SampleReadings({ children }: { children: ReactNode }) {
   if (useContext(DeviceReadingsContext) === SAMPLE_DEVICE_READINGS) return <>{children}</>;
   return (
     <DeviceReadingsContext.Provider value={SAMPLE_DEVICE_READINGS}>
       <SystemReadings value={SAMPLE_SYSTEM}>
         <AiUsageReadings value={SAMPLE_AI}>
-          <NetworkReadings value={SAMPLE_NETWORK}>{children}</NetworkReadings>
+          <NetworkReadings value={SAMPLE_NETWORK}>
+            <BluetoothReadings value={SAMPLE_BLUETOOTH}>{children}</BluetoothReadings>
+          </NetworkReadings>
         </AiUsageReadings>
       </SystemReadings>
     </DeviceReadingsContext.Provider>
