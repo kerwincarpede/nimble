@@ -828,6 +828,9 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
     DISPLAYS.replace(displays);
     set_levels();
     update_reservations(app);
+    // A steady window shown again under a still pointer must let clicks
+    // beside its row through before the pointer next moves.
+    recheck_clicks();
 }
 
 fn to_rect(frame: Frame) -> NSRect {
@@ -1066,6 +1069,10 @@ fn report_pointer(pointer: (f64, f64)) {
                         return None;
                     }
                     let frame = native(&panel.window)?.frame();
+                    // A steady window at rest hears the pointer only over its row.
+                    if panel.island.is_none() && beside_island(panel, frame, pointer) {
+                        return None;
+                    }
                     layout::inside(to_frame(frame), pointer).map(|at| (label.clone(), at))
                 })
             })
