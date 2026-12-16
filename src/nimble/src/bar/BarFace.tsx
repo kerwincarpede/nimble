@@ -9,6 +9,7 @@ import { DeviceWidget } from "./device/DeviceWidget";
 import { DisplayAwakeCup } from "./device/DisplayAwake";
 import { FrontAppWidget } from "./front-app/FrontAppWidget";
 import { AiUsageWidget } from "./ai-usage/AiUsageWidget";
+import { BluetoothWidget } from "./bluetooth/BluetoothWidget";
 import { NetworkWidget } from "./network/NetworkWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
@@ -36,6 +37,7 @@ export interface BarFaceActions {
   volume: (trigger: HTMLButtonElement) => void;
   clock: (trigger: HTMLButtonElement) => void;
   network: (trigger: HTMLButtonElement) => void;
+  bluetooth: (trigger: HTMLButtonElement) => void;
   toggleOverview: (trigger: HTMLButtonElement) => void;
   switchTo: (name: string) => void;
   stopAwake: () => void;
@@ -44,7 +46,7 @@ export interface BarFaceActions {
 const ignore = () => {};
 
 const NO_ACTIONS: BarFaceActions = {
-  cpu: ignore, memory: ignore, aiUsage: ignore, battery: ignore, volume: ignore, clock: ignore, network: ignore,
+  cpu: ignore, memory: ignore, aiUsage: ignore, battery: ignore, volume: ignore, clock: ignore, network: ignore, bluetooth: ignore,
   toggleOverview: ignore, switchTo: ignore, stopAwake: ignore,
 };
 
@@ -148,7 +150,10 @@ export function BarFace({
         stacked={rail && !glyphs} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "network") {
-      return <NetworkWidget key={id} glyph={glyphs} expanded={panel?.id === id} onOpen={actions.network} />;
+      return <NetworkWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.network} />;
+    }
+    if (id === "bluetooth") {
+      return <BluetoothWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.bluetooth} />;
     }
     if (id === "frontApp") {
       return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail || glyphs} />;

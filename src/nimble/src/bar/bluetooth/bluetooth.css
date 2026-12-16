@@ -1,0 +1,8 @@
+.bar-bluetooth-rune[data-dim] { opacity: .55; }
+.bar-bluetooth-icon .bar-glyph-line { stroke-width: 2.1; }
+
+.bar-rail .bar-bluetooth.bar-device-widget .bar-bluetooth-icon { width: 16px; height: 16px; }
+
+.bar-preset[data-skin="monolith"] .bar-bluetooth .bar-bluetooth-icon { color: color-mix(in oklab, var(--bar-accent) 82%, var(--bar-ink)); }
+.bar-preset[data-skin="ember"] .bar-bluetooth .bar-bluetooth-icon { color: var(--ember-sage); }
+.bar-preset[data-skin] .bar-bluetooth:is([data-state="off"], [data-state="waiting"], [data-state="refused"]) .bar-bluetooth-icon { color: var(--bar-ink-muted); }

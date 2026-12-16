@@ -7,6 +7,7 @@ const KIND: Record<string, string> = {
   memory: "system",
   cup: "device",
   network: "device",
+  bluetooth: "device",
   battery: "device",
   volume: "device",
   clock: "clock",

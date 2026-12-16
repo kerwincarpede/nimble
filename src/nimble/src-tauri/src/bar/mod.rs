@@ -3,6 +3,7 @@ pub(crate) mod ai_usage;
 mod appbar;
 pub(crate) mod bar_presets;
 pub(crate) mod bench;
+pub(crate) mod bluetooth;
 pub(crate) mod device;
 #[cfg(any(test, target_os = "macos"))]
 mod edge;
@@ -294,6 +295,7 @@ pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
     registry::prepare(app);
     device::prepare(app);
     network::prepare(app);
+    bluetooth::prepare(app);
 }
 
 pub(crate) fn start(app: &AppHandle) {

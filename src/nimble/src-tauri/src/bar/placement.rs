@@ -144,6 +144,7 @@ pub(super) fn fitted_frame(
         PanelId::Volume => (320.0, INITIAL_PANEL_HEIGHT),
         PanelId::Clock => (312.0, INITIAL_PANEL_HEIGHT),
         PanelId::Network => (320.0, INITIAL_PANEL_HEIGHT),
+        PanelId::Bluetooth => (340.0, INITIAL_PANEL_HEIGHT),
     };
     let desired_height = match (id, fit) {
         (_, None) => desired_height,

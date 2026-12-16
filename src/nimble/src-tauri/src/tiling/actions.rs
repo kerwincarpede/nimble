@@ -127,6 +127,7 @@ impl Action {
             "bar-panel cpu" => BarPanel("cpu"),
             "bar-panel memory" => BarPanel("memory"),
             "bar-panel network" => BarPanel("network"),
+            "bar-panel bluetooth" => BarPanel("bluetooth"),
             "bar-panel battery" => BarPanel("battery"),
             "bar-panel volume" => BarPanel("volume"),
             "bar-panel clock" => BarPanel("clock"),
@@ -834,6 +835,10 @@ mod tests {
         assert_eq!(
             Action::parse("bar-panel network"),
             Some(BarPanel("network"))
+        );
+        assert_eq!(
+            Action::parse("bar-panel bluetooth"),
+            Some(BarPanel("bluetooth"))
         );
         assert_eq!(Action::parse("bar-panel other"), None);
     }

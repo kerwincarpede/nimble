@@ -6,6 +6,7 @@
     "memory",
     "ai",
     "network",
+    "bluetooth",
     "battery",
     "volume",
     "clock"
@@ -135,6 +136,10 @@
               {
                 "enabled": false,
                 "id": "network"
+              },
+              {
+                "enabled": false,
+                "id": "bluetooth"
               }
             ]
           },
@@ -273,6 +278,10 @@
                 {
                   "enabled": false,
                   "id": "network"
+                },
+                {
+                  "enabled": false,
+                  "id": "bluetooth"
                 }
               ]
             },
@@ -403,6 +412,10 @@
                 {
                   "enabled": false,
                   "id": "network"
+                },
+                {
+                  "enabled": false,
+                  "id": "bluetooth"
                 }
               ]
             },
@@ -533,6 +546,10 @@
                 {
                   "enabled": false,
                   "id": "network"
+                },
+                {
+                  "enabled": false,
+                  "id": "bluetooth"
                 }
               ]
             },
@@ -602,6 +619,15 @@
         {
           "enabled": false,
           "id": "network",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
+          "enabled": false,
+          "id": "bluetooth",
           "zone": "end",
           "zones": [
             "start",
@@ -765,6 +791,10 @@
               {
                 "enabled": false,
                 "id": "network"
+              },
+              {
+                "enabled": false,
+                "id": "bluetooth"
               }
             ]
           },
@@ -904,6 +934,10 @@
                 {
                   "enabled": false,
                   "id": "network"
+                },
+                {
+                  "enabled": false,
+                  "id": "bluetooth"
                 }
               ]
             },
@@ -1035,6 +1069,10 @@
                 {
                   "enabled": false,
                   "id": "network"
+                },
+                {
+                  "enabled": false,
+                  "id": "bluetooth"
                 }
               ]
             },
@@ -1166,6 +1204,10 @@
                 {
                   "enabled": false,
                   "id": "network"
+                },
+                {
+                  "enabled": false,
+                  "id": "bluetooth"
                 }
               ]
             },
@@ -1240,6 +1282,16 @@
         {
           "enabled": false,
           "id": "network",
+          "zone": "end",
+          "zones": [
+            "start",
+            "centre",
+            "end"
+          ]
+        },
+        {
+          "enabled": false,
+          "id": "bluetooth",
           "zone": "end",
           "zones": [
             "start",

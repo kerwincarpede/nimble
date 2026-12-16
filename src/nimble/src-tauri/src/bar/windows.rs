@@ -1296,7 +1296,10 @@ pub(super) fn open_detail(
         if id == PanelId::Overview && !registry.workspaces.managing {
             return Err("Window management is off.".into());
         }
-        if !matches!(id, PanelId::Overview | PanelId::Clock | PanelId::Network) {
+        if !matches!(
+            id,
+            PanelId::Overview | PanelId::Clock | PanelId::Network | PanelId::Bluetooth
+        ) {
             return Err("This reading is not available on Windows yet.".into());
         }
         super::opt_in::check_panel(&panel.display, id)?;

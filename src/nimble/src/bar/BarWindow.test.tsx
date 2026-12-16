@@ -1917,3 +1917,63 @@ describe("The opt-in Network widget", () => {
     expect(await within(panel).findByText("192.168.1.20")).toBeInTheDocument();
   });
 });
+
+describe("The opt-in Bluetooth widget", () => {
+  beforeEach(() => mockWindows("bar-local"));
+
+  const reading = {
+    revision: 1,
+    bluetooth: {
+      state: "connected",
+      devices: [{ id: "buds", name: "Buds", kind: "audio", connected: true, battery: 80, switchable: true }],
+    },
+  } as const;
+
+  it("asks for no reading while it is hidden", async () => {
+    const state = displayState(3, false, "full", [{ id: "bluetooth", enabled: false }]);
+    const calls = mockCommands({ bar_state: () => state });
+    render(<BarWindow />);
+    await screen.findByRole("main");
+    expect(screen.queryByRole("button", { name: /^Bluetooth/ })).toBeNull();
+    expect(calls.some(({ cmd }) => cmd === "bluetooth_reading")).toBe(false);
+  });
+
+  it.each(["monolith", "halo"])("redraws in %s when Bluetooth changes", async (skin) => {
+    const base = displayState(3, false, "full", [{ id: "bluetooth", enabled: true }]);
+    const state: BarState = {
+      ...base,
+      display: {
+        ...base.display,
+        preset: { ...storedPreset(DEFAULT_PRESET), skin },
+        shape: {
+          side: "top", length: "full", thickness: 30, margin: 0, radius: 0, align: "centre", finish: "plain",
+          start: ["workspaces"], centre: [], end: ["bluetooth"],
+        },
+      },
+    };
+    mockCommands({ bar_state: () => state, bluetooth_reading: () => ({ revision: 1, bluetooth: { state: "on", devices: [] } }) });
+    render(<BarWindow />);
+    await screen.findByRole("button", { name: "Bluetooth: On" });
+    await act(() => emit("bar://bluetooth-reading/bar-local", { ...reading, revision: 2 }));
+    expect(screen.getByRole("button", { name: "Bluetooth: Connected to Buds (80%)" })).toBeInTheDocument();
+  });
+
+  it("opens its panel from the bar", async () => {
+    const user = userEvent.setup();
+    const state = displayState(3, false, "full", [{ id: "bluetooth", enabled: true }]);
+    const calls = mockCommands({
+      bar_state: () => state,
+      bluetooth_reading: () => ({ ...reading, bluetooth: { ...reading.bluetooth, devices: [...reading.bluetooth.devices] } }),
+      bar_panel_open: () => null,
+    });
+    render(<BarWindow />);
+    await user.click(await screen.findByRole("button", { name: "Bluetooth: Connected to Buds (80%)" }));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "bluetooth" } }));
+    await act(() => emit(BAR_STATE_EVENT, {
+      ...state, revision: state.revision + 1,
+      panel: { id: "bluetooth", session: 1, width: 340, height: 300, inset: 0, lastStart: 400, overview: null },
+    }));
+    const panel = await screen.findByRole("dialog", { name: "Bluetooth" });
+    expect(await within(panel).findByRole("button", { name: "Disconnect Buds" })).toBeInTheDocument();
+  });
+});

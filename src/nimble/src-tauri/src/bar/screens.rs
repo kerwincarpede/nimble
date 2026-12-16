@@ -286,8 +286,15 @@ pub(super) struct Chosen {
 
 /// Capsules that show a reading, which "Readings on main display only"
 /// leaves out of bars on other displays.
-const READINGS: [&str; 7] = [
-    "cpu", "memory", "battery", "volume", "network", "ai", "aiUsage",
+const READINGS: [&str; 8] = [
+    "cpu",
+    "memory",
+    "battery",
+    "volume",
+    "network",
+    "bluetooth",
+    "ai",
+    "aiUsage",
 ];
 
 impl Chosen {
@@ -1175,6 +1182,34 @@ mod tests {
             wide.display.bar_preset, "monolith",
             "a file that sits elsewhere gives way to the default theme"
         );
+    }
+
+    #[test]
+    fn readings_on_the_main_display_only_covers_every_opt_in_widget() {
+        let widgets = crate::bar::opt_in::PANELS.map(|(_, widget, _)| widget.to_owned());
+        let catalogue = file(
+            "quiet",
+            vec![bar_presets::Bar {
+                main_display_readings: true,
+                centre: vec!["workspaces".into()],
+                end: widgets.to_vec(),
+                ..bar_presets::Bar::default()
+            }],
+        );
+        let mut saved = BarSettings::default();
+        saved.theme.id = "quiet".into();
+        let mut areas = vec![
+            placed("main", "Main", 0.0, 2560.0),
+            placed("second", "Second", 2560.0, 2560.0),
+        ];
+        areas[0].primary = true;
+        areas[1].primary = false;
+        let screens = plan_in(areas, 982.0, &saved, &catalogue, true, |_, _, _| None);
+        let drawn = |id| screen_of(&screens, id).display.shape.clone().unwrap().end;
+        assert_eq!(drawn("main"), widgets);
+        assert!(drawn("second").is_empty(), "{:?}", drawn("second"));
+        let second = shown(screen_of(&screens, "second"));
+        assert!(!widgets.iter().any(|widget| second.contains(widget)));
     }
 
     #[test]

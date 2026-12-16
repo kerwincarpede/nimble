@@ -1,0 +1,10 @@
+.bar-bluetooth-devices { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.bar-bluetooth-device { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; }
+.bar-bluetooth-kind { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--p-fill-2); }
+.bar-bluetooth-device[data-connected] .bar-bluetooth-kind { background: var(--p-accent); color: var(--p-on-accent); }
+.bar-preset[data-skin="ember"] .bar-panel .bar-bluetooth-kind { border-radius: 4px; }
+.bar-bluetooth-words { display: grid; gap: 2px; min-width: 0; }
+.bar-bluetooth-words strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.bar-bluetooth-words span { color: var(--p-ink-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.bar-bluetooth-device .bar-device-error { grid-column: 2 / -1; font-size: 12px; }
+.bar-bluetooth-settings { justify-content: center; width: 100%; }

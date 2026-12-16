@@ -28,6 +28,7 @@ pub(crate) enum PanelId {
     Volume,
     Clock,
     Network,
+    Bluetooth,
 }
 
 impl PanelId {

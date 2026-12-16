@@ -2551,6 +2551,7 @@ dependencies = [
  "url",
  "window-vibrancy",
  "windows",
+ "windows-collections",
  "windows-core",
  "x11rb",
  "zbus",
