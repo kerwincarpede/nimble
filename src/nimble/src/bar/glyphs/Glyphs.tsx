@@ -86,7 +86,8 @@ export function CupGlyph() {
     <Glyph look={{ key: "cup", badge: false }} kind="cup">
       <path className="bar-glyph-line" d="M5 10h11v4.6a4.4 4.4 0 0 1-4.4 4.4h-2.2A4.4 4.4 0 0 1 5 14.6z" />
       <path className="bar-glyph-line" d="M16 11.4h1.4a2.3 2.3 0 0 1 0 4.6H16" />
-      <path className="bar-glyph-line bar-glyph-steam" d="M8.6 3.4c-.9 1.1.9 1.9 0 3.2M12.4 3.4c-.9 1.1.9 1.9 0 3.2" />
+      <path className="bar-glyph-line bar-glyph-steam" d="M8.6 3.4c-.9 1.1.9 1.9 0 3.2" />
+      <path className="bar-glyph-line bar-glyph-steam" d="M12.4 3.4c-.9 1.1.9 1.9 0 3.2" />
     </Glyph>
   );
 }

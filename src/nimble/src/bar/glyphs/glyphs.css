@@ -60,6 +60,17 @@
 .bar-glyph-die[data-on] { opacity: 1; }
 .bar-glyph-steam { stroke: var(--glyph-awake, var(--signal)); }
 
+/* The one loop on the bar: while the display is kept awake, the cup's steam
+   drifts up and fades, one wisp after the other. */
+:is(.bar-glyph-steam, .bar-cup-steam) {
+  animation: bar-cup-steam 2.8s cubic-bezier(.45, 0, .55, 1) infinite;
+}
+:is(.bar-glyph-steam, .bar-cup-steam) + :is(.bar-glyph-steam, .bar-cup-steam) { animation-delay: -1.4s; }
+@keyframes bar-cup-steam {
+  0%, 100% { opacity: 1; translate: 0 0; }
+  50% { opacity: .35; translate: 0 -1.2px; }
+}
+
 .bar-glyph-badge { fill: var(--glyph-bad, var(--bad)); stroke: var(--glyph-cut); stroke-width: 1.6; }
 
 .bar-glyph-ring { width: var(--glyph-ring-size, 25px); height: var(--glyph-ring-size, 25px); }
@@ -74,6 +85,8 @@
 .bar-glyph-letter { fill: var(--bar-ink); stroke: none; font: 700 9px/1 var(--bar-ui); }
 
 @media (prefers-reduced-motion: reduce) {
+  .bar-glyph-steam,
+  .bar-cup-steam,
   .bar-state-icon,
   .bar-state-icon * {
     animation: none;
