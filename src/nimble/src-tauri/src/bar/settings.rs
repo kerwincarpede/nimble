@@ -145,6 +145,12 @@ pub(super) fn resolve_display<'a>(
     catalogue: &'a Catalogue,
 ) -> Resolved<'a> {
     let source = saved.theme.source(catalogue);
+    if matches!(source, Source::File(_)) {
+        return Resolved {
+            source,
+            position: source.edge(None),
+        };
+    }
     let wanted = choice
         .position
         .as_deref()

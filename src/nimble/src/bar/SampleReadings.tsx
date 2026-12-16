@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import type { AiUsage } from "./ai-usage/api";
 import { AiUsageReadings } from "./ai-usage/AiUsageWidget";
 import type { DeviceReading } from "./device/api";
@@ -34,14 +34,16 @@ const SAMPLE_AI: AiUsage = {
   display: "byProvider",
 };
 
+const SAMPLE_DEVICE_READINGS = (() => {
+  const readings = new DeviceReadings();
+  readings.observe(SAMPLE_DEVICE);
+  return readings;
+})();
+
 export function SampleReadings({ children }: { children: ReactNode }) {
-  const [device] = useState(() => {
-    const readings = new DeviceReadings();
-    readings.observe(SAMPLE_DEVICE);
-    return readings;
-  });
+  if (useContext(DeviceReadingsContext) === SAMPLE_DEVICE_READINGS) return <>{children}</>;
   return (
-    <DeviceReadingsContext.Provider value={device}>
+    <DeviceReadingsContext.Provider value={SAMPLE_DEVICE_READINGS}>
       <SystemReadings value={SAMPLE_SYSTEM}>
         <AiUsageReadings value={SAMPLE_AI}>{children}</AiUsageReadings>
       </SystemReadings>

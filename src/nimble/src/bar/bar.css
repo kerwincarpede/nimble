@@ -455,6 +455,40 @@
    here keys off the preset's data attributes and look, never the window's
    older layout class. */
 .workspace-bar.bar-preset {
+  --notch-height: 0px;
+  --bar-camera-width: 0px;
+  --bar-camera-offset: 0px;
+  --cap-h: 32px;
+  --cap-r: 10px;
+  --cap-gap: 6px;
+  --cap-pad: 3px;
+  --cap-item-gap: 3px;
+  --cap-inset: 6px;
+  --cap-edge: 28px;
+  --panel-r: 16px;
+  --sleeve-flare: 10px;
+  --sleeve-r: 12px;
+  --sleeve-pad: 7px;
+  --cam-pad: 8px;
+  --ext-h: 32px;
+  --slot-w: 26px;
+  --slot-h: 22px;
+  --slot-r: 6px;
+  --glass-tint: 0.2;
+  --glass-rim: 0.55;
+  --glass-edge: 0.22;
+  --glass-shadow: 0.7;
+  --glass-spec: 0.5;
+  --panel-tint: 0.2;
+  --bar-ui: "Geist Variable", system-ui, sans-serif;
+  --bar-size: 13px;
+  --bar-weight: 500;
+  --bar-tracking: 0em;
+  --bar-nums: tabular-nums;
+  --motion-speed: 1.5;
+  --motion-bounce: 1;
+  --motion-stagger: 40ms;
+  --motion-spring: cubic-bezier(.34, 1.56, .64, 1);
   --bar-accent: var(--accent, #8297ff);
   --bar-on-accent: #0b0c10;
   --preset-gap: 4px;

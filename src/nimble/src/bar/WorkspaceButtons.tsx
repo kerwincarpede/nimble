@@ -8,9 +8,10 @@ export interface WorkspaceButtonProps {
   onSwitch: (name: string) => void;
   onOverview: (trigger: HTMLButtonElement) => void;
   overviewOpen: boolean;
+  still?: boolean;
 }
 
-export function WorkspaceButton({ slot, onSwitch, onOverview, overviewOpen }: WorkspaceButtonProps) {
+function LiveWorkspaceButton({ slot, onSwitch, onOverview, overviewOpen }: Omit<WorkspaceButtonProps, "still">) {
   const descriptionId = useId();
   const { current, showingElsewhere, workspace, number } = slot;
   const label = `Workspace ${workspace.name}`;
@@ -34,6 +35,22 @@ export function WorkspaceButton({ slot, onSwitch, onOverview, overviewOpen }: Wo
       data-occupied={workspace.windows > 0 || undefined}
     >
       <span id={descriptionId} hidden>{description}</span>
+      <span>{number}</span>
+    </button>
+  );
+}
+
+export function WorkspaceButton({ still = false, ...props }: WorkspaceButtonProps) {
+  if (!still) return <LiveWorkspaceButton {...props} />;
+  const { current, showingElsewhere, workspace, number } = props.slot;
+  return (
+    <button
+      type="button"
+      className="bar-slot bar-workspace"
+      aria-current={current || undefined}
+      data-showing-elsewhere={showingElsewhere || undefined}
+      data-occupied={workspace.windows > 0 || undefined}
+    >
       <span>{number}</span>
     </button>
   );

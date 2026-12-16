@@ -4,7 +4,7 @@ import { applyCss } from "../../test/css";
 import type { BarShape, BarState } from "../api";
 import { BarFace } from "../BarFace";
 import { DEFAULT_PRESET, storedPreset } from "../preset";
-import { presetStyle } from "../presetStyle";
+import { barPresetStyle, presetStyle } from "../presetStyle";
 import { DeviceReadings } from "../device/deviceReadings";
 import { DeviceReadingsContext } from "../device/useDeviceReading";
 import { PanelHost } from "../panels/PanelHost";
@@ -541,6 +541,28 @@ describe("Workspace bar themes", () => {
       const parts = Array.from(container.querySelectorAll("[data-part]"), (part) => getComputedStyle(part).getPropertyValue("--memory-part").trim());
       expect(new Set(parts).size).toBe(4);
       expect(parts.every((part) => part.includes("var(--p-ink)"))).toBe(true);
+    } finally {
+      removeCss();
+    }
+  });
+
+  it("declares every shipped theme's default tokens in CSS and only inlines overrides on the bar", () => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
+    try {
+      for (const id of ["monolith", "ember", "halo"] as const) {
+        const bar = draw(themed(id, "top"));
+        const computed = getComputedStyle(bar);
+        const tidy = (value: string) => value.trim().replace(/\s*([,/])\s*/g, "$1");
+        for (const [token, expected] of Object.entries(themeTokens(id))) {
+          expect(tidy(computed.getPropertyValue(token)), `${id} ${token}`).toBe(tidy(expected));
+          expect(bar.style.getPropertyValue(token), `${id} ${token} inline`).toBe("");
+        }
+        cleanup();
+      }
+      const overridden = barPresetStyle({ ...themed("ember", "top").display.preset!, dark: { accent: "#ffb000" }, panelBlur: 1200 }).style;
+      expect(overridden["--theme-dark-accent"]).toBe("#ffb000");
+      expect(overridden["--theme-panel-blur"]).toBe("12px");
+      expect(overridden["--theme-dark-ink"]).toBeUndefined();
     } finally {
       removeCss();
     }

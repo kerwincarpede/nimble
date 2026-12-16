@@ -25,7 +25,7 @@ const BarWindowPicture = memo(function BarWindowPicture({ bar, magnify, compact 
   } as CSSProperties;
   return (
     <div className="bar-mini-window" style={style}>
-      <BarFace state={sampleBarState(compact || (across && magnify > 1) ? { ...bar.display, narrow: true } : bar.display)} />
+      <BarFace still state={sampleBarState(compact || (across && magnify > 1) ? { ...bar.display, narrow: true } : bar.display)} />
     </div>
   );
 });

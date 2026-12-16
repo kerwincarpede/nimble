@@ -1,6 +1,129 @@
-/* Workspace bar themes drawn over a preset's shape. Each theme's palettes
-   come from themes.ts as --theme-dark-* and --theme-light-*, set once when
-   the theme is chosen; the system appearance picks between them here. */
+.workspace-bar.bar-preset[data-skin="monolith"] {
+  --theme-font: "Geist Variable", system-ui, sans-serif;
+  --theme-panel-r: 10px;
+  --theme-panel-blur: 28px;
+  --theme-dark-surface: rgb(20 22 27 / 90%);
+  --theme-dark-segment: #000;
+  --theme-dark-segment-high: #000;
+  --theme-dark-ink: #ecedef;
+  --theme-dark-ink-muted: rgb(236 237 239 / 66%);
+  --theme-dark-accent: #ecedef;
+  --theme-dark-accent-2: #ecedef;
+  --theme-dark-on-accent: #0b0c10;
+  --theme-dark-ok: #5cd6a0;
+  --theme-dark-warn: #f0b470;
+  --theme-dark-bad: #ec7a80;
+  --theme-dark-panel: rgb(20 22 27 / 90%);
+  --theme-dark-line: rgb(255 255 255 / 14%);
+  --theme-dark-track: rgb(255 255 255 / 12%);
+  --theme-dark-fill: rgb(255 255 255 / 8%);
+  --theme-dark-chart: #ecedef;
+  --theme-dark-meter: #ecedef;
+  --theme-dark-pace: #ecedef;
+  --theme-light-surface: rgb(255 255 255 / 92%);
+  --theme-light-segment: #000;
+  --theme-light-segment-high: #000;
+  --theme-light-ink: #0e1014;
+  --theme-light-ink-muted: rgb(14 16 20 / 68%);
+  --theme-light-accent: #0e1014;
+  --theme-light-accent-2: #0e1014;
+  --theme-light-on-accent: #fff;
+  --theme-light-ok: #15804f;
+  --theme-light-warn: #9c5412;
+  --theme-light-bad: #b8283e;
+  --theme-light-panel: rgb(255 255 255 / 95%);
+  --theme-light-line: rgb(17 19 24 / 14%);
+  --theme-light-track: rgb(17 19 24 / 10%);
+  --theme-light-fill: rgb(17 19 24 / 6%);
+  --theme-light-chart: #111318;
+  --theme-light-meter: #111318;
+  --theme-light-pace: #111318;
+}
+
+.workspace-bar.bar-preset[data-skin="ember"] {
+  --theme-font: "Geist Mono Variable", ui-monospace, monospace;
+  --theme-panel-r: 6px;
+  --theme-panel-blur: 0px;
+  --theme-dark-surface: #15100d;
+  --theme-dark-segment: #34271f;
+  --theme-dark-segment-high: #413128;
+  --theme-dark-ink: #f3e6d8;
+  --theme-dark-ink-muted: rgb(243 230 216 / 66%);
+  --theme-dark-accent: #f4a259;
+  --theme-dark-accent-2: #f4a259;
+  --theme-dark-on-accent: #15100d;
+  --theme-dark-ok: #8ab17d;
+  --theme-dark-warn: #f4a259;
+  --theme-dark-bad: #e76f51;
+  --theme-dark-panel: #1d1612;
+  --theme-dark-line: rgb(244 162 89 / 12%);
+  --theme-dark-track: rgb(244 162 89 / 10%);
+  --theme-dark-fill: rgb(244 162 89 / 7%);
+  --theme-dark-chart: #f4a259;
+  --theme-dark-meter: #f4a259;
+  --theme-dark-pace: #ffe1bf;
+  --theme-light-surface: #f3e9da;
+  --theme-light-segment: #e6d3ba;
+  --theme-light-segment-high: #dcc5a7;
+  --theme-light-ink: #2a1d14;
+  --theme-light-ink-muted: rgb(42 29 20 / 66%);
+  --theme-light-accent: #e48f3a;
+  --theme-light-accent-2: #e48f3a;
+  --theme-light-on-accent: #1e140e;
+  --theme-light-ok: #4f7a43;
+  --theme-light-warn: #a8590f;
+  --theme-light-bad: #c4512f;
+  --theme-light-panel: #f8f0e4;
+  --theme-light-line: rgb(199 116 31 / 16%);
+  --theme-light-track: rgb(199 116 31 / 13%);
+  --theme-light-fill: rgb(199 116 31 / 7%);
+  --theme-light-chart: #c4692a;
+  --theme-light-meter: #d9822b;
+  --theme-light-pace: #2b1e16;
+}
+
+.workspace-bar.bar-preset[data-skin="halo"] {
+  --theme-font: "Geist Variable", system-ui, sans-serif;
+  --theme-panel-r: 11px;
+  --theme-panel-blur: 20px;
+  --theme-dark-surface: rgb(13 15 23 / 78%);
+  --theme-dark-segment: rgb(255 255 255 / 6%);
+  --theme-dark-segment-high: rgb(255 255 255 / 9%);
+  --theme-dark-ink: #eef1f8;
+  --theme-dark-ink-muted: rgb(238 241 248 / 68%);
+  --theme-dark-accent: #33ccff;
+  --theme-dark-accent-2: #00ff99;
+  --theme-dark-on-accent: #03141c;
+  --theme-dark-ok: #eef1f8;
+  --theme-dark-warn: #ffc266;
+  --theme-dark-bad: #ff6b81;
+  --theme-dark-panel: rgb(13 15 23 / 94%);
+  --theme-dark-line: rgb(255 255 255 / 10%);
+  --theme-dark-track: rgb(238 241 248 / 18%);
+  --theme-dark-fill: rgb(255 255 255 / 6%);
+  --theme-dark-chart: #33ccff;
+  --theme-dark-meter: #33ccff;
+  --theme-dark-pace: #eef1f8;
+  --theme-light-surface: rgb(250 251 254 / 80%);
+  --theme-light-segment: rgb(18 21 30 / 5%);
+  --theme-light-segment-high: rgb(18 21 30 / 7%);
+  --theme-light-ink: #12151e;
+  --theme-light-ink-muted: rgb(18 21 30 / 68%);
+  --theme-light-accent: #087aad;
+  --theme-light-accent-2: #007c53;
+  --theme-light-on-accent: #ffffff;
+  --theme-light-ok: #12151e;
+  --theme-light-warn: #955500;
+  --theme-light-bad: #d0304f;
+  --theme-light-panel: rgb(250 251 254 / 96%);
+  --theme-light-line: rgb(18 21 30 / 10%);
+  --theme-light-track: rgb(18 21 30 / 16%);
+  --theme-light-fill: rgb(18 21 30 / 5%);
+  --theme-light-chart: #087aad;
+  --theme-light-meter: #087aad;
+  --theme-light-pace: #12151e;
+}
+
 .workspace-bar.bar-preset[data-skin] {
   --theme-surface: var(--theme-dark-surface);
   --theme-segment: var(--theme-dark-segment);

@@ -9,17 +9,36 @@ const dayOfMonth = new Intl.DateTimeFormat(undefined, { timeZone, day: "numeric"
 const longWeekday = new Intl.DateTimeFormat(undefined, { timeZone, weekday: "long" });
 const fullDate = new Intl.DateTimeFormat(undefined, { timeZone, dateStyle: "long" });
 
-function localDate({ minuteMs, offsetSeconds }: DeviceClock) {
-  return new Date(minuteMs + offsetSeconds * 1000);
+let lastDateKey = NaN;
+let lastDateText = "";
+let lastShortKey = NaN;
+let lastShortText = "";
+
+function localTimestamp({ minuteMs, offsetSeconds }: DeviceClock) {
+  return minuteMs + offsetSeconds * 1000;
+}
+
+function localDate(clock: DeviceClock) {
+  return new Date(localTimestamp(clock));
 }
 
 export function clockDate(clock: DeviceClock) {
-  return dateSummary.format(localDate(clock));
+  const key = localTimestamp(clock);
+  if (key !== lastDateKey) {
+    lastDateKey = key;
+    lastDateText = dateSummary.format(new Date(key));
+  }
+  return lastDateText;
 }
 
 export function clockShortDate(clock: DeviceClock) {
-  const date = localDate(clock);
-  return `${weekday.format(date)} ${dayOfMonth.format(date)}`;
+  const key = localTimestamp(clock);
+  if (key !== lastShortKey) {
+    lastShortKey = key;
+    const date = new Date(key);
+    lastShortText = `${weekday.format(date)} ${dayOfMonth.format(date)}`;
+  }
+  return lastShortText;
 }
 
 export function duration(minutes: number) {

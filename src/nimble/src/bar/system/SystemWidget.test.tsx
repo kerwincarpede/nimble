@@ -71,3 +71,19 @@ it("shows exact CPU and memory updates without rewriting the glyphs", async () =
     observer.disconnect();
   }
 });
+
+it("draws static percentage digits without rolling strips in still mode", () => {
+  render(
+    <SystemReadings value={reading(1, 18, null)}>
+      <SystemWidget kind="cpu" iconOnly={false} still expanded={false} onClick={() => {}} />
+      <SystemWidget kind="memory" iconOnly={false} still expanded={false} onClick={() => {}} />
+    </SystemReadings>,
+  );
+  const cpu = screen.getByRole("button", { name: "CPU: 18%" });
+  expect(cpu.querySelectorAll(".bar-system-glyph-strip")).toHaveLength(0);
+  expect(Array.from(cpu.querySelectorAll(".bar-system-glyph-clip"), (clip) => clip.textContent)).toEqual([" ", "1", "8", "%"]);
+  expect(cpu.querySelector(".bar-system-glyph-clip")).toHaveAttribute("data-blank");
+
+  const memory = screen.getByRole("button", { name: "Memory unavailable" });
+  expect(Array.from(memory.querySelectorAll(".bar-system-glyph-clip"), (clip) => clip.textContent)).toEqual([" ", " ", " ", "—"]);
+});

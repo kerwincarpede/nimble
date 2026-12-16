@@ -317,7 +317,10 @@ impl Default for Rules {
 
 impl Rules {
     pub fn is_default(&self) -> bool {
-        self == &Self::default()
+        self.notched == super::styles::DEFAULT
+            && self.builtin == super::styles::DEFAULT
+            && self.external == super::styles::DEFAULT
+            && self.ultrawide == super::styles::DEFAULT
     }
 
     pub(super) fn applying<'a>(
@@ -334,14 +337,17 @@ impl Rules {
             DisplayKind::BuiltIn => &self.builtin,
             DisplayKind::External => &self.external,
         };
-        let wide = kind != DisplayKind::NotchedBuiltIn && is_ultrawide(size.0, size.1);
-        wide.then_some(&self.ultrawide)
-            .into_iter()
-            .chain([own])
-            .find_map(|rule| {
-                let (id, position) = super::styles::split_rule(rule);
-                super::theme::lookup(id, position, catalogue)
-            })
+        let resolve = |rule: &str| {
+            let (id, position) = super::styles::split_rule(rule);
+            super::theme::lookup(id, position, catalogue)
+        };
+        if kind != DisplayKind::NotchedBuiltIn
+            && is_ultrawide(size.0, size.1)
+            && let Some(found) = resolve(&self.ultrawide)
+        {
+            return Some(found);
+        }
+        resolve(own)
     }
 }
 

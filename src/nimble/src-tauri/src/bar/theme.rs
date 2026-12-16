@@ -116,6 +116,9 @@ impl<'a> Source<'a> {
 }
 
 pub(super) fn chosen<'a>(id: &str, catalogue: &'a Catalogue) -> Option<Source<'a>> {
+    if id.is_empty() {
+        return None;
+    }
     styles::get(id)
         .map(Source::Shipped)
         .or_else(|| catalogue.get(id).map(Source::File))
@@ -196,6 +199,9 @@ fn known<'a>(id: &str, catalogue: &'a Catalogue) -> Result<Source<'a>, String> {
 
 impl ThemeSettings {
     pub(super) fn source<'a>(&self, catalogue: &'a Catalogue) -> Source<'a> {
+        if self.id.is_empty() {
+            return Source::Shipped(styles::default_style());
+        }
         chosen(&self.id, catalogue)
             .or_else(|| styles::alias(&self.id).map(|(style, _)| Source::Shipped(style)))
             .unwrap_or(Source::Shipped(styles::default_style()))
