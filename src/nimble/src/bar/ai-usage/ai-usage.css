@@ -85,6 +85,8 @@
 }
 
 .bar-slot.bar-ai-providers { gap: 10px; }
+.bar-slot.bar-ai-providers[data-glyph] { gap: 4px; }
+:is(.bar-ai-provider-balance, .bar-ai-reading)[data-stale] { opacity: var(--ai-stale-opacity); }
 .bar-ai-provider-balance { display: inline-flex; align-items: center; gap: 3px; }
 .bar-ai-provider-balance[data-state="stale"],
 .bar-ai-provider-balance[data-state="none"] { opacity: 0.6; }

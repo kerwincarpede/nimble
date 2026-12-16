@@ -1,8 +1,20 @@
+.workspace-bar:not([data-skin="halo"]) {
+  --glyph-size: 20px;
+  --glyph-ring-size: 22px;
+  --glyph-surface: rgb(var(--glass-rgb, 0 0 0));
+}
+.workspace-bar[data-skin="monolith"] { --glyph-surface: var(--theme-surface); }
+.workspace-bar[data-skin="ember"] {
+  --glyph-size: 18px;
+  --glyph-ring-size: 20px;
+  --glyph-surface: var(--theme-segment);
+}
+
 .bar-state-icon {
   --glyph-cut: var(--glyph-surface, #000);
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: var(--glyph-size, 22px);
+  height: var(--glyph-size, 22px);
   overflow: visible;
   color: var(--bar-ink);
   animation: bar-glyph-pop 180ms cubic-bezier(.23, 1, .32, 1);
@@ -50,7 +62,7 @@
 
 .bar-glyph-badge { fill: var(--glyph-bad, var(--bad)); stroke: var(--glyph-cut); stroke-width: 1.6; }
 
-.bar-glyph-ring { width: 25px; height: 25px; }
+.bar-glyph-ring { width: var(--glyph-ring-size, 25px); height: var(--glyph-ring-size, 25px); }
 .bar-glyph-track { fill: none; stroke: var(--glyph-track, color-mix(in oklab, var(--bar-ink) 18%, transparent)); stroke-width: 2; }
 .bar-glyph-track[data-dashed] { stroke: var(--bar-ink-muted); stroke-dasharray: 2 2.6; }
 .bar-glyph-arc { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray 260ms cubic-bezier(.23, 1, .32, 1); }

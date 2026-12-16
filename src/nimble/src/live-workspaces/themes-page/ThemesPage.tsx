@@ -19,6 +19,7 @@ import BarPicture from "./BarPicture";
 import ColourShelf from "./ColourShelf";
 import DisplaySection from "./DisplaySection";
 import FocusRow from "./FocusRow";
+import PercentagesRow from "./PercentagesRow";
 import Said from "./Said";
 import { SectionHead } from "./SectionHead";
 import SettingRow from "./SettingRow";
@@ -66,6 +67,7 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
   const split = barShown && !!(selected ?? gone);
   const tried = trying !== null && trying !== status.theme ? presets.find((entry) => entry.id === trying) : undefined;
   const drawnFocus = status.focus[tried?.id ?? status.theme];
+  const themeBar = selected?.previews[status.theme]?.[0];
   const folder = () => change({ revealPresetsFolder: true });
 
   const labels = Object.fromEntries(connected.map(({ id }) => {
@@ -125,9 +127,14 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
               {preset && focus && <FocusRow key={preset.id} theme={preset} focus={focus} undo={undoOf(`focus ${preset.id}`, "window focus change")} onChange={(overrides, text, visit) => void make({
                 part: `focus ${preset.id}`, request: { focus: { theme: preset.id, overrides } }, undo: { focus: { theme: preset.id, overrides: focus.overrides } }, text, visit,
               })} />}
-              {barShown && <SettingRow title="Workspace bar" line={on ? "On every display" : "Off"} picture={<BarPicture on={on} bar={selected?.previews[status.theme]?.[0]} />}>
+              {barShown && <SettingRow title="Workspace bar" line={on ? "On every display" : "Off"} picture={<BarPicture on={on} bar={themeBar} />}>
                 <Switch label="Show the Workspace bar" checked={on} onChange={(enabled) => change({ enabled })} />
               </SettingRow>}
+              {barShown && <PercentagesRow shown={status.showPercentages} theme={themeOf(themeBar?.display.preset?.skin ?? status.theme)} bar={themeBar} undo={undoOf("percentages", "percentages change")}
+                onChange={(showPercentages) => void make({
+                  part: "percentages", request: { showPercentages }, undo: { showPercentages: !showPercentages },
+                  text: showPercentages ? "The bar shows percentages." : "The bar shows icons without percentages.",
+                })} />}
               {barShown && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
             </div>
           </section>

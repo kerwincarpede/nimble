@@ -117,6 +117,7 @@ A theme file starts with the values of the theme in its `skin`. Without one, it 
 ```toml
 [settings.bar]
 enabled = true
+showPercentages = true
 layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 
 [settings.bar.displays.studio]
@@ -126,7 +127,7 @@ notch = "none"
 widgets = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", enabled = false }]
 ```
 
-Under `[settings.bar]`, `enabled` shows the bar and starts as `false`. [Layout changes in the bar](/nimble/config-files/#layout-changes-in-the-bar) covers `layoutNotice`.
+Under `[settings.bar]`, `enabled` shows the bar and starts as `false`. `showPercentages` shows the % numbers in the bar and starts as `true`; Halo never shows them. [Layout changes in the bar](/nimble/config-files/#layout-changes-in-the-bar) covers `layoutNotice`.
 
 Nimble matches a display by the `name` you give, or by its ID in place of `studio`. [What each display shows](/nimble/config-files/#what-each-display-shows) explains each key:
 

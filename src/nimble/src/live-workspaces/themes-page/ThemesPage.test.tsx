@@ -416,6 +416,56 @@ describe("the bar on every display", () => {
     expect(screen.getByRole("switch", { name: "Show the Workspace bar" })).toBeChecked();
   });
 
+  it("hides the percentages on every display and theme preview, keeps that on reopening, and undoes it", async () => {
+    const user = userEvent.setup();
+    const bar = backend(ownerSetup());
+    const view = open();
+    await themes();
+    const bars = () => [...map().querySelectorAll("main.workspace-bar")];
+    const allShow = (shown: boolean) => {
+      expect(bars()).toHaveLength(2);
+      for (const each of bars()) expect(/\d%/.test(each.textContent ?? "")).toBe(shown);
+    };
+    const toggle = () => within(row("Percentages")).getByRole("switch", { name: "Show percentages" });
+    expect(toggle()).toBeChecked();
+    allShow(true);
+    await user.click(toggle());
+    expect(await screen.findByText("The bar shows icons without percentages.")).toBeInTheDocument();
+    expect(sent(bar)).toEqual([{ showPercentages: false }]);
+    expect(toggle()).not.toBeChecked();
+    allShow(false);
+    await user.hover(await theme("Ember"));
+    expect(bars().map((each) => each.getAttribute("data-skin"))).toEqual(["ember", "ember"]);
+    allShow(false);
+
+    view.unmount();
+    open();
+    await themes();
+    expect(toggle()).not.toBeChecked();
+    await user.click(toggle());
+    expect(await screen.findByText("The bar shows percentages.")).toBeInTheDocument();
+    await user.click(within(row("Percentages")).getByRole("button", { name: "Undo percentages change" }));
+    await waitFor(() => expect(bar.setup().showPercentages).toBe(false));
+    expect(toggle()).not.toBeChecked();
+    expect(within(row("Percentages")).queryByRole("button", { name: /^Undo/ })).toBeNull();
+  });
+
+  it("greys out the percentages under Halo, which shows none, and keeps the choice for other themes", async () => {
+    const user = userEvent.setup();
+    const bar = backend(ownerSetup());
+    open();
+    await user.click(await theme("Halo"));
+    const toggle = () => screen.getByRole("switch", { name: "Show percentages" });
+    expect(toggle()).toBeDisabled();
+    expect(toggle()).toBeChecked();
+    expect(toggle()).toHaveAccessibleDescription("Halo shows no numbers in the bar.");
+    await user.click(toggle());
+    expect(bar.requests.filter((request) => request.showPercentages !== undefined)).toEqual([]);
+    await user.click(await theme("Ember"));
+    expect(toggle()).toBeEnabled();
+    expect(toggle()).toBeChecked();
+  });
+
   it("sums up layout changes, and picks their style and how long they stay in a dialog", async () => {
     const user = userEvent.setup();
     const bar = backend(ownerSetup());

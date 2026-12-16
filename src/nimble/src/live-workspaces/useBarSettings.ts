@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
-import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone } from "../bar/api";
+import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarPreview, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone } from "../bar/api";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 
 export interface BarSettings {
@@ -25,7 +25,11 @@ function changed(entry: BarDisplayStatus, { position, widgets, notch }: BarDispl
   return next;
 }
 
-export function afterRequest(status: BarSettingsStatus, { theme, palette, focus, enabled, display, layoutNotice }: BarSettingsRequest): BarSettingsStatus {
+function withPercentages(bars: BarPreview[], showPercentages: boolean): BarPreview[] {
+  return bars.map((bar) => ({ ...bar, display: { ...bar.display, showPercentages } }));
+}
+
+export function afterRequest(status: BarSettingsStatus, { theme, palette, focus, enabled, display, layoutNotice, showPercentages }: BarSettingsRequest): BarSettingsStatus {
   const next = { ...status };
   if (enabled !== undefined) next.enabled = enabled;
   if (theme !== undefined) {
@@ -36,6 +40,14 @@ export function afterRequest(status: BarSettingsStatus, { theme, palette, focus,
   if (focus && status.focus[focus.theme]) next.focus = { ...status.focus, [focus.theme]: { ...status.focus[focus.theme], overrides: focus.overrides } };
   if (display) next.displays = next.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.topOnly) : entry));
   if (layoutNotice) next.layoutNotice = layoutNotice;
+  if (showPercentages !== undefined) {
+    next.showPercentages = showPercentages;
+    next.displays = next.displays.map((entry) => ({
+      ...entry,
+      bars: withPercentages(entry.bars, showPercentages),
+      previews: Object.fromEntries(Object.entries(entry.previews).map(([id, bars]) => [id, withPercentages(bars, showPercentages)])),
+    }));
+  }
   return next;
 }
 

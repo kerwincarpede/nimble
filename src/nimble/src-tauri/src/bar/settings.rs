@@ -12,7 +12,7 @@ use super::styles::{self, Style};
 use super::theme::{self, FocusChange, PaletteChange, Source, ThemeFocus, ThemeSettings};
 use crate::runtime::known_displays::display_label;
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BarSettings {
     pub theme: ThemeSettings,
@@ -21,11 +21,29 @@ pub struct BarSettings {
     pub preset: String,
     pub presets: BTreeMap<String, Preset>,
     pub layout_notice: LayoutNoticeSettings,
+    /// Shows the % numbers in the bar; off, its readings are icons and rings.
+    pub show_percentages: bool,
     #[serde(skip_serializing_if = "Rules::is_default")]
     #[schemars(skip)]
     pub rules: Rules,
     #[serde(skip)]
     pub top_only: bool,
+}
+
+impl Default for BarSettings {
+    fn default() -> Self {
+        Self {
+            theme: ThemeSettings::default(),
+            enabled: false,
+            displays: BTreeMap::new(),
+            preset: String::new(),
+            presets: BTreeMap::new(),
+            layout_notice: LayoutNoticeSettings::default(),
+            show_percentages: true,
+            rules: Rules::default(),
+            top_only: false,
+        }
+    }
 }
 
 #[derive(
@@ -740,6 +758,7 @@ pub struct Status {
     presets: Vec<PresetSummary>,
     capsules: Vec<&'static str>,
     layout_notice: LayoutNoticeSettings,
+    show_percentages: bool,
     /// The preset files Nimble skipped, with why.
     preset_problems: Vec<PresetProblem>,
 }
@@ -779,6 +798,7 @@ struct Change {
     focus: Option<FocusChange>,
     enabled: Option<bool>,
     layout_notice: Option<LayoutNoticeSettings>,
+    show_percentages: Option<bool>,
     forget: Option<String>,
     display: Option<DisplayChange>,
 }
@@ -790,6 +810,7 @@ impl Change {
             || self.focus.is_some()
             || self.enabled.is_some()
             || self.layout_notice.is_some()
+            || self.show_percentages.is_some()
             || self.forget.is_some()
             || self.display.is_some()
     }
@@ -816,6 +837,9 @@ impl BarSettings {
         }
         if let Some(layout_notice) = change.layout_notice {
             self.layout_notice = layout_notice;
+        }
+        if let Some(show_percentages) = change.show_percentages {
+            self.show_percentages = show_percentages;
         }
         if let Some(display) = change.display {
             self.change_connected(display, connected)?;
@@ -1028,6 +1052,7 @@ pub(crate) async fn bar_settings(
     enabled: Option<bool>,
     open_menu_bar_settings: Option<bool>,
     layout_notice: Option<LayoutNoticeSettings>,
+    show_percentages: Option<bool>,
     forget: Option<String>,
     display: Option<DisplayChange>,
     reveal_presets_folder: Option<bool>,
@@ -1043,6 +1068,7 @@ pub(crate) async fn bar_settings(
         focus,
         enabled,
         layout_notice,
+        show_percentages,
         forget,
         display,
     };
@@ -1212,6 +1238,7 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
         presets: preset_summaries(catalogue, top_only),
         capsules: drawn_capsules(),
         layout_notice: saved.layout_notice.clone(),
+        show_percentages: saved.show_percentages,
         preset_problems: problems(catalogue),
     }
 }
@@ -2328,6 +2355,30 @@ mod tests {
         assert!(
             settings::check_settings(&json!({"bar": {"layoutNotice": {"style": "loud"}}})).is_err()
         );
+    }
+
+    #[test]
+    fn a_bar_shows_percentages_until_they_are_hidden_and_keeps_the_choice() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(folder.path());
+        let load = || -> BarSettings {
+            serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap()
+        };
+        assert!(BarSettings::default().show_percentages);
+        settings::save(&store, "bar", json!({"enabled": true})).unwrap();
+        let mut bar = load();
+        assert!(bar.show_percentages);
+        for wanted in [false, true] {
+            let change = Change {
+                show_percentages: Some(wanted),
+                ..Change::default()
+            };
+            assert!(change.asks());
+            bar.accept(change, &[], &Catalogue::default()).unwrap();
+            settings::save(&store, "bar", serde_json::to_value(&bar).unwrap()).unwrap();
+            assert_eq!(load().show_percentages, wanted);
+        }
+        assert!(settings::check_settings(&json!({"bar": {"showPercentages": "never"}})).is_err());
     }
 
     #[test]
