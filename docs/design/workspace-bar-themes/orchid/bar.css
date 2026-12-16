@@ -2399,7 +2399,7 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-app-track { height: 5px; }
 .workspace-bar.bar-preset[data-skin="orchid"] .bar-panel .bar-system-history { --chart-top: var(--p-chart); --chart-mid: var(--p-chart); --chart-bottom: var(--p-chart); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-system-chart polyline { stroke-width: 2.5px; }
-.bar-preset[data-skin="orchid"] .bar-panel .bar-system-readout { position: relative; inset: auto; grid-area: x; place-self: center; margin-block: -5px; padding: 3px 9px; border-radius: 9px; background: color-mix(in oklab, var(--lead) 20%, var(--p-surface)); color: var(--p-ink); font-weight: 600; }
+.bar-preset[data-skin="orchid"] .bar-panel .bar-system-readout { position: relative; inset: auto; grid-area: x; place-self: center; translate: 0 3px; margin-block: -5px; padding: 3px 9px; border-radius: 9px; background: color-mix(in oklab, var(--lead) 20%, var(--p-surface)); color: var(--p-ink); font-weight: 600; }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-system-history[data-variant="cpu"] .bar-system-peak { margin-top: -5px; }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-system-history[data-variant="cpu"] .bar-system-peak > i { translate: 0 5px; }
 .workspace-bar.bar-preset[data-skin="orchid"] .bar-panel .bar-system-cores { --cc-p: color-mix(in oklab, var(--bar-accent) var(--soft), #fff); --cc-e: color-mix(in oklab, var(--orchid-rose) var(--soft), #fff); --cc-hot: var(--p-amber); }
