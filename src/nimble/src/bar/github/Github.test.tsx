@@ -67,6 +67,9 @@ describe("GitHub capsule", () => {
     ["signed out", reading({ status: "signedOut", repositories: [] }), "GitHub: Sign in to GitHub", null, null, "terminal"],
     ["waiting after a rate limit", reading({ retryAt: NOW + 600, stale: true }), "GitHub: Broken build · Last count · 3", "3", "failed", "clock"],
     ["a lost repository", reading({ repositories: [{ name: "northwind/atlas", card: null }, { name: "northwind/relay", card: green }] }), "GitHub: Passing · Nothing needs you", null, null, "alert"],
+    ["a first check that failed", reading({ stale: true, checkedAt: null, repositories: [] }), "GitHub: Out of date · Couldn’t reach GitHub", null, null, "clock"],
+    ["a first check that hit a rate limit", reading({ stale: true, retryAt: NOW + 600, checkedAt: null, repositories: [] }), "GitHub: Rate limit · GitHub paused checks", null, null, "clock"],
+    ["the first check", reading({ checking: true, checkedAt: null, repositories: [] }), "GitHub: Checking…", null, null, null],
   ] as const)("shows %s", (_, value, label, count, tone, badge) => {
     const { container } = widget(value);
     const button = screen.getByRole("button", { name: label });
@@ -109,6 +112,14 @@ describe("GitHub hover summary", () => {
     unmount();
     render(<GithubReadings value={reading({ status: "empty", repositories: [] })}><GithubSummary now={NOW} /></GithubReadings>);
     expect(screen.getByRole("tooltip")).toHaveTextContent("Add a repository to see its builds, pull requests and issues.");
+  });
+
+  it("claims nothing until a check has loaded", () => {
+    render(<GithubReadings value={reading({ stale: true, checkedAt: null, repositories: [] })}><GithubSummary now={NOW} /></GithubReadings>);
+    const summary = screen.getByRole("tooltip");
+    expect(summary).toHaveTextContent("Couldn’t reach GitHub.");
+    expect(summary).not.toHaveTextContent("Nothing needs you");
+    expect(summary).not.toHaveTextContent("Showing saved results");
   });
 });
 
@@ -160,12 +171,15 @@ describe("GitHub panel", () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
-  it("opens the pull requests behind the Needs you count", async () => {
-    const calls = panel(reading());
-    await userEvent.setup().click(screen.getByRole("link", { name: "Needs you · 3" }));
-    expect(last(calls.filter(({ cmd }) => cmd === "open_github"))?.payload).toEqual({
-      url: "https://github.com/pulls?q=is%3Aopen+is%3Apr+review-requested%3A%40me+repo%3Akerwincarpede/nimble",
-    });
+  it("opens one search for every pull request behind the Needs you count", async () => {
+    const mine = card({ name: "northwind/lens", url: "https://github.com/northwind/lens", reviews: [] });
+    const calls = panel(reading({ repositories: [{ name: "kerwincarpede/nimble", card: card() }, { name: "northwind/relay", card: green }, { name: "northwind/lens", card: mine }] }));
+    await userEvent.setup().click(screen.getByRole("link", { name: "Needs you · 4" }));
+    const url = new URL((last(calls.filter(({ cmd }) => cmd === "open_github"))?.payload as { url: string }).url);
+    expect(url.origin + url.pathname).toBe("https://github.com/pulls");
+    expect(url.searchParams.get("q")).toBe(
+      "is:open is:pr (review-requested:@me OR (author:@me status:failure)) repo:kerwincarpede/nimble repo:northwind/lens",
+    );
   });
 
   it("says it is checking and keeps Refresh off until the check ends", () => {

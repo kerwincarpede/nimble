@@ -42,6 +42,11 @@ export function needsYou(reading: GithubReading | null): { count: number; partia
   return { count: seen.size, partial };
 }
 
+/** Whether any check has loaded repositories, so the build and count mean something. */
+export function known(reading: GithubReading | null): boolean {
+  return reading?.status === "ready" && (reading.repositories ?? []).length > 0;
+}
+
 export function waiting(reading: GithubReading | null, now: number): boolean {
   return (reading?.retryAt ?? 0) > now;
 }
@@ -95,6 +100,11 @@ export function capsuleLabel(reading: GithubReading | null, now: number): string
   if (status === "empty") return "GitHub: No repositories yet";
   if (status === "missing") return "GitHub: Install GitHub CLI";
   if (status === "signedOut") return "GitHub: Sign in to GitHub";
+  if (!known(reading)) {
+    if (waiting(reading, now)) return "GitHub: Rate limit · GitHub paused checks";
+    if (reading?.stale) return "GitHub: Out of date · Couldn’t reach GitHub";
+    return "GitHub: Checking…";
+  }
   const { count, partial } = needsYou(reading);
   const tone = health(reading);
   const build = tone === "failed" ? "Broken build" : tone === "running" ? "Building" : "Passing";

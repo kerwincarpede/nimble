@@ -2073,6 +2073,19 @@ describe("The opt-in GitHub widget", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
+  it("shows the full panel when a key replaces a hover-opened panel with GitHub", async () => {
+    const { calls, show } = setup();
+    fireEvent.pointerMove(await screen.findByRole("button", { name: "GitHub: No repositories yet" }));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "github", hover: true } }));
+    await show(githubPanel, 1);
+    expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+    await show({ ...githubPanel, id: "clock", session: 2 }, 2);
+    await show({ ...githubPanel, session: 3 }, 3);
+    const panel = await screen.findByRole("dialog", { name: "GitHub" });
+    expect(await within(panel).findByRole("button", { name: /Configure/ })).toBeInTheDocument();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
   it("shows the summary when the keyboard reaches the capsule", async () => {
     const { calls } = setup();
     const capsule = await screen.findByRole("button", { name: "GitHub: No repositories yet" });

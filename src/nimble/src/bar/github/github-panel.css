@@ -8,6 +8,7 @@
   --gh-warn: var(--p-warn);
   --gh-accent: var(--p-accent);
   --gh-radius: 6px;
+  --gh-inset: 16px;
   display: grid;
   font: 13px/1.4 var(--bar-ui);
   font-variant-numeric: tabular-nums;
@@ -21,14 +22,14 @@
 .bar-github-panel a:focus-visible, .bar-github-btn:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }
 .bar-github-heading, .bar-github-repo, .bar-github-build, .bar-github-group, .bar-github-result, .bar-github-branch, .bar-github-workflow, .bar-github-stats a, .bar-github-ticket, .bar-github-problem strong, .bar-github-notice, .bar-github-summary strong, .bar-github-btn, .bar-github-signal { display: flex; align-items: center; gap: 6px; }
 .bar-github-heading { justify-content: space-between; margin: 0 0 13px; }
-.bar-github-heading h2 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: -.02em; display: flex; align-items: center; }
+.bar-github-heading h2 { margin: 0; font-size: 15px; line-height: inherit; font-weight: 620; letter-spacing: -.02em; }
 .bar-github-heading small, .bar-github-repo small { font-size: 11.5px; color: var(--gh-muted); }
-.bar-preset[data-skin="ember"] .bar-github-heading { margin: -16px -16px 14px; padding: 12px 16px; background: linear-gradient(100deg, color-mix(in oklab, var(--gh-accent) 22%, transparent), transparent 72%); }
+.bar-preset[data-skin="ember"] .bar-github-heading { margin: calc(-1 * var(--gh-inset)) calc(-1 * var(--gh-inset)) 14px; padding: 12px var(--gh-inset); background: linear-gradient(100deg, color-mix(in oklab, var(--gh-accent) 22%, transparent), transparent 72%); }
 .bar-preset[data-skin="ember"] .bar-github-heading h2::before { content: ""; display: inline-block; width: 7px; height: 13px; transform: skewX(-14deg); border-radius: 2px; background: var(--gh-accent); margin-right: 9px; }
 .bar-preset[data-skin="ember"] .bar-github-heading small { margin-left: 16px; }
-.bar-github-count { margin-left: 9px; font-size: 11.5px; letter-spacing: 0; font-weight: 550; border-radius: var(--gh-radius); padding: 3px 6px; background: var(--gh-fill); white-space: nowrap; }
-.bar-preset[data-skin="ember"] .bar-github-count { font-size: 11px; margin-left: 6px; }
-.bar-github-btn { font-size: 12px; line-height: 1.35; padding: 6px 10px; border: 0; border-radius: var(--gh-radius); background: var(--gh-fill); width: fit-content; cursor: pointer; }
+.bar-github-panel .bar-github-needs { margin-left: 9px; font-size: 11.5px; letter-spacing: 0; vertical-align: 1px; font-weight: 550; border-radius: var(--gh-radius); padding: 3px 6px; background: var(--gh-fill); white-space: nowrap; }
+.bar-preset[data-skin="ember"] .bar-github-panel .bar-github-needs { font-size: 11px; margin-left: 6px; }
+.bar-github-btn { font-size: 12px; font-weight: 550; line-height: 1.35; padding: 6px 10px; border: 1px solid var(--gh-line); border-radius: var(--gh-radius); background: var(--gh-fill); width: fit-content; cursor: pointer; }
 .bar-github-btn:disabled { opacity: .45; cursor: default; }
 .bar-github-card { padding: 12px; border-radius: var(--gh-radius); background: var(--gh-fill); }
 .bar-preset[data-skin="monolith"] .bar-github-card { background: none; box-shadow: inset 0 0 0 1px var(--gh-line); }

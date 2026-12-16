@@ -128,6 +128,7 @@ type Reading = Option<Snapshot>;
 
 struct Checker {
     app: AppHandle,
+    generation: u64,
 }
 
 impl Source for Checker {
@@ -158,7 +159,7 @@ impl Source for Checker {
                     .unwrap_or_else(|poison| poison.into_inner())
                     .snapshot();
                 if let Some(watch) = self.app.try_state::<Watch<Reading>>()
-                    && watch.show(Some(checking))
+                    && watch.show(self.generation, Some(checking))
                 {
                     publish(&self.app);
                 }
@@ -198,8 +199,9 @@ pub(super) fn follow(app: &AppHandle, wanted: Wanted) {
             let watch = handle.state::<Watch<Reading>>();
             watch.run(
                 worker,
-                |_| Checker {
+                |changed| Checker {
                     app: handle.clone(),
+                    generation: changed.generation(),
                 },
                 |_| publish(&handle),
             );

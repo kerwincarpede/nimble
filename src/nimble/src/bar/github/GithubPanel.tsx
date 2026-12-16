@@ -5,7 +5,7 @@ import { githubRefresh, openGithub, type GithubCard, type GithubCheck, type Gith
 import { Octicon, type OcticonName } from "./Octicon";
 import { useGithubReading, useNow } from "./useGithubReading";
 import {
-  brokenText, cardSummary, checkName, checkedText, failingYours, headCheck, health, list, needsYou, saved, span, unavailable, waiting,
+  brokenText, cardSummary, cards, checkName, checkedText, failingYours, headCheck, health, known, list, needsYou, saved, span, unavailable, waiting,
 } from "./words";
 import "./github-panel.css";
 
@@ -98,13 +98,9 @@ function Setup({ icon, title, children }: { icon: OcticonName; title: string; ch
 }
 
 function needsYouLink(reading: GithubReading | null): string {
-  const cardsOf = (reading?.repositories ?? []).flatMap(({ card }) => card ? [card] : []);
-  const reviews = cardsOf.filter((card) => card.reviews.length);
-  const mine = cardsOf.filter((card) => failingYours(card).length);
-  const scope = (cards: GithubCard[]) => cards.map(({ name }) => `+repo%3A${name}`).join("");
-  return reviews.length
-    ? `https://github.com/pulls?q=is%3Aopen+is%3Apr+review-requested%3A%40me${scope(reviews)}`
-    : `https://github.com/pulls?q=is%3Aopen+is%3Apr+author%3A%40me+status%3Afailure${scope(mine)}`;
+  const scope = cards(reading).filter((card) => card.reviews.length || failingYours(card).length)
+    .map(({ name }) => `+repo%3A${name}`).join("");
+  return `https://github.com/pulls?q=is%3Aopen+is%3Apr+%28review-requested%3A%40me+OR+%28author%3A%40me+status%3Afailure%29%29${scope}`;
 }
 
 export function GithubSummary({ now: given }: { now?: number }) {
@@ -113,7 +109,8 @@ export function GithubSummary({ now: given }: { now?: number }) {
   const status = reading?.status ?? "empty";
   const { count } = needsYou(reading);
   const kept = saved(reading, now);
-  const rows = status === "ready";
+  const ready = status === "ready";
+  const rows = known(reading);
   return (
     <div className="bar-github-summary" role="tooltip">
       <PanelHeader title="GitHub" hidden />
@@ -128,8 +125,9 @@ export function GithubSummary({ now: given }: { now?: number }) {
       {status === "empty" && <p>Add a repository to see its builds, pull requests and issues.</p>}
       {status === "missing" && <p>Install GitHub CLI, then run gh auth login.</p>}
       {status === "signedOut" && <p>Run gh auth login to sign in to GitHub.</p>}
-      {rows && waiting(reading, now) && <p>GitHub paused checks. Trying again in {span((reading?.retryAt ?? now) - now)}. Showing saved results.</p>}
-      {rows && !waiting(reading, now) && kept && <p>Couldn’t reach GitHub. Showing saved results.</p>}
+      {ready && !rows && !kept && <p>Checking…</p>}
+      {ready && waiting(reading, now) && <p>GitHub paused checks. Trying again in {span((reading?.retryAt ?? now) - now)}.{rows ? " Showing saved results." : ""}</p>}
+      {ready && !waiting(reading, now) && kept && <p>Couldn’t reach GitHub.{rows ? " Showing saved results." : ""}</p>}
     </div>
   );
 }
@@ -159,7 +157,7 @@ export function GithubPanel({ now: given, onConfigure }: { now?: number; onConfi
       <div className="bar-github-heading">
         <div>
           <h2>GitHub{!first && count > 0 && (
-            <Link href={needsYouLink(reading)} className="bar-github-count">{kept ? "Last count" : "Needs you"} · {partial ? `${count}+` : count}</Link>
+            <Link href={needsYouLink(reading)} className="bar-github-needs">{kept ? "Last count" : "Needs you"} · {partial ? `${count}+` : count}</Link>
           )}</h2>
           {subtitle && <small>{subtitle}</small>}
         </div>

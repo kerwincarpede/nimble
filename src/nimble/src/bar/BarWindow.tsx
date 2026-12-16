@@ -135,15 +135,18 @@ function Bar() {
   const focusRef = useRef<(target: EventTarget | null, entering: boolean) => void>(() => {});
   const openPanel = useRef(panel);
   const openedByHover = useRef(false);
-  const [peek, setPeek] = useState(false);
+  const hoverId = useRef<BarPanelId | null>(null);
+  const [peekId, setPeekId] = useState<BarPanelId | null>(null);
   const [peekPanel, setPeekPanel] = useState(panel);
   if (peekPanel !== panel) {
     setPeekPanel(panel);
-    if (!panel && peek) setPeek(false);
+    if (peekId && panel?.id !== peekId) setPeekId(null);
   }
-  const markHover = (value: boolean) => {
+  const peek = peekId !== null && panel?.id === peekId;
+  const markHover = (value: boolean, id: BarPanelId | null = null) => {
     openedByHover.current = value;
-    setPeek(value);
+    hoverId.current = value ? id : null;
+    setPeekId(value ? id : null);
   };
   const opening = useRef<{ id: BarPanelId; hover: boolean; opened: Promise<unknown> } | null>(null);
   const hoverTimer = useRef<{ key: string; timer: number } | null>(null);
@@ -167,7 +170,7 @@ function Bar() {
       scheduleHover(`open:${id}`, 50, () => openOnHover(id, trigger));
       return;
     }
-    markHover(true);
+    markHover(true, id);
     preloadPanel(id);
     setPanelTrigger(trigger);
     changePanel(() => open(id, true));
@@ -394,7 +397,10 @@ function Bar() {
   });
 
   useEffect(() => {
-    if (!panel) openedByHover.current = false;
+    if (!panel || panel.id !== hoverId.current) {
+      openedByHover.current = false;
+      hoverId.current = null;
+    }
   }, [panel]);
 
   useEffect(() => {

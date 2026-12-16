@@ -72,11 +72,16 @@ enum Message {
 }
 
 #[derive(Clone)]
-pub(super) struct Changed(Sender<Message>);
+pub(super) struct Changed(Sender<Message>, u64);
 
 impl Changed {
     pub fn notify(&self) {
         let _ = self.0.send(Message::Changed);
+    }
+
+    /// The session this worker reads for; a reading from an older one is dropped.
+    pub fn generation(&self) -> u64 {
+        self.1
     }
 }
 
@@ -133,8 +138,8 @@ impl<R: Clone + PartialEq> Watch<R> {
             return None;
         }
         let (sender, messages) = mpsc::channel();
-        let changed = Changed(sender);
         state.generation += 1;
+        let changed = Changed(sender, state.generation);
         state.worker = Some(changed.clone());
         Some(Worker {
             generation: state.generation,
@@ -155,9 +160,14 @@ impl<R: Clone + PartialEq> Watch<R> {
         }
     }
 
-    pub fn show(&self, reading: R) -> bool {
+    /// Shows an interim reading, unless the bar stopped showing the widget
+    /// since `generation`'s worker started, even when it shows it again.
+    pub fn show(&self, generation: u64, reading: R) -> bool {
         let mut state = self.state();
-        if state.worker.is_none() || state.reading.as_ref() == Some(&reading) {
+        if state.worker.is_none()
+            || state.generation != generation
+            || state.reading.as_ref() == Some(&reading)
+        {
             return false;
         }
         state.revision += 1;
@@ -336,17 +346,30 @@ mod tests {
     #[test]
     fn an_interim_reading_gets_its_own_revision_only_while_watched() {
         let watch = Watch::<u8>::default();
-        assert!(!watch.show(1), "nothing watches it");
+        assert!(!watch.show(0, 1), "nothing watches it");
         let worker = watch.follow(SHOWN).unwrap();
         let (before, _) = watch.current();
-        assert!(watch.show(1));
+        assert!(watch.show(worker.generation, 1));
         assert_eq!(watch.current(), (before + 1, Some(1)));
-        assert!(!watch.show(1), "no change");
+        assert!(!watch.show(worker.generation, 1), "no change");
         assert!(
             watch.keep(worker.generation, 2).is_some(),
             "the result follows"
         );
         assert_eq!(watch.current(), (before + 2, Some(2)));
+    }
+
+    #[test]
+    fn a_reading_started_before_the_bar_hid_stays_out_of_the_next_session() {
+        let watch = Watch::<u8>::default();
+        let old = watch.follow(SHOWN).unwrap();
+        assert_eq!(old.changed.generation(), old.generation);
+        watch.follow(Wanted::default());
+        let new = watch.follow(SHOWN).unwrap();
+        let (before, _) = watch.current();
+        assert!(!watch.show(old.generation, 1), "the old check is dropped");
+        assert_eq!(watch.current(), (before, None));
+        assert!(watch.show(new.changed.generation(), 2));
     }
 
     #[test]
