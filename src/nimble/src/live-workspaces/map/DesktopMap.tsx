@@ -321,7 +321,7 @@ export default function DesktopMap({
         <Switch label="Show disconnected displays" checked={showAway} onChange={onShowAway} />
       </label>}
       {!sizes.length && <p className="ws-muted dk-none">{gnomeExtensionOff(status) ? "Turn on Nimble’s GNOME extension to see your displays." : compositorSilent(status) ? "Your displays appear here once your desktop answers Nimble." : "No connected displays were reported."}</p>}
-      {bar?.enabled ? <SampleReadings>{row}</SampleReadings> : row}
+      <SampleReadings>{row}</SampleReadings>
     </section>
   );
 }

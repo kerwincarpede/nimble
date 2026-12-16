@@ -215,7 +215,7 @@ export function BarFace({
       </div>
     );
     const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
-    const rawZones = broken ? {
+    const zones = withCup(broken ? {
       start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],
       centre: [],
       end: ["workspaces:right", ...without(shape.end)],
@@ -223,10 +223,7 @@ export function BarFace({
       start: without(shape.start),
       centre: without(shape.centre),
       end: without(shape.end),
-    } : shape;
-    const zones: [string[], string][] = still
-      ? ZONES.map((name) => [rawZones[name], name])
-      : withCup(rawZones);
+    } : shape);
     const platform = state.platform ?? "macos";
     const readable = platform !== "macos" && preset.theme === "glass" && preset.tint < READABLE_TINT;
     const shapeStyle = {

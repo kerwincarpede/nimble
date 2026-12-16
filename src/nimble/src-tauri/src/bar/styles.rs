@@ -386,26 +386,23 @@ pub fn default_style() -> &'static Style {
     &SHIPPED[0]
 }
 
-/// Presets Nimble no longer ships and IDs from before presets, each with
-/// the theme that takes its place and the position it had unless a display
-/// chose one.
-const RETIRED: [(&str, &str, Edge); 16] = [
-    ("nimble", DEFAULT, Edge::Top),
-    ("notch", DEFAULT, Edge::Top),
-    ("card", DEFAULT, Edge::Top),
-    ("islands", DEFAULT, Edge::Top),
-    ("pill", DEFAULT, Edge::Top),
-    ("centre-pill", DEFAULT, Edge::Top),
-    ("floating-bar", DEFAULT, Edge::Top),
-    ("rail", DEFAULT, Edge::Outer),
-    ("left-rail", DEFAULT, Edge::Left),
-    ("right-rail", DEFAULT, Edge::Right),
-    ("outer-rail", DEFAULT, Edge::Outer),
-    ("floating-rail", DEFAULT, Edge::Outer),
-    ("strip", "ember", Edge::Top),
-    ("frame", "ember", Edge::Top),
-    ("top-and-bottom", "ember", Edge::Top),
-    ("bottom-bar", "ember", Edge::Bottom),
+const RETIRED: [&str; 16] = [
+    "nimble",
+    "notch",
+    "card",
+    "islands",
+    "pill",
+    "centre-pill",
+    "floating-bar",
+    "rail",
+    "left-rail",
+    "right-rail",
+    "outer-rail",
+    "floating-rail",
+    "strip",
+    "frame",
+    "top-and-bottom",
+    "bottom-bar",
 ];
 
 pub fn alias(old: &str) -> Option<(&'static Style, Edge)> {
@@ -422,9 +419,8 @@ pub fn alias(old: &str) -> Option<(&'static Style, Edge)> {
     }
 }
 
-/// Every retired ID, in the order Nimble shipped them.
 pub fn retired() -> impl Iterator<Item = &'static str> {
-    RETIRED.iter().map(|(id, _, _)| *id)
+    RETIRED.iter().copied()
 }
 
 pub fn is_reserved(id: &str) -> bool {

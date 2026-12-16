@@ -559,6 +559,16 @@ describe("Workspace bar themes", () => {
         }
         cleanup();
       }
+      const plain = themed("monolith", "top");
+      plain.display = { ...plain.display, preset: storedPreset(DEFAULT_PRESET) };
+      const plainBar = draw(plain);
+      const plainComputed = getComputedStyle(plainBar);
+      const tidy = (value: string) => value.trim().replace(/\s*([,/])\s*/g, "$1");
+      for (const [token, expected] of Object.entries(presetStyle(storedPreset(DEFAULT_PRESET)).style)) {
+        expect(tidy(plainComputed.getPropertyValue(token)), `default ${token}`).toBe(tidy(expected));
+        expect(plainBar.style.getPropertyValue(token), `default ${token} inline`).toBe("");
+      }
+      cleanup();
       const overridden = barPresetStyle({ ...themed("ember", "top").display.preset!, dark: { accent: "#ffb000" }, panelBlur: 1200 }).style;
       expect(overridden["--theme-dark-accent"]).toBe("#ffb000");
       expect(overridden["--theme-panel-blur"]).toBe("12px");
