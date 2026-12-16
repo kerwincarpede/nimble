@@ -165,16 +165,23 @@ impl Win32Desktop {
         }
     }
 
-    fn candidate(desktops: &VirtualDesktops, window: HWND, pid: u32) -> Candidate {
+    fn candidate(desktops: Option<&VirtualDesktops>, window: HWND, pid: u32) -> Candidate {
         unsafe {
             let style = GetWindowLongW(window, GWL_STYLE) as u32;
             let extended = GetWindowLongW(window, GWL_EXSTYLE) as u32;
             let parent = GetAncestor(window, GA_PARENT);
+            let iconic = IsIconic(window).as_bool();
+            let cloaked = cloak(window);
+            let on_current_desktop = match desktops {
+                Some(desktops) => desktops.current(window),
+                None if cloaked == 0 || iconic => true,
+                None => VirtualDesktops::open().current(window),
+            };
             Candidate {
                 visible: IsWindowVisible(window).as_bool(),
-                iconic: IsIconic(window).as_bool(),
-                cloaked: cloak(window),
-                on_current_desktop: desktops.current(window),
+                iconic,
+                cloaked,
+                on_current_desktop,
                 owned: GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid()),
                 tool_window: extended & WS_EX_TOOLWINDOW.0 != 0,
                 no_activate: extended & WS_EX_NOACTIVATE.0 != 0,
@@ -234,7 +241,7 @@ impl Win32Desktop {
                 continue;
             }
             let id = id_of(window);
-            let mut candidate = Self::candidate(&desktops, window, pid);
+            let mut candidate = Self::candidate(Some(&desktops), window, pid);
             let mut hidden = self.hidden.contains(&id);
             if !candidate.recoverable(hidden) {
                 continue;
@@ -627,7 +634,7 @@ impl Desktop for Win32Desktop {
             || window_pid(window) != pid
             || process_start(pid) != Some(identity.started)
             || class_name(window) != identity.identifier
-            || !Self::candidate(&VirtualDesktops::open(), window, pid).recoverable(true)
+            || !Self::candidate(None, window, pid).recoverable(true)
         {
             return Ok(None);
         }

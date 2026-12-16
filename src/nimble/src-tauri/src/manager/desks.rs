@@ -866,6 +866,16 @@ impl Desks {
         self.observed_focus = focused;
     }
 
+    pub fn focus_window(&mut self, id: WindowId, screens: &[Screen]) {
+        self.observed_focus = Some(id);
+        if let Some(desk) = self.members.get(&id).cloned()
+            && self.is_selected(&desk, screens)
+        {
+            self.select(&desk, screens);
+            self.remember(&desk, id);
+        }
+    }
+
     pub fn set_laid_out(&mut self, windows: BTreeSet<WindowId>) {
         self.laid_out = windows;
     }

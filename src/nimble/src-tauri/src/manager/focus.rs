@@ -1,7 +1,7 @@
 use crate::tiling::{Desktop, FocusOwner, WindowId};
 use std::time::{Duration, Instant};
 
-pub(super) const FOCUS_SETTLE: Duration = Duration::from_millis(120);
+pub(super) const FOCUS_SETTLE: Duration = Duration::from_millis(50);
 const AFTER_SWITCH: Duration = Duration::from_millis(500);
 const AFTER_OVERVIEW: Duration = Duration::from_millis(400);
 
