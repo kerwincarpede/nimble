@@ -5,6 +5,7 @@ import { barPanelFit, barPanelPlace, type BarLayout, type BarPanel, type BarPane
 import { PanelHeader } from "./PanelHeader";
 import { PanelTitleContext } from "./titleContext";
 import { MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "../barMotion";
+import { panelTriggerFor } from "../hover";
 import { islandOf, nextMeasure, type Island } from "../island";
 import type { ThemeId } from "../themes/themes";
 import "./panels.css";
@@ -40,7 +41,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   const titleId = useId();
   const element = useRef<HTMLElement>(null);
   const title_ = useRef<HTMLHeadingElement>(null);
-  const { width, height, inset, lastStart, session } = panel;
+  const { id, width, height, inset, lastStart, session } = panel;
 
   useLayoutEffect(() => {
     const host = element.current;
@@ -50,13 +51,14 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     if (island) {
       const rail = layout === "rail-left" || layout === "rail-right";
       let placed: number | null = null;
+      const reading = trigger?.isConnected ? trigger : panelTriggerFor(bar, id);
       const place = () => {
         if (island.closingFor(host)) return;
-        const centre = island.centre();
-        if (centre === null) return;
         const length = rail ? host.offsetHeight : width;
+        const under = island.startUnder(reading, length);
+        if (under === null) return;
         const last = rail ? lastStart + Math.max(0, height - length) : lastStart;
-        const start = Math.max(inset, Math.min(last, centre - length / 2));
+        const start = Math.max(inset, Math.min(last, under));
         if (start !== placed) {
           placed = start;
           host.style.setProperty("--panel-start", `${start}px`);
@@ -84,7 +86,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     void barPanelPlace(session, start).catch(() => {});
     const pivot = rail ? anchor.top + anchor.height / 2 - bounds.top : centre;
     host.style.setProperty("--panel-pivot", `${Math.max(0, Math.min(rail ? height : width, pivot - start))}px`);
-  }, [trigger, layout, width, height, inset, lastStart, session]);
+  }, [trigger, layout, width, height, inset, lastStart, session, id]);
 
   const takesFocus = !grows && !keepsFocus.has(panel.id);
   useLayoutEffect(() => {

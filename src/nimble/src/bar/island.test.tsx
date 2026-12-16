@@ -284,11 +284,40 @@ describe("Halo's expanding island", () => {
     }
   });
 
-  it("centres short details on a side island from their measured height, not the room they were given", async () => {
+  it.each([
+    ["CPU", "cpu", ".bar-system-cpu", 110, 100],
+    ["Memory", "memory", ".bar-system-memory", 600, 410],
+    ["Sound", "volume", ".bar-device-volume", 1050, 720],
+  ] as const)("opens %s details under its reading, kept within the bar, not in the bar's middle", async (name, id, reading, at, start) => {
+    const box = (element: HTMLElement) => element.classList.contains("bar-preset-surface") ? { left: 100, width: 1000 }
+      : element.classList.contains("bar-panel") ? { left: 0, width: 380 } : { left: 0, width: 0 };
+    const left = vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) { return box(this).left; });
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return box(this).width; });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("bar-preset-surface")) return new DOMRect(100, 0, 1000, 34);
+      return this.matches(reading) ? new DOMRect(at - 10, 0, 20, 34) : new DOMRect();
+    });
+    try {
+      const calls = mockHalo({ ...halo("top", 0, "fit", ["cpu", "memory", "volume"]), panel: { ...panel(id), lastStart: 1500 } });
+      const dialog = await screen.findByRole("dialog", { name });
+      expect(dialog.style.getPropertyValue("--panel-start")).toBe(`${start}px`);
+      expect(calls).toContainEqual({ cmd: "bar_panel_place", payload: { session: 2, start } });
+    } finally {
+      left.mockRestore();
+      width.mockRestore();
+      rect.mockRestore();
+    }
+  });
+
+  it("centres short details under their reading on a side island from their measured height, not the room they were given", async () => {
     const box = (element: HTMLElement) => element.classList.contains("bar-preset-surface") ? { top: 245, height: 360 }
       : element.classList.contains("bar-panel") ? { top: 0, height: 245 } : { top: 0, height: 0 };
     const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) { return box(this).top; });
     const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return box(this).height; });
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("bar-preset-surface")) return new DOMRect(0, 245, 34, 360);
+      return this.matches(".bar-device-volume") ? new DOMRect(0, 415, 34, 20) : new DOMRect();
+    });
     try {
       const calls = mockHalo({ ...halo("left"), panel: { ...panel("volume"), height: 640, inset: 0, lastStart: 186 } });
       const dialog = await screen.findByRole("dialog", { name: "Sound" });
@@ -297,6 +326,7 @@ describe("Halo's expanding island", () => {
     } finally {
       top.mockRestore();
       height.mockRestore();
+      rect.mockRestore();
     }
   });
 });

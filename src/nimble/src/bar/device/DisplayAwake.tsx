@@ -6,7 +6,9 @@ import "./device.css";
 export function CupIcon() {
   return (
     <svg className="bar-device-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2.5 6h9v3a4.5 4.5 0 0 1-9 0V6Zm9 1h1.3a1.7 1.7 0 0 1 0 3.4h-1.5M2 14.5h10M5.5 2v2M8.5 1.5V4" />
+      <path d="M2.5 6h9v3a4.5 4.5 0 0 1-9 0V6Zm9 1h1.3a1.7 1.7 0 0 1 0 3.4h-1.5M2 14.5h10" />
+      <path className="bar-cup-steam" d="M5.5 2v2" />
+      <path className="bar-cup-steam" d="M8.5 1.5V4" />
     </svg>
   );
 }
