@@ -1,0 +1,77 @@
+{
+  "round": 1,
+  "designer": "opus",
+  "ai": {
+    "scores": null,
+    "note": "This page has no separate 'AI usage, rethought' section; the AI usage capsule and panel are reviewed as part of the theme.",
+    "fixes": []
+  },
+  "themes": [
+    {
+      "id": "opus-orchid",
+      "name": "Orchid",
+      "style": "Riced",
+      "scores": {
+        "visualAppeal": 9.5,
+        "polish": 9,
+        "cohesiveness": 9.5,
+        "cleanliness": 9.5,
+        "usability": 7,
+        "easeOfUse": 7,
+        "palettes": 8.5
+      },
+      "uncappedScores": { "usability": 9, "easeOfUse": 9 },
+      "min": 7,
+      "verdict": "The bar, the panels and the two wallpapers are close to shippable and the three round-3 nitpicks are fixed, but the states sheet leaves out several PANELS.md items, which caps usability and ease of use at 7, and the palettes have three colour problems to fix.",
+      "missing": [
+        "AI usage, lowest balance: only the warning ring is shown; the fine, bad and stale (dashed arc) rings and 'AI —' are absent",
+        "Battery panel with no battery ('No battery') is absent",
+        "Overview 'No Workspaces' is absent",
+        "CPU 'No samples yet' is absent from the measuring chart",
+        "Narrow display clock still shows 'Mon 14' although the caption and PANELS.md say the date is dropped",
+        "Workspace switch motion: the spec says the fill glides, but nothing animates in the bar on a switch",
+        "Not in the brief's list but in PANELS.md: Bench 'Cancelled' and 'Finishing current step…', and the AI Refresh error alert"
+      ],
+      "fixes": [
+        "[usability, ease of use] States sheet (app.js CAPSULES and PANEL_STATES, data.js): add lowest-balance fine, bad and stale capsules and 'AI —', a Battery panel with 'No battery', an Overview with 'No Workspaces', 'No samples yet' in the CPU measuring chart, and make the narrow clock match its caption. This removes the cap.",
+        "[polish] .bar-workspace[aria-current]: make the fill glide to the new slot with one shared marker, transform over about 190 ms with the spread overshoot, none under Reduce motion; in the live desktop keep the .win elements so their 320 ms transition runs.",
+        "[palettes, usability] Warning is not distinct from an accent: Marigold light accent #95600c against warn #925206 is 4 apart in OKLab × 100 (dark 9); Eucalyptus accent2 (AI meters) against warn is 7 in light and 10 in dark, 3 for protan and deutan eyes. Give the behind-pace meter fill a hatch (repeating-linear-gradient(135deg, transparent 0 3px, rgb(0 0 0 / 22%) 3px 5px)) and move Marigold's accent away from amber until the pair reaches 12.",
+        "[palettes, usability] In every light palette bad (#841635 and siblings) is 2 to 7 from ink under protanopia. A brighter red collides with warn for deutan eyes (#c2183f: 4), so add a shape: bad figures at font-weight 700 and a 10 px warn triangle before the value in the AI hero, the limit row and the Battery hero.",
+        "[usability] .bar-ai-value in the bar: take warn under 30% and bad under 10%, as the ring does; today the tone is only a 1.5 px arc round a 16 px mark and the figure stays in ink. Same for the figure beside the lowest-balance ring.",
+        "[polish] .oc[data-under] (page.css): top 42px instead of 32px, so a MacBook side rail keeps its 10 px margin under the menu bar strip and lines up with the windows.",
+        "[polish, usability] Light small text below 4.5:1: chart axis labels #867a9b 3.85:1 (use inkMuted #685a82), stale AI value #877d96 3.6:1 (use #756a87), 'Unlimited' ok #146d71 on #d4d6e0 4.2:1 (use #0f5f63), Bench subtitle #847b94 3.9:1 (use inkMuted), days outside the month 2.4:1 light and 3.05:1 dark (use #8d829f in light).",
+        "[polish] AI limit row under 10%: the meter is bad but the value is warn because behind pace recolours it; bad should win.",
+        "[ease of use] mountPanel (app.js): move focus as PANELS.md says, Sound to its slider and CPU, Memory and AI usage to their title; today focus stays on the capsule and arrows do not move the slider.",
+        "[ease of use] Overview card click handler (app.js): set pinned = false after closePanel; today hover no longer opens readings after choosing a Workspace in the Overview until you click empty space.",
+        "[usability] Hit areas: Workspace slots are 26 × 26 and readings 26 high in a 34 px island; add ::after { content: ''; position: absolute; inset: -4px -1px } so the whole island height is clickable.",
+        "[cleanliness] The round pill at the start of the first island looks like a slot but is not a button and has no label; make it the Overview trigger or drop its round backing.",
+        "[cohesiveness] Battery panel: take the header icon and gauge from the state (ok when charging or full, bad when low) and keep the accent for the 'On battery' history bars; today the icon is always ok and the gauge is the main accent.",
+        "[polish] Pace marker at 100%: clamp with left: clamp(1px, var(--pace), calc(100% - 3px)) so it stays inside the rounded track.",
+        "[polish] Display awake note: text-wrap: balance or a non-breaking space so 'min' does not sit alone on a second line.",
+        "[polish] Side edges in light: raise the island's outer line from 0.5 px at 16% to 1 px at 12% of ink, since rails have no shadow and the Petal wallpaper is nearly the island's colour.",
+        "[polish] Layout notice 'in the bar' on an external display: replace only the Workspace numbers, not the whole first island with the front app and AI usage.",
+        "[palettes] Nitpick: ok against warn is 9 to 11 for deutan eyes in all six dark palettes; warn #f2b23c raises it to about 13.",
+        "Nitpick: at 390 px the AI hero name wraps to two lines beside '58% left'; let the percentage drop below the name under 360 px."
+      ],
+      "wording": [
+        "Battery panel: title 'Battery' with subtitle 'Battery'",
+        "AI 429: 'Claude has limited usage checks. Nimble will try again in 12 minutes.' where PANELS.md has 'Claude is limiting usage checks, so Nimble is waiting.' and 'Next check at 10:52.'",
+        "AI not configured: 'Add accounts to check in AI usage settings.' where PANELS.md has 'Add accounts to check on the Workspace bar page.'",
+        "AI signed out: 'Run claude and sign in again.' where PANELS.md has 'Sign in with Claude Code to check limits.'",
+        "The AI legend shows 'Behind pace' when no limit is behind pace"
+      ]
+    }
+  ],
+  "page": {
+    "scores": null,
+    "note": "Page chrome and sample data, not scored against the theme.",
+    "fixes": [
+      "At 390 px the live desktop is drawn at half size (6.5 px text) and scrolls 398 px past its right edge into an empty frame; give .fit an inner wrapper sized to W × scale.",
+      "Dragging the slider changes the panel's value but not the bar's '45%'.",
+      "The mute button keeps the label and tooltip 'Mute' after it is pressed.",
+      "Bench 'Problems' shows '5 / 5' with '2 problems'.",
+      "The cup's steam animates at rest; this is the app's shipped behaviour."
+    ]
+  },
+  "summary": "Orchid is visually at ship quality: separate islands on every edge of both displays, all 56 panel placements on screen and correctly anchored, working hover, pin, Esc, calendar and Reduce motion, and the three round-3 nitpicks fixed. Usability and ease of use are capped at 7 because the states sheet omits several PANELS.md items; they would be 9 once those are added. The palettes are curated and pass contrast, but Marigold's lead colour equals warning, Eucalyptus's terracotta is too close to warning, and bad reads as ink for protan eyes in light."
+}
