@@ -463,21 +463,21 @@
     "Marigold": {
       "dark": {
         "surface": "rgb(39 29 23 / 90%)",
-        "segment": "rgb(251 220 149 / 14%)",
-        "segmentHigh": "rgb(251 220 149 / 24%)",
+        "segment": "rgb(251 226 166 / 14%)",
+        "segmentHigh": "rgb(251 226 166 / 24%)",
         "panel": "#2a1f19",
         "ink": "#f9ecdc",
         "inkMuted": "#c2ab95",
-        "accent": "#fbdc95",
+        "accent": "#fbe2a6",
         "accent2": "#e2a6df",
         "accent3": "#9fcfcf",
         "onAccent": "#2a1a0c",
         "ok": "#9eefa3",
-        "warn": "#de9d16",
+        "warn": "#d49824",
         "bad": "#ff6c8b",
         "line": "rgb(249 236 220 / 11%)",
         "track": "rgb(249 236 220 / 13%)",
-        "fill": "rgb(251 220 149 / 9%)",
+        "fill": "rgb(251 226 166 / 9%)",
         "pace": "#f9ecdc"
       },
       "light": {
