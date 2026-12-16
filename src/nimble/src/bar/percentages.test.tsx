@@ -30,7 +30,7 @@ const PLACES: [string, BarShape["side"], boolean][] = [
 function barState(look: Partial<StoredPreset>, side: BarShape["side"], narrow: boolean, showPercentages?: boolean): BarState {
   const shape: BarShape = {
     side, length: "floating", thickness: 30, margin: 8, radius: 10, align: "centre", finish: "plain",
-    start: ["frontApp", "ai"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "clock"],
+    start: ["frontApp", "ai"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "network", "bluetooth", "clock"],
   };
   return {
     revision: 1, platform: "macos", panel: null,
@@ -59,6 +59,19 @@ const READINGS: [RegExp, string][] = [
   [/^AI usage: Claude: 64% left/, "ring"],
 ];
 
+const CONNECTIONS: [RegExp, string][] = [
+  [/^Network: /, "network"],
+  [/^Bluetooth: /, "bluetooth"],
+];
+
+function expectConnectionIcons(bar: HTMLElement, stateIcons: boolean) {
+  for (const [name, glyph] of CONNECTIONS) {
+    const widget = within(bar).getByRole("button", { name });
+    expect(widget.querySelector(`.bar-state-icon.bar-glyph-${glyph}`) !== null).toBe(stateIcons);
+    expect(widget.querySelector(`.bar-device-icon.bar-${glyph}-icon`) === null).toBe(stateIcons);
+  }
+}
+
 describe("percentages in the bar", () => {
   describe.each(THEMES)("under %s", (_, look) => {
     it.each(PLACES)("hidden, draws state icons with the values in their labels and tooltips %s", (_place, side, narrow) => {
@@ -70,6 +83,7 @@ describe("percentages in the bar", () => {
         expect(reading.title).toMatch(/\d%/);
         expect(reading).toHaveTextContent("");
       }
+      expectConnectionIcons(bar, true);
       expect(within(bar).getByRole("button", { name: /^Clock: 9:41/ })).toHaveTextContent(/9:?41/);
     });
 
@@ -78,6 +92,7 @@ describe("percentages in the bar", () => {
         const bar = draw(barState(look, side, narrow, choice));
         const battery = within(bar).getByRole("button", { name: /^Battery: 82%/ });
         expect(battery.textContent).toBe(look.skin === "halo" ? "" : "82%");
+        expectConnectionIcons(bar, look.skin === "halo");
         cleanup();
       }
     });
@@ -104,6 +119,7 @@ describe("percentages in the bar", () => {
         expect(reading.querySelector(".bar-state-icon") === null).toBe(shown);
         expect(reading.textContent!.includes("%")).toBe(shown);
       }
+      expectConnectionIcons(bar, !shown);
     }
   });
 

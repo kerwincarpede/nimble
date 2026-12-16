@@ -247,16 +247,21 @@ fn connect(id: String) -> bool {
     if started != Some(true) {
         return false;
     }
-    let connected = answered.recv_timeout(CONNECTS_WITHIN).unwrap_or_else(|_| {
-        let connected = on_main(STARTS_WITHIN, move |_| connected_or_cancelled(attempt));
-        if connected == Some(false) {
-            let _ = answered.recv_timeout(CANCELS_WITHIN);
+    let (connected, has_answered) = match answered.recv_timeout(CONNECTS_WITHIN) {
+        Ok(connected) => (connected, true),
+        Err(_) => {
+            let connected = on_main(STARTS_WITHIN, move |_| connected_or_cancelled(attempt));
+            let cancelled =
+                connected == Some(false) && answered.recv_timeout(CANCELS_WITHIN).is_ok();
+            (connected.unwrap_or(false), cancelled)
         }
-        connected.unwrap_or(false)
-    });
-    on_main(STARTS_WITHIN, move |_| {
-        drop(ATTEMPTS.with_borrow_mut(|attempts| attempts.remove(&attempt)));
-    });
+    };
+    // IOBluetooth may not retain its target, so an attempt it never answered stays alive for a late call.
+    if has_answered {
+        on_main(STARTS_WITHIN, move |_| {
+            drop(ATTEMPTS.with_borrow_mut(|attempts| attempts.remove(&attempt)));
+        });
+    }
     connected
 }
 

@@ -150,10 +150,10 @@ export function BarFace({
         stacked={rail && !glyphs} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "network") {
-      return <NetworkWidget key={id} glyph={glyphs} expanded={panel?.id === id} onOpen={actions.network} />;
+      return <NetworkWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.network} />;
     }
     if (id === "bluetooth") {
-      return <BluetoothWidget key={id} glyph={glyphs} expanded={panel?.id === id} onOpen={actions.bluetooth} />;
+      return <BluetoothWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.bluetooth} />;
     }
     if (id === "frontApp") {
       return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail || glyphs} />;
