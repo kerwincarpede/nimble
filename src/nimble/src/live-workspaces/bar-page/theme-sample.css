@@ -51,3 +51,5 @@
   --sample-ink: #101218;
   --sample-inverse: #fff;
 }
+.bp-sample-split { position: relative; display: block; }
+.bp-sample-split > .bp-sample + .bp-sample { position: absolute; inset: 0; clip-path: inset(0 0 0 50%); }

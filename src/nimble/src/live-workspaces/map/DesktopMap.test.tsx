@@ -73,7 +73,7 @@ describe("DesktopMap", () => {
   });
 
   it("draws each display's own bar where it sits", () => {
-    const { container } = render(map({ bar: barStatus(applyBarRequest(setup, { display: { id: "2", preset: "ember", position: "bottom" } })) }));
+    const { container } = render(map({ bar: barStatus(applyBarRequest(setup, { display: { id: "2", position: "bottom" } })) }));
     const [builtIn, dell] = container.querySelectorAll(".dd");
     expect(builtIn.querySelector("main.workspace-bar")).toHaveClass("bar-capsules");
     expect(builtIn.querySelector(".bar-mini-notch")).toBeInTheDocument();

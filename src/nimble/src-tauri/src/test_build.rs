@@ -6,12 +6,6 @@ pub fn separate<R: tauri::Runtime>(context: &mut tauri::Context<R>) {
     context.package_info_mut().name = NAME.into();
 }
 
-/// `current`, the text of settings.toml, with the theme and position that
-/// draw `layout` chosen for `display` and the AI usage widget on, as the
-/// bar's settings page would save them.
-/// After its first launch Nimble moves its settings under `[settings]`
-/// (`version = 2`), so this edits whichever shape the file has and keeps
-/// everything else, which is what both the base and the branch build read.
 pub fn bar_layout_settings(current: &str, display: &str, layout: &str) -> Result<String, String> {
     use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, value};
 
@@ -37,7 +31,7 @@ pub fn bar_layout_settings(current: &str, display: &str, layout: &str) -> Result
         })
         .as_table_mut()
         .ok_or("bar.displays is not a table.")?;
-    let (preset, position) = match layout {
+    let (theme, position) = match layout {
         "capsules" => ("monolith", "top"),
         "full" => ("ember", "top"),
         "bottom" => ("monolith", "bottom"),
@@ -51,12 +45,17 @@ pub fn bar_layout_settings(current: &str, display: &str, layout: &str) -> Result
     let mut widgets = Array::new();
     widgets.push(ai);
     let mut shows = InlineTable::new();
-    shows.insert(preset, widgets.into());
+    shows.insert(theme, widgets.into());
     let mut choice = Table::new();
-    choice.insert("preset", value(preset));
+    choice.insert("preset", value(theme));
     choice.insert("position", value(position));
     choice.insert("shows", value(shows));
     displays.insert(display, Item::Table(choice));
+    bar.entry("theme")
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+        .ok_or("bar.theme is not a table.")?
+        .insert("id", value(theme));
     Ok(document.to_string())
 }
 
@@ -151,7 +150,7 @@ mod probe {
                     crate::bar::probe_primary_label(app).ok_or("No Workspace bar is open.")?;
                 bar_point(app, &label, ".bar-device-clock")
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             "barPoint" => {
                 let text = |key: &str| {
                     value
@@ -331,7 +330,7 @@ mod probe {
         serde_json::from_str(&result).map_err(|error| error.to_string())
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     fn bar_point(app: &AppHandle, label: &str, selector: &str) -> Result<Value, String> {
         let bar = app
             .get_webview_window(label)

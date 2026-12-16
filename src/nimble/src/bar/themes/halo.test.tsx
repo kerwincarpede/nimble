@@ -16,7 +16,7 @@ import { SampleReadings } from "../SampleReadings";
 import type { SystemReading } from "../system/api";
 import { SystemReadings } from "../system/SystemWidget";
 import palettes from "./palettes.json";
-import { focusDefault, THEMES, themeTokens, themeTokensWith } from "./themes";
+import { THEMES, themeTokens, themeTokensWith } from "./themes";
 
 afterEach(cleanup);
 
@@ -209,7 +209,7 @@ describe("Halo", () => {
     expect(presetStyle(halo().display.preset).data["data-skin"]).toBe("halo");
   });
 
-  it("lists five more palettes with a gradient pair and a focus opacity for dark and light", () => {
+  it("lists five more palettes, each with a gradient pair", () => {
     expect(Object.keys(palettes.halo)).toEqual(["Orchid", "Dusk", "Frost", "Moss", "Graphite"]);
     for (const palette of Object.values(palettes.halo)) {
       for (const mode of ["dark", "light"] as const) {
@@ -217,9 +217,5 @@ describe("Halo", () => {
         expect(palette[mode].accent2).toMatch(/^#[0-9a-f]{6}$/);
       }
     }
-    expect(focusDefault("halo", null, "dark")).toBe(50);
-    expect(focusDefault("halo", null, "light")).toBe(75);
-    expect(focusDefault("halo", palettes.halo.Frost, "light")).toBe(80);
-    expect(focusDefault("ember", null, "light")).toBe(55);
   });
 });

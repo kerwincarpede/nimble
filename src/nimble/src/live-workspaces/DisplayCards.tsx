@@ -2,7 +2,7 @@ import { Switch } from "../app/controls";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { BarMiniature } from "./bar-page/BarMiniature";
-import { CAPSULE_NAME, choiceText, KIND, listed, presetName } from "./bar-page/words";
+import { CAPSULE_NAME, listed, placeText, themeText } from "./bar-page/words";
 import type { ManagementStatus, NamedWorkspace, WorkspaceLayout } from "./api";
 import GapDiagram from "./GapDiagram";
 import LayoutPicker from "./LayoutPicker";
@@ -111,7 +111,7 @@ export function DisplayBarCard({ display, bar, flash, onOpen }: {
   const status = bar.status;
   const settings = status?.displays.find((entry) => entry.id === display.id);
   const glow = flash > 0 && <i key={flash} className="wp-flash" aria-hidden="true" />;
-  const open = <div><button type="button" className="btn" onClick={() => onOpen({ kind: "bar", display: display.id })}>Open Workspace bar</button></div>;
+  const open = <div><button type="button" className="btn" onClick={() => onOpen({ kind: "themes", display: display.id })}>Open Themes</button></div>;
   if (status && !status.enabled) return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3}>
       {glow}
@@ -126,19 +126,16 @@ export function DisplayBarCard({ display, bar, flash, onOpen }: {
     </Card>
   );
   const many = status.displays.length > 1;
-  const kind = KIND[settings.kind];
-  const name = presetName(status.presets, settings.using.preset);
-  const fallback = presetName(status.presets, settings.defaultChoice.preset);
   const shows = settings.whatShows.filter((row) => row.enabled && status.capsules.includes(row.id)).map((row) => CAPSULE_NAME[row.id]);
   return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3} className="wp-display-bar">
       {glow}
       <div className="bp-summary">
         <span className="bp-thumb"><BarMiniature size={settings.size} bars={settings.bars} crop /></span>
-        <p><b>{name}</b>{choiceText(settings, status.presets, many).slice(name.length)}
-          <small>{settings.using.explicit ? `Only this display. Other ${kind.many} use ${fallback}.` : `The default for ${kind.many}.`}</small></p>
+        <p><b>{themeText(status)}</b>
+          <small>{placeText(settings, many)}{settings.whatShowsDiffers ? " · its own widgets" : ""}</small></p>
       </div>
-      <p className="ws-muted">{shows.length ? `Shows ${listed(shows)}.` : "Shows no capsules."}</p>
+      <p className="ws-muted">{shows.length ? `Shows ${listed(shows)}.` : "Shows no widgets."}</p>
       {open}
     </Card>
   );

@@ -1603,7 +1603,7 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
             return Err("Window management is off.".into());
         }
         if id == PanelId::AiUsage && !ai_usage::shows_widget(&panel.display) {
-            return Err("Turn on the AI usage widget on the Workspace bar page first.".into());
+            return Err("Show the AI usage widget on the Themes page first.".into());
         }
         let rows = registry
             .workspaces

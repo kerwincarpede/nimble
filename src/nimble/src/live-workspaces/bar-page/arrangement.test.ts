@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { CapsuleId, CapsuleZone } from "../../bar/api";
-import { barStatus, ownerSetup, threeDisplaySetup } from "../../test/mockBarSettings";
-import { columnsOf, moved, neighbour, ordinal, zoneLabel, type Placed } from "./arrangement";
+import type { BarDisplayStatus, BarSide, CapsuleId, CapsuleZone, WhatShows } from "../../bar/api";
+import { columnsOf, moved, neighbour, ordinal, widgetsOf, zoneLabel } from "./arrangement";
 
 const ALL: CapsuleId[] = ["frontApp", "workspaces", "cpu", "memory", "ai", "battery", "volume", "clock"];
 const ZONES: CapsuleZone[] = ["start", "centre", "end"];
-const row = (id: CapsuleId, zone: CapsuleZone, zones: CapsuleZone[] = ZONES): Placed => ({ id, zone, zones, enabled: true });
-const ids = (list: Placed[]) => list.map(({ id, zone }) => `${id}:${zone}`);
+const row = (id: CapsuleId, zone: CapsuleZone, zones: CapsuleZone[] = ZONES): WhatShows => ({ id, zone, zones, enabled: true });
+const ids = (list: WhatShows[]) => list.map(({ id, zone }) => `${id}:${zone}`);
+const display = (whatShows: WhatShows[], zones: CapsuleZone[] | undefined = ZONES, side: BarSide = "top", aroundNotch: CapsuleId[] = []): BarDisplayStatus => ({
+  id: "1", name: "Studio", notched: false, main: true, builtIn: false, size: [1920, 1080], kind: "external", using: { position: side, side },
+  whatShows, whatShowsDiffers: false, zones, bars: [], previews: {}, notch: "automatic", atNotch: aroundNotch.length > 0, aroundNotch,
+});
 
 describe("a display's places", () => {
   it("names each place by where the bar sits", () => {
@@ -14,25 +17,24 @@ describe("a display's places", () => {
     expect(ZONES.map((zone) => zoneLabel(zone, "left"))).toEqual(["Top", "Middle", "Bottom"]);
   });
 
-  it("lists the places in bar order with the capsules this system draws, and only the sides beside the notch", () => {
-    const [studio, macbook] = barStatus(threeDisplaySetup()).displays;
-    expect(columnsOf(macbook, macbook.whatShows, ALL).map(({ label }) => label)).toEqual(["Left", "Right"]);
-    expect(columnsOf(macbook, macbook.whatShows, ALL.filter((id) => id !== "ai"))[0].rows.map(({ id }) => id)).toEqual(["frontApp"]);
-    expect(columnsOf(studio, studio.whatShows, ALL).map(({ label, axis }) => [label, axis])).toEqual([["Top", "down"], ["Middle", "down"], ["Bottom", "down"]]);
+  it("lists the display's places in bar order with the widgets given", () => {
+    const list = [row("frontApp", "start"), row("ai", "start"), row("clock", "end")];
+    const columns = columnsOf(display(list, ["start", "end"], "right"), list, ["frontApp", "clock"]);
+    expect(columns.map(({ label, rows }) => [label, ids(rows)])).toEqual([["Top", ["frontApp:start"]], ["Bottom", ["clock:end"]]]);
   });
 
-  it("keeps the places a status without zones reports", () => {
-    const hisense = barStatus(ownerSetup()).displays[1];
-    const old = { ...hisense, zones: undefined, whatShows: hisense.whatShows.map(({ id, enabled, zone }) => ({ id, enabled, zone })) };
-    expect(columnsOf(old, old.whatShows, ALL).map(({ zone }) => zone)).toEqual(ZONES);
-    expect(neighbour(columnsOf(old, old.whatShows, ALL), old.whatShows[0], -1)).toBeNull();
+  it("works out the places of a status without any", () => {
+    const list: WhatShows[] = [{ id: "frontApp", zone: "start", enabled: true }, { id: "clock", zone: "end", enabled: true }];
+    const columns = columnsOf({ ...display(list), zones: undefined }, list, ALL);
+    expect(columns.map(({ zone }) => zone)).toEqual(["start", "end"]);
+    expect(neighbour(columns, list[0], 1)).toBeNull();
   });
 });
 
-describe("moving a capsule", () => {
-  const list = [row("frontApp", "start"), row("workspaces", "centre", ["start", "centre", "end"]), row("cpu", "end"), row("clock", "end", ["start", "end"])];
+describe("moving a widget", () => {
+  const list = [row("frontApp", "start"), row("workspaces", "centre"), row("cpu", "end"), row("clock", "end", ["start", "end"])];
 
-  it("puts it before the capsule at that place's index, or last, and keeps the list place by place", () => {
+  it("puts it before the widget at that place's index, or last, and keeps the list place by place", () => {
     expect(ids(moved(list, "clock", "start", 0, ALL, ZONES))).toEqual(["clock:start", "frontApp:start", "workspaces:centre", "cpu:end"]);
     expect(ids(moved(list, "clock", "start", 9, ALL, ZONES))).toEqual(["frontApp:start", "clock:start", "workspaces:centre", "cpu:end"]);
     expect(ids(moved(list, "clock", "end", 0, ALL, ZONES))).toEqual(["frontApp:start", "workspaces:centre", "clock:end", "cpu:end"]);
@@ -40,10 +42,20 @@ describe("moving a capsule", () => {
   });
 
   it("finds the next place that takes it, skipping one that doesn't", () => {
-    const columns = columnsOf({ ...barStatus(ownerSetup()).displays[1], zones: ZONES, whatShows: list }, list, ALL);
+    const columns = columnsOf(display(list), list, ALL);
     expect(neighbour(columns, list[3], -1)?.zone).toBe("start");
     expect(neighbour(columns, list[0], -1)).toBeNull();
     expect(neighbour(columns, list[0], 1)?.zone).toBe("centre");
+  });
+
+  it("saves a new place only for a widget that changes place", () => {
+    const kept: WhatShows[] = [list[0], list[1], { ...list[2], saved: "centre" }, list[3]];
+    expect(widgetsOf(moved(kept, "cpu", "end", 1, ALL, ZONES))).toEqual([
+      { id: "frontApp", enabled: true }, { id: "workspaces", enabled: true }, { id: "clock", enabled: true }, { id: "cpu", enabled: true, zone: "centre" },
+    ]);
+    expect(widgetsOf(moved(kept, "clock", "start", 0, ALL, ZONES))).toEqual([
+      { id: "clock", enabled: true, zone: "start" }, { id: "frontApp", enabled: true }, { id: "workspaces", enabled: true }, { id: "cpu", enabled: true, zone: "centre" },
+    ]);
   });
 
   it("counts in words", () => {

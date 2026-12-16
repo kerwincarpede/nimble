@@ -256,10 +256,6 @@
         "onAccent": "#ffffff",
         "warn": "#955500",
         "bad": "#b80021"
-      },
-      "focus": {
-        "dark": 60,
-        "light": 70
       }
     },
     "Dusk": {
@@ -280,10 +276,6 @@
         "onAccent": "#ffffff",
         "warn": "#805900",
         "bad": "#b80021"
-      },
-      "focus": {
-        "dark": 55,
-        "light": 75
       }
     },
     "Frost": {
@@ -304,10 +296,6 @@
         "onAccent": "#ffffff",
         "warn": "#955500",
         "bad": "#d0304f"
-      },
-      "focus": {
-        "dark": 55,
-        "light": 80
       }
     },
     "Moss": {
@@ -328,10 +316,6 @@
         "onAccent": "#ffffff",
         "warn": "#955500",
         "bad": "#d0304f"
-      },
-      "focus": {
-        "dark": 50,
-        "light": 80
       }
     },
     "Graphite": {
@@ -352,10 +336,6 @@
         "onAccent": "#ffffff",
         "warn": "#955500",
         "bad": "#d0304f"
-      },
-      "focus": {
-        "dark": 60,
-        "light": 70
       }
     }
   }

@@ -39,12 +39,11 @@ export const rows: NamedWorkspace[] = workspaces.map(({ name, displayId }) => ({
   commands: [],
 }));
 
-/** Monolith at the top of the built-in display and Ember down the external one's right side. */
 export const barSettings: BarSettingsStatus = barStatus({
   ...ownerSetup(),
   displays: [
     { ...MACBOOK, id: "main", size: [1512, 945] },
-    { ...HISENSE, id: "external", size: [1920, 1080], origin: [1512, 0], own: { preset: "ember", position: "right" } },
+    { ...HISENSE, id: "external", size: [1920, 1080], origin: [1512, 0], position: "right" },
   ],
 });
 

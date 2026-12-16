@@ -23,7 +23,6 @@ import { growsIsland } from "./island";
 const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
 
 const WING_RADIUS = 11;
-const EMBER_NOTICE_CORNER = 6;
 
 /** The least tint that keeps a glass preset readable without native blur. */
 const READABLE_TINT = 0.82;
@@ -174,7 +173,7 @@ export function BarFace({
       );
     }
     if (id === "ai") {
-      // Only Monolith and Ember trade accounts for a +N cue; the original
+      // Only a shipped theme trades accounts for a +N cue; the original
       // themes keep every reading they always showed.
       return (
         <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={glyphs}
@@ -265,6 +264,7 @@ export function BarFace({
       />
     </div>
   ) : null;
+  const themeNotice = themeOf(look.data["data-skin"])?.bar.notice;
   const layoutChange = <>
     <LayoutAnnouncement notice={notice.shown} />
     {notice.shown && <LayoutNoticeCard
@@ -274,8 +274,8 @@ export function BarFace({
       speed={preset.speed}
       camera={notched ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
       blackCentre={!capsuleLayout || preset.sleeve === "black"}
-      corner={centreWing ? WING_RADIUS : look.data["data-skin"] === "ember" ? EMBER_NOTICE_CORNER : preset.sleeveR}
-      flare={centreWing ? WING_RADIUS : look.data["data-skin"] === "ember" ? 0 : preset.flare}
+      corner={centreWing ? WING_RADIUS : themeNotice?.corner ?? preset.sleeveR}
+      flare={centreWing ? WING_RADIUS : themeNotice?.flare ?? preset.flare}
       fullBar={display.layout === "full"}
     />}
   </>;
@@ -316,20 +316,12 @@ export function BarFace({
     );
     // At the top of a notched display each end keeps clear of the camera.
     const atCamera = notched && shape.side === "top";
-    // Monolith wraps the camera in its obsidian sleeve, the Workspaces split
-    // either side of it, as Nimble's notch does.
-    const skin = look.data["data-skin"];
+    const atNotch = themeOf(look.data["data-skin"])?.bar.notch;
     const island = growsIsland(display);
-    const monolith = skin === "monolith";
     const shown = [...shape.start, ...shape.centre, ...shape.end].includes("workspaces");
-    const sleeve = atCamera && monolith && shown && workspaceContent;
-    // Away from the top of a notched display, Monolith's Workspaces sit in
-    // its own tab round the camera, a window of their own.
-    const tabbed = monolith && display.notchHeight > 0 && shape.side !== "top";
-    // Ember breaks its Workspace segment round the camera, and Halo its
-    // Workspaces: half at the end of the left zone, half at the start of the
-    // right.
-    const broken = atCamera && (skin === "ember" || skin === "halo") && shown;
+    const sleeve = atCamera && atNotch === "sleeve" && shown && workspaceContent;
+    const tabbed = atNotch === "sleeve" && display.notchHeight > 0 && shape.side !== "top";
+    const broken = atCamera && atNotch === "split" && shown;
     const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
     const zones = withCup(broken ? {
       start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],

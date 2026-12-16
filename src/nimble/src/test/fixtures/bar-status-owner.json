@@ -11,6 +11,10 @@
   ],
   "displays": [
     {
+      "aroundNotch": [
+        "workspaces"
+      ],
+      "atNotch": true,
       "bars": [
         {
           "display": {
@@ -138,20 +142,12 @@
         }
       ],
       "builtIn": true,
-      "defaultChoice": {
-        "position": "top",
-        "preset": "monolith"
-      },
-      "drawnNotch": false,
       "id": "37D8832A-2D66-02CA-B9F7-8F30A301B230",
       "kind": "notched",
       "main": true,
       "name": "Built-in Retina Display",
+      "notch": "automatic",
       "notched": true,
-      "own": {
-        "position": "top",
-        "preset": "monolith"
-      },
       "previews": {
         "ember": [
           {
@@ -537,9 +533,7 @@
         982.0
       ],
       "using": {
-        "explicit": true,
         "position": "top",
-        "preset": "monolith",
         "side": "top"
       },
       "whatShows": [
@@ -623,6 +617,8 @@
       ]
     },
     {
+      "aroundNotch": [],
+      "atNotch": false,
       "bars": [
         {
           "display": {
@@ -751,15 +747,11 @@
         }
       ],
       "builtIn": false,
-      "defaultChoice": {
-        "position": "top",
-        "preset": "monolith"
-      },
-      "drawnNotch": false,
       "id": "151BBE7A-68EF-486A-B31D-04D4DAAE1B2E",
       "kind": "external",
       "main": false,
       "name": "HISENSE",
+      "notch": "automatic",
       "notched": false,
       "previews": {
         "ember": [
@@ -1149,9 +1141,7 @@
         2160.0
       ],
       "using": {
-        "explicit": false,
         "position": "top",
-        "preset": "monolith",
         "side": "top"
       },
       "whatShows": [
@@ -1245,15 +1235,58 @@
     }
   ],
   "enabled": true,
-  "focusOpacity": {
-    "ember": 55,
-    "halo": 50,
-    "monolith": 90
-  },
-  "focusOpacityLight": {
-    "ember": 55,
-    "halo": 75,
-    "monolith": 90
+  "focus": {
+    "ember": {
+      "accent": {
+        "dark": "#f4a259",
+        "light": "#e48f3a"
+      },
+      "defaults": {
+        "blend": 0,
+        "color": "theme",
+        "mark": "frame",
+        "motion": "jump",
+        "opacity": 55,
+        "placement": "outside",
+        "roundness": 16,
+        "width": 2
+      },
+      "overrides": {}
+    },
+    "halo": {
+      "accent": {
+        "dark": "#33ccff",
+        "light": "#087aad"
+      },
+      "defaults": {
+        "blend": 0,
+        "color": "theme",
+        "mark": "frame",
+        "motion": "jump",
+        "opacity": 60,
+        "placement": "outside",
+        "roundness": 16,
+        "width": 2
+      },
+      "overrides": {}
+    },
+    "monolith": {
+      "accent": {
+        "dark": "#ecedef",
+        "light": "#0e1014"
+      },
+      "defaults": {
+        "blend": 0,
+        "color": "theme",
+        "mark": "frame",
+        "motion": "jump",
+        "opacity": 90,
+        "placement": "outside",
+        "roundness": 16,
+        "width": 2
+      },
+      "overrides": {}
+    }
   },
   "kept": [],
   "layoutNotice": {
@@ -1262,12 +1295,7 @@
     "style": "drop"
   },
   "menuBarAutoHide": true,
-  "palettes": {
-    "ember": "",
-    "focus": "",
-    "halo": "",
-    "monolith": ""
-  },
+  "palettes": {},
   "presetProblems": [],
   "presets": [
     {
@@ -1309,7 +1337,12 @@
         "right",
         "outer"
       ],
-      "source": "shipped"
+      "source": "shipped",
+      "zones": [
+        "start",
+        "centre",
+        "end"
+      ]
     },
     {
       "blurb": "Warm slanted segments",
@@ -1350,7 +1383,12 @@
         "right",
         "outer"
       ],
-      "source": "shipped"
+      "source": "shipped",
+      "zones": [
+        "start",
+        "centre",
+        "end"
+      ]
     },
     {
       "blurb": "A centred island of icons",
@@ -1391,8 +1429,14 @@
         "right",
         "outer"
       ],
-      "source": "shipped"
+      "source": "shipped",
+      "zones": [
+        "start",
+        "centre",
+        "end"
+      ]
     }
   ],
+  "theme": "monolith",
   "topOnly": false
 }

@@ -5,6 +5,7 @@ import { replaceText } from "../test/replaceText";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import { ToastProvider } from "../app/toasts";
+import { mockBarSettings, ownerSetup } from "../test/mockBarSettings";
 import { mockCommands } from "../test/mockCommands";
 import { mockWorkspaceConfig } from "../test/mockWorkspaceConfig";
 import { APP_ID_HELP } from "../workspace/apps";
@@ -33,6 +34,7 @@ function backend(workspaces: NamedWorkspace[] = [], overrides: Partial<Workspace
   });
   const config = mockWorkspaceConfig({ workspaces: { ...initial, workspaces, ...overrides }, onEdit: edits });
   const calls = mockCommands({
+    bar_settings: mockBarSettings(ownerSetup()).handler,
     live_workspace_request: async (args) => {
       if (args.request.kind === "edit") await pendingEdit;
       return config.workspaces(args);
@@ -173,15 +175,15 @@ describe("Workspaces", () => {
     expect(await screen.findByRole("button", { name: "App rules, 1 rule matches nothing" })).toBeVisible();
   });
 
-  it("says Saving… while a focus highlight change is written, then Saved", async () => {
+  it("says Saving… while a window focus change is written, then Saved", async () => {
     const user = userEvent.setup();
     let finish = () => {};
     const written = new Promise<void>((resolve) => { finish = resolve; });
     backend([first], {}, undefined, [], written);
     render(<WorkspacesPage />);
-    await user.click((await menu()).getByRole("button", { name: /^Focus highlight/ }));
+    await user.click((await menu()).getByRole("button", { name: /^Themes/ }));
     expect(screen.getByText("Saved")).toBeVisible();
-    await user.click(screen.getByRole("switch", { name: "Highlight the focused window" }));
+    await user.click(await screen.findByRole("switch", { name: "Window focus" }));
     expect(await screen.findByText("Saving…")).toBeVisible();
     finish();
     expect(await screen.findByText("Saved")).toBeVisible();

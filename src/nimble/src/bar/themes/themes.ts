@@ -4,7 +4,6 @@
  * prototype in docs/design/workspace-bar-themes (`gemini-monolith`,
  * `opus-ember`, `halo/v2`) and its Spec section.
  */
-export type ThemeId = "monolith" | "ember" | "halo";
 export type Appearance = "light" | "dark";
 
 export interface ThemePalette {
@@ -40,8 +39,7 @@ export interface ThemePalette {
 
 export interface ThemeWallpaper { id: string; name: string; appearance: Appearance; description: string }
 
-export interface Theme {
-  id: ThemeId;
+interface ThemeDefinition {
   name: string;
   font: string;
   palettes: Record<Appearance, ThemePalette>;
@@ -49,10 +47,14 @@ export interface Theme {
    * radius on each edge come from the backend's bar shape, so they have one
    * source. */
   panel: { radius: number; blur: number };
-  /** How strongly the focus highlight draws in the theme's accent unless the
-   * user chose, from 0 to 100, with its own value on light when it differs.
-   * The backend's palettes.rs keeps the same defaults. */
-  focus: { opacity: number; light?: number };
+  sample: { body: "groups" | "segments" | "island"; markerRadius: number };
+  bar: {
+    body: "capsules" | "surface";
+    notch: "sleeve" | "split";
+    notice?: { corner: number; flare: number };
+    chartHead: boolean;
+    usage: "banner" | "hero";
+  };
   wallpapers: ThemeWallpaper[];
   /** "hover" draws each reading as an icon whose shape shows its state, the
    * value in its label and panel; "text" shows the value in the bar. */
@@ -61,9 +63,8 @@ export interface Theme {
   workspaceMarker?: "stretch";
 }
 
-export const THEMES: Record<ThemeId, Theme> = {
+const DEFINITIONS = {
   monolith: {
-    id: "monolith",
     name: "Monolith",
     font: '"Geist Variable", system-ui, sans-serif',
     palettes: {
@@ -81,7 +82,8 @@ export const THEMES: Record<ThemeId, Theme> = {
       },
     },
     panel: { radius: 10, blur: 28 },
-    focus: { opacity: 90 },
+    sample: { body: "groups", markerRadius: 6 },
+    bar: { body: "capsules", notch: "sleeve", chartHead: true, usage: "banner" },
     wallpapers: [
       { id: "monolith-obsidian", name: "Obsidian Monolith", appearance: "dark", description: "Raking silver-grey light planes over deep slate obsidian." },
       { id: "monolith-limestone", name: "Limestone Gallery", appearance: "light", description: "Sculpted limestone planes with cast gallery shadows." },
@@ -89,7 +91,6 @@ export const THEMES: Record<ThemeId, Theme> = {
     capsuleValues: "text",
   },
   ember: {
-    id: "ember",
     name: "Ember",
     // JetBrains Mono is not bundled, so Ember uses the bundled Geist Mono (D1).
     font: '"Geist Mono Variable", ui-monospace, monospace',
@@ -108,7 +109,8 @@ export const THEMES: Record<ThemeId, Theme> = {
       },
     },
     panel: { radius: 6, blur: 0 },
-    focus: { opacity: 55 },
+    sample: { body: "segments", markerRadius: 3 },
+    bar: { body: "surface", notch: "split", notice: { corner: 6, flare: 0 }, chartHead: false, usage: "hero" },
     wallpapers: [
       { id: "ember-dusk", name: "Dusk", appearance: "dark", description: "Dunes at dusk on the same slant as the segments." },
       { id: "ember-noon", name: "Noon", appearance: "light", description: "Sunlit dunes in sandstone and cream." },
@@ -116,7 +118,6 @@ export const THEMES: Record<ThemeId, Theme> = {
     capsuleValues: "text",
   },
   halo: {
-    id: "halo",
     name: "Halo",
     font: '"Geist Variable", system-ui, sans-serif',
     palettes: {
@@ -134,7 +135,8 @@ export const THEMES: Record<ThemeId, Theme> = {
       },
     },
     panel: { radius: 11, blur: 20 },
-    focus: { opacity: 50, light: 75 },
+    sample: { body: "island", markerRadius: 9 },
+    bar: { body: "surface", notch: "split", chartHead: false, usage: "banner" },
     wallpapers: [
       { id: "halo-rimlight", name: "Rimlight", appearance: "dark", description: "Two palette glows on a near-black base, crossed by a 135° light streak." },
       { id: "halo-frost", name: "Frost", appearance: "light", description: "The same glows and streak on a cool paper base." },
@@ -142,7 +144,12 @@ export const THEMES: Record<ThemeId, Theme> = {
     capsuleValues: "hover",
     workspaceMarker: "stretch",
   },
-};
+} satisfies Record<string, ThemeDefinition>;
+
+export type ThemeId = keyof typeof DEFINITIONS;
+export interface Theme extends ThemeDefinition { id: ThemeId }
+
+export const THEMES = Object.fromEntries(Object.entries(DEFINITIONS).map(([id, definition]) => [id, { id, ...definition }])) as Record<ThemeId, Theme>;
 
 export function themeOf(skin: unknown): Theme | null {
   return typeof skin === "string" && Object.prototype.hasOwnProperty.call(THEMES, skin) ? THEMES[skin as ThemeId] : null;
@@ -232,11 +239,4 @@ export function themeTokensWith(id: ThemeId, overrides: ThemeOverrides): ThemeTo
   const tokens = Object.freeze({ ...themeTokens(id), ...values }) as ThemeTokens;
   overridden.set(key, tokens);
   return tokens;
-}
-
-type PaletteFocus = { focus?: { dark: number; light: number } };
-
-export function focusDefault(id: ThemeId, palette: PaletteFocus | null | undefined, appearance: Appearance): number {
-  const own = THEMES[id].focus;
-  return palette?.focus?.[appearance] ?? (appearance === "light" ? own.light ?? own.opacity : own.opacity);
 }

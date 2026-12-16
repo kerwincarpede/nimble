@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { Switch } from "../../app/controls";
-import type { BarPreview, BarSettingsStatus } from "../../bar/api";
+import type { BarPreview, BarSettingsStatus, FocusStyle } from "../../bar/api";
+import { markColor, markOffset, type ThemeAccent } from "../../focus/highlight";
+import "../../focus/focus.css";
 import { BarMiniature } from "../bar-page/BarMiniature";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { compositorSilent, gnomeExtensionOff } from "../managementState";
@@ -33,6 +35,7 @@ export interface DesktopMapProps {
   fitPage?: boolean;
   /** The most pixels tall the tallest display may be drawn. */
   tallest?: number;
+  focus?: { look: FocusStyle; accent: ThemeAccent } | null;
 }
 
 const DEFAULT_ROOM = { board: 900, page: 700, limit: Infinity };
@@ -44,7 +47,22 @@ const percent = ({ x, y, width, height }: Rect, size: Size): Rect =>
 type Display = ManagementStatus["displays"][number];
 type Shown = { row: NamedWorkspace; index: number; at: ReturnType<typeof displayState> };
 
-function Windows({ display, area, showing, live, focused, paused, status, rows, tiling }: {
+const inside = ({ x, y, width, height }: Rect, room: number): CSSProperties => ({
+  left: `calc(${x}% + ${room}px)`, top: `calc(${y}% + ${room}px)`, width: `calc(${width}% - ${room * 2}px)`, height: `calc(${height}% - ${room * 2}px)`,
+});
+
+function drawnLook(look: FocusStyle): FocusStyle & { roundness: number } {
+  return { ...look, width: 1 + look.width * .45, roundness: look.roundness === "auto" ? 4 : look.roundness * .3 };
+}
+
+function ThemeFocusMark({ frame, look, accent, desk }: { frame: Rect; look: ReturnType<typeof drawnLook>; accent: ThemeAccent; desk: string | null }) {
+  return <span className={`hl-mark hl-${look.mark}`} data-testid="map-focus" aria-hidden="true" style={{
+    ...place(frame), "--hl-color": markColor(look.color, accent, desk), "--hl-w": `${look.width}px`, "--hl-r": `${look.roundness + markOffset(look)}px`,
+    "--hl-o": look.opacity / 100, "--hl-blend": look.blend / 100,
+  } as CSSProperties} />;
+}
+
+function Windows({ display, area, showing, live, focused, paused, status, rows, tiling, focus }: {
   display: Display;
   area: Size;
   showing: Shown | undefined;
@@ -54,22 +72,35 @@ function Windows({ display, area, showing, live, focused, paused, status, rows, 
   status: ManagementStatus;
   rows: NamedWorkspace[];
   tiling: TilingSettings | null;
+  focus: DesktopMapProps["focus"];
 }) {
   const known = allDisplays(status.displays, status.knownDisplays);
   const state = live ? showing?.at.state : undefined;
   const { layout: saved, zones } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, known);
   const layout = state?.activeLayout ?? saved;
-  const apps = live ? state?.apps ?? (showing ? [] : undefined) : undefined;
+  const open = live ? state?.apps ?? (showing ? [] : undefined) : undefined;
+  const sample = focus !== undefined && !open?.length;
+  const apps = sample ? undefined : open;
   const size = displaySize(display);
   const count = apps?.length ?? (size.height > size.width || display.builtIn ? 2 : 3);
-  const drawn = (key: string, frame: Rect, app: string | undefined, extra: number, front: boolean) => (
-    <span key={key} className={`dd-win${front && focused ? ` focus${paused ? " paused" : ""}` : ""}`} style={place(frame)}>
-      {apps && <span className="dd-app">{app || "Window"}{extra > 0 ? ` +${extra}` : ""}</span>}
-    </span>
-  );
+  const look = focus ? drawnLook(focus.look) : null;
+  const desk = showing ? String(plateStyle(showing.row.color, showing.index).background) : null;
+  const drawn = (key: string, frame: Rect, app: string | undefined, extra: number, front: boolean) => {
+    const marked = front && look && focus;
+    const room = marked ? markOffset(look) : 0;
+    return (
+      <Fragment key={key}>
+        <span className={`dd-win${front && focused && focus === undefined ? ` focus${paused ? " paused" : ""}` : ""}`}
+          style={marked ? { ...inside(frame, room), borderRadius: look.roundness } : place(frame)}>
+          {apps && <span className="dd-app">{app || "Window"}{extra > 0 ? ` +${extra}` : ""}</span>}
+        </span>
+        {marked && <ThemeFocusMark frame={frame} look={look} accent={focus.accent} desk={desk} />}
+      </Fragment>
+    );
+  };
   if (layout === "zones") {
     const frames = mapZones(zones, display, tiling, known);
-    const occupants = state?.zoneWindows;
+    const occupants = sample ? undefined : state?.zoneWindows;
     return frames.map(({ id, frame }, index) => {
       const here = occupants?.filter(({ zone }) => zone === id);
       const held = here ? here.length : Number(count > index) + (index === 0 ? Math.max(0, count - frames.length) : 0);
@@ -120,7 +151,7 @@ function Bar({ display, on, bare, bars, magnify, onOpen }: {
 }
 
 export default function DesktopMap({
-  status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove, labels, shelf = true, bareWhenOff = false, fitPage = true, tallest = Infinity,
+  status, rows, tiling, selected, workspace = null, bar, away: remembered = [], showAway = false, onShowAway, onOpen, onMove, labels, shelf = true, bareWhenOff = false, fitPage = true, tallest = Infinity, focus,
 }: DesktopMapProps) {
   const away = showAway ? remembered : [];
   const board = useRef<HTMLElement>(null);
@@ -208,7 +239,7 @@ export default function DesktopMap({
   };
   const spare = Math.max(0, each * sizes.length - widths.reduce((sum, width) => sum + width, 0)) / Math.max(1, sizes.length);
   const frame = (index: number): CSSProperties => ({ maxWidth: Math.floor(widths[index] + spare) });
-  const mark = (id: string) => `${many ? (id === selected ? " on" : " dim") : ""}${over === id ? " drop" : ""}`;
+  const mark = (id: string) => `${many && selected !== null ? (id === selected ? " on" : focus === undefined ? " dim" : "") : ""}${over === id ? " drop" : ""}`;
 
   return (
     <section ref={board} className={`dk-board${remembered.length > 0 && onShowAway ? " has-tools" : ""}`} aria-label="Your displays">
@@ -243,7 +274,7 @@ export default function DesktopMap({
                       x: free.x * 100 / size.width, y: free.y * 100 / size.height, width: free.width * 100 / size.width, height: free.height * 100 / size.height,
                     })}>
                       <Windows display={display} area={free} showing={showing} live={live} status={status} rows={rows} tiling={tiling}
-                        focused={display === focusDisplay && showing === active} paused={!!status.paused} />
+                        focused={display === focusDisplay && showing === active} paused={!!status.paused} focus={focus} />
                     </div>
                   </div>
                 </div>

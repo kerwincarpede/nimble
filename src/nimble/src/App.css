@@ -125,6 +125,8 @@
   --d2: 180ms;
   --d3: 260ms;
   color-scheme: light;
+  --light-only: initial;
+  --dark-only: ;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -213,6 +215,8 @@
     --ty-menu: #9aa7a7;
     --ty-workspace: #dd9dbf;
     color-scheme: dark;
+    --light-only: ;
+    --dark-only: initial;
   }
 }
 
@@ -301,6 +305,8 @@
   --ty-menu: #9aa7a7;
   --ty-workspace: #dd9dbf;
   color-scheme: dark;
+  --light-only: ;
+  --dark-only: initial;
 }
 
 [hidden] { display: none !important; }

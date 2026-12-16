@@ -56,56 +56,93 @@ secureInput = false
 
 `key` is `"capsLock"`, or `left` or `right` followed by `Command`, `Option`, `Control` or `Shift`, such as `"rightOption"`. On Windows and Linux, `Command` is `Win` or `Super` and `Option` is `Alt`. `quickPress` is `"none"`, `"escape"` or `"capsLock"`.
 
-### Focus highlight
+### Theme
 
 ```toml
-[settings.highlight]
-enabled = true
-mark = "frame"
-color = "accent"
-width = 2
-opacity = 100
-blend = 0
-roundness = 16
-placement = "outside"
-motion = "jump"
-signals = true
-hideInFullScreen = true
-hideWhileMoving = false
-ignore = []
+[settings.bar.theme]
+id = "ember"
+palettes = { ember = "Garnet" }
 ```
 
-| Key | Values |
-| --- | --- |
-| `mark` | `"frame"` or `"aura"` |
-| `color` | `"accent"`, `"system"`, `"desk"` for the Workspace's colour, or a colour such as `"#1f9d72"` |
-| `width` | 1 to 12 |
-| `opacity`, `blend` | 10 to 100, and 0 to 100 |
-| `roundness` | 0 to 24, or `"auto"` to match the window |
-| `placement` | `"outside"`, `"center"` or `"inside"` |
-| `motion` | `"jump"` or `"glide"` |
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `id` | `"monolith"`, `"ember"`, `"halo"` or the ID of [your own theme file](/nimble/config-files/#theme-files) | `"monolith"` |
+| `palettes.<theme>` | For `monolith`: `"Lagoon"`, `"Iris"`, `"Glacier"`, `"Orchid"` or `"Lichen"`. For `ember`: `"Saffron"`, `"Garnet"`, `"Copper"`, `"Juniper"`, `"Damson"` or `"Carbon"`. For `halo`: `"Orchid"`, `"Dusk"`, `"Frost"`, `"Moss"` or `"Graphite"`. | The theme's original colours |
+| `dark`, `light` | [Single colours](/nimble/config-files/#bar-colours-and-window-focus) that replace the theme's in that appearance | None |
+
+<span id="focus-highlight"></span>
+
+### Window focus
+
+```toml
+[settings.bar.theme.focus.ember]
+color = "theme"
+opacity = 40
+width = 3
+
+[settings.highlight]
+enabled = true
+hideWhileMoving = true
+ignore = ["com.example.videos"]
+```
+
+`[settings.bar.theme.focus.<theme>]` holds your changes to one theme's style. A key you leave out keeps the theme's own value:
+
+| Key | Values | Monolith | Ember | Halo |
+| --- | --- | --- | --- | --- |
+| `mark` | `"frame"` or `"aura"` | `"frame"` | `"frame"` | `"frame"` |
+| `color` | `"theme"` for the palette's accent, `"accent"` for Nimble's, `"system"`, `"desk"` for the Workspace's colour, or a colour such as `"#1f9d72"` | `"theme"` | `"theme"` | `"theme"` |
+| `opacity` | 10 to 100 | `90` | `55` | `60` |
+| `blend` | 0 to 100 | `0` | `0` | `0` |
+| `width` | 1 to 12 | `2` | `2` | `2` |
+| `roundness` | 0 to 24, or `"auto"` to match the window | `16` | `16` | `16` |
+| `placement` | `"outside"`, `"center"` or `"inside"` | `"outside"` | `"outside"` | `"outside"` |
+| `motion` | `"jump"` or `"glide"` | `"jump"` | `"jump"` | `"jump"` |
+
+A theme file starts with the values of the theme in its `skin`. Without one, it starts with `color = "accent"` and `opacity = 100`, and the rest as above.
+
+`[settings.highlight]` applies to every theme:
+
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `enabled` | `true` or `false`. **Window focus** | `false` |
+| `signals` | `true` or `false`. **Show signals** | `true` |
+| `hideInFullScreen` | `true` or `false`. **Hide in full screen** | `true` |
+| `hideWhileMoving` | `true` or `false`. **Hide while moving** | `false` |
+| `ignore` | A list of apps. **Skip these apps** | `[]` |
+| `presets` | Your saved looks: a `name` and any of the keys in the table above | `[]` |
 
 ### Workspace bar
 
 ```toml
 [settings.bar]
 enabled = true
+layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 
 [settings.bar.displays.studio]
 name = "Studio Display"
-preset = "monolith"
-position = "top"
-drawnNotch = true
-shows.monolith = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", enabled = false }]
-
-[settings.bar.rules]
-external = "ember:outer"
-
-[settings.bar.theme]
-focusOpacity = { ember = 40 }
+position = "bottom"
+notch = "none"
+widgets = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", enabled = false }]
 ```
 
-Nimble matches a display by the `name` you give, or by its ID in place of `studio`. `preset` is `"monolith"`, `"ember"`, `"halo"` or [your own](/nimble/config-files/#bar-presets). `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`. `shows.<preset>` lists each theme's capsules, and `drawnNotch` draws a notch at the top of a display without one. `focusOpacity` sets how strongly the focus highlight draws in each theme's colour. The capsules in them are `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"battery"`, `"volume"`, `"clock"` and `"ai"`, and a capsule's `zone` is `"start"`, `"centre"` or `"end"`. `[settings.bar.rules]` sets the default for `notched`, `builtin`, `external` and `ultrawide` displays. [Workspace bar presets and positions](/nimble/config-files/#workspace-bar-presets-and-positions) explains each key, and [Layout changes in the bar](/nimble/config-files/#layout-changes-in-the-bar) covers `layoutNotice`. AI usage settings are under `[settings.aiUsage]`.
+Under `[settings.bar]`, `enabled` shows the bar and starts as `false`. [Layout changes in the bar](/nimble/config-files/#layout-changes-in-the-bar) covers `layoutNotice`.
+
+Nimble matches a display by the `name` you give, or by its ID in place of `studio`. [What each display shows](/nimble/config-files/#what-each-display-shows) explains each key:
+
+| Key | Values | Without it |
+| --- | --- | --- |
+| `position` | `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"` | The theme's own position |
+| `notch` | `"automatic"`, `"notch"` or `"none"` | `"automatic"` |
+| `widgets` | A list of widgets, each with an `id` | The theme's own widgets |
+
+| Widget key | Values | Without it |
+| --- | --- | --- |
+| `id` | `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"battery"`, `"volume"`, `"clock"` or `"ai"` | Needed |
+| `enabled` | `true` or `false` | `true` |
+| `zone` | `"start"`, `"centre"` or `"end"` | The theme's own place |
+
+AI usage settings are under `[settings.aiUsage]`.
 
 ## Layouts and spacing
 

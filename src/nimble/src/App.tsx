@@ -178,7 +178,7 @@ function App() {
     }, { target: "main" });
     const stopPage = listen(BAR_OPEN_PAGE_EVENT, () => {
       setSettings(null);
-      openPage({ kind: "bar" });
+      openPage({ kind: "themes", open: "aiUsage" });
     }, { target: "main" });
     return () => {
       void stop.then((unlisten) => unlisten()).catch(() => {});

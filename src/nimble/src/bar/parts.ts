@@ -1,22 +1,21 @@
 import { useEffect, type RefObject } from "react";
 import { barPartsPlace, type BarShape } from "./api";
 import { animating } from "./glass";
+import { themeOf } from "./themes/themes";
 
 /**
  * The surfaces a preset bar draws, one surface or its islands, and its
- * failure alert beside them. Monolith draws no surface, only its capsules
+ * failure alert beside them. A theme made of capsules draws no surface, only those
  * and the sleeve round the camera, so clicks in the gaps between them pass.
  */
 const PARTS = ".bar-preset-surface, .bar-preset-island, .bar-preset-zone > .bar-cap, .bar-theme-sleeve, .bar-error, .halo-reach";
 
-const MONOLITH = ".bar-preset[data-skin=monolith]";
-
-/** Whether a candidate is drawn as a part of its own: a capsule on Monolith, or a surface or island elsewhere. */
+/** Whether a candidate is drawn as a part of its own: a capsule on a theme made of them, or a surface or island elsewhere. */
 function drawnAlone(element: Element): boolean {
   const surface = element.matches(".bar-preset-surface, .bar-preset-island");
   const capsule = !surface && element.matches(".bar-preset-zone > .bar-cap");
   if (!surface && !capsule) return true;
-  return (element.closest(MONOLITH) !== null) === capsule;
+  return (themeOf(element.closest<HTMLElement>(".bar-preset")?.dataset.skin)?.bar.body === "capsules") === capsule;
 }
 
 /** What can change a part's size or bring a part in or out: the parts, and the zones that hold them. */

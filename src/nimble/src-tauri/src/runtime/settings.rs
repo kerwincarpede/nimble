@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::config::{self, ConfigError, ConfigStore};
+use crate::bar::bar_presets::{self, Catalogue};
+use crate::bar::migrate::{replace_bar, up_to_date};
 
 pub const SETTINGS: &str = "settings";
 
@@ -19,7 +21,7 @@ pub struct SharedSettings {
     pub update_channel: Option<crate::update::UpdateChannel>,
     pub start_at_login: Option<bool>,
     pub autosave: Option<bool>,
-    pub highlight: Option<crate::highlight::HighlightSettings>,
+    pub highlight: Option<crate::highlight::HighlightSwitches>,
     pub bar: Option<crate::bar::settings::BarSettings>,
     pub ai_usage: Option<crate::bar::ai_usage::AiUsageSettings>,
     pub keyboard: Option<String>,
@@ -56,17 +58,76 @@ fn namespace(store: &ConfigStore) -> Map<String, Value> {
     }
 }
 
+const BAR: &str = "bar";
+const HIGHLIGHT: &str = crate::highlight::SETTING;
+
 pub fn resolve(store: &ConfigStore, key: &str) -> Option<Value> {
-    namespace(store).remove(key)
+    let mut settings = namespace(store);
+    if key != BAR && key != HIGHLIGHT {
+        return settings.remove(key);
+    }
+    let (bar, highlight) = up_to_date(
+        settings.remove(BAR),
+        settings.remove(HIGHLIGHT),
+        &bar_presets::current(),
+    );
+    if key == BAR { bar } else { highlight }
+}
+
+fn write_look(settings: &mut Map<String, Value>, key: &str, value: Value, themes: &Catalogue) {
+    let (mut bar, mut highlight) =
+        up_to_date(settings.remove(BAR), settings.remove(HIGHLIGHT), themes);
+    if key == BAR {
+        bar = Some(replace_bar(bar, value));
+    } else {
+        bar = Some(replace_bar(None, bar.unwrap_or_else(|| Map::new().into())));
+        highlight = Some(value);
+    }
+    let (bar, highlight) = up_to_date(bar, highlight, themes);
+    for (key, value) in [(BAR, bar), (HIGHLIGHT, highlight)] {
+        if let Some(value) = value {
+            settings.insert(key.to_owned(), value);
+        }
+    }
+}
+
+pub(crate) fn settle_theme(
+    store: &ConfigStore,
+    pick: impl FnOnce(&Value) -> Option<String>,
+) -> Result<Option<String>, ConfigError> {
+    let Some(id) = namespace(store).get(BAR).and_then(pick) else {
+        return Ok(None);
+    };
+    store
+        .modify_namespace(SETTINGS, |current| {
+            let bar = current
+                .as_mut()
+                .and_then(|settings| settings.get_mut(BAR))
+                .and_then(Value::as_object_mut);
+            let Some(bar) = bar else {
+                return;
+            };
+            let theme = bar.entry("theme").or_insert_with(|| Map::new().into());
+            let chosen = theme["id"].as_str().is_some_and(|id| !id.trim().is_empty());
+            if !chosen {
+                theme["id"] = id.into();
+            }
+        })
+        .map(Some)
 }
 
 pub fn save(store: &ConfigStore, key: &str, value: Value) -> Result<String, ConfigError> {
+    let themes = bar_presets::current();
     store.modify_namespace(SETTINGS, |current| {
         let mut settings = match current.take() {
             Some(Value::Object(fields)) => fields,
             _ => Map::new(),
         };
-        settings.insert(key.to_owned(), value);
+        if key == BAR || key == HIGHLIGHT {
+            write_look(&mut settings, key, value, &themes);
+        } else {
+            settings.insert(key.to_owned(), value);
+        }
         *current = Some(Value::Object(settings));
     })
 }
@@ -231,11 +292,214 @@ mod tests {
         assert!(check_settings(&json!({"knownDisplays": {"H1": "HISENSE"}})).is_ok());
         assert!(check_settings(&json!({"knownDisplays": {"H1": 3}})).is_err());
         assert!(check_settings(&json!({"highlight": {"enabled": true, "mark": "aura"}})).is_ok());
-        assert!(check_settings(&json!({"highlight": {"mark": "neon"}})).is_err());
-        assert!(check_settings(&json!({"highlight": {"width": "wide"}})).is_err());
-        assert!(check_settings(&json!({"highlight": {"roundness": "auto"}})).is_ok());
-        assert!(check_settings(&json!({"highlight": {"roundness": 12}})).is_ok());
-        assert!(check_settings(&json!({"highlight": {"enabled": true, "width": 2}})).is_ok());
+        assert!(check_settings(&json!({"highlight": {"enabled": "on"}})).is_err());
+        assert!(check_settings(&json!({"bar": {"theme": {"id": 3, "focus": 4}}})).is_ok());
+    }
+
+    const OLD_LOOK: &str = r##"
+[settings]
+textScale = 110
+
+[settings.bar]
+enabled = true
+
+[settings.bar.theme]
+focusOpacity = { ember = 40 }
+
+[settings.bar.theme.palettes]
+ember = "Garnet"
+focus = "ember"
+
+[settings.bar.displays.macbook]
+name = "Built-in Retina Display"
+preset = "ember"
+shows = { ember = [{ id = "clock", enabled = true, zone = "start" }] }
+
+[settings.highlight]
+enabled = true
+color = "accent"
+width = 5
+opacity = 100
+presets = [{ name = "Mine", width = 7 }]
+custom = { mark = "aura", width = 9 }
+"##;
+
+    fn written(store: &ConfigStore) -> Value {
+        store.read_namespace(SETTINGS).unwrap().unwrap()
+    }
+
+    fn assert_the_look_is_in_its_new_form(settings: &Value) {
+        assert_eq!(settings["textScale"], 110);
+        assert_eq!(settings["bar"]["enabled"], true);
+        assert_eq!(
+            settings["bar"]["theme"],
+            json!({
+                "id": "ember",
+                "palettes": { "ember": "Garnet" },
+                "focus": {
+                    "ember": { "opacity": 40, "width": 5 },
+                    "monolith": { "width": 5 },
+                    "halo": { "width": 5 }
+                }
+            })
+        );
+        assert_eq!(
+            settings["bar"]["displays"]["macbook"],
+            json!({
+                "name": "Built-in Retina Display",
+                "widgets": [{ "id": "clock", "enabled": true, "zone": "start" }]
+            })
+        );
+        let highlight = settings["highlight"].as_object().unwrap();
+        assert!(
+            crate::highlight::look::LOOK_KEYS
+                .iter()
+                .all(|key| !highlight.contains_key(*key)),
+            "{highlight:?}"
+        );
+        assert!(!highlight.contains_key("custom"));
+        let names: Vec<_> = highlight["presets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|look| look["name"].clone())
+            .collect();
+        assert_eq!(names, ["Mine", "Custom look"]);
+    }
+
+    #[test]
+    fn saving_either_half_of_an_old_look_rewrites_both_in_the_new_form_at_once() {
+        for key in ["bar", "highlight"] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = ConfigStore::new(dir.path());
+            let file = dir.path().join("settings.toml");
+            std::fs::write(&file, format!("version = 2\n{OLD_LOOK}")).unwrap();
+            let shown = resolve(&store, key).unwrap();
+            let other = if key == "bar" { "highlight" } else { "bar" };
+            let before = resolve(&store, other).unwrap();
+            assert!(
+                std::fs::read_to_string(&file)
+                    .unwrap()
+                    .contains("focusOpacity"),
+                "reading writes nothing"
+            );
+            save(&store, key, shown.clone()).unwrap();
+            assert_the_look_is_in_its_new_form(&written(&store));
+            assert_eq!(resolve(&store, key).unwrap(), shown);
+            assert_eq!(resolve(&store, other).unwrap(), before);
+            save(&store, key, shown).unwrap();
+            assert_the_look_is_in_its_new_form(&written(&store));
+        }
+    }
+
+    #[test]
+    fn a_look_kept_in_an_included_file_is_rewritten_in_the_new_form() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        std::fs::write(
+            dir.path().join("settings.toml"),
+            "version = 2\ninclude = [\"look.toml\"]\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("look.toml"), OLD_LOOK).unwrap();
+        let highlight = resolve(&store, "highlight").unwrap();
+        save(&store, "highlight", highlight).unwrap();
+        assert_the_look_is_in_its_new_form(&written(&store));
+        let look = std::fs::read_to_string(dir.path().join("look.toml")).unwrap();
+        assert!(!look.contains("focusOpacity"), "{look}");
+    }
+
+    #[test]
+    fn a_new_user_who_turns_the_highlight_on_gets_the_theme_s_own_style() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        assert_eq!(resolve(&store, "bar"), None);
+        assert_eq!(resolve(&store, "highlight"), None);
+        save(&store, "highlight", json!({ "enabled": true })).unwrap();
+        let bar = resolve(&store, "bar").unwrap();
+        assert_eq!(bar, json!({ "theme": { "focus": {} } }));
+        save(&store, "bar", json!({ "enabled": true })).unwrap();
+        assert_eq!(
+            resolve(&store, "bar").unwrap(),
+            json!({ "enabled": true, "theme": { "focus": {} } })
+        );
+        let text = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
+        let again = ConfigStore::new(dir.path());
+        assert_eq!(
+            resolve(&again, "bar").unwrap()["theme"],
+            json!({ "focus": {} }),
+            "the empty table survives in the file: {text}"
+        );
+    }
+
+    #[test]
+    fn resetting_the_last_focus_change_gives_the_theme_its_own_look_back() {
+        let dir = tempfile::tempdir().unwrap();
+        save(
+            &ConfigStore::new(dir.path()),
+            "highlight",
+            json!({ "enabled": true }),
+        )
+        .unwrap();
+        for focus in [json!({ "ember": { "opacity": 40 } }), json!({})] {
+            let bar = json!({ "enabled": true, "theme": { "id": "ember", "focus": focus } });
+            save(&ConfigStore::new(dir.path()), "bar", bar).unwrap();
+            let fresh = ConfigStore::new(dir.path());
+            assert_eq!(resolve(&fresh, "bar").unwrap()["theme"]["focus"], focus);
+            let highlight = resolve(&fresh, "highlight").unwrap();
+            save(&fresh, "highlight", highlight).unwrap();
+            assert_eq!(resolve(&fresh, "bar").unwrap()["theme"]["focus"], focus);
+        }
+    }
+
+    #[test]
+    fn settling_the_theme_replaces_an_id_that_names_nothing() {
+        for theme in ["{ id = \"\" }", "{ id = 3 }"] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("settings.toml");
+            std::fs::write(
+                file,
+                format!("version = 2\n[settings.bar]\nenabled = true\ntheme = {theme}\n"),
+            )
+            .unwrap();
+            let store = ConfigStore::new(dir.path());
+            settle_theme(&store, |_| Some("ember".into())).unwrap();
+            assert_eq!(written(&store)["bar"]["theme"]["id"], "ember", "{theme}");
+        }
+    }
+
+    #[test]
+    fn settling_the_theme_adds_only_its_id_and_only_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        assert!(
+            settle_theme(&store, |_| Some("ember".into()))
+                .unwrap()
+                .is_none()
+        );
+        assert!(!dir.path().join("settings.toml").exists());
+        std::fs::write(
+            dir.path().join("settings.toml"),
+            format!("version = 2\n{OLD_LOOK}"),
+        )
+        .unwrap();
+        let mut before = written(&store);
+        assert!(settle_theme(&store, |_| None).unwrap().is_none());
+        assert_eq!(written(&store), before);
+        assert!(
+            settle_theme(&store, |_| Some("monolith".into()))
+                .unwrap()
+                .is_some()
+        );
+        before["bar"]["theme"]["id"] = "monolith".into();
+        assert_eq!(
+            written(&store),
+            before,
+            "the old settings stay as they were"
+        );
+        settle_theme(&store, |_| Some("ember".into())).unwrap();
+        assert_eq!(written(&store), before);
+        assert_eq!(resolve(&store, "bar").unwrap()["theme"]["id"], "monolith");
     }
 
     #[test]

@@ -91,10 +91,6 @@ fn is_zero(value: &i32) -> bool {
     *value == 0
 }
 
-/// The themes that draw their own palettes and tokens over a look.
-#[cfg(test)]
-pub const SKINS: [&str; 3] = ["monolith", "ember", "halo"];
-
 /// The motion profiles the bar draws.
 pub const EFFECTS: [&str; 6] = ["nimble", "quiet", "slide", "rise", "spread", "morph"];
 
@@ -319,6 +315,6 @@ mod tests {
         assert_eq!(written["panelBlur"], 1200);
         let ember: Preset = toml::from_str("skin = \"ember\"").unwrap();
         assert_eq!(ember.skin, "ember");
-        assert!(super::SKINS.contains(&ember.skin.as_str()));
+        assert!(crate::bar::styles::get(&ember.skin).is_some());
     }
 }

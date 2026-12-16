@@ -319,6 +319,30 @@ impl Rules {
     pub fn is_default(&self) -> bool {
         self == &Self::default()
     }
+
+    pub(super) fn applying<'a>(
+        &self,
+        kind: DisplayKind,
+        size: (f64, f64),
+        catalogue: &'a Catalogue,
+    ) -> Option<(super::theme::Source<'a>, Edge)> {
+        if self.is_default() {
+            return None;
+        }
+        let own = match kind {
+            DisplayKind::NotchedBuiltIn => &self.notched,
+            DisplayKind::BuiltIn => &self.builtin,
+            DisplayKind::External => &self.external,
+        };
+        let wide = kind != DisplayKind::NotchedBuiltIn && is_ultrawide(size.0, size.1);
+        wide.then_some(&self.ultrawide)
+            .into_iter()
+            .chain([own])
+            .find_map(|rule| {
+                let (id, position) = super::styles::split_rule(rule);
+                super::theme::lookup(id, position, catalogue)
+            })
+    }
 }
 
 /// Whether a config change can change the bar: settings or the presets folder.

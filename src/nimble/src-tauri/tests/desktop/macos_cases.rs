@@ -55,6 +55,7 @@ const TOLERANCE: u32 = 6;
 const GAP: i32 = 8;
 const ACCORDION_PADDING: i32 = 30;
 const STABLE: Duration = Duration::from_millis(350);
+const HOVER_PANEL_CLOSES_WITHIN: Duration = Duration::from_secs(1);
 
 fn write_base_config(home: &Path, bar_enabled: bool, extra_leaders: &str) -> Result<(), String> {
     let config = home.join(".config").join("nimble");
@@ -1554,10 +1555,7 @@ impl Drop for MenuBarPreferences {
     }
 }
 
-/// The current Workspace's button: a block 14 to 40 points wide, drawn light
-/// with dark digits (Monolith in dark mode) or dark with light digits
-/// (Monolith in light mode), in the middle third of the bar.
-fn current_workspace_button(image: &Image, bar: Frame) -> Option<(i32, i32)> {
+fn any_workspace_number_painted(image: &Image, bar: Frame) -> bool {
     let sum = |x, y| {
         image
             .pixel(x, y)
@@ -1588,12 +1586,40 @@ fn current_workspace_button(image: &Image, bar: Frame) -> Option<(i32, i32)> {
                 let numbered = wide
                     && (left + 3..right - 3).any(|x| (row - 6..row + 8).any(|y| digit(sum(x, y))));
                 if numbered {
-                    return Some(((left + right) / 2, row));
+                    return true;
                 }
             }
         }
     }
-    None
+    false
+}
+
+fn current_workspace_point(nimble: &mut Nimble, bar: Frame) -> Result<(i32, i32), String> {
+    let mut point = None;
+    wait_until("the current Workspace's button is ready to click", || {
+        let state = nimble.request(&json!({ "probe": "barState" }))?;
+        let label = state["panels"]
+            .as_array()
+            .and_then(|panels| panels.iter().find(|panel| panel["shown"] == true))
+            .ok_or_else(|| format!("No Workspace bar is shown: {state}"))?["label"]
+            .clone();
+        let at = nimble.request(&json!({
+            "probe": "barPoint",
+            "label": label,
+            "selector": ".bar-workspace[aria-current]",
+        }))?;
+        let (Some(x), Some(y), Some(false)) =
+            (at["x"].as_f64(), at["y"].as_f64(), at["moving"].as_bool())
+        else {
+            return Err(format!("The button is at {at}."));
+        };
+        point = Some((
+            bar.x + (x * f64::from(bar.width)) as i32,
+            bar.y + (y * f64::from(bar.height)) as i32,
+        ));
+        Ok(true)
+    })?;
+    point.ok_or("The current Workspace button is not in the bar.".into())
 }
 
 fn wait_for_painted_bar(system: &System) -> Result<Frame, String> {
@@ -1632,7 +1658,7 @@ fn wait_for_painted_bar(system: &System) -> Result<Frame, String> {
             if !fixture_blue(first) || !fixture_blue(second) {
                 return Ok(false);
             }
-            if current_workspace_button(&image, panel).is_none() {
+            if !any_workspace_number_painted(&image, panel) {
                 return Ok(false);
             }
             bar = Some(panel);
@@ -1726,26 +1752,30 @@ fn bar_panels_fullscreen_highlight_and_awake() -> Result<(), String> {
 
 fn bar_clicks_keep_the_app_in_front() -> Result<(), String> {
     let menu = MenuBarPreferences::hide()?;
-    let (system, nimble) = start_managed(true, "")?;
+    let (system, mut nimble) = start_managed(true, "")?;
     menu.wait_hidden(&system)?;
     let _windows = nimble.open_windows(&system, 2)?;
     let bar = wait_for_painted_bar(&system)?;
     system.focus(&title(1))?;
-    let button = current_workspace_button(&system.capture()?, bar)
-        .ok_or("The current Workspace button is not in the bar.")?;
+    let button = current_workspace_point(&mut nimble, bar)?;
     system.click(button)?;
-    wait_stable("a click on the bar opens the Overview panel", || {
-        let front = system.frontmost_bundle_id();
-        if system
-            .visible_frame("Workspace bar", 1, bar.height + 40)
-            .is_some()
-            && front.as_deref() == Some(TEST_BUNDLE_A)
-        {
-            Ok(true)
-        } else {
-            Err(format!("Frontmost app: {front:?}"))
-        }
-    })
+    system.pointer_away_from_bar()?;
+    std::thread::sleep(HOVER_PANEL_CLOSES_WITHIN);
+    wait_stable(
+        "a click on the bar opens the Overview panel and keeps it open",
+        || {
+            let front = system.frontmost_bundle_id();
+            if system
+                .visible_frame("Workspace bar", 1, bar.height + 40)
+                .is_some()
+                && front.as_deref() == Some(TEST_BUNDLE_A)
+            {
+                Ok(true)
+            } else {
+                Err(format!("Frontmost app: {front:?}"))
+            }
+        },
+    )
 }
 
 struct LaunchAgentGuard {

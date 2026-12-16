@@ -280,12 +280,6 @@ describe("Workspace bar themes", () => {
     expect(draw(bottom).querySelector(".bar-drawn-notch")).toBeNull();
   });
 
-  it("gives each theme its focus colour's default opacity", () => {
-    expect(THEMES.monolith.focus.opacity).toBe(90);
-    expect(THEMES.ember.focus.opacity).toBe(55);
-    expect(THEMES.halo.focus).toEqual({ opacity: 50, light: 75 });
-  });
-
   it("draws no Monolith sleeve when the display turned the Workspaces off", () => {
     const state = themed("monolith", "top", 5);
     state.display = {

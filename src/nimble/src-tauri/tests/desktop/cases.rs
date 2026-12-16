@@ -3351,7 +3351,7 @@ fn x11_bar_inner_edge() -> Result<(), String> {
 
 /// Every kind of display gets Outer rail, whatever the platform reports it as.
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-const OUTER_RAILS: &str = "[bar.rules]\nnotched = \"outer-rail\"\nbuiltin = \"outer-rail\"\nexternal = \"outer-rail\"\nultrawide = \"outer-rail\"\n";
+const OUTER_RAILS: &str = "[bar.theme]\nid = \"monolith\"\n\n[bar.rules]\nnotched = \"outer-rail\"\nbuiltin = \"outer-rail\"\nexternal = \"outer-rail\"\nultrawide = \"outer-rail\"\n";
 
 /// The struts `_NET_WM_STRUT_PARTIAL` holds: left, right, top, bottom, then
 /// the start and end of each along its edge.
@@ -3457,7 +3457,7 @@ fn x11_top_and_bottom_bars() -> Result<(), String> {
     const BOTTOM: usize = 3;
     let system = System::open()?;
     let mut nimble = Nimble::start_with_bar_presets(
-        "[bar.rules]\nexternal = \"two-bars\"\n",
+        "[bar.theme]\nid = \"two-bars\"\n",
         &[("two-bars", TWO_BARS)],
         &[("NIMBLE_TEST_X11_DISPLAYS", "ONE=1280x800+0+0")],
     )?;

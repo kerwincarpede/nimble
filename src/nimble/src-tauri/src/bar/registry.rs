@@ -510,17 +510,12 @@ pub(super) fn tab_label(id: &str) -> String {
 }
 
 pub(super) fn has_workspace_tab(display: &Display) -> bool {
-    display.bar == 0
-        && monolith_away_from_notch(display)
-        && super::shows_workspaces(&display.widgets)
+    display.bar == 0 && tab_round_notch(display) && super::shows_workspaces(&display.widgets)
 }
 
-/// Monolith on the bottom or a side of a notched display keeps a small black
-/// tab round the camera for the Workspaces, Bench progress and notices, as
-/// its design asks; its bar down the edge holds the readings.
-fn monolith_away_from_notch(display: &Display) -> bool {
+fn tab_round_notch(display: &Display) -> bool {
     display.notch_height > 0.0
-        && display.preset.skin == "monolith"
+        && super::styles::get(&display.preset.skin).is_some_and(|style| style.workspace_tab)
         && display
             .shape
             .as_ref()
