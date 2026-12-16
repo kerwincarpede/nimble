@@ -16,7 +16,8 @@ function DeviceRow({ device }: { device: BluetoothDevice }) {
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const { id, name, connected } = device;
   const busy = attempt !== null && attempt.failure === null;
-  const failure = attempt && attempt.connecting !== connected ? attempt.failure : null;
+  const failure = attempt?.failure;
+  if (failure && attempt.connecting === connected) setAttempt(null);
   const action = connected ? "Disconnect" : "Connect";
   const toggle = () => {
     if (busy) return;

@@ -28,5 +28,5 @@ export function stateNote({ state, devices }: Bluetooth): string | null {
   if (state === "refused") return "To see your devices, allow Nimble under Privacy & Security → Bluetooth in System Settings.";
   if (state === "off") return "Bluetooth is off. Turn it on in Bluetooth settings.";
   if (devices.length === 0) return "No paired devices. Pair one in Bluetooth settings.";
-  return devices.every((device) => device.switchable) ? null : "To connect or disconnect devices without a button, use Bluetooth settings.";
+  return devices.every((device) => device.switchable) ? null : "Nimble can’t connect or disconnect some of these devices. Use Bluetooth settings for those.";
 }

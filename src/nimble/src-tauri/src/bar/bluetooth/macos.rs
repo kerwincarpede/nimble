@@ -58,9 +58,15 @@ fn on_main<T: Send + 'static>(
 }
 
 fn may_ask() -> bool {
-    NSBundle::mainBundle()
+    let text = NSBundle::mainBundle()
         .objectForInfoDictionaryKey(ns_string!("NSBluetoothAlwaysUsageDescription"))
-        .is_some()
+        .and_then(|value| value.downcast::<NSString>().ok())
+        .map(|text| text.to_string());
+    explains_use(text.as_deref())
+}
+
+fn explains_use(usage_text: Option<&str>) -> bool {
+    usage_text.is_some_and(|text| !text.trim().is_empty())
 }
 
 define_class!(
@@ -149,10 +155,12 @@ fn state(authorization: NSInteger, radio: NSInteger) -> Option<State> {
     const NOT_DETERMINED: NSInteger = 0;
     const RESTRICTED: NSInteger = 1;
     const DENIED: NSInteger = 2;
+    const UNSUPPORTED: NSInteger = 2;
     const UNAUTHORIZED: NSInteger = 3;
     const POWERED_OFF: NSInteger = 4;
     const POWERED_ON: NSInteger = 5;
     match (authorization, radio) {
+        (_, UNSUPPORTED) => None,
         (RESTRICTED | DENIED, _) | (_, UNAUTHORIZED) => Some(State::Refused),
         (NOT_DETERMINED, _) => Some(State::Waiting),
         (_, POWERED_OFF) => Some(State::Off),
@@ -222,10 +230,14 @@ mod tests {
     #[test]
     fn a_mac_without_bluetooth_or_not_ready_yet_shows_nothing() {
         assert_eq!([0, 1, 2].map(|radio| state(3, radio)), [None, None, None]);
+        assert_eq!(state(0, 2), None, "nothing to ask permission for");
+        assert_eq!(state(2, 2), None);
     }
 
     #[test]
     fn a_program_without_usage_text_never_touches_bluetooth() {
-        assert!(!may_ask());
+        assert!(!explains_use(None));
+        assert!(!explains_use(Some(" ")));
+        assert!(explains_use(Some("Shows your devices.")));
     }
 }

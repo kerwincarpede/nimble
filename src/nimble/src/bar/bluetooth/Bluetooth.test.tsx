@@ -130,13 +130,15 @@ describe("Bluetooth panel", () => {
     expect(screen.getByRole("button", { name: "Connect Mouse" })).toBeInTheDocument();
     rerender(panel(state("connected", [buds, { ...mouse, connected: true }])));
     expect(screen.queryByRole("alert")).toBeNull();
+    rerender(panel(state("connected", [buds, mouse])));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("offers no button for a device the system does not let apps switch", () => {
     showPanel(state("connected", [buds, { ...mouse, switchable: false }]));
     expect(within(row("Mouse")).queryByRole("button")).toBeNull();
     expect(screen.getByRole("button", { name: "Disconnect Buds" })).toBeInTheDocument();
-    expect(screen.getByText(/devices without a button, use Bluetooth settings/)).toBeInTheDocument();
+    expect(screen.getByText(/can’t connect or disconnect some of these devices/)).toBeInTheDocument();
   });
 
   it.each([

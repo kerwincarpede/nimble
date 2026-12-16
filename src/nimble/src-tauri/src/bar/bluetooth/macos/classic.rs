@@ -29,6 +29,7 @@ unsafe extern "C" {}
 
 const STARTS_WITHIN: Duration = Duration::from_secs(10);
 const CONNECTS_WITHIN: Duration = Duration::from_secs(30);
+const CANCELS_WITHIN: Duration = Duration::from_secs(5);
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -246,12 +247,29 @@ fn connect(id: String) -> bool {
     if started != Some(true) {
         return false;
     }
-    let Ok(connected) = answered.recv_timeout(CONNECTS_WITHIN) else {
-        return false;
-    };
+    let connected = answered.recv_timeout(CONNECTS_WITHIN).unwrap_or_else(|_| {
+        let connected = on_main(STARTS_WITHIN, move |_| connected_or_cancelled(attempt));
+        if connected == Some(false) {
+            let _ = answered.recv_timeout(CANCELS_WITHIN);
+        }
+        connected.unwrap_or(false)
+    });
     on_main(STARTS_WITHIN, move |_| {
         drop(ATTEMPTS.with_borrow_mut(|attempts| attempts.remove(&attempt)));
     });
+    connected
+}
+
+fn connected_or_cancelled(attempt: u64) -> bool {
+    let device =
+        ATTEMPTS.with_borrow(|attempts| attempts.get(&attempt).map(|(device, _)| device.clone()));
+    let Some(device) = device else {
+        return false;
+    };
+    let connected: bool = unsafe { msg_send![&*device, isConnected] };
+    if !connected {
+        let _: i32 = unsafe { msg_send![&*device, closeConnection] };
+    }
     connected
 }
 

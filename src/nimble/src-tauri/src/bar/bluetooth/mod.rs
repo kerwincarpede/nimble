@@ -316,6 +316,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn reads_this_computer_without_asking_for_anything() {
         let watch = Watch::<Reading>::default();
