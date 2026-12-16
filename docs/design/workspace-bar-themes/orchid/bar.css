@@ -1578,7 +1578,7 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .bar-preset[data-length="fit"][data-marker="dot"] .bar-workspace[aria-current]::after { bottom: 2px; }
 .bar-preset[data-length="fit"][data-marker="dot"] .bar-workspace:not([aria-current])::after { content: none; }
 .bar-preset[data-length="islands"] { --preset-gap: 6px; --preset-pad: 6px; --preset-pad-end: 6px; }
-.bar-preset[data-length="islands"] .bar-preset-island:has(> .bar-preset-zone:empty) { display: none; }
+.bar-preset[data-length="islands"] .bar-preset-island[data-empty] { display: none; }
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="start"] { left: var(--preset-margin); }
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="centre"] { left: 50%; transform: translateX(-50%); }
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="end"] { right: var(--preset-margin); }
@@ -2188,8 +2188,7 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island[data-zone="centre"] { --fx-at: translateX(0); margin-inline-start: auto; }
 .workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island:is([data-zone="camera-left"], [data-zone="camera-right"]) { flex: none; }
 .workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island[data-zone="camera-left"] { margin-inline-start: auto; }
-.workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island[data-zone="centre"]:not(:has(.bar-cap:not(:empty))) + [data-zone="end"] { margin-inline-start: auto; }
-.workspace-bar.bar-preset[data-skin="orchid"] .bar-preset-island:not(:has(.bar-cap:not(:empty))) { display: none; }
+.workspace-bar.bar-preset[data-notch] .bar-preset-flank > .bar-preset-island[data-zone="centre"][data-empty] + [data-zone="end"] { margin-inline-start: auto; }
 .workspace-bar.bar-preset[data-skin="orchid"]:is([data-side="left"], [data-side="right"]) .bar-preset-island {
   flex-direction: column;
   left: 0;
