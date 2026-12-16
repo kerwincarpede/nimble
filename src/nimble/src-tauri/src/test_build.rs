@@ -150,7 +150,7 @@ mod probe {
                     crate::bar::probe_primary_label(app).ok_or("No Workspace bar is open.")?;
                 bar_point(app, &label, ".bar-device-clock")
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             "barPoint" => {
                 let text = |key: &str| {
                     value
@@ -330,7 +330,7 @@ mod probe {
         serde_json::from_str(&result).map_err(|error| error.to_string())
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     fn bar_point(app: &AppHandle, label: &str, selector: &str) -> Result<Value, String> {
         let bar = app
             .get_webview_window(label)
