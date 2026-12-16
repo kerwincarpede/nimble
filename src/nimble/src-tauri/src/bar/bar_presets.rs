@@ -73,9 +73,18 @@ pub struct Bar {
     pub main_display_readings: bool,
     #[serde(skip)]
     pub hugs_camera: bool,
+    #[serde(skip)]
+    pub beside_camera: Option<RowSize>,
     pub start: Vec<String>,
     pub centre: Vec<String>,
     pub end: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowSize {
+    pub thickness: u32,
+    pub margin: u32,
+    pub radius: u32,
 }
 
 impl Default for Bar {
@@ -92,6 +101,7 @@ impl Default for Bar {
             fallback: Fallback::Left,
             main_display_readings: false,
             hugs_camera: false,
+            beside_camera: None,
             start: Vec::new(),
             centre: Vec::new(),
             end: Vec::new(),

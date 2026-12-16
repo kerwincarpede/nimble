@@ -42,6 +42,12 @@ it("gives Halo's island glass away from the camera and its panels none, so a clo
   expect(selector).not.toContain(".bar-panel");
 });
 
+it("gives each of Orchid's islands glass and its opaque panels none", () => {
+  const selector = glassSelector("glass", "black", "orchid");
+  expect(selector).toContain(".bar-preset-island");
+  expect(selector).not.toContain(".bar-panel");
+});
+
 it("reports each visible capsule's rect with its top and bottom corner radii", () => {
   const root = document.createElement("main");
   root.innerHTML = '<div class="bar-cap" style="border-bottom-left-radius: 10px; border-top-left-radius: 0px"></div><div class="bar-cap"></div>';

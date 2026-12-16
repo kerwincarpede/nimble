@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext, type Host } from "../../app/platform";
 import { ToastProvider } from "../../app/toasts";
 import { usage } from "../../bar/ai-usage/fixtures";
+import { THEMES } from "../../bar/themes/themes";
 import { resetSettings, setting } from "../../runtime/settingStore";
 import {
   HISENSE, MACBOOK, mapDisplays, mockBarSettings, ownerSetup, STUDIO, threeDisplaySetup, topOnlySetup, type FakeBarSettings,
@@ -16,7 +17,8 @@ import WorkspacesPage from "../WorkspacesPage";
 
 const MAC: Host = { platform: "macos", wayland: false };
 const NO_BAR: Host = { platform: "linux", wayland: true, bar: { showsBar: false, menuBar: false, reservesSpace: false } };
-const TWELVE = Array.from({ length: 9 }, (_, index) => ({ id: `theme-${index + 4}`, name: `Theme ${index + 4}` }));
+const SHIPPED = Object.keys(THEMES).length;
+const TWELVE = Array.from({ length: 12 - SHIPPED }, (_, index) => ({ id: `theme-${index + SHIPPED + 1}`, name: `Theme ${index + SHIPPED + 1}` }));
 
 function snapshotOf(setup: FakeBarSettings): WorkspaceSnapshot {
   return {
@@ -69,7 +71,7 @@ describe("choosing a theme", () => {
     const user = userEvent.setup();
     const bar = backend(ownerSetup());
     const view = open();
-    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo"]);
+    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Orchid"]);
     expect(await theme("Monolith")).toBeChecked();
     expect(await theme("Ember")).toHaveAccessibleDescription("Warm slanted segments");
     await user.click(await theme("Ember"));
@@ -164,7 +166,7 @@ describe("choosing a theme", () => {
       problems: [{ file: "broken.toml", message: "line 12, edge must be top, bottom, left, right or outer." }],
     });
     open();
-    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Night", "broken.toml, can’t be read"]);
+    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Orchid", "Night", "broken.toml, can’t be read"]);
     expect(await theme("Night")).toHaveAccessibleDescription("presets/night.toml Yours");
     expect(await theme("broken.toml, can’t be read")).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText(/Nimble skipped/)).toHaveTextContent("Nimble skipped presets/broken.toml: line 12, edge must be top, bottom, left, right or outer.");

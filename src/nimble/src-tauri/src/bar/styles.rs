@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::bar_presets::{Align, Bar, Edge, Finish, Length};
+use super::bar_presets::{Align, Bar, Edge, Finish, Length, RowSize};
 use super::preset::Preset;
 use crate::highlight::look::FocusStyle;
 
@@ -237,6 +237,29 @@ fn halo_look() -> Preset {
     }
 }
 
+fn orchid_look() -> Preset {
+    Preset {
+        theme: "glass".into(),
+        tint: 90,
+        ptint: 100,
+        blur: h(16),
+        sat: 130,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: h(13),
+        slot: h(26),
+        slot_h: h(26),
+        slot_r: h(13),
+        size: h(13),
+        weight: h(500),
+        panel_r: h(18),
+        dividers: false,
+        effects: "spread".into(),
+        skin: "orchid".into(),
+        ..Preset::default()
+    }
+}
+
 const fn h(whole: i32) -> i32 {
     whole * 100
 }
@@ -281,6 +304,22 @@ fn halo_template(position: Edge) -> Bar {
     }
 }
 
+fn orchid_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Islands,
+        thickness: if side(position) { 46 } else { 34 },
+        margin: 10,
+        radius: if side(position) { 18 } else { 17 },
+        beside_camera: Some(RowSize {
+            thickness: 30,
+            margin: 4,
+            radius: 15,
+        }),
+        ..Bar::default()
+    }
+}
+
 const HOMES: [(&str, Zone); 11] = [
     ("frontApp", Zone::Start),
     ("workspaces", Zone::Centre),
@@ -293,6 +332,13 @@ const HOMES: [(&str, Zone); 11] = [
     ("battery", Zone::End),
     ("volume", Zone::End),
     ("clock", Zone::End),
+];
+
+const ORCHID_HOMES: [(&str, Zone); 4] = [
+    ("workspaces", Zone::Start),
+    ("frontApp", Zone::Start),
+    ("ai", Zone::Start),
+    ("clock", Zone::Centre),
 ];
 
 fn home_in(homes: &[(&str, Zone)], capsule: &str) -> Zone {
@@ -340,7 +386,17 @@ const DEFAULT_CAPSULES: [&str; 7] = [
     "clock",
 ];
 
-static SHIPPED: [Style; 3] = [
+const ORCHID_CAPSULES: [&str; 7] = [
+    "workspaces",
+    "frontApp",
+    "clock",
+    "cpu",
+    "memory",
+    "battery",
+    "volume",
+];
+
+static SHIPPED: [Style; 4] = [
     Style {
         id: DEFAULT,
         name: "Monolith",
@@ -389,6 +445,22 @@ static SHIPPED: [Style; 3] = [
         look: halo_look,
         template: halo_template,
     },
+    Style {
+        id: "orchid",
+        name: "Orchid",
+        blurb: "Plump pastel islands",
+        positions: &EVERY_EDGE,
+        default_position: Edge::Top,
+        default_capsules: &ORCHID_CAPSULES,
+        zones: &ZONES,
+        homes: &ORCHID_HOMES,
+        around_notch: &["workspaces"],
+        workspace_tab: false,
+        accent: ("#c9a7f9", "#7c4fe0"),
+        focus: FocusStyle::themed(60),
+        look: orchid_look,
+        template: orchid_template,
+    },
 ];
 
 pub fn shipped() -> &'static [Style] {
@@ -400,6 +472,7 @@ pub fn get(id: &str) -> Option<&'static Style> {
         "monolith" => Some(&SHIPPED[0]),
         "ember" => Some(&SHIPPED[1]),
         "halo" => Some(&SHIPPED[2]),
+        "orchid" => Some(&SHIPPED[3]),
         _ => None,
     }
 }
@@ -514,9 +587,9 @@ mod tests {
     }
 
     #[test]
-    fn monolith_ember_and_halo_ship_and_monolith_is_the_default() {
+    fn every_theme_ships_and_monolith_is_the_default() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
-        assert_eq!(ids, ["monolith", "ember", "halo"]);
+        assert_eq!(ids, ["monolith", "ember", "halo", "orchid"]);
         assert_eq!(default_style().id, "monolith");
         for style in shipped() {
             assert!(style.offers(style.default_position), "{}", style.id);
@@ -575,7 +648,7 @@ mod tests {
             assert!(style.offers(position), "{old}");
         }
         assert_eq!(retired().count(), 16);
-        assert!(is_reserved("monolith") && is_reserved("ember") && is_reserved("halo"));
+        assert!(shipped().iter().all(|style| is_reserved(style.id)));
         assert!(alias("halo").is_none());
         assert!(alias("monolith").is_none());
         assert!(alias("studio").is_none());
@@ -588,6 +661,7 @@ mod tests {
             ("monolith", (30, 4, 9), (48, 8, 10)),
             ("ember", (28, 1, 0), (44, 1, 0)),
             ("halo", (34, 8, 17), (44, 8, 14)),
+            ("orchid", (34, 10, 17), (46, 10, 18)),
         ] {
             let style = get(id).unwrap();
             assert_eq!(style.look().skin, id, "{id} draws its own theme");
@@ -689,6 +763,44 @@ mod tests {
             ]
         );
         assert!(!halo.shows_by_default("ai"), "AI usage is opt-in");
+    }
+
+    #[test]
+    fn orchid_is_three_islands_with_the_workspaces_first_and_the_clock_in_the_middle() {
+        let orchid = get("orchid").unwrap();
+        assert_eq!(orchid.positions, EVERY_EDGE);
+        let shown: Vec<String> = orchid
+            .default_capsules
+            .iter()
+            .map(|id| (*id).to_string())
+            .collect();
+        for position in EVERY_EDGE {
+            let bar = orchid.bar(position, &shown);
+            assert_eq!(bar.length, Length::Islands, "{position:?}");
+            assert_eq!(bar.start, ["workspaces", "frontApp"], "{position:?}");
+            assert_eq!(bar.centre, ["clock"], "{position:?}");
+            assert_eq!(
+                bar.end,
+                ["cpu", "memory", "battery", "volume"],
+                "{position:?}"
+            );
+        }
+        let mut default = DEFAULT_CAPSULES;
+        let mut own = ORCHID_CAPSULES;
+        default.sort_unstable();
+        own.sort_unstable();
+        assert_eq!(own, default, "the same capsules, in Orchid's order");
+        assert_eq!(orchid.home("ai"), Zone::Start);
+        for capsule in ["network", "bluetooth", "teams"] {
+            assert_eq!(orchid.home(capsule), Zone::End, "{capsule}");
+        }
+        let look = orchid.look();
+        assert_eq!(
+            (look.cur.as_str(), look.cur_fill.as_str()),
+            ("pill", "accent")
+        );
+        assert_eq!((look.slot, look.slot_h, look.slot_r), (h(26), h(26), h(13)));
+        assert_eq!(look.effects, "spread");
     }
 
     #[test]

@@ -31,6 +31,9 @@ const shipped = (summary: Omit<PresetSummary, "source" | "placeable" | "fixedPos
 const HOME_ZONE = (id: CapsuleId): CapsuleZone => id === "frontApp" || id === "ai" ? "start" : id === "workspaces" ? "centre" : "end";
 const THEME_CAPSULES: CapsuleId[] = ["frontApp", "workspaces", "cpu", "memory", "battery", "volume", "clock"];
 
+const ORCHID_ZONE = (id: CapsuleId): CapsuleZone => id === "clock" ? "centre" : id === "workspaces" ? "start" : HOME_ZONE(id);
+const ORCHID_CAPSULES: CapsuleId[] = ["workspaces", "frontApp", "clock", "cpu", "memory", "battery", "volume"];
+
 const STYLES: Record<string, FakeStyle> = {
   monolith: {
     summary: shipped({
@@ -64,6 +67,17 @@ const STYLES: Record<string, FakeStyle> = {
     look: { skin: "halo", theme: "glass", tint: 78, cur: "pill", curFill: "accent", effects: "morph", dividers: false },
     across: { length: "fit", thickness: 34, margin: 8, radius: 17, finish: "plain" },
     down: { length: "fit", thickness: 44, margin: 8, radius: 14, finish: "plain" },
+  },
+  orchid: {
+    summary: shipped({
+      id: "orchid", name: "Orchid", blurb: "Plump pastel islands",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: ORCHID_CAPSULES, zones: ZONES,
+    }),
+    zone: ORCHID_ZONE,
+    focus: { ...FRAME, opacity: 60 },
+    look: { skin: "orchid", theme: "glass", tint: 90, cur: "pill", curFill: "accent", effects: "spread", dividers: false },
+    across: { length: "islands", thickness: 34, margin: 10, radius: 17, finish: "plain" },
+    down: { length: "islands", thickness: 46, margin: 10, radius: 18, finish: "plain" },
   },
 };
 

@@ -339,7 +339,8 @@ custom = { mark = "aura", width = 9 }
                 "focus": {
                     "ember": { "opacity": 40, "width": 5 },
                     "monolith": { "width": 5 },
-                    "halo": { "width": 5 }
+                    "halo": { "width": 5 },
+                    "orchid": { "width": 5 }
                 }
             })
         );

@@ -1,10 +1,5 @@
 export type IslandZone = "start" | "camera-left" | "camera-right" | "centre" | "end";
 
-/**
- * Round a camera, islands stand either side of it: the Workspaces hug the
- * housing, the rest keep to the display's corners, and a clock that leads the
- * readings keeps the island it has without a camera.
- */
 export function islandFlanks(zones: [string[], string][]): [string, [string[], IslandZone][]][] {
   const ids = (name: string) => zones.find(([, zone]) => zone === name)?.[0] ?? [];
   const rest = (all: string[]) => all.filter((id) => !id.startsWith("workspaces:"));
