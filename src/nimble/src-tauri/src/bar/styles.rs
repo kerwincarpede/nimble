@@ -30,13 +30,16 @@ impl Zone {
         place(self).abs_diff(place(other))
     }
 
-    /// A saved zone's name; anything else is no choice at all.
     pub fn parse(name: &str) -> Option<Self> {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "start" => Some(Self::Start),
-            "centre" | "center" => Some(Self::Centre),
-            "end" => Some(Self::End),
-            _ => None,
+        let name = name.trim();
+        if name.eq_ignore_ascii_case("start") {
+            Some(Self::Start)
+        } else if name.eq_ignore_ascii_case("centre") || name.eq_ignore_ascii_case("center") {
+            Some(Self::Centre)
+        } else if name.eq_ignore_ascii_case("end") {
+            Some(Self::End)
+        } else {
+            None
         }
     }
 }
@@ -371,47 +374,53 @@ pub fn shipped() -> &'static [Style] {
 }
 
 pub fn get(id: &str) -> Option<&'static Style> {
-    SHIPPED.iter().find(|style| style.id == id)
+    match id {
+        "monolith" => Some(&SHIPPED[0]),
+        "ember" => Some(&SHIPPED[1]),
+        "halo" => Some(&SHIPPED[2]),
+        _ => None,
+    }
 }
 
 pub fn default_style() -> &'static Style {
     &SHIPPED[0]
 }
 
-/// Presets Nimble no longer ships and IDs from before presets, each with
-/// the theme that takes its place and the position it had unless a display
-/// chose one.
-const RETIRED: [(&str, &str, Edge); 16] = [
-    ("nimble", DEFAULT, Edge::Top),
-    ("notch", DEFAULT, Edge::Top),
-    ("card", DEFAULT, Edge::Top),
-    ("islands", DEFAULT, Edge::Top),
-    ("pill", DEFAULT, Edge::Top),
-    ("centre-pill", DEFAULT, Edge::Top),
-    ("floating-bar", DEFAULT, Edge::Top),
-    ("rail", DEFAULT, Edge::Outer),
-    ("left-rail", DEFAULT, Edge::Left),
-    ("right-rail", DEFAULT, Edge::Right),
-    ("outer-rail", DEFAULT, Edge::Outer),
-    ("floating-rail", DEFAULT, Edge::Outer),
-    ("strip", "ember", Edge::Top),
-    ("frame", "ember", Edge::Top),
-    ("top-and-bottom", "ember", Edge::Top),
-    ("bottom-bar", "ember", Edge::Bottom),
+const RETIRED: [&str; 16] = [
+    "nimble",
+    "notch",
+    "card",
+    "islands",
+    "pill",
+    "centre-pill",
+    "floating-bar",
+    "rail",
+    "left-rail",
+    "right-rail",
+    "outer-rail",
+    "floating-rail",
+    "strip",
+    "frame",
+    "top-and-bottom",
+    "bottom-bar",
 ];
 
-/// The theme that stands in for a retired preset ID, and the position it
-/// had unless a display chose one.
 pub fn alias(old: &str) -> Option<(&'static Style, Edge)> {
-    RETIRED
-        .iter()
-        .find(|(id, _, _)| *id == old)
-        .and_then(|(_, style, position)| get(style).map(|style| (style, *position)))
+    match old {
+        "nimble" | "notch" | "card" | "islands" | "pill" | "centre-pill" | "floating-bar" => {
+            Some((&SHIPPED[0], Edge::Top))
+        }
+        "rail" | "outer-rail" | "floating-rail" => Some((&SHIPPED[0], Edge::Outer)),
+        "left-rail" => Some((&SHIPPED[0], Edge::Left)),
+        "right-rail" => Some((&SHIPPED[0], Edge::Right)),
+        "strip" | "frame" | "top-and-bottom" => Some((&SHIPPED[1], Edge::Top)),
+        "bottom-bar" => Some((&SHIPPED[1], Edge::Bottom)),
+        _ => None,
+    }
 }
 
-/// Every retired ID, in the order Nimble shipped them.
 pub fn retired() -> impl Iterator<Item = &'static str> {
-    RETIRED.iter().map(|(id, _, _)| *id)
+    RETIRED.iter().copied()
 }
 
 pub fn is_reserved(id: &str) -> bool {
@@ -419,13 +428,19 @@ pub fn is_reserved(id: &str) -> bool {
 }
 
 pub fn parse_position(name: &str) -> Option<Edge> {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "top" => Some(Edge::Top),
-        "bottom" => Some(Edge::Bottom),
-        "left" => Some(Edge::Left),
-        "right" => Some(Edge::Right),
-        "outer" => Some(Edge::Outer),
-        _ => None,
+    let name = name.trim();
+    if name.eq_ignore_ascii_case("top") {
+        Some(Edge::Top)
+    } else if name.eq_ignore_ascii_case("bottom") {
+        Some(Edge::Bottom)
+    } else if name.eq_ignore_ascii_case("left") {
+        Some(Edge::Left)
+    } else if name.eq_ignore_ascii_case("right") {
+        Some(Edge::Right)
+    } else if name.eq_ignore_ascii_case("outer") {
+        Some(Edge::Outer)
+    } else {
+        None
     }
 }
 
@@ -440,12 +455,12 @@ pub fn position_name(position: Edge) -> &'static str {
 }
 
 pub fn split_rule(rule: &str) -> (&str, Option<Edge>) {
-    match rule.rsplit_once(':') {
-        Some((id, position)) if parse_position(position).is_some() => {
-            (id, parse_position(position))
-        }
-        _ => (rule, None),
+    if let Some((id, position)) = rule.rsplit_once(':')
+        && let Some(edge) = parse_position(position)
+    {
+        return (id, Some(edge));
     }
+    (rule, None)
 }
 
 #[cfg(test)]
@@ -700,8 +715,17 @@ mod tests {
 
     #[test]
     fn positions_and_rules_parse_leniently() {
+        assert_eq!(parse_position(" Top "), Some(Edge::Top));
+        assert_eq!(parse_position("BOTTOM"), Some(Edge::Bottom));
+        assert_eq!(parse_position("left"), Some(Edge::Left));
         assert_eq!(parse_position("Right"), Some(Edge::Right));
+        assert_eq!(parse_position("Outer"), Some(Edge::Outer));
         assert_eq!(parse_position("sideways"), None);
+        assert_eq!(Zone::parse(" START "), Some(Zone::Start));
+        assert_eq!(Zone::parse("Center"), Some(Zone::Centre));
+        assert_eq!(Zone::parse("centre"), Some(Zone::Centre));
+        assert_eq!(Zone::parse("END"), Some(Zone::End));
+        assert_eq!(Zone::parse("middle"), None);
         assert_eq!(position_name(Edge::Outer), "outer");
         assert_eq!(split_rule("rail:left"), ("rail", Some(Edge::Left)));
         assert_eq!(split_rule("rail"), ("rail", None));

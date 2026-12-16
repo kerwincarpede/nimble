@@ -15,7 +15,7 @@ import { limitSlots, sameSlot, splitSlots, workspaceSlots } from "./workspaces";
 import { widgetGroups, workspacesZone } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
-import { presetStyle } from "./presetStyle";
+import { barPresetStyle, presetStyle } from "./presetStyle";
 import { themeOf } from "./themes/themes";
 import { HaloShape } from "./HaloShape";
 import { growsIsland } from "./island";
@@ -87,7 +87,8 @@ const SteadyWorkspaceButton = memo(function SteadyWorkspaceButton(props: Workspa
 }, (previous, next) => sameSlot(previous.slot, next.slot)
   && previous.overviewOpen === next.overviewOpen
   && previous.onSwitch === next.onSwitch
-  && previous.onOverview === next.onOverview);
+  && previous.onOverview === next.onOverview
+  && previous.still === next.still);
 
 export interface BarFaceProps {
   state: BarState;
@@ -101,80 +102,39 @@ export interface BarFaceProps {
   detail?: ReactNode;
   keyboard?: boolean;
   hovering?: boolean;
+  still?: boolean;
   onPointerMove?: PointerEventHandler;
   onPointerLeave?: PointerEventHandler;
 }
 
 export function BarFace({
   state, actions = NO_ACTIONS, barRef, failure = null, fold = null, bench = NO_BENCH, onOpenBenchDetails = ignore,
-  notice = NO_NOTICE, detail = null, keyboard = false, hovering = false, onPointerMove, onPointerLeave,
+  notice = NO_NOTICE, detail = null, keyboard = false, hovering = false, still = false, onPointerMove, onPointerLeave,
 }: BarFaceProps) {
   const panel = state.panel;
-  const groups = widgetGroups(state.display.widgets);
   const { display, workspaces } = state;
   const rail = display.layout === "rail-left" || display.layout === "rail-right";
   const notched = !rail && display.notchHeight > 0 && display.notchWidth > 0;
   const preset = presetValues(display.preset);
-  const { wsPlace } = preset;
   const group = rail && preset.group === "tabs" ? "grouped" : preset.group;
   const notchTab = display.layout === "notch-tab";
   const capsuleLayout = display.layout === "capsules" || display.layout === "bottom" || notchTab;
-  // A display that moved the Workspaces puts them where it chose; otherwise the
-  // look decides whether they lead the left of a top bar.
-  const workspacesLeft = !workspacesZone(display.widgets)
-    && display.layout === "capsules" && (wsPlace === "left" || (wsPlace === "auto" && !notched));
-  // Drawn as a capsule among the others, not in the notch's sleeve.
-  const inline = workspacesLeft || groups.left.includes("workspaces") || groups.right.includes("workspaces");
-  const split = (notched || (capsuleLayout && preset.extCam)) && !inline;
-  const slots = workspaceSlots(workspaces.rows, display.id);
-  const workspaceContent = !workspaces.managing || slots.length > 0;
-  const visible = limitSlots(slots);
-  const overflow = slots.length - visible.length;
-  const buttons = visible.map((slot) => (
-    <SteadyWorkspaceButton
-      key={`workspace:${slot.workspace.name}`}
-      slot={slot}
-      onSwitch={actions.switchTo}
-      onOverview={actions.toggleOverview}
-      overviewOpen={panel?.id === "overview"}
-    />
-  ));
-  if (overflow) {
-    buttons.push(
-      <button key="overflow" type="button" className="bar-slot bar-overflow"
-        aria-label={`${overflow} more Workspaces`} aria-haspopup="dialog" aria-expanded={panel?.id === "overview"}
-        data-panel-trigger onClick={(event) => actions.toggleOverview(event.currentTarget)}>
-        +{overflow}
-      </button>,
-    );
-  }
-  const centreWing = display.layout === "centre-wing";
-  const [left, right] = splitSlots(buttons, split || centreWing);
-  const look = presetStyle(display.preset);
-  const glyphs = themeOf(look.data["data-skin"])?.capsuleValues === "hover";
-  const geometry = {
-    "--bar-height": `${Math.max(capsuleLayout ? capsuleRow(preset, display.notchHeight > 0) : 32, display.notchHeight)}px`,
-    "--notch-height": `${display.notchHeight}px`,
-    "--sleeve-height": `${notched ? display.notchHeight : preset.extH}px`,
-    "--bar-camera-width": `${display.notchWidth}px`,
-    "--bar-camera-offset": `${display.notchOffset}px`,
-    ...(display.windowSides ? {
-      "--cap-side-start": `${display.windowSides.left}px`,
-      "--cap-side-end": `${display.windowSides.right}px`,
-    } : {}),
-    ...look.style,
-  } as CSSProperties;
-  const widget = (id: string) => {
+  const look = display.shape ? barPresetStyle(display.preset, preset) : presetStyle(display.preset, preset);
+  const theme = themeOf(look.data["data-skin"]);
+  const glyphs = theme?.capsuleValues === "hover";
+  const problem = failure && (
+    <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
+  );
+  const themeNotice = theme?.bar.notice;
+  const renderWidget = (id: string) => {
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} glyph={glyphs} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow} glyph={glyphs} still={still} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
     if (id === "ai") {
-      // Only a shipped theme trades accounts for a +N cue; the original
-      // themes keep every reading they always showed.
       return (
         <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={glyphs}
           most={look.data["data-skin"] ? (rail ? 1 : display.narrow ? 2 : 4) : undefined} onClick={actions.aiUsage} />
@@ -187,7 +147,180 @@ export function BarFace({
     if (id === "frontApp") {
       return state.frontApp && <FrontAppWidget key={id} app={state.frontApp} iconOnly={display.narrow || rail || glyphs} />;
     }
-    if (id !== "workspaces" || !workspaceContent) return null;
+    return null;
+  };
+  const buildButtons = (slots: ReturnType<typeof workspaceSlots>) => {
+    const visible = limitSlots(slots);
+    const overflow = slots.length - visible.length;
+    const items = visible.map((slot) => (
+      <SteadyWorkspaceButton
+        key={`workspace:${slot.workspace.name}`}
+        slot={slot}
+        onSwitch={actions.switchTo}
+        onOverview={actions.toggleOverview}
+        overviewOpen={panel?.id === "overview"}
+        still={still}
+      />
+    ));
+    if (overflow) {
+      items.push(
+        <button key="overflow" type="button" className="bar-slot bar-overflow"
+          aria-label={`${overflow} more Workspaces`} aria-haspopup="dialog" aria-expanded={panel?.id === "overview"}
+          data-panel-trigger onClick={(event) => actions.toggleOverview(event.currentTarget)}>
+          +{overflow}
+        </button>,
+      );
+    }
+    return items;
+  };
+
+  if (display.shape) {
+    const shape = display.shape;
+    const atCamera = notched && shape.side === "top";
+    const atNotch = theme?.bar.notch;
+    const island = growsIsland(display);
+    const shown = shape.start.includes("workspaces") || shape.centre.includes("workspaces") || shape.end.includes("workspaces");
+    const slots = shown ? workspaceSlots(workspaces.rows, display.id) : [];
+    const workspaceContent = !workspaces.managing || slots.length > 0;
+    const buttons = shown && workspaceContent ? buildButtons(slots) : [];
+    const sleeve = atCamera && atNotch === "sleeve" && shown && workspaceContent;
+    const tabbed = atNotch === "sleeve" && display.notchHeight > 0 && shape.side !== "top";
+    const broken = atCamera && atNotch === "split" && shown;
+    const [halfLeft, halfRight] = sleeve || broken ? splitSlots(buttons, true) : [[], []];
+    let capIndex = 0;
+    const capStyle = () => still ? undefined : { "--cap-index": capIndex++ } as CSSProperties;
+    const presetWorkspaces = (run: string) => {
+      if (!workspaceContent) return null;
+      const half = run === "workspaces:left" ? "left" : run === "workspaces:right" ? "right" : null;
+      const shownSlots = half === "left" ? halfLeft : half === "right" ? halfRight : buttons;
+      return (
+        <nav key={run} data-panel-owner aria-label={half ? `Workspaces, ${half} of the camera` : "Workspaces"} data-half={half ?? undefined}
+          className="bar-cap bar-workspaces-capsule bar-preset-workspaces" style={capStyle()}>
+          {workspaces.managing ? shownSlots : half !== "right" && <ManagementOff />}
+        </nav>
+      );
+    };
+    const cup = still ? null : <DisplayAwakeCup key="display-awake" glyph={glyphs} onStop={actions.stopAwake} />;
+    const themedProblem = Boolean(look.data["data-skin"]) && problem;
+    const zone = (ids: string[], name: string) => (
+      <div className={`bar-preset-zone bar-preset-${name}`} data-panel-owner>
+        {zoneRuns(ids).map((run) => typeof run === "string" ? presetWorkspaces(run) : capsuleGroups(run, group).map((members) => (
+          <div key={members.join(",")} className="bar-cap" style={capStyle()}>
+            {members.map((id) => id === "cup" ? cup : renderWidget(id))}
+          </div>
+        )))}
+        {themedProblem && name === "end" && (
+          <div key="problem" className="bar-cap bar-error-cap" style={capStyle()}>{problem}</div>
+        )}
+      </div>
+    );
+    const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
+    const zones = withCup(broken ? {
+      start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],
+      centre: [],
+      end: ["workspaces:right", ...without(shape.end)],
+    } : sleeve || tabbed ? {
+      start: without(shape.start),
+      centre: without(shape.centre),
+      end: without(shape.end),
+    } : shape);
+    const platform = state.platform ?? "macos";
+    const readable = platform !== "macos" && preset.theme === "glass" && preset.tint < READABLE_TINT;
+    const shapeStyle = {
+      ...look.style,
+      "--preset-thickness": `${shape.thickness}px`,
+      "--preset-margin": `${shape.margin}px`,
+      "--preset-radius": `${shape.radius}px`,
+      ...(display.notchHeight ? { "--notch-height": `${display.notchHeight}px` } : {}),
+      ...(display.notchWidth ? { "--bar-camera-width": `${display.notchWidth}px` } : {}),
+      ...(display.notchOffset ? { "--bar-camera-offset": `${display.notchOffset}px` } : {}),
+      ...(display.windowSides ? {
+        "--cap-side-start": `${display.windowSides.left}px`,
+        "--cap-side-end": `${display.windowSides.right}px`,
+      } : {}),
+      ...(sleeve ? { "--sleeve-slots": String(halfLeft.length) } : {}),
+      ...(readable ? { "--glass-tint": String(READABLE_TINT) } : {}),
+    } as CSSProperties;
+    const floatingBench = !rail && bench.shown ? (
+      <div className="bar-bench-floating">
+        <NotchBenchProgress
+          bench={bench.shown}
+          open={bench.open}
+          nodeRef={bench.nodeRef}
+          onPointerEnter={bench.onPointerEnter}
+          onPointerLeave={bench.onPointerLeave}
+          onFocus={bench.onFocus}
+          onBlur={bench.onBlur}
+          onOpenDetails={onOpenBenchDetails}
+        />
+      </div>
+    ) : null;
+    const layoutChange = !rail && (!still || notice.shown) ? <>
+      <LayoutAnnouncement notice={notice.shown} />
+      {notice.shown && <LayoutNoticeCard
+        key={notice.shown.style}
+        notice={notice.shown}
+        open={notice.open}
+        speed={preset.speed}
+        camera={notched ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
+        blackCentre={!capsuleLayout || preset.sleeve === "black"}
+        corner={themeNotice?.corner ?? preset.sleeveR}
+        flare={themeNotice?.flare ?? preset.flare}
+        fullBar={display.layout === "full"}
+      />}
+    </> : null;
+    return (
+      <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle} data-narrow={display.narrow || undefined}
+        data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
+        data-notch={atCamera || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
+        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
+        {layoutChange}
+        {island && (
+          <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
+        )}
+        {shape.length === "islands"
+          ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)
+          : <div className="bar-preset-surface">{zones.map(([ids, name]) => <Fragment key={name}>{zone(ids, name)}</Fragment>)}</div>}
+        {atCamera && display.drawnNotch && <span className="bar-drawn-notch" aria-hidden="true" />}
+        {sleeve && (
+          <nav data-panel-owner aria-label="Workspaces" className="bar-theme-sleeve">
+            <div className="bar-workspace-row">{workspaces.managing ? halfLeft : <ManagementOff />}</div>
+            <div className="bar-workspace-row">{workspaces.managing && halfRight}</div>
+          </nav>
+        )}
+        {!themedProblem && problem}
+        {floatingBench}
+        {detail}
+      </main>
+    );
+  }
+
+  const geometry = {
+    "--bar-height": `${Math.max(capsuleLayout ? capsuleRow(preset, display.notchHeight > 0) : 32, display.notchHeight)}px`,
+    "--notch-height": `${display.notchHeight}px`,
+    "--sleeve-height": `${notched ? display.notchHeight : preset.extH}px`,
+    "--bar-camera-width": `${display.notchWidth}px`,
+    "--bar-camera-offset": `${display.notchOffset}px`,
+    ...(display.windowSides ? {
+      "--cap-side-start": `${display.windowSides.left}px`,
+      "--cap-side-end": `${display.windowSides.right}px`,
+    } : {}),
+    ...look.style,
+  } as CSSProperties;
+  const groups = widgetGroups(state.display.widgets);
+  const { wsPlace } = preset;
+  const workspacesLeft = !workspacesZone(display.widgets)
+    && display.layout === "capsules" && (wsPlace === "left" || (wsPlace === "auto" && !notched));
+  const inline = workspacesLeft || groups.left.includes("workspaces") || groups.right.includes("workspaces");
+  const split = (notched || (capsuleLayout && preset.extCam)) && !inline;
+  const slots = workspaceSlots(workspaces.rows, display.id);
+  const workspaceContent = !workspaces.managing || slots.length > 0;
+  const buttons = buildButtons(slots);
+  const centreWing = display.layout === "centre-wing";
+  const [left, right] = splitSlots(buttons, split || centreWing);
+  const widget = (id: string) => {
+    if (id !== "workspaces") return renderWidget(id);
+    if (!workspaceContent) return null;
     const benchInCentre = !inline && Boolean(bench.shown);
     const benchOpen = benchInCentre && bench.open;
     return (
@@ -218,15 +351,15 @@ export function BarFace({
       </nav>
     );
   };
-  const cup = <DisplayAwakeCup key="display-awake" glyph={glyphs} onStop={actions.stopAwake} />;
+  const cup = still ? null : <DisplayAwakeCup key="display-awake" glyph={glyphs} onStop={actions.stopAwake} />;
   const cupBefore = groups.right.includes("battery") ? "battery"
     : groups.right.find((id) => id === "volume" || id === "clock");
-  const rightWidgets = cupBefore
-    ? groups.right.flatMap((id) => id === cupBefore ? [cup, widget(id)] : [widget(id)])
-    : [...groups.right.map(widget), cup];
-  const rightIds = cupBefore
+  const rightIds = still ? groups.right : cupBefore
     ? groups.right.flatMap((id) => id === cupBefore ? ["cup", id] : [id])
     : [...groups.right, "cup"];
+  const rightWidgets = () => still ? groups.right.map(widget) : cupBefore
+    ? groups.right.flatMap((id) => id === cupBefore ? [cup, widget(id)] : [widget(id)])
+    : [...groups.right.map(widget), cup];
   const capsule = (members: string[], side: string, index: number) => (
     <div key={`${side}:${members.join(",")}`} className={`bar-cap${group === "tabs" ? " bar-tab" : ""}`}
       style={{ "--cap-index": index } as CSSProperties}>
@@ -234,8 +367,6 @@ export function BarFace({
     </div>
   );
   const capsules = (ids: string[], side: string) => capsuleGroups(ids, group).map((members, index) => capsule(members, side, index));
-  // One side's capsules, with the Workspaces where the display moved them
-  // among the others, each kind still joined into shared capsules.
   const sideCapsules = (ids: string[], side: string) => {
     if (!ids.includes("workspaces")) return capsules(ids, side);
     let index = 0;
@@ -243,13 +374,9 @@ export function BarFace({
       ? [widget("workspaces")]
       : capsuleGroups(run, group).map((members) => capsule(members, side, index++)));
   };
-  const problem = failure && (
-    <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
-  );
   const className = `workspace-bar bar-${display.layout}${notchTab || display.layout === "bottom" ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
 
-  const benchFloats = display.shape ? !rail
-    : workspacesLeft || centreWing || !groups.centre.includes("workspaces") || !workspaceContent;
+  const benchFloats = workspacesLeft || centreWing || !groups.centre.includes("workspaces") || !workspaceContent;
   const floatingBench = benchFloats && bench.shown ? (
     <div className="bar-bench-floating">
       <NotchBenchProgress
@@ -264,8 +391,7 @@ export function BarFace({
       />
     </div>
   ) : null;
-  const themeNotice = themeOf(look.data["data-skin"])?.bar.notice;
-  const layoutChange = <>
+  const layoutChange = !still || notice.shown ? <>
     <LayoutAnnouncement notice={notice.shown} />
     {notice.shown && <LayoutNoticeCard
       key={notice.shown.style}
@@ -278,98 +404,11 @@ export function BarFace({
       flare={centreWing ? WING_RADIUS : themeNotice?.flare ?? preset.flare}
       fullBar={display.layout === "full"}
     />}
-  </>;
+  </> : null;
   const barFastFlash = !centreWing && !rail && (!workspaceContent || !groups.centre.includes("workspaces")) && bench.fastFlash > 0 ? (
     <span key={bench.fastFlash} className="bar-bench-fast-rim bar-bench-fast-bar" aria-hidden="true" />
   ) : null;
 
-  if (display.shape) {
-    const shape = display.shape;
-    let capIndex = 0;
-    const [halfLeft, halfRight] = splitSlots(buttons, true);
-    // One Workspaces capsule, or one half of it either side of the camera.
-    const presetWorkspaces = (run: string) => {
-      if (!workspaceContent) return null;
-      const half = run === "workspaces:left" ? "left" : run === "workspaces:right" ? "right" : null;
-      const slots = half === "left" ? halfLeft : half === "right" ? halfRight : [...left, ...right];
-      return (
-        <nav key={run} data-panel-owner aria-label={half ? `Workspaces, ${half} of the camera` : "Workspaces"} data-half={half ?? undefined}
-          className="bar-cap bar-workspaces-capsule bar-preset-workspaces" style={{ "--cap-index": capIndex++ } as CSSProperties}>
-          {workspaces.managing ? slots : half !== "right" && <ManagementOff />}
-        </nav>
-      );
-    };
-    // A theme draws the bar's failure as a capsule of its own at the end of
-    // the bar, so it never sits under or behind the theme's capsules.
-    const themedProblem = Boolean(look.data["data-skin"]) && problem;
-    const zone = (ids: string[], name: string) => (
-      <div className={`bar-preset-zone bar-preset-${name}`} data-panel-owner>
-        {zoneRuns(ids).map((run) => typeof run === "string" ? presetWorkspaces(run) : capsuleGroups(run, group).map((members) => (
-          <div key={members.join(",")} className="bar-cap" style={{ "--cap-index": capIndex++ } as CSSProperties}>
-            {members.map((id) => id === "cup" ? cup : widget(id))}
-          </div>
-        )))}
-        {themedProblem && name === "end" && (
-          <div key="problem" className="bar-cap bar-error-cap" style={{ "--cap-index": capIndex++ } as CSSProperties}>{problem}</div>
-        )}
-      </div>
-    );
-    // At the top of a notched display each end keeps clear of the camera.
-    const atCamera = notched && shape.side === "top";
-    const atNotch = themeOf(look.data["data-skin"])?.bar.notch;
-    const island = growsIsland(display);
-    const shown = [...shape.start, ...shape.centre, ...shape.end].includes("workspaces");
-    const sleeve = atCamera && atNotch === "sleeve" && shown && workspaceContent;
-    const tabbed = atNotch === "sleeve" && display.notchHeight > 0 && shape.side !== "top";
-    const broken = atCamera && atNotch === "split" && shown;
-    const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
-    const zones = withCup(broken ? {
-      start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],
-      centre: [],
-      end: ["workspaces:right", ...without(shape.end)],
-    } : sleeve || tabbed ? {
-      start: without(shape.start),
-      centre: without(shape.centre),
-      end: without(shape.end),
-    } : shape);
-    const [sleeveLeft, sleeveRight] = [halfLeft, halfRight];
-    const platform = state.platform ?? "macos";
-    // Only macOS draws native glass behind the surface; elsewhere the CSS
-    // tint alone has to keep the readings legible over any wallpaper.
-    const readable = platform !== "macos" && preset.theme === "glass" && preset.tint < READABLE_TINT;
-    const shapeStyle = {
-      ...geometry,
-      "--preset-thickness": `${shape.thickness}px`,
-      "--preset-margin": `${shape.margin}px`,
-      "--preset-radius": `${shape.radius}px`,
-      ...(sleeve ? { "--sleeve-slots": String(sleeveLeft.length) } : {}),
-      ...(readable ? { "--glass-tint": String(READABLE_TINT) } : {}),
-    } as CSSProperties;
-    return (
-      <main ref={barRef} className={`workspace-bar bar-preset bar-${display.layout}${rail ? " bar-rail" : ""}`} style={shapeStyle} data-narrow={display.narrow || undefined}
-        data-side={shape.side} data-length={shape.length} data-align={shape.align} data-finish={shape.finish} data-platform={platform}
-        data-notch={atCamera || undefined} data-island={island || undefined} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
-        {!rail && layoutChange}
-        {island && (
-          <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
-        )}
-        {shape.length === "islands"
-          ? zones.map(([ids, name]) => <div key={name} className="bar-preset-island" data-zone={name}>{zone(ids, name)}</div>)
-          : <div className="bar-preset-surface">{zones.map(([ids, name]) => <Fragment key={name}>{zone(ids, name)}</Fragment>)}</div>}
-        {atCamera && display.drawnNotch && <span className="bar-drawn-notch" aria-hidden="true" />}
-        {sleeve && (
-          <nav data-panel-owner aria-label="Workspaces" className="bar-theme-sleeve">
-            <div className="bar-workspace-row">{workspaces.managing ? sleeveLeft : <ManagementOff />}</div>
-            <div className="bar-workspace-row">{workspaces.managing && sleeveRight}</div>
-          </nav>
-        )}
-        {!themedProblem && problem}
-        {floatingBench}
-        {detail}
-      </main>
-    );
-  }
   if (centreWing) {
     return (
       <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
@@ -378,7 +417,7 @@ export function BarFace({
         <Suspense fallback={null}>
           <CentreWing
             leading={<div className="bar-leading">{groups.left.map(widget)}{problem}</div>}
-            trailing={<div className="bar-trailing">{rightWidgets}</div>}
+            trailing={<div className="bar-trailing">{rightWidgets()}</div>}
             workspaces={workspaceContent && groups.centre.includes("workspaces") ? [
               workspaces.managing ? left : <ManagementOff />,
               workspaces.managing && right.length > 0 ? right : null,
@@ -457,7 +496,7 @@ export function BarFace({
       {barFastFlash}
       <div className="bar-trailing-track">
         <div className="bar-trailing" data-panel-owner>
-          {rightWidgets}
+          {rightWidgets()}
         </div>
       </div>
       {floatingBench}

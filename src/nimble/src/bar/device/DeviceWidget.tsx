@@ -19,13 +19,22 @@ export function BatteryIcon({ percent, charging }: { percent: number; charging: 
   );
 }
 
+const SPEAKER_MUTED = (
+  <svg className="bar-device-icon bar-speaker-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2 6h2.5L8 3v10L4.5 10H2z" />
+    <path d="m10.5 6 4 4m0-4-4 4" />
+  </svg>
+);
+
+const SPEAKER_UNMUTED = (
+  <svg className="bar-device-icon bar-speaker-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2 6h2.5L8 3v10L4.5 10H2z" />
+    <path d="M10.3 6a3 3 0 0 1 0 4M12.3 4a5.7 5.7 0 0 1 0 8" />
+  </svg>
+);
+
 export function SpeakerIcon({ muted }: { muted: boolean }) {
-  return (
-    <svg className="bar-device-icon bar-speaker-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2 6h2.5L8 3v10L4.5 10H2z" />
-      {muted ? <path d="m10.5 6 4 4m0-4-4 4" /> : <path d="M10.3 6a3 3 0 0 1 0 4M12.3 4a5.7 5.7 0 0 1 0 8" />}
-    </svg>
-  );
+  return muted ? SPEAKER_MUTED : SPEAKER_UNMUTED;
 }
 
 export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength, stacked = false, glyph = false, expanded, onOpen }: {
@@ -49,15 +58,14 @@ export const DeviceWidget = memo(function DeviceWidget({ kind, date: dateLength,
       if (!clock) return null;
       const date = clockDate(clock);
       title = `Clock: ${clock.time}, ${date}`;
-      const short = clockShortDate(clock);
       const parts = stacked ? stackedTime(clock.time) : null;
       content = parts
         ? <span className="bar-device-stack" aria-hidden="true">
-          <span className="bar-device-date">{short}</span>
+          <span className="bar-device-date">{clockShortDate(clock)}</span>
           <span>{parts[0]}</span><span>{parts[1]}</span>
         </span>
         : dateLength === "none" ? <span>{clock.time}</span>
-        : <><span className="bar-device-date">{dateLength === "full" ? date : short}</span><span>{clock.time}</span></>;
+        : <><span className="bar-device-date">{dateLength === "full" ? date : clockShortDate(clock)}</span><span>{clock.time}</span></>;
       break;
     }
     case "battery": {

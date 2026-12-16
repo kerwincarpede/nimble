@@ -10,9 +10,7 @@ import "./ai-usage.css";
 const RADIUS = 6;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-export function AiUsageReadings({ enabled = true, value, children }: { enabled?: boolean; value?: AiUsage; children: ReactNode }) {
-  const live = useAiUsage(enabled && !value);
-  const usage = value ?? live;
+function ProvidedAiUsageReadings({ usage, children }: { usage: AiUsage | null; children: ReactNode }) {
   return (
     <AiDisplayContext value={usage?.display ?? "byProvider"}>
       <AiSummaryContext value={usage?.summary ?? null}>
@@ -20,6 +18,15 @@ export function AiUsageReadings({ enabled = true, value, children }: { enabled?:
       </AiSummaryContext>
     </AiDisplayContext>
   );
+}
+
+function LiveAiUsageReadings({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  return <ProvidedAiUsageReadings usage={useAiUsage(enabled)}>{children}</ProvidedAiUsageReadings>;
+}
+
+export function AiUsageReadings({ enabled = true, value, children }: { enabled?: boolean; value?: AiUsage; children: ReactNode }) {
+  if (value !== undefined) return <ProvidedAiUsageReadings usage={value}>{children}</ProvidedAiUsageReadings>;
+  return <LiveAiUsageReadings enabled={enabled}>{children}</LiveAiUsageReadings>;
 }
 
 type Pace = NonNullable<ReturnType<typeof shownPace>>;

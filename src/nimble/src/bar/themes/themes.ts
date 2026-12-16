@@ -207,15 +207,13 @@ function accentInk(accent: string) {
   return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5) > 0.179 ? "#000" : "#fff";
 }
 
+const EMPTY_TOKENS: ThemeTokens = Object.freeze({});
+const overrideCache = new Map<string, ThemeTokens>();
 const overridden = new Map<string, ThemeTokens>();
 
-/**
- * The theme's tokens with a theme file's colours and panel blur in place of
- * its own. Unknown names and values that are not colours are ignored. Kept
- * per theme and overrides, so redrawing the bar does no token work.
- */
-export function themeTokensWith(id: ThemeId, overrides: ThemeOverrides): ThemeTokens {
+export function themeTokenOverrides(id: ThemeId, overrides: ThemeOverrides): ThemeTokens {
   const blur = typeof overrides.panelBlur === "number" && overrides.panelBlur > 0 ? overrides.panelBlur / 100 : null;
+  if (!overrides.dark && !overrides.light && blur === null) return EMPTY_TOKENS;
   const changes: [string, string][] = [];
   for (const appearance of ["dark", "light"] as const) {
     const given = overrides[appearance];
@@ -227,16 +225,27 @@ export function themeTokensWith(id: ThemeId, overrides: ThemeOverrides): ThemeTo
     }
   }
   if (blur !== null) changes.push(["--theme-panel-blur", `${blur}px`]);
-  if (changes.length === 0) return themeTokens(id);
+  if (changes.length === 0) return EMPTY_TOKENS;
   const key = `${id}|${JSON.stringify(changes)}`;
-  const cached = overridden.get(key);
+  const cached = overrideCache.get(key);
   if (cached) return cached;
   const values = Object.fromEntries(changes);
   for (const appearance of ["dark", "light"]) {
     const accent = values[`--theme-${appearance}-accent`];
     if (accent && /^#[0-9a-f]{6}$/i.test(accent)) values[`--theme-${appearance}-on-accent`] ??= accentInk(accent);
   }
-  const tokens = Object.freeze({ ...themeTokens(id), ...values }) as ThemeTokens;
+  const tokens = Object.freeze(values) as ThemeTokens;
+  overrideCache.set(key, tokens);
+  return tokens;
+}
+
+export function themeTokensWith(id: ThemeId, overrides: ThemeOverrides): ThemeTokens {
+  const delta = themeTokenOverrides(id, overrides);
+  if (delta === EMPTY_TOKENS) return themeTokens(id);
+  const key = `${id}|${JSON.stringify(delta)}`;
+  const cached = overridden.get(key);
+  if (cached) return cached;
+  const tokens = Object.freeze({ ...themeTokens(id), ...delta }) as ThemeTokens;
   overridden.set(key, tokens);
   return tokens;
 }

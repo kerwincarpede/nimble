@@ -3,6 +3,7 @@ import { Switch } from "../../app/controls";
 import type { BarPreview, BarSettingsStatus, FocusStyle } from "../../bar/api";
 import { markColor, markOffset, type ThemeAccent } from "../../focus/highlight";
 import "../../focus/focus.css";
+import { SampleReadings } from "../../bar/SampleReadings";
 import { BarMiniature } from "../bar-page/BarMiniature";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { compositorSilent, gnomeExtensionOff } from "../managementState";
@@ -62,7 +63,7 @@ function ThemeFocusMark({ frame, look, accent, desk }: { frame: Rect; look: Retu
   } as CSSProperties} />;
 }
 
-function Windows({ display, area, showing, live, focused, paused, status, rows, tiling, focus }: {
+function Windows({ display, area, showing, live, focused, paused, status, tiling, known, resolved, focus }: {
   display: Display;
   area: Size;
   showing: Shown | undefined;
@@ -70,13 +71,13 @@ function Windows({ display, area, showing, live, focused, paused, status, rows, 
   focused: boolean;
   paused: boolean;
   status: ManagementStatus;
-  rows: NamedWorkspace[];
   tiling: TilingSettings | null;
+  known: ReturnType<typeof allDisplays>;
+  resolved: ReturnType<typeof resolveZones>;
   focus: DesktopMapProps["focus"];
 }) {
-  const known = allDisplays(status.displays, status.knownDisplays);
   const state = live ? showing?.at.state : undefined;
-  const { layout: saved, zones } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, known);
+  const { layout: saved, zones } = resolved;
   const layout = state?.activeLayout ?? saved;
   const open = live ? state?.apps ?? (showing ? [] : undefined) : undefined;
   const sample = focus !== undefined && !open?.length;
@@ -101,11 +102,20 @@ function Windows({ display, area, showing, live, focused, paused, status, rows, 
   if (layout === "zones") {
     const frames = mapZones(zones, display, tiling, known);
     const occupants = sample ? undefined : state?.zoneWindows;
+    let byZone: Map<string, { first: string; count: number }> | undefined;
+    if (occupants) {
+      byZone = new Map();
+      for (const occupant of occupants) {
+        const current = byZone.get(occupant.zone);
+        if (current) current.count += 1;
+        else byZone.set(occupant.zone, { first: occupant.app, count: 1 });
+      }
+    }
     return frames.map(({ id, frame }, index) => {
-      const here = occupants?.filter(({ zone }) => zone === id);
-      const held = here ? here.length : Number(count > index) + (index === 0 ? Math.max(0, count - frames.length) : 0);
+      const here = byZone?.get(id);
+      const held = byZone ? (here?.count ?? 0) : Number(count > index) + (index === 0 ? Math.max(0, count - frames.length) : 0);
       if (!held) return <span key={id} className="dd-zone" role="img" aria-label={`Zone ${index + 1}, empty`} style={place(frame)}>{index + 1}</span>;
-      return drawn(id, frame, here ? here[0].app : apps?.[index], held - 1, occupants ? occupants[0]?.zone === id : index === 0);
+      return drawn(id, frame, byZone ? here?.first : apps?.[index], held - 1, occupants ? occupants[0]?.zone === id : index === 0);
     });
   }
   if (!count) return <span className="dd-empty">{showing ? `No windows on ${showing.row.name}` : "No windows"}</span>;
@@ -194,6 +204,7 @@ export default function DesktopMap({
     if (content) watch.observer.observe(content);
     watch.content = content;
   });
+  const known = allDisplays(status.displays, status.knownDisplays);
   const many = sizes.length > 1;
   const shown = rows.map((row, index): Shown => ({ row, index, at: displayState(row, status) }));
   const live = status.ownership === "manager" && !!status.enabled && !!status.workspaces?.some((state) => state.apps !== undefined);
@@ -241,6 +252,68 @@ export default function DesktopMap({
   const frame = (index: number): CSSProperties => ({ maxWidth: Math.floor(widths[index] + spare) });
   const mark = (id: string) => `${many && selected !== null ? (id === selected ? " on" : focus === undefined ? " dim" : "") : ""}${over === id ? " drop" : ""}`;
 
+  const row = (
+    <div className="dk-row" style={{ gap }}>
+      {displays.map((display, index) => {
+        const size = displaySize(display);
+        const here = shown.filter(({ at }) => at.display?.id === display.id);
+        const active = here.find(({ at }) => at.state?.focused) ?? here.find(({ at }) => at.state?.active);
+        const chosen = workspace ? here.find(({ row }) => row.name === workspace) : undefined;
+        const showing = chosen ?? active;
+        const barHere = bar?.displays.find(({ id }) => id === display.id);
+        const bars = bar?.enabled ? barHere?.bars ?? [] : [];
+        const magnify = barMagnify(bars, size, widths[index] / size.width);
+        const free = freeArea(display, bar?.enabled ? bars : null, magnify);
+        const resolved = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, known);
+        const { layout } = resolved;
+        const label = `${display.name}${display.primary ? ", main display" : ""}`;
+        return (
+          <div key={display.id} className={`dk-disp${mark(display.id)}`} style={frame(index)} {...drop(display.id)}>
+            <div className="dk-draw" style={{ width: widths[index] }}>
+              <div className={`dd${display.builtIn ? " laptop" : ""}`} style={{ aspectRatio: `${size.width} / ${size.height}` }}>
+                <button type="button" className="map-part dd-bezel" aria-label={label} title={display.name}
+                  aria-pressed={display.id === selected && !workspace} onClick={() => onOpen({ kind: "displays", display: display.id })} />
+                <div className="dd-screen">
+                  {barHere?.notched && !bars.length && <span className="dd-notch" />}
+                  {bar && <Bar display={display} on={bar.enabled} bare={bareWhenOff} bars={bars} magnify={magnify} onOpen={onOpen} />}
+                  <div className="dd-area" style={place({
+                    x: free.x * 100 / size.width, y: free.y * 100 / size.height, width: free.width * 100 / size.width, height: free.height * 100 / size.height,
+                  })}>
+                    <Windows display={display} area={free} showing={showing} live={live} status={status} tiling={tiling}
+                      known={known} resolved={resolved}
+                      focused={display === focusDisplay && showing === active} paused={!!status.paused} focus={focus} />
+                  </div>
+                </div>
+              </div>
+              {display.builtIn ? <span className="dd-base" aria-hidden="true" /> : <span className="dd-stand" aria-hidden="true"><i /><b /></span>}
+            </div>
+            <div className="dk-label"><strong>{display.name}</strong>{display.primary && <span className="map-tag">Main</span>}
+              <small>{labels?.[display.id]?.text ?? layoutTitle((live ? showing?.at.state?.activeLayout : undefined) ?? layout)}</small>
+              {labels?.[display.id]?.tag && <span className="map-tag warn">{labels[display.id].tag}</span>}</div>
+            {shelf && <ul className="map-shelf" aria-label={`Workspaces on ${display.name}`}>
+              {here.length ? here.map((entry) => chip(entry, false)) : <li className="dk-none">No Workspaces</li>}
+            </ul>}
+          </div>
+        );
+      })}
+      {away.map((display, offset) => {
+        const index = displays.length + offset;
+        const waiting = shown.filter(({ row }) => display.workspaces.includes(row.name) && !matchDisplay(row.display, status.displays));
+        return (
+          <div key={display.id} className={`dk-disp away${mark(display.id)}`} style={frame(index)}>
+            <div className="dk-draw" style={{ width: widths[index] }}>
+              <button type="button" className="map-part dd away" style={{ aspectRatio: `${AWAY_SIZE.width} / ${AWAY_SIZE.height}` }}
+                aria-label={`${display.name}, not connected`} aria-pressed={display.id === selected && !workspace}
+                onClick={() => onOpen({ kind: "displays", display: display.id })}>Not connected</button>
+            </div>
+            <div className="dk-label"><strong>{display.name}</strong></div>
+            <ul className="map-shelf" aria-label={`Waiting for ${display.name}`}>{waiting.map((entry) => chip(entry, true))}</ul>
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <section ref={board} className={`dk-board${remembered.length > 0 && onShowAway ? " has-tools" : ""}`} aria-label="Your displays">
       {remembered.length > 0 && onShowAway && <label className="dk-tools">
@@ -248,63 +321,7 @@ export default function DesktopMap({
         <Switch label="Show disconnected displays" checked={showAway} onChange={onShowAway} />
       </label>}
       {!sizes.length && <p className="ws-muted dk-none">{gnomeExtensionOff(status) ? "Turn on Nimble’s GNOME extension to see your displays." : compositorSilent(status) ? "Your displays appear here once your desktop answers Nimble." : "No connected displays were reported."}</p>}
-      <div className="dk-row" style={{ gap }}>
-        {displays.map((display, index) => {
-          const size = displaySize(display);
-          const here = shown.filter(({ at }) => at.display?.id === display.id);
-          const active = here.find(({ at }) => at.state?.focused) ?? here.find(({ at }) => at.state?.active);
-          const chosen = workspace ? here.find(({ row }) => row.name === workspace) : undefined;
-          const showing = chosen ?? active;
-          const barHere = bar?.displays.find(({ id }) => id === display.id);
-          const bars = bar?.enabled ? barHere?.bars ?? [] : [];
-          const magnify = barMagnify(bars, size, widths[index] / size.width);
-          const free = freeArea(display, bar?.enabled ? bars : null, magnify);
-          const { layout } = resolveZones({ workspace: showing?.row.name ?? null, display: display.id }, tiling, rows, allDisplays(status.displays, status.knownDisplays));
-          const label = `${display.name}${display.primary ? ", main display" : ""}`;
-          return (
-            <div key={display.id} className={`dk-disp${mark(display.id)}`} style={frame(index)} {...drop(display.id)}>
-              <div className="dk-draw" style={{ width: widths[index] }}>
-                <div className={`dd${display.builtIn ? " laptop" : ""}`} style={{ aspectRatio: `${size.width} / ${size.height}` }}>
-                  <button type="button" className="map-part dd-bezel" aria-label={label} title={display.name}
-                    aria-pressed={display.id === selected && !workspace} onClick={() => onOpen({ kind: "displays", display: display.id })} />
-                  <div className="dd-screen">
-                    {barHere?.notched && !bars.length && <span className="dd-notch" />}
-                    {bar && <Bar display={display} on={bar.enabled} bare={bareWhenOff} bars={bars} magnify={magnify} onOpen={onOpen} />}
-                    <div className="dd-area" style={place({
-                      x: free.x * 100 / size.width, y: free.y * 100 / size.height, width: free.width * 100 / size.width, height: free.height * 100 / size.height,
-                    })}>
-                      <Windows display={display} area={free} showing={showing} live={live} status={status} rows={rows} tiling={tiling}
-                        focused={display === focusDisplay && showing === active} paused={!!status.paused} focus={focus} />
-                    </div>
-                  </div>
-                </div>
-                {display.builtIn ? <span className="dd-base" aria-hidden="true" /> : <span className="dd-stand" aria-hidden="true"><i /><b /></span>}
-              </div>
-              <div className="dk-label"><strong>{display.name}</strong>{display.primary && <span className="map-tag">Main</span>}
-                <small>{labels?.[display.id]?.text ?? layoutTitle((live ? showing?.at.state?.activeLayout : undefined) ?? layout)}</small>
-                {labels?.[display.id]?.tag && <span className="map-tag warn">{labels[display.id].tag}</span>}</div>
-              {shelf && <ul className="map-shelf" aria-label={`Workspaces on ${display.name}`}>
-                {here.length ? here.map((entry) => chip(entry, false)) : <li className="dk-none">No Workspaces</li>}
-              </ul>}
-            </div>
-          );
-        })}
-        {away.map((display, offset) => {
-          const index = displays.length + offset;
-          const waiting = shown.filter(({ row }) => display.workspaces.includes(row.name) && !matchDisplay(row.display, status.displays));
-          return (
-            <div key={display.id} className={`dk-disp away${mark(display.id)}`} style={frame(index)}>
-              <div className="dk-draw" style={{ width: widths[index] }}>
-                <button type="button" className="map-part dd away" style={{ aspectRatio: `${AWAY_SIZE.width} / ${AWAY_SIZE.height}` }}
-                  aria-label={`${display.name}, not connected`} aria-pressed={display.id === selected && !workspace}
-                  onClick={() => onOpen({ kind: "displays", display: display.id })}>Not connected</button>
-              </div>
-              <div className="dk-label"><strong>{display.name}</strong></div>
-              <ul className="map-shelf" aria-label={`Waiting for ${display.name}`}>{waiting.map((entry) => chip(entry, true))}</ul>
-            </div>
-          );
-        })}
-      </div>
+      <SampleReadings>{row}</SampleReadings>
     </section>
   );
 }
