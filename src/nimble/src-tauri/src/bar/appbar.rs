@@ -215,12 +215,6 @@ pub(super) fn island_open_hits(
     hits
 }
 
-pub(super) fn misses(hits: &[ScreenRect], point: (i32, i32)) -> bool {
-    !hits.iter().any(|hit| {
-        (hit.left..hit.right).contains(&point.0) && (hit.top..hit.bottom).contains(&point.1)
-    })
-}
-
 /// Whether a bar in `layout` lets the page narrow its row to the parts it
 /// drew: a row along the top or bottom, or a rail, not the Workspace tab.
 pub(super) const fn narrows_to_parts(layout: Layout) -> bool {
@@ -638,16 +632,19 @@ mod tests {
             &[(400.0, 1100.0)],
             &body,
         );
-        assert!(!misses(&hits, (700, 200)), "inside the body");
-        assert!(!misses(&hits, (538, 40)), "in a fillet");
-        assert!(misses(&hits, (530, 60)), "the shadow beside the body");
-        assert!(misses(&hits, (530, 200)), "beside the body, farther down");
+        assert!(inside_hits((700, 200), &hits), "inside the body");
+        assert!(inside_hits((538, 40), &hits), "in a fillet");
+        assert!(!inside_hits((530, 60), &hits), "the shadow beside the body");
         assert!(
-            misses(&hits, (700, 500)),
+            !inside_hits((530, 200), &hits),
+            "beside the body, farther down"
+        );
+        assert!(
+            !inside_hits((700, 500), &hits),
             "below the body, in room the window kept"
         );
-        assert!(!misses(&hits, (840, 20)), "the island's row");
-        assert!(misses(&hits, (300, 20)), "beside the island");
+        assert!(inside_hits((840, 20), &hits), "the island's row");
+        assert!(!inside_hits((300, 20), &hits), "beside the island");
         let doubled = island_hits(
             Layout::Capsules,
             ScreenRect {
@@ -664,8 +661,8 @@ mod tests {
             &[],
             &body,
         );
-        assert!(!misses(&doubled, (1400, 400)));
-        assert!(misses(&doubled, (1060, 400)));
+        assert!(inside_hits((1400, 400), &doubled));
+        assert!(!inside_hits((1060, 400), &doubled));
 
         let left = ScreenRect {
             right: 44 + 380 + 24,
@@ -680,9 +677,9 @@ mod tests {
             height: 245.0,
         }];
         let hits = island_hits(Layout::RailLeft, left, rail, 1.0, &[], &card);
-        assert!(!misses(&hits, (20, 10)));
-        assert!(!misses(&hits, (200, 400)));
-        assert!(misses(&hits, (200, 200)), "above the body on a rail");
+        assert!(inside_hits((20, 10), &hits));
+        assert!(inside_hits((200, 400), &hits));
+        assert!(!inside_hits((200, 200), &hits), "above the body on a rail");
         let bottom = island_hits(Layout::Bottom, open, closed, 1.0, &[], &[]);
         assert_eq!(bottom.len(), 1);
         assert_eq!(bottom[0].top, open.bottom - 32);
@@ -728,11 +725,11 @@ mod tests {
             Some(&overview),
         );
         assert!(
-            !misses(&midway, (610, 600)),
+            inside_hits((610, 600), &midway),
             "the outgoing Overview's corner still draws"
         );
         assert!(
-            !misses(&midway, (960, 100)),
+            inside_hits((960, 100), &midway),
             "and so does the incoming Clock"
         );
         let settled = Drawn {
@@ -753,12 +750,12 @@ mod tests {
             &[],
             Some(&settled),
         );
-        assert!(misses(&after, (610, 600)));
+        assert!(!inside_hits((610, 600), &after));
         assert!(
-            misses(&after, (790, 100)),
+            !inside_hits((790, 100), &after),
             "no shadow room beside the Clock"
         );
-        assert!(!misses(&after, (960, 100)));
+        assert!(inside_hits((960, 100), &after));
     }
 
     #[test]

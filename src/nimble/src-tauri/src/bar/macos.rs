@@ -1140,7 +1140,7 @@ fn beside_island(panel: &Panel, frame: NSRect, pointer: (f64, f64)) -> bool {
             island.drawn.as_ref(),
         )
     };
-    appbar::misses(&hits, (px(x.floor()), px(y.floor())))
+    !appbar::inside_hits((px(x.floor()), px(y.floor())), &hits)
 }
 
 fn recheck_clicks() {
