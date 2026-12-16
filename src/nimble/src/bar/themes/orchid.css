@@ -481,6 +481,8 @@
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-facts .bar-device-mini { align-self: center; height: 5px; }
 .bar-preset[data-skin="orchid"] .bar-panel :is(.bar-device-awake, .bar-ai-pace-note, .bar-ai-alert, .bar-ai-banner, .bar-ai-closest) { border: 0; border-radius: 14px; background: color-mix(in oklab, var(--p-amber) 14%, transparent); box-shadow: none; }
 
+.bar-preset[data-skin="orchid"] .bar-panel .bar-device-awake-stop > kbd { height: 22px; border: 0; border-radius: 8px; background: var(--p-fill-2); box-shadow: none; color: var(--p-ink); }
+
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-volume-row { grid-template-columns: 32px minmax(0, 1fr) 40px; }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-volume-row .bar-device-mute { width: 32px; height: 32px; border-radius: 50%; }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-volume-row .bar-device-mute .bar-device-icon { width: 16px; height: 16px; }
