@@ -3,9 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::actions::Action;
 use super::scrolling::{self, Edit, MainZones, Peek, Strip};
 use super::tree::{Container, InnerGaps, Mode, Orientation, Rect, WindowId};
-use super::{Engine, FloatSlot, Move, Observed, Screen, Tiler, TilingConfig, fit_frame};
+use super::{
+    Engine, FloatSlot, Move, Observed, Screen, Tiler, TilingConfig, fit_frame, rename_key,
+    rename_values,
+};
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(super) struct Strips {
     displays: Vec<Rect>,
     pub(super) peeks: BTreeMap<String, Peek>,
@@ -36,17 +39,31 @@ impl Strips {
     }
 
     pub(super) fn rename(&mut self, old: &str, new: &str) {
-        if let Some(peek) = self.peeks.remove(old) {
-            self.peeks.insert(new.into(), peek);
-        }
-        if let Some(tree) = self.ungrouped.remove(old) {
-            self.ungrouped.insert(new.into(), tree);
-        }
-        if let Some(centred) = self.centred.remove(old) {
-            self.centred.insert(new.into(), centred);
-        }
+        rename_key(&mut self.peeks, old, new);
+        rename_key(&mut self.ungrouped, old, new);
+        rename_key(&mut self.centred, old, new);
+        rename_key(&mut self.joined, old, new);
         if self.raised.remove(old) {
             self.raised.insert(new.into());
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn holding(key: &str, id: WindowId, tree: Container) -> Self {
+        Self {
+            peeks: [(
+                key.into(),
+                Peek {
+                    left: 0.1,
+                    right: 0.1,
+                },
+            )]
+            .into(),
+            ungrouped: [(key.into(), tree)].into(),
+            centred: [(key.into(), vec![id])].into(),
+            raised: [key.into()].into(),
+            joined: [(key.into(), id)].into(),
+            ..Self::default()
         }
     }
 }
@@ -58,10 +75,29 @@ pub(super) enum Return {
     Group(Orientation),
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(super) struct Minimised {
     pub(super) slots: BTreeMap<WindowId, (String, Option<f64>)>,
     before: BTreeMap<String, Container>,
+}
+
+impl Minimised {
+    pub(super) fn rename(&mut self, old: &str, new: &str) {
+        rename_values(self.slots.values_mut().map(|(tree, _)| tree), old, new);
+        rename_key(&mut self.before, old, new);
+    }
+
+    pub(super) fn layouts_mut(&mut self) -> impl Iterator<Item = (&String, &mut Container)> {
+        self.before.iter_mut()
+    }
+
+    #[cfg(test)]
+    pub(super) fn holding(key: &str, id: WindowId, tree: Container) -> Self {
+        Self {
+            slots: [(id, (key.into(), None))].into(),
+            before: [(key.into(), tree)].into(),
+        }
+    }
 }
 
 impl FloatSlot {
