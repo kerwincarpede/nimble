@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { RunOutcome } from "../runtime/types";
 import type { Activation as WorkspaceActivation } from "../workspace/api";
-import type { MenuSettings } from "./menuSettings";
+import type { MenuLook, MenuSettings } from "./menuSettings";
 import type { HyperConfig, HyperStatus, LeaderConfig, LeaderStatus, LoadedConfig, MenuItem } from "./types";
 
 export type LeaderRequest =
@@ -12,6 +12,7 @@ export type LeaderRequest =
   | { kind: "recordTrigger"; enabled: boolean }
   | ({ kind: "setHyper" } & HyperConfig)
   | { kind: "menuSettings" }
+  | { kind: "menuLook" }
   | { kind: "setMenuSettings"; settings: MenuSettings }
   | { kind: "run"; leaderId: string; keys: string[]; revision?: string; capture?: number }
   | { kind: "open"; leaderId: string }
@@ -27,6 +28,7 @@ export interface LeaderResults {
   recordTrigger: null;
   setHyper: HyperStatus;
   menuSettings: MenuSettings;
+  menuLook: MenuLook | null;
   setMenuSettings: MenuSettings;
   run: RunOutcome | WorkspaceActivation;
   open: null;
@@ -40,6 +42,8 @@ export const ACTIVATE_EVENT = "leader://activate";
 export const TRIGGER_STATUS_EVENT = "leader://trigger-status";
 
 export const MENU_SETTINGS_EVENT = "leader://menu-settings";
+
+export const MENU_LOOK_EVENT = "leader://menu-look";
 
 export const NATIVE_INPUT_EVENT = "leader://native-input";
 

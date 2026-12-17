@@ -183,36 +183,25 @@ describe("Workspace bar themes", () => {
     else expect(more).toBeNull();
   });
 
-  it.each([
-    ["ember", 32, true], ["ember", 0, true], ["monolith", 0, true], ["monolith", 32, false],
-  ] as const)("hangs %s's Bench card under the top bar (notch %i px) in a frame, clear of the Workspaces: %s", (skin, notch, under) => {
-    const removeCss = applyCss("src/bar/bench/bench.css", "src/bar/themes/theme-panels.css");
-    try {
-      const bench: BenchNotchState = {
-        shown: {
-          id: 1, sequence: 1, profileId: "dev", profileName: "Dev", mode: "activate", state: "running",
-          settled: 1, total: 3, failed: 0, unplaced: 0, unavailable: 0, layoutIssue: false, durationMs: 900,
-        },
-        open: true, fastFlash: 0, nodeRef: { current: null },
-        onPointerEnter: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {}, closeNow: () => {},
-      };
+  it.each(["monolith", "ember", "halo", "capsule", "overdrive", "orchid"] as const)("hangs %s's Bench run from the camera, or under a bar without one", (skin) => {
+    const shown = {
+      id: 1, sequence: 1, profileId: "dev", profileName: "Dev", mode: "activate" as const, state: "running" as const,
+      settled: 1, total: 3, failed: 0, unplaced: 0, unavailable: 0, layoutIssue: false, durationMs: 900,
+    };
+    const bench: BenchNotchState = {
+      shown, caught: null, open: true, fastFlash: 0, nodeRef: { current: null },
+      onPointerEnter: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {}, closeNow: () => {},
+    };
+    for (const notch of [32, 0]) {
       const state = themed(skin, "top", 5);
       state.display = { ...state.display, notchWidth: notch ? 180 : 0, notchHeight: notch };
-      const bar = render(<SampleReadings><BarFace state={state} failure={null} bench={bench} /></SampleReadings>).container.querySelector("main")!;
-      const floating = bar.querySelector<HTMLElement>(".bar-bench-floating")!;
-      expect(within(floating).getByRole("status", { name: /^Dev: / })).toBeInTheDocument();
-      const style = getComputedStyle(floating);
-      const shell = getComputedStyle(floating.querySelector(".bar-bench-shell")!);
-      if (under) {
-        expect(style.top).toBe("var(--bench-under)");
-        expect(style.getPropertyValue("--bar-camera-width").trim()).toBe("0px");
-        expect(shell.outlineStyle).toBe("solid");
-      } else {
-        expect(style.top).not.toBe("var(--bench-under)");
-        expect(shell.outlineStyle).not.toBe("solid");
-      }
-    } finally {
-      removeCss();
+      const { container, unmount } = render(<SampleReadings><BarFace state={state} failure={null} bench={bench} /></SampleReadings>);
+      const run = container.querySelector<HTMLElement>(".bench-run")!;
+      expect(within(run).getByRole("status", { name: /^Dev: / })).toBeInTheDocument();
+      expect(run).toHaveClass(`sk-${skin}`);
+      expect(run.hasAttribute("data-joined")).toBe(notch > 0);
+      expect(run.style.getPropertyValue("--bench-notch")).toBe(notch ? "180px" : "78px");
+      unmount();
     }
   });
 

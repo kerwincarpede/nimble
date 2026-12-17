@@ -749,6 +749,7 @@ fn show_menu<R: Runtime>(overlay: &WebviewWindow<R>, activation: Activation) {
         activation: activation.clone(),
         keys: Vec::new(),
     });
+    menu::announce(app);
     let _ = overlay.emit(ACTIVATE_EVENT, activation);
     panel::reveal(overlay, false);
     present(overlay, non_activating);
@@ -1287,6 +1288,7 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
                         return;
                     }
                     *lock(&state.reported) = Some(Instant::now());
+                    menu::announce(menu.app_handle());
                     let _ = menu.emit(
                         ERROR_EVENT,
                         json!({ "message": message, "capture": capture }),
@@ -1298,6 +1300,7 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
             return;
         }
         *lock(&app.state::<LeaderState>().reported) = Some(Instant::now());
+        menu::announce(&app);
         let _ = overlay.emit(ERROR_EVENT, &message);
         panel::reveal(&overlay, true);
         present(&overlay, false);
@@ -1354,6 +1357,7 @@ pub enum LeaderRequest {
         config: hyper::HyperConfig,
     },
     MenuSettings,
+    MenuLook,
     SetMenuSettings {
         settings: menu::MenuSettings,
     },
@@ -1520,6 +1524,9 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
         }
         LeaderRequest::MenuSettings => {
             serde_json::to_value(menu::settings(&app)).map_err(|e| e.to_string())
+        }
+        LeaderRequest::MenuLook => {
+            serde_json::to_value(menu::look(&app)).map_err(|e| e.to_string())
         }
         LeaderRequest::SetMenuSettings { settings } => {
             let handle = app.clone();

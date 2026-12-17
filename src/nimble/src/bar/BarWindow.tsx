@@ -52,7 +52,7 @@ function preloadPanel(id: BarPanelId) {
   else void import("./device/DevicePanel");
 }
 
-const WIDGET_STOPS = ".bar-system-reading, .bar-ai-reading, .bar-device-widget, .bar-device-cup, .bar-bench-details";
+const WIDGET_STOPS = ".bar-system-reading, .bar-ai-reading, .bar-device-widget, .bar-device-cup, .bench-details";
 const FOCUS_STOPS = `nav .bar-slot, ${WIDGET_STOPS}`;
 
 function arrowsFree(active: Element | null) {
@@ -330,9 +330,11 @@ function Bar() {
     await barSwitchWorkspace(name);
   });
 
+  // A finished Bench's problem comes first while its card shows.
   const stops = (includeWidgets: boolean) => Array.from(bar.current?.querySelectorAll<HTMLButtonElement>(
-    includeWidgets ? FOCUS_STOPS : "nav .bar-slot, .bar-bench-details",
-  ) ?? []).filter((button) => !button.closest("[inert]"));
+    includeWidgets ? FOCUS_STOPS : "nav .bar-slot, .bench-details",
+  ) ?? []).filter((button) => !button.closest("[inert]"))
+    .sort((a, b) => Number(b.matches(".bench-details")) - Number(a.matches(".bench-details")));
   const leave = () => {
     setKeyboard(false);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -536,12 +538,12 @@ function Bar() {
     activeState ? (activeState.bench ?? null) : undefined,
     Boolean(activeState) && !activeRail,
     Boolean(panel),
-    active.speed,
+    state?.display.preset?.skin,
   );
   const layoutNotice = useLayoutNotice({
     root: bar,
     ready: Boolean(activeState) && !activeRail,
-    benchShown: Boolean(benchNotch.shown),
+    benchShown: Boolean(benchNotch.shown ?? benchNotch.caught),
     panelOpen: Boolean(panel),
     speed: active.speed,
   });

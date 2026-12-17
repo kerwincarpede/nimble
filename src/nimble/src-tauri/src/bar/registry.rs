@@ -289,7 +289,30 @@ pub(super) fn workspaces(app: &AppHandle) -> Workspaces {
     })
 }
 
-fn read<T>(app: &AppHandle, none: T, read: impl FnOnce(&Registry) -> T) -> T {
+/// The look of each bar that shows, for the Leader menu to match.
+pub(super) fn shown_presets<R: Runtime>(app: &AppHandle<R>) -> Vec<super::menu_theme::Shown> {
+    read(app, Vec::new(), |registry| {
+        let in_use = registry
+            .workspaces
+            .rows
+            .iter()
+            .find(|row| row.focused)
+            .and_then(|row| row.display_id.as_deref());
+        registry
+            .panels
+            .values()
+            .filter(|panel| panel.shown)
+            .map(|panel| super::menu_theme::Shown {
+                area: panel.display.area,
+                primary: panel.display.primary,
+                in_use: in_use == Some(panel.display.id.as_str()),
+                preset: panel.display.preset.clone(),
+            })
+            .collect()
+    })
+}
+
+fn read<R: Runtime, T>(app: &AppHandle<R>, none: T, read: impl FnOnce(&Registry) -> T) -> T {
     app.try_state::<State>().map_or(none, |state| {
         read(
             &state

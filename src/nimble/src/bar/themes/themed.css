@@ -1,0 +1,62 @@
+/* The bar theme's palette for a surface outside the bar: the Leader menu and
+   the Bench run. The element also carries the theme's `--theme-*` tokens. */
+.themed {
+  --surface: var(--theme-dark-surface);
+  --segment: var(--theme-dark-segment);
+  --segmentHigh: var(--theme-dark-segment-high);
+  --ink: var(--theme-dark-ink);
+  --inkMuted: var(--theme-dark-ink-muted);
+  --accent: var(--theme-dark-accent);
+  --accent2: var(--theme-dark-accent-2);
+  --onAccent: var(--theme-dark-on-accent);
+  --ok: var(--theme-dark-ok);
+  --warn: var(--theme-dark-warn);
+  --bad: var(--theme-dark-bad);
+  --panel: var(--theme-dark-panel);
+  --line: var(--theme-dark-line);
+  --track: var(--theme-dark-track);
+  --fill: var(--theme-dark-fill);
+  --slant-face: var(--theme-dark-segment);
+  --island-shadow: 0 16px 35px -14px #23143299;
+}
+
+@media (prefers-color-scheme: light) {
+  .themed {
+    --surface: var(--theme-light-surface);
+    --segment: var(--theme-light-segment);
+    --segmentHigh: var(--theme-light-segment-high);
+    --ink: var(--theme-light-ink);
+    --inkMuted: var(--theme-light-ink-muted);
+    --accent: var(--theme-light-accent);
+    --accent2: var(--theme-light-accent-2);
+    --onAccent: var(--theme-light-on-accent);
+    --ok: var(--theme-light-ok);
+    --warn: var(--theme-light-warn);
+    --bad: var(--theme-light-bad);
+    --panel: var(--theme-light-panel);
+    --line: var(--theme-light-line);
+    --track: var(--theme-light-track);
+    --fill: var(--theme-light-fill);
+    --slant-face: var(--theme-light-segment-high);
+    --island-shadow: 0 18px 48px -12px rgb(58 45 82 / .35);
+  }
+}
+
+.themed {
+  --sans: "Geist Variable", system-ui, sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, monospace;
+  --font: var(--sans);
+  --cap: 6px;
+  --solid: rgb(from var(--panel) r g b / 1);
+  --tint: color-mix(in srgb, var(--accent) 14%, transparent);
+  --lit: color-mix(in srgb, var(--accent), var(--ink) 25%);
+  --radius: var(--theme-panel-r);
+  color: var(--ink);
+  font: 500 13px/1.3 var(--font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+.themed :is(i, em) { font-style: normal; }
+.themed:is(.sk-ember, .sk-overdrive) { --font: var(--mono); --cap: 3px; }
+.themed.sk-overdrive { --cap: 0px; }
+.themed.sk-orchid { --cap: 14px; }

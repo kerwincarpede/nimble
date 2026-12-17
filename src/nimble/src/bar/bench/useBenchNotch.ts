@@ -9,11 +9,14 @@ import {
   HOVER_LEAVE_CLOSE_MS,
   isFastCleanRun,
   isTerminal,
+  TAB_LEAVES_MS,
 } from "./benchProgress";
 
 export interface BenchNotchState {
   shown: BenchProgress | null;
   open: boolean;
+  /** The run whose tab hangs under the notch, before its card and as it unfolds. */
+  caught: BenchProgress | null;
   fastFlash: number;
   nodeRef: RefObject<HTMLDivElement | null>;
   onPointerEnter: () => void;
@@ -29,7 +32,7 @@ export function useBenchNotch(
   bench: BenchProgress | null | undefined,
   enabled: boolean,
   panelOpen: boolean,
-  motionSpeed = 1.5,
+  skin = "monolith",
 ): BenchNotchState {
   const [initialStaleId, setInitialStaleId] = useState<number | null | undefined>(() =>
     bench === undefined ? undefined : bench && isTerminal(bench) ? bench.id : null,
@@ -38,6 +41,7 @@ export function useBenchNotch(
     bench && !isTerminal(bench) && bench.durationMs >= FAST_RUN_MS ? bench.id : null,
   );
   const [phase, setPhase] = useState<ClosePhase>(null);
+  const [tabGoneId, setTabGoneId] = useState<number | null>(null);
   const [flashDoneId, setFlashDoneId] = useState<number | null>(null);
 
   if (bench !== undefined && initialStaleId === undefined) {
@@ -79,7 +83,9 @@ export function useBenchNotch(
   const active = Boolean(bench) && enabled && !panelOpen && !stale && !waitingForThreshold && !fast && !closed;
   const shown = active ? bench ?? null : null;
   const open = active && !folding;
-  const fastFlash = fast && !reducedMotion() && bench && flashDoneId !== bench.id ? bench.id : 0;
+  const catching = Boolean(bench) && enabled && !panelOpen && !stale && (waitingForThreshold || (open && tabGoneId !== bench?.id));
+  const caught = catching ? bench ?? null : null;
+  const fastFlash = fast && bench && flashDoneId !== bench.id ? bench.id : 0;
 
   const isFocused = () => {
     if (!focused.current) return false;
@@ -102,16 +108,12 @@ export function useBenchNotch(
     focused.current = false;
     clearTimer(dwellTimer);
     clearTimer(foldTimer);
-    if (reducedMotion()) {
-      setPhase({ id, status: "closed" });
-      return;
-    }
     setPhase({ id, status: "folding" });
     foldTimer.current = window.setTimeout(() => {
       foldTimer.current = null;
       setPhase({ id, status: "closed" });
-    }, foldOutMs(motionSpeed));
-  }, [motionSpeed]);
+    }, foldOutMs(skin, reducedMotion()));
+  }, [skin]);
 
   const foldAfter = useCallback((id: number, wait: number) => {
     const check = () => {
@@ -150,10 +152,18 @@ export function useBenchNotch(
   }, [active]);
 
   useEffect(() => {
-    if (nativeExpanded.current === active) return;
-    nativeExpanded.current = active;
-    void barBenchExpand(active).catch(() => {});
-  }, [active]);
+    const needed = active || catching;
+    if (nativeExpanded.current === needed) return;
+    nativeExpanded.current = needed;
+    void barBenchExpand(needed).catch(() => {});
+  }, [active, catching]);
+
+  const openId = open ? bench?.id : undefined;
+  useEffect(() => {
+    if (openId === undefined) return;
+    const timer = window.setTimeout(() => setTabGoneId(openId), TAB_LEAVES_MS);
+    return () => window.clearTimeout(timer);
+  }, [openId]);
 
   useEffect(() => {
     clearTimer(dwellTimer);
@@ -222,6 +232,7 @@ export function useBenchNotch(
   return {
     shown,
     open,
+    caught,
     fastFlash,
     nodeRef,
     onPointerEnter,

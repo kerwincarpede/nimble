@@ -1,44 +1,42 @@
 ---
 title: Leader menu
-description: Choose how the leader menu looks and where it opens.
+description: How the leader menu looks, and where it opens.
 ---
 
 import Shot from '../../components/Shot.astro';
 
-<p class="lead">Pick the menu that suits you in <strong>Settings → Leader menu</strong>.</p>
+<p class="lead">Each choice is a key and its label. The menu takes its look from the Workspace bar.</p>
 
-## Glass list
+<Shot name="menu-monolith" alt="The leader menu in Monolith: two columns of key caps with their labels" />
 
-A row for each key, with its label and type.
+Up to five choices make one column. More make two, read down the left and then the right. After eight rows the menu scrolls. A `›` marks a key that opens another menu.
 
-<Shot name="menu-glassList" alt="The Glass list menu" />
+## It matches your bar
 
-## Key grid
+The menu wears the [theme](/nimble/themes/) and palette of the bar on the display it opens on, light or dark with your system. If that display has no bar, it uses the main display's theme. If neither has one, it uses Monolith. To change how the menu looks, change the bar's theme.
 
-Each choice sits where its key is on your keyboard.
+<Shot name="menu-ember" alt="The leader menu in Ember, with slanted keys" />
 
-<Shot name="menu-keyGrid" alt="The Key grid menu" />
+<Shot name="menu-halo" alt="The leader menu in Halo, with round keys and a lit edge" />
 
-## Dock
+<Shot name="menu-capsule" alt="The leader menu in Dynamic Capsule, with round keys in two wells" />
 
-One strip of labelled keys.
+<Shot name="menu-overdrive" alt="The leader menu in Overdrive, with cut corners" />
 
-<Shot name="menu-dock" alt="The Dock menu" />
+<Shot name="menu-orchid" alt="The leader menu in Orchid, as two islands" />
 
-## Ring
-
-Keys around a hub. A little more steering wheel, a little less list.
-
-<Shot name="menu-ring" alt="The Ring menu" />
+When a key starts a Bench, the menu rises and the Bench's progress drops from the bar, in the same theme.
 
 ## Place and look
+
+These are in **Settings → Leader menu**. After you change **See-through** or **Roundness**, choose **Use theme** to follow the bar again.
 
 | Setting | What it does | Starts as |
 | --- | --- | --- |
 | **Where it opens** | A fixed spot, or the pointer | Centre |
 | **Screen** | The main display, or the one with the pointer | The pointer's display |
-| **See-through** | How much of your desktop shows through, from 0 to 80% | 30% |
-| **Roundness** | The corners, from 0 to 28. The Ring is always round. | 16 |
+| **See-through** | How much of your desktop shows through, from 0 to 80% | The bar theme's |
+| **Roundness** | The corners, from 0 to 28 px | The bar theme's |
 | **Motion** | **Lively**, **Calm** or **Off** | Lively |
 
 Nimble uses calmer motion when your system asks for reduced motion. On Wayland, the menu opens in the middle of the active display, except on GNOME with [Nimble's extension](/nimble/gnome/), where it follows these settings.

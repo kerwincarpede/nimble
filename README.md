@@ -49,12 +49,12 @@ Then follow [your first five minutes](https://kerwincarpede.github.io/nimble/get
 
 ### Leader Cuts: tap one key, then one more
 
-Tap your leader key and a menu opens while the app you're in keeps focus. Press a key to open an app, folder or website, run a command, or start a whole Bench. Nothing to memorise: the menu shows you. Pick a list, a key grid, a dock or a ring, and turn `Caps Lock` into a [Hyper key](https://kerwincarpede.github.io/nimble/hyper-key/) while you're at it. On Wayland, a shortcut opens the menu.
+Tap your leader key and a menu opens while the app you're in keeps focus. Press a key to open an app, folder or website, run a command, or start a whole Bench. Nothing to memorise: the menu shows you. It takes the theme of the Workspace bar on that screen. You can also turn `Caps Lock` into a [Hyper key](https://kerwincarpede.github.io/nimble/hyper-key/) while you're at it. On Wayland, a shortcut opens the menu.
 
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="src/nimble-docs/src/shots/menu-keyGrid-light.webp">
-  <img src="src/nimble-docs/src/shots/menu-keyGrid-dark.webp" width="640" alt="A leader menu laid out as a key grid, with keys for an agenda, an online shop Bench, photos, code, a browser, music and a server command">
+  <source media="(prefers-color-scheme: light)" srcset="src/nimble-docs/src/shots/menu-monolith-light.webp">
+  <img src="src/nimble-docs/src/shots/menu-monolith-dark.webp" width="640" alt="A leader menu with two columns of key caps, for a browser, code, music, photos, an agenda, a server command and two Benches">
 </picture>
 </p>
 

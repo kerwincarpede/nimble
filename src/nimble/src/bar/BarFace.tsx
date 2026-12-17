@@ -53,7 +53,7 @@ const NO_ACTIONS: BarFaceActions = {
 };
 
 const NO_BENCH: BenchNotchState = {
-  shown: null, open: false, fastFlash: 0, nodeRef: { current: null },
+  shown: null, open: false, caught: null, fastFlash: 0, nodeRef: { current: null },
   onPointerEnter: ignore, onPointerLeave: ignore, onFocus: ignore, onBlur: ignore, closeNow: ignore,
 };
 
@@ -278,20 +278,11 @@ export function BarFace({
       ...(sleeve ? { "--sleeve-slots": String(halfLeft.length) } : {}),
       ...(readable ? { "--glass-tint": String(READABLE_TINT) } : {}),
     } as CSSProperties;
-    const floatingBench = !rail && bench.shown ? (
-      <div className="bar-bench-floating">
-        <NotchBenchProgress
-          bench={bench.shown}
-          open={bench.open}
-          nodeRef={bench.nodeRef}
-          onPointerEnter={bench.onPointerEnter}
-          onPointerLeave={bench.onPointerLeave}
-          onFocus={bench.onFocus}
-          onBlur={bench.onBlur}
-          onOpenDetails={onOpenBenchDetails}
-        />
-      </div>
-    ) : null;
+    const benchRun = !rail && (
+      <NotchBenchProgress notch={bench} preset={display.preset} side={shape.side === "bottom" ? "bottom" : "top"} onOpenDetails={onOpenBenchDetails}
+        top={shape.length === "full" ? shape.thickness : shape.margin + shape.thickness}
+        camera={atCamera ? { width: display.notchWidth, height: display.notchHeight, offset: display.notchOffset } : null} />
+    );
     const layoutChange = !rail && (!still || notice.shown) ? <>
       <LayoutAnnouncement notice={notice.shown} />
       {notice.shown && <LayoutNoticeCard
@@ -330,7 +321,7 @@ export function BarFace({
           </nav>
         )}
         {!themedProblem && problem}
-        {floatingBench}
+        {benchRun}
         {detail}
       </main>
     );
@@ -343,49 +334,22 @@ export function BarFace({
   const workspaceContent = shown && (!workspaces.managing || slots.length > 0);
   const split = notched || preset.extCam;
   const [left, right] = splitSlots(buildButtons(slots), split);
-  const benchOpen = Boolean(bench.shown && bench.open);
   const tab = workspaceContent ? (
     <nav data-panel-owner aria-label="Workspaces"
-      data-bench={benchOpen ? "open" : undefined}
-      data-bench-fast={bench.fastFlash > 0 || undefined}
       className={`bar-centre${split ? " bar-split" : ""}`}>
-      <div className="bar-workspace-row" inert={benchOpen || undefined}>
+      <div className="bar-workspace-row">
         {workspaces.managing ? left : <ManagementOff />}
       </div>
-      {split && <div className="bar-workspace-row" inert={benchOpen || undefined}>{workspaces.managing && right}</div>}
-      {bench.shown && (
-        <NotchBenchProgress
-          bench={bench.shown}
-          open={bench.open}
-          nodeRef={bench.nodeRef}
-          onPointerEnter={bench.onPointerEnter}
-          onPointerLeave={bench.onPointerLeave}
-          onFocus={bench.onFocus}
-          onBlur={bench.onBlur}
-          onOpenDetails={onOpenBenchDetails}
-        />
-      )}
-      {bench.fastFlash > 0 && (
-        <span key={bench.fastFlash} className="bar-bench-fast-rim" aria-hidden="true" />
-      )}
+      {split && <div className="bar-workspace-row">{workspaces.managing && right}</div>}
       {preset.sweep && <span className="bar-sweep" aria-hidden="true"><i /></span>}
     </nav>
   ) : null;
   const className = `workspace-bar bar-notch-tab bar-capsules${display.narrow ? " bar-narrow" : ""}`;
-  const floatingBench = !workspaceContent && bench.shown ? (
-    <div className="bar-bench-floating">
-      <NotchBenchProgress
-        bench={bench.shown}
-        open={bench.open}
-        nodeRef={bench.nodeRef}
-        onPointerEnter={bench.onPointerEnter}
-        onPointerLeave={bench.onPointerLeave}
-        onFocus={bench.onFocus}
-        onBlur={bench.onBlur}
-        onOpenDetails={onOpenBenchDetails}
-      />
-    </div>
-  ) : null;
+  const benchRun = (
+    <NotchBenchProgress notch={bench} preset={display.preset} side="top" onOpenDetails={onOpenBenchDetails}
+      top={Math.max(display.notchHeight, preset.extH)}
+      camera={notched ? { width: display.notchWidth, height: display.notchHeight, offset: display.notchOffset } : null} />
+  );
   const layoutChange = !still || notice.shown ? <>
     <LayoutAnnouncement notice={notice.shown} />
     {notice.shown && <LayoutNoticeCard
@@ -400,17 +364,12 @@ export function BarFace({
       fullBar={false}
     />}
   </> : null;
-  const barFastFlash = !workspaceContent && bench.fastFlash > 0 ? (
-    <span key={bench.fastFlash} className="bar-bench-fast-rim bar-bench-fast-bar" aria-hidden="true" />
-  ) : null;
-
   return (
     <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
       data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
       {layoutChange}
       {tab}
-      {barFastFlash}
-      {floatingBench}
+      {benchRun}
       {problem}
       {detail}
     </main>

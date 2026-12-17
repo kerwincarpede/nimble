@@ -1,4 +1,4 @@
-/* Panels, Bench progress and the layout notice under a theme. Each theme's
+/* Panels and the layout notice under a theme. Each theme's
    panel palette comes from themes.ts as --theme-{dark,light}-*; the system
    appearance picks between them here and feeds the panels' own --p-*
    tokens, so every panel, state and chart follows without its own rules.
@@ -147,90 +147,14 @@
 .bar-preset[data-skin="ember"] .bar-panel .bar-system-core[data-hot] > span { background: var(--p-bad); }
 .bar-preset[data-skin="ember"] .bar-panel .bar-system-fill-top { stop-color: var(--p-bad); stop-opacity: .35; }
 
-/* Bench progress and the layout notice hang from the camera, so they stay
+/* The layout notice hangs from the camera, so it stays
    black under a notch. Floating, they take the theme's panel surface:
    Monolith's smoked glass, Ember's warm block with a slanted plate. */
-.bar-preset[data-skin] .bar-bench-floating .bar-bench-surface {
-  background: var(--theme-dark-panel);
-  color: var(--theme-dark-ink);
-}
-@media (prefers-color-scheme: light) {
-  .bar-preset[data-skin] .bar-bench-floating .bar-bench-surface {
-    background: var(--theme-light-panel);
-    color: var(--theme-light-ink);
-  }
-}
 /* The floating card's words follow its surface's ink, so they stay legible
    on the light panel too. */
-.bar-preset[data-skin] .bar-bench-floating :is(.bar-bench, .bar-bench-name, .bar-bench-title:not(.ok, .warn, .bad), .bar-bench-ring-center:not(.ok)) { color: inherit; }
-.bar-preset[data-skin] .bar-bench-floating :is(.bar-bench-mode:not(.is-switch), .bar-bench-ratio:not(.ok, .warn, .bad), .bar-bench-sub) { color: color-mix(in oklab, currentColor 62%, transparent); }
-.bar-preset[data-skin] .bar-bench-floating .bar-bench-ring-track { stroke: color-mix(in oklab, currentColor 14%, transparent); }
-.bar-preset[data-skin] .bar-bench-floating .bar-bench-details { border-color: color-mix(in oklab, currentColor 22%, transparent); background: color-mix(in oklab, currentColor 8%, transparent); color: inherit; }
-.bar-preset[data-skin="monolith"] .bar-bench-floating .bar-bench-surface {
-  -webkit-backdrop-filter: blur(var(--theme-panel-blur));
-  backdrop-filter: blur(var(--theme-panel-blur));
-}
-.bar-preset[data-skin="ember"] .bar-bench-floating .bar-bench-surface { border-radius: var(--theme-panel-r); }
-.bar-preset[data-skin="ember"] .bar-bench-plate { border-radius: 3px; transform: skewX(-14deg); }
-.bar-preset[data-skin="ember"] .bar-bench-plate > * { transform: skewX(14deg); }
-.bar-preset[data-skin="ember"] .bar-bench-ring-arc { stroke: var(--bar-accent); }
-.bar-preset[data-skin="ember"] .bar-bench-details { border-radius: 3px; }
-.bar-preset[data-skin="monolith"] .bar-bench-ring-arc { stroke: var(--bar-accent); }
-.bar-preset[data-skin] .bar-bench[data-problem] .bar-bench-icon-tile { color: var(--theme-warn); }
 
-/* At the top of a display the theme's Bench card hangs under the bar, in a
-   thin frame, as Monolith's tile-35 draws it: the Workspace digits and the
-   clock stay in view above it, and at a notch Ember's card no longer covers
-   the Workspaces either side of the camera. Monolith's sleeve at a notch
-   still opens round the camera. The bar window is 124 px tall while Bench
-   progress shows, so the card is a little shorter here, and shorter still
-   under a tall notch so its 4 px frame stays inside the window. */
-.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]), [data-skin="halo"]:not([data-notch]))[data-side="top"] {
-  --bench-under: calc(max(calc(var(--preset-margin, 0px) + var(--preset-thickness, 0px)), var(--notch-height, 0px)) + 5px);
-}
-.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]), [data-skin="halo"]:not([data-notch]))[data-side="top"] .bar-bench-floating {
-  --notch-height: 0px;
-  --bar-camera-width: 0px;
-  --bench-notch-h: min(80px, calc(124px - var(--bench-under) - 4px));
-  top: var(--bench-under);
-}
-.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]), [data-skin="halo"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench {
-  grid-template-rows: 30px 1fr;
-}
-.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]), [data-skin="halo"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-shell {
-  border-radius: var(--bench-card-r);
-  outline-width: 1px;
-  outline-style: solid;
-  outline-color: var(--theme-dark-line);
-  outline-offset: 3px;
-}
-.bar-preset[data-skin="monolith"] { --bench-card-r: 14px; }
-.bar-preset[data-skin="ember"] { --bench-card-r: var(--theme-panel-r); }
-.bar-preset[data-skin="halo"] { --bench-card-r: 17px; }
 /* Under the bar the card is a plain rounded block that unrolls downwards,
    with no notch flare. */
-.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]), [data-skin="halo"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-surface {
-  inset: 0;
-  padding-inline: 0;
-  border-radius: inherit;
-  clip-path: inset(0 0 100% 0 round var(--bench-card-r));
-  animation-name: bar-bench-unroll;
-}
-.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]), [data-skin="halo"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-shell[data-open] > .bar-bench-surface {
-  clip-path: inset(0 round var(--bench-card-r));
-}
-.bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]), [data-skin="halo"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-surface::after {
-  inset: 0;
-  border-radius: inherit;
-}
-@keyframes bar-bench-unroll {
-  from { clip-path: inset(0 0 100% 0 round var(--bench-card-r)); }
-}
-@media (prefers-color-scheme: light) {
-  .bar-preset:is([data-skin="ember"], [data-skin="monolith"]:not([data-notch]), [data-skin="halo"]:not([data-notch]))[data-side="top"] .bar-bench-floating .bar-bench-shell {
-    outline-color: var(--theme-light-line);
-  }
-}
 
 .bar-preset[data-skin="monolith"] .bar-notice {
   --notice-bg: #000;
@@ -303,26 +227,13 @@
 /* Both themes' calendars head the weeks "Wk Mo Tu", not in capitals. */
 .bar-preset[data-skin] .bar-panel .bar-device-month-grid th { letter-spacing: 0; text-transform: none; }
 
-/* Bench progress in the notch: the sleeve's Workspaces step aside while it
-   shows, so nothing shows through its ears, and the ears are wide enough
-   for the Bench name and mode in full. */
-.bar-preset[data-skin]:has(.bar-bench-shell[data-open]) .bar-theme-sleeve .bar-workspace-row {
-  opacity: 0;
-  pointer-events: none;
-}
-/* Monolith's Bench card, and a layout notice in the bar, reach past the
+/* Monolith's layout notice in the bar reaches past the
    Workspaces at a camera: the capsules next to it step aside too. */
 .workspace-bar.bar-preset:is([data-skin="monolith"], [data-skin="ember"])[data-notch] [data-beside] { transition: opacity 150ms; }
-.workspace-bar.bar-preset[data-skin="monolith"][data-notch]:has(.bar-bench-shell[data-open]) [data-beside],
 .workspace-bar.bar-preset:is([data-skin="monolith"], [data-skin="ember"])[data-notch]:has(.bar-notice[data-style="bar"][data-open]) [data-beside] {
   opacity: 0;
   pointer-events: none;
 }
-.workspace-bar.bar-preset[data-skin] {
-  --bench-notch-w: max(440px, calc(var(--bar-camera-width, 0px) + 320px));
-}
-.bar-preset[data-skin] .bar-bench-name { flex: 0 1 auto; font-size: 14px; }
-.bar-preset[data-skin] .bar-bench-mode { position: static; flex: none; -webkit-backdrop-filter: none; backdrop-filter: none; background: none; }
 
 /* Monolith: the hero's secondary text sits inline beside the big number,
    charts and history bars sit in a hairline frame, the display headings in

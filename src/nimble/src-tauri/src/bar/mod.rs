@@ -26,6 +26,7 @@ mod layout;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub(crate) mod menu_theme;
 pub(crate) mod migrate;
 pub(crate) mod network;
 pub(crate) mod notice;

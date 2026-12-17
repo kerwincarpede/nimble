@@ -2,8 +2,8 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import { runtime } from "../runtime/api";
 import type { Platform } from "../runtime/types";
-import { ACTIVATE_EVENT, ERROR_EVENT, MENU_SETTINGS_EVENT, NATIVE_INPUT_EVENT, leader as request } from "./api";
-import { DEFAULT_MENU_SETTINGS, type MenuSettings } from "./menuSettings";
+import { ACTIVATE_EVENT, ERROR_EVENT, MENU_LOOK_EVENT, MENU_SETTINGS_EVENT, NATIVE_INPUT_EVENT, leader as request } from "./api";
+import { DEFAULT_MENU_SETTINGS, type MenuLook, type MenuSettings } from "./menuSettings";
 import Overlay from "./Overlay";
 import { newLeader, type Activation, type Leader, type NativeMenuError, type NativeMenuEvent, type NativeMenuInput } from "./types";
 
@@ -24,6 +24,7 @@ export default function OverlayWindow() {
   const [platform, setPlatform] = useState<Platform>("macos");
   const [menu, setMenu] = useState<MenuSnapshot>(() => ({ leader: newLeader("Leader"), path: [], activation: 0 }));
   const [settings, setSettings] = useState<MenuSettings>(DEFAULT_MENU_SETTINGS);
+  const [look, setLook] = useState<MenuLook | null>(null);
   const [events, setEvents] = useState<NativeMenuEvent[]>([]);
   const current = events.find(({ capture }) => capture === menu.capture);
   const consume = useCallback((input: NativeMenuInput) => {
@@ -42,8 +43,16 @@ export default function OverlayWindow() {
   useEffect(() => {
     request({ kind: "menuSettings" }).then((loaded) => setSettings(usable(loaded))).catch(() => {});
     const stop = listen<MenuSettings>(MENU_SETTINGS_EVENT, (event) => setSettings(usable(event.payload)));
+    // The look arrives just before each menu, so the first frame wears it.
+    let heard = false;
+    const looks = listen<MenuLook>(MENU_LOOK_EVENT, ({ payload }) => {
+      heard = true;
+      setLook(payload);
+    });
+    request({ kind: "menuLook" }).then((loaded) => { if (!heard) setLook(loaded); }).catch(() => {});
     return () => {
       void stop.then((unlisten) => unlisten()).catch(() => {});
+      void looks.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
 
@@ -122,5 +131,5 @@ export default function OverlayWindow() {
       void stop.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
-  return <Overlay key={menu.activation} leader={menu.leader} platform={platform} revision={menu.revision} initialPath={menu.path} settings={settings} capture={menu.capture} initialError={menu.error} nativeInput={current?.input} consume={consume} />;
+  return <Overlay key={menu.activation} leader={menu.leader} platform={platform} revision={menu.revision} initialPath={menu.path} settings={settings} look={look} capture={menu.capture} initialError={menu.error} nativeInput={current?.input} consume={consume} />;
 }

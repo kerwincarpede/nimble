@@ -183,7 +183,7 @@ describe("Preset bars", () => {
         id: 1, sequence: 1, profileId: "dev", profileName: "Dev", mode: "activate", state: "running",
         settled: 1, total: 3, failed: 0, unplaced: 0, unavailable: 0, layoutIssue: false, durationMs: 900,
       },
-      open: false, fastFlash: 0, nodeRef: { current: null },
+      open: false, caught: null, fastFlash: 0, nodeRef: { current: null },
       onPointerEnter: () => {}, onPointerLeave: () => {}, onFocus: () => {}, onBlur: () => {}, closeNow: () => {},
     };
     const { container } = render(<SampleReadings><BarFace state={presetState(layout, shape)} bench={bench} /></SampleReadings>);

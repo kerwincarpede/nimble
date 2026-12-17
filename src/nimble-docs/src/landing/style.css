@@ -128,8 +128,6 @@ body { background: var(--wall); }
 /* Nimble's leader menu, from ../shots */
 .menu { position: absolute; z-index: 50; left: 0; top: 0; translate: -50% -50%; visibility: hidden; opacity: 0; scale: .9; transition: opacity .16s, scale .2s, visibility .2s; }
 .menu.on { visibility: visible; opacity: 1; scale: 1; transition: opacity .16s, scale .36s var(--snap); }
-.menu[data-style="ring"].on { animation: spin .52s var(--snap); }
-@keyframes spin { from { rotate: -70deg; } }
 
 .hud { position: absolute; z-index: 70; left: 50%; bottom: 11vh; translate: -50% 0; display: flex; gap: 12px; opacity: 0; transition: opacity .25s; pointer-events: none; }
 .hud.on { opacity: 1; }

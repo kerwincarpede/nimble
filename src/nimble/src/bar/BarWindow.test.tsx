@@ -1513,7 +1513,7 @@ describe("Parked bar windows", () => {
     expect(barCalls.some(({ cmd }) => cmd === "ai_usage")).toBe(false);
   });
 
-  it("morphs the centre notch into circular-ring Bench progress, hands off its profileId, and keeps keyboard focus out of hidden slots", async () => {
+  it("hangs a Bench run under the notch and hands off its profileId", async () => {
     const user = userEvent.setup();
     const state = displayState(4, true, "notch-tab");
     const calls = mockCommands({
@@ -1523,7 +1523,6 @@ describe("Parked bar windows", () => {
     });
     render(<BarWindow />);
     const nav = await screen.findByRole("navigation", { name: "Workspaces" });
-    expect(nav).not.toHaveAttribute("data-bench");
 
     await act(() => emit(BAR_STATE_EVENT, {
       ...state,
@@ -1552,11 +1551,10 @@ describe("Parked bar windows", () => {
       },
     }));
 
-    expect(nav).toHaveAttribute("data-bench", "open");
+    expect(nav).toBeInTheDocument();
     expect(screen.getByText("pnpm dev")).toBeInTheDocument();
     expect(screen.getByText("14 / 37")).toBeInTheDocument();
     expect(screen.getByText("38%")).toBeInTheDocument();
-    expect(nav.querySelectorAll(".bar-workspace-row[inert]")).toHaveLength(2);
     await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: true } }));
 
     await act(() => emit(BAR_STATE_EVENT, {
@@ -1594,7 +1592,7 @@ describe("Parked bar windows", () => {
     await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_open_benches", payload: { profileId: "dev" } }));
   });
 
-  it("shows the fast-run rim flash without expanding on the notch tab", async () => {
+  it("lights the notch after a fast run, with no card", async () => {
     const fastBench = {
       id: 40,
       sequence: 4,
@@ -1624,8 +1622,8 @@ describe("Parked bar windows", () => {
     await screen.findByRole("navigation", { name: "Workspaces" });
     await act(() => emit(BAR_STATE_EVENT, { ...tabState, revision: 2, bench: { ...fastBench, id: 41, state: "running", settled: 0, durationMs: 0 } }));
     await act(() => emit(BAR_STATE_EVENT, { ...tabState, revision: 3, bench: { ...fastBench, id: 41 } }));
-    expect(tabView.container.querySelector(".bar-centre > .bar-bench-fast-rim")).not.toBeNull();
-    expect(tabCalls.some((call) => call.cmd === "bar_bench_expand")).toBe(false);
+    expect(tabView.container.querySelector(".bench-flash")).not.toBeNull();
+    await waitFor(() => expect(tabCalls.filter((call) => call.cmd === "bar_bench_expand").map((call) => call.payload)).toEqual([{ expanded: true }, { expanded: false }]));
     tabView.unmount();
   });
 });
