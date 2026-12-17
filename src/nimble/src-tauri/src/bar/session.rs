@@ -208,14 +208,6 @@ pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
     }
 }
 
-pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> Result<(), String> {
-    if x11::available() {
-        x11::place_tab(app, label, tab)
-    } else {
-        Ok(())
-    }
-}
-
 pub(super) fn place_notice(
     app: &AppHandle,
     label: &str,
@@ -282,14 +274,6 @@ pub(super) fn place_card(
     }
 }
 
-pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Result<bool, String> {
-    if x11::available() {
-        x11::pass_keyboard(app, from, forward)
-    } else {
-        Ok(false)
-    }
-}
-
 pub(super) fn release_keyboard() {
     let Some(app) = APP.get() else {
         return;
@@ -318,33 +302,6 @@ pub(super) fn release(app: &AppHandle, label: &str) -> bool {
     shown
 }
 
-pub(super) fn wing_update(
-    app: &AppHandle,
-    label: &str,
-    presentation: u64,
-    width: Option<f64>,
-) -> Result<(), String> {
-    if x11::available() {
-        x11::wing_update(app, label, presentation, width)
-    } else {
-        Ok(())
-    }
-}
-
-pub(super) fn close(app: &AppHandle, label: &str) -> Option<Result<(), String>> {
-    let on_gnome = gnome::available();
-    if !(x11::available() || on_gnome) || snapshot(app, label).is_none() {
-        return None;
-    }
-    let handle = app.clone();
-    let label = label.to_owned();
-    let close = if on_gnome { gnome::close } else { x11::close };
-    Some(
-        app.run_on_main_thread(move || close(&handle, &label))
-            .map_err(|error| error.to_string()),
-    )
-}
-
 pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
     if !workspaces.managing {
         for (label, _) in open_sessions(app, PanelId::Overview) {
@@ -359,16 +316,11 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .set_workspaces(workspaces);
-    let Some((tabs_changed, snapshots)) = changed else {
+    let Some((_, snapshots)) = changed else {
         return;
     };
     for (label, snapshot) in snapshots {
         let _ = app.emit_to(label, x11::STATE_CHANGED, snapshot);
-    }
-    if tabs_changed && x11::available() {
-        x11::redraw(app);
-    } else if tabs_changed && matches!(backend(), Some(Backend::LayerShell)) {
-        layer_shell::apply(app);
     }
 }
 

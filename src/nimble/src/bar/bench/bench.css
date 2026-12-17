@@ -100,11 +100,6 @@
   animation: bar-bench-fast-flash 520ms var(--bench-ease) forwards;
 }
 
-.bar-bench-fast-wing {
-  border-radius: 0 0 var(--bar-radius, 11px) var(--bar-radius, 11px);
-  z-index: 4;
-}
-
 .bar-bench-fast-bar {
   inset: 0 auto auto 50%;
   transform: translateX(-50%);

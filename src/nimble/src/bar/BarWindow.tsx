@@ -4,7 +4,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { HostContext, type Host } from "../app/platform";
 import { BarFace, type BarFaceActions } from "./BarFace";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, BAR_WING_FOLD_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barTabPlace, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
 import { useBenchNotch } from "./bench/useBenchNotch";
 import { useLayoutNotice } from "./notice/useLayoutNotice";
 import { stopDisplayAwake } from "./device/api";
@@ -148,7 +148,6 @@ function useSteadyActions(latest: BarActions): BarFaceActions {
 
 function Bar() {
   const [state, setState] = useState<BarState | null>(null);
-  const [fold, setFold] = useState<number | null>(null);
   const [parked, setParked] = useState(false);
   const [failed, setFailed] = useState<{ message: string; workspace: string | null } | null>(null);
   const [keyboard, setKeyboard] = useState(false);
@@ -160,9 +159,10 @@ function Bar() {
   const active = presetValues(state?.display.preset);
   const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
   const failure = failed?.workspace === currentName ? failed.message : null;
-  const capsuleMotion = state?.display.layout === "capsules" || state?.display.layout === "notch-tab" || Boolean(state?.display.shape);
+  const capsuleMotion = Boolean(state);
   const glideAxis = state?.display.shape?.side === "left" || state?.display.shape?.side === "right" ? "y" : "x";
-  const paired = state?.display.layout === "notch-tab" || state?.display.layout === "rail-left" || state?.display.layout === "rail-right";
+  const paired = state?.display.layout === "notch-tab" || (state?.platform === "macos" && state.display.notchHeight > 0
+    && (state.display.layout === "rail-left" || state.display.layout === "rail-right"));
   const panelSession = panel?.session ?? null;
   const [pointerSession, setPointerSession] = useState<number | null | undefined>(undefined);
   const hovering = pointerSession === panelSession;
@@ -454,24 +454,6 @@ function Bar() {
     };
   }, [keyboard]);
 
-  const isNotchTab = state?.display.layout === "notch-tab";
-  useEffect(() => {
-    const tab = isNotchTab ? bar.current?.querySelector<HTMLElement>('nav[aria-label="Workspaces"]') : null;
-    if (!tab || typeof ResizeObserver !== "function") return;
-    let sent = "";
-    const report = () => {
-      const rect = tab.getBoundingClientRect();
-      const next = `${rect.left},${rect.width},${rect.bottom}`;
-      if (rect.width <= 0 || next === sent) return;
-      sent = next;
-      void barTabPlace(rect.left, rect.width, rect.bottom).catch(() => {});
-    };
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(tab);
-    return () => observer.disconnect();
-  }, [isNotchTab, state?.revision]);
-
   useEffect(() => {
     const left = getCurrentWindow().listen(BAR_POINTER_LEFT_EVENT, () => leaveForHoverRef.current());
     const at = getCurrentWindow().listen<[number, number]>(BAR_POINTER_EVENT, ({ payload: [x, y] }) => pointerAtRef.current(x, y));
@@ -531,16 +513,12 @@ function Bar() {
       }
     });
     const parking = getCurrentWindow().listen(BAR_PARKED_EVENT, () => { if (!disposed) setParked(true); });
-    const folding = getCurrentWindow().listen<number>(BAR_WING_FOLD_EVENT, ({ payload }) => {
-      if (!disposed) setFold(payload);
-    });
-    void Promise.all([subscription, folding, parking]).then(() => disposed ? undefined : barState().then(update)).catch(() => {});
+    void Promise.all([subscription, parking]).then(() => disposed ? undefined : barState().then(update)).catch(() => {});
     return () => {
       disposed = true;
       void subscription.then((unlisten) => unlisten()).catch(() => {});
       void focus.then((unlisten) => unlisten()).catch(() => {});
       void resigned.then((unlisten) => unlisten()).catch(() => {});
-      void folding.then((unlisten) => unlisten()).catch(() => {});
       void parking.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
@@ -615,7 +593,7 @@ function Bar() {
 
   return (
     <DrawnFace value={activeState && (
-      <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
+      <BarFace state={activeState} actions={steady} barRef={bar} failure={failure}
         bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
         keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
     )}>

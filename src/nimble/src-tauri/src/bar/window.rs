@@ -180,8 +180,7 @@ pub(super) trait BarWindows {
     fn create(&mut self, label: &str) -> Option<Self::Window>;
     /// Shows the window at `frame`, moving it only when it is not already there.
     fn place(&mut self, window: &mut Self::Window, frame: Frame);
-    /// Hides the window, letting it play its closing motion when `animate`.
-    fn hide(&mut self, window: &mut Self::Window, animate: bool);
+    fn hide(&mut self, window: &mut Self::Window);
     /// Closes the window for good. Returns false when it cannot be closed now.
     fn destroy(&mut self, window: &Self::Window) -> bool;
     /// Raises or lowers the window relative to the system's menu bar.
@@ -235,12 +234,11 @@ pub(super) fn show_or_hide<B: BarWindows>(
     window: &mut B::Window,
     shown: bool,
     frame: Frame,
-    animate: bool,
 ) {
     if shown {
         backend.place(window, frame);
     } else {
-        backend.hide(window, animate);
+        backend.hide(window);
     }
 }
 
@@ -287,9 +285,8 @@ pub(super) mod fake {
             window.shown = true;
         }
 
-        fn hide(&mut self, window: &mut FakeWindow, animate: bool) {
-            self.calls
-                .push(format!("hide {} animate={animate}", window.label));
+        fn hide(&mut self, window: &mut FakeWindow) {
+            self.calls.push(format!("hide {}", window.label));
             window.shown = false;
         }
 
@@ -441,15 +438,12 @@ mod tests {
             width: 1512.0,
             height: layout::BAR_HEIGHT,
         };
-        show_or_hide(&mut backend, &mut bar, true, frame, true);
+        show_or_hide(&mut backend, &mut bar, true, frame);
         assert!(bar.shown);
         assert_eq!(bar.frame, Some(frame));
-        show_or_hide(&mut backend, &mut bar, false, frame, true);
+        show_or_hide(&mut backend, &mut bar, false, frame);
         assert!(!bar.shown);
-        assert_eq!(
-            backend.calls,
-            ["create bar-a", "place bar-a", "hide bar-a animate=true"]
-        );
+        assert_eq!(backend.calls, ["create bar-a", "place bar-a", "hide bar-a"]);
     }
 
     #[test]

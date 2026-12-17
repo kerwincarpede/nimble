@@ -23,14 +23,10 @@ use super::layout::{self, Frame, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
 use super::placement::{Room, switching_frame};
-use super::registry::{
-    PanelState, State, combine, commit_detail, keyboard_sibling, label_for, pass_start,
-    reservations,
-};
+use super::registry::{PanelState, State, combine, commit_detail, label_for, reservations};
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea, Level, Support};
-use super::wing::Presentation;
 use super::{ai_usage, front_app, system};
 use crate::tiling::Rect;
 use crate::x11_displays::Strut;
@@ -38,7 +34,6 @@ use crate::x11_displays::Strut;
 pub(super) const STATE_CHANGED: &str = "bar://state-changed";
 pub(super) const LAYOUT_CHANGED: &str = "bar://layout-changed";
 const PARKED: &str = "bar://parked";
-static WING_PRESENTATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub(super) const SUPPORT: Support = Support {
     shows_bar: true,
@@ -68,8 +63,6 @@ struct Bar {
     visible: Option<Frame>,
     desktop_height: i32,
     scale: f64,
-    wing_limit: Option<Frame>,
-    wing_width: Option<f64>,
     want: Option<(Rect, Vec<Rect>)>,
     refused: Option<Rect>,
     painted: Option<Option<Vec<Rect>>>,
@@ -80,7 +73,6 @@ struct Bar {
     bench_expanded: bool,
     notice_expanded: bool,
     notice_card: Option<super::appbar::NoticeCard>,
-    tab: Option<(f64, f64, f64)>,
     /// The parts of a top or bottom bar the page drew, `(left, right)` in
     /// points; the row beside them lets clicks through.
     parts: Vec<(f64, f64)>,
@@ -97,7 +89,6 @@ struct Desktop {
     enabled: bool,
     settings: BarSettings,
     ai_configured: bool,
-    closed: BTreeSet<String>,
     bars: BTreeMap<String, Bar>,
 }
 
@@ -151,9 +142,6 @@ fn apply(app: &AppHandle) {
                 && desktop.ai_configured == ai_configured
             {
                 return false;
-            }
-            if desktop.enabled != saved.enabled {
-                desktop.closed.clear();
             }
             desktop.enabled = saved.enabled;
             desktop.settings = saved;
@@ -295,8 +283,6 @@ impl BarWindows for X11<'_> {
             visible: None,
             desktop_height: self.view.height,
             scale: self.scale,
-            wing_limit: None,
-            wing_width: None,
             want: None,
             refused: None,
             painted: None,
@@ -307,7 +293,6 @@ impl BarWindows for X11<'_> {
             bench_expanded: false,
             notice_expanded: false,
             notice_card: None,
-            tab: None,
             parts: Vec::new(),
         })
     }
@@ -318,7 +303,7 @@ impl BarWindows for X11<'_> {
         move_bar(bar, frame, None);
     }
 
-    fn hide(&mut self, bar: &mut Bar, _animate: bool) {
+    fn hide(&mut self, bar: &mut Bar) {
         if bar.shown {
             let _ = bar.window.hide();
             bar.shown = false;
@@ -380,7 +365,6 @@ fn move_bar(bar: &mut Bar, frame: Frame, panel: Option<&OpenPanel>) {
             card_start: bar.card_start,
             island: (bar.island && panel.is_some()).then_some(bar.drawn.as_ref()),
             bench: bar.bench_expanded,
-            tab: bar.tab,
             parts: &bar.parts,
         },
     );
@@ -392,7 +376,7 @@ fn move_bar(bar: &mut Bar, frame: Frame, panel: Option<&OpenPanel>) {
 fn resting(bar: &Bar) -> Option<Frame> {
     let closed = bar.closed?;
     Some(if bar.bench_expanded || bar.notice_expanded {
-        layout::bench_frame(closed, bar.layout, bar.wing_limit)
+        layout::bench_frame(closed, bar.layout)
     } else {
         closed
     })
@@ -428,12 +412,11 @@ fn sync_native(bar: &mut Bar) {
 }
 
 fn reconcile(app: &AppHandle) {
-    let (enabled, saved, ai_configured, closed, mut previous) = desktop(|desktop| {
+    let (enabled, saved, ai_configured, mut previous) = desktop(|desktop| {
         (
             desktop.enabled,
             desktop.settings.clone(),
             desktop.ai_configured,
-            desktop.closed.clone(),
             std::mem::take(&mut desktop.bars),
         )
     });
@@ -452,25 +435,16 @@ fn reconcile(app: &AppHandle) {
                 screen.display.preset.make_solid();
             }
         }
-        let screens = {
-            let state = app.state::<State>();
-            let registry = state.registry.lock().unwrap();
-            screens::without_empty_tabs(screens, &registry.workspaces)
-        };
         for Screen {
             display,
             frame,
             visible,
-            wing_limit,
             reservation,
             full_screen,
             ..
         } in screens
         {
             let label = label_for(&display);
-            if closed.contains(&label) {
-                continue;
-            }
             let shown = !full_screen;
             let reservation_px = scale_reservation(reservation, scale);
             let (own, others): (Vec<_>, Vec<_>) = backend
@@ -489,26 +463,10 @@ fn reconcile(app: &AppHandle) {
             });
             let entry: &mut Reservation = reserved.entry(display.id.clone()).or_default();
             *entry = combine(*entry, reservation_px);
-            let wing = wing_limit.and_then(|_| {
-                let registry = app.state::<State>();
-                let registry = registry.registry.lock().unwrap();
-                let prior = registry.panels.get(&label);
-                let existing = prior.and_then(|panel| panel.wing);
-                if !shown || prior.is_some_and(|panel| panel.shown) && existing.is_some() {
-                    existing
-                } else {
-                    Some(Presentation {
-                        id: WING_PRESENTATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                            + 1,
-                        appeared: false,
-                    })
-                }
-            });
             let panel_state = PanelState {
                 display,
                 shown,
                 reservation,
-                wing,
             };
             let previous_state = app
                 .state::<State>()
@@ -526,15 +484,8 @@ fn reconcile(app: &AppHandle) {
                 bar.strut = strut;
                 with_connection(|x| x.set_strut(bar.xid, strut));
             }
-            if wing_limit.is_none() {
-                bar.wing_width = None;
-            }
-            bar.wing_limit = wing_limit;
             bar.layout = layout::Layout::from_name(panel_state.display.layout)
                 .unwrap_or(layout::Layout::Full);
-            let frame = wing_limit.map_or(frame, |limit| {
-                layout::fit_wing(limit, bar.wing_width.unwrap_or(1.0))
-            });
             let geometry_changed = bar.closed != Some(frame) || bar.visible != Some(visible);
             bar.closed = Some(frame);
             bar.visible = Some(visible);
@@ -557,7 +508,7 @@ fn reconcile(app: &AppHandle) {
                 continue;
             }
             let frame = resting(&bar).unwrap_or(frame);
-            super::window::show_or_hide(&mut backend, &mut bar, shown, frame, false);
+            super::window::show_or_hide(&mut backend, &mut bar, shown, frame);
             panel_state.notify_after_reconcile(
                 previous_state.as_ref(),
                 false,
@@ -578,7 +529,7 @@ fn reconcile(app: &AppHandle) {
         }
         remove_panel_state(app, &label);
         with_connection(|x| x.set_strut(bar.xid, None));
-        backend.hide(&mut bar, false);
+        backend.hide(&mut bar);
         let _ = app.emit_to(&label, PARKED, ());
         backend.destroy(&bar);
     }
@@ -638,7 +589,7 @@ pub(super) fn openable(
     let panel = registry
         .panels
         .get(label)
-        .filter(|panel| panel.interactive())
+        .filter(|panel| panel.shown)
         .ok_or("This window has no visible Workspace bar.")?;
     if id == PanelId::Overview && !registry.workspaces.managing {
         return Err("Window management is off.".into());
@@ -748,14 +699,6 @@ pub(super) fn expand(
         Expansion::Bench => bar.bench_expanded = expanded,
         Expansion::Notice => bar.notice_expanded = expanded,
     })
-}
-
-pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> Result<(), String> {
-    let (left, width, height) = tab;
-    if ![left, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 {
-        return Err("The tab must have a size.".into());
-    }
-    change_resting(app, label, move |bar| bar.tab = Some(tab))
 }
 
 pub(super) fn place_notice(
@@ -1067,99 +1010,6 @@ pub(crate) fn hold_for_restore() -> keyboard::RestoreGuard {
     keyboard::hold_for_restore()
 }
 
-pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Result<bool, String> {
-    let Some(to) = keyboard_sibling(from) else {
-        return Ok(false);
-    };
-    let handle = app.clone();
-    let from = from.to_owned();
-    let passed = on_main(app, move || {
-        let shown = handle
-            .state::<State>()
-            .registry
-            .lock()
-            .unwrap()
-            .panels
-            .get(&to)
-            .is_some_and(PanelState::interactive);
-        if !shown || keyboard::holder() != Some(from.clone()) {
-            return None;
-        }
-        desktop(|desktop| {
-            let bar = desktop.bars.get(&to)?;
-            if !keyboard::take(&bar.window, &to, bar.xid) {
-                return None;
-            }
-            if let Some(bar) = desktop.bars.get(&from) {
-                keyboard::rest(&bar.window);
-            }
-            Some(())
-        })
-        .map(|()| to)
-    })?;
-    let Some(label) = passed else {
-        return Ok(false);
-    };
-    app.emit_to(label, super::FOCUS_EVENT, pass_start(forward))
-        .map_err(|error| error.to_string())?;
-    Ok(true)
-}
-
-pub(super) fn wing_update(
-    app: &AppHandle,
-    label: &str,
-    id: u64,
-    width: Option<f64>,
-) -> Result<(), String> {
-    let Some(width) = width else {
-        return Ok(());
-    };
-    if !width.is_finite() || width <= 0.0 {
-        return Err("The Workspace bar width must be positive.".into());
-    }
-    let handle = app.clone();
-    let label = label.to_owned();
-    on_main(app, move || {
-        let state = handle.state::<State>();
-        let detail_open = {
-            let registry = state.registry.lock().unwrap();
-            let current = registry
-                .panels
-                .get(&label)
-                .is_some_and(|panel| panel.shown && panel.wing.is_some_and(|wing| wing.id == id));
-            if !current {
-                return;
-            }
-            registry.details.get(&label).is_some()
-        };
-        desktop(|desktop| {
-            let Some(bar) = desktop.bars.get_mut(&label) else {
-                return;
-            };
-            let Some(limit) = bar.wing_limit else {
-                return;
-            };
-            let frame = layout::fit_wing(limit, width);
-            bar.wing_width = Some(frame.width);
-            bar.closed = Some(frame);
-            if !detail_open && let Some(frame) = resting(bar) {
-                move_bar(bar, frame, None);
-            }
-        });
-        let appeared = state
-            .registry
-            .lock()
-            .unwrap()
-            .panels
-            .get_mut(&label)
-            .and_then(|panel| panel.wing.as_mut())
-            .is_some_and(|wing| !std::mem::replace(&mut wing.appeared, true));
-        if appeared {
-            emit_snapshot(&handle, &label);
-        }
-    })
-}
-
 pub(super) fn focus(app: &AppHandle, start: Option<&'static str>) -> Result<(), String> {
     let target = |wanted: Option<&str>| {
         app.state::<State>()
@@ -1390,24 +1240,4 @@ pub(super) fn on_close(app: &AppHandle, label: &str) {
         desktop(|desktop| desktop.bars.remove(label));
         redraw(app);
     }
-}
-
-pub(super) fn close(app: &AppHandle, label: &str) {
-    if !label.starts_with("bar-") {
-        return;
-    }
-    let bar = desktop(|desktop| {
-        desktop.closed.insert(label.to_owned());
-        desktop.bars.remove(label)
-    });
-    remove_panel_state(app, label);
-    if let Some(bar) = bar {
-        if forget_detail(app, label) {
-            end_keyboard(app, &bar, label);
-        }
-        keyboard::remove_bar(label);
-        with_connection(|x| x.set_strut(bar.xid, None));
-        let _ = bar.window.destroy();
-    }
-    redraw(app);
 }

@@ -290,6 +290,7 @@ mod tests {
         assert!(shows(&display, "network"));
         assert_eq!(check_panel(&display, PanelId::Network), Ok(()));
         display.layout = Layout::NotchTab.name();
+        display.shape = None;
         assert!(!shows(&display, "network"), "a Workspace tab draws none");
     }
 

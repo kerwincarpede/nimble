@@ -46,16 +46,13 @@ use super::registry::{
 use super::screens::{self, Screen};
 use super::settings::BarSettings;
 use super::window::{self, BarWindows, DisplayArea};
-use super::wing::{Fold, Presentation};
 use super::{Snapshot, Workspaces, ai_usage, device, front_app, settings, system};
 
 const STATE_CHANGED: &str = "bar://state-changed";
-const WING_FOLD: &str = "bar://wing-fold";
 const PARKED: &str = "bar://parked";
 const POINTER_LEFT: &str = "bar://pointer-left";
 const POINTER_AT: &str = "bar://pointer";
 const LAYOUT_CHANGED: &str = "bar://layout-changed";
-static WING_PRESENTATION: AtomicU64 = AtomicU64::new(0);
 static KEYABLE: AtomicBool = AtomicBool::new(false);
 static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
@@ -133,9 +130,8 @@ fn reap_parked(app: &AppHandle) {
     let (evicted, next_deadline) = DESKTOP.with_borrow_mut(|desktop| {
         // A panel that can't be destroyed stays parked, as it did before
         // reaping, so its window and label stay tracked for reuse.
-        let reapable = |panel: &Panel| !panel.fold.pending() && can_destroy(panel);
-        let evicted = desktop.parked.evict(now, PARK_TTL, MAX_PARKED, reapable);
-        let next = desktop.parked.next_deadline(PARK_TTL, reapable);
+        let evicted = desktop.parked.evict(now, PARK_TTL, MAX_PARKED, can_destroy);
+        let next = desktop.parked.next_deadline(PARK_TTL, can_destroy);
         (evicted, next)
     });
     for (label, panel) in evicted {
@@ -163,10 +159,6 @@ struct Panel {
     frame: Option<NSRect>,
     closed_frame: Option<NSRect>,
     visible_frame: Option<NSRect>,
-    wing_limit: Option<Frame>,
-    wing_width: Option<f64>,
-    appearance: Option<u64>,
-    fold: Fold,
     shown: bool,
     shadow_room: f64,
     /// The parts of the bar the page drew, spans along it in points from
@@ -210,11 +202,7 @@ fn room_below_row(panel: &Panel, current: NSRect) -> Option<f64> {
 fn resting_frame(panel: &Panel, layout: Layout) -> Option<NSRect> {
     let closed = panel.closed_frame?;
     if panel.bench_expanded || panel.notice_expanded {
-        Some(to_rect(layout::bench_frame(
-            to_frame(closed),
-            layout,
-            panel.wing_limit,
-        )))
+        Some(to_rect(layout::bench_frame(to_frame(closed), layout)))
     } else {
         Some(panel.steady.map_or(closed, |(frame, _)| frame))
     }
@@ -676,7 +664,6 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
             full,
             frame,
             visible,
-            wing_limit,
             reservation,
             full_screen,
             ..
@@ -697,23 +684,10 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
                     empty_tabs.insert(label);
                     continue;
                 }
-                let prior = registry.panels.get(&label);
-                let wing = wing_limit.and_then(|_| {
-                    let existing = prior.and_then(|panel| panel.wing);
-                    if !shown || prior.is_some_and(|panel| panel.shown) && existing.is_some() {
-                        existing
-                    } else {
-                        Some(Presentation {
-                            id: WING_PRESENTATION.fetch_add(1, Ordering::Relaxed) + 1,
-                            appeared: false,
-                        })
-                    }
-                });
                 let panel_state = PanelState {
                     display,
                     shown,
                     reservation,
-                    wing,
                 };
                 let previous = registry.panels.insert(label.clone(), panel_state.clone());
                 (panel_state, previous)
@@ -728,18 +702,8 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
                 remove_panel_state(app, &label);
                 continue;
             };
-            if wing_limit.is_none() {
-                panel.wing_width = None;
-                if shown {
-                    panel.appearance = None;
-                }
-            }
-            let fitted = wing_limit.map_or(frame, |limit| {
-                to_rect(layout::fit_wing(limit, panel.wing_width.unwrap_or(1.0)))
-            });
-            let geometry_changed = panel.closed_frame != Some(fitted)
-                || panel.visible_frame != Some(visible)
-                || panel.wing_limit != wing_limit;
+            let geometry_changed =
+                panel.closed_frame != Some(frame) || panel.visible_frame != Some(visible);
             let detail_closed = (changed || geometry_changed) && forget_detail(app, &label);
             if detail_closed {
                 panel.island = None;
@@ -748,14 +712,13 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
                 backend.stop_click_away(&label);
                 give_back(app, &label);
             }
-            panel.closed_frame = Some(fitted);
+            panel.closed_frame = Some(frame);
             panel.visible_frame = Some(visible);
             panel.steady = Layout::from_name(panel_state.display.layout).and_then(|layout| {
                 let room = Room::of(&panel_state.display);
-                placement::steady_frame(to_frame(fitted), to_frame(visible), room)
+                placement::steady_frame(to_frame(frame), to_frame(visible), room)
                     .map(|frame| (to_rect(frame), layout))
             });
-            panel.wing_limit = wing_limit;
             panel.shadow_room = if panel_state.display.layout == Layout::Capsules.name() {
                 layout::SHADOW_BELOW
             } else {
@@ -766,13 +729,13 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
                 let target = if !changed && !geometry_changed {
                     panel
                         .frame
-                        .unwrap_or_else(|| resting_frame(&panel, layout).unwrap_or(fitted))
+                        .unwrap_or_else(|| resting_frame(&panel, layout).unwrap_or(frame))
                 } else {
-                    resting_frame(&panel, layout).unwrap_or(fitted)
+                    resting_frame(&panel, layout).unwrap_or(frame)
                 };
-                window::show_or_hide(&mut backend, &mut panel, true, to_frame(target), false);
+                window::show_or_hide(&mut backend, &mut panel, true, to_frame(target));
             } else {
-                window::show_or_hide(&mut backend, &mut panel, false, to_frame(fitted), !asleep);
+                window::show_or_hide(&mut backend, &mut panel, false, to_frame(frame));
             }
             if shown && display_label_is_bar(&label) {
                 displays.push((label.clone(), full));
@@ -800,7 +763,7 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
             emit_snapshot(app, &label);
         }
         remove_panel_state(app, &label);
-        backend.hide(&mut panel, !enabled);
+        backend.hide(&mut panel);
         let _ = app.emit_to(&label, PARKED, ());
         if label.ends_with("-tab") && !empty_tabs.contains(&label) && backend.destroy(&panel) {
             super::glass::forget(&label);
@@ -1065,7 +1028,7 @@ fn report_pointer(pointer: (f64, f64)) {
             DESKTOP.with(|desktop| {
                 let desktop = desktop.try_borrow().ok()?;
                 desktop.panels.iter().find_map(|(label, panel)| {
-                    if !panel.shown || panel.fold.pending() {
+                    if !panel.shown {
                         return None;
                     }
                     let frame = native(&panel.window)?.frame();
@@ -1103,7 +1066,6 @@ fn pass_clicks_below_row(pointer: (f64, f64)) {
                 && panel.island.is_none()
                 && panel.steady.is_none())
                 || !panel.shown
-                || panel.fold.pending()
             {
                 continue;
             }
@@ -1207,8 +1169,8 @@ impl BarWindows for AppKit<'_> {
         update_panel(panel, to_rect(frame));
     }
 
-    fn hide(&mut self, panel: &mut Panel, animate: bool) {
-        hide(self.app, panel, animate);
+    fn hide(&mut self, panel: &mut Panel) {
+        hide(panel);
     }
 
     fn destroy(&mut self, panel: &Panel) -> bool {
@@ -1303,10 +1265,6 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
             frame: None,
             closed_frame: None,
             visible_frame: None,
-            wing_limit: None,
-            wing_width: None,
-            appearance: None,
-            fold: Fold::default(),
             shown: false,
             shadow_room: 0.0,
             parts: Vec::new(),
@@ -1322,115 +1280,20 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
     None
 }
 
-fn hide(app: &AppHandle, panel: &mut Panel, animate: bool) {
-    if !panel.shown || animate && panel.fold.pending() {
+fn hide(panel: &mut Panel) {
+    if !panel.shown {
         return;
     }
     KEYABLE.store(false, Ordering::Relaxed);
     let label = panel.window.label().to_owned();
     stop_monitor_for(&label);
-    send_resigned(label.clone());
-    let appearance = panel.appearance.take();
-    if let Some(window) = native(&panel.window)
-        && let Some(id) = appearance.filter(|_| animate)
-        && app.emit_to(&label, WING_FOLD, id).is_ok()
-    {
-        window.setIgnoresMouseEvents(true);
-        let timeout = panel.fold.start(id);
-        let app = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(timeout);
-            let _ = app.run_on_main_thread(move || finish_fold(&label, id));
-        });
-    } else {
-        panel.fold.cancel();
-        order_out(panel);
-    }
-}
-
-fn finish_fold(label: &str, id: u64) {
-    let parked_folded = DESKTOP.with_borrow_mut(|desktop| {
-        let in_parked = desktop.parked.contains_key(label);
-        if let Some(panel) = desktop
-            .panels
-            .get_mut(label)
-            .or_else(|| desktop.parked.get_mut(label))
-            && panel.fold.finish(id)
-        {
-            order_out(panel);
-            return in_parked;
-        }
-        false
-    });
-    if parked_folded && let Some(app) = APP.get() {
-        reap_parked(app);
-    }
-}
-
-fn order_out(panel: &mut Panel) {
+    send_resigned(label);
     if let Some(window) = native(&panel.window) {
         window.orderOut(None);
         window.setIgnoresMouseEvents(false);
     }
     panel.shown = false;
     panel.frame = None;
-}
-
-pub(super) fn wing_update(
-    app: &AppHandle,
-    label: &str,
-    id: u64,
-    width: Option<f64>,
-) -> Result<(), String> {
-    if width.is_some_and(|width| !width.is_finite() || width <= 0.0) {
-        return Err("The Workspace bar width must be positive.".into());
-    }
-    let handle = app.clone();
-    let label = label.to_owned();
-    on_main(app, move |_| match width {
-        Some(width) => measure_wing(&handle, &label, id, width),
-        None => finish_fold(&label, id),
-    })
-}
-
-fn measure_wing(app: &AppHandle, label: &str, id: u64, width: f64) {
-    let state = app.state::<State>();
-    let detail_open = {
-        let registry = state.registry.lock().unwrap();
-        let current = registry
-            .panels
-            .get(label)
-            .is_some_and(|panel| panel.shown && panel.wing.is_some_and(|wing| wing.id == id));
-        if !current {
-            return;
-        }
-        registry.details.get(label).is_some()
-    };
-    let appeared = DESKTOP.with_borrow_mut(|desktop| {
-        let panel = desktop.panels.get_mut(label)?;
-        let limit = panel.wing_limit?;
-        let frame = to_rect(layout::fit_wing(limit, width));
-        panel.wing_width = Some(frame.size.width);
-        panel.closed_frame = Some(frame);
-        if !detail_open {
-            let target = resting_frame(panel, Layout::CentreWing).unwrap_or(frame);
-            update_panel(panel, target);
-        }
-        (panel.appearance.replace(id) != Some(id)).then_some(())
-    });
-    if appeared.is_some() {
-        if let Some(wing) = state
-            .registry
-            .lock()
-            .unwrap()
-            .panels
-            .get_mut(label)
-            .and_then(|panel| panel.wing.as_mut())
-        {
-            wing.appeared = true;
-        }
-        emit_snapshot(app, label);
-    }
 }
 
 fn native(window: &WebviewWindow) -> Option<&NSWindow> {
@@ -1462,9 +1325,6 @@ fn update_panel(panel: &mut Panel, frame: NSRect) {
     let Some(window) = native(&panel.window) else {
         return;
     };
-    if panel.fold.cancel() {
-        window.setIgnoresMouseEvents(false);
-    }
     if frame_stale(panel.frame, window.frame(), frame) {
         window.setFrame_display(frame, true);
         panel.frame = Some(frame);
@@ -1553,7 +1413,7 @@ pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Resul
             .unwrap()
             .panels
             .get(&to)
-            .is_some_and(PanelState::interactive);
+            .is_some_and(|panel| panel.shown);
         (holds && shown).then(|| take_keyboard(to)).flatten()
     })?;
     let Some(label) = passed else {
@@ -1615,7 +1475,7 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
         let panel = registry
             .panels
             .get(label)
-            .filter(|panel| panel.interactive())
+            .filter(|panel| panel.shown)
             .ok_or("This window has no visible Workspace bar.")?;
         if id == PanelId::Overview && !registry.workspaces.managing {
             return Err("Window management is off.".into());
@@ -1891,7 +1751,6 @@ fn shrink_detail(app: &AppHandle, label: &str, after_the_page: bool) {
             }
             if let Some(panel) = desktop.panels.get_mut(label)
                 && panel.shown
-                && !panel.fold.pending()
                 && let Some(frame) = resting_frame(panel, layout)
             {
                 update_panel(panel, frame);
@@ -1933,7 +1792,6 @@ fn finish_closing(app: &AppHandle, label: &str, session: u64) {
         }
         panel.island = None;
         if panel.shown
-            && !panel.fold.pending()
             && let Some(frame) = resting_frame(panel, layout)
         {
             update_panel(panel, frame);
@@ -1976,7 +1834,6 @@ pub(super) fn expand(
             *current = expanded;
             if !detail_open
                 && panel.shown
-                && !panel.fold.pending()
                 && let Some(frame) = resting_frame(panel, layout)
             {
                 update_panel(panel, frame);
@@ -2159,29 +2016,6 @@ pub(super) fn on_close(app: &AppHandle, label: &str) {
         });
         update_reservations(app);
     }
-}
-
-pub(super) fn close(app: &AppHandle, label: &str) {
-    if !label.starts_with("bar-") {
-        return;
-    }
-    let panel = DESKTOP.with_borrow_mut(|desktop| {
-        desktop.closed.insert(label.to_owned());
-        desktop.panels.remove(label)
-    });
-    if forget_detail(app, label) {
-        emit_snapshot(app, label);
-    }
-    remove_panel_state(app, label);
-    if let Some(mut panel) = panel {
-        panel.bench_expanded = false;
-        panel.notice_expanded = false;
-        hide(app, &mut panel, true);
-        let now = Instant::now();
-        DESKTOP.with_borrow_mut(|desktop| desktop.parked.insert(label.to_owned(), panel, now));
-        reap_parked(app);
-    }
-    update_reservations(app);
 }
 
 fn update_reservations(app: &AppHandle) {

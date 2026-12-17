@@ -60,14 +60,14 @@
   // The Workspace bar: invented readings on 14 May, at 09:41.
   const GB = 1024 ** 3, NOW = Date.UTC(2026, 4, 14, 9, 41), wave = (n, base, swing) => Array.from({ length: n }, (_, i) => Math.round(base + swing * (Math.sin(i / 2.7) + Math.sin(i / 1.3 + 2) * .6)));
   const row = (name, displayId, focused, showing, windows, position) => ({ name, displayId, focused, showing, windows, position });
-  const barState = (panel, revision = 1) => ({ revision, panel, wing: null, bench: null, frontApp: { pid: 1, name: 'Code', bundleId: 'com.example.Code', icon: icon('Code') },
-    display: { id: 'built-in', notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: 'capsules', narrow: false, widgets: ['frontApp', 'ai', 'cpu', 'memory', 'battery', 'volume', 'clock'].map((w) => ({ id: w, enabled: true })) },
+  const barState = (panel, revision = 1) => ({ revision, panel, bench: null, frontApp: { pid: 1, name: 'Code', bundleId: 'com.example.Code', icon: icon('Code') },
+    display: { id: 'built-in', notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: 'capsules', narrow: false, shape: { side: 'top', length: 'floating', thickness: 30, margin: 4, radius: 9, align: 'centre', finish: 'plain', start: ['frontApp', 'ai'], centre: ['workspaces'], end: ['cpu', 'memory', 'battery', 'volume', 'clock'] }, widgets: ['frontApp', 'ai', 'cpu', 'memory', 'battery', 'volume', 'clock'].map((w) => ({ id: w, enabled: true })) },
     workspaces: { managing: true, rows: [row('Code', 'built-in', true, true, 3, 1), row('Design', 'built-in', false, false, 2, 2), row('Plan', 'built-in', false, false, 2, 3), row('Chat', 'built-in', false, false, 2, 4)] } });
   const limit = (name, remaining, resetsInMinutes, pace, tone = 'ok', behind = null) => ({ name, group: null, remaining, tone, resetsAt: NOW + resetsInMinutes * 60000, resetsInMinutes, pace, behind });
   const provider = (pid, name, detail, limits) => ({ id: pid, name, detail, status: 'fresh', ageMinutes: 1, message: null, limits, warning: null });
   const balance = (pid, name, percent, lim, tone = 'ok') => ({ id: pid, name, percent, tone, stale: false, ageMinutes: 1, limit: lim });
   const bar = {
-    bar_state: () => barState(null), bar_panel_fit: () => null, bar_tooltip: () => null, bar_pointer_position: () => [0, 0], bar_release: () => null, bar_wing_update: () => null, bar_glass_update: () => null,
+    bar_state: () => barState(null), bar_panel_fit: () => null, bar_tooltip: () => null, bar_pointer_position: () => [0, 0], bar_release: () => null, bar_glass_update: () => null,
     bar_panel_open: ({ id: panel }) => void setTimeout(() => emit('bar://state-changed', barState({ id: panel, session: 1, width: panel === 'aiUsage' ? 440 : 400, height: 800, inset: 6, lastStart: innerWidth - (panel === 'aiUsage' ? 446 : 406), overview: null }, 2))),
     device_reading: () => ({ revision: 1, clock: { time: '09:41', minuteMs: NOW, offsetSeconds: 0, firstWeekday: 1 }, battery: { percent: 84, power: { kind: 'discharging', minutes: 402 } }, audio: { outputId: 1, name: 'Studio Display', volume: 46, volumeSettable: true, muted: false, muteSettable: true }, displayAwake: null }),
     audio_outputs: () => [{ id: 1, name: 'Studio Display' }, { id: 2, name: 'Built-in speakers' }, { id: 3, name: 'Headphones' }],

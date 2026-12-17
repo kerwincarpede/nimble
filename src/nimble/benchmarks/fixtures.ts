@@ -58,7 +58,10 @@ export const status: ManagementStatus = {
 export function barState(revision = 1, focused = 0): BarState {
   return {
     revision,
-    display: { id: "main", layout: "capsules", notchWidth: 160, notchHeight: 32, notchOffset: 0, narrow: false, widgets: [] },
+    display: { id: "main", layout: "capsules", notchWidth: 160, notchHeight: 32, notchOffset: 0, narrow: false, widgets: [],
+      shape: { side: "top", length: "floating", thickness: 32, margin: 4, radius: 9, align: "centre", finish: "plain",
+        start: ["frontApp"], centre: [], end: ["workspaces", "cpu", "memory", "battery", "volume", "clock"] },
+    },
     workspaces: {
       managing: true,
       rows: workspaces.map(({ name, displayId, members }, index) => {

@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, memo, useMemo, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref } from "react";
+import { Fragment, memo, useMemo, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref } from "react";
 import { Icon } from "../app/icons";
 import type { BarDisplay, BarState } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
@@ -16,7 +16,7 @@ import { GithubWidget } from "./github/GithubWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
 import { limitSlots, sameSlot, splitSlots, workspaceSlots } from "./workspaces";
-import { widgetGroups, workspacesZone } from "./widgets";
+import { widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { barPresetStyle, presetStyle } from "./presetStyle";
@@ -25,10 +25,6 @@ import { HaloShape } from "./HaloShape";
 import { growsIsland } from "./island";
 import { BarIsland } from "./BarIsland";
 import { islandFlanks } from "./flanks";
-
-const CentreWing = lazy(() => import("./centre-wing/CentreWing").then(({ CentreWing }) => ({ default: CentreWing })));
-
-const WING_RADIUS = 11;
 
 /** The least tint that keeps a glass preset readable without native blur. */
 const READABLE_TINT = 0.82;
@@ -127,7 +123,6 @@ export interface BarFaceProps {
   actions?: BarFaceActions;
   barRef?: Ref<HTMLElement>;
   failure?: string | null;
-  fold?: number | null;
   bench?: BenchNotchState;
   onOpenBenchDetails?: () => void;
   notice?: LayoutNoticeState;
@@ -140,7 +135,7 @@ export interface BarFaceProps {
 }
 
 export function BarFace({
-  state, actions = NO_ACTIONS, barRef, failure = null, fold = null, bench = NO_BENCH, onOpenBenchDetails = ignore,
+  state, actions = NO_ACTIONS, barRef, failure = null, bench = NO_BENCH, onOpenBenchDetails = ignore,
   notice = NO_NOTICE, detail = null, keyboard = false, hovering = false, still = false, onPointerMove, onPointerLeave,
 }: BarFaceProps) {
   const panel = state.panel;
@@ -343,77 +338,43 @@ export function BarFace({
     );
   }
 
-  const groups = widgetGroups(state.display.widgets);
-  const { wsPlace } = preset;
-  const workspacesLeft = !workspacesZone(display.widgets)
-    && display.layout === "capsules" && (wsPlace === "left" || (wsPlace === "auto" && !notched));
-  const inline = workspacesLeft || groups.left.includes("workspaces") || groups.right.includes("workspaces");
-  const split = (notched || (capsuleLayout && preset.extCam)) && !inline;
-  const slots = workspaceSlots(workspaces.rows, display.id);
-  const workspaceContent = !workspaces.managing || slots.length > 0;
-  const buttons = buildButtons(slots);
-  const centreWing = display.layout === "centre-wing";
-  const [left, right] = splitSlots(buttons, split || centreWing);
-  const widget = (id: string) => {
-    if (id !== "workspaces") return renderWidget(id);
-    if (!workspaceContent) return null;
-    const benchInCentre = !inline && Boolean(bench.shown);
-    const benchOpen = benchInCentre && bench.open;
-    return (
-      <nav key={id} data-panel-owner aria-label="Workspaces"
-        data-bench={benchOpen ? "open" : undefined}
-        data-bench-fast={bench.fastFlash > 0 || undefined}
-        className={inline ? "bar-cap bar-workspaces-capsule" : `bar-centre${split ? " bar-split" : ""}`}>
-        <div className="bar-workspace-row" inert={benchOpen || undefined}>
-          {workspaces.managing ? left : <ManagementOff />}
-        </div>
-        {split && <div className="bar-workspace-row" inert={benchOpen || undefined}>{workspaces.managing && right}</div>}
-        {benchInCentre && bench.shown && (
-          <NotchBenchProgress
-            bench={bench.shown}
-            open={bench.open}
-            nodeRef={bench.nodeRef}
-            onPointerEnter={bench.onPointerEnter}
-            onPointerLeave={bench.onPointerLeave}
-            onFocus={bench.onFocus}
-            onBlur={bench.onBlur}
-            onOpenDetails={onOpenBenchDetails}
-          />
-        )}
-        {bench.fastFlash > 0 && (
-          <span key={bench.fastFlash} className="bar-bench-fast-rim" aria-hidden="true" />
-        )}
-        {capsuleLayout && !inline && preset.sweep && <span className="bar-sweep" aria-hidden="true"><i /></span>}
-      </nav>
-    );
-  };
-  const cup = still ? null : <DisplayAwakeCup key="display-awake" glyph={glyphs} onStop={actions.stopAwake} />;
-  const cupBefore = groups.right.includes("battery") ? "battery"
-    : groups.right.find((id) => id === "volume" || id === "clock");
-  const rightIds = still ? groups.right : cupBefore
-    ? groups.right.flatMap((id) => id === cupBefore ? ["cup", id] : [id])
-    : [...groups.right, "cup"];
-  const rightWidgets = () => still ? groups.right.map(widget) : cupBefore
-    ? groups.right.flatMap((id) => id === cupBefore ? [cup, widget(id)] : [widget(id)])
-    : [...groups.right.map(widget), cup];
-  const capsule = (members: string[], side: string, index: number) => (
-    <div key={`${side}:${members.join(",")}`} className={`bar-cap${group === "tabs" ? " bar-tab" : ""}`}
-      style={{ "--cap-index": index } as CSSProperties}>
-      {members.map((id) => id === "cup" ? cup : widget(id))}
-    </div>
-  );
-  const capsules = (ids: string[], side: string) => capsuleGroups(ids, group).map((members, index) => capsule(members, side, index));
-  const sideCapsules = (ids: string[], side: string) => {
-    if (!ids.includes("workspaces")) return capsules(ids, side);
-    let index = 0;
-    return zoneRuns(ids).flatMap((run) => typeof run === "string"
-      ? [widget("workspaces")]
-      : capsuleGroups(run, group).map((members) => capsule(members, side, index++)));
-  };
-  const className = `workspace-bar bar-${display.layout}${notchTab || display.layout === "bottom" ? " bar-capsules" : ""}${rail ? " bar-rail" : ""}${display.narrow ? " bar-narrow" : ""}`;
+  if (!notchTab) return null;
 
-  const benchFloats = workspacesLeft || centreWing || !groups.centre.includes("workspaces") || !workspaceContent;
-  const floatingBench = benchFloats && bench.shown ? (
+  const shown = widgetGroups(display.widgets).centre.includes("workspaces");
+  const slots = workspaceSlots(workspaces.rows, display.id);
+  const workspaceContent = shown && (!workspaces.managing || slots.length > 0);
+  const split = notched || preset.extCam;
+  const [left, right] = splitSlots(buildButtons(slots), split);
+  const benchOpen = Boolean(bench.shown && bench.open);
+  const tab = workspaceContent ? (
+    <nav data-panel-owner aria-label="Workspaces"
+      data-bench={benchOpen ? "open" : undefined}
+      data-bench-fast={bench.fastFlash > 0 || undefined}
+      className={`bar-centre${split ? " bar-split" : ""}`}>
+      <div className="bar-workspace-row" inert={benchOpen || undefined}>
+        {workspaces.managing ? left : <ManagementOff />}
+      </div>
+      {split && <div className="bar-workspace-row" inert={benchOpen || undefined}>{workspaces.managing && right}</div>}
+      {bench.shown && (
+        <NotchBenchProgress
+          bench={bench.shown}
+          open={bench.open}
+          nodeRef={bench.nodeRef}
+          onPointerEnter={bench.onPointerEnter}
+          onPointerLeave={bench.onPointerLeave}
+          onFocus={bench.onFocus}
+          onBlur={bench.onBlur}
+          onOpenDetails={onOpenBenchDetails}
+        />
+      )}
+      {bench.fastFlash > 0 && (
+        <span key={bench.fastFlash} className="bar-bench-fast-rim" aria-hidden="true" />
+      )}
+      {preset.sweep && <span className="bar-sweep" aria-hidden="true"><i /></span>}
+    </nav>
+  ) : null;
+  const className = `workspace-bar bar-notch-tab bar-capsules${display.narrow ? " bar-narrow" : ""}`;
+  const floatingBench = !workspaceContent && bench.shown ? (
     <div className="bar-bench-floating">
       <NotchBenchProgress
         bench={bench.shown}
@@ -435,107 +396,24 @@ export function BarFace({
       open={notice.open}
       speed={preset.speed}
       camera={notched ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
-      blackCentre={!capsuleLayout || preset.sleeve === "black"}
-      corner={centreWing ? WING_RADIUS : themeNotice?.corner ?? preset.sleeveR}
-      flare={centreWing ? WING_RADIUS : themeNotice?.flare ?? preset.flare}
-      fullBar={display.layout === "full"}
+      blackCentre={preset.sleeve === "black"}
+      corner={themeNotice?.corner ?? preset.sleeveR}
+      flare={themeNotice?.flare ?? preset.flare}
+      fullBar={false}
     />}
   </> : null;
-  const barFastFlash = !centreWing && !rail && (!workspaceContent || !groups.centre.includes("workspaces")) && bench.fastFlash > 0 ? (
+  const barFastFlash = !workspaceContent && bench.fastFlash > 0 ? (
     <span key={bench.fastFlash} className="bar-bench-fast-rim bar-bench-fast-bar" aria-hidden="true" />
   ) : null;
 
-  if (centreWing) {
-    return (
-      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
-        {layoutChange}
-        <Suspense fallback={null}>
-          <CentreWing
-            leading={<div className="bar-leading">{groups.left.map(widget)}{problem}</div>}
-            trailing={<div className="bar-trailing">{rightWidgets()}</div>}
-            workspaces={workspaceContent && groups.centre.includes("workspaces") ? [
-              workspaces.managing ? left : <ManagementOff />,
-              workspaces.managing && right.length > 0 ? right : null,
-            ] : null}
-            notched={notched}
-            limit={display.wingLimit ?? 1}
-            presentation={state.wing}
-            fold={fold}
-            fastFlash={bench.fastFlash}
-          />
-        </Suspense>
-        {floatingBench}
-        {detail}
-      </main>
-    );
-  }
-  if (rail) {
-    return (
-      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
-        <div className="bar-rail-top" data-panel-owner>
-          {sideCapsules(groups.left, "left")}
-        </div>
-        <hr className="bar-divider" />
-        <div className="bar-rail-middle">{groups.centre.filter((id) => id !== "workspaces").map(widget)}</div>
-        <div className="bar-rail-bottom" data-panel-owner>
-          {problem}
-          {sideCapsules(rightIds, "right")}
-        </div>
-        {detail}
-      </main>
-    );
-  }
-  if (notchTab) {
-    return (
-      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
-        {layoutChange}
-        {groups.centre.filter((id) => id === "workspaces").map(widget)}
-        {barFastFlash}
-        {floatingBench}
-        {problem}
-        {detail}
-      </main>
-    );
-  }
-  if (display.layout === "capsules" || display.layout === "bottom") {
-    return (
-      <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
-        data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
-        {layoutChange}
-        <div className="bar-leading" data-panel-owner>
-          {workspacesLeft && groups.centre.map(widget)}
-          {sideCapsules(groups.left, "left")}
-          {problem}
-        </div>
-        {!workspacesLeft && groups.centre.map(widget)}
-        {barFastFlash}
-        <div className="bar-trailing-track">
-          <div className="bar-trailing" data-panel-owner>{sideCapsules(rightIds, "right")}</div>
-        </div>
-        {floatingBench}
-        {detail}
-      </main>
-    );
-  }
   return (
     <main ref={barRef} className={className} style={geometry} data-keyboard={keyboard || undefined} {...look.data}
       data-hover={hovering || undefined} onPointerOver={onPointerMove} onPointerMove={onPointerMove} onPointerLeave={onPointerLeave}>
       {layoutChange}
-      <div className="bar-leading" data-panel-owner>
-        {groups.left.map(widget)}
-        {problem}
-      </div>
-      {groups.centre.map(widget)}
+      {tab}
       {barFastFlash}
-      <div className="bar-trailing-track">
-        <div className="bar-trailing" data-panel-owner>
-          {rightWidgets()}
-        </div>
-      </div>
       {floatingBench}
+      {problem}
       {detail}
     </main>
   );

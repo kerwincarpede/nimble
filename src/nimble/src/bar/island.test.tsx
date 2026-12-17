@@ -246,15 +246,18 @@ describe("Halo's expanding island", () => {
     expect(volume).toHaveFocus();
   });
 
-  it("shrinks back and lets the window shrink once its details close on their own, and closes through the island on a Workspace choice", async () => {
+  it("shrinks back and lets the window shrink once its details close on their own", async () => {
     const user = userEvent.setup();
     const calls = mockHalo(halo());
     await user.click(await screen.findByRole("button", { name: /^CPU/ }));
     await screen.findByRole("dialog", { name: "CPU" });
     await act(() => emit(BAR_STATE_EVENT, { ...halo(), revision: 50, panel: null }));
     await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_closed", payload: { session: 2 } }));
+  });
 
-    await act(() => emit(BAR_STATE_EVENT, { ...halo(), revision: 60, panel: panel("overview", 60) }));
+  it("closes through the island on a Workspace choice", async () => {
+    const user = userEvent.setup();
+    const calls = mockHalo({ ...halo(), panel: panel("overview", 60) });
     const chooser = await screen.findByRole("dialog", { name: "Workspaces overview" });
     const close = vi.spyOn(islandOf(chooser)!, "close");
     await user.click(within(chooser).getByRole("button", { name: "2" }));

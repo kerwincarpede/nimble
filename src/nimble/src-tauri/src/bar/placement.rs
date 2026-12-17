@@ -203,7 +203,7 @@ pub(super) fn fitted_frame(
         )
     } else {
         let height = desired_height.min((closed.y - visible.y - gap - SHADOW_MARGIN).max(0.0));
-        let centred = island || matches!(layout, Layout::CentreWing | Layout::NotchTab);
+        let centred = island || layout == Layout::NotchTab;
         let side = if centred { SHADOW_MARGIN } else { PANEL_EDGE };
         let width = if centred {
             centre_on(&mut frame, side)
@@ -736,29 +736,6 @@ mod tests {
         assert_eq!(frame.width, 720.0 + 2.0 * SHADOW_MARGIN);
         assert_eq!(frame.x + frame.width / 2.0, 756.0);
         assert_eq!(panel.inset, SHADOW_MARGIN);
-    }
-
-    #[test]
-    fn a_centre_wing_panel_grows_around_the_same_centre_and_stops_at_the_dock() {
-        let wing = area(400.0, 950.0, 200.0, 32.0);
-        let visible = area(180.0, 520.0, 820.0, 430.0);
-        let (frame, panel) = detail_frame(
-            wing,
-            visible,
-            Layout::CentreWing,
-            PanelId::Overview,
-            1,
-            2,
-            None,
-        );
-        assert_eq!((frame.x, frame.y), (180.0, 520.0));
-        assert_eq!((frame.width, frame.height), (640.0, 462.0));
-        assert_eq!(panel.width, 640.0 - 2.0 * SHADOW_MARGIN);
-        assert_eq!(panel.height, 430.0 - PANEL_GAP - SHADOW_MARGIN);
-        assert_eq!(
-            (panel.inset, panel.last_start),
-            (SHADOW_MARGIN, SHADOW_MARGIN)
-        );
     }
 
     #[test]

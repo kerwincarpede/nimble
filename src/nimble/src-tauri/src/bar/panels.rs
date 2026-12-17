@@ -294,32 +294,6 @@ pub(crate) async fn bar_panel_place(
     }
 }
 
-/// The page reports where it drew the Workspace tab. Windows and X11 need it,
-/// to let clicks on the rest of the tab's window through.
-#[tauri::command]
-pub(crate) async fn bar_tab_place(
-    window: WebviewWindow,
-    left: f64,
-    width: f64,
-    height: f64,
-) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::Manager;
-        super::windows::place_tab(window.app_handle(), window.label(), (left, width, height))
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        super::session::place_tab(window.app_handle(), window.label(), (left, width, height))
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = (window, left, width, height);
-        Ok(())
-    }
-}
-
 #[tauri::command]
 pub(crate) async fn bar_notice_place(
     window: WebviewWindow,
