@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import bisect
+import itertools
 import json
+import math
 import os
 import select
 import shutil
@@ -20,6 +23,9 @@ DEFAULT_SWITCHES = 90
 DEFAULT_BLOCK_SIZE = 9
 MAX_SLOWER_PCT = 25.0
 MAX_SLOWER_MS = 25.0
+# Switch times on a hosted runner spread from 30 ms to 800 ms, so two medians
+# of one build often differ by more than the limits above.
+MAX_P_VALUE = 0.01
 
 
 @dataclass(frozen=True)
@@ -30,6 +36,7 @@ class TimingResult:
     branch_median_ms: float
     delta_ms: float
     delta_pct: float
+    p_value: float
     regressed: bool
 
 
@@ -53,6 +60,24 @@ def interleaved_schedule(total_switches: int = DEFAULT_SWITCHES, block_size: int
     return schedule
 
 
+def chance_of_slower(base: list[float], branch: list[float]) -> float:
+    """How likely noise alone makes branch look this much slower (a one-sided Mann-Whitney U test)."""
+    ordered = sorted([*base, *branch])
+    ranks: dict[float, float] = {}
+    ties = 0
+    for value, group in itertools.groupby(ordered):
+        size = len(list(group))
+        ranks[value] = bisect.bisect_left(ordered, value) + (size + 1) / 2
+        ties += size**3 - size
+    total = len(ordered)
+    pairs = len(base) * len(branch)
+    variance = pairs / 12 * (total + 1 - ties / (total * (total - 1)))
+    if variance <= 0:
+        return 1.0
+    wins = sum(ranks[value] for value in branch) - len(branch) * (len(branch) + 1) / 2
+    return 1.0 - statistics.NormalDist(pairs / 2, math.sqrt(variance)).cdf(wins)
+
+
 def evaluate_timing(
     base_samples_ms: list[float],
     branch_samples_ms: list[float],
@@ -65,7 +90,8 @@ def evaluate_timing(
     branch_med = float(statistics.median(branch_samples_ms))
     delta_ms = branch_med - base_med
     delta_pct = (delta_ms / base_med * 100.0) if base_med > 0.0 else 0.0
-    regressed = delta_ms > max_slower_ms and delta_pct > max_slower_pct
+    p_value = chance_of_slower(base_samples_ms, branch_samples_ms)
+    regressed = delta_ms > max_slower_ms and delta_pct > max_slower_pct and p_value < MAX_P_VALUE
     return TimingResult(
         base_samples_ms=list(base_samples_ms),
         branch_samples_ms=list(branch_samples_ms),
@@ -73,6 +99,7 @@ def evaluate_timing(
         branch_median_ms=branch_med,
         delta_ms=delta_ms,
         delta_pct=delta_pct,
+        p_value=p_value,
         regressed=regressed,
     )
 
@@ -87,7 +114,9 @@ def render_timing_markdown(result: TimingResult) -> str:
             f"- Base median: **{result.base_median_ms:.1f} ms**",
             f"- Branch median: **{result.branch_median_ms:.1f} ms**",
             f"- Difference: **{result.delta_ms:+.1f} ms** ({result.delta_pct:+.1f}%)",
-            f"- Failure threshold: over +{MAX_SLOWER_PCT:.0f}% and over +{MAX_SLOWER_MS:.0f} ms slower",
+            f"- Chance that noise explains it: **{result.p_value:.1%}**",
+            f"- Failure threshold: over +{MAX_SLOWER_PCT:.0f}% and over +{MAX_SLOWER_MS:.0f} ms slower, "
+            f"with a chance under {MAX_P_VALUE:.0%}",
             "",
         ]
     )
@@ -327,6 +356,7 @@ def report_timing(samples: dict[str, list[float]], output_dir: Path) -> TimingRe
                 "branchMedianMs": result.branch_median_ms,
                 "deltaMs": result.delta_ms,
                 "deltaPct": result.delta_pct,
+                "pValue": result.p_value,
                 "regressed": result.regressed,
                 "baseSamplesMs": result.base_samples_ms,
                 "branchSamplesMs": result.branch_samples_ms,
