@@ -9,7 +9,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 tree=$(cd "$here/../../.." && pwd)
 image=${NIMBLE_DESKTOP_IMAGE:-nimble-gnome}
 reports="$tree/.playwright-mcp/desktop-tests"
-docker build --quiet --tag "$image" "$here" > /dev/null
+# The Ubuntu archive sometimes stalls, so a build that fails or takes over ten
+# minutes, when it needs about three, runs once more.
+build() { timeout "${NIMBLE_GNOME_BUILD_LIMIT:-600}" docker build --quiet --tag "$image" "$here" > /dev/null; }
+build || build
 session() {
   docker run --rm --init --user "$(id -u):$(id -g)" --env HOME=/tmp \
     --volume /etc/passwd:/etc/passwd:ro \
