@@ -1,17 +1,14 @@
 use std::sync::OnceLock;
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
 
 use super::bench::BenchProgress;
-use super::layout::Reservation;
 use super::overview::Overview;
 use super::panels::PanelId;
 use super::window::{LAYER_SHELL, Support, UNSUPPORTED};
-use super::{Snapshot, Workspaces, gnome, linux as layer_shell, registry, system, x11};
+use super::{Expansion, Snapshot, Workspaces, gnome, linux as layer_shell, registry, system, x11};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-
-pub(super) use x11::Expansion;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Backend {
@@ -93,11 +90,26 @@ pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
     Some(registry.snapshot(label, &panel.display))
 }
 
-pub(super) fn reservation(id: &str) -> Option<Reservation> {
-    x11::reservation(id)
+pub(super) fn shutdown() {}
+
+pub(super) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
+    x11::reservation(id).map_or(visible, |rest| super::layout::reserve(visible, &rest))
 }
 
-pub(super) fn on_close(app: &AppHandle, label: &str) {
+pub(super) fn on_window_event(window: &Window, event: &WindowEvent) {
+    match event {
+        WindowEvent::Destroyed => on_close(window.app_handle(), window.label()),
+        _ if !window.label().starts_with("bar-") => {}
+        WindowEvent::CloseRequested { api, .. } => on_close_request(api),
+        WindowEvent::Focused(false) => {
+            on_focus_lost(window.app_handle(), window.label());
+        }
+        WindowEvent::ScaleFactorChanged { .. } => on_scale_change(window.app_handle()),
+        _ => {}
+    }
+}
+
+fn on_close(app: &AppHandle, label: &str) {
     if x11::available() {
         x11::on_close(app, label);
     } else if gnome::available() {
@@ -105,13 +117,13 @@ pub(super) fn on_close(app: &AppHandle, label: &str) {
     }
 }
 
-pub(super) fn on_close_request(api: &tauri::CloseRequestApi) {
+fn on_close_request(api: &tauri::CloseRequestApi) {
     if x11::available() || gnome::available() {
         x11::on_close_request(api);
     }
 }
 
-pub(super) fn on_focus_lost(app: &AppHandle, label: &str) {
+fn on_focus_lost(app: &AppHandle, label: &str) {
     if x11::available() {
         x11::on_blur(app);
     } else if !gnome::available() && registry::display_label_is_bar(label) {
@@ -171,6 +183,10 @@ pub(super) fn place_drawn(
     } else {
         layer_shell::place_drawn(app, label, drawn)
     }
+}
+
+pub(super) fn finish_close(_app: &AppHandle, _label: &str, _session: u64) -> Result<(), String> {
+    Ok(())
 }
 
 pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
@@ -285,10 +301,18 @@ pub(super) fn release_keyboard() {
     }
 }
 
-pub(super) fn on_scale_change(app: &AppHandle) {
+fn on_scale_change(app: &AppHandle) {
     if x11::available() {
         x11::redraw(app);
     }
+}
+
+pub(super) fn pass_keyboard(_app: &AppHandle, _from: &str, _forward: bool) -> Result<bool, String> {
+    Ok(false)
+}
+
+pub(super) fn pointer_position(_app: &AppHandle, _label: &str) -> Result<(f64, f64), String> {
+    Err(super::no_bar())
 }
 
 pub(super) fn release(app: &AppHandle, label: &str) -> bool {
