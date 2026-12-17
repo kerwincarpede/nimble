@@ -1,3 +1,4 @@
+import { barShape } from "../../test/barShape";
 import { emit } from "@tauri-apps/api/event";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, render, screen } from "@testing-library/react";
@@ -11,9 +12,8 @@ function state(layout: BarLayout = "capsules"): BarState {
     revision: 1,
     frontApp: null,
     panel: null,
-    display: { id: "local", notchWidth: 180, notchHeight: 32, notchOffset: 0, layout, narrow: false, widgets: [] },
+    display: { id: "local", notchWidth: 180, notchHeight: 32, notchOffset: 0, layout, shape: barShape(layout), narrow: false, widgets: [] },
     workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", focused: true, showing: true, windows: 3 }] },
-    wing: { id: 1, appeared: true },
   };
 }
 
@@ -130,7 +130,7 @@ describe("layout notice", () => {
     expect(bar.expansions()).toEqual([{ expanded: true }]);
   });
 
-  it.each(["capsules", "full", "centre-wing", "notch-tab"] as const)("marks the new layout among all four on the %s bar", async (layout) => {
+  it.each(["capsules", "full", "notch-tab"] as const)("marks the new layout among all four on the %s bar", async (layout) => {
     await openBar(layout);
     await change({ previous: "accordion", layout: "scrolling", style: "all" });
     expect(notice()).toHaveAccessibleName("Layout: Scrolling");

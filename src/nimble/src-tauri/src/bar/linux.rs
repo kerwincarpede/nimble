@@ -8,13 +8,10 @@
 //! Bars sit on the Top layer, which fullscreen apps cover.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use tauri::{
-    AppHandle, Emitter, Listener, LogicalSize, Manager, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
-};
+use tauri::{AppHandle, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use super::ai_usage;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
@@ -22,14 +19,12 @@ use super::layer_edge::{self, exclusive_zone, surface};
 use super::layout::Frame;
 use super::panels::{OpenPanel, PanelId};
 use super::placement;
-use super::registry::{PanelState, State, commit_detail, label_for};
+use super::registry::{self, PanelState, State, commit_detail, label_for};
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::DisplayArea;
 use crate::layer_shell::{Edge, Keyboard, Role, plan};
 
-pub(super) const STATE_CHANGED: &str = "bar://state-changed";
-/// How often display and scale changes are checked.
 const WATCH: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// One display as GDK reports it, in logical pixels with a top-left origin.
@@ -281,13 +276,6 @@ fn screens(
     let found = monitors(app);
     let (areas, top) = display_areas(&found);
     let planned = screens::plan(areas, top, saved, ai_configured, |_, _, _| None);
-    // A rail keeps its Workspaces in a tab along the top, as on X11, unless
-    // that display has no Workspaces to show.
-    let planned = {
-        let state = app.state::<State>();
-        let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
-        screens::without_empty_tabs(planned, &registry.workspaces)
-    };
     let bars = planned
         .into_iter()
         .filter_map(|screen| {
@@ -371,22 +359,6 @@ fn create(
     }
 }
 
-fn emit_snapshot(app: &AppHandle, label: &str) {
-    let snapshot = {
-        let state = app.state::<State>();
-        let mut registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
-        registry.revision += 1;
-        registry
-            .panels
-            .get(label)
-            .map(|panel| registry.snapshot(label, &panel.display))
-    };
-    if let Some(snapshot) = snapshot {
-        let _ = app.emit_to(label, STATE_CHANGED, snapshot);
-    }
-}
-
-/// Makes the bars match the settings and displays. Runs on the main thread.
 fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
     let (wanted, desktop_top) = if saved.enabled && crate::layer_shell::available().is_ok() {
         screens(app, saved, ai_configured)
@@ -406,7 +378,6 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
             display: screen.display,
             shown: true,
             reservation: screen.reservation,
-            wing: None,
         };
         let changed = {
             let registry = app.state::<State>();
@@ -446,7 +417,7 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
             }
         };
         let Some(mut bar) = bar else {
-            forget(app, &label);
+            registry::remove_panel(app, &label);
             continue;
         };
         let moved = bar.closed != frame || bar.visible != visible || bar.full != full;
@@ -481,13 +452,13 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
             crate::layer_shell::set_input_region(&gtk, &input_rects(resting, &bar.clicks(), None));
         }
         if changed {
-            emit_snapshot(app, &label);
+            registry::emit_snapshot(app, &label);
         }
         next.insert(label, bar);
     }
     for (label, bar) in previous {
         close_panel(app, &label);
-        forget(app, &label);
+        registry::remove_panel(app, &label);
         let _ = bar.window.destroy();
     }
     let any = !next.is_empty();
@@ -500,15 +471,7 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
     super::registry::follow_visibility(app, any, ai_shown);
 }
 
-fn forget(app: &AppHandle, label: &str) {
-    let state = app.state::<State>();
-    let mut registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
-    registry.panels.remove(label);
-}
-
-/// Rebuilds the bars from the saved settings, as when a rail's Workspace tab
-/// appears or goes because Workspaces moved between displays.
-pub(super) fn apply(app: &AppHandle) {
+fn apply(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let saved = settings::load(&app);
@@ -538,13 +501,7 @@ pub(super) fn start(app: &AppHandle) {
         return;
     }
     ai_usage::start(app);
-    let handle = app.clone();
-    app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
-        let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
-            apply(&handle);
-        }
-    });
+    registry::listen_for_settings(app, apply);
     watch(app.clone());
     apply(app);
 }
@@ -563,23 +520,16 @@ pub(super) fn open_panel(
         let panel = registry
             .panels
             .get(label)
-            .filter(|panel| panel.interactive())
+            .filter(|panel| panel.shown)
             .ok_or("This window has no visible Workspace bar.")?;
         if id == PanelId::Overview && !registry.workspaces.managing {
             return Err("Window management is off.".into());
         }
         super::opt_in::check_panel(&panel.display, id)?;
-        let rows = registry
-            .workspaces
-            .rows
-            .iter()
-            .map(|row| row.display_id.as_deref())
-            .collect::<BTreeSet<_>>()
-            .len();
         (
             placement::Room::of(&panel.display),
             registry.revision + 1,
-            rows,
+            registry.workspace_rows(),
             registry.details.get(label).is_some(),
         )
     };
@@ -644,12 +594,10 @@ pub(super) fn open_panel(
             },
         );
     }
-    emit_snapshot(app, label);
+    registry::emit_snapshot(app, label);
     Ok(())
 }
 
-/// Closes the open panel, shrinks the bar back and hands the keyboard back.
-/// Escape, a click on another window or a display change all end here.
 pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     let closed = {
         let state = app.state::<State>();
@@ -659,14 +607,14 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     if !closed {
         return false;
     }
-    super::x11::refresh_system_detail(app);
+    registry::refresh_system_detail(app);
     crate::layer_shell::hide_click_away_everywhere(label);
     let rested = BARS.with_borrow_mut(|bars| bars.get_mut(label).map(Bar::rested));
     if let Some(rested) = rested {
         rested.apply();
     }
     take_keyboard(app, label, false);
-    emit_snapshot(app, label);
+    registry::emit_snapshot(app, label);
     true
 }
 
@@ -694,7 +642,7 @@ pub(super) fn fit_panel(
             (
                 placement::Room::of(&panel.display),
                 open,
-                super::x11::workspace_rows(&registry),
+                registry.workspace_rows(),
             )
         };
         if !fresh_fit(&label, session, fit.seq) {
@@ -739,7 +687,7 @@ pub(super) fn fit_panel(
         }
         if detail != open {
             commit_detail(&state.registry, &label, detail, |_| {});
-            emit_snapshot(&handle, &label);
+            registry::emit_snapshot(&handle, &label);
         }
     })
     .map_err(|error| error.to_string())

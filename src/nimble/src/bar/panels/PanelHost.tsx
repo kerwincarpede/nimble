@@ -8,6 +8,7 @@ import { MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "..
 import { panelTriggerFor } from "../hover";
 import { islandOf, nextMeasure, type Island } from "../island";
 import type { ThemeId } from "../themes/themes";
+import { panelTitle } from "../widgets";
 import "./panels.css";
 
 export interface PanelHostProps {
@@ -76,14 +77,11 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
       return () => observer?.disconnect();
     }
     const bounds = bar.getBoundingClientRect();
-    const owner = trigger?.closest("[data-panel-owner]") ?? bar.querySelector(".centre-wing") ?? bar;
+    const owner = trigger?.closest("[data-panel-owner]") ?? bar;
     const capsule = trigger?.closest(".bar-cap");
     const anchor = (layout === "capsules" || layout === "bottom" ? capsule ?? owner : trigger ?? owner).getBoundingClientRect();
     const rail = layout === "rail-left" || layout === "rail-right";
-    const half = layout === "centre-wing" ? trigger?.closest(".centre-wing-half") : null;
-    const transform = half ? getComputedStyle(half).transform : "";
-    const shift = transform && transform !== "none" ? new DOMMatrixReadOnly(transform).m41 : 0;
-    const centre = anchor.left + anchor.width / 2 - bounds.left - shift;
+    const centre = anchor.left + anchor.width / 2 - bounds.left;
     const offset = rail ? anchor.top - bounds.top : centre - width / 2;
     const start = Math.max(inset, Math.min(lastStart, offset));
     host.style.setProperty("--panel-start", `${start}px`);
@@ -205,7 +203,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
 
 const OverviewPanel = lazy(() => import("./Overview").then(({ Overview, LayoutKey }) => ({
   default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, focusLayout, theme, island }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="Workspaces overview" showHeader
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title={panelTitle(panel.id)} showHeader
       headerEnd={theme && <LayoutKey chord={panel.overview?.layoutChord ?? null} platform={platform ?? "macos"} />}>
       <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />
     </PanelFrame>
@@ -214,7 +212,7 @@ const OverviewPanel = lazy(() => import("./Overview").then(({ Overview, LayoutKe
 
 const SystemDetailPanel = lazy(() => import("../system/SystemPanel").then(({ CpuPanel, MemoryPanel }) => ({
   default: ({ panel, layout, trigger, island }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title={panel.id === "cpu" ? "CPU" : "Memory"}>
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title={panelTitle(panel.id)}>
       {panel.id === "cpu" ? <CpuPanel /> : <MemoryPanel />}
     </PanelFrame>
   ),
@@ -222,7 +220,7 @@ const SystemDetailPanel = lazy(() => import("../system/SystemPanel").then(({ Cpu
 
 const AiUsageDetailPanel = lazy(() => import("../ai-usage/AiUsagePanel").then(({ AiUsagePanel }) => ({
   default: ({ panel, layout, trigger, island }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="AI usage">
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title={panelTitle(panel.id)}>
       <AiUsagePanel />
     </PanelFrame>
   ),
@@ -231,7 +229,7 @@ const AiUsageDetailPanel = lazy(() => import("../ai-usage/AiUsagePanel").then(({
 const DeviceDetailPanel = lazy(() => import("../device/DevicePanel").then(({ BatteryPanel, ClockPanel, VolumePanel }) => ({
   default: ({ panel, layout, trigger, island }: PanelHostProps) => (
     <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island}
-      title={panel.id === "battery" ? "Battery" : panel.id === "volume" ? "Sound" : "Clock"}>
+      title={panelTitle(panel.id)}>
       {panel.id === "battery" ? <BatteryPanel /> : panel.id === "volume" ? <VolumePanel /> : <ClockPanel />}
     </PanelFrame>
   ),
@@ -239,7 +237,7 @@ const DeviceDetailPanel = lazy(() => import("../device/DevicePanel").then(({ Bat
 
 const NetworkDetailPanel = lazy(() => import("../network/NetworkPanel").then(({ NetworkPanel }) => ({
   default: ({ panel, layout, trigger, island }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="Network">
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title={panelTitle(panel.id)}>
       <NetworkPanel />
     </PanelFrame>
   ),
@@ -247,7 +245,7 @@ const NetworkDetailPanel = lazy(() => import("../network/NetworkPanel").then(({ 
 
 const BluetoothDetailPanel = lazy(() => import("../bluetooth/BluetoothPanel").then(({ BluetoothPanel }) => ({
   default: ({ panel, layout, trigger, island }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="Bluetooth">
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title={panelTitle(panel.id)}>
       <BluetoothPanel />
     </PanelFrame>
   ),
@@ -255,18 +253,17 @@ const BluetoothDetailPanel = lazy(() => import("../bluetooth/BluetoothPanel").th
 
 const TeamsDetailPanel = lazy(() => import("../teams/TeamsPanel").then(({ TeamsPanel }) => ({
   default: ({ panel, layout, trigger, island }: PanelHostProps) => (
-    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title="Teams">
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title={panelTitle(panel.id)}>
       <TeamsPanel />
     </PanelFrame>
   ),
 })));
 
-/** Astra's hover summary card is 320 px wide, narrower than the panel; github-panel.css trims the frame padding to its 13 px. */
 const GITHUB_SUMMARY_WIDTH = 320;
 
 const GithubDetailPanel = lazy(() => import("../github/GithubPanel").then(({ GithubPanel, GithubSummary }) => ({
   default: ({ panel, layout, trigger, island, peek }: PanelHostProps) => (
-    <PanelFrame panel={peek ? { ...panel, width: Math.min(panel.width, GITHUB_SUMMARY_WIDTH) } : panel} layout={layout} trigger={trigger} island={island} keepFocus={peek} title="GitHub">
+    <PanelFrame panel={peek ? { ...panel, width: Math.min(panel.width, GITHUB_SUMMARY_WIDTH) } : panel} layout={layout} trigger={trigger} island={island} keepFocus={peek} title={panelTitle(panel.id)}>
       {peek ? <GithubSummary /> : <GithubPanel />}
     </PanelFrame>
   ),

@@ -5,7 +5,7 @@ import { HostContext, type Host } from "../../app/platform";
 import { mockCommands } from "../../test/mockCommands";
 import type { SystemReading } from "./api";
 import { CpuPanel, MemoryPanel } from "./SystemPanel";
-import { SystemPanelReading } from "./useSystemReading";
+import { SystemPanelReading } from "../readings";
 
 const gb = (amount: number) => Math.round(amount * 1024 ** 3);
 

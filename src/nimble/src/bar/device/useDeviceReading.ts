@@ -1,7 +1,9 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
+import { useReadingSubscription } from "../useBarReading";
 import type { DeviceReadings } from "./deviceReadings";
-import { deviceReading, deviceReadingEvent, type DeviceReading } from "./api";
+import { deviceReading, deviceReadingEvent } from "./api";
+
+const DEVICE_SOURCE = { event: deviceReadingEvent, read: deviceReading, again: false };
 
 export const DeviceReadingsContext = createContext<DeviceReadings | null>(null);
 
@@ -17,18 +19,5 @@ export function useDeviceReading() {
 }
 
 export function useDeviceSubscription(readings: DeviceReadings, enabled = true) {
-  useEffect(() => {
-    if (!enabled) return;
-    let disposed = false;
-    const update = (sample: DeviceReading) => {
-      if (!disposed) readings.observe(sample);
-    };
-    const window = getCurrentWindow();
-    const subscription = window.listen<DeviceReading>(deviceReadingEvent(window.label), ({ payload }) => update(payload));
-    void subscription.then(() => disposed ? undefined : deviceReading().then(update)).catch(() => {});
-    return () => {
-      disposed = true;
-      void subscription.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, [readings, enabled]);
+  useReadingSubscription(DEVICE_SOURCE, enabled, readings.observe);
 }

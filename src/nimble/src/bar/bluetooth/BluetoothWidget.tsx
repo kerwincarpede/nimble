@@ -1,18 +1,10 @@
-import { memo, type ReactNode } from "react";
-import type { BluetoothReading } from "./api";
+import { memo } from "react";
+import { bluetoothChannel, useBluetoothReading } from "../readings";
 import { BluetoothGlyph, BluetoothIcon } from "./BluetoothIcon";
-import { BluetoothReadingContext, useBluetoothReading, useBluetoothSubscription } from "./useBluetoothReading";
 import { bluetoothSummary } from "./words";
 import "./bluetooth.css";
 
-function LiveBluetoothReadings({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  return <BluetoothReadingContext.Provider value={useBluetoothSubscription(enabled)}>{children}</BluetoothReadingContext.Provider>;
-}
-
-export function BluetoothReadings({ enabled = true, value, children }: { enabled?: boolean; value?: BluetoothReading; children: ReactNode }) {
-  if (value !== undefined) return <BluetoothReadingContext.Provider value={value}>{children}</BluetoothReadingContext.Provider>;
-  return <LiveBluetoothReadings enabled={enabled}>{children}</LiveBluetoothReadings>;
-}
+export const BluetoothReadings = bluetoothChannel.Readings;
 
 export const BluetoothWidget = memo(function BluetoothWidget({ glyph = false, expanded, onOpen }: {
   glyph?: boolean;

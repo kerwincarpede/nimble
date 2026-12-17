@@ -9,12 +9,13 @@
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Mutex, OnceLock, RwLock, TryLockError};
+use std::sync::{Mutex, OnceLock, TryLockError};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use tauri::{
-    AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -41,18 +42,16 @@ use windows::core::PCWSTR;
 use super::appbar::{self, AppWindow, Edge, Place, ScreenRect};
 use super::bench::BenchProgress;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
-use super::layout::{self, Frame, Layout, Reservation};
+use super::layout::{self, Frame, Layout};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
 use super::placement::{self, Room};
-use super::registry::{PanelState, State, commit_detail, label_for, reservations};
+use super::registry::{self, PanelState, STATE_CHANGED, State, commit_detail, label_for};
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea, Level};
-use super::wing::Presentation;
-use super::{Snapshot, Workspaces, device, front_app, system};
+use super::{Expansion, Workspaces, device, front_app, system};
 
-const STATE_CHANGED: &str = "bar://state-changed";
 const LAYOUT_CHANGED: &str = "bar://layout-changed";
 /// The message the shell would send app bar notices with. Nimble polls
 /// instead of subclassing the webview, so it only names the bar to Explorer.
@@ -64,14 +63,12 @@ const WATCH_EVERY: Duration = Duration::from_secs(1);
 const WATCH_STEPS: u32 = 10;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
 static DESKTOP: Mutex<Desktop> = Mutex::new(Desktop::new());
 static MAIN_THREAD: OnceLock<ThreadId> = OnceLock::new();
 static REQUESTS: OnceLock<Sender<Request>> = OnceLock::new();
 
 enum Request {
     Apply,
-    Reconcile,
     ClosePanels(Vec<String>),
 }
 
@@ -84,10 +81,9 @@ fn request(request: Request) {
 fn answer(app: &AppHandle, request: Request) {
     match request {
         Request::Apply => apply(app),
-        Request::Reconcile => reconcile(app),
         Request::ClosePanels(labels) => {
             for label in labels {
-                let _ = close_detail_command(app, &label);
+                let _ = close_panel(app, &label);
             }
         }
     }
@@ -141,9 +137,6 @@ struct Bar {
     /// The frame last applied, and where the page put an open panel's card.
     applied: std::cell::Cell<Option<Frame>>,
     card_start: std::cell::Cell<Option<f64>>,
-    /// Where the page drew the Workspace tab, `(left, width, height)` in
-    /// points, so the rest of the tab's window lets clicks through.
-    tab: std::cell::Cell<Option<(f64, f64, f64)>>,
     /// The parts of the bar the page drew, spans along it in points
     /// (`(top, bottom)` on a rail), so the row beside a pill or between islands lets clicks
     /// through. Empty when the whole row takes clicks.
@@ -210,15 +203,11 @@ pub(super) fn start(app: &AppHandle) {
         LAST_APP.store(front.0 as isize, std::sync::atomic::Ordering::Relaxed);
     }
     system::start(app);
-    let handle = app.clone();
-    app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
-        let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
-            if MAIN_THREAD.get() == Some(&std::thread::current().id()) {
-                request(Request::Apply);
-            } else {
-                apply(&handle);
-            }
+    registry::listen_for_settings(app, |app| {
+        if MAIN_THREAD.get() == Some(&std::thread::current().id()) {
+            request(Request::Apply);
+        } else {
+            apply(app);
         }
     });
     let handle = app.clone();
@@ -287,7 +276,7 @@ fn update_front_app(app: &AppHandle) {
 
 /// Hands every strip back to the shell, so a closing Nimble leaves no
 /// reserved space behind.
-pub(crate) fn release_all() {
+pub(super) fn shutdown() {
     let mut held = None;
     crate::backoff::wait_until(
         || {
@@ -346,13 +335,6 @@ fn reconcile(app: &AppHandle) {
             own,
         };
         let screens = screens::bars(&mut backend, &saved, ai_configured, |_, _, _| None);
-        // Bound first: a lock taken in the loop's own expression would be
-        // held through the loop, which locks the registry again.
-        let screens = {
-            let state = app.state::<State>();
-            let registry = state.registry.lock().unwrap();
-            screens::without_empty_tabs(screens, &registry.workspaces)
-        };
         for Screen {
             display,
             frame,
@@ -373,30 +355,17 @@ fn reconcile(app: &AppHandle) {
             let (panel_state, previous_state, open, rows) = {
                 let state = app.state::<State>();
                 let mut registry = state.registry.lock().unwrap();
-                // The bar window spans the strip and the page centres the
-                // wing in it, so the wing is ready to draw at once.
-                let wing = (layout == Layout::CentreWing).then(|| {
-                    registry
-                        .panels
-                        .get(&label)
-                        .and_then(|panel| panel.wing)
-                        .unwrap_or(Presentation {
-                            id: 1,
-                            appeared: true,
-                        })
-                });
                 let panel_state = PanelState {
                     display,
                     shown,
                     reservation,
-                    wing,
                 };
                 let previous_state = registry.panels.insert(label.clone(), panel_state.clone());
                 (
                     panel_state,
                     previous_state,
                     registry.details.get(&label).cloned(),
-                    workspace_rows(&registry),
+                    registry.workspace_rows(),
                 )
             };
             let Some(mut bar) = previous.remove(&label).or_else(|| backend.create(&label)) else {
@@ -430,9 +399,9 @@ fn reconcile(app: &AppHandle) {
             } else if shown {
                 backend.place(&mut bar, frame);
             } else {
-                backend.hide(&mut bar, false);
+                backend.hide(&mut bar);
             }
-            emit_snapshot(app, &label);
+            registry::emit_snapshot(app, &label);
             if previous_state.is_none() {
                 system_readings.push(label.clone());
             }
@@ -462,7 +431,7 @@ fn reconcile(app: &AppHandle) {
     }
     desktop.bars = next;
     drop(desktop);
-    update_reservations(app);
+    registry::update_reservations(app);
     for label in system_readings {
         send_system_reading(app, &label);
     }
@@ -501,51 +470,36 @@ fn send_system_reading(app: &AppHandle, label: &str) {
     }
 }
 
-fn emit_snapshot(app: &AppHandle, label: &str) {
-    let state = app.state::<State>();
-    let snapshot = {
-        let mut registry = state.registry.lock().unwrap();
-        registry.revision += 1;
-        registry
-            .panels
-            .get(label)
-            .map(|panel| registry.snapshot(label, &panel.display))
-    };
-    if let Some(snapshot) = snapshot {
-        let _ = app.emit_to(label, STATE_CHANGED, snapshot);
-    }
+pub(super) fn on_window_event(_window: &Window, _event: &WindowEvent) {}
+
+pub(super) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
+    super::window::area_for_windows(
+        visible,
+        registry::reservation(id).as_ref(),
+        super::window::support(),
+    )
 }
 
-fn update_reservations(app: &AppHandle) {
-    let state = app.state::<State>();
-    let ((reserved, visible), ai_widget_visible) = {
-        let registry = state.registry.lock().unwrap();
-        (
-            reservations(&registry.panels),
-            registry.has_visible_ai_widget(),
-        )
-    };
-    {
-        let mut current = RESERVATIONS.write().unwrap();
-        if *current != reserved {
-            *current = reserved;
-            crate::manager::window_settled();
-        }
-    }
-    if super::registry::follow_visibility(app, visible, ai_widget_visible) {
-        crate::manager::bar_changed();
-    }
+pub(super) fn focus(_app: &AppHandle, _start: Option<&'static str>) -> Result<(), String> {
+    Err(super::no_keyboard(super::window::support().shows_bar).into())
 }
 
-pub(super) fn reservation(id: &str) -> Option<Reservation> {
-    RESERVATIONS.read().unwrap().get(id).copied()
+pub(super) fn release_keyboard() {}
+
+pub(super) fn release(_app: &AppHandle, _label: &str) -> bool {
+    false
 }
 
-pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
-    let state = app.state::<State>();
-    let registry = state.registry.lock().unwrap();
-    let panel = registry.panels.get(label)?;
-    Some(registry.snapshot(label, &panel.display))
+pub(super) fn pass_keyboard(_app: &AppHandle, _from: &str, _forward: bool) -> Result<bool, String> {
+    Ok(false)
+}
+
+pub(super) fn pointer_position(_app: &AppHandle, _label: &str) -> Result<(f64, f64), String> {
+    Err(super::no_bar())
+}
+
+pub(super) fn finish_close(_app: &AppHandle, _label: &str, _session: u64) -> Result<(), String> {
+    Ok(())
 }
 
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {
@@ -589,103 +543,35 @@ pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
     })
 }
 
-pub(super) fn close(app: &AppHandle, label: &str) {
-    let bar = {
-        let mut desktop = desktop();
-        let mut bar = desktop.bars.remove(label);
-        let closed = forget_bar(app, label);
-        if let Some(bar) = &mut bar {
-            end_panel(app, bar, closed, false);
-        }
-        bar
-    };
-    if let Some(bar) = bar {
-        let measured = Vec::new();
-        Win32 {
-            app,
-            measured: &measured,
-            own: Vec::new(),
-        }
-        .destroy(&bar);
-    }
-    update_reservations(app);
-}
-
 pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
-    if !workspaces.managing {
-        let open = open_sessions(app, PanelId::Overview);
-        if !open.is_empty() {
-            request(Request::ClosePanels(
-                open.into_iter().map(|(label, _)| label).collect(),
-            ));
-        }
-    }
-    let state = app.state::<State>();
-    let Some((tabs_changed, snapshots)) = state.registry.lock().unwrap().set_workspaces(workspaces)
-    else {
-        return;
-    };
-    for (label, snapshot) in snapshots {
-        let _ = app.emit_to(label, STATE_CHANGED, snapshot);
-    }
-    if tabs_changed {
-        request(Request::Reconcile);
-    }
+    registry::publish_workspaces(app, workspaces, |open| {
+        request(Request::ClosePanels(
+            open.into_iter().map(|(label, _)| label).collect(),
+        ));
+    });
 }
 
-/// The bars with panel `id` open, and each panel's session.
-pub(crate) fn open_sessions(app: &AppHandle, id: PanelId) -> Vec<(String, u64)> {
-    let Some(state) = app.try_state::<State>() else {
-        return Vec::new();
-    };
-    state.registry.lock().unwrap().details.sessions(id)
-}
-
-/// Sends the Overview's Workspace cards to each open Overview panel.
 pub(crate) fn publish_overview(
     app: &AppHandle,
     sessions: Vec<(String, u64)>,
     overview: super::overview::Overview,
 ) {
-    for (label, session) in sessions {
-        let changed = app
-            .state::<State>()
-            .registry
-            .lock()
-            .unwrap()
-            .details
-            .update(&label, session, &overview);
-        if changed {
-            emit_snapshot(app, &label);
-        }
-    }
+    registry::publish_overview(app, sessions, overview);
 }
 
 pub(crate) fn showing_bench_progress(app: &AppHandle) -> bool {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .showing_bench_progress()
+    registry::showing_bench_progress(app)
 }
 
 pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
-    let snapshots = app
-        .state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .set_bench(progress);
-    for (label, snapshot) in snapshots {
-        let _ = app.emit_to(label, STATE_CHANGED, snapshot);
-    }
+    registry::publish_bench(app, progress);
 }
 
 /// What the desktop tests check: each bar, whether it shows, whether the
 /// shell keeps its strip out of the work area, and whether any monitor has
 /// top space reserved that neither a top taskbar nor a running bar explains.
 #[cfg(feature = "desktop-tests")]
-pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
+pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
     let measured = monitors();
     type Probed = (
         String,
@@ -806,7 +692,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
 /// What Settings shows on the Themes page, built the way
 /// `bar_settings` builds it, so a desktop test can read it with the bar off.
 #[cfg(feature = "desktop-tests")]
-pub(super) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {
+pub(crate) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {
     let connected = connected(app);
     let desk = desk(app)
         .filter(|desk| !desk.areas.is_empty())
@@ -849,23 +735,21 @@ fn top_taskbar() -> Option<ScreenRect> {
 
 /// The bar the desktop tests drive: the primary display's, or any shown.
 #[cfg(feature = "desktop-tests")]
-pub(super) fn primary_label(app: &AppHandle) -> Option<String> {
-    let state = app.state::<State>();
-    let registry = state.registry.lock().unwrap();
-    registry
-        .panels
-        .iter()
-        .find(|(_, panel)| panel.display.primary && panel.shown)
-        .or_else(|| registry.panels.iter().find(|(_, panel)| panel.shown))
-        .map(|(label, _)| label.clone())
+pub(crate) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
+    let label = registry::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    expand(app, &label, Expansion::Bench, expanded)
 }
 
-/// Grows the primary bar for Bench progress, or puts it back, for the
-/// desktop tests.
 #[cfg(feature = "desktop-tests")]
-pub(super) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
-    let label = primary_label(app).ok_or("No visible Workspace bar is open.")?;
-    expand(app, &label, true, expanded)
+pub(crate) fn probe_open_panel(app: &AppHandle, id: PanelId) -> Result<(), String> {
+    let label = registry::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    open_detail(app, &label, id, false)
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
+    let label = registry::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    close_panel(app, &label)
 }
 
 /// Tells the bars on a display that its Workspace layout changed.
@@ -996,7 +880,6 @@ impl BarWindows for Win32<'_> {
             notice_card: std::cell::Cell::new(None),
             applied: std::cell::Cell::new(None),
             card_start: std::cell::Cell::new(None),
-            tab: std::cell::Cell::new(None),
             parts: std::cell::RefCell::new(Vec::new()),
             hits: std::cell::RefCell::new(Vec::new()),
             island: std::cell::Cell::new(false),
@@ -1014,7 +897,7 @@ impl BarWindows for Win32<'_> {
     /// Hides the window but keeps its strip, so tiled windows stay put while
     /// a fullscreen app covers the display. The strip goes back to the shell
     /// only when the bar is turned off or its display goes away (`destroy`).
-    fn hide(&mut self, bar: &mut Bar, _animate: bool) {
+    fn hide(&mut self, bar: &mut Bar) {
         unsafe {
             let _ = ShowWindow(bar.hwnd(), SW_HIDE);
         }
@@ -1137,9 +1020,8 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
         bar.card_start.get(),
         bench,
     );
-    let hits = match (bar.layout, bar.tab.get()) {
-        (Layout::NotchTab, Some(tab)) => hits.map(|rects| appbar::tab_hits(rects, tab, bar.scale)),
-        (layout, _) if appbar::narrows_to_parts(layout) => {
+    let hits = match bar.layout {
+        layout if appbar::narrows_to_parts(layout) => {
             let parts = bar.parts.borrow();
             // A closed rail has no hit rects of its own; its parts still narrow it.
             let hits =
@@ -1256,36 +1138,6 @@ pub(super) fn place_drawn(app: &AppHandle, label: &str, drawn: Drawn) -> Result<
     Ok(())
 }
 
-/// The page reports where it drew the Workspace tab, so only the tab takes
-/// clicks and the rest of its window lets them through.
-pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> Result<(), String> {
-    if snapshot(app, label).is_none() {
-        return Err("This window has no Workspace bar.".into());
-    }
-    let (left, width, height) = tab;
-    if ![left, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 {
-        return Err("The tab must have a size.".into());
-    }
-    let desktop = desktop();
-    let open = app
-        .state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .details
-        .get(label)
-        .cloned();
-    if let Some(bar) = desktop.bars.get(label)
-        && bar.tab.get() != Some(tab)
-    {
-        bar.tab.set(Some(tab));
-        if let Some(frame) = bar.applied.get() {
-            resize(bar, frame, &desktop.measured, open.as_ref());
-        }
-    }
-    Ok(())
-}
-
 /// The page reports the parts of a top or bottom bar it drew, so only they
 /// take clicks and the row beside a pill or between islands lets them
 /// through to the windows beneath.
@@ -1294,7 +1146,7 @@ pub(super) fn place_parts(
     label: &str,
     parts: Vec<(f64, f64)>,
 ) -> Result<(), String> {
-    if snapshot(app, label).is_none() {
+    if registry::snapshot(app, label).is_none() {
         return Err("This window has no Workspace bar.".into());
     }
     let desktop = desktop();
@@ -1347,7 +1199,7 @@ pub(super) fn place_notice(
 pub(super) fn expand(
     app: &AppHandle,
     label: &str,
-    bench: bool,
+    expansion: Expansion,
     expanded: bool,
 ) -> Result<(), String> {
     let mut desktop = desktop();
@@ -1363,10 +1215,9 @@ pub(super) fn expand(
     let Some(bar) = desktop.bars.get_mut(label) else {
         return Ok(());
     };
-    let current = if bench {
-        &mut bar.bench_expanded
-    } else {
-        &mut bar.notice_expanded
+    let current = match expansion {
+        Expansion::Bench => &mut bar.bench_expanded,
+        Expansion::Notice => &mut bar.notice_expanded,
     };
     if *current == expanded {
         return Ok(());
@@ -1377,7 +1228,7 @@ pub(super) fn expand(
         && let Some(closed) = bar.closed_frame
     {
         let frame = if bar.bench_expanded || bar.notice_expanded {
-            layout::bench_frame(closed, bar.layout, None)
+            layout::bench_frame(closed, bar.layout)
         } else {
             closed
         };
@@ -1390,38 +1241,29 @@ pub(super) fn expand(
 /// progress or a layout notice.
 fn resting(bar: &Bar, closed: Frame) -> Frame {
     if bar.bench_expanded || bar.notice_expanded {
-        layout::bench_frame(closed, bar.layout, None)
+        layout::bench_frame(closed, bar.layout)
     } else {
         closed
     }
 }
 
-fn workspace_rows(registry: &super::registry::Registry) -> usize {
-    registry
-        .workspaces
-        .rows
-        .iter()
-        .map(|row| row.display_id.as_deref())
-        .collect::<std::collections::BTreeSet<_>>()
-        .len()
-}
-
-/// Opens panel `id` below the bar in `label`. A clicked panel takes the
-/// keyboard and remembers the app that had it; a hover panel leaves the
-/// keyboard where it is.
-pub(super) fn open_detail(
+pub(super) async fn open_panel(
     app: &AppHandle,
     label: &str,
     id: PanelId,
     hover: bool,
 ) -> Result<(), String> {
+    open_detail(app, label, id, hover)
+}
+
+fn open_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
     let state = app.state::<State>();
     let (room, session, rows, switching) = {
         let registry = state.registry.lock().unwrap();
         let panel = registry
             .panels
             .get(label)
-            .filter(|panel| panel.interactive())
+            .filter(|panel| panel.shown)
             .ok_or("This window has no visible Workspace bar.")?;
         if id == PanelId::Overview && !registry.workspaces.managing {
             return Err("Window management is off.".into());
@@ -1433,7 +1275,7 @@ pub(super) fn open_detail(
         (
             Room::of(&panel.display),
             registry.revision + 1,
-            workspace_rows(&registry),
+            registry.workspace_rows(),
             registry.details.get(label).is_some(),
         )
     };
@@ -1444,7 +1286,7 @@ pub(super) fn open_detail(
         .cloned()
         .collect();
     for other in others {
-        close_detail_command(app, &other).ok();
+        close_panel(app, &other).ok();
     }
     {
         let mut desktop = desktop();
@@ -1479,13 +1321,13 @@ pub(super) fn open_detail(
         // Under the desktop lock, as closing is, so a panel closed on
         // another thread is never recorded as open again.
         commit_detail(&state.registry, label, detail, |_| {});
-        refresh_system_detail(app);
+        registry::sync_system_detail(app);
     }
     super::registry::follow_opt_in(app);
     if id.is_system() {
         system::catch_up_panel(app, label);
     }
-    emit_snapshot(app, label);
+    registry::emit_snapshot(app, label);
     crate::manager::bar_changed();
     Ok(())
 }
@@ -1493,7 +1335,7 @@ pub(super) fn open_detail(
 /// Takes the keyboard for the panel the pointer opened in `label` once a
 /// click pins it, so it closes on Escape or click-away and hands the
 /// keyboard back, as a panel opened by a click does.
-pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
+pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
     let open = app
         .state::<State>()
         .registry
@@ -1551,7 +1393,7 @@ fn hold_keyboard(app: &AppHandle, bar: &mut Bar, measured: &[Monitor]) {
 }
 
 /// Fits the open panel to the height its page measured.
-pub(super) fn fit_detail(
+pub(super) fn fit_panel(
     app: &AppHandle,
     label: &str,
     session: u64,
@@ -1573,7 +1415,7 @@ pub(super) fn fit_detail(
         let Some(panel) = registry.panels.get(label) else {
             return Ok(());
         };
-        (Room::of(&panel.display), open, workspace_rows(&registry))
+        (Room::of(&panel.display), open, registry.workspace_rows())
     };
     if !fresh_fit(label, session, fit.seq) {
         return Ok(());
@@ -1613,14 +1455,12 @@ pub(super) fn fit_detail(
     resize(bar, frame, &desktop.measured, Some(&detail));
     commit_detail(&state.registry, label, detail, |_| {});
     drop(desktop);
-    emit_snapshot(app, label);
+    registry::emit_snapshot(app, label);
     Ok(())
 }
 
-/// Closes the panel in `label` on Escape or its own close button, and hands
-/// the keyboard back to the app that had it.
-pub(super) fn close_detail_command(app: &AppHandle, label: &str) -> Result<(), String> {
-    if snapshot(app, label).is_none() {
+pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
+    if registry::snapshot(app, label).is_none() {
         return Err("This window has no Workspace bar.".into());
     }
     let mut desktop = desktop();
@@ -1632,7 +1472,7 @@ pub(super) fn close_detail_command(app: &AppHandle, label: &str) -> Result<(), S
         resize(bar, resting(bar, frame), &measured, None);
     }
     drop(desktop);
-    emit_snapshot(app, label);
+    registry::emit_snapshot(app, label);
     Ok(())
 }
 
@@ -1670,24 +1510,12 @@ fn end_panel(app: &AppHandle, bar: &mut Bar, closed: bool, give_back: bool) {
         }
     }
     if closed {
-        refresh_system_detail(app);
+        registry::sync_system_detail(app);
         super::registry::follow_opt_in(app);
         crate::manager::bar_changed();
     }
 }
 
-fn refresh_system_detail(app: &AppHandle) {
-    let open = app
-        .state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .details
-        .any_system();
-    system::set_detail_open(app, open);
-}
-
-/// The app window that last had the keyboard, outside Nimble's bars.
 static LAST_APP: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 /// How long a click on the bar may take to open or pin its panel before the
@@ -1794,7 +1622,7 @@ fn close_on_click_away(app: &AppHandle) {
             .collect()
     };
     for label in away {
-        emit_snapshot(app, &label);
+        registry::emit_snapshot(app, &label);
     }
 }
 

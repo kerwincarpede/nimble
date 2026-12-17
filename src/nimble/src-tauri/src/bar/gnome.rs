@@ -1,23 +1,21 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-use tauri::{
-    AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Layout, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
-use super::registry::{PanelState, State, commit_detail, display_label_is_bar, label_for};
+use super::registry::{self, PanelState, State, commit_detail, display_label_is_bar, label_for};
 use super::settings::{self, BarSettings};
 use super::window::{DisplayArea, Support};
+use super::x11;
 use super::x11::geometry::{Shape, area_for_bar, clamp_to, hits, to_bounds, to_frame, union};
-use super::x11::{self, Expansion};
-use super::{ai_usage, linux as layer_shell, placement, screens, system};
+use super::{Expansion, ai_usage, linux as layer_shell, placement, screens, system};
 use crate::gnome::client::{Event, Shell};
 use crate::gnome::{places_bars, speaks_protocol};
 use crate::tiling::Rect;
@@ -64,7 +62,6 @@ struct Wanted {
     settings: BarSettings,
     enabled: bool,
     ai_configured: bool,
-    closed: BTreeSet<String>,
 }
 
 struct Bar {
@@ -156,13 +153,7 @@ pub(super) fn start(app: &AppHandle) {
         return;
     }
     ai_usage::start(app);
-    let handle = app.clone();
-    app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
-        let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
-            apply(&handle);
-        }
-    });
+    registry::listen_for_settings(app, apply);
     apply(app);
     let app = app.clone();
     let _ = std::thread::Builder::new()
@@ -176,9 +167,6 @@ fn apply(app: &AppHandle) {
         let saved = settings::load(&app);
         let ai_configured = ai_usage::configured(&app);
         wanted(|wanted| {
-            if wanted.enabled != saved.enabled {
-                wanted.closed.clear();
-            }
             wanted.enabled = saved.enabled;
             wanted.settings = saved;
             wanted.ai_configured = ai_configured;
@@ -466,7 +454,7 @@ impl Bar {
 
     fn resting(&self) -> Frame {
         if self.bench || self.notice {
-            layout::bench_frame(self.closed, self.layout, None)
+            layout::bench_frame(self.closed, self.layout)
         } else {
             self.closed
         }
@@ -485,7 +473,6 @@ impl Bar {
                 card_start: self.card_start,
                 island: (self.island && panel.is_some()).then_some(self.drawn.as_ref()),
                 bench: self.bench,
-                tab: None,
                 parts: &self.parts,
             },
         )
@@ -548,9 +535,7 @@ fn reconcile(app: &AppHandle) {
     let extension = x11::lock(&EXTENSION).clone();
     let plans = wanted(|wanted| match &extension {
         Some(Extension::Ready(displays)) if wanted.enabled => {
-            let mut plans = plan(displays, &wanted.settings, wanted.ai_configured);
-            plans.retain(|plan| !wanted.closed.contains(&label_for(&plan.display)));
-            plans
+            plan(displays, &wanted.settings, wanted.ai_configured)
         }
         _ => Vec::new(),
     });
@@ -563,7 +548,6 @@ fn reconcile(app: &AppHandle) {
             display: plan.display.clone(),
             shown: !plan.full_screen,
             reservation: plan.reservation,
-            wing: None,
         };
         let before = app
             .state::<State>()
@@ -575,7 +559,7 @@ fn reconcile(app: &AppHandle) {
         let known = previous.remove(&label);
         let fresh = known.is_none();
         let Some(mut bar) = known.or_else(|| create(app, &label, &plan)) else {
-            x11::remove_panel_state(app, &label);
+            registry::remove_panel(app, &label);
             continue;
         };
         let moved = bar.follow(&plan);
@@ -585,7 +569,7 @@ fn reconcile(app: &AppHandle) {
             continue;
         }
         if open {
-            x11::forget_detail(app, &label);
+            registry::forget_detail(app, &label);
             rest(app, &label, &mut bar);
         }
         bar.show(bar.resting(), None);
@@ -598,7 +582,7 @@ fn reconcile(app: &AppHandle) {
             false,
             moved && !fresh,
             open,
-            || x11::emit_snapshot(app, &label),
+            || registry::emit_snapshot(app, &label),
             || {
                 system::send_current(app, &label);
                 ai_usage::send_current(app, &label);
@@ -608,8 +592,8 @@ fn reconcile(app: &AppHandle) {
     }
     BARS.with_borrow_mut(|bars| *bars = next);
     for (label, bar) in previous {
-        x11::forget_detail(app, &label);
-        x11::remove_panel_state(app, &label);
+        registry::forget_detail(app, &label);
+        registry::remove_panel(app, &label);
         remove(&bar);
     }
     let (shown, ai_shown) = {
@@ -793,7 +777,7 @@ pub(super) fn fit_detail(
             let registry = state.registry.lock().unwrap();
             (
                 registry.details.get_session(&label, session).cloned(),
-                x11::workspace_rows(&registry),
+                registry.workspace_rows(),
                 registry
                     .panels
                     .get(&label)
@@ -843,7 +827,7 @@ pub(super) fn fit_detail(
         });
         if let Some(detail) = detail {
             commit_detail(&state.registry, &label, detail, |_| {});
-            x11::emit_snapshot(&handle, &label);
+            registry::emit_snapshot(&handle, &label);
         }
     })
 }
@@ -874,7 +858,7 @@ pub(super) fn expand(
 }
 
 fn close_detail(app: &AppHandle, label: &str) {
-    let closed = x11::forget_detail(app, label);
+    let closed = registry::forget_detail(app, label);
     BARS.with_borrow_mut(|bars| {
         if let Some(bar) = bars.get_mut(label)
             && (closed || bar.keyboard)
@@ -884,7 +868,7 @@ fn close_detail(app: &AppHandle, label: &str) {
         }
     });
     if closed {
-        x11::emit_snapshot(app, label);
+        registry::emit_snapshot(app, label);
         crate::manager::bar_changed();
     }
 }
@@ -962,7 +946,7 @@ fn close_titled(app: &AppHandle, title: String) {
 }
 
 pub(super) fn close_detail_command(app: &AppHandle, label: &str) -> Result<(), String> {
-    if super::session::snapshot(app, label).is_none() {
+    if registry::snapshot(app, label).is_none() {
         return Err("This window has no Workspace bar.".into());
     }
     let handle = app.clone();
@@ -992,19 +976,11 @@ pub(super) fn release_keyboard(app: &AppHandle) {
 }
 
 pub(super) fn on_close(app: &AppHandle, label: &str) {
-    if x11::remove_panel_state(app, label) {
-        x11::forget_detail(app, label);
+    if registry::remove_panel(app, label) {
+        registry::forget_detail(app, label);
         BARS.with_borrow_mut(|bars| bars.remove(label));
         redraw(app);
     }
-}
-
-pub(super) fn close(app: &AppHandle, label: &str) {
-    if !label.starts_with("bar-") {
-        return;
-    }
-    wanted(|wanted| wanted.closed.insert(label.to_owned()));
-    redraw(app);
 }
 
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {

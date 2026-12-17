@@ -1,23 +1,24 @@
 mod cards;
 mod check;
 
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::{
-    opt_in::{Cause, Source, Wanted, Watch},
+    opt_in::{self, Cause, Source, Wanted, Watch},
     panels::PanelId,
-    registry,
 };
 use crate::runtime::{
     action::{Platform, Target},
     executor::{Launcher, SystemLauncher, opener},
 };
-use check::{Problem, Schedule, Snapshot, Status};
+use check::{Outcome, Problem, Schedule, Snapshot, Status};
 
 pub(super) const WIDGET: &str = "github";
 const INTERVALS: [u8; 6] = [1, 2, 5, 10, 15, 30];
@@ -126,47 +127,79 @@ struct Shared {
 
 type Reading = Option<Snapshot>;
 
-struct Checker {
-    app: AppHandle,
-    generation: u64,
+trait Driver {
+    fn settings(&self) -> GithubSettings;
+    fn now(&self) -> i64;
+    fn run(&mut self, names: &[String], login: Option<&str>) -> Outcome;
+    fn show_interim(&self, generation: u64, snapshot: Snapshot);
 }
 
-impl Source for Checker {
+struct LiveDriver {
+    app: AppHandle,
+}
+
+impl Driver for LiveDriver {
+    fn settings(&self) -> GithubSettings {
+        settings(&self.app)
+    }
+
+    fn now(&self) -> i64 {
+        check::now()
+    }
+
+    fn run(&mut self, names: &[String], login: Option<&str>) -> Outcome {
+        check::run(names, login)
+    }
+
+    fn show_interim(&self, generation: u64, snapshot: Snapshot) {
+        if let Some(watch) = self.app.try_state::<Watch<Reading>>()
+            && watch.show(generation, Some(snapshot))
+        {
+            publish(&self.app);
+        }
+    }
+}
+
+struct Checker<D> {
+    shared: Arc<Shared>,
+    generation: u64,
+    driver: D,
+}
+
+impl<D: Driver> Source for Checker<D> {
     type Reading = Reading;
 
     const DETAIL_EVERY: Duration = Duration::from_secs(20);
     const IDLE_EVERY: Option<Duration> = Some(Duration::from_secs(20));
 
     fn read(&mut self, _: Cause, _: bool) -> Reading {
-        let shared = self.app.state::<Shared>();
-        let wanted = settings(&self.app);
-        let refresh = shared.refresh.swap(false, Ordering::SeqCst);
-        let plan = shared
+        let wanted = self.driver.settings();
+        let refresh = self.shared.refresh.swap(false, Ordering::SeqCst);
+        let plan = self
+            .shared
             .schedule
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
-            .plan(&wanted, refresh, check::now());
+            .plan(&wanted, refresh, self.driver.now());
         if let Some(plan) = plan {
             if plan.publish_first {
-                let checking = shared
+                let checking = self
+                    .shared
                     .schedule
                     .lock()
                     .unwrap_or_else(|poison| poison.into_inner())
                     .snapshot();
-                if let Some(watch) = self.app.try_state::<Watch<Reading>>()
-                    && watch.show(self.generation, Some(checking))
-                {
-                    publish(&self.app);
-                }
+                self.driver.show_interim(self.generation, checking);
             }
-            let outcome = check::run(&plan.names, plan.login.as_deref());
-            shared
+            let outcome = self.driver.run(&plan.names, plan.login.as_deref());
+            self.shared
                 .schedule
                 .lock()
                 .unwrap_or_else(|poison| poison.into_inner())
-                .finish(&plan, outcome, check::now());
+                .finish(&plan, outcome, self.driver.now());
         }
-        let snapshot = shared
+        let snapshot = self
+            .shared
             .schedule
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
@@ -177,33 +210,25 @@ impl Source for Checker {
 
 pub(super) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
     app.manage(Watch::<Reading>::default());
-    app.manage(Shared::default());
+    app.manage(Arc::new(Shared::default()));
 }
 
 pub(super) fn follow(app: &AppHandle, wanted: Wanted) {
-    let Some(watch) = app.try_state::<Watch<Reading>>() else {
-        return;
-    };
-    let Some(worker) = watch.follow(wanted) else {
-        return;
-    };
-    let handle = app.clone();
-    let spawned = std::thread::Builder::new()
-        .name("bar-github".into())
-        .spawn(move || {
-            let watch = handle.state::<Watch<Reading>>();
-            watch.run(
-                worker,
-                |changed| Checker {
-                    app: handle.clone(),
-                    generation: changed.generation(),
-                },
-                |_| publish(&handle),
-            );
-        });
-    if let Err(error) = spawned {
-        eprintln!("Could not check GitHub for the Workspace bar: {error}");
-    }
+    opt_in::follow(
+        app,
+        WIDGET,
+        "check GitHub",
+        wanted,
+        |handle, changed| {
+            let shared = Arc::clone(&handle.state::<Arc<Shared>>());
+            Checker {
+                shared,
+                generation: changed.generation(),
+                driver: LiveDriver { app: handle },
+            }
+        },
+        |app, _| publish(app),
+    );
 }
 
 fn current(app: &AppHandle) -> GithubReading {
@@ -218,36 +243,16 @@ fn current(app: &AppHandle) -> GithubReading {
 }
 
 fn publish(app: &AppHandle) {
-    send(app, &current(app));
+    let reading = current(app);
+    opt_in::emit(app, WIDGET, PanelId::Github, &reading);
 }
 
-fn send(app: &AppHandle, reading: &GithubReading) {
-    for (label, _) in registry::widget_targets(app, WIDGET, PanelId::Github) {
-        let event = format!("bar://github-reading/{label}");
-        let _ = app.emit_to(&label, &event, reading.clone());
-    }
-}
-
-#[tauri::command]
-pub(crate) fn github_reading(window: WebviewWindow) -> Result<GithubReading, String> {
-    if !window.label().starts_with("bar-") {
-        return Err("This window has no Workspace bar.".into());
-    }
-    Ok(current(window.app_handle()))
-}
-
-#[tauri::command]
-pub(crate) fn github_refresh(window: WebviewWindow) -> Result<(), String> {
-    let app = window.app_handle();
-    if !registry::has_detail(app, window.label(), PanelId::Github) {
-        return Err("Open the GitHub panel to refresh it.".into());
-    }
-    let shared = app.state::<Shared>();
+fn request_refresh(shared: &Shared, watch: &Watch<Reading>, now: i64) -> Result<(), String> {
     if shared
         .schedule
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
-        .waiting(check::now())
+        .waiting(now)
     {
         return Err("GitHub paused checks. Try again later.".into());
     }
@@ -260,10 +265,25 @@ pub(crate) fn github_refresh(window: WebviewWindow) -> Result<(), String> {
         return Ok(());
     }
     shared.refresh.store(true, Ordering::SeqCst);
-    if let Some(watch) = app.try_state::<Watch<Reading>>() {
-        watch.poke();
-    }
+    watch.poke();
     Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn github_reading(window: WebviewWindow) -> Result<GithubReading, String> {
+    opt_in::require_bar(&window)?;
+    Ok(current(window.app_handle()))
+}
+
+#[tauri::command]
+pub(crate) fn github_refresh(window: WebviewWindow) -> Result<(), String> {
+    opt_in::require_panel(&window, PanelId::Github, "refresh it")?;
+    let app = window.app_handle();
+    let shared = app.state::<Arc<Shared>>();
+    let Some(watch) = app.try_state::<Watch<Reading>>() else {
+        return Ok(());
+    };
+    request_refresh(&shared, &watch, check::now())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -333,9 +353,333 @@ pub(crate) async fn open_github(url: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::VecDeque;
+    use std::sync::{
+        atomic::AtomicI64,
+        mpsc::{self, Receiver, Sender},
+    };
+
     use super::*;
     use crate::runtime::settings;
     use serde_json::json;
+
+    struct FakeCall {
+        names: Vec<String>,
+        login: Option<String>,
+    }
+
+    struct FakeWorld {
+        watch: Arc<Watch<Reading>>,
+        shared: Arc<Shared>,
+        settings: Mutex<GithubSettings>,
+        now: AtomicI64,
+        outcomes: Mutex<VecDeque<Outcome>>,
+        calls: Mutex<Vec<FakeCall>>,
+        published: Mutex<Vec<Snapshot>>,
+        events: Sender<Snapshot>,
+        gate: Mutex<Option<(Sender<()>, Receiver<()>)>>,
+    }
+
+    impl FakeWorld {
+        fn new(repositories: &[&str], outcomes: Vec<Outcome>) -> (Arc<Self>, Receiver<Snapshot>) {
+            let (events, received) = mpsc::channel();
+            let world = Arc::new(Self {
+                watch: Arc::new(Watch::default()),
+                shared: Arc::new(Shared::default()),
+                settings: Mutex::new(GithubSettings {
+                    repositories: repositories.iter().map(|name| (*name).to_owned()).collect(),
+                    interval_minutes: 5,
+                }),
+                now: AtomicI64::new(1_700_000_000),
+                outcomes: Mutex::new(outcomes.into()),
+                calls: Mutex::new(Vec::new()),
+                published: Mutex::new(Vec::new()),
+                events,
+                gate: Mutex::new(None),
+            });
+            (world, received)
+        }
+
+        fn spawn(self: &Arc<Self>, wanted: Wanted) -> Option<std::thread::JoinHandle<()>> {
+            let worker = self.watch.follow(wanted)?;
+            let world = Arc::clone(self);
+            Some(std::thread::spawn(move || {
+                let runner = Arc::clone(&world);
+                world.watch.run(
+                    worker,
+                    |changed| Checker {
+                        shared: Arc::clone(&runner.shared),
+                        generation: changed.generation(),
+                        driver: FakeDriver(Arc::clone(&runner)),
+                    },
+                    |_| {
+                        if let Some(snapshot) = world.watch.current().1.flatten() {
+                            world.published.lock().unwrap().push(snapshot.clone());
+                            let _ = world.events.send(snapshot);
+                        }
+                    },
+                );
+            }))
+        }
+
+        fn calls(&self) -> Vec<(Vec<String>, Option<String>)> {
+            self.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|call| (call.names.clone(), call.login.clone()))
+                .collect()
+        }
+    }
+
+    struct FakeDriver(Arc<FakeWorld>);
+
+    impl Driver for FakeDriver {
+        fn settings(&self) -> GithubSettings {
+            self.0.settings.lock().unwrap().clone()
+        }
+
+        fn now(&self) -> i64 {
+            self.0.now.load(Ordering::SeqCst)
+        }
+
+        fn run(&mut self, names: &[String], login: Option<&str>) -> Outcome {
+            self.0.calls.lock().unwrap().push(FakeCall {
+                names: names.to_vec(),
+                login: login.map(str::to_owned),
+            });
+            if let Some((entered, release)) = self.0.gate.lock().unwrap().take() {
+                let _ = entered.send(());
+                let _ = release.recv_timeout(Duration::from_secs(5));
+            }
+            self.0
+                .outcomes
+                .lock()
+                .unwrap()
+                .pop_front()
+                .unwrap_or(Outcome::Loaded {
+                    login: "kerwincarpede".into(),
+                    entries: Vec::new(),
+                })
+        }
+
+        fn show_interim(&self, generation: u64, snapshot: Snapshot) {
+            if self.0.watch.show(generation, Some(snapshot.clone())) {
+                self.0.published.lock().unwrap().push(snapshot.clone());
+                let _ = self.0.events.send(snapshot);
+            }
+        }
+    }
+
+    fn json_of(snapshot: &Snapshot) -> serde_json::Value {
+        serde_json::to_value(snapshot).unwrap()
+    }
+
+    fn next(received: &Receiver<Snapshot>) -> Snapshot {
+        received.recv_timeout(Duration::from_secs(5)).unwrap()
+    }
+
+    #[test]
+    fn visibility_controls_checks_and_batches_all_configured_repositories() {
+        let (world, received) = FakeWorld::new(
+            &["northwind/relay", "kerwincarpede/nimble"],
+            vec![Outcome::Loaded {
+                login: "kerwincarpede".into(),
+                entries: Vec::new(),
+            }],
+        );
+        assert!(world.spawn(Wanted::default()).is_none());
+        assert!(world.calls().is_empty());
+
+        let thread = world
+            .spawn(Wanted {
+                shown: true,
+                detail: false,
+            })
+            .unwrap();
+        let checking = json_of(&next(&received));
+        assert_eq!(checking["checking"], true);
+        let ready = json_of(&next(&received));
+        assert_eq!(ready["checking"], false);
+        assert_eq!(ready["status"], "ready");
+        assert_eq!(ready["login"], "kerwincarpede");
+        assert_eq!(
+            world.calls(),
+            vec![(
+                vec![
+                    "northwind/relay".to_owned(),
+                    "kerwincarpede/nimble".to_owned(),
+                ],
+                None,
+            )]
+        );
+
+        assert!(world.spawn(Wanted::default()).is_none());
+        thread.join().unwrap();
+        assert_eq!(world.watch.current().1, None);
+        assert_eq!(world.calls().len(), 1);
+    }
+
+    #[test]
+    fn restarting_drops_in_flight_readings_from_the_earlier_session() {
+        let (world, received) = FakeWorld::new(
+            &["kerwincarpede/nimble"],
+            vec![
+                Outcome::Loaded {
+                    login: "old-session".into(),
+                    entries: Vec::new(),
+                },
+                Outcome::Loaded {
+                    login: "new-session".into(),
+                    entries: Vec::new(),
+                },
+            ],
+        );
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *world.gate.lock().unwrap() = Some((entered_tx, release_rx));
+
+        let first = world
+            .spawn(Wanted {
+                shown: true,
+                detail: false,
+            })
+            .unwrap();
+        assert_eq!(json_of(&next(&received))["checking"], true);
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        world.watch.follow(Wanted::default());
+        assert_eq!(world.watch.current().1, None);
+        let _ = release_tx.send(());
+        first.join().unwrap();
+        assert_eq!(world.watch.current().1, None);
+
+        world.now.fetch_add(600, Ordering::SeqCst);
+        let second = world
+            .spawn(Wanted {
+                shown: true,
+                detail: false,
+            })
+            .unwrap();
+        assert_eq!(json_of(&next(&received))["checking"], true);
+        let settled = json_of(&next(&received));
+        assert_eq!(settled["checking"], false);
+        assert_eq!(settled["login"], "new-session");
+        world.watch.follow(Wanted::default());
+        second.join().unwrap();
+    }
+
+    #[test]
+    fn panel_refresh_checks_immediately_and_ignores_a_duplicate_while_running() {
+        let (world, received) = FakeWorld::new(
+            &["kerwincarpede/nimble"],
+            vec![
+                Outcome::Loaded {
+                    login: "kerwincarpede".into(),
+                    entries: Vec::new(),
+                },
+                Outcome::Loaded {
+                    login: "kerwincarpede".into(),
+                    entries: Vec::new(),
+                },
+            ],
+        );
+        let thread = world
+            .spawn(Wanted {
+                shown: true,
+                detail: true,
+            })
+            .unwrap();
+        assert_eq!(json_of(&next(&received))["checking"], true);
+        assert_eq!(json_of(&next(&received))["checking"], false);
+        assert_eq!(world.calls().len(), 1);
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        *world.gate.lock().unwrap() = Some((entered_tx, release_rx));
+
+        world.now.fetch_add(10, Ordering::SeqCst);
+        assert_eq!(
+            request_refresh(
+                &world.shared,
+                &world.watch,
+                world.now.load(Ordering::SeqCst)
+            ),
+            Ok(())
+        );
+        assert_eq!(json_of(&next(&received))["checking"], true);
+        entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        assert_eq!(
+            request_refresh(
+                &world.shared,
+                &world.watch,
+                world.now.load(Ordering::SeqCst)
+            ),
+            Ok(())
+        );
+        assert!(!world.shared.refresh.load(Ordering::SeqCst));
+
+        let _ = release_tx.send(());
+        let done = json_of(&next(&received));
+        assert_eq!(done["checking"], false);
+        assert_eq!(world.calls().len(), 2);
+
+        world.watch.follow(Wanted::default());
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn rate_limits_pause_scheduled_and_manual_checks_until_backoff_passes() {
+        let (world, received) = FakeWorld::new(
+            &["kerwincarpede/nimble"],
+            vec![
+                Outcome::RateLimited { retry_at: None },
+                Outcome::Loaded {
+                    login: "kerwincarpede".into(),
+                    entries: Vec::new(),
+                },
+            ],
+        );
+        let start = world.now.load(Ordering::SeqCst);
+        let thread = world
+            .spawn(Wanted {
+                shown: true,
+                detail: true,
+            })
+            .unwrap();
+        assert_eq!(json_of(&next(&received))["checking"], true);
+        let limited = json_of(&next(&received));
+        assert_eq!(limited["checking"], false);
+        assert_eq!(limited["stale"], true);
+        let retry_at = limited["retryAt"].as_i64().unwrap();
+        assert!((start + 600..=start + 1800).contains(&retry_at));
+        assert_eq!(world.calls().len(), 1);
+
+        world.now.store(retry_at - 1, Ordering::SeqCst);
+        assert_eq!(
+            request_refresh(&world.shared, &world.watch, retry_at - 1),
+            Err("GitHub paused checks. Try again later.".into())
+        );
+        world.watch.poke();
+        assert!(received.recv_timeout(Duration::from_millis(120)).is_err());
+        assert_eq!(world.calls().len(), 1);
+
+        world.now.store(retry_at, Ordering::SeqCst);
+        assert_eq!(
+            request_refresh(&world.shared, &world.watch, retry_at),
+            Ok(())
+        );
+        assert_eq!(json_of(&next(&received))["checking"], true);
+        let recovered = json_of(&next(&received));
+        assert_eq!(recovered["checking"], false);
+        assert_eq!(recovered["stale"], false);
+        assert_eq!(recovered["retryAt"], serde_json::Value::Null);
+        assert_eq!(world.calls().len(), 2);
+
+        world.watch.follow(Wanted::default());
+        thread.join().unwrap();
+    }
 
     #[test]
     fn saves_an_ordered_repository_list_and_an_interval_starting_at_five() {

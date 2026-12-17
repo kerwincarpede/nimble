@@ -1,8 +1,9 @@
 import { createContext, memo, useContext, type MouseEventHandler, type ReactNode } from "react";
 import { CpuGlyph, MemoryGlyph } from "../glyphs/Glyphs";
 import { cpuLook, memoryLook } from "../glyphs/glyphState";
+import { SYSTEM_SOURCE, SystemPanelReading } from "../readings";
+import { useBarReading } from "../useBarReading";
 import type { SystemPressure, SystemReading } from "./api";
-import { SystemPanelReading, useSystemReading } from "./useSystemReading";
 import { SegmentMeter } from "./SegmentMeter";
 import "./system.css";
 
@@ -60,7 +61,7 @@ function ProvidedSystemReadings({ reading, children }: { reading: SystemReading 
 }
 
 function LiveSystemReadings({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  return <ProvidedSystemReadings reading={useSystemReading(enabled)}>{children}</ProvidedSystemReadings>;
+  return <ProvidedSystemReadings reading={useBarReading(SYSTEM_SOURCE, enabled)}>{children}</ProvidedSystemReadings>;
 }
 
 export function SystemReadings({ enabled = true, value, children }: { enabled?: boolean; value?: SystemReading; children: ReactNode }) {

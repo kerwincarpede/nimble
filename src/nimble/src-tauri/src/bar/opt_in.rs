@@ -4,17 +4,12 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use super::{Display, ai_usage, layout::Layout, panels::PanelId};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+
+use super::{Display, layout::Layout, panels::PanelId, registry, widgets};
 
 const SETTLE: Duration = Duration::from_millis(50);
-
-pub(super) const PANELS: [(PanelId, &str, &str); 5] = [
-    (PanelId::AiUsage, ai_usage::WIDGET, "AI usage"),
-    (PanelId::Network, super::network::WIDGET, "Network"),
-    (PanelId::Bluetooth, super::bluetooth::WIDGET, "Bluetooth"),
-    (PanelId::Teams, super::teams::WIDGET, "Teams"),
-    (PanelId::Github, super::github::WIDGET, "GitHub"),
-];
 
 pub(super) fn shows(display: &Display, id: &str) -> bool {
     display.layout != Layout::NotchTab.name()
@@ -25,23 +20,91 @@ pub(super) fn shows(display: &Display, id: &str) -> bool {
 }
 
 pub(super) fn check_panel(display: &Display, panel: PanelId) -> Result<(), String> {
-    match PANELS.iter().find(|(id, _, _)| *id == panel) {
-        Some((_, widget, name)) if !shows(display, widget) => {
-            Err(format!("Show the {name} widget on the Themes page first."))
-        }
+    match widgets::by_panel(panel) {
+        Some(widget) if widget.opt_in && !shows(display, widget.id) => Err(format!(
+            "Show the {} widget on the Themes page first.",
+            widget.name
+        )),
         _ => Ok(()),
     }
 }
 
 pub(super) fn watched() -> impl Iterator<Item = (PanelId, &'static str)> {
-    PANELS
-        .into_iter()
-        .filter(|(panel, _, _)| *panel != PanelId::AiUsage)
-        .map(|(panel, widget, _)| (panel, widget))
+    widgets::watched()
+}
+
+pub(super) fn reading_event(widget: &str, label: &str) -> String {
+    format!("bar://{widget}-reading/{label}")
 }
 
 pub(super) fn again_event(widget: &str, label: &str) -> String {
-    format!("bar://{widget}-reading/{label}/again")
+    format!("{}/again", reading_event(widget, label))
+}
+
+pub(super) fn emit<T: Clone + Serialize>(
+    app: &AppHandle,
+    widget: &str,
+    panel: PanelId,
+    payload: &T,
+) {
+    for (label, _) in registry::widget_targets(app, widget, panel) {
+        let event = reading_event(widget, &label);
+        let _ = app.emit_to(&label, &event, payload);
+    }
+}
+
+pub(super) fn require_bar(window: &WebviewWindow) -> Result<(), String> {
+    if window.label().starts_with("bar-") {
+        Ok(())
+    } else {
+        Err("This window has no Workspace bar.".into())
+    }
+}
+
+pub(super) fn require_panel(
+    window: &WebviewWindow,
+    panel: PanelId,
+    action: &str,
+) -> Result<(), String> {
+    if registry::has_detail(window.app_handle(), window.label(), panel) {
+        Ok(())
+    } else {
+        let name = widgets::by_panel(panel).map_or("widget", |widget| widget.name);
+        Err(format!("Open the {name} panel to {action}."))
+    }
+}
+
+pub(super) fn follow<R, S>(
+    app: &AppHandle,
+    widget: &str,
+    description: &str,
+    wanted: Wanted,
+    start: impl FnOnce(AppHandle, Changed) -> S + Send + 'static,
+    publish: impl Fn(&AppHandle, Option<&R>) + Send + 'static,
+) where
+    R: Clone + PartialEq + Send + Sync + 'static,
+    S: Source<Reading = R>,
+{
+    let Some(watch) = app.try_state::<Watch<R>>() else {
+        return;
+    };
+    let Some(worker) = watch.follow(wanted) else {
+        return;
+    };
+    let handle = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name(format!("bar-{widget}"))
+        .spawn(move || {
+            let watch = handle.state::<Watch<R>>();
+            watch.run(
+                worker,
+                |changed| start(handle.clone(), changed),
+                |before| publish(&handle, before),
+            );
+        });
+    if let Err(error) = spawned {
+        eprintln!("Could not {description} for the Workspace bar: {error}");
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -153,7 +216,6 @@ impl<R: Clone + PartialEq> Watch<R> {
         (state.revision, state.reading.clone())
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn poke(&self) {
         if let Some(worker) = &self.state().worker {
             worker.notify();
@@ -290,6 +352,7 @@ mod tests {
         assert!(shows(&display, "network"));
         assert_eq!(check_panel(&display, PanelId::Network), Ok(()));
         display.layout = Layout::NotchTab.name();
+        display.shape = None;
         assert!(!shows(&display, "network"), "a Workspace tab draws none");
     }
 

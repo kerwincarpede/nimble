@@ -1,5 +1,6 @@
 import type { IconName } from "../../app/icons";
 import type { BarDisplayStatus, BarPosition, BarSettingsStatus, CapsuleId, PresetSummary } from "../../bar/api";
+import { WIDGETS } from "../../bar/widgets";
 import { themeOf } from "../../bar/themes/themes";
 import { zoneLabel } from "./arrangement";
 
@@ -19,13 +20,13 @@ export function positionPhrase(position: BarPosition): string {
 
 export const OUTER_HINT = "The side away from your other displays";
 
-export const CAPSULE_NAME: Record<CapsuleId, string> = {
-  frontApp: "Front app", workspaces: "Workspaces", ai: "AI usage", cpu: "CPU", memory: "Memory", network: "Network", bluetooth: "Bluetooth", teams: "Teams", github: "GitHub", battery: "Battery", volume: "Volume", clock: "Clock",
-};
+export const CAPSULE_NAME = Object.fromEntries(
+  WIDGETS.map((widget) => [widget.id, widget.label]),
+) as Record<CapsuleId, string>;
 
-export const CAPSULE_ICON: Record<CapsuleId, IconName> = {
-  frontApp: "app", workspaces: "tiles", ai: "spark", cpu: "cpu", memory: "memory", network: "wifi", bluetooth: "bluetooth", teams: "people", github: "github", battery: "battery", volume: "volume", clock: "history",
-};
+export const CAPSULE_ICON = Object.fromEntries(
+  WIDGETS.map((widget) => [widget.id, widget.icon]),
+) as Record<CapsuleId, IconName>;
 
 export function listed(names: string[]): string {
   if (names.length < 2) return names.join("");

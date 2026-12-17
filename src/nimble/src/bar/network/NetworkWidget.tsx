@@ -1,16 +1,25 @@
-import { memo, type ReactNode } from "react";
+import { memo, useContext, type ReactNode } from "react";
+import { NETWORK_SOURCE, NetworkConnectionContext, NetworkReadingContext } from "../readings";
+import { useBarReading } from "../useBarReading";
 import type { NetworkReading } from "./api";
 import { NetworkGlyph, NetworkIcon } from "./NetworkIcon";
-import { NetworkReadingContext, useNetworkReading, useNetworkSubscription } from "./useNetworkReading";
 import { networkSummary } from "./words";
 import "./network.css";
 
+function ProvidedNetworkReadings({ reading, children }: { reading: NetworkReading | null; children: ReactNode }) {
+  return (
+    <NetworkConnectionContext value={reading?.connection ?? null}>
+      <NetworkReadingContext value={reading}>{children}</NetworkReadingContext>
+    </NetworkConnectionContext>
+  );
+}
+
 function LiveNetworkReadings({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  return <NetworkReadingContext.Provider value={useNetworkSubscription(enabled)}>{children}</NetworkReadingContext.Provider>;
+  return <ProvidedNetworkReadings reading={useBarReading(NETWORK_SOURCE, enabled)}>{children}</ProvidedNetworkReadings>;
 }
 
 export function NetworkReadings({ enabled = true, value, children }: { enabled?: boolean; value?: NetworkReading; children: ReactNode }) {
-  if (value !== undefined) return <NetworkReadingContext.Provider value={value}>{children}</NetworkReadingContext.Provider>;
+  if (value !== undefined) return <ProvidedNetworkReadings reading={value}>{children}</ProvidedNetworkReadings>;
   return <LiveNetworkReadings enabled={enabled}>{children}</LiveNetworkReadings>;
 }
 
@@ -19,7 +28,7 @@ export const NetworkWidget = memo(function NetworkWidget({ glyph = false, expand
   expanded: boolean;
   onOpen: (trigger: HTMLButtonElement) => void;
 }) {
-  const connection = useNetworkReading()?.connection;
+  const connection = useContext(NetworkConnectionContext);
   if (!connection) return null;
   const title = networkSummary(connection);
   return (

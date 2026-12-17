@@ -3,7 +3,7 @@ import { barOpenPage } from "../api";
 import { PanelHeader } from "../panels/PanelHeader";
 import { githubRefresh, openGithub, type GithubCard, type GithubCheck, type GithubPullRequest, type GithubReading } from "./api";
 import { Octicon, type OcticonName } from "./Octicon";
-import { useGithubReading, useNow } from "./useGithubReading";
+import { useGithubReading, useNow } from "../readings";
 import {
   brokenText, cardSummary, cards, checkName, checkedText, failingYours, headCheck, health, known, list, needsYou, saved, span, unavailable, waiting,
 } from "./words";

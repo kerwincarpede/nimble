@@ -1,3 +1,5 @@
+import { DEFAULT_PRESET, storedPreset } from "../preset";
+import { barShape } from "../../test/barShape";
 import { emit } from "@tauri-apps/api/event";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -16,7 +18,7 @@ const reading = { revision: 1, clock: { time: "10:42", minuteMs, offsetSeconds: 
 const panel: BarPanel = { id: "volume", session: 2, width: 340, height: 280, inset: 0, lastStart: 800, overview: null };
 const panelFor = (id: BarPanelId): BarPanel => ({ ...panel, id });
 const state = (layout: BarLayout, narrow = false): BarState => ({
-  display: { id: "local", layout, notchWidth: layout === "capsules" ? 160 : 0, notchHeight: layout === "capsules" ? 32 : 0, notchOffset: 0, narrow, widgets: [] },
+  display: { id: "local", layout, shape: barShape(layout), notchWidth: layout === "capsules" ? 160 : 0, notchHeight: layout === "capsules" ? 32 : 0, notchOffset: 0, narrow, widgets: [] },
   frontApp: null,
   panel: null,
   revision: 1,
@@ -36,10 +38,10 @@ function pendingWrite() {
 beforeEach(() => mockWindows("bar-local"));
 
 it.each([
-  { layout: "capsules", slot: ".bar-trailing", name: /^Clock:/, id: "clock", title: "Clock" },
-  { layout: "full", slot: ".bar-trailing", name: /^Volume:/, id: "volume", title: "Sound" },
-  { layout: "rail-left", slot: ".bar-rail-bottom", name: /^Battery:/, id: "battery", title: "Battery" },
-  { layout: "rail-right", slot: ".bar-rail-bottom", name: /^Clock:/, id: "clock", title: "Clock" },
+  { layout: "capsules", slot: ".bar-preset-end", name: /^Clock:/, id: "clock", title: "Clock" },
+  { layout: "full", slot: ".bar-preset-end", name: /^Volume:/, id: "volume", title: "Sound" },
+  { layout: "rail-left", slot: ".bar-preset-end", name: /^Battery:/, id: "battery", title: "Battery" },
+  { layout: "rail-right", slot: ".bar-preset-end", name: /^Clock:/, id: "clock", title: "Clock" },
 ] as const)("opens the $title panel from its reading in the $layout layout", async ({ layout, slot, name, id, title }) => {
   const user = userEvent.setup();
   const initial = state(layout);
@@ -132,6 +134,7 @@ it("reaches the cup by keyboard without changing Workspace arrow navigation", as
 it.each(["no battery", "battery widget off"] as const)("still shows the cup with %s", async (condition) => {
   const initial = state("full");
   if (condition === "battery widget off") initial.display.widgets = [{ id: "battery", enabled: false }];
+  initial.display.shape = barShape(initial.display.layout, initial.display.widgets);
   mockCommands({
     bar_state: () => initial,
     device_reading: () => ({
@@ -150,6 +153,7 @@ it("ends the right group with the cup when every Device widget is off", async ()
   const user = userEvent.setup();
   const initial = state("full");
   initial.display.widgets = ["clock", "battery", "volume"].map((id) => ({ id, enabled: false }));
+  initial.display.shape = barShape(initial.display.layout, initial.display.widgets);
   const calls = mockCommands({
     bar_state: () => initial,
     device_reading: () => ({ ...reading, displayAwake: { sinceMs: minuteMs, stopChord: null } }),
@@ -440,6 +444,7 @@ it("drops a queued slider change when the default output changes", async () => {
 
 it("keeps Device entry points in the compact group with a crowded notched bar", async () => {
   const initial = state("capsules", true);
+  initial.display.preset = { ...storedPreset(DEFAULT_PRESET), skin: "monolith" };
   mockCommands({
     bar_state: () => ({ ...initial, workspaces: { managing: true, rows: Array.from({ length: 12 }, (_, i) => ({ name: `Workspace with a long name ${i}`, displayId: "local", showing: i === 11, focused: i === 11, windows: 1 })) } }),
     device_reading: () => ({ ...reading, clock: { ...reading.clock, time: "10:42 AM" }, displayAwake: { sinceMs: minuteMs, stopChord: null } }),
@@ -447,10 +452,10 @@ it("keeps Device entry points in the compact group with a crowded notched bar", 
   render(<BarWindow />);
   const clock = await screen.findByRole("button", { name: /^Clock:/ });
   expect(clock).toHaveTextContent(`${clockShortDate(reading.clock)}10:42 AM`);
-  const trailing = clock.closest(".bar-trailing");
-  expect(trailing?.parentElement).toHaveClass("bar-trailing-track");
+  const trailing = clock.closest(".bar-preset-end");
+  expect(trailing?.parentElement).toHaveClass("bar-preset-surface");
   expect(trailing).toContainElement(screen.getByRole("button", { name: "Let the display sleep" }));
-  expect(screen.getByRole("navigation", { name: "Workspaces" })).toHaveClass("bar-split");
+  expect(screen.getByRole("navigation", { name: "Workspaces" })).toHaveClass("bar-theme-sleeve");
   expect(screen.getByRole("button", { name: "3 more Workspaces" })).toBeInTheDocument();
 });
 

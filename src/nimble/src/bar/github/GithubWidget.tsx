@@ -1,18 +1,10 @@
-import { memo, type ReactNode } from "react";
-import type { GithubReading } from "./api";
+import { memo } from "react";
+import { githubChannel, useGithubReading, useNow } from "../readings";
 import { GithubMark } from "./GithubIcon";
-import { GithubReadingContext, useGithubReading, useGithubSubscription, useNow } from "./useGithubReading";
 import { badge, capsuleLabel, health, needsYou, saved } from "./words";
 import "./github.css";
 
-function LiveGithubReadings({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  return <GithubReadingContext.Provider value={useGithubSubscription(enabled)}>{children}</GithubReadingContext.Provider>;
-}
-
-export function GithubReadings({ enabled = true, value, children }: { enabled?: boolean; value?: GithubReading; children: ReactNode }) {
-  if (value !== undefined) return <GithubReadingContext.Provider value={value}>{children}</GithubReadingContext.Provider>;
-  return <LiveGithubReadings enabled={enabled}>{children}</LiveGithubReadings>;
-}
+export const GithubReadings = githubChannel.Readings;
 
 export const GithubWidget = memo(function GithubWidget({ glyph = false, expanded, onOpen, now: given }: {
   glyph?: boolean;

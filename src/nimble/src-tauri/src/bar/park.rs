@@ -41,10 +41,12 @@ impl<T> ParkedPool<T> {
         self.entries.remove(label).map(|entry| entry.item)
     }
 
+    #[cfg(test)]
     pub(super) fn get_mut(&mut self, label: &str) -> Option<&mut T> {
         self.entries.get_mut(label).map(|entry| &mut entry.item)
     }
 
+    #[cfg(test)]
     pub(super) fn contains_key(&self, label: &str) -> bool {
         self.entries.contains_key(label)
     }
@@ -172,7 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn parked_pool_respects_ttl_cap_fold_protection_and_reuse() {
+    fn parked_pool_respects_ttl_cap_protection_and_reuse() {
         let t0 = Instant::now();
         let mut pool = ParkedPool::<bool>::default();
         pool.insert("bar-a".into(), false, t0);
@@ -183,14 +185,14 @@ mod tests {
             t0 + Duration::from_secs(12),
             PARK_TTL,
             MAX_PARKED,
-            |folding| !*folding,
+            |protected| !*protected,
         );
         assert_eq!(evicted, vec![("bar-a".into(), false)]);
         assert!(!pool.contains_key("bar-a"));
         assert!(pool.contains_key("bar-b"));
         assert!(pool.contains_key("bar-c"));
         assert_eq!(
-            pool.next_deadline(PARK_TTL, |folding| !*folding),
+            pool.next_deadline(PARK_TTL, |protected| !*protected),
             Some(t0 + Duration::from_secs(5) + PARK_TTL)
         );
 
@@ -198,18 +200,18 @@ mod tests {
             t0 + Duration::from_secs(45),
             PARK_TTL,
             MAX_PARKED,
-            |folding| !*folding,
+            |protected| !*protected,
         );
         assert_eq!(expired, vec![("bar-b".into(), false)]);
         assert!(pool.contains_key("bar-c"));
-        assert_eq!(pool.next_deadline(PARK_TTL, |folding| !*folding), None);
+        assert_eq!(pool.next_deadline(PARK_TTL, |protected| !*protected), None);
 
         *pool.get_mut("bar-c").unwrap() = false;
         let finished = pool.evict(
             t0 + Duration::from_secs(45),
             PARK_TTL,
             MAX_PARKED,
-            |folding| !*folding,
+            |protected| !*protected,
         );
         assert_eq!(finished, vec![("bar-c".into(), false)]);
         assert!(pool.remove("bar-c").is_none());

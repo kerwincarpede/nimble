@@ -18,12 +18,10 @@ pub(super) const NOTCH_TAB_CAMERA: f64 = 240.0;
 pub(super) const RAIL_WIDTH: f64 = 48.0;
 pub(super) const CAMERA_ROW: f64 = 32.0;
 pub(super) const NARROW_BELOW: f64 = 1500.0;
-const WING_MARGIN: f64 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Layout {
     Capsules,
-    CentreWing,
     Full,
     RailLeft,
     RailRight,
@@ -37,7 +35,6 @@ impl Layout {
     pub(super) fn parse(name: &str) -> Option<Self> {
         match name {
             "capsules" | "wings" => Some(Self::Capsules),
-            "centre-wing" => Some(Self::CentreWing),
             "full" => Some(Self::Full),
             "rail-left" => Some(Self::RailLeft),
             "rail-right" => Some(Self::RailRight),
@@ -53,7 +50,6 @@ impl Layout {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Capsules => "capsules",
-            Self::CentreWing => "centre-wing",
             Self::Full => "full",
             Self::RailLeft => "rail-left",
             Self::RailRight => "rail-right",
@@ -375,30 +371,7 @@ pub(super) struct Rail {
     pub below: f64,
 }
 
-pub(super) fn centre_wing_limit(row: Frame, visible: Frame, notch_offset: f64) -> Frame {
-    let centre = row.x + row.width / 2.0 + notch_offset;
-    let left = row.x.max(visible.x);
-    let right = (row.x + row.width).min(visible.x + visible.width);
-    let width = (2.0 * ((centre - left).min(right - centre) - WING_MARGIN))
-        .floor()
-        .max(1.0);
-    Frame {
-        x: centre - width / 2.0,
-        width,
-        ..row
-    }
-}
-
-pub(super) fn fit_wing(limit: Frame, width: f64) -> Frame {
-    let width = width.ceil().clamp(1.0, limit.width);
-    Frame {
-        x: limit.x + (limit.width - width) / 2.0,
-        width,
-        ..limit
-    }
-}
-
-pub(super) fn bench_frame(closed: Frame, layout: Layout, wing_limit: Option<Frame>) -> Frame {
+pub(super) fn bench_frame(closed: Frame, layout: Layout) -> Frame {
     if layout.is_rail() {
         return closed;
     }
@@ -412,15 +385,6 @@ pub(super) fn bench_frame(closed: Frame, layout: Layout, wing_limit: Option<Fram
     let top = closed.y + closed.height;
     let height = closed.height.max(BENCH_HEIGHT);
     let y = top - height;
-    if let Some(limit) = wing_limit {
-        let width = closed.width.max(BENCH_MIN_WIDTH).min(limit.width);
-        return Frame {
-            x: limit.x + (limit.width - width) / 2.0,
-            y,
-            width,
-            height,
-        };
-    }
     Frame {
         y,
         height,
@@ -494,7 +458,6 @@ mod tests {
         assert_eq!(Layout::resolve("full"), Layout::Full);
         for layout in [
             Layout::Capsules,
-            Layout::CentreWing,
             Layout::Full,
             Layout::RailLeft,
             Layout::RailRight,
@@ -650,28 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn the_centre_wing_fits_the_content_around_the_camera() {
-        let visible = frame(70.0, 0.0, 1442.0, 944.0);
-        let bar = geometry(Layout::CentreWing, MACBOOK, visible, 38.0, 982.0);
-        let limit = centre_wing_limit(bar.frame, visible, 8.0);
-        assert_eq!(limit, frame(82.0, 944.0, 1364.0, 38.0));
-        assert_eq!(fit_wing(limit, 621.3), frame(453.0, 944.0, 622.0, 38.0));
-        assert_eq!(fit_wing(limit, 2000.0), limit);
-        assert_eq!(bar.reservation.top, Some(38));
-    }
-
-    #[test]
-    fn the_external_wing_stays_at_its_displays_centre() {
-        let external = frame(1512.0, 500.0, 2560.0, 1440.0);
-        let visible = frame(1512.0, 560.0, 2560.0, 1350.0);
-        let bar = geometry(Layout::CentreWing, external, visible, 0.0, 982.0);
-        let limit = centre_wing_limit(bar.frame, visible, 0.0);
-        assert_eq!(limit, frame(1524.0, 1908.0, 2536.0, 32.0));
-        assert_eq!(fit_wing(limit, 500.0), frame(2542.0, 1908.0, 500.0, 32.0));
-        assert_eq!(bar.reservation.top, Some(-926));
-    }
-
-    #[test]
     fn clicks_pass_through_only_the_shadow_room_under_the_row() {
         let window = frame(0.0, 914.0, 1512.0, 68.0);
         assert!(in_shadow_room(window, SHADOW_BELOW, (100.0, 920.0)));
@@ -801,32 +742,18 @@ mod tests {
     #[test]
     fn bench_frame_expands_top_bars_downward_and_leaves_rails_alone() {
         let capsules = geometry(Layout::Capsules, MACBOOK, MACBOOK, 38.0, 982.0).frame;
-        let expanded = bench_frame(capsules, Layout::Capsules, None);
+        let expanded = bench_frame(capsules, Layout::Capsules);
         assert_eq!(expanded.x, capsules.x);
         assert_eq!(expanded.width, capsules.width);
         assert_eq!(expanded.height, BENCH_HEIGHT);
         assert_eq!(expanded.y + expanded.height, capsules.y + capsules.height);
 
-        let limit = frame(82.0, 944.0, 1364.0, 38.0);
-        let narrow_wing = fit_wing(limit, 240.0);
-        let wing_expanded = bench_frame(narrow_wing, Layout::CentreWing, Some(limit));
-        assert_eq!(wing_expanded.width, BENCH_MIN_WIDTH);
-        assert_eq!(wing_expanded.height, BENCH_HEIGHT);
-        assert_eq!(
-            wing_expanded.x,
-            limit.x + (limit.width - BENCH_MIN_WIDTH) / 2.0
-        );
-        assert_eq!(
-            wing_expanded.y + wing_expanded.height,
-            narrow_wing.y + narrow_wing.height
-        );
-
         let rail = geometry(Layout::RailLeft, MACBOOK, MACBOOK, 38.0, 982.0).frame;
-        assert_eq!(bench_frame(rail, Layout::RailLeft, None), rail);
+        assert_eq!(bench_frame(rail, Layout::RailLeft), rail);
     }
 
     #[test]
-    fn simulated_notched_display_reserves_notch_and_centres_wing_around_camera() {
+    fn simulated_notched_display_reserves_notch() {
         let visible = frame(0.0, 70.0, 1512.0, 874.0);
         let full_bar = geometry(Layout::Full, MACBOOK, visible, 38.0, 982.0);
         assert_eq!(full_bar.frame.height, 38.0);
@@ -854,11 +781,6 @@ mod tests {
                 height: 874,
             }
         );
-
-        let limit = centre_wing_limit(full_bar.frame, visible, 12.0);
-        let fitted = fit_wing(limit, 520.0);
-        assert_eq!(fitted.width, 520.0);
-        assert_eq!(fitted.x + fitted.width / 2.0, MACBOOK.width / 2.0 + 12.0);
 
         let tab = geometry(Layout::NotchTab, MACBOOK, visible, 38.0, 982.0);
         assert_eq!(tab.frame.height, CAPSULE_ROW);

@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { arrangeWidgets, widgetGroups, type WidgetDefinition } from "./widgets";
+import { CAPSULE_ICON, CAPSULE_NAME } from "../live-workspaces/bar-page/words";
+import {
+  WIDGETS,
+  WIDGET_SAMPLES,
+  arrangeWidgets,
+  panelTitle,
+  widgetById,
+  widgetByPanel,
+  widgetGroups,
+  type WidgetSlot,
+} from "./widgets";
 
-const available: WidgetDefinition[] = [
+const available: WidgetSlot[] = [
   { id: "app", label: "Front app", group: "left", defaultEnabled: true },
   { id: "workspaces", label: "Workspaces", group: "centre", defaultEnabled: true },
   { id: "clock", label: "Clock", group: "right", defaultEnabled: true },
@@ -33,5 +43,23 @@ describe("widget slots", () => {
   it("puts a widget added later before the saved ones that follow it", () => {
     const saved = [{ id: "workspaces", enabled: true }, { id: "clock", enabled: true }];
     expect(arrangeWidgets(saved, available).map(({ id }) => id)).toEqual(["app", "workspaces", "clock", "memory"]);
+  });
+
+  it("feeds widget names, icons, panel titles and samples from one table", () => {
+    expect(WIDGETS.map((widget) => widget.id)).toEqual(Object.keys(CAPSULE_NAME));
+    for (const widget of WIDGETS) {
+      expect(widgetById(widget.id)).toBe(widget);
+      expect(CAPSULE_NAME[widget.id]).toBe(widget.label);
+      expect(CAPSULE_ICON[widget.id]).toBe(widget.icon);
+      if (widget.panel) {
+        expect(widgetByPanel(widget.panel)).toBe(widget);
+        expect(panelTitle(widget.panel)).toBe(widget.panelTitle ?? widget.label);
+      }
+    }
+    expect(panelTitle("volume")).toBe("Sound");
+    expect(panelTitle("overview")).toBe("Workspaces overview");
+    expect(panelTitle("github")).toBe("GitHub");
+    expect(WIDGET_SAMPLES.github.status).toBe("ready");
+    expect(WIDGET_SAMPLES.device.clock?.time).toBe("9:41");
   });
 });

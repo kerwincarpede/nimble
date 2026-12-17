@@ -23,7 +23,6 @@ pub(super) struct Screen {
     pub full: Frame,
     pub frame: Frame,
     pub visible: Frame,
-    pub wing_limit: Option<Frame>,
     pub reservation: Reservation,
     pub full_screen: bool,
 }
@@ -149,12 +148,10 @@ pub(super) fn plan_in(
                 } else {
                     reservation
                 };
-                let wing_limit = (placed.layout == Layout::CentreWing)
-                    .then(|| layout::centre_wing_limit(frame, visible, notch_offset));
-                (frame, reservation, wing_limit)
+                (frame, reservation)
             };
             let layout = chosen.layout;
-            let (frame, reservation, wing_limit) = frame_for(Placed {
+            let (frame, reservation) = frame_for(Placed {
                 layout,
                 side_bar: chosen.side_bar,
                 row: chosen.row,
@@ -167,7 +164,6 @@ pub(super) fn plan_in(
                 notch_height,
                 notch_offset,
                 layout: layout.name(),
-                wing_limit: wing_limit.map(|limit| limit.width),
                 narrow: layout::is_narrow(full.width),
                 widgets: chosen.widgets,
                 preset: chosen.look,
@@ -178,7 +174,7 @@ pub(super) fn plan_in(
                 area: [full.x, full.y, full.width, full.height],
                 frame: relative(frame, full),
                 bar: 0,
-                shape: chosen.shape,
+                shape: Some(chosen.shape),
                 kind: chosen.kind,
                 drawn_notch: chosen.drawn_notch,
                 show_percentages: saved.show_percentages,
@@ -187,22 +183,20 @@ pub(super) fn plan_in(
                 .extras
                 .into_iter()
                 .map(|extra| {
-                    let (frame, reservation, wing_limit) = frame_for(extra.placed);
+                    let (frame, reservation) = frame_for(extra.placed);
                     Screen {
                         display: Display {
                             frame: relative(frame, full),
                             layout: extra.placed.layout.name(),
-                            wing_limit: wing_limit.map(|limit| limit.width),
                             widgets: extra.capsules,
                             bar: extra.index,
-                            shape: extra.shape,
+                            shape: Some(extra.shape),
                             ..display.clone()
                         },
                         name: name.clone(),
                         full,
                         frame,
                         visible,
-                        wing_limit,
                         reservation,
                         full_screen,
                     }
@@ -214,7 +208,6 @@ pub(super) fn plan_in(
                 full,
                 frame,
                 visible,
-                wing_limit,
                 reservation,
                 full_screen,
             })
@@ -222,6 +215,9 @@ pub(super) fn plan_in(
             .collect::<Vec<_>>()
         })
         .collect();
+    if !cfg!(any(target_os = "macos", test)) {
+        return all;
+    }
     let tabs: Vec<Screen> = all
         .iter()
         .filter(|screen| has_workspace_tab(&screen.display))
@@ -239,7 +235,6 @@ pub(super) fn plan_in(
                 display: Display {
                     frame: relative(frame, screen.full),
                     layout: Layout::NotchTab.name(),
-                    wing_limit: None,
                     // The tab is drawn as Nimble's, never as the shape of
                     // the bar it belongs to.
                     shape: None,
@@ -249,7 +244,6 @@ pub(super) fn plan_in(
                 full: screen.full,
                 frame,
                 visible: screen.visible,
-                wing_limit: None,
                 reservation,
                 full_screen: screen.full_screen,
             }
@@ -272,7 +266,7 @@ pub(super) struct Chosen {
     /// A floating, islands or fit bar's row: margin, thickness and gap.
     pub capsule_row: Option<f64>,
     /// How the bar window draws the first bar from the preset.
-    pub shape: Option<Shape>,
+    pub shape: Shape,
     pub widgets: Vec<settings::WidgetSetting>,
     /// The preset's other bars this display shows.
     pub extras: Vec<Extra>,
@@ -316,14 +310,10 @@ impl Chosen {
             }
         };
         hide(&mut self.widgets);
-        if let Some(shape) = self.shape.as_mut() {
-            shape.drop_readings(reading);
-        }
+        self.shape.drop_readings(reading);
         for extra in &mut self.extras {
             hide(&mut extra.capsules);
-            if let Some(shape) = extra.shape.as_mut() {
-                shape.drop_readings(reading);
-            }
+            extra.shape.drop_readings(reading);
         }
         self
     }
@@ -352,7 +342,7 @@ impl Shape {
     /// which the bar window draws either side of it. A preset file's own
     /// middle leads the end instead, and a full-length bar grows to the
     /// camera's height so the notch sits inside it.
-    fn of(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> Option<Self> {
+    fn of(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> Self {
         let ids = |zone: &[String]| -> Vec<String> {
             zone.iter().map(|id| window_id(id).to_owned()).collect()
         };
@@ -386,7 +376,7 @@ impl Shape {
         // Whole points: a camera is never taller than a few dozen.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let camera = notch_height.ceil() as u32;
-        Some(Self {
+        Self {
             side: match side {
                 Side::Top => "top",
                 Side::Bottom => "bottom",
@@ -418,7 +408,7 @@ impl Shape {
             start,
             centre,
             end,
-        })
+        }
     }
 
     fn drop_readings(&mut self, reading: impl Fn(&String) -> bool) {
@@ -657,10 +647,8 @@ pub(super) fn file_bars(
 /// notched display moves them aside.
 pub(super) fn drawn(bar: &bar_presets::Bar, side: Side, notched: bool) -> [Vec<String>; 3] {
     let camera = if notched { 1.0 } else { 0.0 };
-    Shape::of(bar, side, camera).map_or_else(
-        || [bar.start.clone(), bar.centre.clone(), bar.end.clone()],
-        |shape| [shape.start, shape.centre, shape.end],
-    )
+    let shape = Shape::of(bar, side, camera);
+    [shape.start, shape.centre, shape.end]
 }
 
 fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>) -> Chosen {
@@ -683,9 +671,8 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
     let bars = bars.as_slice();
     let unplaced = geometry::unplaced_reason(bars, &sides);
     let beside = across(bars, &sides, screen);
-    let first = bars.first().map_or(Placed::capsules(), |bar| {
-        place_beside(bar, sides[0], beside)
-    });
+    let first_bar = &bars[0];
+    let first = place_beside(first_bar, sides[0], beside);
     let extras: Vec<Extra> = if top_only {
         Vec::new()
     } else {
@@ -702,7 +689,6 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
             })
             .collect()
     };
-    let first_bar = bars.first();
     Chosen {
         id: id.into(),
         layout: first.layout,
@@ -711,9 +697,9 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
         side_bar: first.side_bar,
         row: first.row,
         capsule_row: first.capsule_row,
-        shape: first_bar.and_then(|bar| Shape::of(bar, sides[0], notch_height)),
-        widgets: first_bar.map(capsules).unwrap_or_default(),
-        main_display_readings: first_bar.is_some_and(|bar| bar.main_display_readings),
+        shape: Shape::of(first_bar, sides[0], notch_height),
+        widgets: capsules(first_bar),
+        main_display_readings: first_bar.main_display_readings,
         extras,
         kind: rule_kind,
         drawn_notch: false,
@@ -751,17 +737,6 @@ pub(super) struct Placed {
     pub capsule_row: Option<f64>,
 }
 
-impl Placed {
-    fn capsules() -> Self {
-        Self {
-            layout: Layout::Capsules,
-            side_bar: None,
-            row: None,
-            capsule_row: None,
-        }
-    }
-}
-
 /// A bar after a display's first, with its own window.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Extra {
@@ -769,7 +744,7 @@ pub(super) struct Extra {
     pub index: usize,
     pub placed: Placed,
     pub capsules: Vec<settings::WidgetSetting>,
-    pub shape: Option<Shape>,
+    pub shape: Shape,
 }
 
 /// A bar's capsules as the bar window reads them: its own in order, and
@@ -1212,7 +1187,9 @@ mod tests {
 
     #[test]
     fn readings_on_the_main_display_only_covers_every_opt_in_widget() {
-        let widgets = crate::bar::opt_in::PANELS.map(|(_, widget, _)| widget.to_owned());
+        let widgets: Vec<String> = crate::bar::widgets::opt_in()
+            .map(|widget| widget.id.to_owned())
+            .collect();
         let catalogue = file(
             "quiet",
             vec![bar_presets::Bar {
@@ -1420,22 +1397,22 @@ mod tests {
             end: vec!["cpu".into()],
             ..bar_presets::Bar::default()
         };
-        let plain = Shape::of(&bar, Side::Top, 0.0).unwrap();
+        let plain = Shape::of(&bar, Side::Top, 0.0);
         assert_eq!(plain.thickness, 28);
         assert_eq!(plain.centre, ["clock"]);
-        let notched = Shape::of(&bar, Side::Top, 32.0).unwrap();
+        let notched = Shape::of(&bar, Side::Top, 32.0);
         assert_eq!(notched.thickness, 32);
         assert!(notched.centre.is_empty());
         assert_eq!(notched.end, ["clock", "cpu"]);
-        let bottom = Shape::of(&bar, Side::Bottom, 32.0).unwrap();
-        assert_eq!(bottom, Shape::of(&bar, Side::Bottom, 0.0).unwrap());
+        let bottom = Shape::of(&bar, Side::Bottom, 32.0);
+        assert_eq!(bottom, Shape::of(&bar, Side::Bottom, 0.0));
         let floating = bar_presets::Bar {
             length: Length::Floating,
             thickness: 36,
             margin: 8,
             ..bar.clone()
         };
-        let card = Shape::of(&floating, Side::Top, 32.0).unwrap();
+        let card = Shape::of(&floating, Side::Top, 32.0);
         assert_eq!(
             (card.thickness, card.margin),
             (36, 8),
@@ -1941,7 +1918,7 @@ mod tests {
         ];
         let shape = |bars: &[bar_presets::Bar], around: &[&str]| {
             let bars = file_bars(bars, &widgets, around, true);
-            Shape::of(&bars[0], Side::Top, 32.0).unwrap()
+            Shape::of(&bars[0], Side::Top, 32.0)
         };
         let own = shape(std::slice::from_ref(&bar), &[]);
         assert_eq!(own.start, ["workspaces"]);
@@ -2141,7 +2118,6 @@ mod tests {
                         display: screen.display.clone(),
                         shown: true,
                         reservation: screen.reservation,
-                        wing: None,
                     },
                 )
             })
@@ -2180,6 +2156,25 @@ mod tests {
             .into_iter()
             .filter(|screen| screen.display.layout != Layout::NotchTab.name())
             .collect()
+    }
+
+    #[test]
+    fn an_empty_bar_list_plans_one_shaped_top_bar() {
+        let folder = tempfile::tempdir().unwrap();
+        let presets = bar_presets::folder(folder.path());
+        std::fs::create_dir_all(&presets).unwrap();
+        std::fs::write(presets.join("empty.toml"), "type = 'bar'\nbars = []").unwrap();
+        let mut saved = top_bars();
+        saved.theme.id = "empty".into();
+        let bars = lone_bars(&saved, &bar_presets::load(folder.path()));
+        assert_eq!(bars.len(), 1);
+        let display = &bars[0].display;
+        assert_eq!(display.bar_preset, "empty");
+        assert_eq!(display.layout, Layout::Capsules.name());
+        assert_eq!(
+            display.shape,
+            Some(Shape::of(&bar_presets::Bar::default(), Side::Top, 0.0))
+        );
     }
 
     #[test]
@@ -2303,7 +2298,7 @@ mod tests {
             false,
         );
         assert_eq!(chosen.layout, Layout::Bottom);
-        assert_eq!(chosen.shape.unwrap().side, "bottom");
+        assert_eq!(chosen.shape.side, "bottom");
         let full = Frame {
             x: 0.0,
             y: 0.0,
@@ -2857,7 +2852,6 @@ style = "all"
                             display: screen.display,
                             shown: true,
                             reservation: screen.reservation,
-                            wing: None,
                         },
                     )
                 })

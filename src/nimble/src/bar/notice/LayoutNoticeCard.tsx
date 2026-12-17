@@ -57,27 +57,22 @@ function pose(card: HTMLElement, layout: WorkspaceLayout) {
 function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBar, notice }: Props): NoticeSpace & { middle: number | null } {
   const bar = card.parentElement;
   const box = bar?.getBoundingClientRect();
-  const wing = bar?.querySelector(".centre-wing");
-  const centre = wing ?? bar?.querySelector(":scope > .bar-centre");
+  const centre = bar?.querySelector(":scope > .bar-centre");
   const space = { cameraWidth: camera.width, cameraHeight: camera.height, black: blackCentre, corner, flare };
   const themed = bar?.classList.contains("bar-preset") ? bar : null;
   if (box && themed && !camera.width) return underThemedBar(themed, box, space);
   if (box && themed && notice.style === "bar") return besideCamera(themed, box, space);
   const around = centre?.getBoundingClientRect();
-  const wingFlares = wing ? 2 * flare : 0;
-  const emptyWing = wing && around && around.width <= wingFlares;
-  if (!box || emptyWing || (!centre && !fullBar)) return { ...space, centre: null, middle: null };
+  if (!box || (!centre && !fullBar)) return { ...space, centre: null, middle: null };
   const middle = around ? around.left + around.width / 2 : box.left + box.width / 2;
-  const rows = wing ? [...wing.querySelectorAll(".bar-workspace-row")].map((row) => row.getBoundingClientRect()) : around ? [around] : [];
-  const reach = Math.max(0, ...rows.flatMap(({ left, right }) => [middle - left, right - middle]));
   return {
     ...space,
     centre: {
-      width: fullBar ? box.width : (around?.width ?? 0) - wingFlares,
+      width: fullBar ? box.width : (around?.width ?? 0),
       bottom: fullBar ? box.height : (around?.bottom ?? box.top) - box.top,
-      numbers: 2 * reach,
+      numbers: around?.width ?? 0,
     },
-    middle: wing || !around ? null : middle - box.left,
+    middle: !around ? null : middle - box.left,
   };
 }
 

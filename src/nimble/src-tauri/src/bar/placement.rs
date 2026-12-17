@@ -132,21 +132,11 @@ pub(super) fn fitted_frame(
     let top = closed.y + closed.height;
     let visible_right = visible.x + visible.width;
     let visible_top = visible.y + visible.height;
-    let (max_width, desired_height): (f64, f64) = match id {
-        PanelId::Overview => (
-            MOST_PANEL_WIDTH,
-            OVERVIEW_CHROME + rows.clamp(1, MAX_DISPLAY_ROWS) as f64 * OVERVIEW_ROW,
-        ),
-        PanelId::Cpu => (380.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Memory => (380.0, INITIAL_PANEL_HEIGHT),
-        PanelId::AiUsage => (400.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Battery => (340.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Volume => (320.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Clock => (312.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Network => (320.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Bluetooth => (340.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Teams => (300.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Github => (396.0, INITIAL_PANEL_HEIGHT),
+    let max_width = super::widgets::panel_width(id);
+    let desired_height = if id == PanelId::Overview {
+        OVERVIEW_CHROME + rows.clamp(1, MAX_DISPLAY_ROWS) as f64 * OVERVIEW_ROW
+    } else {
+        INITIAL_PANEL_HEIGHT
     };
     let desired_height = match (id, fit) {
         (_, None) => desired_height,
@@ -203,7 +193,7 @@ pub(super) fn fitted_frame(
         )
     } else {
         let height = desired_height.min((closed.y - visible.y - gap - SHADOW_MARGIN).max(0.0));
-        let centred = island || matches!(layout, Layout::CentreWing | Layout::NotchTab);
+        let centred = island || layout == Layout::NotchTab;
         let side = if centred { SHADOW_MARGIN } else { PANEL_EDGE };
         let width = if centred {
             centre_on(&mut frame, side)
@@ -736,29 +726,6 @@ mod tests {
         assert_eq!(frame.width, 720.0 + 2.0 * SHADOW_MARGIN);
         assert_eq!(frame.x + frame.width / 2.0, 756.0);
         assert_eq!(panel.inset, SHADOW_MARGIN);
-    }
-
-    #[test]
-    fn a_centre_wing_panel_grows_around_the_same_centre_and_stops_at_the_dock() {
-        let wing = area(400.0, 950.0, 200.0, 32.0);
-        let visible = area(180.0, 520.0, 820.0, 430.0);
-        let (frame, panel) = detail_frame(
-            wing,
-            visible,
-            Layout::CentreWing,
-            PanelId::Overview,
-            1,
-            2,
-            None,
-        );
-        assert_eq!((frame.x, frame.y), (180.0, 520.0));
-        assert_eq!((frame.width, frame.height), (640.0, 462.0));
-        assert_eq!(panel.width, 640.0 - 2.0 * SHADOW_MARGIN);
-        assert_eq!(panel.height, 430.0 - PANEL_GAP - SHADOW_MARGIN);
-        assert_eq!(
-            (panel.inset, panel.last_start),
-            (SHADOW_MARGIN, SHADOW_MARGIN)
-        );
     }
 
     #[test]

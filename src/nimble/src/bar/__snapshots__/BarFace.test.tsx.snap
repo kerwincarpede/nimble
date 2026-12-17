@@ -1,45 +1,43 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`Bar face > keeps Nimble's bottom markup, motion and glass exactly as it was 1`] = `
-"main.workspace-bar.bar-bottom.bar-capsules [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-group=grouped] [data-ink=auto] [data-intro=] [data-marker=pill] [data-open=grow] [data-rail-align=centre] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-height: 46px; --notch-height: 0px; --sleeve-height: 32px; --bar-camera-width: 0px; --bar-camera-offset: 0px; --cap-h: 32px; --cap-r: 10px; --cap-gap: 6px; --cap-pad: 3px; --cap-item-gap: 3px; --cap-inset: 6px; --cap-edge: 28px; --panel-r: 16px; --sleeve-flare: 10px; --sleeve-r: 12px; --sleeve-pad: 7px; --cam-pad: 8px; --ext-h: 32px; --slot-w: 26px; --slot-h: 22px; --slot-r: 6px; --glass-tint: 0.2; --glass-rim: 0.55; --glass-edge: 0.22; --glass-shadow: 0.7; --glass-spec: 0.5; --panel-tint: 0.2; --bar-ui: "Geist Variable", system-ui, sans-serif; --bar-size: 13px; --bar-weight: 500; --bar-tracking: 0em; --bar-nums: tabular-nums; --motion-speed: 1.5; --motion-bounce: 1; --motion-stagger: 40ms; --motion-spring: cubic-bezier(.34, 1.56, .64, 1);]
+"main.workspace-bar.bar-preset.bar-bottom [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=bottom] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 30px; --preset-margin: 4px; --preset-radius: 9px;]
   span.visually-hidden
-  div.bar-leading [data-panel-owner=true]
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      div.bar-front-app
-        span.bar-app-icon.bar-app-icon-blank
-          svg.i
-            rect
-            path
-        span.bar-front-app-name
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          span.bar-ai-emblem
-            svg.bar-ai-ring
-              circle.bar-ai-track
-              circle.bar-ai-arc
-            svg.bar-ai-mark
+  div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
+    div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        div.bar-front-app
+          span.bar-app-icon.bar-app-icon-blank
+            svg.i
+              rect
               path
-          span.bar-ai-value
-  nav.bar-centre [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
-    div.bar-workspace-row
-      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
-        span
-        span
-      button.bar-slot.bar-workspace [data-occupied=true]
-        span
-        span
-      button.bar-slot.bar-workspace [data-occupied=true]
-        span
-        span
-      button.bar-slot.bar-workspace [data-occupied=true]
-        span
-        span
-    span.bar-sweep
-      i
-  div.bar-trailing-track
-    div.bar-trailing [data-panel-owner=true]
-      div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+          span.bar-front-app-name
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
+            span.bar-ai-emblem
+              svg.bar-ai-ring
+                circle.bar-ai-track
+                circle.bar-ai-arc
+              svg.bar-ai-mark
+                path
+            span.bar-ai-value
+    div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
+      nav.bar-cap.bar-workspaces-capsule.bar-preset-workspaces [data-panel-owner=true] {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)} {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+    div.bar-preset-zone.bar-preset-end [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           svg.i.bar-cpu-chip
             rect
@@ -137,7 +135,7 @@ exports[`Bar face > keeps Nimble's bottom markup, motion and glass exactly as it
               span.bar-system-glyph-strip
                 span
                 span
-      div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-device-widget.bar-device-battery [data-panel-trigger=true] [data-power=battery] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           svg.bar-device-icon.bar-battery-icon
             rect
@@ -151,7 +149,7 @@ exports[`Bar face > keeps Nimble's bottom markup, motion and glass exactly as it
             path
           span
             span.bar-device-unit
-      div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           span.bar-device-date
           span
@@ -159,45 +157,43 @@ exports[`Bar face > keeps Nimble's bottom markup, motion and glass exactly as it
 `;
 
 exports[`Bar face > keeps Nimble's capsules without a notch markup, motion and glass exactly as it was 1`] = `
-"main.workspace-bar.bar-capsules [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-group=grouped] [data-ink=auto] [data-intro=] [data-marker=pill] [data-open=grow] [data-rail-align=centre] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-height: 46px; --notch-height: 0px; --sleeve-height: 32px; --bar-camera-width: 0px; --bar-camera-offset: 0px; --cap-h: 32px; --cap-r: 10px; --cap-gap: 6px; --cap-pad: 3px; --cap-item-gap: 3px; --cap-inset: 6px; --cap-edge: 28px; --panel-r: 16px; --sleeve-flare: 10px; --sleeve-r: 12px; --sleeve-pad: 7px; --cam-pad: 8px; --ext-h: 32px; --slot-w: 26px; --slot-h: 22px; --slot-r: 6px; --glass-tint: 0.2; --glass-rim: 0.55; --glass-edge: 0.22; --glass-shadow: 0.7; --glass-spec: 0.5; --panel-tint: 0.2; --bar-ui: "Geist Variable", system-ui, sans-serif; --bar-size: 13px; --bar-weight: 500; --bar-tracking: 0em; --bar-nums: tabular-nums; --motion-speed: 1.5; --motion-bounce: 1; --motion-stagger: 40ms; --motion-spring: cubic-bezier(.34, 1.56, .64, 1);]
+"main.workspace-bar.bar-preset.bar-capsules [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=top] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 30px; --preset-margin: 4px; --preset-radius: 9px;]
   span.visually-hidden
-  div.bar-leading [data-panel-owner=true]
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      div.bar-front-app
-        span.bar-app-icon.bar-app-icon-blank
-          svg.i
-            rect
-            path
-        span.bar-front-app-name
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          span.bar-ai-emblem
-            svg.bar-ai-ring
-              circle.bar-ai-track
-              circle.bar-ai-arc
-            svg.bar-ai-mark
+  div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
+    div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        div.bar-front-app
+          span.bar-app-icon.bar-app-icon-blank
+            svg.i
+              rect
               path
-          span.bar-ai-value
-  nav.bar-centre [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
-    div.bar-workspace-row
-      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
-        span
-        span
-      button.bar-slot.bar-workspace [data-occupied=true]
-        span
-        span
-      button.bar-slot.bar-workspace [data-occupied=true]
-        span
-        span
-      button.bar-slot.bar-workspace [data-occupied=true]
-        span
-        span
-    span.bar-sweep
-      i
-  div.bar-trailing-track
-    div.bar-trailing [data-panel-owner=true]
-      div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+          span.bar-front-app-name
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
+            span.bar-ai-emblem
+              svg.bar-ai-ring
+                circle.bar-ai-track
+                circle.bar-ai-arc
+              svg.bar-ai-mark
+                path
+            span.bar-ai-value
+    div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
+      nav.bar-cap.bar-workspaces-capsule.bar-preset-workspaces [data-panel-owner=true] {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)} {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+    div.bar-preset-zone.bar-preset-end [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           svg.i.bar-cpu-chip
             rect
@@ -295,7 +291,7 @@ exports[`Bar face > keeps Nimble's capsules without a notch markup, motion and g
               span.bar-system-glyph-strip
                 span
                 span
-      div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-device-widget.bar-device-battery [data-panel-trigger=true] [data-power=battery] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           svg.bar-device-icon.bar-battery-icon
             rect
@@ -309,7 +305,7 @@ exports[`Bar face > keeps Nimble's capsules without a notch markup, motion and g
             path
           span
             span.bar-device-unit
-      div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           span.bar-device-date
           span
@@ -317,305 +313,145 @@ exports[`Bar face > keeps Nimble's capsules without a notch markup, motion and g
 `;
 
 exports[`Bar face > keeps Nimble's full markup, motion and glass exactly as it was 1`] = `
-"main.workspace-bar.bar-full [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-group=grouped] [data-ink=auto] [data-intro=] [data-marker=pill] [data-open=grow] [data-rail-align=centre] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-height: 32px; --notch-height: 32px; --sleeve-height: 32px; --bar-camera-width: 180px; --bar-camera-offset: 0px; --cap-h: 32px; --cap-r: 10px; --cap-gap: 6px; --cap-pad: 3px; --cap-item-gap: 3px; --cap-inset: 6px; --cap-edge: 28px; --panel-r: 16px; --sleeve-flare: 10px; --sleeve-r: 12px; --sleeve-pad: 7px; --cam-pad: 8px; --ext-h: 32px; --slot-w: 26px; --slot-h: 22px; --slot-r: 6px; --glass-tint: 0.2; --glass-rim: 0.55; --glass-edge: 0.22; --glass-shadow: 0.7; --glass-spec: 0.5; --panel-tint: 0.2; --bar-ui: "Geist Variable", system-ui, sans-serif; --bar-size: 13px; --bar-weight: 500; --bar-tracking: 0em; --bar-nums: tabular-nums; --motion-speed: 1.5; --motion-bounce: 1; --motion-stagger: 40ms; --motion-spring: cubic-bezier(.34, 1.56, .64, 1);]
+"main.workspace-bar.bar-preset.bar-full [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=full] [data-marker=pill] [data-notch=true] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=top] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 30px; --preset-margin: 0px; --preset-radius: 0px; --notch-height: 32px; --bar-camera-width: 180px; --sleeve-slots: 2;]
   span.visually-hidden
-  div.bar-leading [data-panel-owner=true]
-    div.bar-front-app
-      span.bar-app-icon.bar-app-icon-blank
-        svg.i
-          rect
-          path
-      span.bar-front-app-name
-    button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true]
-      span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-        span.bar-ai-emblem
-          svg.bar-ai-ring
-            circle.bar-ai-track
-            circle.bar-ai-arc
-          svg.bar-ai-mark
-            path
-        span.bar-ai-value
-  nav.bar-centre.bar-split [data-panel-owner=true]
-    div.bar-workspace-row
-      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true]
-        span
-        span
-      button.bar-slot.bar-workspace [data-occupied=true]
-        span
-        span
-    div.bar-workspace-row
-      button.bar-slot.bar-workspace [data-occupied=true]
-        span
-        span
-      button.bar-slot.bar-workspace [data-occupied=true]
-        span
-        span
-  div.bar-trailing-track
-    div.bar-trailing [data-panel-owner=true]
-      button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true]
-        svg.i.bar-cpu-chip
-          rect
-          rect
-          path
-        span.bar-system-value
-          span.bar-system-glyph-clip [data-blank=true]
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-      button.bar-slot.bar-system-reading.bar-system-memory [data-panel-trigger=true]
-        svg.i.bar-memory-stick
-          rect
-          path
-        span.bar-system-value
-          span.bar-system-glyph-clip [data-blank=true]
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-      button.bar-slot.bar-device-widget.bar-device-battery [data-panel-trigger=true] [data-power=battery]
-        svg.bar-device-icon.bar-battery-icon
-          rect
-          path
-          rect.bar-battery-level
-        span
-          span.bar-device-unit
-      button.bar-slot.bar-device-widget.bar-device-volume [data-panel-trigger=true]
-        svg.bar-device-icon.bar-speaker-icon
-          path
-          path
-        span
-          span.bar-device-unit
-      button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true]
-        span.bar-device-date
-        span
-  section.bar-panel {glass}"
-`;
-
-exports[`Bar face > keeps Nimble's left rail markup, motion and glass exactly as it was 1`] = `
-"main.workspace-bar.bar-rail-left.bar-rail [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-group=grouped] [data-ink=auto] [data-intro=] [data-marker=pill] [data-open=grow] [data-rail-align=centre] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-height: 32px; --notch-height: 0px; --sleeve-height: 32px; --bar-camera-width: 0px; --bar-camera-offset: 0px; --cap-h: 32px; --cap-r: 10px; --cap-gap: 6px; --cap-pad: 3px; --cap-item-gap: 3px; --cap-inset: 6px; --cap-edge: 28px; --panel-r: 16px; --sleeve-flare: 10px; --sleeve-r: 12px; --sleeve-pad: 7px; --cam-pad: 8px; --ext-h: 32px; --slot-w: 26px; --slot-h: 22px; --slot-r: 6px; --glass-tint: 0.2; --glass-rim: 0.55; --glass-edge: 0.22; --glass-shadow: 0.7; --glass-spec: 0.5; --panel-tint: 0.2; --bar-ui: "Geist Variable", system-ui, sans-serif; --bar-size: 13px; --bar-weight: 500; --bar-tracking: 0em; --bar-nums: tabular-nums; --motion-speed: 1.5; --motion-bounce: 1; --motion-stagger: 40ms; --motion-spring: cubic-bezier(.34, 1.56, .64, 1);]
-  div.bar-rail-top [data-panel-owner=true]
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      div.bar-front-app
-        span.bar-app-icon.bar-app-icon-blank
-          svg.i
+  div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
+    div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        div.bar-front-app
+          span.bar-app-icon.bar-app-icon-blank
+            svg.i
+              rect
+              path
+          span.bar-front-app-name
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
+            span.bar-ai-emblem
+              svg.bar-ai-ring
+                circle.bar-ai-track
+                circle.bar-ai-arc
+              svg.bar-ai-mark
+                path
+            span.bar-ai-value
+    div.bar-preset-zone.bar-preset-end [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.i.bar-cpu-chip
+            rect
             rect
             path
-        span.bar-front-app-name.visually-hidden
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          span.bar-ai-emblem
-            svg.bar-ai-ring
-              circle.bar-ai-track
-              circle.bar-ai-arc
-            svg.bar-ai-mark
-              path
-          span.bar-ai-value
-  hr.bar-divider
-  div.bar-rail-middle
-  div.bar-rail-bottom [data-panel-owner=true]
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        svg.i.bar-cpu-chip
-          rect
-          rect
-          path
-        span.bar-system-value
-          span.bar-system-glyph-clip [data-blank=true]
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-      button.bar-slot.bar-system-reading.bar-system-memory [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        svg.i.bar-memory-stick
-          rect
-          path
-        span.bar-system-value
-          span.bar-system-glyph-clip [data-blank=true]
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-device-widget.bar-device-battery [data-panel-trigger=true] [data-power=battery] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        svg.bar-device-icon.bar-battery-icon
-          rect
-          path
-          rect.bar-battery-level
-        span
-          span.bar-device-unit
-      button.bar-slot.bar-device-widget.bar-device-volume [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        svg.bar-device-icon.bar-speaker-icon
-          path
-          path
-        span
-          span.bar-device-unit
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        span.bar-device-stack
+          span.bar-system-value
+            span.bar-system-glyph-clip [data-blank=true]
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+        button.bar-slot.bar-system-reading.bar-system-memory [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.i.bar-memory-stick
+            rect
+            path
+          span.bar-system-value
+            span.bar-system-glyph-clip [data-blank=true]
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-device-widget.bar-device-battery [data-panel-trigger=true] [data-power=battery] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.bar-device-icon.bar-battery-icon
+            rect
+            path
+            rect.bar-battery-level
+          span
+            span.bar-device-unit
+        button.bar-slot.bar-device-widget.bar-device-volume [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.bar-device-icon.bar-speaker-icon
+            path
+            path
+          span
+            span.bar-device-unit
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           span.bar-device-date
           span
-          span
-  section.bar-panel {glass}"
-`;
-
-exports[`Bar face > keeps Nimble's notch tab markup, motion and glass exactly as it was 1`] = `
-"main.workspace-bar.bar-notch-tab.bar-capsules [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-group=grouped] [data-ink=auto] [data-intro=] [data-marker=pill] [data-open=grow] [data-rail-align=centre] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-height: 46px; --notch-height: 0px; --sleeve-height: 32px; --bar-camera-width: 0px; --bar-camera-offset: 0px; --cap-h: 32px; --cap-r: 10px; --cap-gap: 6px; --cap-pad: 3px; --cap-item-gap: 3px; --cap-inset: 6px; --cap-edge: 28px; --panel-r: 16px; --sleeve-flare: 10px; --sleeve-r: 12px; --sleeve-pad: 7px; --cam-pad: 8px; --ext-h: 32px; --slot-w: 26px; --slot-h: 22px; --slot-r: 6px; --glass-tint: 0.2; --glass-rim: 0.55; --glass-edge: 0.22; --glass-shadow: 0.7; --glass-spec: 0.5; --panel-tint: 0.2; --bar-ui: "Geist Variable", system-ui, sans-serif; --bar-size: 13px; --bar-weight: 500; --bar-tracking: 0em; --bar-nums: tabular-nums; --motion-speed: 1.5; --motion-bounce: 1; --motion-stagger: 40ms; --motion-spring: cubic-bezier(.34, 1.56, .64, 1);]
-  span.visually-hidden
-  nav.bar-centre [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
+  nav.bar-theme-sleeve [data-panel-owner=true]
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
         span
@@ -623,38 +459,176 @@ exports[`Bar face > keeps Nimble's notch tab markup, motion and glass exactly as
       button.bar-slot.bar-workspace [data-occupied=true]
         span
         span
+    div.bar-workspace-row
       button.bar-slot.bar-workspace [data-occupied=true]
         span
         span
       button.bar-slot.bar-workspace [data-occupied=true]
         span
         span
-    span.bar-sweep
-      i
   section.bar-panel {glass}"
 `;
 
-exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exactly as it was 1`] = `
-"main.workspace-bar.bar-capsules [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-group=grouped] [data-ink=auto] [data-intro=] [data-marker=pill] [data-open=grow] [data-rail-align=centre] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-height: 46px; --notch-height: 32px; --sleeve-height: 32px; --bar-camera-width: 180px; --bar-camera-offset: 0px; --cap-h: 32px; --cap-r: 10px; --cap-gap: 6px; --cap-pad: 3px; --cap-item-gap: 3px; --cap-inset: 6px; --cap-edge: 28px; --panel-r: 16px; --sleeve-flare: 10px; --sleeve-r: 12px; --sleeve-pad: 7px; --cam-pad: 8px; --ext-h: 32px; --slot-w: 26px; --slot-h: 22px; --slot-r: 6px; --glass-tint: 0.2; --glass-rim: 0.55; --glass-edge: 0.22; --glass-shadow: 0.7; --glass-spec: 0.5; --panel-tint: 0.2; --bar-ui: "Geist Variable", system-ui, sans-serif; --bar-size: 13px; --bar-weight: 500; --bar-tracking: 0em; --bar-nums: tabular-nums; --motion-speed: 1.5; --motion-bounce: 1; --motion-stagger: 40ms; --motion-spring: cubic-bezier(.34, 1.56, .64, 1);]
-  span.visually-hidden
-  div.bar-leading [data-panel-owner=true]
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      div.bar-front-app
-        span.bar-app-icon.bar-app-icon-blank
-          svg.i
+exports[`Bar face > keeps Nimble's left rail markup, motion and glass exactly as it was 1`] = `
+"main.workspace-bar.bar-preset.bar-rail-left.bar-rail [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=left] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 48px; --preset-margin: 4px; --preset-radius: 9px;]
+  div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
+    div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        div.bar-front-app
+          span.bar-app-icon.bar-app-icon-blank
+            svg.i
+              rect
+              path
+          span.bar-front-app-name.visually-hidden
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
+            span.bar-ai-emblem
+              svg.bar-ai-ring
+                circle.bar-ai-track
+                circle.bar-ai-arc
+              svg.bar-ai-mark
+                path
+            span.bar-ai-value
+    div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
+      nav.bar-cap.bar-workspaces-capsule.bar-preset-workspaces [data-panel-owner=true] {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)} {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+    div.bar-preset-zone.bar-preset-end [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.i.bar-cpu-chip
+            rect
             rect
             path
-        span.bar-front-app-name
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          span.bar-ai-emblem
-            svg.bar-ai-ring
-              circle.bar-ai-track
-              circle.bar-ai-arc
-            svg.bar-ai-mark
-              path
-          span.bar-ai-value
+          span.bar-system-value
+            span.bar-system-glyph-clip [data-blank=true]
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+        button.bar-slot.bar-system-reading.bar-system-memory [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.i.bar-memory-stick
+            rect
+            path
+          span.bar-system-value
+            span.bar-system-glyph-clip [data-blank=true]
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-device-widget.bar-device-battery [data-panel-trigger=true] [data-power=battery] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.bar-device-icon.bar-battery-icon
+            rect
+            path
+            rect.bar-battery-level
+          span
+            span.bar-device-unit
+        button.bar-slot.bar-device-widget.bar-device-volume [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.bar-device-icon.bar-speaker-icon
+            path
+            path
+          span
+            span.bar-device-unit
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span.bar-device-stack
+            span.bar-device-date
+            span
+            span
+  section.bar-panel {glass}"
+`;
+
+exports[`Bar face > keeps Nimble's notch tab markup, motion and glass exactly as it was 1`] = `
+"main.workspace-bar.bar-notch-tab.bar-capsules [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-group=grouped] [data-ink=auto] [data-intro=] [data-marker=pill] [data-open=grow] [data-rail-align=centre] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-height: 46px; --notch-height: 32px; --sleeve-height: 32px; --bar-camera-width: 180px; --bar-camera-offset: 0px; --theme-font: "Geist Variable", system-ui, sans-serif; --theme-panel-r: 10px; --theme-panel-blur: 28px; --theme-dark-surface: rgb(20 22 27 / 90%); --theme-dark-segment: #000; --theme-dark-segment-high: #000; --theme-dark-ink: #ecedef; --theme-dark-ink-muted: rgb(236 237 239 / 66%); --theme-dark-accent: #ecedef; --theme-dark-accent-2: #ecedef; --theme-dark-on-accent: #0b0c10; --theme-dark-ok: #5cd6a0; --theme-dark-warn: #f0b470; --theme-dark-bad: #ec7a80; --theme-dark-panel: rgb(20 22 27 / 90%); --theme-dark-line: rgb(255 255 255 / 14%); --theme-dark-track: rgb(255 255 255 / 12%); --theme-dark-fill: rgb(255 255 255 / 8%); --theme-dark-chart: #ecedef; --theme-dark-meter: #ecedef; --theme-dark-pace: #ecedef; --theme-light-surface: rgb(255 255 255 / 92%); --theme-light-segment: #000; --theme-light-segment-high: #000; --theme-light-ink: #0e1014; --theme-light-ink-muted: rgb(14 16 20 / 68%); --theme-light-accent: #0e1014; --theme-light-accent-2: #0e1014; --theme-light-on-accent: #fff; --theme-light-ok: #15804f; --theme-light-warn: #9c5412; --theme-light-bad: #b8283e; --theme-light-panel: rgb(255 255 255 / 95%); --theme-light-line: rgb(17 19 24 / 14%); --theme-light-track: rgb(17 19 24 / 10%); --theme-light-fill: rgb(17 19 24 / 6%); --theme-light-chart: #111318; --theme-light-meter: #111318; --theme-light-pace: #111318; --cap-h: 32px; --cap-r: 10px; --cap-gap: 6px; --cap-pad: 3px; --cap-item-gap: 3px; --cap-inset: 6px; --cap-edge: 28px; --panel-r: 16px; --sleeve-flare: 10px; --sleeve-r: 12px; --sleeve-pad: 7px; --cam-pad: 8px; --ext-h: 32px; --slot-w: 26px; --slot-h: 22px; --slot-r: 6px; --glass-tint: 0.2; --glass-rim: 0.55; --glass-edge: 0.22; --glass-shadow: 0.7; --glass-spec: 0.5; --panel-tint: 0.2; --bar-ui: "Geist Variable", system-ui, sans-serif; --bar-size: 13px; --bar-weight: 500; --bar-tracking: 0em; --bar-nums: tabular-nums; --motion-speed: 1.5; --motion-bounce: 1; --motion-stagger: 40ms; --motion-spring: cubic-bezier(.34, 1.56, .64, 1);]
+  span.visually-hidden
   nav.bar-centre.bar-split [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
     div.bar-workspace-row
       button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
@@ -672,9 +646,33 @@ exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exa
         span
     span.bar-sweep
       i
-  div.bar-trailing-track
-    div.bar-trailing [data-panel-owner=true]
-      div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+  section.bar-panel {glass}"
+`;
+
+exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exactly as it was 1`] = `
+"main.workspace-bar.bar-preset.bar-capsules [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-notch=true] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=top] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 30px; --preset-margin: 4px; --preset-radius: 9px; --notch-height: 32px; --bar-camera-width: 180px; --sleeve-slots: 2;]
+  span.visually-hidden
+  div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
+    div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        div.bar-front-app
+          span.bar-app-icon.bar-app-icon-blank
+            svg.i
+              rect
+              path
+          span.bar-front-app-name
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
+            span.bar-ai-emblem
+              svg.bar-ai-ring
+                circle.bar-ai-track
+                circle.bar-ai-arc
+              svg.bar-ai-mark
+                path
+            span.bar-ai-value
+    div.bar-preset-zone.bar-preset-end [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           svg.i.bar-cpu-chip
             rect
@@ -772,7 +770,7 @@ exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exa
               span.bar-system-glyph-strip
                 span
                 span
-      div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-device-widget.bar-device-battery [data-panel-trigger=true] [data-power=battery] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           svg.bar-device-icon.bar-battery-icon
             rect
@@ -786,153 +784,181 @@ exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exa
             path
           span
             span.bar-device-unit
-      div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           span.bar-device-date
           span
+  nav.bar-theme-sleeve [data-panel-owner=true]
+    div.bar-workspace-row
+      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
+        span
+        span
+      button.bar-slot.bar-workspace [data-occupied=true]
+        span
+        span
+    div.bar-workspace-row
+      button.bar-slot.bar-workspace [data-occupied=true]
+        span
+        span
+      button.bar-slot.bar-workspace [data-occupied=true]
+        span
+        span
   section.bar-panel {glass}"
 `;
 
 exports[`Bar face > keeps Nimble's right rail markup, motion and glass exactly as it was 1`] = `
-"main.workspace-bar.bar-rail-right.bar-rail [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-group=grouped] [data-ink=auto] [data-intro=] [data-marker=pill] [data-open=grow] [data-rail-align=centre] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-height: 32px; --notch-height: 0px; --sleeve-height: 32px; --bar-camera-width: 0px; --bar-camera-offset: 0px; --cap-h: 32px; --cap-r: 10px; --cap-gap: 6px; --cap-pad: 3px; --cap-item-gap: 3px; --cap-inset: 6px; --cap-edge: 28px; --panel-r: 16px; --sleeve-flare: 10px; --sleeve-r: 12px; --sleeve-pad: 7px; --cam-pad: 8px; --ext-h: 32px; --slot-w: 26px; --slot-h: 22px; --slot-r: 6px; --glass-tint: 0.2; --glass-rim: 0.55; --glass-edge: 0.22; --glass-shadow: 0.7; --glass-spec: 0.5; --panel-tint: 0.2; --bar-ui: "Geist Variable", system-ui, sans-serif; --bar-size: 13px; --bar-weight: 500; --bar-tracking: 0em; --bar-nums: tabular-nums; --motion-speed: 1.5; --motion-bounce: 1; --motion-stagger: 40ms; --motion-spring: cubic-bezier(.34, 1.56, .64, 1);]
-  div.bar-rail-top [data-panel-owner=true]
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      div.bar-front-app
-        span.bar-app-icon.bar-app-icon-blank
-          svg.i
+"main.workspace-bar.bar-preset.bar-rail-right.bar-rail [data-align=centre] [data-bar-theme=glass] [data-cap-align=edges] [data-dividers=] [data-finish=plain] [data-group=grouped] [data-ink=auto] [data-intro=] [data-length=floating] [data-marker=pill] [data-open=grow] [data-platform=macos] [data-rail-align=centre] [data-side=right] [data-skin=monolith] [data-sleeve=black] [data-sweep=] [data-ws-place=notch] [style=--bar-ui: "Geist Variable", system-ui, sans-serif; --preset-thickness: 48px; --preset-margin: 4px; --preset-radius: 9px;]
+  div.bar-preset-surface {glass} {animation: bar-surface-in var(--motion-base) var(--motion-ease) both}
+    div.bar-preset-zone.bar-preset-start [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        div.bar-front-app
+          span.bar-app-icon.bar-app-icon-blank
+            svg.i
+              rect
+              path
+          span.bar-front-app-name.visually-hidden
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
+            span.bar-ai-emblem
+              svg.bar-ai-ring
+                circle.bar-ai-track
+                circle.bar-ai-arc
+              svg.bar-ai-mark
+                path
+            span.bar-ai-value
+    div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
+      nav.bar-cap.bar-workspaces-capsule.bar-preset-workspaces [data-panel-owner=true] {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)} {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+        button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span
+          span
+    div.bar-preset-zone.bar-preset-end [data-panel-owner=true]
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.i.bar-cpu-chip
+            rect
             rect
             path
-        span.bar-front-app-name.visually-hidden
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-ai-reading.bar-ai-providers [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        span.bar-ai-provider-balance [data-account=claude] [data-provider=claude] [data-state=live] [data-tone=ok]
-          span.bar-ai-emblem
-            svg.bar-ai-ring
-              circle.bar-ai-track
-              circle.bar-ai-arc
-            svg.bar-ai-mark
-              path
-          span.bar-ai-value
-  hr.bar-divider
-  div.bar-rail-middle
-  div.bar-rail-bottom [data-panel-owner=true]
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        svg.i.bar-cpu-chip
-          rect
-          rect
-          path
-        span.bar-system-value
-          span.bar-system-glyph-clip [data-blank=true]
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-      button.bar-slot.bar-system-reading.bar-system-memory [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        svg.i.bar-memory-stick
-          rect
-          path
-        span.bar-system-value
-          span.bar-system-glyph-clip [data-blank=true]
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-              span
-          span.bar-system-glyph-clip
-            span.bar-system-glyph-strip
-              span
-              span
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-device-widget.bar-device-battery [data-panel-trigger=true] [data-power=battery] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        svg.bar-device-icon.bar-battery-icon
-          rect
-          path
-          rect.bar-battery-level
-        span
-          span.bar-device-unit
-      button.bar-slot.bar-device-widget.bar-device-volume [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        svg.bar-device-icon.bar-speaker-icon
-          path
-          path
-        span
-          span.bar-device-unit
-    div.bar-cap {glass} {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-      button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
-        span.bar-device-stack
-          span.bar-device-date
+          span.bar-system-value
+            span.bar-system-glyph-clip [data-blank=true]
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+        button.bar-slot.bar-system-reading.bar-system-memory [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.i.bar-memory-stick
+            rect
+            path
+          span.bar-system-value
+            span.bar-system-glyph-clip [data-blank=true]
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+                span
+            span.bar-system-glyph-clip
+              span.bar-system-glyph-strip
+                span
+                span
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-device-widget.bar-device-battery [data-panel-trigger=true] [data-power=battery] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.bar-device-icon.bar-battery-icon
+            rect
+            path
+            rect.bar-battery-level
           span
+            span.bar-device-unit
+        button.bar-slot.bar-device-widget.bar-device-volume [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          svg.bar-device-icon.bar-speaker-icon
+            path
+            path
           span
+            span.bar-device-unit
+      div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
+        button.bar-slot.bar-device-widget.bar-device-clock [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+          span.bar-device-stack
+            span.bar-device-date
+            span
+            span
   section.bar-panel {glass}"
 `;

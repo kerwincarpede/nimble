@@ -212,6 +212,9 @@ fn read(text: &str) -> Result<Option<BarPreset>, String> {
                 .try_into()
                 .map_err(|e: toml::de::Error| e.message().to_string())?;
             preset.bars = preset.bars.into_iter().map(Bar::clamped).collect();
+            if preset.bars.is_empty() {
+                preset.bars.push(Bar::default());
+            }
             Ok(Some(preset))
         }
         Some(_) => Ok(None),
@@ -559,6 +562,17 @@ ink = "#1e140e"
         assert!(catalogue.get("rail").is_none(), "a shipped preset's ID");
         let files: Vec<_> = catalogue.problems.iter().map(|p| p.file.as_str()).collect();
         assert_eq!(files, ["notch.toml", "rail.toml"]);
+    }
+
+    #[test]
+    fn an_empty_bar_list_loads_one_default_bar() {
+        let folder = tempfile::tempdir().unwrap();
+        write(folder.path(), "empty.toml", "type = 'bar'\nbars = []\n");
+        let catalogue = load(folder.path());
+        assert_eq!(
+            catalogue.get("empty").unwrap().preset.bars,
+            vec![Bar::default()]
+        );
     }
 
     #[test]

@@ -2,14 +2,15 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSS
 import { Grip, Icon } from "../../../app/icons";
 import { useFlip } from "../../../app/motion";
 import type { BarDisplayStatus, CapsuleId, CapsuleZone, WhatShows } from "../../../bar/api";
+import { widgetById } from "../../../bar/widgets";
 import { settledRows } from "../../../workspace/rowPositions";
 import { columnsOf, moved, neighbour, ordinal, sameOrder, zonesOf, type Column } from "../../bar-page/arrangement";
-import { CAPSULE_ICON, CAPSULE_NAME, listed } from "../../bar-page/words";
+import { listed } from "../../bar-page/words";
 import Said from "../Said";
 import { useSaid } from "../useSaid";
 
 const DRAG_START = 4;
-const name = (id: CapsuleId) => CAPSULE_NAME[id];
+const name = (id: CapsuleId) => widgetById(id).label;
 
 type Place = CapsuleZone | "tray";
 
@@ -79,10 +80,11 @@ function MoveMenu({ label, items, onClose }: {
 }
 
 function WidgetName({ id }: { id: CapsuleId }) {
+  const widget = widgetById(id);
   return (
     <>
-      <span className="wd-icon" aria-hidden="true"><Icon name={CAPSULE_ICON[id]} /></span>
-      <span className="wd-name"><span>{name(id)}</span>{(id === "ai" || id === "github") && <small>Uses the network</small>}</span>
+      <span className="wd-icon" aria-hidden="true"><Icon name={widget.icon} /></span>
+      <span className="wd-name"><span>{widget.label}</span>{widget.words && <small>{widget.words}</small>}</span>
     </>
   );
 }
@@ -252,7 +254,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
   };
   const actions = (capsule: CapsuleId) => (
     <span className="wd-acts">
-      {(capsule === "ai" || capsule === "github") && <button type="button" className="btn sm wd-configure" aria-label={`Configure ${name(capsule)}`} title="Configure…" onClick={() => onConfigure(capsule)}><Icon name="gear" /><span>Configure…</span></button>}
+      {widgetById(capsule).configurable && <button type="button" className="btn sm wd-configure" aria-label={`Configure ${name(capsule)}`} title="Configure…" onClick={() => onConfigure(capsule as "ai" | "github")}><Icon name="gear" /><span>Configure…</span></button>}
       <button type="button" className="icon-btn wd-hide" data-control={`hide-${capsule}`} aria-label={`Hide ${name(capsule)}`} title={`Hide ${name(capsule)}`} onClick={() => show(capsule, false)}><Icon name="x" /></button>
     </span>
   );
@@ -303,7 +305,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
             <button type="button" className="btn sm" data-control={`show-${row.id}`} aria-label={`Show ${name(row.id)}`} onClick={() => show(row.id, true)}>
               <Icon name="plus" />{name(row.id)}
             </button>
-            {(row.id === "ai" || row.id === "github") && <button type="button" className="icon-btn" aria-label={`Configure ${name(row.id)}`} title="Configure…" onClick={() => onConfigure(row.id as "ai" | "github")}><Icon name="gear" /></button>}
+            {widgetById(row.id).configurable && <button type="button" className="icon-btn" aria-label={`Configure ${name(row.id)}`} title="Configure…" onClick={() => onConfigure(row.id as "ai" | "github")}><Icon name="gear" /></button>}
           </Fragment>)}
           <span>{hidden.length ? "Drag a widget here to hide it." : "Everything is shown. Drag a widget here to hide it."}</span>
         </section>
