@@ -23,9 +23,9 @@ From `src/nimble/`, run `node scripts/agent-check.mjs changed` for related tests
 
 ## Performance
 
-Window management, focus moves, the focus highlight and the Workspace bar run on every keypress and focus change, so keep them fast. Pull requests run no performance tests. After a merge to `main`, `.github/workflows/main.yml` compares the build with the last release, and opens an issue when Nimble got slower.
+Window management, focus moves, the focus highlight and the Workspace bar run on every keypress and focus change, so keep them fast. Pull requests run no performance tests. After a merge to `main`, `.github/workflows/main.yml` compares the build with the last release, and opens an issue when Nimble got slower. `.github/workflows/stable-performance.yml` compares the benchmarks with Stable, which catches a slowdown that built up over several releases or was only partly fixed.
 
-1. Fix a slowdown in a follow-up PR, before the release is promoted to Stable. It does not block the merge that caused it.
+1. Fix a slowdown in a follow-up PR, before the release is promoted to Stable. It does not block the merge that caused it. Check the fix with `gh workflow run stable-performance.yml --ref <branch>`, because later main builds compare with a release that is already slow.
 2. Local benchmarks are optional. Run them when a change is likely to be slow or the work is about speed: `./build.sh perf save before`, make the change, `./build.sh perf save after`, then `./build.sh perf compare before after`. To run the full comparison on a branch, use `gh workflow run main.yml --ref <branch> -f suites=performance`.
 3. A new hot path gets a benchmark: Rust in `src/nimble/src-tauri/benches/performance.rs`, frontend in `src/nimble/benchmarks/`.
 
