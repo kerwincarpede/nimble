@@ -84,6 +84,15 @@ The Themes page's tests read `src/test/fixtures/bar-status-owner.json`, the stat
 NIMBLE_UPDATE_BAR_FIXTURE=1 cargo test --manifest-path src-tauri/Cargo.toml --lib owner_s_status
 ```
 
+### Adding a Workspace bar widget
+
+Each Workspace bar widget is listed in two tables that a Rust test keeps in step: `src/nimble/src-tauri/src/bar/widgets.rs` and `src/nimble/src/bar/widgets.ts`.
+
+1. **Declare the widget in Rust.** Add an entry to `WIDGETS` in `src/nimble/src-tauri/src/bar/widgets.rs` with its saved ID, display name, optional `PanelSpec` (`PanelId`, `bar-panel` command name, panel key and width), optional `ReadingKind`, whether it is opt-in, and whether it runs on Windows. If it has a panel, add the variant to `PanelId` in `bar/panels.rs`. If it should show by default in shipped themes or sit in a non-default zone, add it to the theme lists in `bar/styles.rs`.
+2. **Add its backend reading, if it needs one.** Opt-in widgets reuse `opt_in::Watch` (`bar/opt_in.rs`) for worker lifecycle, `bar-*` command checks, panel guards and event publishing, and register their `prepare` and `follow` hooks in `bar/mod.rs` and `bar/registry.rs`. Any widget that reaches the network must also be recorded in `AGENTS.md`.
+3. **Declare the widget in TypeScript.** Add the matching entry to `WIDGETS` in `src/nimble/src/bar/widgets.ts` with its ID, label, icon, optional note (`words`), default group, panel, hover selector, `configurable` flag and sample reading. `hover.ts`, `SampleReadings.tsx`, `PanelHost.tsx` and the Themes page's `WidgetBoard.tsx` all read from this table.
+4. **Render the widget and subscribe to its readings.** Add the widget component to `BarFace.tsx`, its panel (if any) to `PanelHost.tsx` and `BarWindow.tsx`, and subscribe through `useBarReading` / `barReadings` (`src/nimble/src/bar/useBarReading.ts`), which keeps unchanged readings from redrawing the bar. If the widget changes the status payload, update `bar-status-owner.json` with `NIMBLE_UPDATE_BAR_FIXTURE=1` above.
+
 ### Installers
 
 To build an installer for your platform, run `./build.sh build`, which runs `npm run tauri build` in `src/nimble/`.

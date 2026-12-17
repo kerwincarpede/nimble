@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { PanelHeader } from "../panels/PanelHeader";
 import { openNetworkSettings, showNetworkName, type NetworkConnection, type NetworkSpeed } from "./api";
-import { useNetworkReading } from "./useNetworkReading";
+import { useNetworkReading } from "../readings";
 import { kindName, signalWord, speedParts } from "./words";
 import "../device/device-panel.css";
 import "./network-panel.css";

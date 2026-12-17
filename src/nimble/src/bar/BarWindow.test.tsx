@@ -1861,4 +1861,12 @@ describe("The opt-in GitHub widget", () => {
     act(() => capsule.focus());
     await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "github", hover: true } }));
   });
+
+  it("opens the GitHub panel when bar-panel github focuses the bar", async () => {
+    const { calls } = setup();
+    const capsule = await screen.findByRole("button", { name: "GitHub: No repositories yet" });
+    await act(() => emit(BAR_FOCUS_EVENT, "github"));
+    expect(capsule).toHaveFocus();
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "bar_panel_open", payload: { id: "github" } }));
+  });
 });

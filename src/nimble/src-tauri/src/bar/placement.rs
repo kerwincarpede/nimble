@@ -132,21 +132,11 @@ pub(super) fn fitted_frame(
     let top = closed.y + closed.height;
     let visible_right = visible.x + visible.width;
     let visible_top = visible.y + visible.height;
-    let (max_width, desired_height): (f64, f64) = match id {
-        PanelId::Overview => (
-            MOST_PANEL_WIDTH,
-            OVERVIEW_CHROME + rows.clamp(1, MAX_DISPLAY_ROWS) as f64 * OVERVIEW_ROW,
-        ),
-        PanelId::Cpu => (380.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Memory => (380.0, INITIAL_PANEL_HEIGHT),
-        PanelId::AiUsage => (400.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Battery => (340.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Volume => (320.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Clock => (312.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Network => (320.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Bluetooth => (340.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Teams => (300.0, INITIAL_PANEL_HEIGHT),
-        PanelId::Github => (396.0, INITIAL_PANEL_HEIGHT),
+    let max_width = super::widgets::panel_width(id);
+    let desired_height = if id == PanelId::Overview {
+        OVERVIEW_CHROME + rows.clamp(1, MAX_DISPLAY_ROWS) as f64 * OVERVIEW_ROW
+    } else {
+        INITIAL_PANEL_HEIGHT
     };
     let desired_height = match (id, fit) {
         (_, None) => desired_height,

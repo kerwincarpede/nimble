@@ -5,7 +5,7 @@ import { PanelHeader } from "../panels/PanelHeader";
 import { openActivityMonitor, type SystemBusyApp, type SystemMemoryApp, type SystemPressure, type SystemReading } from "./api";
 import { cpuHistoryPlot } from "./history";
 import { HistoryChart } from "./HistoryChart";
-import { SystemPanelReading } from "./useSystemReading";
+import { SystemPanelReading } from "../readings";
 import "./system-panel.css";
 
 function loadLevel(percent: number): SystemPressure {

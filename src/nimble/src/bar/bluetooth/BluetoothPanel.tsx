@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PanelHeader } from "../panels/PanelHeader";
 import { openBluetoothSettings, setBluetoothConnected, type BluetoothDevice } from "./api";
 import { DeviceKindIcon } from "./BluetoothIcon";
-import { useBluetoothReading } from "./useBluetoothReading";
+import { useBluetoothReading } from "../readings";
 import { deviceStatus, stateNote } from "./words";
 import "../device/device-panel.css";
 import "./bluetooth-panel.css";

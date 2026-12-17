@@ -1181,7 +1181,9 @@ mod tests {
 
     #[test]
     fn readings_on_the_main_display_only_covers_every_opt_in_widget() {
-        let widgets = crate::bar::opt_in::PANELS.map(|(_, widget, _)| widget.to_owned());
+        let widgets: Vec<String> = crate::bar::widgets::opt_in()
+            .map(|widget| widget.id.to_owned())
+            .collect();
         let catalogue = file(
             "quiet",
             vec![bar_presets::Bar {

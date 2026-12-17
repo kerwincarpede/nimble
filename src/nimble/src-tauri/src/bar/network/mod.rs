@@ -25,7 +25,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use super::{
-    opt_in::{Cause, Changed, Source, Wanted, Watch},
+    opt_in::{self, Cause, Changed, Source, Wanted, Watch},
     panels::PanelId,
     registry,
 };
@@ -131,30 +131,18 @@ pub(super) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
 }
 
 pub(super) fn follow(app: &AppHandle, wanted: Wanted) {
-    let Some(watch) = app.try_state::<Watch<Reading>>() else {
-        return;
-    };
-    let Some(worker) = watch.follow(wanted) else {
-        return;
-    };
-    let handle = app.clone();
-    let spawned = std::thread::Builder::new()
-        .name("bar-network".into())
-        .spawn(move || {
-            let watch = handle.state::<Watch<Reading>>();
-            watch.run(
-                worker,
-                |changed: Changed| Network {
-                    native: native::Native::start(changed),
-                    connection: None,
-                    meter: Meter::default(),
-                },
-                |before| publish(&handle, before),
-            );
-        });
-    if let Err(error) = spawned {
-        eprintln!("Could not watch the network for the Workspace bar: {error}");
-    }
+    opt_in::follow(
+        app,
+        WIDGET,
+        "watch the network",
+        wanted,
+        |_, changed: Changed| Network {
+            native: native::Native::start(changed),
+            connection: None,
+            meter: Meter::default(),
+        },
+        publish,
+    );
 }
 
 fn current(app: &AppHandle) -> NetworkReading {
@@ -173,25 +161,15 @@ fn publish(app: &AppHandle, before: Option<&Reading>) {
     let summary = before.map(|before| &before.connection) != Some(&reading.reading.connection);
     for (label, detail) in registry::widget_targets(app, WIDGET, PanelId::Network) {
         if detail || summary {
-            let event = format!("bar://network-reading/{label}");
+            let event = opt_in::reading_event(WIDGET, &label);
             let _ = app.emit_to(&label, &event, reading.clone().for_bar(detail));
         }
     }
 }
 
-fn require_panel(window: &WebviewWindow, action: &str) -> Result<(), String> {
-    if registry::has_detail(window.app_handle(), window.label(), PanelId::Network) {
-        Ok(())
-    } else {
-        Err(format!("Open the Network panel to {action}."))
-    }
-}
-
 #[tauri::command]
 pub(crate) fn network_reading(window: WebviewWindow) -> Result<NetworkReading, String> {
-    if !window.label().starts_with("bar-") {
-        return Err("This window has no Workspace bar.".into());
-    }
+    opt_in::require_bar(&window)?;
     let app = window.app_handle();
     let detail = registry::has_detail(app, window.label(), PanelId::Network);
     Ok(current(app).for_bar(detail))
@@ -199,7 +177,7 @@ pub(crate) fn network_reading(window: WebviewWindow) -> Result<NetworkReading, S
 
 #[tauri::command]
 pub(crate) async fn open_network_settings(window: WebviewWindow) -> Result<(), String> {
-    require_panel(&window, "open network settings")?;
+    opt_in::require_panel(&window, PanelId::Network, "open network settings")?;
     let wifi = current(window.app_handle())
         .reading
         .connection
@@ -211,7 +189,7 @@ pub(crate) async fn open_network_settings(window: WebviewWindow) -> Result<(), S
 
 #[tauri::command]
 pub(crate) async fn show_network_name(window: WebviewWindow) -> Result<(), String> {
-    require_panel(&window, "show the network name")?;
+    opt_in::require_panel(&window, PanelId::Network, "show the network name")?;
     #[cfg(target_os = "macos")]
     {
         let app = window.app_handle().clone();

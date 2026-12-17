@@ -5,9 +5,10 @@ import type {
 import { storedPreset, DEFAULT_PRESET, type StoredPreset } from "../bar/preset";
 import { paletteOf, paletteOptions } from "../bar/themes/paletteChoices";
 import { themeOf } from "../bar/themes/themes";
+import { WIDGETS } from "../bar/widgets";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
 
-export const CAPSULES: CapsuleId[] = ["frontApp", "workspaces", "cpu", "memory", "ai", "network", "bluetooth", "teams", "github", "battery", "volume", "clock"];
+export const CAPSULES: CapsuleId[] = WIDGETS.map((widget) => widget.id);
 
 const SHADOW_BELOW = 24;
 const GAP = 8;

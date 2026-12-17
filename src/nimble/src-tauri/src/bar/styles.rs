@@ -44,25 +44,12 @@ impl Zone {
     }
 }
 
-pub const CAPSULES: [&str; 12] = [
-    "frontApp",
-    "workspaces",
-    "cpu",
-    "memory",
-    "ai",
-    "network",
-    "bluetooth",
-    "teams",
-    "github",
-    "battery",
-    "volume",
-    "clock",
-];
+pub const CAPSULES: [&str; 12] = super::widgets::IDS;
 
 pub const DEFAULT: &str = "monolith";
 
 pub fn draws(capsule: &str) -> bool {
-    CAPSULES.contains(&capsule) && (capsule != "ai" || cfg!(not(target_os = "windows")))
+    super::widgets::find(capsule).is_some_and(super::widgets::Widget::draws)
 }
 
 /// The capsules among `ids` this platform draws, in their order, so a test's

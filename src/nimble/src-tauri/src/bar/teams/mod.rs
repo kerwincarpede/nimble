@@ -20,12 +20,11 @@ use unsupported as native;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::{
-    opt_in::{Cause, Source, Wanted, Watch},
+    opt_in::{self, Cause, Source, Wanted, Watch},
     panels::PanelId,
-    registry,
 };
 use crate::runtime::{
     action::{AppId, Platform, Target},
@@ -82,26 +81,14 @@ pub(super) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
 }
 
 pub(super) fn follow(app: &AppHandle, wanted: Wanted) {
-    let Some(watch) = app.try_state::<Watch<Reading>>() else {
-        return;
-    };
-    let Some(worker) = watch.follow(wanted) else {
-        return;
-    };
-    let handle = app.clone();
-    let spawned = std::thread::Builder::new()
-        .name("bar-teams".into())
-        .spawn(move || {
-            let watch = handle.state::<Watch<Reading>>();
-            watch.run(
-                worker,
-                |_| Teams(native::Native::start()),
-                |_| publish(&handle),
-            );
-        });
-    if let Err(error) = spawned {
-        eprintln!("Could not watch Microsoft Teams for the Workspace bar: {error}");
-    }
+    opt_in::follow(
+        app,
+        WIDGET,
+        "watch Microsoft Teams",
+        wanted,
+        |_, _| Teams(native::Native::start()),
+        |app, _| publish(app),
+    );
 }
 
 fn current(app: &AppHandle) -> TeamsReading {
@@ -117,10 +104,7 @@ fn current(app: &AppHandle) -> TeamsReading {
 
 fn publish(app: &AppHandle) {
     let reading = current(app);
-    for (label, _) in registry::widget_targets(app, WIDGET, PanelId::Teams) {
-        let event = format!("bar://teams-reading/{label}");
-        let _ = app.emit_to(&label, &event, reading.clone());
-    }
+    opt_in::emit(app, WIDGET, PanelId::Teams, &reading);
 }
 
 fn launch(app: AppId) -> Result<(), String> {
@@ -136,18 +120,14 @@ fn launch(app: AppId) -> Result<(), String> {
 
 #[tauri::command]
 pub(crate) fn teams_reading(window: WebviewWindow) -> Result<TeamsReading, String> {
-    if !window.label().starts_with("bar-") {
-        return Err("This window has no Workspace bar.".into());
-    }
+    opt_in::require_bar(&window)?;
     Ok(current(window.app_handle()))
 }
 
 #[tauri::command]
 pub(crate) async fn open_teams(window: WebviewWindow) -> Result<(), String> {
+    opt_in::require_panel(&window, PanelId::Teams, "open Microsoft Teams")?;
     let app = window.app_handle().clone();
-    if !registry::has_detail(&app, window.label(), PanelId::Teams) {
-        return Err("Open the Teams panel to open Microsoft Teams.".into());
-    }
     tauri::async_runtime::spawn_blocking(move || native::open(&app))
         .await
         .map_err(|error| error.to_string())?

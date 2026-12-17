@@ -20,12 +20,11 @@ use unsupported as native;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use super::{
-    opt_in::{Cause, Source, Wanted, Watch},
+    opt_in::{self, Cause, Source, Wanted, Watch},
     panels::PanelId,
-    registry,
 };
 use device::Device;
 
@@ -116,29 +115,17 @@ pub(super) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
 }
 
 pub(super) fn follow(app: &AppHandle, wanted: Wanted) {
-    let Some(watch) = app.try_state::<Watch<Reading>>() else {
-        return;
-    };
-    let Some(worker) = watch.follow(wanted) else {
-        return;
-    };
-    let handle = app.clone();
-    let spawned = std::thread::Builder::new()
-        .name("bar-bluetooth".into())
-        .spawn(move || {
-            let watch = handle.state::<Watch<Reading>>();
-            watch.run(
-                worker,
-                |changed| Radio {
-                    native: native::Native::start(changed),
-                    bluetooth: None,
-                },
-                |_| publish(&handle),
-            );
-        });
-    if let Err(error) = spawned {
-        eprintln!("Could not watch Bluetooth for the Workspace bar: {error}");
-    }
+    opt_in::follow(
+        app,
+        WIDGET,
+        "watch Bluetooth",
+        wanted,
+        |_, changed| Radio {
+            native: native::Native::start(changed),
+            bluetooth: None,
+        },
+        |app, _| publish(app),
+    );
 }
 
 fn current(app: &AppHandle) -> BluetoothReading {
@@ -154,18 +141,7 @@ fn current(app: &AppHandle) -> BluetoothReading {
 
 fn publish(app: &AppHandle) {
     let reading = current(app);
-    for (label, _) in registry::widget_targets(app, WIDGET, PanelId::Bluetooth) {
-        let event = format!("bar://bluetooth-reading/{label}");
-        let _ = app.emit_to(&label, &event, &reading);
-    }
-}
-
-fn require_panel(window: &WebviewWindow, action: &str) -> Result<(), String> {
-    if registry::has_detail(window.app_handle(), window.label(), PanelId::Bluetooth) {
-        Ok(())
-    } else {
-        Err(format!("Open the Bluetooth panel to {action}."))
-    }
+    opt_in::emit(app, WIDGET, PanelId::Bluetooth, &reading);
 }
 
 fn check_switch(reading: &Reading, id: &str) -> Result<(), String> {
@@ -190,9 +166,7 @@ fn switched(done: bool, connected: bool) -> Result<(), String> {
 
 #[tauri::command]
 pub(crate) fn bluetooth_reading(window: WebviewWindow) -> Result<BluetoothReading, String> {
-    if !window.label().starts_with("bar-") {
-        return Err("This window has no Workspace bar.".into());
-    }
+    opt_in::require_bar(&window)?;
     Ok(current(window.app_handle()))
 }
 
@@ -202,7 +176,7 @@ pub(crate) async fn set_bluetooth_connected(
     id: String,
     connected: bool,
 ) -> Result<(), String> {
-    require_panel(&window, "connect a device")?;
+    opt_in::require_panel(&window, PanelId::Bluetooth, "connect a device")?;
     check_switch(&current(window.app_handle()).bluetooth, &id)?;
     let done = tauri::async_runtime::spawn_blocking(move || native::set_connected(&id, connected))
         .await
@@ -212,7 +186,7 @@ pub(crate) async fn set_bluetooth_connected(
 
 #[tauri::command]
 pub(crate) async fn open_bluetooth_settings(window: WebviewWindow) -> Result<(), String> {
-    require_panel(&window, "open Bluetooth settings")?;
+    opt_in::require_panel(&window, PanelId::Bluetooth, "open Bluetooth settings")?;
     tauri::async_runtime::spawn_blocking(native::open_settings)
         .await
         .map_err(|error| error.to_string())?

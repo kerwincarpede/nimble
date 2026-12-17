@@ -4,7 +4,7 @@ import { barOpenPage } from "../api";
 import { PanelHeader, RefreshGlyph } from "../panels/PanelHeader";
 import { aiUsageRefresh, type AiLimit, type AiProvider, type AiRefresh } from "./api";
 import { ageText, checkedText, clockText, closestLimit, limitName, nextCheckText, paceNote, providerRank, qualifiedName, resetsInText, runsOutText, shortLimitName, shownPace, signInPlace } from "./format";
-import { AiUsagePanelContext } from "./useAiUsage";
+import { AiUsagePanelContext } from "../readings";
 import { themeOf } from "../themes/themes";
 import { ProviderMark } from "./ProviderMark";
 import "./ai-usage-panel.css";

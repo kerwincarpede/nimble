@@ -1,12 +1,16 @@
-import { memo, useContext, type MouseEventHandler, type ReactNode } from "react";
-import type { AiBalance, AiLimit, AiProvider, AiUsage } from "./api";
+import { createContext, memo, useContext, type MouseEventHandler, type ReactNode } from "react";
+import type { AiBalance, AiDisplay, AiLimit, AiProvider, AiSummary, AiUsage } from "./api";
 import { accountState, balanceText, runsOutText, shortAccountName, shortLimitName, shortResetText, shownPace, summaryText, type AccountState } from "./format";
-import { AiDisplayContext, AiSummaryContext, AiUsagePanelContext, useAiUsage } from "./useAiUsage";
+import { AI_USAGE_SOURCE, AiUsagePanelContext } from "../readings";
+import { useBarReading } from "../useBarReading";
 import { ProviderMark } from "./ProviderMark";
 import { RingGlyph } from "../glyphs/Glyphs";
 import { ringLook } from "../glyphs/glyphState";
 import { SegmentMeter } from "../system/SegmentMeter";
 import "./ai-usage.css";
+
+const AiSummaryContext = createContext<AiSummary | null>(null);
+const AiDisplayContext = createContext<AiDisplay>("byProvider");
 
 const RADIUS = 6;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
@@ -22,7 +26,7 @@ function ProvidedAiUsageReadings({ usage, children }: { usage: AiUsage | null; c
 }
 
 function LiveAiUsageReadings({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  return <ProvidedAiUsageReadings usage={useAiUsage(enabled)}>{children}</ProvidedAiUsageReadings>;
+  return <ProvidedAiUsageReadings usage={useBarReading(AI_USAGE_SOURCE, enabled)}>{children}</ProvidedAiUsageReadings>;
 }
 
 export function AiUsageReadings({ enabled = true, value, children }: { enabled?: boolean; value?: AiUsage; children: ReactNode }) {
