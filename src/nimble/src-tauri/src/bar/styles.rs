@@ -44,7 +44,7 @@ impl Zone {
     }
 }
 
-pub const CAPSULES: [&str; 11] = [
+pub const CAPSULES: [&str; 12] = [
     "frontApp",
     "workspaces",
     "cpu",
@@ -53,6 +53,7 @@ pub const CAPSULES: [&str; 11] = [
     "network",
     "bluetooth",
     "teams",
+    "github",
     "battery",
     "volume",
     "clock",
@@ -281,7 +282,7 @@ fn halo_template(position: Edge) -> Bar {
     }
 }
 
-const HOMES: [(&str, Zone); 11] = [
+const HOMES: [(&str, Zone); 12] = [
     ("frontApp", Zone::Start),
     ("workspaces", Zone::Centre),
     ("cpu", Zone::End),
@@ -290,6 +291,7 @@ const HOMES: [(&str, Zone); 11] = [
     ("network", Zone::End),
     ("bluetooth", Zone::End),
     ("teams", Zone::End),
+    ("github", Zone::End),
     ("battery", Zone::End),
     ("volume", Zone::End),
     ("clock", Zone::End),
@@ -525,7 +527,7 @@ mod tests {
             for capsule in style.default_capsules {
                 assert!(CAPSULES.contains(capsule), "{} {capsule}", style.id);
             }
-            for capsule in ["ai", "network", "bluetooth", "teams"] {
+            for capsule in ["ai", "network", "bluetooth", "teams", "github"] {
                 assert!(!style.shows_by_default(capsule), "{capsule} is opt-in");
             }
         }
@@ -636,6 +638,7 @@ mod tests {
                 "network",
                 "bluetooth",
                 "teams",
+                "github",
                 "battery",
                 "volume",
                 "clock"
@@ -683,6 +686,7 @@ mod tests {
                 "network",
                 "bluetooth",
                 "teams",
+                "github",
                 "battery",
                 "volume",
                 "clock"

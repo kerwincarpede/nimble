@@ -6,7 +6,7 @@ export type KeyCell =
   | { kind: "previous" | "next" | "back" | "sendPrevious" | "sendNext" }
   | { kind: "window"; command: WindowCommand };
 
-export const PANEL_COMMANDS = ["bar-panel ai", "bar-panel cpu", "bar-panel memory", "bar-panel network", "bar-panel bluetooth", "bar-panel teams", "bar-panel battery", "bar-panel volume", "bar-panel clock", "bar-panel overview"] as const;
+export const PANEL_COMMANDS = ["bar-panel ai", "bar-panel cpu", "bar-panel memory", "bar-panel network", "bar-panel bluetooth", "bar-panel teams", "bar-panel github", "bar-panel battery", "bar-panel volume", "bar-panel clock", "bar-panel overview"] as const;
 
 export const WINDOW_COMMANDS = [
   ...PANEL_COMMANDS,
@@ -35,6 +35,7 @@ export const WINDOW_NAMES: Record<WindowCommand, string> = {
   "bar-panel network": "Show Network",
   "bar-panel bluetooth": "Show Bluetooth",
   "bar-panel teams": "Show Teams",
+  "bar-panel github": "Show GitHub",
   "bar-panel battery": "Show Battery",
   "bar-panel volume": "Show Volume",
   "bar-panel clock": "Show Clock",
@@ -293,6 +294,7 @@ const WINDOW_WORDS: Record<string, string> = {
   "bar-panel network": "opens the Network panel",
   "bar-panel bluetooth": "opens the Bluetooth panel",
   "bar-panel teams": "opens the Teams panel",
+  "bar-panel github": "opens the GitHub panel",
   "bar-panel battery": "opens the Battery panel",
   "bar-panel volume": "opens the Volume panel",
   "bar-panel clock": "opens the Clock panel",

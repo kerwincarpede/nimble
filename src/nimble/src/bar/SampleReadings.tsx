@@ -10,6 +10,8 @@ import type { NetworkReading } from "./network/api";
 import { NetworkReadings } from "./network/NetworkWidget";
 import type { TeamsReading } from "./teams/api";
 import { TeamsReadings } from "./teams/TeamsWidget";
+import type { GithubReading } from "./github/api";
+import { GithubReadings } from "./github/GithubWidget";
 import type { SystemReading } from "./system/api";
 import { SystemReadings } from "./system/SystemWidget";
 
@@ -65,6 +67,14 @@ const SAMPLE_TEAMS: TeamsReading = {
   status: { running: true, inCall: false, unread: { any: true, count: 3 } },
 };
 
+const SAMPLE_GITHUB: GithubReading = {
+  revision: 1,
+  status: "ready",
+  login: "kerwincarpede",
+  checkedAt: null,
+  repositories: [],
+};
+
 export function SampleReadings({ children }: { children: ReactNode }) {
   if (useContext(DeviceReadingsContext) === SAMPLE_DEVICE_READINGS) return <>{children}</>;
   return (
@@ -73,7 +83,9 @@ export function SampleReadings({ children }: { children: ReactNode }) {
         <AiUsageReadings value={SAMPLE_AI}>
           <NetworkReadings value={SAMPLE_NETWORK}>
             <BluetoothReadings value={SAMPLE_BLUETOOTH}>
-              <TeamsReadings value={SAMPLE_TEAMS}>{children}</TeamsReadings>
+              <TeamsReadings value={SAMPLE_TEAMS}>
+                <GithubReadings value={SAMPLE_GITHUB}>{children}</GithubReadings>
+              </TeamsReadings>
             </BluetoothReadings>
           </NetworkReadings>
         </AiUsageReadings>

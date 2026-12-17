@@ -1,0 +1,130 @@
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import Dialog from "../app/Dialog";
+import Dropdown from "../app/Dropdown";
+import FileText from "../app/FileText";
+import { useToast } from "../app/toast";
+import { Icon } from "../app/icons";
+import { RowSplit } from "../live-workspaces/PageParts";
+import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
+import { Octicon } from "./github/Octicon";
+import "./github-choices.css";
+import { githubAccount, githubCheckRepository, type GithubAccount } from "./github/api";
+import { GITHUB_INTERVALS, PROBLEM_TEXT, githubSettings, type GithubSettings } from "./githubSettings";
+
+function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (name: string) => void; onClose: () => void }) {
+  const [text, setText] = useState("");
+  const [problem, setProblem] = useState<keyof typeof PROBLEM_TEXT | null>(null);
+  const [checking, setChecking] = useState(false);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setChecking(true);
+    githubCheckRepository(text).then(({ name, problem: found }) => {
+      if (found) setProblem(found);
+      else if (taken.some((each) => each.toLowerCase() === name.toLowerCase())) setProblem("duplicate");
+      else onAdd(name);
+    }, () => setProblem("unavailable")).finally(() => setChecking(false));
+  };
+  return (
+    <Dialog top title="Add repository" className="github-add-dialog" onClose={onClose}
+      footer={<>
+        <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        <button type="submit" form="github-add" className="btn ink" disabled={checking || !text.trim()}>Add repository</button>
+      </>}>
+      <form id="github-add" className="dlg-body" onSubmit={submit}>
+        <label htmlFor="github-repository"><b>Repository</b></label>
+        <input id="github-repository" className="github-repository" data-autofocus autoComplete="off" placeholder="owner/name" value={text}
+          aria-invalid={problem !== null} aria-describedby="github-repository-note"
+          onChange={(event) => { setText(event.currentTarget.value); setProblem(null); }} />
+        {problem
+          ? <p id="github-repository-note" className="msg bad" role="alert">{PROBLEM_TEXT[problem]}</p>
+          : <p id="github-repository-note">Enter owner/name or paste a github.com URL. Nimble checks the repository once when you add it.</p>}
+      </form>
+    </Dialog>
+  );
+}
+
+function useAccount(): GithubAccount | null {
+  const [account, setAccount] = useState<GithubAccount | null>(null);
+  useEffect(() => {
+    let live = true;
+    githubAccount().then((found) => { if (live) setAccount(found); }, () => {});
+    return () => { live = false; };
+  }, []);
+  return account;
+}
+
+function SignIn({ account }: { account: GithubAccount | null }) {
+  if (!account) return null;
+  if (account.status === "missing") {
+    return <p className="github-sign-in">Install GitHub CLI, then run <code>gh auth login</code> in a terminal. Nimble doesn’t save your token.</p>;
+  }
+  if (account.status === "signedOut") return <p className="github-sign-in">Run <code>gh auth login</code> to sign in to GitHub.</p>;
+  return <p className="github-sign-in" data-ready><Octicon name="check-circle-fill" /><span>Using the GitHub CLI sign-in{account.login ? ` for @${account.login}` : ""}</span></p>;
+}
+
+export function GithubChoices() {
+  const stored = githubSettings(useSyncExternalStore(subscribeSettings, () => setting("github")));
+  const { repositories, intervalMinutes } = stored;
+  const account = useAccount();
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const save = (change: Partial<GithubSettings>) => {
+    setProblem(null);
+    return saveSetting("github", { ...githubSettings(setting("github")), ...change }).then(() => true, (error: unknown) => {
+      setProblem(String(error));
+      return false;
+    });
+  };
+  const move = (at: number, step: -1 | 1) => {
+    const next = [...repositories];
+    const [name] = next.splice(at, 1);
+    next.splice(at + step, 0, name);
+    void save({ repositories: next });
+  };
+  const remove = (at: number) => {
+    const name = repositories[at];
+    addButton.current?.focus();
+    void save({ repositories: repositories.filter((_, index) => index !== at) }).then((saved) => {
+      if (saved) toast(`Removed ${name}.`, "ok", { label: "Undo", run: () => {
+        const current = githubSettings(setting("github"));
+        if (current.repositories.includes(name)) return;
+        const next = [...current.repositories];
+        next.splice(Math.min(at, next.length), 0, name);
+        void save({ repositories: next });
+      } });
+    });
+  };
+  return (
+    <div className="github-choices">
+      <SignIn account={account} />
+      <RowSplit title="Check every" hint="Only while a bar shows GitHub.">
+        <Dropdown label="Check every" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
+          options={GITHUB_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
+      </RowSplit>
+      <h3>Repositories</h3>
+      {repositories.length > 0 ? <ul className="github-repositories" aria-label="Repositories">
+        {repositories.map((name, at) => (
+          <RowSplit key={name} as="li" title={<span className="github-repo-name"><Octicon name="repo" />{name}</span>}>
+            <span className="ws-actions">
+              <button type="button" className="icon-btn" aria-label={`Move ${name} up`} disabled={at === 0} onClick={() => move(at, -1)}><Octicon name="arrow-up" size={14} /></button>
+              <button type="button" className="icon-btn" aria-label={`Move ${name} down`} disabled={at === repositories.length - 1} onClick={() => move(at, 1)}><Octicon name="arrow-down" size={14} /></button>
+              <button type="button" className="btn sm danger" aria-label={`Remove ${name}`} onClick={() => remove(at)}>Remove</button>
+            </span>
+          </RowSplit>
+        ))}
+      </ul> : <p className="ws-muted">No repositories yet</p>}
+      <div className="github-add">
+        <button ref={addButton} type="button" className="btn sm" onClick={() => setAdding(true)}><Octicon name="plus" size={14} /> Add repository</button>
+      </div>
+      <p className="ai-usage-privacy"><Icon name="check" /><span>Nimble checks only the repositories you add, and only while a bar shows GitHub. It uses the GitHub CLI sign-in and doesn’t save your token.</span></p>
+      {problem && <p className="msg bad" role="alert"><FileText text={problem} /></p>}
+      {adding && <AddRepository taken={repositories} onClose={() => setAdding(false)}
+        onAdd={(name) => {
+          setAdding(false);
+          void save({ repositories: [...githubSettings(setting("github")).repositories, name] });
+        }} />}
+    </div>
+  );
+}

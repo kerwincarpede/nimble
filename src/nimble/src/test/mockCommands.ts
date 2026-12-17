@@ -9,6 +9,7 @@ import type { InstallProgress, UpdateChannel, UpdateInfo } from "../app/updates"
 import type { BluetoothReading } from "../bar/bluetooth/api";
 import type { NetworkReading } from "../bar/network/api";
 import type { TeamsReading } from "../bar/teams/api";
+import type { GithubAccount, GithubAdded, GithubReading } from "../bar/github/api";
 import type { BarPanelId, BarSettingsRequest, BarSettingsStatus, BarState, BarTooltip } from "../bar/api";
 import type { AiConnected, AiUsage } from "../bar/ai-usage/api";
 import type { DeviceBatteryHealth, DeviceBatterySample, DeviceOutputChoice, DeviceReading } from "../bar/device/api";
@@ -76,6 +77,11 @@ type Commands = {
   show_network_name: () => null;
   teams_reading: () => TeamsReading;
   open_teams: () => null;
+  github_reading: () => GithubReading;
+  github_refresh: () => null;
+  github_check_repository: (args: { repository: string }) => GithubAdded;
+  open_github: (args: { url: string }) => null;
+  github_account: () => GithubAccount;
   text_scale: () => number;
   set_text_scale: (args: { scale: number }) => number;
   step_text_scale: (args: { step: TextSizeStep }) => number;

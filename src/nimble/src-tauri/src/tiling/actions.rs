@@ -129,6 +129,7 @@ impl Action {
             "bar-panel network" => BarPanel("network"),
             "bar-panel bluetooth" => BarPanel("bluetooth"),
             "bar-panel teams" => BarPanel("teams"),
+            "bar-panel github" => BarPanel("github"),
             "bar-panel battery" => BarPanel("battery"),
             "bar-panel volume" => BarPanel("volume"),
             "bar-panel clock" => BarPanel("clock"),
@@ -842,6 +843,7 @@ mod tests {
             Some(BarPanel("bluetooth"))
         );
         assert_eq!(Action::parse("bar-panel teams"), Some(BarPanel("teams")));
+        assert_eq!(Action::parse("bar-panel github"), Some(BarPanel("github")));
         assert_eq!(Action::parse("bar-panel other"), None);
     }
 

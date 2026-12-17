@@ -2,7 +2,7 @@
 
 pub(crate) mod accounts;
 mod model;
-mod providers;
+pub(in crate::bar) mod providers;
 mod schedule;
 mod state;
 mod view;

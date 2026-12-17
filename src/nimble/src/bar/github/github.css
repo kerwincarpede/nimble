@@ -1,0 +1,17 @@
+/* .bar-slot sets a 4px gap and 7px sides; Astra spaces the mark and count 6px apart, 10px from each side (9px inside the slot's 1px border). */
+.bar-github.bar-slot { gap: 6px; padding-inline: 9px; }
+.bar-github-symbol { position: relative; display: flex; align-items: center; justify-content: center; color: var(--bar-ink); }
+.bar-github-mark { flex: none; display: block; }
+.bar-github[data-tone="failed"] .bar-github-symbol { color: var(--theme-bad, var(--bad)); }
+.bar-github[data-tone="running"] .bar-github-symbol { color: var(--theme-warn, var(--warn)); }
+.bar-github-badge { position: absolute; bottom: -4px; right: -4px; display: flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; color: var(--bar-ink); background: var(--glyph-surface, var(--theme-surface, #000)); }
+.bar-github-badge svg { display: block; }
+.bar-github-count { font: 560 13pt/1.1 var(--bar-ui); font-variant-numeric: tabular-nums; color: var(--bar-ink); }
+.bar-preset[data-skin] .bar-github-count { font-family: var(--theme-font, var(--bar-ui)); }
+/* Halo draws every other capsule as a bare 30 pt round icon; Astra gives GitHub a filled pill with 10px sides. */
+.workspace-bar.bar-preset[data-skin="halo"] .bar-cap .bar-github.bar-device-widget { border-radius: 99px; background: var(--theme-segment, color-mix(in srgb, var(--bar-ink) 6%, transparent)); padding-inline: 10px; gap: 6px; }
+.bar-rail .bar-github { flex-direction: column; }
+/* Down a rail Astra stacks the count 6px under the mark, 8px from each end (7px inside the slot's 1px border), not a fixed 36px slot. */
+.workspace-bar.bar-preset.bar-rail .bar-cap .bar-github.bar-device-widget { height: auto; padding: 7px 0; gap: 6px; }
+.workspace-bar.bar-preset[data-skin="halo"].bar-rail .bar-cap .bar-github.bar-device-widget { padding: 8px 0; }
+.bar-github:hover .bar-github-symbol { filter: brightness(.91); }

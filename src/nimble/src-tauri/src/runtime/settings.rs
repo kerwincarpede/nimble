@@ -24,6 +24,7 @@ pub struct SharedSettings {
     pub highlight: Option<crate::highlight::HighlightSwitches>,
     pub bar: Option<crate::bar::settings::BarSettings>,
     pub ai_usage: Option<crate::bar::ai_usage::AiUsageSettings>,
+    pub github: Option<crate::bar::github::GithubSettings>,
     pub keyboard: Option<String>,
     #[serde(rename = "workspaceDisplays", alias = "deskDisplays")]
     pub desk_displays: Option<std::collections::BTreeMap<String, String>>,

@@ -32,7 +32,7 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 
 - Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it, and other maximised windows can reach under the bar.
 - The bar hides on a display while an app there is fullscreen.
-- The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, network, Bluetooth, Teams, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
+- The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, network, Bluetooth, Teams, GitHub, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
 - Monolith, Ember and Halo work in every position.
 - The rounded shadows around the bar need a compositor. Without one, the space around them is black.
 - Nimble can't tell whether a display has a camera notch. If yours does, [choose **Notch**](/nimble/themes/#choose-the-notch) to keep the middle of the bar clear.
@@ -85,6 +85,7 @@ Hover over the current Workspace or **+N** to see the overview. Hover anywhere i
 | **Network** | See whether you're on Wi-Fi, wired or offline. The panel gives the connection's name, signal, IP address, and download and upload speeds while it's open. Choose **Open network settings** to change it. [Add it first](#add-network). |
 | **Bluetooth** | See whether Bluetooth is off, on or connected. The panel lists your paired devices, connected ones first, with the batteries they report. Choose **Connect** or **Disconnect** beside a device, or **Open Bluetooth settings**. [Add it first](#add-bluetooth). |
 | **Teams** | See whether Microsoft Teams is running, in a call or has unread items. Choose **Open Teams** to show its window or start it. [Add it first](#add-teams). |
+| **GitHub** | See the builds, pull requests and issues of the repositories you add. Every pip, number and pull request opens its page on github.com. [Add it first](#add-github). |
 | **Battery** | See charge, estimated time left or charging status, and the last 12 hours of charge history. On supported hardware, check maximum capacity, cycle count, condition and temperature. |
 | **Volume** | Drag the slider, mute or unmute, and choose an output in the **Sound** panel when you have more than one. Some outputs set their volume on the device itself. |
 | **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months, and **Today** to come back. Weeks start on Monday. |
@@ -94,7 +95,7 @@ To keep the numbers out of the bar, [hide the percentages](/nimble/themes/#hide-
 
 ### Open a panel with a shortcut
 
-On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Bluetooth**, **Show Teams**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. Turn on window management and make sure the widget is on the active display. Press the key to open its panel and **Esc** to close it.
+On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Bluetooth**, **Show Teams**, **Show GitHub**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. Turn on window management and make sure the widget is on the active display. Press the key to open its panel and **Esc** to close it.
 
 You can also bind the commands in your configuration. For example, under `[tiling.shortcuts.direct]`, add `"Alt+Shift+A" = "bar-panel ai"`.
 
@@ -133,6 +134,20 @@ What you get depends on your system:
 - On macOS, Nimble asks to use Bluetooth when the widget is first shown. If you refuse, the panel says so. You can change your mind in **System Settings → Privacy & Security → Bluetooth**.
 - On Linux, the widget needs BlueZ, the Bluetooth service most distributions include.
 - If a device doesn't connect, the reason shows beside it. Check that it's on and nearby, then try again.
+
+### Add GitHub
+
+The **GitHub** widget starts hidden in every theme. It uses your GitHub CLI sign-in, so install [GitHub CLI](https://cli.github.com/) and run `gh auth login` first. Nimble never saves your token.
+
+1. Open **Themes** and choose **Arrange…** beside **Widgets**.
+2. Choose **GitHub** under **Not shown**, then choose **Configure…** beside it.
+3. Choose **Add repository**, then enter `owner/name` or paste a github.com link. Nimble checks the repository once when you add it.
+
+The mark turns red when the newest commit on a default branch fails its checks, and amber while one runs. The number counts the pull requests that need you: those that ask you for a review directly, and your own whose checks fail, drafts included. Hover over the mark for a short summary of each repository, and choose it for the panel.
+
+Each repository in the panel shows its last ten default branch commits, oldest first, how long the build has been broken and which workflow failed, its open pull requests and drafts, its open issues and those assigned to you. Choose any of them to open its page on github.com.
+
+In **Configure…**, choose how often to check, from every minute to every 30 minutes, starting at 5. Use the arrows to change the order, and **Remove** to stop checking a repository; **Undo** brings it back. Nimble checks only while a bar shows GitHub. If GitHub limits checks, the panel keeps your last results and tries again in 10 to 30 minutes.
 
 ### Add Teams
 
