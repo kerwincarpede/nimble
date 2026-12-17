@@ -216,6 +216,18 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
     }
 }
 
+pub(super) fn place_notice(
+    app: &AppHandle,
+    label: &str,
+    card: super::appbar::NoticeCard,
+) -> Result<(), String> {
+    if x11::available() {
+        x11::place_notice(app, label, card)
+    } else {
+        Ok(())
+    }
+}
+
 pub(super) fn place_parts(
     app: &AppHandle,
     label: &str,

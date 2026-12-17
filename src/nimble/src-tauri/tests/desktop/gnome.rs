@@ -3,7 +3,7 @@ use std::{sync::OnceLock, time::Duration};
 use serde_json::{Value, json};
 
 use crate::{
-    session::{Frame, Image, Nimble, TestWindows, title, wait_until, wait_within},
+    session::{Frame, Image, LONG_NOTICES, Nimble, TestWindows, title, wait_until, wait_within},
     wayland::{self, BAR_ON, Seen, Shell},
 };
 
@@ -63,6 +63,10 @@ pub const CASES: &[(&str, Case)] = &[
     ("GNOME: the bar says when the layout changes", || {
         on_gnome(bar_notice)
     }),
+    (
+        "GNOME: the bar says when cycle-layout changes the layout",
+        || on_gnome(bar_notice_after_cycle_layout),
+    ),
 ];
 
 pub const OLDER_EXTENSION_CASES: &[(&str, Case)] = &[
@@ -425,7 +429,15 @@ fn keys_with(what: &str, title: &str) -> Result<(), String> {
 }
 
 fn start_with_bar(shell: &dyn Shell, count: usize) -> Result<(Nimble, TestWindows), String> {
-    let mut nimble = Nimble::start_managed_with(BAR_ON)?;
+    start_with_bar_settings(shell, BAR_ON, count)
+}
+
+fn start_with_bar_settings(
+    shell: &dyn Shell,
+    settings: &str,
+    count: usize,
+) -> Result<(Nimble, TestWindows), String> {
+    let mut nimble = Nimble::start_managed_with(settings)?;
     label_of(&mut nimble, FIRST_BAR)?;
     let windows = nimble.open_shell_windows(shell, count)?;
     wayland::tiled(shell, &nimble, count)?;
@@ -710,6 +722,24 @@ fn bar_notice(shell: &dyn Shell) -> Result<(), String> {
     wait_within(Duration::from_secs(20), "the notice goes away", || {
         Ok(nimble.request(&notice)?.is_null() && bar_frame(FIRST_BAR)? == Some(row))
     })
+}
+
+fn bar_notice_after_cycle_layout(shell: &dyn Shell) -> Result<(), String> {
+    let (mut nimble, _windows) = start_with_bar_settings(shell, LONG_NOTICES, 2)?;
+    let label = label_of(&mut nimble, FIRST_BAR)?;
+    nimble.cli(&["cycle-layout"])?;
+    wait_until("the bar says the layout is Accordion", || {
+        let said = nimble.request(
+            &json!({ "probe": "barLabel", "label": label, "selector": ".bar-notice[data-open]" }),
+        )?;
+        if said == "Layout: Accordion" {
+            Ok(true)
+        } else {
+            Err(format!("The bar says {said}."))
+        }
+    })?;
+    std::thread::sleep(Duration::from_millis(500));
+    Ok(())
 }
 
 fn bar_asks_for_an_update(shell: &dyn Shell) -> Result<(), String> {

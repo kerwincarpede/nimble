@@ -500,6 +500,8 @@ type ConflictCheck = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
 type Quitter = Box<dyn Fn() + Send + Sync>;
 
+type LayoutAnnouncer = Box<dyn Fn(crate::tiling::LayoutChange) + Send + Sync>;
+
 struct Manager {
     state: Mutex<State>,
     changed: Condvar,
@@ -519,6 +521,7 @@ struct Manager {
     command_log: Option<command_log::Log>,
     remember_choice: Option<ChoiceWriter>,
     conflict_check: ConflictCheck,
+    layout_announcer: LayoutAnnouncer,
     quit: std::sync::OnceLock<Quitter>,
     snapped: Mutex<crate::tiling::snap::Originals>,
     carried: Mutex<std::collections::BTreeSet<crate::tiling::WindowId>>,
@@ -621,6 +624,10 @@ impl Manager {
             command_log: None,
             remember_choice: None,
             conflict_check: Box::new(|| None),
+            layout_announcer: Box::new(|_change| {
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+                crate::bar::announce_layout(_change);
+            }),
             quit: std::sync::OnceLock::new(),
             snapped: Mutex::default(),
             carried: Mutex::default(),
@@ -804,6 +811,13 @@ impl Manager {
     fn bench_command(&self, command: &str, target: Option<&str>) -> Result<(), String> {
         (self.run_bench)(command, target)
     }
+
+    fn announce_layout(&self, change: Option<crate::tiling::LayoutChange>) {
+        if let Some(change) = change {
+            (self.layout_announcer)(change);
+        }
+    }
+
     fn notify_changed(&self) {
         self.changed.notify_all();
         crate::highlight::notify_context_changed();
@@ -917,7 +931,10 @@ impl Manager {
     ) -> Result<(), String> {
         let known = self.known_displays();
         let mut state = self.state.lock().unwrap();
-        if !state.tiling() || state.workspace_edit_pending {
+        if state.workspace_edit_pending && state.ownership() == "manager" && !state.paused {
+            return Err(EDIT_PENDING.into());
+        }
+        if !state.tiling() {
             return Err("Turn on and resume window management first.".into());
         }
         let screens = state.screens().to_vec();
@@ -930,9 +947,7 @@ impl Manager {
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_desks(state.desks.view(&screens));
         tiler.change_workspace_mode(&screens, &config, workspace, mode)?;
-        if let Some(change) = tiler.take_layout_change() {
-            crate::bar::announce_layout(change);
-        }
+        let change = tiler.take_layout_change();
         state.tiled = tiler.tiled();
         if let Err(error) =
             tiler.save_restart(&screens, state.desks.view(&screens), state.desks.focus().0)
@@ -940,6 +955,8 @@ impl Manager {
             eprintln!("Could not save the Workspace layout: {error}");
         }
         state.revision += 1;
+        drop((tiler, state));
+        self.announce_layout(change);
         self.notify_changed();
         self.wake();
         Ok(())
@@ -2511,6 +2528,7 @@ impl Manager {
             return hooks::Sample::Yielded;
         }
         let mut sample = hooks::Sample::Off;
+        let mut layout_change = None;
         let debounce = self.action_debounce;
         let known = self.known_displays();
         let fallback = || self.last_good_tiling();
@@ -2531,7 +2549,7 @@ impl Manager {
                             *tiling != state.tiling_config || state.tiling_unread
                         })
                     });
-                let (next, changed) = Self::tile_state(
+                let (next, changed, change) = Self::tile_state(
                     state,
                     tiler,
                     config,
@@ -2541,13 +2559,14 @@ impl Manager {
                     debounce,
                 );
                 sample = next;
+                layout_change = change;
                 Self::sample_window_app(state, tiler) || changed || tiling_changed
             };
             self.refresh_with(Some(refresh_tiling), false, tile);
         } else {
             let settings = || settings().inspect(|_| self.mark_tiling_read());
             self.update(|state| {
-                let (next, changed) = Self::tile_state(
+                let (next, changed, change) = Self::tile_state(
                     state,
                     &mut self.tiler.lock().unwrap(),
                     config,
@@ -2557,9 +2576,11 @@ impl Manager {
                     debounce,
                 );
                 sample = next;
+                layout_change = change;
                 changed
             });
         }
+        self.announce_layout(layout_change);
         #[cfg(any(target_os = "macos", test))]
         self.follow_focus();
         self.rehide_after_resume();
@@ -2636,9 +2657,10 @@ impl Manager {
         fallback: impl FnOnce() -> Option<crate::tiling::TilingConfig>,
         known: &[crate::runtime::known_displays::KnownDisplay],
         action_debounce: std::time::Duration,
-    ) -> (hooks::Sample, bool) {
+    ) -> (hooks::Sample, bool, Option<crate::tiling::LayoutChange>) {
         use crate::tiling::Command;
         let mut error = None;
+        let mut layout_change = None;
         if state.ownership() == "manager" {
             let mut apply = |state: &mut State, next: crate::tiling::TilingConfig| {
                 let mut layout = config.clone();
@@ -2738,10 +2760,7 @@ impl Manager {
                         "Could not save the Workspace layout after dropping a window: {error}"
                     );
                 }
-                #[cfg(target_os = "macos")]
-                if let Some(change) = tiler.take_layout_change() {
-                    crate::bar::announce_layout(change);
-                }
+                layout_change = tiler.take_layout_change();
                 let focused = tiler.focused();
                 if restoring && tiler.restart.pending.is_none() {
                     state.desks.acknowledge_focus(focused);
@@ -2800,7 +2819,7 @@ impl Manager {
             std::time::Instant::now(),
             action_debounce,
         );
-        (Self::hook_sample(state, tiler), changed)
+        (Self::hook_sample(state, tiler), changed, layout_change)
     }
 
     fn next_check(&self) -> std::time::Duration {
@@ -2882,11 +2901,10 @@ impl Manager {
             {
                 eprintln!("Could not save the Workspace layout after a shortcut: {error}");
             }
-            #[cfg(target_os = "macos")]
-            if let Some(change) = tiler.take_layout_change() {
-                crate::bar::announce_layout(change);
-            }
+            let change = tiler.take_layout_change();
             state.revision += 1;
+            drop((tiler, state));
+            self.announce_layout(change);
             self.notify_changed();
         }
         result
@@ -11227,6 +11245,185 @@ mod tests {
 
         assert!(revision() > steady);
         assert_eq!(manager.state.lock().unwrap().tiling_config, changed);
+    }
+
+    struct NoticeJourney {
+        manager: Arc<Manager>,
+        notices: Arc<Mutex<Vec<(crate::tiling::LayoutChange, bool)>>>,
+        config: crate::tiling::TilingConfig,
+    }
+
+    impl NoticeJourney {
+        fn start() -> Self {
+            let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+                minimised: None,
+                windows: vec![
+                    observed_win(1, "com.example.Editor", "Editor", 20, 50, 300, 300),
+                    observed_win(2, "com.example.Editor", "Editor", 320, 50, 300, 300),
+                ],
+                hidden_or_protected: Default::default(),
+                focused: Some(1),
+                raised: Vec::new(),
+                closed: Vec::new(),
+                topology: isolated_topology(),
+                stale: Default::default(),
+                unavailable: Default::default(),
+                permission_lost: false,
+                fresh_snapshot: true,
+                refuse_parking: None,
+                written: Vec::new(),
+                scans: 0,
+                away: false,
+                motion: Motion::default(),
+            }));
+            let notices = Arc::new(Mutex::new(Vec::new()));
+            let seen = notices.clone();
+            let manager = Arc::new_cyclic(|weak: &std::sync::Weak<Manager>| {
+                let weak = weak.clone();
+                let mut manager = Manager::with_config(
+                    || Observation {
+                        displays: isolated_displays(),
+                        ..observation()
+                    },
+                    || Ok(desks::Config::legacy()),
+                    Box::new(IsolatedFake(desktop)),
+                );
+                manager.layout_announcer = Box::new(move |change| {
+                    let unlocked = weak.upgrade().is_some_and(|manager| {
+                        manager.state.try_lock().is_ok() && manager.tiler.try_lock().is_ok()
+                    });
+                    seen.lock().unwrap().push((change, unlocked));
+                });
+                manager
+            });
+            manager.update(|state| {
+                state.requested = true;
+                true
+            });
+            let mut journey = Self {
+                manager,
+                notices,
+                config: Default::default(),
+            };
+            journey.check(false);
+            journey.check(true);
+            assert_eq!(journey.announced(), []);
+            journey
+        }
+
+        fn check(&mut self, refresh: bool) {
+            let settings = self.config.clone();
+            self.manager
+                .tick(refresh, &mut self.config, move || Ok(settings));
+        }
+
+        fn announced(&self) -> Vec<(crate::tiling::tree::Mode, crate::tiling::tree::Mode)> {
+            let notices = std::mem::take(&mut *self.notices.lock().unwrap());
+            assert!(
+                notices.iter().all(|(_, unlocked)| *unlocked),
+                "a notice went out while the manager held a lock"
+            );
+            notices
+                .into_iter()
+                .map(|(change, _)| (change.previous, change.layout))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn a_layout_shortcut_announces_the_change_once_without_holding_a_lock() {
+        use crate::tiling::tree::Mode;
+
+        let mut journey = NoticeJourney::start();
+        journey
+            .manager
+            .window_action(Action::CycleLayout, &journey.config)
+            .unwrap();
+        assert_eq!(journey.announced(), [(Mode::Tiles, Mode::Accordion)]);
+        journey
+            .manager
+            .window_action(Action::SetLayout(Mode::Tiles), &journey.config)
+            .unwrap();
+        assert_eq!(journey.announced(), [(Mode::Accordion, Mode::Tiles)]);
+        journey
+            .manager
+            .window_action(Action::SetLayout(Mode::Tiles), &journey.config)
+            .unwrap();
+        journey.check(false);
+        journey.check(true);
+        assert_eq!(journey.announced(), []);
+    }
+
+    #[test]
+    fn a_layout_change_found_by_a_check_is_announced_once_without_holding_a_lock() {
+        use crate::tiling::tree::Mode;
+
+        let mut journey = NoticeJourney::start();
+        let displays = crate::tiling::screens(&isolated_displays());
+        for (refresh, previous, layout) in [
+            (false, Mode::Tiles, Mode::Accordion),
+            (true, Mode::Accordion, Mode::Tiles),
+        ] {
+            journey
+                .manager
+                .tiler
+                .lock()
+                .unwrap()
+                .change_workspace_mode(&displays, &journey.config, "1", Some(layout))
+                .unwrap();
+            journey.check(refresh);
+            assert_eq!(journey.announced(), [(previous, layout)]);
+            journey.check(refresh);
+            assert_eq!(journey.announced(), []);
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn a_layout_chosen_in_the_bar_is_announced_once_without_holding_a_lock() {
+        use crate::tiling::tree::Mode;
+
+        let mut journey = NoticeJourney::start();
+        journey
+            .manager
+            .set_bar_workspace_layout("1", Some(Mode::Accordion))
+            .unwrap();
+        assert_eq!(journey.announced(), [(Mode::Tiles, Mode::Accordion)]);
+        journey.check(false);
+        assert_eq!(journey.announced(), []);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn the_bar_says_why_a_layout_cannot_change() {
+        use crate::tiling::tree::Mode;
+
+        let journey = NoticeJourney::start();
+        let refusal = |change: fn(&mut State)| {
+            journey.manager.update(|state| {
+                state.requested = true;
+                state.paused = false;
+                state.workspace_edit_pending = true;
+                change(state);
+                true
+            });
+            journey
+                .manager
+                .set_bar_workspace_layout("1", Some(Mode::Accordion))
+                .unwrap_err()
+        };
+        let off = "Turn on and resume window management first.";
+        assert_eq!(refusal(|_| {}), EDIT_PENDING);
+        assert_eq!(refusal(|state| state.paused = true), off);
+        assert_eq!(refusal(|state| state.requested = false), off);
+        assert_eq!(
+            refusal(|state| {
+                state.workspace_edit_pending = false;
+                state.paused = true;
+            }),
+            off
+        );
+        assert_eq!(journey.announced(), []);
     }
 
     #[test]

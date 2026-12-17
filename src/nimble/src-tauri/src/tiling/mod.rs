@@ -120,11 +120,14 @@ impl TrackedApp {
         }
     }
 
-    fn describes(&self, window: &Observed) -> bool {
+    fn owns(&self, window: &Observed) -> bool {
         self.bundle_id == window.bundle_id
             && self.app_ids == window.app_ids
             && self.name == window.app_name
-            && self.traits == window.traits
+    }
+
+    fn describes(&self, window: &Observed) -> bool {
+        self.owns(window) && self.traits == window.traits
     }
 
     fn app(&self) -> AppRef<'_> {
@@ -153,7 +156,30 @@ pub struct DeskView {
     pub display_layouts: BTreeMap<String, BTreeMap<String, zones::ZoneSettings>>,
 }
 
+fn rename_key<T>(records: &mut BTreeMap<String, T>, old: &str, new: &str) {
+    if let Some(record) = records.remove(old) {
+        records.insert(new.to_owned(), record);
+    }
+}
+
+fn rename_values<'a>(names: impl IntoIterator<Item = &'a mut String>, old: &str, new: &str) {
+    for name in names {
+        if name == old {
+            new.clone_into(name);
+        }
+    }
+}
+
 impl DeskView {
+    fn rename(&mut self, old: &str, new: &str) {
+        rename_values(self.members.values_mut(), old, new);
+        rename_values(self.selected.values_mut(), old, new);
+        rename_key(&mut self.displays, old, new);
+        rename_key(&mut self.layouts, old, new);
+        rename_key(&mut self.zone_layouts, old, new);
+        rename_key(&mut self.display_layouts, old, new);
+    }
+
     fn is_desk(&self, key: &str) -> bool {
         self.displays.contains_key(key)
     }
@@ -233,7 +259,6 @@ const DROP_LIFE: std::time::Duration = std::time::Duration::from_secs(3);
 const DROP_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct LayoutChange {
     pub display: String,
     pub previous: tree::Mode,
@@ -241,7 +266,7 @@ pub(crate) struct LayoutChange {
     pub zone_layout_name: Option<String>,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Engine {
     trees: BTreeMap<String, Container>,
     /// The layout each tree's display had when it was last checked, so a move to a display with another layout re-modes the tree.
@@ -267,6 +292,7 @@ pub struct Engine {
     focus: Option<WindowId>,
     focus_display: Option<String>,
     seen: BTreeSet<WindowId>,
+    reused: BTreeSet<WindowId>,
     tree_focus: BTreeMap<String, WindowId>,
     desks: DeskView,
     reassigned: BTreeMap<WindowId, String>,
@@ -297,6 +323,7 @@ pub struct Engine {
     away: BTreeMap<String, (Container, Option<WindowId>)>,
 }
 
+#[derive(Debug)]
 struct Drop {
     id: WindowId,
     point: (i32, i32),
@@ -369,16 +396,18 @@ fn note(
     apps: &mut BTreeMap<WindowId, Arc<TrackedApp>>,
     shared: &mut Vec<Arc<TrackedApp>>,
     window: &Observed,
-) -> Arc<TrackedApp> {
+) -> (Arc<TrackedApp>, bool) {
     originals.entry(window.id).or_insert(window.frame);
     match apps.entry(window.id) {
         Entry::Occupied(mut held) => {
+            let mut changed_app = false;
             if !held.get().describes(window) {
+                changed_app = !held.get().owns(window);
                 held.insert(record(shared, window));
             }
-            held.get().clone()
+            (held.get().clone(), changed_app)
         }
-        Entry::Vacant(free) => free.insert(record(shared, window)).clone(),
+        Entry::Vacant(free) => (free.insert(record(shared, window)).clone(), false),
     }
 }
 
@@ -437,13 +466,22 @@ impl Engine {
     }
 
     fn note(&mut self, window: &Observed) {
-        let app = note(&mut self.originals, &mut self.apps, &mut Vec::new(), window);
+        let (app, changed_app) = note(&mut self.originals, &mut self.apps, &mut Vec::new(), window);
         if let Some(tracked) = self.windows.get_mut(&window.id) {
             tracked.app = Some(app);
+        } else if changed_app {
+            self.start_over(window, app);
+            self.reused.insert(window.id);
         }
     }
 
-    fn release_window(&mut self, screens: &[Screen], id: WindowId) -> Option<Arc<str>> {
+    fn start_over(&mut self, window: &Observed, app: Arc<TrackedApp>) {
+        self.forget_saved(window.id);
+        self.originals.insert(window.id, window.frame);
+        self.apps.insert(window.id, app);
+    }
+
+    fn forget_saved(&mut self, id: WindowId) {
         self.originals.remove(&id);
         self.apps.remove(&id);
         self.floating_frames.remove(&id);
@@ -451,12 +489,29 @@ impl Engine {
         self.float_overrides.remove(&id);
         self.zone_floats.remove(&id);
         self.zone_float_origins.remove(&id);
-        self.reassigned.remove(&id);
-        self.desks.members.remove(&id);
         self.fullscreen.retain(|_, window| *window != id);
         self.minimums.remove(&id);
         self.float_slots.remove(&id);
         self.minimised.slots.remove(&id);
+    }
+
+    fn forget_places(&mut self, screens: &[Screen], id: WindowId) {
+        let mut away = std::mem::take(&mut self.away);
+        for (key, (tree, _)) in &mut away {
+            tree.remove(id, self.orientation(screens, key));
+        }
+        self.away = away;
+        let mut minimised = std::mem::take(&mut self.minimised);
+        for (key, tree) in minimised.layouts_mut() {
+            tree.remove(id, self.orientation(screens, key));
+        }
+        self.minimised = minimised;
+    }
+
+    fn release_window(&mut self, screens: &[Screen], id: WindowId) -> Option<Arc<str>> {
+        self.forget_saved(id);
+        self.reassigned.remove(&id);
+        self.desks.members.remove(&id);
         if let Some(Tracked {
             tree: Some(key), ..
         }) = self.windows.remove(&id)
@@ -466,6 +521,43 @@ impl Engine {
             return Some(key);
         }
         None
+    }
+
+    fn rename_desk(&mut self, old: &str, new: &str) {
+        rename_key(&mut self.workspace_modes, old, new);
+        rename_key(&mut self.trees, old, new);
+        rename_key(&mut self.areas, old, new);
+        rename_key(&mut self.zone_assignments, old, new);
+        rename_key(&mut self.tree_focus, old, new);
+        rename_key(&mut self.tree_layouts, old, new);
+        rename_key(&mut self.active_zones, old, new);
+        rename_key(&mut self.fullscreen, old, new);
+        rename_key(&mut self.away, old, new);
+        rename_values(self.zone_float_origins.values_mut(), old, new);
+        rename_values(self.reassigned.values_mut(), old, new);
+        rename_values(
+            self.float_slots.values_mut().map(|slot| &mut slot.tree),
+            old,
+            new,
+        );
+        if let Some(Drop {
+            gesture: placement::Gesture::Place(target),
+            ..
+        }) = &mut self.dropped
+        {
+            rename_values([&mut target.workspace], old, new);
+        }
+        self.desks.rename(old, new);
+        self.minimised.rename(old, new);
+        self.strips.rename(old, new);
+        let renamed: Arc<str> = new.into();
+        for tracked in self.windows.values_mut() {
+            for field in [&mut tracked.tree, &mut tracked.member] {
+                if field.as_deref() == Some(old) {
+                    *field = Some(renamed.clone());
+                }
+            }
+        }
     }
 
     fn orientation(&self, screens: &[Screen], key: &str) -> Orientation {
@@ -900,6 +992,11 @@ impl Engine {
         self.workspace_modes.retain(|key, _| {
             self.desks.is_desk(key) || screens.iter().any(|screen| screen.id == *key)
         });
+        self.fullscreen.retain(|key, _| {
+            self.desks.is_desk(key)
+                || (screens.iter().any(|screen| screen.id == *key)
+                    && !self.desks.selected.contains_key(key))
+        });
         dirty.extend(self.relayout(screens, config).into_iter().map(Arc::from));
         self.notice_displays(screens);
         self.release_zone_floats_left_behind(screens, config);
@@ -989,7 +1086,7 @@ impl Engine {
             let app = window.app();
             let here = screen_for(screens, window.frame).id.as_str();
             let overlay = rules::names_overlay(&self.overlay, app);
-            let slot = self.windows.entry(id);
+            let mut slot = self.windows.entry(id);
             let noted = match &slot {
                 Entry::Occupied(held) => held
                     .get()
@@ -1013,8 +1110,23 @@ impl Engine {
             if !known {
                 self.seen.insert(id);
             }
-            let noted =
-                (!noted).then(|| note(&mut self.originals, &mut self.apps, &mut shared, window));
+            let mut reused = !self.reused.is_empty() && self.reused.remove(&id);
+            let noted = if noted {
+                None
+            } else {
+                let (app, changed_app) =
+                    note(&mut self.originals, &mut self.apps, &mut shared, window);
+                if changed_app && matches!(slot, Entry::Vacant(_)) {
+                    self.start_over(window, app.clone());
+                    reused = true;
+                    slot = self.windows.entry(id);
+                }
+                Some(app)
+            };
+            if reused {
+                self.forget_places(screens, id);
+                slot = self.windows.entry(id);
+            }
             let floating = overlay
                 || self
                     .float_overrides
@@ -1160,6 +1272,10 @@ impl Engine {
                 );
                 if beside {
                     tracked.tree = Some(key.clone());
+                    dirty.insert(key);
+                } else if reused && self.away.contains_key(&*key) {
+                    tracked.tree = Some(key.clone());
+                    merges.push((None, id, key.clone()));
                     dirty.insert(key);
                 } else {
                     match joins.iter_mut().find(|(tree, _)| *tree == key) {
@@ -2430,7 +2546,6 @@ impl Tiler {
         std::mem::take(&mut self.engine.zone_placement_changed)
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn take_layout_change(&mut self) -> Option<LayoutChange> {
         self.engine.layout_change.take()
     }
@@ -2740,41 +2855,9 @@ impl Tiler {
     }
 
     pub(crate) fn rename_desk(&mut self, old: &str, new: &str) {
-        if old == new {
-            return;
-        }
-        let engine = &mut self.engine;
-        if let Some(mode) = engine.workspace_modes.remove(old) {
-            engine.workspace_modes.insert(new.into(), mode);
-        }
-        if let Some(tree) = engine.trees.remove(old) {
-            engine.trees.insert(new.into(), tree);
-        }
-        if let Some(area) = engine.areas.remove(old) {
-            engine.areas.insert(new.into(), area);
-        }
-        if let Some(assigned) = engine.zone_assignments.remove(old) {
-            engine.zone_assignments.insert(new.into(), assigned);
-        }
-        if let Some(focus) = engine.tree_focus.remove(old) {
-            engine.tree_focus.insert(new.into(), focus);
-        }
-        if let Some(layout) = engine.tree_layouts.remove(old) {
-            engine.tree_layouts.insert(new.into(), layout);
-        }
-        if let Some(active) = engine.active_zones.remove(old) {
-            engine.active_zones.insert(new.into(), active);
-        }
-        if let Some(window) = engine.fullscreen.remove(old) {
-            engine.fullscreen.insert(new.into(), window);
-        }
-        engine.strips.rename(old, new);
-        for tracked in engine.windows.values_mut() {
-            for field in [&mut tracked.tree, &mut tracked.member] {
-                if field.as_deref() == Some(old) {
-                    *field = Some(new.into());
-                }
-            }
+        if old != new {
+            self.engine.rename_desk(old, new);
+            self.restart.rename(old, new);
         }
     }
 
@@ -3621,7 +3704,13 @@ impl Tiler {
         }
         self.engine.focus = Some(id);
         self.apply_action_layout(screens, &observed, config);
-        let tree = self.engine.windows[&id].tree.clone();
+        let tree = self
+            .engine
+            .windows
+            .get(&id)
+            .ok_or("Focus a tiled window first.")?
+            .tree
+            .clone();
         if action == Float {
             self.engine.zone_floats.remove(&id);
             let want_float = tree.is_some();
@@ -4972,6 +5061,7 @@ mod tests {
         refuse_focus: bool,
         unmanaged_in_front: bool,
         pointer: Option<(i32, i32)>,
+        button: bool,
     }
 
     struct NavigationDesktop(Arc<Mutex<Navigation>>);
@@ -5015,6 +5105,9 @@ mod tests {
         }
         fn pointer(&self) -> Option<(i32, i32)> {
             self.0.lock().unwrap().pointer
+        }
+        fn button_down(&self) -> bool {
+            self.0.lock().unwrap().button
         }
     }
 
@@ -5156,6 +5249,7 @@ mod tests {
             refuse_focus: false,
             unmanaged_in_front: false,
             pointer: None,
+            button: false,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &config);
@@ -5193,6 +5287,7 @@ mod tests {
             refuse_focus: false,
             unmanaged_in_front: false,
             pointer: None,
+            button: false,
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &accordion);
@@ -8700,6 +8795,362 @@ mod tests {
         scenario.step();
         let (_, frames) = scenario.step();
         assert!(frames[&1].x > frames[&2].x && frames[&1].x > frames[&3].x);
+    }
+
+    #[test]
+    fn a_shortcut_on_a_new_window_the_mouse_holds_is_refused_until_it_is_let_go() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        {
+            let mut state = state.lock().unwrap();
+            state
+                .windows
+                .push(window(4, "Browser", rect(500, 100, 300, 300)));
+            state.focused = 4;
+            state.button = true;
+        }
+        let tick = Command::Tick { active: true };
+        tiler.run(tick, &screens, &config).unwrap();
+        for action in [
+            Action::Float,
+            Action::Fullscreen,
+            Action::Move(Direction::Left),
+            Action::Focus(Direction::Left),
+            Action::Next,
+            Action::Grow,
+            Action::Balance,
+            Action::CloseOthers,
+        ] {
+            assert_eq!(
+                tiler.action(action, &screens, &config),
+                Err("Focus a tiled window first.".into()),
+                "{action:?}"
+            );
+        }
+        state.lock().unwrap().button = false;
+        tiler.run(tick, &screens, &config).unwrap();
+        assert_eq!(
+            tiler.action(Action::Move(Direction::Left), &screens, &config),
+            Ok(())
+        );
+        assert_eq!(tiler.engine.trees["A"].windows(), vec![1, 2, 4, 3]);
+    }
+
+    fn uneven_workspace() -> (Scenario, BTreeMap<WindowId, Rect>) {
+        use actions::Action;
+        let area = rect(0, 0, 1200, 600);
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", area, true)],
+            (1..=3)
+                .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+                .collect(),
+            no_gaps(),
+        );
+        scenario.engine.desks = desks(
+            &[(1, "Code"), (2, "Code"), (3, "Code")],
+            &[("Code", "A")],
+            &[("A", "Code")],
+        );
+        scenario.step();
+        scenario
+            .engine
+            .trees
+            .get_mut("Code")
+            .unwrap()
+            .edit(Action::Grow, 2, area, tree::InnerGaps::all(0), 0)
+            .unwrap();
+        scenario.engine.invalidate();
+        for _ in 0..2 {
+            scenario.step();
+        }
+        let (_, tiles) = scenario.step();
+        assert_ne!(tiles[&1].width, tiles[&2].width);
+        (scenario, tiles)
+    }
+
+    fn rename_workspace(scenario: &mut Scenario) {
+        scenario.engine.rename_desk("Code", "Review");
+        scenario.engine.desks = desks(
+            &[(1, "Review"), (2, "Review"), (3, "Review")],
+            &[("Review", "A")],
+            &[("A", "Review")],
+        );
+    }
+
+    fn assert_tiled_at(scenario: &mut Scenario, tiles: &BTreeMap<WindowId, Rect>) {
+        for _ in 0..3 {
+            scenario.step();
+        }
+        let (moves, frames) = scenario.step();
+        assert!(moves.is_empty(), "{moves:?}");
+        for (id, tile) in tiles {
+            assert!(frames[id].near(*tile, 1), "{id}: {frames:?} not {tiles:?}");
+        }
+    }
+
+    #[test]
+    fn a_floated_window_tiles_back_into_its_place_after_its_workspace_is_renamed() {
+        let (mut scenario, tiles) = uneven_workspace();
+        let slot = scenario.engine.float_slot("Code", 1).unwrap();
+        scenario.engine.float_slots.insert(1, slot);
+        scenario.engine.float_overrides.insert(1, true);
+        scenario.step();
+        rename_workspace(&mut scenario);
+        scenario.step();
+        scenario.engine.float_overrides.remove(&1);
+        assert_tiled_at(&mut scenario, &tiles);
+    }
+
+    #[test]
+    fn a_minimised_window_comes_back_to_its_place_after_its_workspace_is_renamed() {
+        let (mut scenario, tiles) = uneven_workspace();
+        scenario.engine.alive = [1, 2, 3].into();
+        let minimised = scenario.windows.remove(1);
+        for _ in 0..2 {
+            scenario.step();
+        }
+        rename_workspace(&mut scenario);
+        scenario.step();
+        scenario.windows.push(minimised);
+        assert_tiled_at(&mut scenario, &tiles);
+    }
+
+    #[test]
+    fn windows_that_all_left_come_back_to_their_places_after_their_workspace_is_renamed() {
+        let (mut scenario, tiles) = uneven_workspace();
+        let away = std::mem::take(&mut scenario.windows);
+        scenario.step();
+        rename_workspace(&mut scenario);
+        scenario.step();
+        scenario.windows = away;
+        assert_tiled_at(&mut scenario, &tiles);
+    }
+
+    #[test]
+    fn renaming_a_workspace_leaves_its_old_name_in_no_record() {
+        let name = || "OldName".to_owned();
+        let tree = || Container {
+            children: vec![tree::Child {
+                node: tree::Node::Window(1),
+                weight: 1.0,
+            }],
+            ..Container::default()
+        };
+        let mut tracked = Tracked::new(rect(0, 0, 100, 100));
+        tracked.tree = Some("OldName".into());
+        tracked.member = Some("OldName".into());
+        let mut engine = Engine {
+            trees: [(name(), tree())].into(),
+            tree_layouts: [(name(), tree::Mode::Tiles)].into(),
+            workspace_modes: [(name(), tree::Mode::Tiles)].into(),
+            active_zones: [(name(), zones::preset("halves").unwrap())].into(),
+            zone_assignments: [(name(), [(1, "halves-1".into())].into())].into(),
+            windows: [(1, tracked)].into(),
+            areas: [(
+                name(),
+                ("A".into(), rect(0, 0, 100, 100), InnerGaps::all(0)),
+            )]
+            .into(),
+            zone_float_origins: [(1, name())].into(),
+            fullscreen: [(name(), 1)].into(),
+            float_slots: [(
+                1,
+                FloatSlot {
+                    tree: name(),
+                    anchor: 2,
+                    after: true,
+                    group: strip::Return::Beside,
+                    tiles: None,
+                },
+            )]
+            .into(),
+            tree_focus: [(name(), 1)].into(),
+            desks: DeskView {
+                members: [(1, name())].into(),
+                displays: [(name(), "A".into())].into(),
+                selected: [("A".into(), name())].into(),
+                layouts: [(name(), tree::Mode::Tiles)].into(),
+                zone_layouts: [(name(), "halves".into())].into(),
+                display_layouts: [(name(), BTreeMap::new())].into(),
+            },
+            reassigned: [(1, name())].into(),
+            dropped: Some(Drop {
+                id: 1,
+                point: (0, 0),
+                hit: None,
+                gesture: placement::Gesture::Place(placement::Placement {
+                    workspace: name(),
+                    display: "A".into(),
+                    layout: "halves".into(),
+                    zone: "halves-1".into(),
+                }),
+                at: std::time::Instant::now(),
+            }),
+            minimised: strip::Minimised::holding("OldName", 1, tree()),
+            strips: strip::Strips::holding("OldName", 1, tree()),
+            away: [(name(), (tree(), Some(1)))].into(),
+            ..Engine::default()
+        };
+        let count = |engine: &Engine, name: &str| format!("{engine:?}").matches(name).count();
+        let records = count(&engine, "OldName");
+        assert_eq!(records, 28);
+
+        engine.rename_desk("OldName", "NewName");
+
+        assert_eq!(count(&engine, "OldName"), 0, "{engine:#?}");
+        assert_eq!(count(&engine, "NewName"), records);
+    }
+
+    #[test]
+    fn a_display_that_returns_takes_zone_drops_after_it_left_with_a_fullscreen_window() {
+        let screens = vec![
+            screen("A", "Built-in", rect(0, 0, 1000, 500), true),
+            screen("B", "External", rect(1000, 0, 1000, 500), false),
+        ];
+        let windows = vec![
+            window(1, "Editor", rect(10, 10, 100, 100)),
+            window(2, "Browser", rect(1010, 10, 100, 100)),
+        ];
+        let mut scenario = Scenario::new(screens, windows, no_gaps());
+        scenario.step();
+        scenario.engine.fullscreen.insert("B".into(), 2);
+        scenario.engine.areas.remove("B");
+        scenario.step();
+        scenario.step();
+
+        let external = scenario.screens.pop().unwrap();
+        for _ in 0..2 {
+            scenario.step();
+        }
+        scenario.screens.push(external);
+        for _ in 0..2 {
+            scenario.step();
+        }
+
+        let point = (1100, 100);
+        let target = scenario
+            .engine
+            .targets(1, &scenario.screens, &scenario.config, point)
+            .expect("the returned display takes the drop");
+        scenario.windows[0].frame.x = 1000;
+        let mut drop = scenario
+            .engine
+            .drag_at(1, scenario.windows[0].frame, point, |_| None)
+            .unwrap();
+        drop.gesture = placement::Gesture::Place(target.placement.unwrap());
+        scenario.engine.dropped = Some(drop);
+        let (_, frames) = scenario.step();
+        assert_eq!(scenario.engine.trees["B"].windows(), vec![1]);
+        assert_eq!(frames[&1], target.preview.zones[0].rect);
+    }
+
+    fn reopened(id: WindowId) -> Observed {
+        window(id, "Browser", rect(500, 100, 320, 240))
+    }
+
+    #[test]
+    fn a_different_app_with_a_closed_window_s_id_inherits_neither_its_float_nor_its_frame() {
+        let (mut scenario, _) = three_uneven_tiles();
+        let slot = scenario.engine.float_slot("A", 1).unwrap();
+        scenario.engine.float_slots.insert(1, slot);
+        scenario.engine.float_overrides.insert(1, true);
+        scenario.step();
+        scenario.windows.remove(0);
+        scenario.step();
+
+        scenario.windows.push(reopened(1));
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![2, 3, 1]);
+        assert!(scenario.engine.restore().contains(&Move {
+            id: 1,
+            frame: reopened(1).frame,
+        }));
+    }
+
+    #[test]
+    fn a_floated_window_whose_traits_change_while_hidden_still_floats_when_it_returns() {
+        let (mut scenario, _) = three_uneven_tiles();
+        scenario.engine.float_overrides.insert(1, true);
+        scenario.step();
+        let mut hidden = scenario.windows.remove(0);
+        scenario.step();
+        hidden.traits.title = "Another title".into();
+        let frame = hidden.frame;
+        scenario.windows.push(hidden);
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![2, 3]);
+        assert_eq!(scenario.step().1[&1], frame);
+        assert!(scenario.engine.restore().contains(&Move {
+            id: 1,
+            frame: rect(10, 10, 300, 300),
+        }));
+    }
+
+    #[test]
+    fn a_different_app_with_a_minimised_window_s_id_joins_at_the_end() {
+        let (mut scenario, _) = three_uneven_tiles();
+        scenario.engine.alive = [1, 2, 3].into();
+        scenario.windows.remove(0);
+        for _ in 0..2 {
+            scenario.step();
+        }
+        scenario.windows.push(reopened(1));
+        for _ in 0..3 {
+            scenario.step();
+        }
+
+        assert_eq!(scenario.engine.trees["A"].windows(), vec![2, 3, 1]);
+    }
+
+    #[test]
+    fn a_different_app_with_a_minimised_window_s_id_leaves_the_place_of_another_one_alone() {
+        for noted_first in [false, true] {
+            let (mut scenario, _) = three_uneven_tiles();
+            scenario.engine.alive = [1, 2, 3].into();
+            scenario.windows.remove(0);
+            scenario.step();
+            let minimised = scenario.windows.remove(0);
+            scenario.step();
+            if noted_first {
+                scenario.engine.remember(&reopened(1));
+            }
+            scenario.windows.push(reopened(1));
+            scenario.step();
+            scenario.windows.push(minimised);
+            for _ in 0..3 {
+                scenario.step();
+            }
+
+            let order = scenario.engine.trees["A"].windows();
+            assert_eq!(order, vec![2, 3, 1], "noted first: {noted_first}");
+        }
+    }
+
+    #[test]
+    fn a_different_app_with_an_away_window_s_id_joins_after_the_windows_that_came_back() {
+        for noted_first in [false, true] {
+            let mut scenario = arranged_four();
+            let mut away = std::mem::take(&mut scenario.windows);
+            scenario.step();
+            away[0] = reopened(1);
+            if noted_first {
+                scenario.engine.remember(&away[0]);
+            }
+            scenario.windows = away;
+            for _ in 0..3 {
+                scenario.step();
+            }
+
+            let order = scenario.engine.trees["A"].windows();
+            assert_eq!(order, vec![3, 2, 4, 1], "noted first: {noted_first}");
+        }
     }
 
     #[test]

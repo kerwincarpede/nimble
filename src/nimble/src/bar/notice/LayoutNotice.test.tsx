@@ -37,7 +37,10 @@ describe("layout notice", () => {
     mockWindows("bar-local");
     vi.useFakeTimers();
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it("shows the new layout, stays for the chosen time, then folds away", async () => {
     const bar = await openBar();
@@ -70,6 +73,27 @@ describe("layout notice", () => {
     expect(notice()).toHaveAccessibleName("Layout: Accordion");
     expect(notice()).toHaveAttribute("data-open");
     expect(calls.filter(({ cmd }) => cmd === "bar_notice_expand").map(({ payload }) => payload)).toEqual([{ expanded: true }]);
+  });
+
+  it("tells its window where the card is drawn, and again when the window grows", async () => {
+    let bottom = 70;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return this.matches(".bar-notice-skin") ? new DOMRect(600, 0, 200, bottom) : new DOMRect();
+    });
+    const calls = mockCommands({ bar_state: () => state(), bar_notice_expand: () => null, bar_notice_place: () => null });
+    const places = () => calls.filter(({ cmd }) => cmd === "bar_notice_place").map(({ payload }) => payload);
+    render(<BarWindow />);
+    await pass(0);
+    expect(places()).toEqual([]);
+    await change();
+    expect(places()).toEqual([{ card: [600, 0, 800, 70] }]);
+    bottom = 90;
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(places()).toEqual([{ card: [600, 0, 800, 70] }, { card: [600, 0, 800, 90] }]);
+    await pass(1500);
+    await pass(300);
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(places()).toHaveLength(2);
   });
 
   it("announces the new layout through a live region that is already on the bar", async () => {

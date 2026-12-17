@@ -720,6 +720,9 @@ pub const WORKSPACES: &str = "version = 1\ninner = 8\nouter = 8\nlayout = \"tile
 const BAR_ON: &str = "\n[bar]\nenabled = true\n\n[bar.theme]\nid = \"monolith\"\n";
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+pub const LONG_NOTICES: &str = "\n[bar]\nenabled = true\nlayoutNotice = { enabled = true, style = \"drop\", stayMs = 5000 }\n\n[bar.theme]\nid = \"monolith\"\n";
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const FLOATING_BAR: &str = "[bar.theme]\nid = \"monolith\"\n";
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -748,6 +751,15 @@ impl Nimble {
     /// Starts Nimble managing two Workspaces with the Workspace bar on.
     pub fn start_managed_with_bar() -> Result<Self, String> {
         Self::managed(BAR_ON, WORKSPACES, false, &[])
+    }
+
+    pub fn start_managed_with_layout_shortcut() -> Result<Self, String> {
+        Self::managed(
+            LONG_NOTICES,
+            &format!("{WORKSPACES}\n[shortcuts.direct]\n\"Control+Alt+L\" = \"cycle-layout\"\n"),
+            false,
+            &[],
+        )
     }
 
     /// Starts Nimble managing two Workspaces with the bar on and `more`

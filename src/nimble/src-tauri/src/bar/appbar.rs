@@ -188,6 +188,23 @@ pub(super) fn part_hits(
     drawn.chain(rects).collect()
 }
 
+pub(super) type NoticeCard = (f64, f64, f64, f64);
+
+pub(super) fn notice_area(
+    (left, top, right, bottom): NoticeCard,
+    window: ScreenRect,
+    scale: f64,
+) -> ScreenRect {
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |value: f64, room: i32| (value * scale).round().clamp(0.0, f64::from(room)) as i32;
+    ScreenRect {
+        left: px(left, window.width()),
+        top: px(top, window.height()),
+        right: px(right, window.width()),
+        bottom: px(bottom, window.height()),
+    }
+}
+
 pub(super) fn island_hits(
     layout: Layout,
     window: ScreenRect,
@@ -1094,6 +1111,29 @@ mod tests {
         assert_eq!(
             hit_rects(Layout::Full, grown, closed, 1.0, None, None, false),
             Some(vec![closed])
+        );
+    }
+
+    #[test]
+    fn a_notice_is_drawn_where_the_page_put_it_and_never_outside_the_window() {
+        let grown = window(0, 186);
+        assert_eq!(
+            notice_area((600.0, 0.0, 800.0, 70.0), grown, 1.5),
+            ScreenRect {
+                left: 900,
+                top: 0,
+                right: 1200,
+                bottom: 105,
+            }
+        );
+        assert_eq!(
+            notice_area((-20.0, 60.0, 5000.0, 400.0), grown, 1.5),
+            ScreenRect {
+                left: 0,
+                top: 90,
+                right: 2560,
+                bottom: 186,
+            }
         );
     }
 

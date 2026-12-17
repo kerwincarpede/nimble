@@ -172,7 +172,15 @@ mod probe {
                 };
                 bar_point(app, text("label")?, text("selector")?)
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            "barNotice" => {
+                let label = value
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .ok_or("Missing label.")?;
+                bar_notice(app, label)
+            }
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             "barLabel" => {
                 let text = |key: &str| {
                     value
@@ -320,7 +328,45 @@ mod probe {
         serde_json::from_str(&result).map_err(|error| error.to_string())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    fn bar_notice(app: &AppHandle, label: &str) -> Result<Value, String> {
+        let bar = app
+            .get_webview_window(label)
+            .ok_or("No Workspace bar window.")?;
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        bar.eval_with_callback(
+            r#"(() => {
+                const card = document.querySelector(".bar-notice[data-open]");
+                if (!card) return null;
+                const skin = card.querySelector(".bar-notice-skin");
+                const place = part => {
+                    const { left, top, right, bottom } = part.getBoundingClientRect();
+                    return [left, top, right, bottom].map(side => Math.round(side * devicePixelRatio));
+                };
+                const pen = document.createElement("canvas").getContext("2d");
+                pen.fillStyle = getComputedStyle(skin).backgroundColor;
+                pen.fillRect(0, 0, 1, 1);
+                const moving = card.getAnimations({ subtree: true }).some(animation => animation.playState === "running");
+                return {
+                    says: card.getAttribute("aria-label"),
+                    moving,
+                    colour: [...pen.getImageData(0, 0, 1, 1).data],
+                    card: place(skin),
+                    word: place(card.querySelector(".bar-notice-label")),
+                };
+            })()"#,
+            move |result| {
+                let _ = send.try_send(result);
+            },
+        )
+        .map_err(|error| error.to_string())?;
+        let result = receive
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .map_err(|error| error.to_string())?;
+        serde_json::from_str(&result).map_err(|error| error.to_string())
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn bar_label(app: &AppHandle, label: &str, selector: &str) -> Result<Value, String> {
         let bar = app
             .get_webview_window(label)
