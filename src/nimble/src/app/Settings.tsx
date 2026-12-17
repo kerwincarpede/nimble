@@ -24,7 +24,7 @@ import { TEXT_SCALE } from "./textSize";
 import { setTheme, showTheme, theme as savedTheme, THEME_EVENT, type Theme } from "./theme";
 import type { TextSize } from "./useTextSize";
 import type { UpdateChannel } from "./updates";
-import { channelName, type Updates } from "./useUpdates";
+import { CHANNEL_LOCKED, channelName, type Updates } from "./useUpdates";
 import "./settings.css";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: IconName }[] = [
@@ -638,7 +638,7 @@ function UpdatesSection({ updates }: { updates: Updates }) {
               size="sm"
               value={channel}
               onChange={switchTo}
-              options={CHANNELS.map((option) => ({ value: option.value, label: channelName(option.value) }))}
+              options={CHANNELS.map((option) => ({ value: option.value, label: channelName(option.value), disabled: installing ? CHANNEL_LOCKED : undefined }))}
             />
           )}
         </div>
@@ -667,7 +667,7 @@ function systemSummary(host: Host): string {
     return "Benches, Leader Cuts, Workspaces, the Workspace bar and window focus all work on macOS.";
   }
   if (platform === "windows") {
-    return "Benches, Leader Cuts, Workspaces and window focus work on Windows. The Workspace bar runs on macOS.";
+    return "Benches, Leader Cuts, Workspaces, the Workspace bar and window focus work on Windows.";
   }
   if (host.wayland) {
     return "Bench launching and shortcut Leader Cuts work on Wayland, and the Workspace bar runs on Sway, Hyprland, KDE, and GNOME with Nimble's extension. Tap, Hold and Hyper leaders need the keyboard helper in Permissions. Window placement, window focus and Workspaces need Sway, KDE Plasma 6, Hyprland with a Lua config, or GNOME with Nimble's extension.";

@@ -12,6 +12,8 @@ import {
 
 export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
+export const CHANNEL_LOCKED = "You can change the channel when the update finishes installing.";
+
 export type CheckState = "checking" | "done" | "failed";
 
 export interface Updates {
@@ -41,6 +43,7 @@ export function useUpdates(): Updates {
   const [dialog, setDialog] = useState(false);
   const latest = useRef(0);
   const busy = useRef(false);
+  const switching = useRef(0);
 
   const settle = useCallback(() => {
     const id = ++latest.current;
@@ -79,7 +82,13 @@ export function useUpdates(): Updates {
   }, [run, settle]);
 
   const setChannel = useCallback(async (next: UpdateChannel) => {
-    await setUpdateChannel(next);
+    if (busy.current) throw CHANNEL_LOCKED;
+    switching.current++;
+    try {
+      await setUpdateChannel(next);
+    } finally {
+      switching.current--;
+    }
     setChannelState(next);
     setAvailable(null);
     await run();
@@ -92,8 +101,10 @@ export function useUpdates(): Updates {
   }, [run]);
 
   const install = useCallback(async () => {
-    if (!available || busy.current) return;
+    if (!available || busy.current || switching.current) return;
     busy.current = true;
+    latest.current++;
+    setState((current) => (current === "checking" ? "done" : current));
     setDialog(true);
     setInstallError(null);
     setInstalling({ downloaded: 0, total: null });
