@@ -60,7 +60,10 @@ use windows::{
 
 use crate::{
     runtime::action::AppId,
-    tiling::{WindowHandle, WindowId},
+    tiling::{
+        WindowHandle, WindowId,
+        win32::{APP_FRAME, CORE_WINDOW, WindowOwner, window_app, window_matches},
+    },
     workspace::apps::{
         self,
         windows::{app_of_pid, process_matches},
@@ -124,19 +127,24 @@ impl Desktop {
         if unsafe { EnumWindows(Some(collect_top), LPARAM(&raw mut windows as isize)) }.is_err() {
             return Vec::new();
         }
+        let _com = ComApartment::enter();
+        let mut buffer = vec![0; 32_768];
         let mut pids = HashSet::new();
+        let mut running: Vec<AppId> = Vec::new();
         for window in windows {
-            let mut pid = 0;
-            unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) };
-            if pid != 0 && pid != std::process::id() && normal_window(window) {
-                pids.insert(pid);
+            let pid = window_pid(window);
+            if pid != 0
+                && pid != std::process::id()
+                && normal_window(window)
+                && (class_name(window) == APP_FRAME || pids.insert(pid))
+            {
+                running.extend(window_app(&mut LiveWindow {
+                    window,
+                    pid,
+                    buffer: &mut buffer,
+                }));
             }
         }
-        let mut buffer = vec![0; 32_768];
-        let running: Vec<AppId> = pids
-            .into_iter()
-            .filter_map(|pid| app_of_pid(pid, &mut buffer))
-            .collect();
         if running.is_empty() {
             return Vec::new();
         }
@@ -181,7 +189,14 @@ impl Desktop {
                     && pid != std::process::id()
                     && leader_window(window)
                     && on_virtual_desktop(window, desktops.as_ref())
-                    && leader_app_matches(window, pid, app, &mut buffer))
+                    && window_matches(
+                        &mut LiveWindow {
+                            window,
+                            pid,
+                            buffer: &mut buffer,
+                        },
+                        app,
+                    ))
                 .then_some(LeaderWindow {
                     id: window.0 as usize as u64,
                     pid,
@@ -568,15 +583,24 @@ impl WindowAccess for Desktop {
         crate::manager::focus_visible_after_bench();
     }
 
-    fn window_identity(&self, (_, pid, _): &Self::Handle, _app: &AppId) -> super::WindowIdentity {
-        let mut buffer = vec![0; 32_768];
+    fn window_identity(
+        &self,
+        (window, pid, _): &Self::Handle,
+        _app: &AppId,
+    ) -> super::WindowIdentity {
+        let _com = ComApartment::enter();
         super::WindowIdentity {
-            app: app_of_pid(*pid, &mut buffer),
+            app: window_app(&mut LiveWindow {
+                window: *window,
+                pid: *pid,
+                buffer: &mut vec![0; 32_768],
+            }),
             ..super::WindowIdentity::default()
         }
     }
 
     fn windows(&self, app: &AppId) -> Result<Vec<Window<Self::Handle>>, String> {
+        let _com = ComApartment::enter();
         let mut query = WindowQuery {
             app,
             windows: Vec::new(),
@@ -638,15 +662,19 @@ fn hidden_by_nimble(window: HWND) -> bool {
 }
 
 fn verify_window(window: HWND, pid: u32, app: &AppId, title: &str) -> Result<(), String> {
-    unsafe {
-        let mut current_pid = 0;
-        GetWindowThreadProcessId(window, Some(&raw mut current_pid));
-        if current_pid != pid
-            || !process_matches(current_pid, app, &mut vec![0; 32_768])
-            || window_title(window) != title
-        {
-            return Err("The window changed before it could be moved.".into());
-        }
+    let _com = ComApartment::enter();
+    if window_pid(window) != pid
+        || !window_matches(
+            &mut LiveWindow {
+                window,
+                pid,
+                buffer: &mut vec![0; 32_768],
+            },
+            app,
+        )
+        || window_title(window) != title
+    {
+        return Err("The window changed before it could be moved.".into());
     }
     Ok(())
 }
@@ -719,10 +747,7 @@ fn fallback_name(app: &AppId) -> String {
 }
 
 fn ignored_class(class: &str) -> bool {
-    matches!(
-        class,
-        "Progman" | "WorkerW" | "Shell_TrayWnd" | APP_FRAME | CORE_WINDOW
-    )
+    matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | CORE_WINDOW)
 }
 
 fn class_name(window: HWND) -> String {
@@ -746,9 +771,6 @@ impl Drop for ComApartment {
         }
     }
 }
-
-const APP_FRAME: &str = "ApplicationFrameWindow";
-const CORE_WINDOW: &str = "Windows.UI.Core.CoreWindow";
 
 fn on_virtual_desktop(window: HWND, desktops: Option<&IVirtualDesktopManager>) -> bool {
     if cloak(window) == 0 {
@@ -774,27 +796,59 @@ pub(in crate::workspace) fn frame_app_id(window: HWND) -> Option<String> {
     }
 }
 
-fn leader_app_matches(window: HWND, pid: u32, app: &AppId, buffer: &mut [u16]) -> bool {
-    if class_name(window) != APP_FRAME {
-        return process_matches(pid, app, buffer);
+struct LiveWindow<'a> {
+    window: HWND,
+    pid: u32,
+    buffer: &'a mut [u16],
+}
+
+impl LiveWindow<'_> {
+    fn content_pids(&self) -> Vec<u32> {
+        let mut children: Vec<HWND> = Vec::new();
+        let _ = unsafe {
+            EnumChildWindows(
+                Some(self.window),
+                Some(collect_top),
+                LPARAM(&raw mut children as isize),
+            )
+        };
+        children
+            .into_iter()
+            .filter(|child| class_name(*child) == CORE_WINDOW)
+            .map(window_pid)
+            .collect()
     }
-    let AppId::Aumid { id } = app else {
-        return false;
-    };
-    if let Some(frame_id) = frame_app_id(window) {
-        return frame_id.eq_ignore_ascii_case(id);
+}
+
+impl WindowOwner for LiveWindow<'_> {
+    fn class(&self) -> String {
+        class_name(self.window)
     }
-    let mut children: Vec<HWND> = Vec::new();
-    let _ = unsafe {
-        EnumChildWindows(
-            Some(window),
-            Some(collect_top),
-            LPARAM(&raw mut children as isize),
-        )
-    };
-    children.into_iter().any(|child| {
-        class_name(child) == CORE_WINDOW && process_matches(window_pid(child), app, buffer)
-    })
+
+    fn frame_id(&self) -> Option<String> {
+        frame_app_id(self.window)
+    }
+
+    fn content_matches(&mut self, app: &AppId) -> bool {
+        self.content_pids()
+            .into_iter()
+            .any(|pid| process_matches(pid, app, self.buffer))
+    }
+
+    fn content_app(&mut self) -> Option<AppId> {
+        self.content_pids()
+            .into_iter()
+            .filter_map(|pid| app_of_pid(pid, self.buffer))
+            .find(|app| matches!(app, AppId::Aumid { .. }))
+    }
+
+    fn process_matches(&mut self, app: &AppId) -> bool {
+        process_matches(self.pid, app, self.buffer)
+    }
+
+    fn process_app(&mut self) -> Option<AppId> {
+        app_of_pid(self.pid, self.buffer)
+    }
 }
 
 fn window_pid(window: HWND) -> u32 {
@@ -880,7 +934,8 @@ fn leader_window(window: HWND) -> bool {
                     && style & WS_EX_NOACTIVATE.0 == 0
                     && GetWindowTextLengthW(window) != 0))
             && style & WS_EX_TOOLWINDOW.0 == 0
-            && (class == APP_FRAME || (!ignored_class(&class) && class != "Shell_SecondaryTrayWnd"))
+            && !ignored_class(&class)
+            && class != "Shell_SecondaryTrayWnd"
     }
 }
 
@@ -925,7 +980,14 @@ unsafe extern "system" fn collect_window(window: HWND, data: LPARAM) -> BOOL {
         if IsWindowVisible(window).as_bool()
             && cloaked == 0
             && pid != std::process::id()
-            && process_matches(pid, query.app, &mut query.buffer)
+            && window_matches(
+                &mut LiveWindow {
+                    window,
+                    pid,
+                    buffer: &mut query.buffer,
+                },
+                query.app,
+            )
             && let Some(frame) = visible_frame(window).or_else(|| outer_frame(window))
         {
             let title = window_title(window);
@@ -958,6 +1020,8 @@ mod tests {
             "Microsoft.WindowsTerminal"
         );
         assert!(ignored_class("Progman"));
+        assert!(ignored_class(CORE_WINDOW));
+        assert!(!ignored_class(APP_FRAME));
         assert!(!ignored_class("Chrome_WidgetWin_1"));
     }
 }

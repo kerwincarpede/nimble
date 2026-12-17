@@ -519,12 +519,8 @@ impl Desktop {
             self.atoms._GTK_APPLICATION_ID,
             self.atoms.UTF8_STRING,
         );
-        if !gtk_id.is_empty() && gtk_id.split(|byte| *byte == 0).next() == Some(id.as_bytes()) {
-            return true;
-        }
-        class.is_some_and(|class| {
-            let values = self.text(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
-            values.split(|byte| *byte == 0).nth(1) == Some(class.as_bytes())
+        matches_bench_identity(id, class, &gtk_id, || {
+            self.text(window, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into())
         })
     }
 
@@ -697,9 +693,7 @@ fn matches_leader_identity(
     gtk_id: &[u8],
     wm_class: &[u8],
 ) -> bool {
-    let mut parts = wm_class.split(|byte| *byte == 0);
-    let instance = parts.next().unwrap_or_default();
-    let window_class = parts.next().unwrap_or_default();
+    let (instance, window_class) = class_parts(wm_class);
     if startup_class.is_some_and(|class| window_class == class.as_bytes()) {
         return true;
     }
@@ -707,14 +701,46 @@ fn matches_leader_identity(
         return entry == id;
     }
     let id = id.as_bytes();
-    match gtk_id
-        .split(|byte| *byte == 0)
-        .next()
-        .filter(|id| !id.is_empty())
-    {
+    match gtk_name(gtk_id) {
         Some(gtk_id) => gtk_id == id,
         None => window_class.eq_ignore_ascii_case(id) || instance.eq_ignore_ascii_case(id),
     }
+}
+
+fn matches_bench_identity(
+    id: &str,
+    startup_class: Option<&str>,
+    gtk_id: &[u8],
+    wm_class: impl FnOnce() -> Vec<u8>,
+) -> bool {
+    let id = id.as_bytes();
+    let gtk_id = gtk_name(gtk_id);
+    if gtk_id == Some(id) {
+        return true;
+    }
+    if gtk_id.is_some() && startup_class.is_none() {
+        return false;
+    }
+    let wm_class = wm_class();
+    let (instance, window_class) = class_parts(&wm_class);
+    startup_class.is_some_and(|class| window_class == class.as_bytes())
+        || (gtk_id.is_none()
+            && (window_class.eq_ignore_ascii_case(id) || instance.eq_ignore_ascii_case(id)))
+}
+
+fn gtk_name(gtk_id: &[u8]) -> Option<&[u8]> {
+    gtk_id
+        .split(|byte| *byte == 0)
+        .next()
+        .filter(|id| !id.is_empty())
+}
+
+fn class_parts(wm_class: &[u8]) -> (&[u8], &[u8]) {
+    let mut parts = wm_class.split(|byte| *byte == 0);
+    (
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+    )
 }
 
 fn belongs_to(window: u32, selected: u32, owner: impl Fn(u32) -> Option<u32>) -> bool {
@@ -925,6 +951,35 @@ mod tests {
         assert!(matches("browser", None, Some("browser")));
         assert!(!matches("web-app", Some("AnotherApp"), Some("browser")));
         assert!(!matches("org.example.Editor", None, Some("browser")));
+    }
+
+    #[test]
+    fn a_bench_matches_either_part_of_the_window_class_without_a_gtk_id() {
+        let matches =
+            |id, wm_class: &[u8]| matches_bench_identity(id, None, b"", || wm_class.to_vec());
+        assert!(matches("firefox", b"Navigator\0Firefox\0"));
+        assert!(matches("Navigator", b"navigator\0Firefox\0"));
+        assert!(!matches("chromium", b"Navigator\0Firefox\0"));
+        assert!(!matches("fire", b"Navigator\0Firefox\0"));
+        assert!(!matches("firefox", b""));
+    }
+
+    #[test]
+    fn a_bench_lets_another_gtk_id_rule_out_the_window_class() {
+        let matches = |id, class, gtk: &[u8]| {
+            matches_bench_identity(id, class, gtk, || b"editor\0AppEditor\0".to_vec())
+        };
+        assert!(!matches("editor", None, b"org.example.Editor\0"));
+        assert!(!matches("appeditor", None, b"org.example.Editor\0"));
+        assert!(!matches("editor", Some("Other"), b"org.example.Editor\0"));
+        assert!(matches("org.example.Editor", None, b"org.example.Editor\0"));
+        assert!(matches(
+            "web-app",
+            Some("AppEditor"),
+            b"org.example.Editor\0"
+        ));
+        assert!(matches("web-app", Some("AppEditor"), b""));
+        assert!(!matches("web-app", Some("appeditor"), b""));
     }
 
     fn editor_rules(class: Option<&str>) -> LeaderRules<'_> {
