@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, createContext, lazy, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { HostContext, type Host } from "../app/platform";
@@ -68,6 +68,44 @@ function DeviceProvider({ enabled = true, children }: { enabled?: boolean; child
   useDeviceSubscription(readings, enabled);
   return <DeviceReadingsContext.Provider value={readings}>{children}</DeviceReadingsContext.Provider>;
 }
+
+const DrawnFace = createContext<ReactNode>(null);
+
+function Face() {
+  return useContext(DrawnFace);
+}
+
+const BarReadings = memo(function BarReadings({ platform, device, system, ai, network, bluetooth, teams, github }: {
+  platform: Host["platform"];
+  device: boolean;
+  system: boolean;
+  ai: boolean;
+  network: boolean;
+  bluetooth: boolean;
+  teams: boolean;
+  github: boolean;
+}) {
+  const host = useMemo<Host>(() => ({ platform, wayland: false }), [platform]);
+  return (
+    <HostContext value={host}>
+      <DeviceProvider enabled={device}>
+        <SystemReadings enabled={system}>
+          <AiUsageReadings enabled={ai}>
+            <NetworkReadings enabled={network}>
+              <BluetoothReadings enabled={bluetooth}>
+                <TeamsReadings enabled={teams}>
+                  <GithubReadings enabled={github}>
+                    <Face />
+                  </GithubReadings>
+                </TeamsReadings>
+              </BluetoothReadings>
+            </NetworkReadings>
+          </AiUsageReadings>
+        </SystemReadings>
+      </DeviceProvider>
+    </HostContext>
+  );
+});
 
 function settled(current: BarState | null, snapshot: BarState): BarState {
   if (!current) return snapshot;
@@ -556,9 +594,6 @@ function Bar() {
   const needsTeams = Boolean(activeState && !activeNotchTab && activeWidgets.includes("teams"));
   const needsGithub = Boolean(activeState && !activeNotchTab && activeWidgets.includes("github"));
 
-  const platform = state?.platform ?? "macos";
-  const host = useMemo<Host>(() => ({ platform, wayland: false }), [platform]);
-
   const detail = activeState && panel && (panel.id !== "overview" || activeState.workspaces.managing) && (
     <Suspense fallback={null}>
       <PanelHost
@@ -579,26 +614,13 @@ function Bar() {
   );
 
   return (
-    <HostContext value={host}>
-      <DeviceProvider enabled={needsDevice}>
-        <SystemReadings enabled={needsSystem}>
-          <AiUsageReadings enabled={needsAi}>
-            <NetworkReadings enabled={needsNetwork}>
-              <BluetoothReadings enabled={needsBluetooth}>
-                <TeamsReadings enabled={needsTeams}>
-                  <GithubReadings enabled={needsGithub}>
-                    {activeState && (
-                      <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
-                        bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
-                        keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
-                    )}
-                  </GithubReadings>
-                </TeamsReadings>
-              </BluetoothReadings>
-            </NetworkReadings>
-          </AiUsageReadings>
-        </SystemReadings>
-      </DeviceProvider>
-    </HostContext>
+    <DrawnFace value={activeState && (
+      <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
+        bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
+        keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
+    )}>
+      <BarReadings platform={state?.platform ?? "macos"} device={needsDevice} system={needsSystem} ai={needsAi} network={needsNetwork}
+        bluetooth={needsBluetooth} teams={needsTeams} github={needsGithub} />
+    </DrawnFace>
   );
 }

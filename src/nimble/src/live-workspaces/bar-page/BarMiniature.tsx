@@ -2,12 +2,10 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } 
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import type { BarPreview } from "../../bar/api";
-import { BarFace } from "../../bar/BarFace";
-import { SampleReadings } from "../../bar/SampleReadings";
-import { sampleBarState } from "../../bar/sampleState";
 import "../../bar/bar.css";
 import "../../bar/themes/styles";
 import { edgeOf, fitCanvas, placeIn, TILE_ASPECT } from "./miniature";
+import { StillBar } from "./StillBar";
 import "./bar-page.css";
 
 const ORIGINS = { top: "50% 0", bottom: "50% 100%", left: "0 50%", right: "100% 50%" } as const;
@@ -23,11 +21,8 @@ const BarWindowPicture = memo(function BarWindowPicture({ bar, magnify, compact 
     "--mini-window-width": `${width}px`,
     ...(magnify !== 1 && { transform: `scale(${magnify})`, transformOrigin: ORIGINS[edge] }),
   } as CSSProperties;
-  return (
-    <div className="bar-mini-window" style={style}>
-      <BarFace still state={sampleBarState(compact || (across && magnify > 1) ? { ...bar.display, narrow: true } : bar.display)} />
-    </div>
-  );
+  const narrow = compact || (across && magnify > 1);
+  return <StillBar display={narrow ? { ...bar.display, narrow: true } : bar.display} className="bar-mini-window" style={style} />;
 });
 
 export function BarMiniature({ size, bars, crop = false, wallpaper = true, magnify = 1 }: {
@@ -72,9 +67,7 @@ export function BarMiniature({ size, bars, crop = false, wallpaper = true, magni
         {notch && <span className="bar-mini-notch" style={{
           width: `${notch.notchWidth}px`, height: `${notch.notchHeight}px`, left: `${(width - notch.notchWidth) / 2 + notch.notchOffset}px`,
         }} />}
-        <SampleReadings>
-          {canvas.bars.map((bar, index) => <BarWindowPicture key={`${index}:${bar.display.layout}`} bar={bar} magnify={magnify} compact={crop} />)}
-        </SampleReadings>
+        {canvas.bars.map((bar, index) => <BarWindowPicture key={`${index}:${bar.display.layout}`} bar={bar} magnify={magnify} compact={crop} />)}
       </div>
     </div>
   );

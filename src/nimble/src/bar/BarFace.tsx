@@ -1,6 +1,6 @@
-import { Fragment, Suspense, lazy, memo, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref } from "react";
+import { Fragment, Suspense, lazy, memo, useMemo, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref } from "react";
 import { Icon } from "../app/icons";
-import type { BarState } from "./api";
+import type { BarDisplay, BarState } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
 import type { BenchNotchState } from "./bench/useBenchNotch";
 import { LayoutAnnouncement, LayoutNoticeCard } from "./notice/LayoutNoticeCard";
@@ -92,6 +92,28 @@ function withCup(shape: { start: string[]; centre: string[]; end: string[] }): [
   return zones;
 }
 
+function dressed(display: BarDisplay) {
+  const preset = presetValues(display.preset);
+  if (display.shape) return { preset, look: barPresetStyle(display.preset, preset), geometry: undefined };
+  const look = presetStyle(display.preset, preset);
+  const rail = display.layout === "rail-left" || display.layout === "rail-right";
+  const notched = !rail && display.notchHeight > 0 && display.notchWidth > 0;
+  const capsuleLayout = display.layout === "capsules" || display.layout === "bottom" || display.layout === "notch-tab";
+  const geometry = {
+    "--bar-height": `${Math.max(capsuleLayout ? capsuleRow(preset, display.notchHeight > 0) : 32, display.notchHeight)}px`,
+    "--notch-height": `${display.notchHeight}px`,
+    "--sleeve-height": `${notched ? display.notchHeight : preset.extH}px`,
+    "--bar-camera-width": `${display.notchWidth}px`,
+    "--bar-camera-offset": `${display.notchOffset}px`,
+    ...(display.windowSides ? {
+      "--cap-side-start": `${display.windowSides.left}px`,
+      "--cap-side-end": `${display.windowSides.right}px`,
+    } : {}),
+    ...look.style,
+  } as CSSProperties;
+  return { preset, look, geometry };
+}
+
 const SteadyWorkspaceButton = memo(function SteadyWorkspaceButton(props: WorkspaceButtonProps) {
   return <WorkspaceButton {...props} />;
 }, (previous, next) => sameSlot(previous.slot, next.slot)
@@ -125,11 +147,10 @@ export function BarFace({
   const { display, workspaces } = state;
   const rail = display.layout === "rail-left" || display.layout === "rail-right";
   const notched = !rail && display.notchHeight > 0 && display.notchWidth > 0;
-  const preset = presetValues(display.preset);
+  const { preset, look, geometry } = useMemo(() => dressed(display), [display]);
   const group = rail && preset.group === "tabs" ? "grouped" : preset.group;
   const notchTab = display.layout === "notch-tab";
   const capsuleLayout = display.layout === "capsules" || display.layout === "bottom" || notchTab;
-  const look = display.shape ? barPresetStyle(display.preset, preset) : presetStyle(display.preset, preset);
   const theme = themeOf(look.data["data-skin"]);
   const glyphs = theme?.capsuleValues === "hover";
   const stateIcons = glyphs || display.showPercentages === false;
@@ -322,18 +343,6 @@ export function BarFace({
     );
   }
 
-  const geometry = {
-    "--bar-height": `${Math.max(capsuleLayout ? capsuleRow(preset, display.notchHeight > 0) : 32, display.notchHeight)}px`,
-    "--notch-height": `${display.notchHeight}px`,
-    "--sleeve-height": `${notched ? display.notchHeight : preset.extH}px`,
-    "--bar-camera-width": `${display.notchWidth}px`,
-    "--bar-camera-offset": `${display.notchOffset}px`,
-    ...(display.windowSides ? {
-      "--cap-side-start": `${display.windowSides.left}px`,
-      "--cap-side-end": `${display.windowSides.right}px`,
-    } : {}),
-    ...look.style,
-  } as CSSProperties;
   const groups = widgetGroups(state.display.widgets);
   const { wsPlace } = preset;
   const workspacesLeft = !workspacesZone(display.widgets)
