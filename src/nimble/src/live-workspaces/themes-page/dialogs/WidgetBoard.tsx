@@ -82,7 +82,7 @@ function WidgetName({ id }: { id: CapsuleId }) {
   return (
     <>
       <span className="wd-icon" aria-hidden="true"><Icon name={CAPSULE_ICON[id]} /></span>
-      <span className="wd-name"><span>{name(id)}</span>{id === "ai" && <small>Uses the network</small>}</span>
+      <span className="wd-name"><span>{name(id)}</span>{(id === "ai" || id === "github") && <small>Uses the network</small>}</span>
     </>
   );
 }
@@ -92,7 +92,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
   capsules: CapsuleId[];
   preview?: ReactNode;
   onArrange: (list: WhatShows[]) => void;
-  onConfigure: () => void;
+  onConfigure: (capsule: "ai" | "github") => void;
 }) {
   const id = useId();
   const board = useRef<HTMLDivElement>(null);
@@ -254,7 +254,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
   };
   const actions = (capsule: CapsuleId) => (
     <span className="wd-acts">
-      {capsule === "ai" && <button type="button" className="btn sm wd-configure" aria-label="Configure AI usage" title="Configure…" onClick={onConfigure}><Icon name="gear" /><span>Configure…</span></button>}
+      {(capsule === "ai" || capsule === "github") && <button type="button" className="btn sm wd-configure" aria-label={`Configure ${name(capsule)}`} title="Configure…" onClick={() => onConfigure(capsule)}><Icon name="gear" /><span>Configure…</span></button>}
       <button type="button" className="icon-btn wd-hide" data-control={`hide-${capsule}`} aria-label={`Hide ${name(capsule)}`} title={`Hide ${name(capsule)}`} onClick={() => show(capsule, false)}><Icon name="x" /></button>
     </span>
   );
@@ -320,7 +320,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
             <button type="button" className="btn sm" data-control={`show-${row.id}`} aria-label={`Show ${name(row.id)}`} onClick={() => show(row.id, true)}>
               <Icon name="plus" />{name(row.id)}
             </button>
-            {row.id === "ai" && <button type="button" className="icon-btn" aria-label="Configure AI usage" title="Configure…" onClick={onConfigure}><Icon name="gear" /></button>}
+            {(row.id === "ai" || row.id === "github") && <button type="button" className="icon-btn" aria-label={`Configure ${name(row.id)}`} title="Configure…" onClick={() => onConfigure(row.id as "ai" | "github")}><Icon name="gear" /></button>}
           </Fragment>)}
           <span>{hidden.length ? "Drag a widget here to hide it." : "Everything is shown. Drag a widget here to hide it."}</span>
         </section>

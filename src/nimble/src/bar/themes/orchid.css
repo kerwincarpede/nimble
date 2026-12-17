@@ -69,6 +69,7 @@
   --orchid-sound: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.8h3L11.5 6v12L7 14.2H4z'/%3E%3Cpath d='M15 9.5a3.8 3.8 0 0 1 0 5M17.8 7a7.4 7.4 0 0 1 0 10'/%3E%3C/svg%3E");
   --orchid-network: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 9.6a12 12 0 0 1 16.4 0M6.9 12.9a7.4 7.4 0 0 1 10.2 0M10 16.1a3 3 0 0 1 4 0'/%3E%3C/svg%3E");
   --orchid-bluetooth: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 7.8 10 8.4-5 4V3.8l5 4-10 8.4'/%3E%3C/svg%3E");
+  --orchid-github: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656'/%3E%3C/svg%3E");
   --orchid-teams: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.8' y='7.2' width='12.8' height='12.8' rx='2.8'/%3E%3Cpath d='M6.6 11.2h5.2M9.2 11.2v5.2M18.8 13.8h2.4v2.6a3.4 3.4 0 0 1-2.4 3.2'/%3E%3Ccircle cx='18.6' cy='9.6' r='2' fill='%23000' stroke='none'/%3E%3C/svg%3E");
   --orchid-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill-rule='evenodd' d='M5.05 1.35a1.1 1.1 0 0 1 1.9 0l4.2 7.5a1.1 1.1 0 0 1-.95 1.65H1.8a1.1 1.1 0 0 1-.95-1.65zM5.4 4h1.2v3.2H5.4zm0 4.1h1.2v1.2H5.4z'/%3E%3C/svg%3E");
   --orchid-hatch: repeating-linear-gradient(135deg, transparent 0 3px, rgb(0 0 0 / 24%) 3px 5px);
@@ -316,6 +317,10 @@
 .bar-preset[data-skin="orchid"] .bar-network .bar-network-icon { color: var(--bar-accent); }
 .bar-preset[data-skin="orchid"] .bar-bluetooth .bar-bluetooth-icon { color: var(--orchid-rose); }
 .bar-preset[data-skin="orchid"] .bar-teams .bar-teams-icon { color: var(--orchid-peach); }
+.bar-preset[data-skin="orchid"] .bar-github:not([data-tone="failed"], [data-tone="running"]) .bar-github-symbol { color: var(--bar-accent); }
+.bar-preset[data-skin="orchid"] .bar-github .bar-github-mark { width: 16px; height: 16px; }
+.bar-preset[data-skin="orchid"] .bar-github-count { font-size: inherit; font-weight: inherit; }
+.workspace-bar.bar-preset[data-skin="orchid"] .bar-cap .bar-github.bar-slot { gap: 5px; padding-inline: 8px; }
 .workspace-bar.bar-preset[data-skin="orchid"] .bar-cap .bar-device-battery[data-power="low"] { font-weight: 700; }
 .bar-preset[data-skin="orchid"] .bar-device-battery[data-power="battery"] .bar-battery-icon { color: var(--theme-ok); }
 .bar-preset[data-skin="orchid"] .bar-device-battery:is([data-power="charging"], [data-power="full"]) .bar-battery-icon { color: var(--theme-ok); }
@@ -511,6 +516,7 @@
 .bar-preset[data-skin="orchid"] .bar-panel[data-panel="network"] { --lead-icon: var(--orchid-network); }
 .bar-preset[data-skin="orchid"] .bar-panel[data-panel="bluetooth"] { --lead-icon: var(--orchid-bluetooth); }
 .bar-preset[data-skin="orchid"] .bar-panel[data-panel="teams"] { --lead-icon: var(--orchid-teams); }
+.bar-preset[data-skin="orchid"] .bar-panel[data-panel="github"] { --lead-icon: var(--orchid-github); }
 
 .bar-preset[data-skin="orchid"] .bar-panel .bar-panel-header:not([data-hidden]) {
   position: relative;
@@ -518,9 +524,20 @@
   min-height: 32px;
   padding-inline-start: 42px;
 }
+.bar-preset[data-skin="orchid"] .bar-github-heading > div { position: relative; display: grid; align-content: center; min-height: 32px; padding-inline-start: 42px; }
+.bar-preset[data-skin="orchid"] .bar-github-heading h2 { font: 600 15px/1.2 "Orchid Display", var(--theme-font); letter-spacing: -.01em; }
+.bar-preset[data-skin="orchid"] .bar-github-heading small { margin-top: 2px; font-size: 12px; }
+.bar-preset[data-skin="orchid"] .bar-github-panel { --gh-radius: 12px; font-family: var(--theme-font); }
+.bar-preset[data-skin="orchid"] .bar-github-summary { font-family: var(--theme-font); }
+.bar-preset[data-skin="orchid"] :is(.bar-github-btn, .bar-github-ticket, .bar-github-panel .bar-github-needs) { border-radius: 99px; }
+.bar-preset[data-skin="orchid"] .bar-github-btn { padding-inline: 12px; border-color: transparent; background: var(--p-fill-2); }
+.bar-preset[data-skin="orchid"] .bar-github-ticket { padding-inline: 8px; background: var(--p-fill-2); }
+.bar-preset[data-skin="orchid"] .bar-github-pip i { border-radius: 3px; }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-panel-header:not([data-hidden])::before,
+.bar-preset[data-skin="orchid"] .bar-github-heading > div::before,
 .bar-preset[data-skin="orchid"] .bar-panel[data-panel="clock"] .bar-device-card-note::before,
 .bar-preset[data-skin="orchid"] .bar-panel .bar-panel-header:not([data-hidden])::after,
+.bar-preset[data-skin="orchid"] .bar-github-heading > div::after,
 .bar-preset[data-skin="orchid"] .bar-panel[data-panel="clock"] .bar-device-card-note::after {
   position: absolute;
   top: calc(50% - 16px);
@@ -532,6 +549,7 @@
   content: "";
 }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-panel-header:not([data-hidden])::after,
+.bar-preset[data-skin="orchid"] .bar-github-heading > div::after,
 .bar-preset[data-skin="orchid"] .bar-panel[data-panel="clock"] .bar-device-card-note::after {
   top: calc(50% - 9px);
   left: 7px;

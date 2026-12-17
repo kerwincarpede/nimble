@@ -1,3 +1,4 @@
+import type { ConfigureId } from "./dialogs/WidgetsDialog";
 import { useState, type ReactNode } from "react";
 import { Switch } from "../../app/controls";
 import { Icon } from "../../app/icons";
@@ -35,13 +36,13 @@ export interface ThemeMapOptions {
   focus: { look: FocusStyle; accent: ThemeAccent } | null;
 }
 
-export default function ThemesPage({ bar, connected, saveStatus, display: start, aiUsage = false, map, away = [] }: {
+export default function ThemesPage({ bar, connected, saveStatus, display: start, configure, map, away = [] }: {
   bar: BarSettings;
   connected: { id: string }[];
   away?: NotConnected[];
   saveStatus: ReactNode;
   display?: string;
-  aiUsage?: boolean;
+  configure?: ConfigureId;
   map: (selected: string | null, options: ThemeMapOptions) => ReactNode;
 }) {
   const host = useHost();
@@ -141,7 +142,7 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
         </div>
         {split && <div className="tp-side">
           <DisplaySection status={status} display={selected} gone={gone} away={away} theme={preset}
-            aiUsage={aiUsage}
+            configure={configure}
             undo={selected && undoOf(`display ${selected.id}`, `change on ${selected.name}`)} onSelect={setChosen} onForget={(forget) => change({ forget })}
             onChange={(request, undo, text, visit) => selected && void make({
               part: `display ${selected.id}`, request: { display: { id: selected.id, ...request } }, undo: { display: { id: selected.id, ...undo } }, text, visit,

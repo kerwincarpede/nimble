@@ -504,7 +504,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       case "workspace": return rows[page.index] ? workspacePage(page.index) : null;
       case "layout": return <LayoutPage {...setupProps} away={away} onOpen={openFromPage} openZones={() => setZoneEditor({ level: DEFAULT_LEVEL })}
         />;
-      case "themes": return <ThemesPage key={page.open ? `${page.open} ${answered}` : page.display ?? ""} bar={bar} connected={status.displays} saveStatus={saveStatus} display={page.display} aiUsage={page.open === "aiUsage"} map={themesMap} away={showAway ? away : []} />;
+      case "themes": return <ThemesPage key={page.open ? `${page.open} ${answered}` : page.display ?? ""} bar={bar} connected={status.displays} saveStatus={saveStatus} display={page.display} configure={page.open === "github" ? "github" : page.open === "aiUsage" ? "ai" : undefined} map={themesMap} away={showAway ? away : []} />;
       case "keys": return <KeysPage {...setupProps} />;
       case "rules": return <AppRulesPage state={rules} platform={platform} overlay={snapshot.overlay} status={status} saveStatus={saveStatus}
         editable={!snapshot.problem} busy={saving} onOverlay={(app) => void save({ kind: "overlay", app })}

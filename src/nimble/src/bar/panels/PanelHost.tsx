@@ -22,11 +22,13 @@ export interface PanelHostProps {
   /** The display's theme, when it has one; the six original themes pass nothing. */
   theme?: ThemeId | null;
   island?: boolean;
+  /** The panel opened on hover and shows its short summary, where it has one. */
+  peek?: boolean;
 }
 
 const keepsFocus = new Set<BarPanelId>(["overview", "volume", "clock", "battery"]);
 
-export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, showHeader, headerEnd, island: grows = false, children }: {
+export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, showHeader, headerEnd, island: grows = false, keepFocus = false, children }: {
   panel: BarPanel;
   layout: BarLayout;
   trigger: HTMLButtonElement | null;
@@ -35,6 +37,8 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
   /** Drawn at the end of the shown header. */
   headerEnd?: ReactNode;
   island?: boolean;
+  /** Leaves focus on the reading, as a summary opened on hover or focus does. */
+  keepFocus?: boolean;
   children: ReactNode;
 }) {
   const [trigger] = useState(openedBy);
@@ -88,7 +92,7 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
     host.style.setProperty("--panel-pivot", `${Math.max(0, Math.min(rail ? height : width, pivot - start))}px`);
   }, [trigger, layout, width, height, inset, lastStart, session, id]);
 
-  const takesFocus = !grows && !keepsFocus.has(panel.id);
+  const takesFocus = !grows && !keepFocus && !keepsFocus.has(panel.id);
   useLayoutEffect(() => {
     const host = element.current;
     const island = islandOf(host);
@@ -257,6 +261,17 @@ const TeamsDetailPanel = lazy(() => import("../teams/TeamsPanel").then(({ TeamsP
   ),
 })));
 
+/** Astra's hover summary card is 320 px wide, narrower than the panel; github-panel.css trims the frame padding to its 13 px. */
+const GITHUB_SUMMARY_WIDTH = 320;
+
+const GithubDetailPanel = lazy(() => import("../github/GithubPanel").then(({ GithubPanel, GithubSummary }) => ({
+  default: ({ panel, layout, trigger, island, peek }: PanelHostProps) => (
+    <PanelFrame panel={peek ? { ...panel, width: Math.min(panel.width, GITHUB_SUMMARY_WIDTH) } : panel} layout={layout} trigger={trigger} island={island} keepFocus={peek} title="GitHub">
+      {peek ? <GithubSummary /> : <GithubPanel />}
+    </PanelFrame>
+  ),
+})));
+
 export function PanelHost(props: PanelHostProps) {
   const { id } = props.panel;
   const content = id === "overview" ? <OverviewPanel {...props} />
@@ -265,6 +280,7 @@ export function PanelHost(props: PanelHostProps) {
     : id === "network" ? <NetworkDetailPanel {...props} />
     : id === "bluetooth" ? <BluetoothDetailPanel {...props} />
     : id === "teams" ? <TeamsDetailPanel {...props} />
+    : id === "github" ? <GithubDetailPanel {...props} />
     : <DeviceDetailPanel {...props} />;
   return <Suspense fallback={null}>{content}</Suspense>;
 }

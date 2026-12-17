@@ -88,7 +88,7 @@ On macOS, Windows and [most Linux desktops](#where-each-part-works), group live 
 
 ### Workspace bar: your computer at a glance
 
-A bar above your windows switches Workspaces and changes layouts. On Linux it runs on X11, on Sway, Hyprland and KDE, and on GNOME 50 and 51 with Nimble's extension. Open a reading for CPU, memory, the network, Bluetooth, Microsoft Teams, battery, sound, the calendar, or, on macOS and Linux, how much Claude, Codex, Copilot and Antigravity you have left.
+A bar above your windows switches Workspaces and changes layouts. On Linux it runs on X11, on Sway, Hyprland and KDE, and on GNOME 50 and 51 with Nimble's extension. Open a reading for CPU, memory, the network, Bluetooth, Microsoft Teams, your GitHub builds and reviews, battery, sound, the calendar, or, on macOS and Linux, how much Claude, Codex, Copilot and Antigravity you have left.
 
 <p align="center">
   <img src="src/nimble-docs/src/shots/panel-cpu.webp" width="260" alt="The CPU panel, showing every core and the busiest apps">

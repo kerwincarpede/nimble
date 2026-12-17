@@ -8,6 +8,7 @@
     "network",
     "bluetooth",
     "teams",
+    "github",
     "battery",
     "volume",
     "clock"
@@ -145,6 +146,10 @@
               {
                 "enabled": false,
                 "id": "teams"
+              },
+              {
+                "enabled": false,
+                "id": "github"
               }
             ]
           },
@@ -291,6 +296,10 @@
                 {
                   "enabled": false,
                   "id": "teams"
+                },
+                {
+                  "enabled": false,
+                  "id": "github"
                 }
               ]
             },
@@ -429,6 +438,10 @@
                 {
                   "enabled": false,
                   "id": "teams"
+                },
+                {
+                  "enabled": false,
+                  "id": "github"
                 }
               ]
             },
@@ -567,6 +580,10 @@
                 {
                   "enabled": false,
                   "id": "teams"
+                },
+                {
+                  "enabled": false,
+                  "id": "github"
                 }
               ]
             },
@@ -799,6 +816,15 @@
           ]
         },
         {
+          "enabled": false,
+          "id": "github",
+          "zone": "end",
+          "zones": [
+            "start",
+            "end"
+          ]
+        },
+        {
           "enabled": true,
           "id": "battery",
           "zone": "end",
@@ -963,6 +989,10 @@
               {
                 "enabled": false,
                 "id": "teams"
+              },
+              {
+                "enabled": false,
+                "id": "github"
               }
             ]
           },
@@ -1110,6 +1140,10 @@
                 {
                   "enabled": false,
                   "id": "teams"
+                },
+                {
+                  "enabled": false,
+                  "id": "github"
                 }
               ]
             },
@@ -1249,6 +1283,10 @@
                 {
                   "enabled": false,
                   "id": "teams"
+                },
+                {
+                  "enabled": false,
+                  "id": "github"
                 }
               ]
             },
@@ -1388,6 +1426,10 @@
                 {
                   "enabled": false,
                   "id": "teams"
+                },
+                {
+                  "enabled": false,
+                  "id": "github"
                 }
               ]
             },
@@ -1621,6 +1663,16 @@
         {
           "enabled": false,
           "id": "teams",
+          "zone": "end",
+          "zones": [
+            "start",
+            "centre",
+            "end"
+          ]
+        },
+        {
+          "enabled": false,
+          "id": "github",
           "zone": "end",
           "zones": [
             "start",

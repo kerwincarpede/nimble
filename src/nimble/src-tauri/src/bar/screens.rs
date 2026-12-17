@@ -286,7 +286,7 @@ pub(super) struct Chosen {
 
 /// Capsules that show a reading, which "Readings on main display only"
 /// leaves out of bars on other displays.
-const READINGS: [&str; 9] = [
+const READINGS: [&str; 10] = [
     "cpu",
     "memory",
     "battery",
@@ -294,6 +294,7 @@ const READINGS: [&str; 9] = [
     "network",
     "bluetooth",
     "teams",
+    "github",
     "ai",
     "aiUsage",
 ];

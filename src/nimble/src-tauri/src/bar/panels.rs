@@ -30,6 +30,7 @@ pub(crate) enum PanelId {
     Network,
     Bluetooth,
     Teams,
+    Github,
 }
 
 impl PanelId {

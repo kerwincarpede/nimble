@@ -32,6 +32,10 @@ The **Network** widget reads your connection, its name, IP address and speeds fr
 
 The **Bluetooth** widget reads your paired devices, their connections and batteries from your computer. It contacts nothing online, never scans for other devices, and reads only while a bar shows it. It connects or disconnects a device only when you choose to. On macOS, Nimble asks to use Bluetooth when the widget is first shown.
 
+## GitHub widget
+
+The **GitHub** widget checks only the repositories you add in **Configure…**, and only while a visible bar shows it. Each check is one request to `https://api.github.com/graphql` for all of them: at the interval you choose, when you open its panel and a check is due, when you choose **Refresh**, and once when you add a repository. After GitHub limits checks, it waits 10 to 30 minutes. It reads your GitHub CLI sign-in with `gh auth token` for each check and never saves the token. Links in its panel open github.com in your browser only when you choose them.
+
 ## Teams widget
 
 The **Teams** widget asks your computer whether Microsoft Teams is running, whether it's using the microphone, and what its badge or window title says about unread items. It contacts nothing, needs no Microsoft sign-in, and reads only while a bar shows it. It never opens the microphone, and it keeps only the number from a window title. **Open Teams** opens the app, which then connects as usual.

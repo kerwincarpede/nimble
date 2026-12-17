@@ -15,6 +15,7 @@ import { AiUsageReadings } from "./ai-usage/AiUsageWidget";
 import { BluetoothReadings } from "./bluetooth/BluetoothWidget";
 import { NetworkReadings } from "./network/NetworkWidget";
 import { TeamsReadings } from "./teams/TeamsWidget";
+import { GithubReadings } from "./github/GithubWidget";
 import { SystemReadings } from "./system/SystemWidget";
 import { keepUnchanged } from "./keepUnchanged";
 import { widgetGroups } from "./widgets";
@@ -46,6 +47,7 @@ function preloadPanel(id: BarPanelId) {
   else if (id === "network") void import("./network/NetworkPanel");
   else if (id === "bluetooth") void import("./bluetooth/BluetoothPanel");
   else if (id === "teams") void import("./teams/TeamsPanel");
+  else if (id === "github") void import("./github/GithubPanel");
   else void import("./device/DevicePanel");
 }
 
@@ -98,6 +100,7 @@ function useSteadyActions(latest: BarActions): BarFaceActions {
     network: (trigger: HTMLButtonElement) => actions.current.togglePanel("network", trigger),
     bluetooth: (trigger: HTMLButtonElement) => actions.current.togglePanel("bluetooth", trigger),
     teams: (trigger: HTMLButtonElement) => actions.current.togglePanel("teams", trigger),
+    github: (trigger: HTMLButtonElement) => actions.current.togglePanel("github", trigger),
     toggleOverview: (trigger: HTMLButtonElement) => actions.current.toggleOverview(trigger),
     switchTo: (name: string) => actions.current.switchTo(name),
     stopAwake: () => actions.current.stopAwake(),
@@ -128,8 +131,22 @@ function Bar() {
   const leaveForHoverRef = useRef(() => {});
   const pointerAtRef = useRef<(x: number, y: number) => void>(() => {});
   const cancelHoverRef = useRef(() => {});
+  const focusRef = useRef<(target: EventTarget | null, entering: boolean) => void>(() => {});
   const openPanel = useRef(panel);
   const openedByHover = useRef(false);
+  const hoverId = useRef<BarPanelId | null>(null);
+  const [peekId, setPeekId] = useState<BarPanelId | null>(null);
+  const [peekPanel, setPeekPanel] = useState(panel);
+  if (peekPanel !== panel) {
+    setPeekPanel(panel);
+    if (peekId && panel?.id !== peekId) setPeekId(null);
+  }
+  const peek = peekId !== null && panel?.id === peekId;
+  const markHover = (value: boolean, id: BarPanelId | null = null) => {
+    openedByHover.current = value;
+    hoverId.current = value ? id : null;
+    setPeekId(value ? id : null);
+  };
   const opening = useRef<{ id: BarPanelId; hover: boolean; opened: Promise<unknown> } | null>(null);
   const hoverTimer = useRef<{ key: string; timer: number } | null>(null);
   const cancelHover = () => {
@@ -152,7 +169,7 @@ function Bar() {
       scheduleHover(`open:${id}`, 50, () => openOnHover(id, trigger));
       return;
     }
-    openedByHover.current = true;
+    markHover(true, id);
     preloadPanel(id);
     setPanelTrigger(trigger);
     changePanel(() => open(id, true));
@@ -163,7 +180,7 @@ function Bar() {
       scheduleHover("close", 50, closeOnLeave);
       return;
     }
-    openedByHover.current = false;
+    markHover(false);
     changePanel(closeFromBar);
   };
   const leaveForHover = () => {
@@ -199,6 +216,16 @@ function Bar() {
       hoverMoved({ target, clientX: x, clientY: y });
     };
     cancelHoverRef.current = cancelHover;
+    focusRef.current = (target, entering) => {
+      const reading = hoverPanel(target);
+      if (reading?.id !== "github") return;
+      if (!entering) {
+        if (openedByHover.current) leaveForHover();
+        else cancelHover();
+      } else if (!openPanel.current || openedByHover.current) {
+        scheduleHover("open:github", HOVER_OPEN_MS, () => openOnHover("github", reading.trigger));
+      }
+    };
   });
   const pointerMoved = (event: React.PointerEvent) => {
     if (!hovering) setPointerSession(panelSession);
@@ -235,16 +262,16 @@ function Bar() {
   const togglePanel = (id: BarPanelId, trigger: HTMLButtonElement) => {
     cancelHover();
     if (opening.current?.hover && opening.current.id === id) {
-      openedByHover.current = false;
+      markHover(false);
       run(opening.current.opened.then(barPanelPin));
       return;
     }
     if (panel?.id === id && openedByHover.current) {
-      openedByHover.current = false;
+      markHover(false);
       run(barPanelPin());
       return;
     }
-    openedByHover.current = false;
+    markHover(false);
     changePanel(() => {
       if (panel?.id === id) return closeFromBar();
       preloadPanel(id);
@@ -369,8 +396,24 @@ function Bar() {
   });
 
   useEffect(() => {
-    if (!panel) openedByHover.current = false;
+    if (!panel || panel.id !== hoverId.current) {
+      openedByHover.current = false;
+      hoverId.current = null;
+    }
   }, [panel]);
+
+  useEffect(() => {
+    const root = bar.current;
+    if (!keyboard || !root) return;
+    const entered = (event: FocusEvent) => focusRef.current(event.target, true);
+    const left = (event: FocusEvent) => focusRef.current(event.target, false);
+    root.addEventListener("focusin", entered);
+    root.addEventListener("focusout", left);
+    return () => {
+      root.removeEventListener("focusin", entered);
+      root.removeEventListener("focusout", left);
+    };
+  }, [keyboard]);
 
   const isNotchTab = state?.display.layout === "notch-tab";
   useEffect(() => {
@@ -509,6 +552,7 @@ function Bar() {
   const needsNetwork = Boolean(activeState && !activeNotchTab && activeWidgets.includes("network"));
   const needsBluetooth = Boolean(activeState && !activeNotchTab && activeWidgets.includes("bluetooth"));
   const needsTeams = Boolean(activeState && !activeNotchTab && activeWidgets.includes("teams"));
+  const needsGithub = Boolean(activeState && !activeNotchTab && activeWidgets.includes("github"));
 
   const platform = state?.platform ?? "macos";
   const host = useMemo<Host>(() => ({ platform, wayland: false }), [platform]);
@@ -527,6 +571,7 @@ function Bar() {
         focusLayout={focusLayout}
         theme={themeOf(activeState.display.preset?.skin)?.id ?? null}
         island={growsIsland(activeState.display)}
+        peek={peek}
       />
     </Suspense>
   );
@@ -539,11 +584,13 @@ function Bar() {
             <NetworkReadings enabled={needsNetwork}>
               <BluetoothReadings enabled={needsBluetooth}>
                 <TeamsReadings enabled={needsTeams}>
-                  {activeState && (
-                    <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
-                      bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
-                      keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
-                  )}
+                  <GithubReadings enabled={needsGithub}>
+                    {activeState && (
+                      <BarFace state={activeState} actions={steady} barRef={bar} failure={failure} fold={fold}
+                        bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
+                        keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
+                    )}
+                  </GithubReadings>
                 </TeamsReadings>
               </BluetoothReadings>
             </NetworkReadings>

@@ -10,12 +10,12 @@ use serde_json::Value;
 use super::Error;
 use super::process_tree::ProcessTree;
 
-const MAX_RESPONSE: u64 = 1024 * 1024;
+pub(in crate::bar) const MAX_RESPONSE: u64 = 1024 * 1024;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
 type Fetch = fn(&str, &str, &[(&str, &str)]) -> Result<Value, Error>;
 
-pub(in super::super) struct Machine {
+pub(in crate::bar) struct Machine {
     pub home: Option<PathBuf>,
     pub path: OsString,
     pub fetch: Fetch,
@@ -25,7 +25,7 @@ pub(in super::super) struct Machine {
 }
 
 impl Machine {
-    pub(in super::super) fn current() -> Self {
+    pub(in crate::bar) fn current() -> Self {
         let home = crate::runtime::config::home_folder();
         Self {
             path: tool_path(
@@ -39,7 +39,7 @@ impl Machine {
         }
     }
 
-    pub(super) fn command(&self, program: &str) -> Result<Command, Error> {
+    pub(in crate::bar) fn command(&self, program: &str) -> Result<Command, Error> {
         #[cfg(windows)]
         let program = find_program(&self.path, program).ok_or(Error::Missing)?;
         let mut command = Command::new(program);
@@ -104,7 +104,7 @@ pub(super) fn http_status(code: u16) -> Error {
     }
 }
 
-fn connection_error(error: reqwest::Error) -> Error {
+pub(in crate::bar) fn connection_error(error: reqwest::Error) -> Error {
     if error.is_timeout() {
         Error::TimedOut
     } else {
@@ -254,7 +254,7 @@ fn cli_error(stdout: &[u8], stderr: &[u8]) -> Error {
     Error::SignIn
 }
 
-pub(super) fn capture(command: &mut Command, timeout: Duration) -> Result<Vec<u8>, Error> {
+pub(in crate::bar) fn capture(command: &mut Command, timeout: Duration) -> Result<Vec<u8>, Error> {
     let deadline = Instant::now() + timeout;
     let mut process = Process::start(command, Stdio::null(), Stdio::piped())?;
     let output = capture_pipe(process.child.stdout.take().ok_or(Error::Unavailable)?);

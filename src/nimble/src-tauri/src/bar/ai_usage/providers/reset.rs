@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-pub(super) fn timestamp(value: &Value) -> Option<i64> {
+pub(in crate::bar) fn timestamp(value: &Value) -> Option<i64> {
     value
         .as_i64()
         .or_else(|| parse(value.as_str()?))

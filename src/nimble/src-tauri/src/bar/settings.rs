@@ -1426,8 +1426,9 @@ mod tests {
         );
         assert_eq!(listed[1], ("bluetooth".into(), false));
         assert_eq!(listed[2], ("teams".into(), false));
-        assert_eq!(listed[3], ("clock".into(), true));
-        assert_eq!(listed[4], ("cpu".into(), false));
+        assert_eq!(listed[3], ("github".into(), false));
+        assert_eq!(listed[4], ("clock".into(), true));
+        assert_eq!(listed[5], ("cpu".into(), false));
         assert!(!listed.iter().any(|(id, _)| id == "weather"), "not drawn");
         if styles::draws("ai") {
             assert!(
@@ -1542,6 +1543,7 @@ mod tests {
             "network",
             "bluetooth",
             "teams",
+            "github",
             "battery",
             "volume",
             "clock",
@@ -1559,7 +1561,7 @@ mod tests {
             .collect();
         assert_eq!(
             hidden,
-            ["network", "bluetooth", "teams"],
+            ["network", "bluetooth", "teams", "github"],
             "new widgets wait to be added"
         );
         assert!(

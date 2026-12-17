@@ -18,6 +18,7 @@ export const WIDGETS: WidgetDefinition[] = [
   { id: "network", label: "Network", group: "right", defaultEnabled: false },
   { id: "bluetooth", label: "Bluetooth", group: "right", defaultEnabled: false },
   { id: "teams", label: "Teams", group: "right", defaultEnabled: false },
+  { id: "github", label: "GitHub", group: "right", defaultEnabled: false },
   { id: "battery", label: "Battery", group: "right", defaultEnabled: true },
   { id: "volume", label: "Volume", group: "right", defaultEnabled: true },
   { id: "clock", label: "Clock", group: "right", defaultEnabled: true },

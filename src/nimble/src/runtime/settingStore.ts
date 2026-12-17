@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { CONFIG_CHANGED_EVENT, runtime } from "./api";
 
-const KEYS = ["autosave", "keyboard", "highlight", "aiUsage"] as const;
+const KEYS = ["autosave", "keyboard", "highlight", "aiUsage", "github"] as const;
 export type SettingKey = (typeof KEYS)[number];
 
 const values = new Map<SettingKey, unknown>();

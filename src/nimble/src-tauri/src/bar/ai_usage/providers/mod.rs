@@ -3,10 +3,10 @@ mod claude;
 pub(super) mod codex;
 mod copilot;
 mod process_tree;
-mod reset;
+pub(in crate::bar) mod reset;
 #[cfg(test)]
 mod tests;
-mod transport;
+pub(in crate::bar) mod transport;
 
 use std::path::Path;
 
@@ -40,7 +40,7 @@ impl Reading {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Error {
+pub(in crate::bar) enum Error {
     Missing,
     SignIn,
     RateLimited,
