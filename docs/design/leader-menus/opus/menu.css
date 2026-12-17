@@ -1,0 +1,455 @@
+/* Leader menu: two layouts, six materials, nothing extra.
+   A row is a key cap and a short label; a submenu adds one chevron. The
+   head is the path. No kind icons or colours, no footer, no trigger text,
+   no hints beyond the one waiting line. Each theme brings its material, its
+   key cap and one accent, used only for the key you press.
+
+   Key caps: a top face, a 2 pt lip under it and a press that travels the
+   lip. Each theme draws them in its own material. */
+
+.lm {
+  --pad: 8px;
+  --head-h: 34px;
+  --row-h: 30px;
+  --cap-w: 22px;
+  --cap-h: 21px;
+  --lip: 2px;
+  --cap-r: calc(var(--lm-r) * .45);
+  --gap: 10px;
+  --surface: rgb(var(--p-panel-rgb) / var(--lm-alpha));
+  --muted: color-mix(in oklab, var(--p-ink) 58%, transparent);
+  --faint: color-mix(in oklab, var(--p-ink) 8%, transparent);
+  --cap-face: linear-gradient(180deg, color-mix(in oklab, var(--p-ink) 15%, transparent), color-mix(in oklab, var(--p-ink) 9%, transparent));
+  --cap-ink: var(--p-ink);
+  --cap-hi: color-mix(in oklab, var(--p-ink) 16%, transparent);
+  --cap-ring: color-mix(in oklab, var(--p-ink) 8%, transparent);
+  --cap-lip: color-mix(in oklab, #000 50%, transparent);
+  --fire-face: var(--p-accent);
+  --fire-ink: var(--p-on);
+  --fire-lip: color-mix(in oklab, var(--p-accent) 55%, #000);
+  --row-fire: color-mix(in oklab, var(--p-accent) 12%, transparent);
+  --shadow: 0 18px 48px -20px rgb(0 0 0 / 60%), 0 2px 6px rgb(0 0 0 / 14%);
+  position: relative;
+  box-sizing: border-box;
+  width: var(--lm-w);
+  height: var(--lm-h);
+  font-family: var(--lm-font);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-ink);
+  -webkit-font-smoothing: antialiased;
+  text-align: left;
+  outline: none;
+  user-select: none; -webkit-user-select: none;
+}
+.lm[data-scheme="light"] { --cap-lip: color-mix(in oklab, var(--p-ink) 26%, transparent); --shadow: 0 16px 40px -22px rgb(30 30 50 / 36%), 0 1px 4px rgb(30 30 50 / 8%); }
+.lm *, .lm *::before, .lm *::after { box-sizing: border-box; }
+.lm button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.lm-in { position: absolute; inset: 0; }
+
+/* The surface is the material. It is sized to what shows (the waiting
+   chip, each level, the report) and glides between them; the path never
+   moves. */
+.lm-surface {
+  position: absolute; left: 0; top: 0;
+  width: var(--lm-visw, 100%); height: var(--lm-vis, 100%);
+  border-radius: var(--lm-r);
+  background: var(--surface);
+  -webkit-backdrop-filter: blur(var(--lm-blur)) saturate(1.3);
+  backdrop-filter: blur(var(--lm-blur)) saturate(1.3);
+  box-shadow: var(--shadow);
+  transition: height var(--m-reveal) var(--m-reveal-ease), width var(--m-reveal) var(--m-reveal-ease), border-radius var(--m-reveal) var(--m-reveal-ease);
+}
+.lm-surface::before, .lm-surface::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.lm-surface::after { box-shadow: inset 0 0 0 1px var(--p-line); }
+
+/* ---------- Head: [name wedge] path, then a note when there is one ---------- */
+.lm-head { position: absolute; left: 0; right: 0; top: 0; height: var(--head-h); display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12px; z-index: 2; }
+.lm-name { display: none; }
+.lm-headtext { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.lm-path { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.lm-crumbs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; overflow: hidden; white-space: nowrap; color: var(--muted); font-weight: 550; letter-spacing: -.005em; }
+.lm-crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lm-crumb:last-child { color: var(--p-ink); font-weight: 600; flex: none; max-width: 72%; }
+.lm-crumbs .lm-crumb:only-child { color: var(--muted); font-weight: 550; max-width: none; }
+.lm-sep { flex: none; padding: 0 5px; opacity: .7; }
+.lm-back { flex: none; display: inline-grid; place-items: center; height: 18px; min-width: 22px; padding: 0 5px; border: 0; border-radius: calc(var(--cap-r) * .8); background: var(--faint); color: var(--muted); font: 600 11px/1 var(--lm-mono); }
+.lm-back:hover { color: var(--p-ink); }
+.lm-say { flex: none; margin: 0; white-space: nowrap; font: 550 11.5px/1.2 var(--lm-font); color: var(--p-warn); }
+.lm-say.is-new { animation: lm-say-in var(--m-crumb) ease-out both; }
+@keyframes lm-say-in { from { opacity: 0; transform: translateX(4px); } }
+
+/* ---------- Key caps ---------- */
+.lm-cap {
+  flex: none; position: relative; display: inline-grid; place-items: center;
+  min-width: max(var(--cap-w), var(--capw-level, 0px)); height: var(--cap-h); padding: 0 5px; margin-top: calc(var(--lip) * -1);
+  border-radius: var(--cap-r);
+  background: var(--cap-face); color: var(--cap-ink);
+  box-shadow: inset 0 1px 0 var(--cap-hi), inset 0 0 0 1px var(--cap-ring), 0 var(--lip) 0 -.5px var(--cap-lip);
+  font: 600 11.5px/1 var(--lm-mono);
+  white-space: nowrap;
+  transition: transform var(--m-press) ease-out, box-shadow var(--m-press) ease-out, background var(--m-press) linear, color var(--m-press) linear;
+}
+.lm-cap > span { display: inline-block; }
+.lm-cap.xs { --lip: 1px; min-width: 18px; height: 16px; padding: 0 4px; font-size: 10px; margin-top: 0; }
+.lm-item:hover .lm-cap { --cap-hi: color-mix(in oklab, var(--p-ink) 26%, transparent); }
+/* The press travels the lip. */
+.lm-item:active .lm-cap, .lm-item.is-fire .lm-cap { transform: translateY(var(--lip)); box-shadow: inset 0 1px 0 var(--cap-hi), inset 0 0 0 1px var(--cap-ring), 0 0 0 var(--cap-lip); }
+.lm-item.is-fire .lm-cap { background: var(--fire-face); color: var(--fire-ink); --cap-hi: rgb(255 255 255 / 30%); --cap-ring: transparent; }
+
+/* ---------- Waiting ---------- */
+.lm-wait { position: absolute; left: 0; top: var(--head-h); height: 30px; display: flex; align-items: center; padding: 0 14px 6px; font-size: 13px; color: color-mix(in oklab, var(--p-ink) 74%, transparent); white-space: nowrap; transition: opacity var(--m-reveal) linear; }
+.lm-wait p { margin: 0; display: flex; align-items: center; gap: 6px; }
+.lm[data-help="on"] .lm-wait, .lm[data-report] .lm-wait { opacity: 0; visibility: hidden; }
+
+.lm-body { position: absolute; inset: 0; transition: opacity var(--m-reveal) linear; }
+.lm[data-help="off"] .lm-body, .lm[data-report] .lm-body { opacity: 0; visibility: hidden; }
+.lm-empty { margin: 0; padding: 4px 14px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+
+/* ---------- List ---------- */
+.lm-list { position: absolute; left: 0; right: 0; top: var(--head-h); margin: 0; padding: 0 var(--pad) var(--pad); list-style: none; display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows), var(--row-h)); grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); column-gap: 4px; }
+.lm-list li, .lm-rows li { position: relative; min-width: 0; }
+.lm-item {
+  position: relative; z-index: 1;
+  display: flex; align-items: center; gap: var(--gap);
+  width: 100%; height: var(--row-h); padding: 0 8px 0 6px; border: 0; border-radius: calc(var(--lm-r) * .55);
+  background: transparent; text-align: left; font-size: 13.5px;
+  transition: background-color var(--m-press) linear;
+}
+.lm-item:hover { background: var(--faint); }
+.lm-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -.005em; }
+.lm-sub { flex: none; width: 12px; height: 12px; margin-left: auto; color: var(--muted); }
+.lm-sub svg { display: block; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lm-item:hover .lm-sub { color: var(--p-ink); }
+.lm-item.is-fire { background: var(--row-fire); }
+
+/* ---------- Strip ----------
+   The path on the left, then a grid of balanced rows. Waiting, the surface
+   is only as wide as its line; help widens it to the right. */
+.lm[data-layout="strip"] .lm-head { right: auto; width: var(--head-w); height: 44px; padding: 0 8px 0 16px; }
+.lm[data-layout="strip"] .lm-headtext { flex-direction: column; align-items: flex-start; justify-content: center; }
+.lm[data-layout="strip"] .lm-path { flex: none; max-width: 100%; }
+.lm[data-layout="strip"] .lm-say { position: absolute; left: 16px; right: 8px; top: 30px; overflow: hidden; text-overflow: ellipsis; }
+/* A centred Strip waits centred under the bar and grows both ways; a Strip
+   at a left or right spot keeps that edge fixed. */
+.lm[data-layout="strip"] .lm-in { right: auto; width: var(--lm-w); left: calc((var(--lm-w) - var(--lm-visw)) * var(--anchor, 0)); transition: left var(--m-reveal) var(--m-reveal-ease); }
+.lm[data-anchor="centre"] { --anchor: .5; }
+.lm[data-anchor="end"] { --anchor: 1; }
+.lm[data-layout="strip"] .lm-wait { top: 0; left: var(--head-w); height: 44px; padding: 0 16px 0 2px; }
+.lm-rows { position: absolute; left: var(--head-w); top: 0; margin: 0; padding: 7px 12px 7px 0; list-style: none; display: grid; grid-template-columns: repeat(var(--per), max-content); grid-auto-rows: 30px; column-gap: 2px; }
+.lm[data-layout="strip"] .lm-item { padding: 0 12px 0 4px; gap: 9px; }
+.lm[data-layout="strip"] .lm-sub { margin-left: -3px; }
+.lm[data-layout="strip"] .lm-empty { padding: 0 4px; line-height: 30px; }
+
+/* ---------- Report ---------- */
+.lm-report { position: absolute; left: 0; right: 0; top: var(--head-h); padding: 0 16px 14px; display: grid; gap: 8px; opacity: 0; visibility: hidden; }
+.lm[data-report] .lm-report { opacity: 1; visibility: visible; animation: lm-fade var(--m-reveal) ease-out both; }
+.lm-report p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--p-ink); overflow-wrap: anywhere; }
+.lm-report p::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--p-warn); vertical-align: 1px; }
+.lm-report small { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.lm[data-layout="strip"] .lm-report { top: 0; left: var(--head-w); right: 0; padding: 12px 16px 12px 2px; }
+
+/* ---------- Motion: shared ---------- */
+.is-from { animation: lm-from 420ms ease-out; }
+@keyframes lm-from { from { background: var(--row-fire); } }
+@keyframes lm-fade { from { opacity: 0; } }
+@keyframes lm-fade-out { to { opacity: 0; } }
+@keyframes lm-rise { from { opacity: 0; transform: translateY(3px); } }
+@keyframes lm-slide { from { opacity: 0; transform: translateX(-6px); } }
+@keyframes lm-crumb-in { from { opacity: 0; transform: translateX(calc(var(--dir) * 6px)); } }
+@keyframes lm-level-in { from { opacity: 0; transform: translateX(calc(var(--dir) * 10px)); } }
+@keyframes lm-level-out { to { opacity: 0; transform: translateX(calc(var(--dir) * -6px)); } }
+@keyframes lm-shake { 0%, 100% { transform: none; } 22% { transform: translateX(calc(var(--m-amp) * -1)); } 50% { transform: translateX(calc(var(--m-amp) * .7)); } 76% { transform: translateX(calc(var(--m-amp) * -.3)); } }
+@keyframes lm-open { from { opacity: 0; transform: translate(calc(var(--dx) * 6px), calc(var(--dy) * 6px)); } }
+@keyframes lm-close { to { opacity: 0; transform: translate(calc(var(--dx) * 3px), calc(var(--dy) * 3px)); } }
+@keyframes lm-handoff { to { opacity: 0; transform: translateY(-4px); } }
+
+.lm { --open-anim: lm-open; --close-anim: lm-close; --key-anim: lm-rise; --shake-anim: lm-shake; --level-in: lm-level-in; --level-out: lm-level-out; --dx: 0; --dy: -1; --dir: 1; }
+.lm[data-layout="strip"] { --key-anim: lm-slide; }
+.lm.is-opening { animation: var(--open-anim) var(--m-open) var(--m-open-ease) both; transform-origin: var(--origin, 50% 0); }
+.lm.is-closing { animation: var(--close-anim) var(--m-close) var(--m-close-ease) both; transform-origin: var(--origin, 50% 0); pointer-events: none; }
+/* A Bench key's menu leaves upward toward the bar in 100 ms, before the card grows. */
+.lm.is-closing.is-handoff { animation: lm-handoff calc(var(--m-close) * .7) cubic-bezier(.4,0,1,1) both; }
+.lm.is-shaking .lm-in { animation: var(--shake-anim) var(--m-shake) cubic-bezier(.36,.07,.19,.97); }
+.lm.is-revealing .lm-key { animation: var(--key-anim) var(--m-key) var(--m-key-ease) both; animation-delay: min(calc(var(--i, 0) * var(--m-stagger)), var(--m-stagger-max)); }
+/* Levels never overprint: the old one is gone by half the move, the new one starts at a third. */
+/* The old level is clipped to the menu's new outline, fades out over the
+   first 30% of the move, and the new level starts only then: the two are
+   never drawn at once and nothing spills outside the surface. */
+.lm-level-out { position: absolute; inset: 0; pointer-events: none; clip-path: inset(0 calc(var(--lm-w) - var(--lm-visw)) calc(var(--lm-h) - var(--lm-vis)) 0 round var(--lm-r)); animation: var(--level-out) calc(var(--m-level) * .3) ease-out both; }
+.lm-level-in { animation: var(--level-in) calc(var(--m-level) * .7) var(--m-level-ease) calc(var(--m-level) * .3) both; }
+.lm-crumb.is-in { animation: lm-crumb-in var(--m-crumb) ease-out both; }
+
+/* Calm: fades only, nothing slides. Off: nothing moves. */
+.lm[data-motion="calm"] { --open-anim: lm-fade !important; --close-anim: lm-fade-out !important; --key-anim: lm-fade !important; --level-in: lm-fade !important; --level-out: lm-fade-out !important; }
+.lm[data-motion="calm"] .lm-crumb.is-in, .lm[data-motion="calm"] .lm-say.is-new { animation-name: lm-fade; }
+.lm[data-motion="calm"].is-closing.is-handoff { animation-name: lm-fade-out; }
+.lm[data-motion="calm"].is-shaking .lm-in { animation: none; }
+.lm[data-motion="calm"] .lm-cap { transition-property: background, color; }
+.lm[data-motion="off"], .lm[data-motion="off"] *, .lm[data-motion="off"] *::before, .lm[data-motion="off"] *::after { animation: none !important; transition: none !important; }
+
+/* =========================================================================
+   MONOLITH: smoked glass, an obsidian head band, square obsidian key caps
+   with a black lip. The key you press inverts to ink, as the current
+   Workspace does.
+   ========================================================================= */
+.lm[data-theme="monolith"] {
+  --cap-w: 22px; --cap-h: 21px; --cap-r: min(4px, calc(var(--lm-r) * .5));
+  --cap-face: linear-gradient(180deg, #26272c, #0c0d10);
+  --cap-ink: #ecedef; --cap-hi: rgb(255 255 255 / 14%); --cap-ring: rgb(255 255 255 / 7%); --cap-lip: #000;
+  --fire-face: linear-gradient(180deg, #f6f7f8, #d8dade); --fire-ink: #0b0c10; --fire-lip: #8d9097;
+  --row-fire: color-mix(in oklab, var(--p-ink) 8%, transparent);
+  --band: linear-gradient(180deg, #000, #06070a);
+  --surface: linear-gradient(180deg, rgb(var(--p-panel-rgb) / var(--lm-alpha)), color-mix(in oklab, rgb(var(--p-panel-rgb) / var(--lm-alpha)) 92%, #000));
+}
+.lm[data-theme="monolith"][data-scheme="light"] {
+  --cap-face: linear-gradient(180deg, #fff, color-mix(in oklab, var(--p-ink) 7%, #fff)); --cap-ink: var(--p-ink); --cap-hi: #fff; --cap-ring: color-mix(in oklab, var(--p-ink) 14%, transparent); --cap-lip: color-mix(in oklab, var(--p-ink) 26%, #fff);
+  --fire-face: linear-gradient(180deg, #26272c, #0c0d10); --fire-ink: #ecedef; --fire-lip: #000;
+  --band: color-mix(in oklab, var(--p-ink) 8%, transparent);
+}
+.lm[data-theme="monolith"]:not([data-palette="Original"]) { --fire-face: var(--p-accent); --fire-ink: var(--p-on); --fire-lip: color-mix(in oklab, var(--p-accent) 55%, #000); }
+.lm[data-theme="monolith"] .lm-surface::after { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--p-ink) 17%, transparent); }
+/* The obsidian band behind the path, as on the Bench card. */
+.lm[data-theme="monolith"] .lm-surface::before { bottom: auto; height: var(--head-h); background: var(--band); border-radius: var(--lm-r) var(--lm-r) 0 0; }
+.lm[data-theme="monolith"][data-layout="strip"] .lm-surface::before { height: 44px; right: auto; width: var(--head-w); border-radius: var(--lm-r) 0 0 0; }
+.lm[data-theme="monolith"][data-layout="strip"][data-help="off"] .lm-surface::before { border-radius: var(--lm-r) 0 0 var(--lm-r); }
+.lm[data-theme="monolith"][data-scheme="dark"] .lm-head { --p-ink: #ecedef; --muted: rgb(236 237 239 / 56%); color: #ecedef; }
+.lm[data-theme="monolith"][data-scheme="dark"] .lm-say { color: #f0b470; }
+.lm[data-theme="monolith"] .lm-list { padding-top: 5px; }
+.lm[data-theme="monolith"] .lm-item, .lm[data-theme="monolith"] .lm-back { border-radius: min(4px, var(--lm-r)); }
+.lm[data-theme="monolith"][data-scheme="dark"] .lm-back { background: rgb(255 255 255 / 10%); color: rgb(236 237 239 / 75%); }
+.lm[data-theme="monolith"] .lm-item.is-fire .lm-cap { box-shadow: inset 0 1px 0 rgb(255 255 255 / 40%), 0 0 0 var(--fire-lip); }
+.lm[data-theme="monolith"][data-scheme="light"] .lm-item.is-fire .lm-cap { box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%), 0 0 0 var(--fire-lip); }
+
+/* =========================================================================
+   EMBER: one opaque warm block, key caps forged as -14° segments with a
+   dark foot, a slanted amber tab before the path. Amber only there and on
+   the key you press.
+   ========================================================================= */
+.lm[data-theme="ember"] {
+  --skew: -14deg;
+  --cap-r: min(3px, calc(var(--lm-r) * .5));
+  --cap-face: linear-gradient(180deg, var(--p-seg-hi), var(--p-seg));
+  --cap-hi: color-mix(in oklab, var(--p-accent) 22%, transparent); --cap-ring: transparent;
+  --cap-lip: color-mix(in oklab, var(--p-seg) 50%, #000);
+  --fire-face: linear-gradient(180deg, color-mix(in oklab, var(--p-accent) 80%, #fff), var(--p-accent));
+  --fire-lip: color-mix(in oklab, var(--p-accent) 55%, #000);
+  --row-fire: color-mix(in oklab, var(--p-accent) 10%, transparent);
+  --shadow: 0 18px 40px -18px rgb(0 0 0 / 75%);
+  font-weight: 500;
+}
+.lm[data-theme="ember"][data-scheme="light"] { --cap-lip: color-mix(in oklab, var(--p-accent) 45%, var(--p-seg)); --shadow: 0 16px 36px -20px rgb(80 40 10 / 36%); }
+.lm[data-theme="ember"] .lm-surface::after { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--p-accent) 13%, transparent), inset 0 -1px 0 color-mix(in oklab, var(--p-accent) 30%, transparent); }
+.lm[data-theme="ember"] .lm-cap { transform: skewX(var(--skew)); box-shadow: inset 0 1px 0 var(--cap-hi), 0 var(--lip) 0 var(--cap-lip), 0 calc(var(--lip) + 2px) 3px -2px rgb(0 0 0 / 35%); }
+.lm[data-theme="ember"] .lm-cap > span { transform: skewX(calc(var(--skew) * -1)); }
+.lm[data-theme="ember"] .lm-item:active .lm-cap, .lm[data-theme="ember"] .lm-item.is-fire .lm-cap { transform: skewX(var(--skew)) translateY(var(--lip)); }
+.lm[data-theme="ember"] .lm-item.is-fire .lm-cap { box-shadow: 0 0 0 var(--fire-lip), 0 0 12px color-mix(in oklab, var(--p-accent) 55%, transparent); }
+.lm[data-theme="ember"] .lm-path::before { content: ""; flex: none; width: 7px; height: 13px; border-radius: 1.5px; background: var(--p-accent); transform: skewX(var(--skew)); }
+.lm[data-theme="ember"] .lm-crumbs { font: 600 10.5px/1 var(--lm-mono); text-transform: uppercase; letter-spacing: .08em; }
+.lm[data-theme="ember"] .lm-say { font: 600 11px/1.2 var(--lm-mono); }
+.lm[data-theme="ember"] .lm-label { font-size: 12.5px; letter-spacing: 0; }
+.lm[data-theme="ember"] .lm-wait { font-size: 12px; }
+.lm[data-theme="ember"] .lm-item { border-radius: 3px; }
+.lm[data-theme="ember"] .lm-back { transform: skewX(var(--skew)); border-radius: 2px; background: var(--p-seg); }
+
+/* =========================================================================
+   HALO: the bar's glass island and its rim in the palette's two accents,
+   1.5 pt so it holds in light mode. Round key caps; the key you press is
+   the gradient pill. On open a bright arc swings round the rim and rests
+   at the top left.
+   ========================================================================= */
+@property --rim-angle { syntax: "<angle>"; inherits: true; initial-value: 300deg; }
+.lm[data-theme="halo"] {
+  --cap-w: 22px; --cap-h: 21px; --cap-r: 7px;
+  --cap-flat: color-mix(in oklab, var(--p-ink) 10%, rgb(var(--p-panel-rgb)));
+  --cap-face: linear-gradient(var(--cap-flat), var(--cap-flat)) padding-box, linear-gradient(135deg, var(--p-accent), var(--p-accent2)) border-box;
+  --cap-hi: transparent; --cap-ring: transparent;
+  --cap-lip: color-mix(in srgb, var(--p-accent2) 40%, #000);
+  --fire-face: linear-gradient(90deg, var(--p-accent), var(--p-accent2));
+  --fire-lip: color-mix(in srgb, var(--p-accent) 45%, #000);
+  --row-fire: color-mix(in srgb, var(--p-accent) 10%, transparent);
+  --rim-w: 1.5px; --rim-op: .95;
+  --rim-mid: color-mix(in srgb, color-mix(in srgb, var(--p-accent) 50%, var(--p-accent2)) 70%, transparent);
+  --shadow: 0 10px 30px -6px rgb(0 0 0 / 55%), 0 0 44px -18px color-mix(in srgb, var(--p-accent) 45%, transparent);
+}
+.lm[data-theme="halo"][data-scheme="light"] { --rim-op: 1; --cap-flat: #fff; --cap-lip: color-mix(in srgb, var(--p-accent2) 45%, #fff); --shadow: 0 8px 24px -6px rgb(20 30 50 / 22%), 0 0 36px -16px color-mix(in srgb, var(--p-accent) 50%, transparent); }
+.lm[data-theme="halo"] .lm-surface::after {
+  box-shadow: none; padding: var(--rim-w); opacity: var(--rim-op);
+  background: conic-gradient(from var(--rim-angle), color-mix(in srgb, var(--p-accent) 40%, #fff) 0deg, var(--p-accent) 24deg, var(--rim-mid) 110deg, var(--p-accent2) 190deg, var(--rim-mid) 280deg, color-mix(in srgb, var(--p-accent) 40%, #fff) 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.lm[data-theme="halo"] .lm-cap { border: 1px solid transparent; padding: 0 4px; font-weight: 650; }
+.lm[data-theme="halo"] .lm-item.is-fire .lm-cap { border-color: transparent; background: var(--fire-face) border-box; }
+.lm[data-theme="halo"] .lm-item { border-radius: 999px; }
+.lm[data-theme="halo"] .lm-item.is-fire .lm-cap { box-shadow: 0 0 0 var(--fire-lip), 0 0 12px color-mix(in srgb, var(--p-accent) 50%, transparent); }
+.lm[data-theme="halo"] .lm-back { border-radius: 999px; }
+@keyframes lm-halo-open { from { opacity: 0; transform: scale(.96); } }
+@keyframes lm-halo-rim { from { --rim-angle: 60deg; } to { --rim-angle: 300deg; } }
+.lm[data-theme="halo"] { --open-anim: lm-halo-open; }
+.lm[data-theme="halo"].is-opening .lm-surface::after { animation: lm-halo-rim var(--m-rim) cubic-bezier(.3,.6,.2,1) both; }
+.lm[data-theme="halo"][data-motion="calm"] .lm-surface::after { animation: none !important; }
+
+/* =========================================================================
+   DYNAMIC CAPSULE: crystal with the bar's shine: a white specular line, a
+   second-colour hairline, an accent halo. One row is a true pill. Key caps
+   are glass domes; the key you used last keeps the glowing Workspace ring,
+   and the key you press becomes the glowing disc.
+   ========================================================================= */
+.lm[data-theme="capsule"] {
+  --cap-w: 22px; --cap-h: 22px; --cap-r: 999px;
+  --cap-face: linear-gradient(180deg, rgb(255 255 255 / 26%) 0 45%, rgb(255 255 255 / 7%) 55%), color-mix(in oklab, var(--p-accent) 14%, rgb(var(--p-panel-rgb)));
+  --cap-hi: rgb(255 255 255 / 45%); --cap-ring: color-mix(in oklab, var(--p-accent) 34%, transparent);
+  --cap-lip: color-mix(in oklab, var(--p-accent) 45%, #05060c);
+  --fire-face: radial-gradient(120% 100% at 50% 15%, color-mix(in oklab, var(--p-accent) 70%, #fff), var(--p-accent) 60%, color-mix(in oklab, var(--p-accent) 80%, #000));
+  --fire-lip: color-mix(in oklab, var(--p-accent) 45%, #000);
+  --row-fire: color-mix(in oklab, var(--p-accent) 13%, transparent);
+  --spec: rgb(255 255 255 / 16%);
+  --surface: linear-gradient(180deg, rgb(var(--p-panel-rgb) / var(--lm-alpha)), color-mix(in oklab, rgb(var(--p-panel-rgb) / var(--lm-alpha)) 90%, var(--p-accent)));
+  --shadow: 0 0 0 1px color-mix(in oklab, var(--p-accent) 26%, transparent), 0 20px 44px -18px rgb(0 0 0 / 70%), 0 0 24px -4px color-mix(in oklab, var(--p-accent) 38%, transparent);
+}
+.lm[data-theme="capsule"][data-scheme="light"] {
+  --spec: #fff; --cap-face: linear-gradient(180deg, #fff 0 45%, color-mix(in oklab, var(--p-accent) 12%, #fff) 55%);
+  --cap-lip: color-mix(in oklab, var(--p-accent) 45%, #fff);
+  --shadow: 0 0 0 1px color-mix(in oklab, var(--p-accent) 30%, transparent), 0 14px 30px -14px rgb(34 48 96 / 30%), 0 0 24px -4px color-mix(in oklab, var(--p-accent) 32%, transparent);
+}
+.lm[data-theme="capsule"] .lm-surface::after { box-shadow: inset 0 1px 0 var(--spec), inset 0 -1px 0 color-mix(in oklab, var(--p-accent2) 26%, transparent); }
+/* A specular sheen along the top of the crystal. */
+.lm[data-theme="capsule"] .lm-surface::before { bottom: auto; height: 50%; background: linear-gradient(180deg, rgb(255 255 255 / 7%), transparent); }
+.lm[data-theme="capsule"][data-scheme="light"] .lm-surface::before { background: linear-gradient(180deg, rgb(255 255 255 / 60%), transparent); }
+.lm[data-theme="capsule"] .lm-cap { padding: 0 4px; }
+.lm[data-theme="capsule"] .lm-item { border-radius: 999px; }
+.lm[data-theme="capsule"] .lm-item.is-last .lm-cap { box-shadow: inset 0 1px 0 var(--cap-hi), inset 0 0 0 1.5px var(--p-accent), 0 var(--lip) 0 -.5px var(--cap-lip), 0 0 10px color-mix(in oklab, var(--p-accent) 55%, transparent); }
+.lm[data-theme="capsule"] .lm-item.is-fire .lm-cap { box-shadow: 0 0 0 var(--fire-lip), 0 2px 12px color-mix(in oklab, var(--p-accent) 60%, transparent); }
+.lm[data-theme="capsule"] .lm-back { border-radius: 999px; }
+@keyframes lm-capsule-open { 0% { opacity: 0; transform: scale(.94, .6); } 40% { opacity: 1; } }
+@keyframes lm-capsule-pop { from { opacity: 0; transform: scale(.7); } }
+@keyframes lm-capsule-close { to { opacity: 0; transform: scale(.95, .7); } }
+.lm[data-theme="capsule"] { --open-anim: lm-capsule-open; --close-anim: lm-capsule-close; --key-anim: lm-capsule-pop; }
+
+/* =========================================================================
+   OVERDRIVE: a square pit board. The leader's name rides the accent wedge
+   at full height; key caps are slanted chips with a dark foot; one wedge
+   slides to the key under the pointer and fills when you press it.
+   ========================================================================= */
+.lm[data-theme="overdrive"] {
+  --chip: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  --cap-r: 0px; --cap-h: 23px; --lip: 3px;
+  --face: color-mix(in oklab, var(--p-seg-hi) 80%, var(--p-ink) 6%);
+  --cap-lip: color-mix(in oklab, var(--p-seg) 40%, #000);
+  --row-fire: transparent;
+  --shadow: 0 0 0 1px var(--p-line), 0 18px 40px -16px rgb(0 0 0 / 70%);
+  font-weight: 500;
+}
+.lm[data-theme="overdrive"][data-scheme="light"] { --face: color-mix(in oklab, var(--p-ink) 12%, var(--p-seg)); --cap-lip: color-mix(in oklab, var(--p-line) 70%, var(--p-ink)); --shadow: 0 0 0 1px var(--p-line), 0 16px 34px -18px rgb(60 30 0 / 30%); }
+.lm[data-theme="overdrive"] .lm-surface::after { box-shadow: none; }
+/* The lip is drawn inside the slanted chip, so the slant cuts it too. */
+.lm[data-theme="overdrive"] .lm-cap { clip-path: var(--chip); min-width: max(30px, var(--capw-level, 0px)); padding: 0 10px var(--lip); margin-top: 0; font-weight: 700; box-shadow: none; background: linear-gradient(180deg, var(--face) 0 calc(100% - var(--lip)), var(--cap-lip) 0); }
+.lm[data-theme="overdrive"] .lm-cap.xs { --lip: 1px; padding: 0 8px 1px; min-width: 24px; }
+.lm[data-theme="overdrive"] .lm-item:active .lm-cap, .lm[data-theme="overdrive"] .lm-item.is-fire .lm-cap { transform: translateY(2px); box-shadow: none; background: linear-gradient(180deg, var(--face) 0 calc(100% - 1px), var(--cap-lip) 0); }
+.lm[data-theme="overdrive"] .lm-head { padding-left: 0; gap: 12px; }
+.lm[data-theme="overdrive"] .lm-name {
+  display: flex; align-items: center; align-self: stretch; flex: none; padding: 0 20px 0 14px;
+  background: var(--p-accent); color: var(--p-on); clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  font: 700 11px/1 var(--lm-mono); letter-spacing: .06em; text-transform: uppercase; border-top-left-radius: var(--lm-r);
+}
+.lm[data-theme="overdrive"][data-layout="strip"] .lm-name { border-bottom-left-radius: 0; }
+.lm[data-theme="overdrive"][data-layout="strip"] .lm-head { padding: 0 8px 0 0; }
+.lm[data-theme="overdrive"][data-layout="strip"] .lm-item { padding: 0 8px 0 2px; gap: 8px; }
+.lm[data-theme="overdrive"][data-layout="strip"] .lm-label { font-size: 12px; }
+/* The wedge fills its column, so no gap opens between it and the first key. */
+.lm[data-theme="overdrive"][data-layout="strip"] .lm-name { min-width: var(--wedge-w); justify-content: flex-start; }
+/* In the Strip the note rides the wedge itself, as a pit board message. */
+.lm[data-theme="overdrive"] .lm-name.is-note { background: var(--p-warn); color: #1a1408; }
+.lm[data-theme="overdrive"] .lm-name.is-note.is-new { animation: lm-say-in var(--m-crumb) ease-out both; }
+.lm[data-theme="overdrive"][data-motion="calm"] .lm-name.is-note.is-new { animation-name: lm-fade; }
+/* Past 12 keys the chips lose their fill, so only the wedge carries colour. */
+.lm[data-theme="overdrive"] [data-dense] .lm-item:not(.is-fire) .lm-cap { background: linear-gradient(180deg, color-mix(in oklab, var(--p-ink) 22%, transparent) 0 1px, transparent 1px calc(100% - 2px), color-mix(in oklab, var(--p-ink) 30%, transparent) 0); }
+.lm[data-theme="overdrive"] .lm-crumbs { color: var(--muted); font: 600 11px/1 var(--lm-mono); text-transform: uppercase; letter-spacing: .05em; }
+.lm[data-theme="overdrive"] .lm-crumb:last-child { color: var(--p-ink); }
+.lm[data-theme="overdrive"] .lm-say { font: 600 11px/1.2 var(--lm-mono); }
+.lm[data-theme="overdrive"] .lm-back { clip-path: var(--chip); border-radius: 0; padding: 0 9px; background: var(--p-seg); }
+.lm[data-theme="overdrive"] .lm-label { font-size: 12.5px; }
+.lm[data-theme="overdrive"] .lm-wait { font-size: 12px; }
+.lm[data-theme="overdrive"] .lm-item { border-radius: 0; }
+.lm[data-theme="overdrive"] .lm-item:hover { background: transparent; }
+.lm[data-theme="overdrive"] .lm-wedge {
+  position: absolute; left: 0; top: 0; width: var(--wedge-w, 100px); height: var(--row-h); z-index: 0; pointer-events: none;
+  background: color-mix(in oklab, var(--p-accent) 15%, transparent);
+  box-shadow: inset 2px 0 0 var(--p-accent);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
+  transform: translate(var(--wedge-x, 0px), var(--wedge-y, 0px)); opacity: 0;
+  transition: transform var(--m-wedge) cubic-bezier(.5,0,.1,1), width var(--m-wedge) cubic-bezier(.5,0,.1,1), opacity 60ms linear, background-color 60ms linear;
+}
+.lm[data-theme="overdrive"] .lm-wedge.is-on { opacity: 1; }
+.lm[data-theme="overdrive"] .lm-wedge.is-fire { background: var(--p-accent); }
+.lm[data-theme="overdrive"] .lm-item.is-fire { color: var(--p-on); }
+.lm[data-theme="overdrive"] .lm-item.is-fire .lm-cap { --face: var(--p-on); --cap-lip: color-mix(in oklab, var(--p-on) 60%, var(--p-accent)); color: var(--p-accent); }
+.lm[data-theme="overdrive"] .lm-item.is-fire .lm-sub { color: var(--p-on); }
+@keyframes lm-od-wipe { from { clip-path: polygon(0 0, 0 0, calc(0px - var(--lm-sl)) 100%, calc(0px - var(--lm-sl)) 100%); } to { clip-path: polygon(0 0, calc(100% + var(--lm-sl)) 0, 100% 100%, calc(0px - var(--lm-sl)) 100%); } }
+@keyframes lm-od-wipe-out { from { clip-path: polygon(0 0, calc(100% + var(--lm-sl)) 0, 100% 100%, calc(0px - var(--lm-sl)) 100%); } to { clip-path: polygon(calc(100% + var(--lm-sl)) 0, calc(100% + var(--lm-sl)) 0, 100% 100%, 100% 100%); } }
+@keyframes lm-od-back { from { clip-path: polygon(calc(100% + var(--lm-sl)) 0, calc(100% + var(--lm-sl)) 0, 100% 100%, 100% 100%); } to { clip-path: polygon(calc(0px - var(--lm-sl)) 0, calc(100% + var(--lm-sl)) 0, 100% 100%, calc(0px - var(--lm-sl)) 100%); } }
+@keyframes lm-od-snap { from { opacity: 1; } }
+@keyframes lm-od-nudge { 0%, 100% { transform: none; } 30% { transform: translateX(-5px); } 65% { transform: translateX(3px); } }
+.lm[data-theme="overdrive"] { --open-anim: lm-od-wipe; --close-anim: lm-od-wipe-out; --key-anim: lm-od-snap; --level-in: lm-od-wipe; --level-out: lm-fade-out; --shake-anim: lm-od-nudge; }
+.lm[data-theme="overdrive"][data-dir="-1"] { --level-in: lm-od-back; }
+.lm[data-theme="overdrive"][data-motion="calm"] .lm-wedge { transition: opacity 60ms linear; }
+
+/* =========================================================================
+   ORCHID: plump and pastel. The list is one island; the strip is a row of
+   islands over a soft scrim, like the bar. Round lilac caps with a deeper
+   lip and Space Grotesk figures; the key you press fills with the one solid
+   shape.
+   ========================================================================= */
+.lm[data-theme="orchid"] {
+  --cap-w: 22px; --cap-h: 22px; --cap-r: 999px;
+  --cap-face: linear-gradient(180deg, color-mix(in oklab, var(--p-accent) 34%, transparent), color-mix(in oklab, var(--p-accent) 20%, transparent));
+  --cap-hi: rgb(255 255 255 / 16%); --cap-ring: transparent;
+  --cap-lip: color-mix(in oklab, var(--p-accent) 32%, #120c1e);
+  --fire-lip: color-mix(in oklab, var(--p-accent) 60%, #000);
+  --row-fire: color-mix(in oklab, var(--p-accent) 12%, transparent);
+  --island: rgb(var(--p-panel-rgb) / max(var(--lm-alpha), .2));
+  --rim: inset 0 0 0 1px rgb(255 255 255 / 8%), inset 0 1px 0 rgb(255 255 255 / 7%);
+  --shade: 0 10px 24px -12px rgb(10 5 18 / 85%);
+  --surface: var(--island);
+  --shadow: var(--shade);
+}
+.lm[data-theme="orchid"][data-scheme="light"] {
+  --cap-face: linear-gradient(180deg, color-mix(in oklab, var(--p-accent) 18%, #fff), color-mix(in oklab, var(--p-accent) 12%, #fff));
+  --cap-hi: #fff; --cap-lip: color-mix(in oklab, var(--p-accent) 32%, #fff);
+  --rim: inset 0 0 0 1px rgb(255 255 255 / 85%), 0 0 0 .5px color-mix(in oklab, var(--p-ink) 16%, transparent);
+  --shade: 0 10px 24px -14px color-mix(in oklab, var(--p-accent) 50%, transparent);
+}
+.lm[data-theme="orchid"] .lm-surface::after { box-shadow: var(--rim); }
+.lm[data-theme="orchid"] .lm-cap { width: var(--cap-w); padding: 0; font-family: "Space Grotesk", var(--lm-mono); font-weight: 600; font-size: 12px; }
+.lm[data-theme="orchid"] .lm-cap.wide { width: auto; padding: 0 8px; }
+.lm[data-theme="orchid"] .lm-item { border-radius: 999px; }
+.lm[data-theme="orchid"] .lm-crumbs { font-family: "Space Grotesk", var(--lm-font); font-weight: 600; color: color-mix(in oklab, var(--p-ink) 70%, transparent); }
+.lm[data-theme="orchid"] .lm-crumbs .lm-crumb:only-child { color: var(--p-ink); font-weight: 600; }
+.lm[data-theme="orchid"] .lm-back { border-radius: 999px; }
+/* The strip: a soft scrim keeps the islands readable over windows. */
+.lm[data-theme="orchid"][data-layout="strip"] { --surface: rgb(var(--p-panel-rgb) / calc(var(--lm-alpha) * .45)); --lm-blur: 12px; --shadow: none; }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-surface { border-radius: calc(var(--lm-r) + 4px); }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-surface::after { display: none; }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-head, .lm[data-theme="orchid"][data-layout="strip"] .lm-wait p, .lm[data-theme="orchid"][data-layout="strip"] .lm-report {
+  background: var(--island); box-shadow: var(--rim), var(--shade); border-radius: 999px;
+}
+.lm[data-theme="orchid"][data-layout="strip"] .lm-head { top: 7px; left: 7px; height: 30px; width: auto; max-width: calc(var(--head-w) - 14px); padding: 0 14px; border-radius: 15px; transition: max-width var(--m-reveal) var(--m-reveal-ease); }
+.lm[data-theme="orchid"][data-layout="strip"][data-help="off"]:not([data-report]) .lm-head { width: calc(var(--lm-visw) - 14px); max-width: none; }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-wait p { background: none; box-shadow: none; height: 30px; padding: 0 4px; position: relative; z-index: 3; }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-say { left: 22px; top: 41px; }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-report { top: 7px; right: 7px; border-radius: calc(var(--lm-r) + 4px); padding: 10px 16px 11px; }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-rows { gap: 6px; padding-top: 7px; }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-item { height: 30px; padding: 0 12px 0 4px; background: var(--island); box-shadow: var(--shade); }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-item:hover { background: color-mix(in oklab, var(--p-accent) 14%, var(--island)); }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-item.is-fire { background: var(--p-accent); color: var(--p-on); }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-item.is-fire .lm-cap { --fire-face: color-mix(in oklab, var(--p-on) 18%, transparent); --fire-lip: color-mix(in oklab, var(--p-on) 30%, var(--p-accent)); color: var(--p-on); }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-item.is-fire .lm-sub { color: var(--p-on); }
+.lm[data-theme="orchid"][data-layout="strip"] .lm-empty { background: var(--island); box-shadow: var(--shade); border-radius: 999px; padding: 0 14px; }
+@keyframes lm-orchid-open { from { opacity: 0; transform: scale(.94); } }
+@keyframes lm-orchid-spread { from { opacity: 0; transform: translateX(var(--toward, 0px)) scale(.8); } }
+@keyframes lm-orchid-gather { to { opacity: 0; transform: translateX(var(--toward, 0px)) scale(.8); } }
+.lm[data-theme="orchid"] { --open-anim: lm-orchid-open; --key-anim: lm-orchid-spread; }
+.lm[data-theme="orchid"][data-layout="strip"].is-closing:not(.is-handoff) .lm-key { animation: lm-orchid-gather var(--m-close) var(--m-close-ease) both; }
+.lm[data-theme="orchid"][data-layout="strip"].is-closing:not(.is-handoff) { animation-name: lm-fade-out; }
+.lm[data-theme="orchid"][data-motion="calm"].is-closing .lm-key { animation: none; }

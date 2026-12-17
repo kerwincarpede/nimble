@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Themed Leader menus</title>
+<meta name="description" content="Leader menus and Bench runs for Nimble's six Workspace bar themes: Monolith, Ember, Halo, Dynamic Capsule, Overdrive and Orchid.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..700&family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400..700&family=Space+Grotesk:wght@400..700&display=swap">
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="desk.css">
+<link rel="stylesheet" href="menu.css">
+<link rel="stylesheet" href="bench.css">
+<style>.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="logo" href="#top" aria-label="Leader menus, top">
+      <svg viewBox="0 0 120 120" aria-hidden="true"><rect x="14" y="16" width="42" height="88" rx="11" fill="currentColor"/><rect x="64" y="64" width="42" height="40" rx="11" fill="currentColor" opacity=".34"/><rect x="64" y="16" width="42" height="40" rx="11" fill="#8297ff" transform="translate(6 -7) rotate(-13 85 36)"/></svg>
+      Leader menus
+    </a>
+    <nav class="nav" aria-label="Themes"><a href="#opus-layouts">Layouts</a><a href="#opus-motion">Motion</a></nav>
+    <div class="globals" aria-label="Page controls"></div>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <p class="eyebrow">Nimble · Leader menus for every theme · Claude Opus 5.5</p>
+      <h1>The menu comes out of the bar you chose.</h1>
+      <p class="lede">Each of the six Workspace bar themes gets a Leader menu made of its own material: Monolith’s smoked slab, Ember’s forged segments, Halo’s rimlit island, the Dynamic Capsule’s crystal pill, Overdrive’s pit board and Orchid’s pastel islands. Each menu shows only what helps you pick the next key, a key and a label, in two layouts that replace today’s four; each theme picks the one that suits it, and moves the way its bar moves. The Bench run that drops from the notch is restyled to match, and the moment a Leader key launches a Bench, the two meet.</p>
+      <div class="facts">
+        <span class="fact"><b>6</b> themes × <b>2</b> layouts</span>
+        <span class="fact">Usable on the <b>first frame</b></span>
+        <span class="fact">Longest move <b>320 ms</b> (Halo’s rim light)</span>
+        <span class="fact">Every key settled by <b>340 ms</b></span>
+        <span class="fact">Calm: fades, <b>120 ms</b></span>
+      </div>
+      <p class="note rm-note" style="margin-top:18px">Your system asks for reduced motion, so Lively plays as Calm, as Nimble does.</p>
+    </div>
+  </section>
+
+  <section id="opus-layouts">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="eyebrow">Layouts</p>
+        <h2>Two layouts. A key, a label, and nothing to read past.</h2>
+        <p><b>List</b> replaces Glass list and Key grid; <b>Strip</b> replaces Dock and Ring. The Ring is gone: it put keys where your eye had to hunt for them. Every row is a key cap and a short label; a submenu adds one chevron. The caps have a little depth, a top face over a 2 pt edge, and the press travels the edge, each in its theme’s material. Every cap in a level is as wide as its widest key. No kind icons or colours, no footer, no trigger text: the path is the only heading, and each theme spends its one accent on the key you press. Tap any menu for full size.</p>
+      </div>
+      <div class="grid2" style="margin-bottom:18px">
+        <div class="panel"><h3>List</h3><p class="muted small">A column you read top to bottom, 264 pt wide. Past 12 keys it flows into a second and third column, so 34 keys fit with no scrolling. It suits a menu placed anywhere, and is the default for Monolith, Halo and Overdrive. Key grid’s keyboard map stays where it is useful: in Nimble’s editor, not on every keypress.</p></div>
+        <div class="panel"><h3>Strip</h3><p class="muted small">One band that comes out of the bar: the path, then key and label pairs in balanced rows (10 keys are two rows of five, never five, four and one). Waiting, it is only as wide as its one line, centred under the bar when the menu is placed at the centre, and widens both ways when help shows (from a left or right spot it keeps that edge). Below 560 pt Match theme falls back to the List. It suits a menu placed at the top or bottom, and is the default for Ember, the Dynamic Capsule and Orchid, whose bars are strips, pills and rows of islands.</p></div>
+        <div class="panel"><h3>Settings</h3><p class="muted small"><b>Style</b> shrinks to Match theme (new default), List and Strip. Place (nine spots and Pointer), Screen, See-through 0–80, Roundness 0–28 and Motion keep working; See-through and Roundness start at the theme’s values until you move them. Orchid’s strip has no slab, so See-through applies to each island.</p></div>
+      </div>
+      <div class="matrix" id="matrix"></div>
+    </div>
+  </section>
+
+  <section id="opus-motion">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="eyebrow">Motion</p>
+        <h2>It answers the key you pressed, then stops.</h2>
+        <p>The leader opens a menu you can type into on its first frame: keys are live before anything has moved, a key pressed during the open fires at once, and no animation ever waits for another. Each theme moves the way its bar does.</p>
+      </div>
+      <div class="grid2">
+        <div class="panel"><h3>Principles</h3><ul>
+          <li><b>Arrive from somewhere.</b> Placed at the top, the menu comes out of the bar; at an edge it comes from that edge; at the pointer it grows from the pointer.</li>
+          <li><b>The path never moves.</b> Waiting, the menu is the path and one line. Help unrolls the rest below it, without a jump in size or position. Submenus glide the surface to the new length.</li>
+          <li><b>Directional levels, never overprinted.</b> Into a submenu moves the way you are going and Back reverses it. The old keys fade inside the menu’s new outline over the first 30% of the move, and the new ones start only then, so the two levels are never drawn together and nothing spills past the menu. The key you came from glows once so you keep your place.</li>
+          <li><b>Press, flash, close.</b> The cap travels its lip in 60 ms, flashes in the theme’s own fire for 80 ms, and the menu closes as the action runs. Nimble sends the run on the key’s frame.</li>
+          <li><b>Quiet feedback.</b> A key with nothing on it nudges the menu (three swings, decaying, under 5 pt) and says so beside the path. A report glides in with a warn dot and no shake.</li>
+          <li><b>Calm and Off.</b> Calm is fades only (120 ms open, 100 ms close, no stagger, no shake). Off is instant. Reduced motion plays Lively as Calm.</li>
+          <li><b>Longest move: 320 ms</b>, the light swinging round Halo’s rim. Every theme’s last key settles by 340 ms. Bench motion keeps its shipped 360 ms grow.</li>
+        </ul></div>
+        <div class="panel"><h3>Leader → Bench hand-off</h3><p class="small muted" style="margin-bottom:12px">Press a key that launches a Bench. The run is sent at 0 ms. The menu leaves toward the bar in about 100 ms. As it goes, the card’s black shape starts growing from the notch, but its text waits until the menu has gone (about 270 ms); the Bench’s coloured plate arcs from the key into the card’s left ear and lands at 440 ms, when the mode word appears. Menu text and card text are never on screen together. Try <kbd class="k">W</kbd> on any live desktop, or Replay · Hand-off to Bench.</p><div class="tl" id="tl-hand"></div></div>
+      </div>
+      <div class="grid2" id="tl-themes" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <div id="themes"></div>
+
+  <section id="opus-coverage">
+    <div class="wrap">
+      <div class="sec-head"><p class="eyebrow">Coverage</p><h2>Where every state lives</h2><p>Each theme section has the same parts, so every row below holds in all six.</p></div>
+      <div id="coverage"></div>
+    </div>
+  </section>
+  <p class="foot wrap">Prototype for Nimble’s themed Leader menus. Palettes come from <code>themes.ts</code> and <code>palettes.json</code>; Bench timings from <code>benchProgress.ts</code>. No images; fonts from Google Fonts.</p>
+</main>
+
+<script src="palettes.js"></script>
+<script src="data.js"></script>
+<script src="menu.js"></script>
+<script src="bench.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

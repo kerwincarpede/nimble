@@ -1,0 +1,112 @@
+{
+  "round": 2,
+  "designer": "opus",
+  "themes": [
+    {
+      "id": "opus-monolith",
+      "name": "Monolith",
+      "scores": { "visualAppeal": 8.5, "polish": 8, "cohesiveness": 9, "cleanliness": 8.5, "usability": 9, "easeOfUse": 9, "motion": 8 },
+      "min": 8,
+      "verdict": "Square obsidian caps and the black band make it unmistakably Monolith in dark; in light the same black caps and band turn the quietest theme into the loudest menu, and the pressed key is the faintest thing on it.",
+      "missing": [],
+      "fixes": [
+        "Light caps: keep obsidian only for the pressed cap. At rest use --cap-face: color-mix(in oklab, var(--p-ink) 7%, #fff), --cap-lip: color-mix(in oklab, var(--p-ink) 22%, transparent), ink letters; the pressed cap then turns obsidian (#0b0c10 face, #000 lip, white letter), as the current Workspace does in the light bar. Today the resting caps are black and the pressed cap is white on a grey row, so the fire is the quietest key (review-r2-flaws.jpg, 6).",
+        "Light head band: drop the band to color-mix(in oklab, var(--p-ink) 8%, transparent) in light, or a 1 px ink hairline under the path; a solid #000 slab over a white menu is chrome, not signal.",
+        "Strip at 34 keys: the obsidian path column runs the full 7-row height as an empty black block. Stop the band at 44 px (the head row) and let rows 2+ start under it.",
+        "Submenu in and Back out: clip the outgoing level to the surface (`.lm-in { clip-path: inset(0 calc(100% - var(--lm-visw)) calc(100% - var(--lm-vis)) 0 round var(--lm-r)); }` or put the ghost inside an overflow:hidden box sized to --lm-vis). At 1× the old level's last three rows draw outside the shrunk surface on the first frames (review-r2-flaws.jpg, 2).",
+        "Wide caps: give every cap in a level the width of the widest one (set --cap-w per level from the measured widest key text), so `F1` and `Num 1` stop pushing their labels 4–24 px out of the label column."
+      ]
+    },
+    {
+      "id": "opus-ember",
+      "name": "Ember",
+      "scores": { "visualAppeal": 9, "polish": 8, "cohesiveness": 9.5, "cleanliness": 9, "usability": 9, "easeOfUse": 9, "motion": 8 },
+      "min": 8,
+      "verdict": "The best key caps on the page: -14° forged segments with a warm foot lip and an amber glow on press, in both appearances; held back by the hand-off overlap, which happens in Ember's own Strip at the top.",
+      "missing": [],
+      "fixes": [
+        "Hand-off: at 1× the Bench card's text (`Ghostty`, `Opening app…`, `0%`) is printed over the still-visible Strip at about 130–170 ms (review-r2-flaws.jpg, 3). Start the card grow only when the menu's close has ended (140 + 100 ms), or keep the card's content at opacity 0 until 260 ms; and clip the card to below the menu's bottom edge while both exist.",
+        "Strip waiting with Place Top: the 351 pt waiting strip sits at the left edge of the help width (x 177 of a 1240 desk), not under the bar's centre. Centre the waiting strip and grow help symmetrically for centred places (transform-origin 50%), and keep the left edge fixed only for left places.",
+        "Strip no key: the path jumps up 9 pt when the note appears under it. Reserve the note line from the start (head as two rows: path at 14 pt, note at 30 pt), so the path never moves, as the motion principles promise.",
+        "Head gap: the Strip's head column is reserved wide enough for a note, leaving ~60 pt of nothing between LEADER and T. Size the head to the path and let the note overlay the first 12 pt of the row gap, or put the note after the path on the same line.",
+        "Bench strip: the notch frames still show `WRI…` (review-r2-flaws.jpg, 5). Use the live card's frame width (it shows `WRITING` whole) or drop the uppercase letter-spacing to 0 for names over 6 characters under the notch."
+      ]
+    },
+    {
+      "id": "opus-halo",
+      "name": "Halo",
+      "scores": { "visualAppeal": 9, "polish": 8, "cohesiveness": 8.5, "cleanliness": 9, "usability": 9, "easeOfUse": 9, "motion": 8 },
+      "min": 8,
+      "verdict": "The two-accent rim now holds in light mode and the arc visibly swings round it on open; but the round filled caps are near twins of the Capsule's, and Halo is where the submenu overprint is easiest to see.",
+      "missing": [],
+      "fixes": [
+        "Submenu in: the levels still overprint. The old level fades over 0–0.5 × --m-level with ease-in, the new one starts at 0.35 ×, so at ~78–94 ms both are drawn at about half opacity (`Ghostty` over `Repos`, `GitHub` over `Follow the log`; review-r2-flaws.jpg, 1). Run lm-level-out over 0–0.3 × --m-level with ease-out, start lm-level-in at 0.3 ×, and clip the ghost to the surface.",
+        "Caps: tell them apart from the Capsule's. Give Halo's cap the rim's gradient as a 1 px ring (`inset 0 0 0 1px` from a conic of --p-accent/--p-accent2 at 45%) and a flat 10% ink face, and keep the dome highlight for the Capsule only.",
+        "Round caps read as discs more than keys: the 2 pt lip under a circle reads as a drop shadow. Use a squircle (radius 40%) cap face, or draw the lip as a crescent (`0 var(--lip) 0 -0.5px`) so the edge shows as an edge.",
+        "Wide caps: equalise cap widths per level (see Monolith) so `F1` labels sit in the column."
+      ]
+    },
+    {
+      "id": "opus-capsule",
+      "name": "Dynamic Capsule",
+      "scores": { "visualAppeal": 8.5, "polish": 8, "cohesiveness": 8.5, "cleanliness": 9, "usability": 9, "easeOfUse": 9, "motion": 8 },
+      "min": 8,
+      "verdict": "A real pill now, with sheen, hairline, halo and the last-used key's glowing ring; the dome caps are pleasant but too close to Halo's, and the shared submenu and hand-off overlaps hold motion back.",
+      "missing": [],
+      "fixes": [
+        "Caps: lean into the crystal. Give the dome a specular top half (`linear-gradient(180deg, rgb(255 255 255 / 14%), transparent 55%)` over the face) and an accent-tinted lip at 45%, so the cap reads as the bar's glass disc and not as Halo's grey disc.",
+        "Submenu in and Back out: clip the outgoing level to the surface and end its fade before the new level starts (exit 0–0.3 ×, entry from 0.3 ×), as for Halo.",
+        "Two-row Strip: at 18 pt radius with the sheen it reads as a rounded slab next to the bar's pill. Raise the radius to 22 pt for two rows and keep 999 px for one, so the shape stays a capsule family.",
+        "Wide caps: equalise cap widths per level."
+      ]
+    },
+    {
+      "id": "opus-overdrive",
+      "name": "Overdrive",
+      "scores": { "visualAppeal": 8.5, "polish": 7.5, "cohesiveness": 9.5, "cleanliness": 8.5, "usability": 9, "easeOfUse": 9, "motion": 8.5 },
+      "min": 7.5,
+      "verdict": "Still the strongest identity and the best press (the wedge slides, fills and wipes out on the slant), and its List is excellent; its Strip is the page's weakest layout, and its light caps lose their face.",
+      "missing": [],
+      "fixes": [
+        "Strip rows: 10 keys are 4 + 4 + 2 and 34 keys are eight rows of 4 and one of 2 (nine rows). Apply the same balancing as the other themes: rows = ceil(n / maxPerRow), per = ceil(n / rows) (10 keys → 5 + 5, 34 → 5 × 6 + 4), narrowing the mono labels' padding to 8 pt if 5 do not fit in 920 pt.",
+        "Strip head: ~110 pt of empty board sits between the LEADER wedge and the first key, because the head is reserved for the note. Let the rows start 12 pt after the wedge and show the note in the wedge's second line or as a slanted chip over the gap only when it exists.",
+        "Light caps: the chip face (--p-seg) is nearly the panel's cream, so a cap reads as a letter with a brown underline. Use --face: color-mix(in oklab, var(--p-ink) 10%, var(--p-seg)) in light and keep the 3 pt lip.",
+        "34-key List: unfocused chips still carry their fill; with 34 filled chips the board gets busy. Drop the fill on unfocused chips past 12 keys (a 1 px ink outline at 20%) so only the wedge carries colour.",
+        "Submenu: the new level wipes in on the slant (good), but the outgoing ghost is not clipped to the surface; clip it as for the other themes."
+      ]
+    },
+    {
+      "id": "opus-orchid",
+      "name": "Orchid",
+      "scores": { "visualAppeal": 9, "polish": 8, "cohesiveness": 9, "cleanliness": 9, "usability": 9, "easeOfUse": 9, "motion": 8 },
+      "min": 8,
+      "verdict": "Much calmer than round 1: rimless islands over a soft scrim stay legible over windows, and the lilac caps with Space Grotesk figures suit it; held back by the shared submenu overlap, the Bench name truncation and ragged labels after wide caps.",
+      "missing": [],
+      "fixes": [
+        "Bench strip: the notch frames show `Writi…`. Give the left ear `minmax(9ch, 2fr)` under the notch, or drop the mode word below 9 ch.",
+        "Leader island: it is a 100 pt pill holding a 6-letter word, and in the waiting state there are two separate pills (`Leader` and the hint) with a gap. Size the path island to its text + 14 pt padding, and in the waiting state put the hint inside the same island.",
+        "Wide caps: `F1`, `F2` and `Num 1` push labels right inside their islands (review-r2-flaws.jpg, 8). Equalise cap widths per column.",
+        "Submenu in and Back out: clip the outgoing level and stop it overlapping the new one, as for Halo."
+      ]
+    }
+  ],
+  "bench": {
+    "scores": { "visualAppeal": 9, "polish": 8, "cohesiveness": 8.5, "motion": 8 },
+    "fixes": [
+      "Hand-off: the card's content shows over the closing menu at ~130–170 ms at 1× (Ember, Place Top). Delay the card's content to 260 ms or start the grow when the close ends, and verify at 1× with frames, not only at 0.25×.",
+      "Name truncation: fixed on the live desktop (`WRITING Launch` whole), still present in the Bench strip frames for Ember (`WRI…`), Overdrive (`WRI…`) and Orchid (`Writi…`). Make the strip frames as wide as the live notch card, or give the name `min-width: 7ch` and let the mode word drop first.",
+      "Under the notch, Monolith, Orchid and Halo still differ mainly by the ratio chip. Carry one more mark into each: Monolith's 30 pt obsidian head band, Orchid's lilac foot line (it is there on the external card), Halo's rim trace already reads; this is now small.",
+      "The flying plate crosses the `Launch` word on its way into the left ear (frames at 250–300 ms). Fade the mode word in after the plate lands (440 ms), or arc the plate above the ear."
+    ]
+  },
+  "page": {
+    "scores": { "visualAppeal": 9, "polish": 8.5, "cleanliness": 9, "usability": 9 },
+    "fixes": [
+      "The page's own claims overstate two things: \"Directional levels, never overprinted\" and \"The menu and the card never overlap\" (Motion section and README). Either make them true (fixes above) or reword them; a reviewer or engineer reading the spec will copy the overlap.",
+      "At 390 px the Strip state cards narrow to one key per row with ~9 px labels. Below 560 pt, draw the Strip cards at full size in a horizontally scrolling well (`overflow-x: auto` inside the card) instead of narrowing, so the phone shows what the Strip actually looks like.",
+      "Top navigation at 1440 px ends in a clipped `(` after Orchid; check the nav for a hidden item overflowing (or fade the overflow edge)."
+    ]
+  },
+  "overall": 8,
+  "summary": "Round 2 lands most of round 1's fixes: no more clipped notes, no phone overflow, balanced Strips (except Overdrive), sized waiting states, stronger signatures, honest Calm, and key caps with a top face, a lip and a travelling press. Ember's forged caps are exactly the owner's \"slightly more like key caps\"; Monolith's light caps and Overdrive's light caps are not yet right, and Halo, the Capsule and Orchid share near-identical round caps. The overlaps round 1 asked to remove are still there: submenu levels overprint and spill outside the surface, and the Bench card prints over the closing menu."
+}

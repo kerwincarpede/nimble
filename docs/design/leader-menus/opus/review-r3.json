@@ -1,0 +1,108 @@
+{
+  "round": 3,
+  "designer": "opus",
+  "themes": [
+    {
+      "id": "opus-monolith",
+      "name": "Monolith",
+      "scores": { "visualAppeal": 9, "polish": 8.5, "cohesiveness": 9.5, "cleanliness": 9, "usability": 9, "easeOfUse": 9, "motion": 8.5 },
+      "min": 8.5,
+      "verdict": "Now right in both appearances: white caps with an ink edge in light and an obsidian pressed cap, as the light bar marks the current Workspace; held back by Back's unclipped incoming level and some wide-cap and head-gap polish.",
+      "missing": [],
+      "fixes": [
+        "Back (⌫): the incoming level is not clipped, so the 10-key root's last row (D Dev) prints across the bottom edge of the surface while it is still growing from 192 to 342 pt, at 72–105 ms at 1× (review-r3-flaws.jpg, 2). Clip .lm-level-in to the animating surface: register --lm-vis and --lm-visw with @property (syntax <length>), transition them on .lm instead of the surface's height and width, and give .lm-body clip-path: inset(0 calc(var(--lm-w) - var(--lm-visw)) calc(var(--lm-h) - var(--lm-vis)) 0 round var(--lm-r)), so the surface and its clip move together.",
+        "Strip head: stripMeasure's Math.max(108, …) reserves 108 pt for the head, leaving about 40 pt of nothing after 'Leader' before T (review-r3-flaws.jpg, 6). Size the head to the path plus 14 pt and let the note, which sits on its own line under the path, widen the head only while it shows.",
+        "34 keys: capWidth() gives every cap in the level the width of Num 1 (50 pt), so 30 one-letter caps are 2.3 times wider than they need to be and the List reads as a column of empty slabs. Size caps per column (List) or per row (Strip) instead of per level, or shorten the numpad text to 'N1' in the menu.",
+        "Motion copy: 'The path never moves' is not true for a centred Strip, whose path slides 270 pt left as help widens both ways (Ember: x 561 → 292). Say 'the path never jumps', or keep the path fixed and grow only the rows."
+      ]
+    },
+    {
+      "id": "opus-ember",
+      "name": "Ember",
+      "scores": { "visualAppeal": 9.5, "polish": 8.5, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9, "easeOfUse": 9, "motion": 8.5 },
+      "min": 8.5,
+      "verdict": "Still the reference for 'slightly more like key caps', and its hand-off is finally clean; what remains is the plate crossing the card's name as it lands, the Calm hand-off still flying, and a 34-key Strip nine rows tall.",
+      "missing": [],
+      "fixes": [
+        "Hand-off: the plate arrives from the right along the ear's line and slides across 'WRITING' for about 50 ms before it lands (346–396 ms at 1×; review-r3-flaws.jpg, 3). Hold .bn-name at opacity 0 with the mode word until data-hand='landed', or end the arc from above (last keyframe offset .8 at dy − 10 pt) so the plate drops onto its ear instead of sweeping over the text.",
+        "Calm and reduced motion: BenchRun.fly() runs whenever motion is not Off, so under Calm the plate still arcs ~540 pt across the screen in 300 ms with a scale (review-r3-handoff.jpg, last row). Calm is 'fades only': skip fly() unless motion is Lively and fade the plate in place on its ear (opacity 0 → 1, 120 ms).",
+        "34 keys in the Strip: with 55 pt caps the rows fit only four keys, so the Strip is nine rows of 4 with a last row of 2 (round 2 showed 6 × 5 + 4). Use per-column cap widths (see Monolith) and balance the remainder (34 = 7 rows: 5,5,5,5,5,5,4).",
+        "Strip head gap: about 40 pt between LEADER and T in the help state (see Monolith)."
+      ]
+    },
+    {
+      "id": "opus-halo",
+      "name": "Halo",
+      "scores": { "visualAppeal": 9, "polish": 8.5, "cohesiveness": 9, "cleanliness": 9, "usability": 9, "easeOfUse": 9, "motion": 9 },
+      "min": 8.5,
+      "verdict": "The submenu that used to overprint now fades, rests for a beat, then arrives clean; the squircle caps with a two-accent ring finally separate Halo from the Capsule.",
+      "missing": [],
+      "fixes": [
+        "Caps: the edge under the squircle is a 2 pt band of the second accent at 40% over black, so at 1× it is hard to see under the ring and the cap reads as an outlined tag. Raise --cap-lip to color-mix(in srgb, var(--p-accent2) 60%, #000) in dark and 55% over #fff in light, so the edge is visible as an edge.",
+        "Back: the incoming level is unclipped for one frame at 1× (87 ms) and four frames at 0.25× (see Monolith's fix).",
+        "Hand-off: in the List the plate lands across the card's title ('◆hostty' at 334 ms at 1×). Same fix as Ember: hold the card text that sits on the plate's path until it lands, or arc in from above.",
+        "Polish: share the per-column cap width fix for 34 keys (every cap is 50 pt now)."
+      ]
+    },
+    {
+      "id": "opus-capsule",
+      "name": "Dynamic Capsule",
+      "scores": { "visualAppeal": 9, "polish": 8.5, "cohesiveness": 9, "cleanliness": 9, "usability": 9, "easeOfUse": 9, "motion": 8.5 },
+      "min": 8.5,
+      "verdict": "Glass dome caps with a specular top and an accent edge, a pill that springs and a last-used ring that glows: now its own theme, though the dome reads more as a disc than a key in dark.",
+      "missing": [],
+      "fixes": [
+        "Back on the spring: reveal-ease cubic-bezier(.3,1.2,.5,1) and the unclipped incoming level let the D Dev row draw over the bottom edge at 86–102 ms at 1×, and all ten rows sit outside the growing surface at 0.25× (review-r3-motion-levels.jpg). Clip the incoming level to the animated outline (see Monolith).",
+        "Dark caps: the dome's specular half is 26% white over a 14% accent face, so at real size the cap reads as a grey disc with a ring. Lift the top to 34% and drop the lower half to 4% so the curve reads, and keep the 45% accent edge.",
+        "Strip head gap: about 45 pt between 'Leader' and T (see Monolith).",
+        "Polish: per-column cap widths for 34 keys."
+      ]
+    },
+    {
+      "id": "opus-overdrive",
+      "name": "Overdrive",
+      "scores": { "visualAppeal": 9.5, "polish": 8.5, "cohesiveness": 9.5, "cleanliness": 9, "usability": 9, "easeOfUse": 9, "motion": 8.5 },
+      "min": 8.5,
+      "verdict": "The light-mode chips are fixed, the 10-key Strip is two rows of five and the no-key note rides the wedge like a pit-board message; the List remains the best layout on the page, the Strip at 34 keys is still nine rows of four.",
+      "missing": [],
+      "fixes": [
+        "Cap widths: the chip has 10 pt side padding but capWidth() assumes 5 pt, so a level with F1 has 30 and 35 pt caps (50 and 55 pt with Num 1) and their labels sit 4–5 pt right of the column (review-r3-flaws.jpg, 5). Pass the theme's padding into capWidth(), or set the Overdrive cap to width: max(30px, var(--capw-level)) with padding 0 and justify-content: center.",
+        "34 keys in the Strip: nine rows of 4 with a last row of 2 (round 2 asked for 6 × 5 + 4). With per-column cap widths five keys fit in 980 pt; then share the remainder evenly.",
+        "Submenu and Back: after the old level's 50 ms fade, the slanted wipe starts −105 pt off the edge (--lm-sl is 30.6% of the tallest level), so the board stays empty for about 50 ms at 1× (Back: 54–104 ms; review-r3-motion-levels.jpg). Start the wipe from the edge (0 pt, not −var(--lm-sl)) for level changes and keep the overshoot for the open only.",
+        "Back: the incoming level's last row draws on the bottom edge at 121 ms (see Monolith's clip fix)."
+      ]
+    },
+    {
+      "id": "opus-orchid",
+      "name": "Orchid",
+      "scores": { "visualAppeal": 9, "polish": 7, "cohesiveness": 9, "cleanliness": 9, "usability": 8.5, "easeOfUse": 9, "motion": 8.5 },
+      "min": 7,
+      "verdict": "The islands, scrim and lilac caps are lovely and the round 2 fixes all landed, but sizing the path island to its text broke the no-key note in Orchid's own layout: 'Nothing on Q' is cut to 'Nothi…', live and in the state sheet, dark and light.",
+      "missing": [],
+      "fixes": [
+        "No-key note in the Strip (Orchid's own layout): .lm-say is absolutely positioned with left: 22px and right: 8px inside .lm-head, which is now only as wide as 'Leader', so the 71 pt note is clipped to 37 pt and ellipsised (review-r3-flaws.jpg, 1). Give the Orchid Strip note right: auto and width: max-content, positioned under the path island inside the scrim (the strip already grows to 62 pt for it), or put the note inside the path island after 'Leader' as the waiting hint already is. This caps polish at 7 until fixed.",
+        "Light caps: the face is 18% accent over white with a 32% lip, so on the white islands the caps read as faint lilac dots. Use 26% face and a 45% lip in light.",
+        "34 keys in the Strip: nine rows of four (see Ember).",
+        "Back: the incoming level is unclipped at 0.25× (285–319 ms; see Monolith's clip fix)."
+      ]
+    }
+  ],
+  "bench": {
+    "scores": { "visualAppeal": 9, "polish": 9, "cohesiveness": 9, "motion": 8.5 },
+    "fixes": [
+      "Calm and reduced motion: the plate still flies 300 ms across the screen. Fly only in Lively; in Calm, fade the plate in place.",
+      "The plate slides across the card's text before it lands (Ember's name at 346–396 ms, Halo's title at 334 ms at 1×). Hold that text until data-hand='landed', or end the arc from above the ear.",
+      "Nit: the card's black shape shows empty for about 40 ms (from ~240 ms until its text at ~281 ms). It is the right price for no overlap; tie the text's delay to the menu's measured end (menuLast is 215 ms in Ember, 252 ms in Halo) rather than a fixed 0.36 × grow, so no theme waits longer than it must."
+    ]
+  },
+  "page": {
+    "scores": { "visualAppeal": 9, "polish": 8.5, "cleanliness": 9, "usability": 9 },
+    "fixes": [
+      "At 390 pt the Strip state cards scroll sideways at full size, but a centred waiting Strip sits at the middle of a ~980 pt well, so the card first shows an empty wallpaper with the chip cut at the right edge (review-r3-flaws.jpg, 8). Set each well's scrollLeft to centre its menu on first draw, or draw the sheet's Strip cards with data-anchor='start'.",
+      "Motion copy: three claims are not quite true yet: 'The path never moves' (a centred Strip's path slides 270 pt), 'nothing spills past the menu' (Back's incoming level), and 'Calm is fades only' (the hand-off plate). Fix the motion or reword.",
+      "menu.css line 175 keeps the round 2 comment ('gone by half the move, starts at a third') above the new one; delete it so the spec reads once."
+    ]
+  },
+  "overall": 8.5,
+  "summary": "A clear step up from round 2: every overlap round 2 filmed is gone (no frame in any theme, layout or speed draws two levels at once, and menu text and card text never share the screen), the light-mode caps are right, and the six key caps are now six materials. Orchid's Strip note is clipped in its own layout, a regression that caps its polish at 7; elsewhere the remaining flaws are small: Back's incoming level is unclipped, the Calm hand-off still flies, the plate crosses the card's text, and 34-key menus get over-wide caps."
+}
