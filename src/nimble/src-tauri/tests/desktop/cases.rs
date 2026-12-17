@@ -4120,6 +4120,13 @@ fn x11_overview_after_switch() -> Result<(), String> {
         wait_until(&format!("Workspace {workspace} shows"), || {
             Ok(shown(&system, there)? && !shown(&system, away)?)
         })?;
+        // Left on the bar, the pointer would open the Overview on hover, and
+        // the page closing that one would close the next round's as well.
+        let window = require(&system, there)?;
+        system.point_at((
+            window.x + window.width / 2,
+            window.y + window.height * 3 / 4,
+        ))?;
         nimble.request(&json!({ "probe": "barClosePanel" }))?;
         wait_until("the Overview closes when asked", || {
             Ok(bar_panel(&mut nimble)?.is_null())
