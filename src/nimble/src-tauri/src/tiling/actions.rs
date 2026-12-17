@@ -123,17 +123,6 @@ impl Action {
             "reload" => Reload,
             "service" => Service,
             "bar-focus" => BarFocus,
-            "bar-panel ai" => BarPanel("aiUsage"),
-            "bar-panel cpu" => BarPanel("cpu"),
-            "bar-panel memory" => BarPanel("memory"),
-            "bar-panel network" => BarPanel("network"),
-            "bar-panel bluetooth" => BarPanel("bluetooth"),
-            "bar-panel teams" => BarPanel("teams"),
-            "bar-panel github" => BarPanel("github"),
-            "bar-panel battery" => BarPanel("battery"),
-            "bar-panel volume" => BarPanel("volume"),
-            "bar-panel clock" => BarPanel("clock"),
-            "bar-panel overview" => BarPanel("overview"),
             "choose-layout" => ChooseLayout,
             "cycle-layout" => CycleLayout,
             "toggle-display-awake" => ToggleDisplayAwake,
@@ -146,6 +135,7 @@ impl Action {
             _ => {
                 let (verb, dir) = command.split_once(' ')?;
                 match verb {
+                    "bar-panel" => return crate::bar::widgets::panel_command(dir).map(BarPanel),
                     "focus-display" => return Toward::parse(dir).map(FocusDisplay),
                     "send-to-display" => return Toward::parse(dir).map(SendToDisplay),
                     "column" => return self::Column::parse(dir).map(Column),

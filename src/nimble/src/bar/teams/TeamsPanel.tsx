@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PanelHeader } from "../panels/PanelHeader";
 import { openTeams, type TeamsUnread } from "./api";
-import { useTeamsReading } from "./useTeamsReading";
+import { useTeamsReading } from "../readings";
 import { stateName } from "./words";
 import "../device/device-panel.css";
 import "./teams-panel.css";

@@ -1,22 +1,13 @@
 import type { BarPanelId } from "./api";
+import { WIDGETS } from "./widgets";
 
 export const HOVER_OPEN_MS = 140;
 export const HOVER_SWITCH_MS = 60;
 export const HOVER_CLOSE_MS = 280;
 
-const READINGS: [string, BarPanelId][] = [
-  [".bar-workspace[aria-current], .bar-overflow", "overview"],
-  [".bar-ai-reading", "aiUsage"],
-  [".bar-system-cpu", "cpu"],
-  [".bar-system-memory", "memory"],
-  [".bar-network", "network"],
-  [".bar-bluetooth", "bluetooth"],
-  [".bar-teams", "teams"],
-  [".bar-github", "github"],
-  [".bar-device-battery", "battery"],
-  [".bar-device-volume", "volume"],
-  [".bar-device-clock", "clock"],
-];
+const READINGS: [string, BarPanelId][] = WIDGETS.flatMap((widget) =>
+  widget.panel && widget.hover ? [[widget.hover, widget.panel]] : [],
+);
 
 export function panelTriggerFor(root: Element, id: BarPanelId) {
   const match = READINGS.find(([, panel]) => panel === id);

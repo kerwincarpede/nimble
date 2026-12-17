@@ -28,17 +28,19 @@ pub(crate) enum PanelId {
 impl PanelId {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn is_system(self) -> bool {
-        matches!(self, Self::Cpu | Self::Memory)
+        super::widgets::by_panel(self)
+            .is_some_and(|widget| widget.reading == Some(super::widgets::ReadingKind::System))
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn is_device(self) -> bool {
-        matches!(self, Self::Battery | Self::Volume | Self::Clock)
+        super::widgets::by_panel(self)
+            .is_some_and(|widget| widget.reading == Some(super::widgets::ReadingKind::Device))
     }
 
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub(crate) fn opens_on_windows(self) -> bool {
-        self != Self::AiUsage
+        super::widgets::by_panel(self).is_some_and(|widget| widget.windows)
     }
 }
 

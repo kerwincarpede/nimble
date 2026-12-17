@@ -1,18 +1,10 @@
-import { memo, type ReactNode } from "react";
-import type { TeamsReading } from "./api";
+import { memo } from "react";
+import { teamsChannel, useTeamsReading } from "../readings";
 import { TeamsGlyph, TeamsIcon } from "./TeamsIcon";
-import { TeamsReadingContext, useTeamsReading, useTeamsSubscription } from "./useTeamsReading";
 import { teamsState, teamsSummary } from "./words";
 import "./teams.css";
 
-function LiveTeamsReadings({ enabled, children }: { enabled: boolean; children: ReactNode }) {
-  return <TeamsReadingContext.Provider value={useTeamsSubscription(enabled)}>{children}</TeamsReadingContext.Provider>;
-}
-
-export function TeamsReadings({ enabled = true, value, children }: { enabled?: boolean; value?: TeamsReading; children: ReactNode }) {
-  if (value !== undefined) return <TeamsReadingContext.Provider value={value}>{children}</TeamsReadingContext.Provider>;
-  return <LiveTeamsReadings enabled={enabled}>{children}</LiveTeamsReadings>;
-}
+export const TeamsReadings = teamsChannel.Readings;
 
 export const TeamsWidget = memo(function TeamsWidget({ glyph = false, expanded, onOpen }: {
   glyph?: boolean;

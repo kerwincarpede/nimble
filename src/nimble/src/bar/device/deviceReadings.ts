@@ -1,3 +1,4 @@
+import { settleReading } from "../useBarReading";
 import { setMuted, setVolume, type DeviceReading } from "./api";
 
 class Store<T> {
@@ -72,18 +73,23 @@ class AudioWrites<T> extends Store<Edit<T>> {
 }
 
 export class DeviceReadings extends Store<DeviceReading | null> {
+  private latestRevision: number | null = null;
+
   constructor() {
     super(null);
   }
 
   readonly observe = (reading: DeviceReading) => {
+    if (this.latestRevision !== null && reading.revision <= this.latestRevision) return;
+    this.latestRevision = reading.revision;
     const current = this.current();
-    if (current && reading.revision <= current.revision) return;
-    if (current?.audio?.outputId !== reading.audio?.outputId) {
+    const next = settleReading(current, reading);
+    if (next === current) return;
+    if (current?.audio?.outputId !== next.audio?.outputId) {
       this.volume.reset();
       this.mute.reset();
     }
-    this.publish(reading);
+    this.publish(next);
   };
 
   readonly volume = new AudioWrites(setVolume, this.observe);
