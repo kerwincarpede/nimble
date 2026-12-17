@@ -64,15 +64,26 @@ pub struct Router {
 }
 
 impl Router {
-    pub fn configure(&mut self, config: Config) {
+    #[must_use]
+    pub fn configure(&mut self, config: Config) -> Vec<Output> {
+        let mut out = Vec::new();
         let config = config.allowed();
         if self.config == config {
-            return;
+            return out;
+        }
+        let moved = self.config.hyper.as_ref().map(|hyper| hyper.key)
+            != config.hyper.as_ref().map(|hyper| hyper.key);
+        if moved && self.hyper.at.is_some() {
+            if let Some(hyper) = &self.config.hyper {
+                self.swallowed.insert(hyper.key);
+            }
+            self.lift_hyper(&mut out);
         }
         self.config = config;
         if let Some(pending) = self.pending.take() {
             self.swallowed.insert(pending.leader.key);
         }
+        out
     }
 
     pub fn config(&self) -> &Config {
@@ -119,6 +130,7 @@ impl Router {
         }
         if let Some(hyper) = self.config.hyper.clone()
             && hyper.key == code
+            && (self.hyper.at.is_some() || !self.emitted.contains(&code))
         {
             self.hyper_key(&hyper, value, now, &mut out);
             return out;
@@ -272,10 +284,7 @@ impl Router {
                 };
             }
             RELEASED => {
-                let held = std::mem::take(&mut self.hyper);
-                for code in held.modifiers.into_iter().rev() {
-                    self.emit(code, RELEASED, out);
-                }
+                let held = self.lift_hyper(out);
                 let quick = held
                     .at
                     .is_some_and(|at| now.saturating_duration_since(at) <= QUICK_PRESS);
@@ -294,6 +303,14 @@ impl Router {
             }
             _ => {}
         }
+    }
+
+    fn lift_hyper(&mut self, out: &mut Vec<Output>) -> HyperHeld {
+        let mut held = std::mem::take(&mut self.hyper);
+        for code in held.modifiers.drain(..).rev() {
+            self.emit(code, RELEASED, out);
+        }
+        held
     }
 
     fn hyper_chord(&mut self, out: &mut Vec<Output>) {
@@ -333,6 +350,7 @@ mod tests {
     const A: u16 = 30;
     const B: u16 = 48;
     const F1: u16 = 59;
+    const KEY_RIGHTCTRL: u16 = 97;
 
     fn emit(code: u16, value: i32) -> Output {
         Output::Emit { code, value }
@@ -340,11 +358,12 @@ mod tests {
 
     fn router(leaders: Vec<LeaderKey>, hyper: Option<Hyper>) -> Router {
         let mut router = Router::default();
-        router.configure(Config {
+        let released = router.configure(Config {
             leaders,
             hyper,
             ..Config::default()
         });
+        assert!(released.is_empty());
         router
     }
 
@@ -440,7 +459,7 @@ mod tests {
     fn a_leader_key_goes_to_an_open_menu() {
         let mut router = router(vec![tap(1, TAB)], None);
         let now = Instant::now();
-        router.configure(Config {
+        let _ = router.configure(Config {
             leaders: vec![tap(1, TAB)],
             menu_open: true,
             ..Config::default()
@@ -508,6 +527,87 @@ mod tests {
         );
     }
 
+    fn hyper(key: u16) -> Hyper {
+        Hyper {
+            key,
+            quick_press: QuickPress::None,
+            include_shift: false,
+            tap_leader: None,
+        }
+    }
+
+    fn hyper_config(hyper: Option<Hyper>) -> Config {
+        Config {
+            leaders: vec![tap(1, F1)],
+            hyper,
+            ..Config::default()
+        }
+    }
+
+    const HYPER_RELEASED: [Output; 3] = [
+        Output::Emit {
+            code: KEY_LEFTMETA,
+            value: RELEASED,
+        },
+        Output::Emit {
+            code: KEY_LEFTALT,
+            value: RELEASED,
+        },
+        Output::Emit {
+            code: KEY_LEFTCTRL,
+            value: RELEASED,
+        },
+    ];
+
+    #[test]
+    fn removing_or_moving_a_held_hyper_lifts_its_modifiers_and_swallows_its_key() {
+        for next in [None, Some(hyper(KEY_RIGHTCTRL))] {
+            let mut router = router(vec![tap(1, F1)], Some(hyper(KEY_CAPSLOCK)));
+            let now = Instant::now();
+            router.key(KEY_CAPSLOCK, 1, now);
+            router.key(A, 1, now);
+            assert_eq!(router.configure(hyper_config(next)), HYPER_RELEASED);
+            assert!(router.key(KEY_CAPSLOCK, 2, now).is_empty());
+            assert_eq!(router.key(A, 0, now), [emit(A, 0)]);
+            assert_eq!(router.key(B, 1, now), [emit(B, 1)]);
+            assert_eq!(router.key(B, 0, now), [emit(B, 0)]);
+            assert!(router.key(KEY_CAPSLOCK, 0, now).is_empty());
+            assert!(router.release_all().is_empty(), "no key stays down");
+            assert_eq!(router.key(KEY_CAPSLOCK, 1, now), [emit(KEY_CAPSLOCK, 1)]);
+        }
+    }
+
+    #[test]
+    fn a_held_hyper_survives_a_change_to_the_leaders() {
+        let mut router = router(vec![tap(1, F1)], Some(hyper(KEY_CAPSLOCK)));
+        let now = Instant::now();
+        router.key(KEY_CAPSLOCK, 1, now);
+        router.key(A, 1, now);
+        let released = router.configure(Config {
+            leaders: vec![tap(1, TAB)],
+            ..hyper_config(Some(hyper(KEY_CAPSLOCK)))
+        });
+        assert!(released.is_empty());
+        assert_eq!(router.key(A, 0, now), [emit(A, 0)]);
+        assert_eq!(router.key(B, 1, now), [emit(B, 1)]);
+        assert_eq!(router.key(B, 0, now), [emit(B, 0)]);
+        assert_eq!(router.key(KEY_CAPSLOCK, 0, now), HYPER_RELEASED);
+    }
+
+    #[test]
+    fn a_key_already_down_is_let_go_when_hyper_moves_to_it() {
+        let mut router = router(Vec::new(), Some(hyper(KEY_CAPSLOCK)));
+        let now = Instant::now();
+        assert_eq!(router.key(KEY_RIGHTCTRL, 1, now), [emit(KEY_RIGHTCTRL, 1)]);
+        assert!(
+            router
+                .configure(hyper_config(Some(hyper(KEY_RIGHTCTRL))))
+                .is_empty()
+        );
+        assert_eq!(router.key(KEY_RIGHTCTRL, 0, now), [emit(KEY_RIGHTCTRL, 0)]);
+        assert!(router.key(KEY_RIGHTCTRL, 1, now).is_empty());
+    }
+
     #[test]
     fn a_caps_lock_tap_leader_does_not_fire_in_an_open_menu() {
         let hyper = Hyper {
@@ -517,7 +617,7 @@ mod tests {
             tap_leader: Some(4),
         };
         let mut router = router(Vec::new(), Some(hyper.clone()));
-        router.configure(Config {
+        let _ = router.configure(Config {
             hyper: Some(hyper),
             menu_open: true,
             ..Config::default()
@@ -608,7 +708,7 @@ mod tests {
         let mut router = router(vec![tap(1, F1)], None);
         let now = Instant::now();
         router.key(F1, 1, now);
-        router.configure(Config::default());
+        assert!(router.configure(Config::default()).is_empty());
         assert!(router.key(F1, 0, now).is_empty());
         assert_eq!(router.key(F1, 1, now), [emit(F1, 1)]);
     }

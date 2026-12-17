@@ -137,6 +137,7 @@ struct Bar {
     /// The bar has grown for Bench progress or a layout notice.
     bench_expanded: bool,
     notice_expanded: bool,
+    notice_card: std::cell::Cell<Option<appbar::NoticeCard>>,
     /// The frame last applied, and where the page put an open panel's card.
     applied: std::cell::Cell<Option<Frame>>,
     card_start: std::cell::Cell<Option<f64>>,
@@ -992,6 +993,7 @@ impl BarWindows for Win32<'_> {
             edge: None,
             bench_expanded: false,
             notice_expanded: false,
+            notice_card: std::cell::Cell::new(None),
             applied: std::cell::Cell::new(None),
             card_start: std::cell::Cell::new(None),
             tab: std::cell::Cell::new(None),
@@ -1148,6 +1150,14 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
     };
     let hits = island.or(hits);
     bar.hits.replace(hits.clone().unwrap_or_default());
+    let notice = bar
+        .notice_card
+        .get()
+        .filter(|_| panel.is_none() && bar.notice_expanded);
+    let drawn = hits.map(|mut rects| {
+        rects.extend(notice.map(|card| appbar::notice_area(card, window, bar.scale)));
+        rects
+    });
     if !bar.shown {
         return;
     }
@@ -1174,7 +1184,7 @@ fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPane
         place();
     }
     unsafe {
-        let region = hits.and_then(|rects| {
+        let region = drawn.and_then(|rects| {
             let mut rects = rects.into_iter();
             let first = rects.next()?;
             let region = CreateRectRgn(first.left, first.top, first.right, first.bottom);
@@ -1303,6 +1313,31 @@ pub(super) fn place_parts(
         if let Some(frame) = bar.applied.get() {
             resize(bar, frame, &desktop.measured, open.as_ref());
         }
+    }
+    Ok(())
+}
+
+pub(super) fn place_notice(
+    app: &AppHandle,
+    label: &str,
+    card: appbar::NoticeCard,
+) -> Result<(), String> {
+    let desktop = desktop();
+    let detail_open = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .details
+        .get(label)
+        .is_some();
+    if let Some(bar) = desktop.bars.get(label)
+        && bar.notice_card.replace(Some(card)) != Some(card)
+        && bar.notice_expanded
+        && !detail_open
+        && let Some(frame) = bar.applied.get()
+    {
+        resize(bar, frame, &desktop.measured, None);
     }
     Ok(())
 }

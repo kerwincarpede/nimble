@@ -79,6 +79,7 @@ struct Bar {
     layout: layout::Layout,
     bench_expanded: bool,
     notice_expanded: bool,
+    notice_card: Option<super::appbar::NoticeCard>,
     tab: Option<(f64, f64, f64)>,
     /// The parts of a top or bottom bar the page drew, `(left, right)` in
     /// points; the row beside them lets clicks through.
@@ -305,6 +306,7 @@ impl BarWindows for X11<'_> {
             layout: layout::Layout::Full,
             bench_expanded: false,
             notice_expanded: false,
+            notice_card: None,
             tab: None,
             parts: Vec::new(),
         })
@@ -404,7 +406,9 @@ fn sync_native(bar: &mut Bar) {
         return;
     };
     let (window, strut, refused) = (bar.xid, bar.strut, bar.refused);
-    let painted = (!crate::highlight::x11::composited()).then(|| hits.clone());
+    let notice = bar.notice_card.filter(|_| bar.notice_expanded);
+    let painted = (!crate::highlight::x11::composited())
+        .then(|| geometry::painted(*bounds, hits, notice, bar.scale));
     let repaint = bar.painted.as_ref() != Some(&painted);
     let synced = with_connection(|x| {
         let refused = x.hold_bounds(window, *bounds, refused);
@@ -752,6 +756,14 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
         return Err("The tab must have a size.".into());
     }
     change_resting(app, label, move |bar| bar.tab = Some(tab))
+}
+
+pub(super) fn place_notice(
+    app: &AppHandle,
+    label: &str,
+    card: super::appbar::NoticeCard,
+) -> Result<(), String> {
+    change_resting(app, label, move |bar| bar.notice_card = Some(card))
 }
 
 pub(super) fn place_parts(
