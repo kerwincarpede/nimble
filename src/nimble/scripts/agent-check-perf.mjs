@@ -42,6 +42,7 @@ const LABELS = [
   [/^frontend\/bar\/workspace-switch$/, () => 'Show a Workspace switch and back'],
   [/^frontend\/bar\/(\d+)$/, (n) => `Open the bar, ${n} windows`],
   [/^frontend\/desktop-map\/(\d+)$/, (n) => `Draw the map, ${n} windows`],
+  [/^frontend\/desktop-map\/first-(\d+)$/, (n) => `Draw the map for the first time, ${n} windows`],
 ];
 
 export function areaOf(benchmark) {

@@ -3,7 +3,6 @@ import { Switch } from "../../app/controls";
 import type { BarPreview, BarSettingsStatus, FocusStyle } from "../../bar/api";
 import { markColor, markOffset, type ThemeAccent } from "../../focus/highlight";
 import "../../focus/focus.css";
-import { SampleReadings } from "../../bar/SampleReadings";
 import { BarMiniature } from "../bar-page/BarMiniature";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { compositorSilent, gnomeExtensionOff } from "../managementState";
@@ -321,7 +320,7 @@ export default function DesktopMap({
         <Switch label="Show disconnected displays" checked={showAway} onChange={onShowAway} />
       </label>}
       {!sizes.length && <p className="ws-muted dk-none">{gnomeExtensionOff(status) ? "Turn on Nimble’s GNOME extension to see your displays." : compositorSilent(status) ? "Your displays appear here once your desktop answers Nimble." : "No connected displays were reported."}</p>}
-      <SampleReadings>{row}</SampleReadings>
+      {row}
     </section>
   );
 }
