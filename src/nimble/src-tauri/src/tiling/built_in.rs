@@ -12,12 +12,29 @@ pub static UNKNOWN_TRAITS: WindowTraits = WindowTraits {
     fixed_size: false,
 };
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WindowTraits {
     pub class: String,
     pub title: String,
     pub fixed_size: bool,
+}
+
+impl PartialEq for WindowTraits {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            class,
+            title,
+            fixed_size,
+        } = self;
+        *fixed_size == other.fixed_size
+            && equal_without_reading_empty(class, &other.class)
+            && equal_without_reading_empty(title, &other.title)
+    }
+}
+
+fn equal_without_reading_empty(one: &str, other: &str) -> bool {
+    one.len() == other.len() && (one.is_empty() || one == other)
 }
 
 impl WindowTraits {
