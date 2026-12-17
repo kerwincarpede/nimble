@@ -296,6 +296,10 @@
                 {
                   "enabled": false,
                   "id": "teams"
+                },
+                {
+                  "enabled": false,
+                  "id": "github"
                 }
               ]
             },
@@ -1140,6 +1144,10 @@
                 {
                   "enabled": false,
                   "id": "teams"
+                },
+                {
+                  "enabled": false,
+                  "id": "github"
                 }
               ]
             },
