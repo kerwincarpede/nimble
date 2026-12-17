@@ -1,7 +1,10 @@
 use super::isolation::Identity;
 use super::scrolling::Peek;
 use super::tree::{Container, Mode, Node};
-use super::{DeskView, Engine, Observed, Screen, Tiler, TilingConfig, Tracked, WindowId};
+use super::{
+    DeskView, Engine, Observed, Screen, Tiler, TilingConfig, Tracked, WindowId, rename_key,
+    rename_values,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
@@ -55,6 +58,12 @@ impl Restart {
             path: Some(path),
             pending,
             ..Self::default()
+        }
+    }
+
+    pub(super) fn rename(&mut self, old: &str, new: &str) {
+        if let Some(pending) = &mut self.pending {
+            pending.rename(old, new);
         }
     }
 
@@ -212,6 +221,25 @@ impl Tiler {
 }
 
 impl Snapshot {
+    fn rename(&mut self, old: &str, new: &str) {
+        rename_key(&mut self.trees, old, new);
+        rename_key(&mut self.layouts, old, new);
+        rename_key(&mut self.fullscreen, old, new);
+        rename_key(&mut self.focus, old, new);
+        rename_key(&mut self.zone_assignments, old, new);
+        rename_key(&mut self.workspace_modes, old, new);
+        rename_key(&mut self.scrolling_amounts, old, new);
+        rename_values(self.selected.values_mut(), old, new);
+        rename_values([&mut self.current], old, new);
+        rename_values(
+            self.windows
+                .values_mut()
+                .filter_map(|window| window.workspace.as_mut()),
+            old,
+            new,
+        );
+    }
+
     fn apply(
         self,
         engine: &mut Engine,
@@ -369,6 +397,31 @@ mod tests {
         assert_eq!(snapshot.windows.len(), 2);
         assert_eq!(snapshot.current, "Code");
         assert_eq!(serde_json::to_string(&snapshot).unwrap(), stable.trim_end());
+    }
+
+    #[test]
+    fn renaming_a_workspace_before_its_layout_is_restored_renames_it_in_the_saved_layout() {
+        let stable = include_str!("../../tests/fixtures/stable-v0.44.1/tiling-layout.json");
+        let mut snapshot: Snapshot = serde_json::from_str(stable).unwrap();
+        snapshot.scrolling_amounts.insert(
+            "Code".into(),
+            Peek {
+                left: 0.1,
+                right: 0.1,
+            },
+        );
+        let saved = serde_json::to_string(&snapshot).unwrap();
+        let mut tiler = Tiler::new(Box::new(Session(Vec::new())));
+        tiler.restart.pending = Some(snapshot);
+
+        tiler.rename_desk("Code", "Review");
+
+        let parsed = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let renamed = serde_json::to_string(tiler.restart.pending.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            parsed(&renamed),
+            parsed(&saved.replace("\"Code\"", "\"Review\""))
+        );
     }
 
     struct Session(Vec<(WindowId, u32, u64)>);

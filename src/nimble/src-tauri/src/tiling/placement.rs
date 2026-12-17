@@ -31,7 +31,7 @@ pub(super) struct Placement {
     pub(super) zone: String,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(super) enum Gesture {
     #[default]
     Ordinary,
