@@ -14,7 +14,10 @@ const row = (id: CapsuleId, zone: CapsuleZone, enabled = true, zones = ZONES): W
 const HOME = [row("frontApp", "start"), row("ai", "start", false), row("workspaces", "centre"), row("cpu", "end"), row("battery", "end"), row("clock", "end")];
 const BAR: BarPreview = {
   frame: [0, 0, 1920, 56],
-  display: { id: "1", notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: "capsules", narrow: false, widgets: HOME.map(({ id, enabled }) => ({ id, enabled })) },
+  display: { id: "1", notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: "capsules", narrow: false,
+    shape: { side: "top", length: "floating", thickness: 30, margin: 4, radius: 9, align: "centre", finish: "plain",
+      start: ["frontApp"], centre: ["workspaces"], end: ["cpu", "battery", "clock"] },
+    widgets: HOME.map(({ id, enabled }) => ({ id, enabled })) },
 };
 
 function display(whatShows = HOME, change: Partial<BarDisplayStatus> = {}, side: BarSide = "top"): BarDisplayStatus {

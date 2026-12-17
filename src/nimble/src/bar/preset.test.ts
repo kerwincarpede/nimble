@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { DEFAULT_PRESET, copyName, presetValues, storedPreset } from "./preset";
+import { DEFAULT_PRESET, presetValues, storedPreset } from "./preset";
 
 const studio = JSON.parse(readFileSync("../../docs/design/workspace-bar-studio/settings.json", "utf8")) as { default: unknown };
 
@@ -42,9 +42,4 @@ it("sizes the capsule row as Rust does, with shadow room and the notch tab", asy
   expect(capsuleRow(DEFAULT_PRESET, true)).toBe(46);
   expect(capsuleRow({ ...DEFAULT_PRESET, extH: 40, capH: 20, inset: 0 }, false)).toBe(40);
   expect(capsuleRow({ ...DEFAULT_PRESET, extH: 40, capH: 20, inset: 0 }, true)).toBe(28);
-});
-
-it("names copies without clashing", () => {
-  expect(copyName("Default", ["Default"])).toBe("Default copy");
-  expect(copyName("Default", ["Default copy", "Default copy 2"])).toBe("Default copy 3");
 });

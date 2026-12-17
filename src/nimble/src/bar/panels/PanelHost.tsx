@@ -76,14 +76,11 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
       return () => observer?.disconnect();
     }
     const bounds = bar.getBoundingClientRect();
-    const owner = trigger?.closest("[data-panel-owner]") ?? bar.querySelector(".centre-wing") ?? bar;
+    const owner = trigger?.closest("[data-panel-owner]") ?? bar;
     const capsule = trigger?.closest(".bar-cap");
     const anchor = (layout === "capsules" || layout === "bottom" ? capsule ?? owner : trigger ?? owner).getBoundingClientRect();
     const rail = layout === "rail-left" || layout === "rail-right";
-    const half = layout === "centre-wing" ? trigger?.closest(".centre-wing-half") : null;
-    const transform = half ? getComputedStyle(half).transform : "";
-    const shift = transform && transform !== "none" ? new DOMMatrixReadOnly(transform).m41 : 0;
-    const centre = anchor.left + anchor.width / 2 - bounds.left - shift;
+    const centre = anchor.left + anchor.width / 2 - bounds.left;
     const offset = rail ? anchor.top - bounds.top : centre - width / 2;
     const start = Math.max(inset, Math.min(lastStart, offset));
     host.style.setProperty("--panel-start", `${start}px`);

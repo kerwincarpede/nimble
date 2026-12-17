@@ -281,13 +281,6 @@ fn screens(
     let found = monitors(app);
     let (areas, top) = display_areas(&found);
     let planned = screens::plan(areas, top, saved, ai_configured, |_, _, _| None);
-    // A rail keeps its Workspaces in a tab along the top, as on X11, unless
-    // that display has no Workspaces to show.
-    let planned = {
-        let state = app.state::<State>();
-        let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
-        screens::without_empty_tabs(planned, &registry.workspaces)
-    };
     let bars = planned
         .into_iter()
         .filter_map(|screen| {
@@ -406,7 +399,6 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
             display: screen.display,
             shown: true,
             reservation: screen.reservation,
-            wing: None,
         };
         let changed = {
             let registry = app.state::<State>();
@@ -506,9 +498,7 @@ fn forget(app: &AppHandle, label: &str) {
     registry.panels.remove(label);
 }
 
-/// Rebuilds the bars from the saved settings, as when a rail's Workspace tab
-/// appears or goes because Workspaces moved between displays.
-pub(super) fn apply(app: &AppHandle) {
+fn apply(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let saved = settings::load(&app);
@@ -563,7 +553,7 @@ pub(super) fn open_panel(
         let panel = registry
             .panels
             .get(label)
-            .filter(|panel| panel.interactive())
+            .filter(|panel| panel.shown)
             .ok_or("This window has no visible Workspace bar.")?;
         if id == PanelId::Overview && !registry.workspaces.managing {
             return Err("Window management is off.".into());

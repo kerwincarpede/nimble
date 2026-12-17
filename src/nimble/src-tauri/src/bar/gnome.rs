@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
@@ -64,7 +64,6 @@ struct Wanted {
     settings: BarSettings,
     enabled: bool,
     ai_configured: bool,
-    closed: BTreeSet<String>,
 }
 
 struct Bar {
@@ -176,9 +175,6 @@ fn apply(app: &AppHandle) {
         let saved = settings::load(&app);
         let ai_configured = ai_usage::configured(&app);
         wanted(|wanted| {
-            if wanted.enabled != saved.enabled {
-                wanted.closed.clear();
-            }
             wanted.enabled = saved.enabled;
             wanted.settings = saved;
             wanted.ai_configured = ai_configured;
@@ -466,7 +462,7 @@ impl Bar {
 
     fn resting(&self) -> Frame {
         if self.bench || self.notice {
-            layout::bench_frame(self.closed, self.layout, None)
+            layout::bench_frame(self.closed, self.layout)
         } else {
             self.closed
         }
@@ -485,7 +481,6 @@ impl Bar {
                 card_start: self.card_start,
                 island: (self.island && panel.is_some()).then_some(self.drawn.as_ref()),
                 bench: self.bench,
-                tab: None,
                 parts: &self.parts,
             },
         )
@@ -548,9 +543,7 @@ fn reconcile(app: &AppHandle) {
     let extension = x11::lock(&EXTENSION).clone();
     let plans = wanted(|wanted| match &extension {
         Some(Extension::Ready(displays)) if wanted.enabled => {
-            let mut plans = plan(displays, &wanted.settings, wanted.ai_configured);
-            plans.retain(|plan| !wanted.closed.contains(&label_for(&plan.display)));
-            plans
+            plan(displays, &wanted.settings, wanted.ai_configured)
         }
         _ => Vec::new(),
     });
@@ -563,7 +556,6 @@ fn reconcile(app: &AppHandle) {
             display: plan.display.clone(),
             shown: !plan.full_screen,
             reservation: plan.reservation,
-            wing: None,
         };
         let before = app
             .state::<State>()
@@ -997,14 +989,6 @@ pub(super) fn on_close(app: &AppHandle, label: &str) {
         BARS.with_borrow_mut(|bars| bars.remove(label));
         redraw(app);
     }
-}
-
-pub(super) fn close(app: &AppHandle, label: &str) {
-    if !label.starts_with("bar-") {
-        return;
-    }
-    wanted(|wanted| wanted.closed.insert(label.to_owned()));
-    redraw(app);
 }
 
 pub(super) fn connected(app: &AppHandle) -> Vec<(String, String, bool)> {

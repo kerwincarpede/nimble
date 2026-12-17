@@ -86,7 +86,6 @@ pub(in crate::bar) struct Shape<'a> {
     pub panel: Option<&'a OpenPanel>,
     pub card_start: Option<f64>,
     pub bench: bool,
-    pub tab: Option<(f64, f64, f64)>,
     /// The parts of the bar the page drew, spans along it in points:
     /// `(left, right)`, or `(top, bottom)` on a rail; empty when the whole
     /// row takes clicks.
@@ -131,12 +130,10 @@ pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
         shape.bench,
     )
     .unwrap_or_else(|| vec![sized(window)]);
-    let rects = match shape.tab.filter(|_| shape.layout == Layout::NotchTab) {
-        Some(tab) => appbar::tab_hits(rects, tab, shape.scale),
-        None if appbar::narrows_to_parts(shape.layout) => {
-            appbar::part_hits(rects, shape.parts, shape.scale, shape.layout.is_rail())
-        }
-        None => rects,
+    let rects = if appbar::narrows_to_parts(shape.layout) {
+        appbar::part_hits(rects, shape.parts, shape.scale, shape.layout.is_rail())
+    } else {
+        rects
     };
     rects
         .into_iter()
@@ -394,7 +391,6 @@ mod tests {
             panel: None,
             card_start: None,
             bench: false,
-            tab: None,
             parts: &[],
             island: None,
         }
@@ -424,27 +420,6 @@ mod tests {
         let hits = hits(closed, &shape(Layout::Capsules, closed));
         assert!(takes_click(closed, &hits, (600, 37)));
         assert!(!takes_click(closed, &hits, (600, 38)));
-    }
-
-    #[test]
-    fn a_rails_workspace_tab_takes_clicks_only_where_it_is_drawn() {
-        let window = Rect {
-            x: 560,
-            width: 800,
-            height: 38,
-            ..LEFT
-        };
-        let hits = hits(
-            window,
-            &Shape {
-                tab: Some((300.0, 200.0, 30.0)),
-                parts: &[],
-                ..shape(Layout::NotchTab, window)
-            },
-        );
-        assert!(takes_click(window, &hits, (560 + 300, 10)));
-        assert!(!takes_click(window, &hits, (560 + 299, 10)));
-        assert!(!takes_click(window, &hits, (560 + 310, 31)));
     }
 
     #[test]

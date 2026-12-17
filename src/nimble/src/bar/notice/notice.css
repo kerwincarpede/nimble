@@ -16,7 +16,6 @@
   pointer-events: none;
 }
 
-.bar-centre-wing .bar-notice { left: 50%; }
 .bar-notice:is([data-join="row"], [data-join="stem"]) { z-index: 7; }
 
 .bar-notice[data-join="island"] { z-index: 7; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 30%)); }

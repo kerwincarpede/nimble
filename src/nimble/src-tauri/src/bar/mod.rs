@@ -51,7 +51,6 @@ pub(crate) mod tooltip;
 pub(crate) mod window;
 #[cfg(target_os = "windows")]
 mod windows;
-mod wing;
 #[cfg(target_os = "linux")]
 mod x11;
 
@@ -68,8 +67,6 @@ pub(crate) struct Display {
     notch_height: f64,
     notch_offset: f64,
     layout: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    wing_limit: Option<f64>,
     narrow: bool,
     widgets: Vec<settings::WidgetSetting>,
     preset: preset::Preset,
@@ -92,8 +89,6 @@ pub(crate) struct Display {
     /// carries the display's Workspace tab.
     #[serde(skip)]
     bar: usize,
-    /// How the bar window draws this bar from its preset: its edge, length,
-    /// size and zones. `None` keeps the bar's own layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     shape: Option<screens::Shape>,
     /// Which display rule applies here: notched, builtin, external or
@@ -226,8 +221,6 @@ pub(crate) struct Snapshot {
     workspaces: DisplayWorkspaces,
     front_app: Option<front_app::FrontApp>,
     panel: Option<panels::OpenPanel>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    wing: Option<wing::Presentation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bench: Option<bench::BenchProgress>,
 }
@@ -433,9 +426,7 @@ pub(crate) fn bar_release(window: WebviewWindow) -> Result<(), String> {
 pub(crate) fn bar_focus_pass(window: WebviewWindow, forward: bool) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     return macos::pass_keyboard(window.app_handle(), window.label(), forward);
-    #[cfg(target_os = "linux")]
-    return session::pass_keyboard(window.app_handle(), window.label(), forward);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(target_os = "macos"))]
     {
         let _ = (window, forward);
         Ok(false)
@@ -512,54 +503,6 @@ pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
 
 #[cfg(all(feature = "desktop-tests", target_os = "linux"))]
 pub(crate) use session::{probe_close_panel, probe_expand, probe_open_panel, probe_state};
-
-#[tauri::command]
-pub(crate) async fn bar_wing_update(
-    window: WebviewWindow,
-    presentation: u64,
-    width: Option<f64>,
-) -> Result<(), String> {
-    if !window.label().starts_with("bar-") {
-        return Err(no_bar());
-    }
-    #[cfg(target_os = "macos")]
-    return macos::wing_update(window.app_handle(), window.label(), presentation, width);
-    #[cfg(target_os = "linux")]
-    return session::wing_update(window.app_handle(), window.label(), presentation, width);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = (presentation, width);
-        Ok(())
-    }
-}
-
-#[tauri::command]
-pub(crate) async fn bar_close(window: WebviewWindow) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    if macos::snapshot(window.app_handle(), window.label()).is_some() {
-        let app = window.app_handle().clone();
-        let label = window.label().to_owned();
-        return window
-            .app_handle()
-            .run_on_main_thread(move || macos::close(&app, &label))
-            .map_err(|error| error.to_string());
-    }
-    #[cfg(target_os = "windows")]
-    if windows::snapshot(window.app_handle(), window.label()).is_some() {
-        let app = window.app_handle().clone();
-        let label = window.label().to_owned();
-        return tauri::async_runtime::spawn_blocking(move || windows::close(&app, &label))
-            .await
-            .map_err(|error| error.to_string());
-    }
-    #[cfg(target_os = "linux")]
-    if let Some(closed) = session::close(window.app_handle(), window.label()) {
-        return closed;
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    let _ = window;
-    Err(no_bar())
-}
 
 #[tauri::command]
 pub(crate) async fn bar_set_workspace_layout(

@@ -1,6 +1,3 @@
-use std::fs;
-use std::path::{Path, PathBuf};
-
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, Runtime,
@@ -8,9 +5,6 @@ use tauri::{
 };
 
 use super::{LeaderState, lock};
-use crate::runtime::config::write_atomic;
-
-pub const SETTINGS_FILE: &str = "leader-menu.json";
 pub const SETTINGS_EVENT: &str = "leader://menu-settings";
 
 pub const MAX_SEE_THROUGH: u8 = 80;
@@ -120,26 +114,11 @@ impl MenuSettings {
             ..self
         }
     }
-
-    pub fn load(folder: &Path) -> Self {
-        fs::read(folder.join(SETTINGS_FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok())
-            .unwrap_or_default()
-            .clamped()
-    }
-
-    pub fn save(&self, folder: &Path) -> Result<(), String> {
-        let bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
-        fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-        write_atomic(&folder.join(SETTINGS_FILE), &bytes).map_err(|e| e.to_string())
-    }
 }
 
 #[derive(Default)]
 pub struct MenuState {
     settings: MenuSettings,
-    folder: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -332,7 +311,6 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         let state = app.state::<LeaderState>();
         let mut menu = lock(&state.menu);
         menu.settings = settings;
-        menu.folder = None;
     }
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || glaze(&handle));
@@ -363,9 +341,7 @@ pub fn set<R: Runtime>(app: &AppHandle<R>, next: MenuSettings) -> Result<MenuSet
     let next = next.clamped();
     let state = app.state::<LeaderState>();
     let mut menu = lock(&state.menu);
-    if let Some(folder) = &menu.folder {
-        next.save(folder)?;
-    } else if let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>()
+    if let Some(runtime) = app.try_state::<crate::runtime::RuntimeState>()
         && saved(app) != next
     {
         let value = serde_json::to_value(next).map_err(|e| e.to_string())?;
@@ -556,33 +532,12 @@ mod tests {
     }
 
     #[test]
-    fn settings_are_kept_on_this_computer_and_survive_a_bad_file() {
-        let folder = tempfile::tempdir().unwrap();
-        assert_eq!(MenuSettings::load(folder.path()), MenuSettings::default());
-        let chosen = MenuSettings {
-            style: Style::Ring,
-            place: Place::TopRight,
-            screen: Screen::Main,
-            see_through: 50,
-            roundness: 8,
-            motion: Motion::Off,
-            toggle_apps: false,
-        };
-        chosen.save(folder.path()).unwrap();
-        assert_eq!(MenuSettings::load(folder.path()), chosen);
-        fs::write(folder.path().join(SETTINGS_FILE), b"not json").unwrap();
-        assert_eq!(MenuSettings::load(folder.path()), MenuSettings::default());
-    }
-
-    #[test]
     fn a_partial_or_out_of_range_file_keeps_defaults_and_limits() {
-        let folder = tempfile::tempdir().unwrap();
-        fs::write(
-            folder.path().join(SETTINGS_FILE),
-            br#"{"place":"bottom","seeThrough":200,"roundness":99}"#,
+        let loaded = serde_json::from_str::<MenuSettings>(
+            r#"{"place":"bottom","seeThrough":200,"roundness":99}"#,
         )
-        .unwrap();
-        let loaded = MenuSettings::load(folder.path());
+        .unwrap()
+        .clamped();
         assert_eq!(loaded.place, Place::Bottom);
         assert_eq!(loaded.style, Style::GlassList);
         assert_eq!(loaded.screen, Screen::Pointer);

@@ -27,25 +27,12 @@
   background: var(--bar-bg);
 }
 
-.bar-leading,
-.bar-centre,
-.bar-trailing {
+.bar-centre {
   position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
   padding-inline: 12px;
-}
-
-.bar-leading { grid-column: 1; justify-self: start; }
-.bar-trailing-track {
-  grid-column: 3;
-  min-inline-size: 0;
-  display: flex;
-  justify-content: end;
-  container: bar-trailing / inline-size;
-}
-.bar-centre {
   justify-self: center;
   grid-column: 2;
   translate: var(--bar-camera-offset) 0;
@@ -57,19 +44,7 @@
    window's bottom edge and the shadow room sits above it. */
 .bar-bottom { position: fixed; inset-inline: 0; inset-block-end: 0; align-items: end; }
 
-.bar-capsules :is(.bar-leading, .bar-trailing) {
-  gap: var(--cap-gap, 6px);
-  padding-inline: 0;
-}
-
-.bar-capsules .bar-leading { margin-inline-start: var(--cap-side-start, var(--cap-edge, 8px)); }
-.bar-capsules .bar-trailing { margin-inline-end: max(var(--cap-side-end, 0px), var(--cap-edge, 8px)); }
-
 .bar-capsules[data-cap-align="notch"] { grid-template-columns: 1fr minmax(var(--bar-camera-width, 0px), auto) 1fr; }
-.bar-capsules[data-cap-align="notch"] .bar-leading { justify-self: end; margin-inline: 0 var(--cap-gap, 6px); }
-.bar-capsules[data-cap-align="notch"] .bar-trailing-track { justify-content: start; }
-.bar-capsules[data-cap-align="notch"] .bar-trailing { margin-inline: var(--cap-gap, 6px) 0; }
-
 .bar-cap {
   position: relative;
   isolation: isolate;
@@ -98,13 +73,6 @@
   padding-block: var(--cap-pad, 3px);
   padding-inline: 0;
   border-radius: min(var(--cap-r, 10px), calc((var(--cap-h, 32px) + 8px) / 2));
-}
-
-.bar-cap.bar-tab {
-  height: calc(var(--cap-inset, 4px) + var(--cap-h, 32px));
-  margin-block-start: 0;
-  border-radius: 0 0 var(--cap-r, 10px) var(--cap-r, 10px);
-  box-shadow: none;
 }
 
 .workspace-bar[data-bar-theme="glass"] { --glass-rgb: 18 20 24; }
@@ -144,7 +112,6 @@
   content: "";
 }
 
-.bar-capsules[data-bar-theme="glass"] .bar-cap.bar-tab { box-shadow: none; }
 
 .bar-capsules .bar-centre {
   align-self: start;
@@ -345,44 +312,15 @@
   --bar-side-room: min(252px, 27vw);
   grid-template-columns: minmax(var(--bar-side-room), 1fr) minmax(0, max-content) minmax(var(--bar-side-room), 1fr);
 }
-.bar-narrow:not(.bar-rail) :is(.bar-trailing, .bar-centre) { box-sizing: border-box; max-inline-size: 100%; padding-inline: 7px; }
+.bar-narrow:not(.bar-rail) .bar-centre { box-sizing: border-box; max-inline-size: 100%; padding-inline: 7px; }
 .bar-narrow:not(.bar-rail) .bar-workspace-row { min-inline-size: 0; }
 .bar-narrow:where(:not(.bar-rail)) .bar-slot { min-inline-size: 23px; padding-inline: 3px; }
 .bar-narrow:where(:not(.bar-rail)) .bar-device-widget { font-size: 12px; gap: 3px; }
 .bar-narrow:where(:not(.bar-rail)) :is(.bar-device-widget, .bar-device-cup) .bar-device-icon { width: 13px; }
 .bar-narrow:where(:not(.bar-rail)) .bar-device-widget .bar-battery-icon { width: 16px; }
 
-.bar-trailing :is(.bar-device-widget, .bar-device-cup) { flex: none; white-space: nowrap; }
-@container bar-trailing (max-width: 292px) {
-  .bar-trailing .bar-system-cpu .i { width: 13px; height: 13px; }
-  .bar-trailing .bar-device-date { display: none; }
-  .bar-trailing .bar-device-widget { font-size: 11px; gap: 2px; }
-}
-@container bar-trailing (max-width: 256px) {
-  .workspace-bar .bar-trailing-track .bar-trailing { padding-inline: 4px; }
-  .bar-trailing .bar-slot { min-inline-size: 18px; padding-inline: 2px; border-width: 0; }
-  .bar-trailing .bar-slot.bar-system-reading { gap: 2px; padding-inline: 2px; font-size: 11px; }
-  .bar-trailing .bar-system-cpu .i { width: 11px; height: 11px; }
-  .bar-trailing .bar-device-widget { gap: 1px; }
-  .bar-trailing :is(.bar-device-widget, .bar-device-cup) .bar-device-icon { width: 11px; height: 11px; }
-  .bar-trailing .bar-slot.bar-device-cup { margin-inline: 2px; }
-  .bar-trailing .bar-device-widget .bar-battery-icon { width: 14px; }
-}
-@container bar-trailing (max-width: 220px) {
-  .bar-trailing .bar-device-widget { gap: 0; }
-  .bar-trailing .bar-device-unit { display: none; }
-  .bar-trailing .bar-device-widget,
-  .bar-trailing .bar-slot.bar-system-reading { font-size: 10px; }
-  .bar-trailing :is(.bar-device-widget, .bar-device-cup) .bar-device-icon { width: 10px; height: 10px; }
-  .bar-trailing .bar-device-widget .bar-battery-icon { width: 13px; }
-}
-@container bar-trailing (max-width: 174px) {
-  .bar-trailing .bar-slot { padding-inline: 1px; }
-  .bar-trailing .bar-system-reading { padding-inline: 2px; font-size: 11px; }
-}
-
 @media (max-width: 960px) {
-  .bar-narrow:not(.bar-rail, .bar-centre-wing) .bar-workspace-row .bar-slot { min-inline-size: 0; }
+  .bar-narrow:not(.bar-rail) .bar-workspace-row .bar-slot { min-inline-size: 0; }
 }
 
 .bar-rail {
@@ -401,16 +339,6 @@
 .bar-rail-left { border-right: 1px solid var(--line); }
 .bar-rail-right { margin-inline-start: auto; border-left: 1px solid var(--line); }
 
-.bar-rail :is(.bar-rail-top, .bar-rail-middle, .bar-rail-bottom, .bar-centre, .bar-workspace-row) {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 0;
-  min-width: 0;
-}
-
-.bar-rail-middle { flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .bar-rail .bar-slot { width: 36px; min-width: 0; padding-inline: 0; }
 
 .bar-rail:has(.bar-cap) {
@@ -418,22 +346,10 @@
   background: none;
 }
 
-.bar-rail:has(.bar-cap) :is(.bar-rail-top, .bar-rail-bottom) { gap: var(--cap-gap, 6px); }
-.bar-rail:has(.bar-cap) .bar-rail-middle { border-radius: var(--cap-r, 10px); background: var(--bar-bg); }
-.bar-rail:has(.bar-cap) .bar-divider { display: none; }
-
-.bar-rail[data-rail-align]:has(.bar-cap) .bar-rail-middle { flex: 0 1 auto; }
 .bar-rail[data-rail-align="centre"]:has(.bar-cap) { justify-content: center; }
 .bar-rail[data-rail-align="top"]:has(.bar-cap) {
   justify-content: flex-start;
   padding-block-start: calc(var(--notch-height, 0px) + var(--cap-gap, 6px));
-}
-
-.bar-divider {
-  width: 24px;
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--line-2);
 }
 
 /* The black sleeve under the Workspaces, in capsules and in the tab beside a

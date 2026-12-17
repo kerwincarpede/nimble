@@ -277,7 +277,7 @@ effects = "slide"
 
 - `type = "bar"` marks a theme file. Nimble leaves files with another `type` alone. It skips a file with no `type`, one that doesn't parse, or one named after a theme Nimble ships or an [older theme ID](#older-bar-settings), and **Themes** names the file and the reason.
 - `name` is shown on the theme's card. Without it, the card shows the ID.
-- Each `[[bars]]` entry is one bar. `start`, `centre` and `end` list its widgets: `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"network"`, `"bluetooth"`, `"teams"`, `"github"`, `"battery"`, `"volume"`, `"clock"` and `"ai"`. The first bar's `edge` sets where the bar sits, so **Themes** shows its position as **Set in the file**. Later bars go on their own edges, except on GNOME, which shows only the first at the top. When two bars land on the same edge, the display shows the first and the page says so.
+- Each `[[bars]]` entry is one bar. If you set `bars = []`, Nimble uses one default bar at the top. `start`, `centre` and `end` list its widgets: `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"network"`, `"bluetooth"`, `"teams"`, `"github"`, `"battery"`, `"volume"`, `"clock"` and `"ai"`. The first bar's `edge` sets where the bar sits, so **Themes** shows its position as **Set in the file**. Later bars go on their own edges, except on GNOME, which shows only the first at the top. When two bars land on the same edge, the display shows the first and the page says so.
 - A display's [own widgets](#what-each-display-shows) still apply: a widget hidden there is left out, and one shown there that the file doesn't list joins the first bar.
 - `[style]` sets the look. A key you leave out keeps its default.
 

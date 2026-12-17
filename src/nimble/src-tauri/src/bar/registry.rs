@@ -14,7 +14,6 @@ use super::bench::BenchProgress;
 use super::layout::{Layout, Reservation};
 use super::opt_in::Wanted;
 use super::panels::{OpenPanel, PanelId, Panels};
-use super::wing::Presentation;
 use super::{
     Display, Snapshot, Workspaces, ai_usage, bluetooth, device, front_app, github, network, opt_in,
     system, teams,
@@ -221,14 +220,9 @@ pub(super) struct PanelState {
     pub(super) display: Display,
     pub(super) shown: bool,
     pub(super) reservation: Reservation,
-    pub(super) wing: Option<Presentation>,
 }
 
 impl PanelState {
-    pub(super) fn interactive(&self) -> bool {
-        self.shown && self.wing.is_none_or(|wing| wing.appeared)
-    }
-
     pub(super) fn catch_up_device(
         &self,
         previous: Option<&Self>,
@@ -297,8 +291,7 @@ pub(super) fn shows_front_app(display: &Display) -> bool {
 }
 
 pub(super) fn shows_workspaces_panel(display: &Display) -> bool {
-    (!Layout::from_name(display.layout).is_some_and(Layout::is_rail) || display.shape.is_some())
-        && super::shows_workspaces(&display.widgets)
+    super::shows_workspaces(&display.widgets)
 }
 
 pub(super) fn shows_bench_progress(display: &Display) -> bool {
@@ -331,7 +324,6 @@ impl Registry {
                 .then(|| self.front_app.clone())
                 .flatten(),
             panel: self.details.get(label).cloned(),
-            wing: self.panels.get(label).and_then(|panel| panel.wing),
             bench: shows_bench_progress(display)
                 .then(|| self.bench.clone())
                 .flatten(),
@@ -348,7 +340,7 @@ impl Registry {
         self.panels
             .iter()
             .filter(|(_, panel)| {
-                panel.interactive()
+                panel.shown
                     && panel.display.id == display
                     && !Layout::from_name(panel.display.layout).is_some_and(Layout::is_rail)
             })
@@ -396,7 +388,7 @@ impl Registry {
         if self.workspaces == workspaces {
             return None;
         }
-        let tabs_changed = self.workspace_tabs_changed(&workspaces);
+        let tabs_changed = cfg!(target_os = "macos") && self.workspace_tabs_changed(&workspaces);
         let previous = std::mem::replace(&mut self.workspaces, workspaces);
         self.revision += 1;
         let managing_changed = previous.managing != self.workspaces.managing;
@@ -440,8 +432,7 @@ impl Registry {
         // A rail can have a separate Workspaces tab. Readings live on the rail.
         let wants_reading = !matches!(start, None | Some("layout" | "overview"));
         let eligible = |panel: &PanelState| {
-            panel.interactive()
-                && !(wants_reading && panel.display.layout == Layout::NotchTab.name())
+            panel.shown && !(wants_reading && panel.display.layout == Layout::NotchTab.name())
         };
         let interactive = |label: &str| self.panels.get(label).is_some_and(eligible);
         wanted
@@ -672,6 +663,31 @@ pub(super) fn combine(first: Reservation, second: Reservation) -> Reservation {
 }
 
 #[cfg(test)]
+fn test_shape(layout: Layout) -> Option<super::screens::Shape> {
+    use super::bar_presets::{Align, Finish, Length};
+    if layout == Layout::NotchTab {
+        return None;
+    }
+    let rail = layout.is_rail();
+    Some(super::screens::Shape {
+        side: if rail { "left" } else { "top" },
+        length: Length::Full,
+        thickness: if rail { 48 } else { 32 },
+        margin: 0,
+        radius: 0,
+        align: Align::Centre,
+        finish: Finish::Plain,
+        start: vec!["frontApp".into()],
+        centre: if rail {
+            Vec::new()
+        } else {
+            vec!["workspaces".into()]
+        },
+        end: vec!["cpu".into(), "memory".into(), "clock".into()],
+    })
+}
+
+#[cfg(test)]
 pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String, PanelState) {
     let display = Display {
         id: id.into(),
@@ -679,7 +695,6 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         notch_height: 0.0,
         notch_offset: 0.0,
         layout: "full",
-        wing_limit: None,
         narrow: false,
         widgets: Vec::new(),
         preset: super::preset::Preset::default(),
@@ -690,7 +705,7 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         bar: 0,
         area: [0.0; 4],
         frame: [0.0; 4],
-        shape: None,
+        shape: test_shape(Layout::Full),
         kind: "external",
         drawn_notch: false,
         show_percentages: true,
@@ -700,7 +715,6 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         PanelState {
             display,
             shown,
-            wing: None,
             reservation: Reservation {
                 top: Some(bottom),
                 ..Reservation::default()
@@ -724,6 +738,7 @@ mod tests {
         a.display.fallback = Some("GNOME can only show a floating bar".into());
         let mut tab = a.clone();
         tab.display.layout = Layout::NotchTab.name();
+        tab.display.shape = None;
         tab.display.bar_preset = "outer-rail".into();
         registry.panels.insert(label_a, a);
         registry.panels.insert(tab_label("a"), tab);
@@ -843,25 +858,11 @@ mod tests {
         rail.display.layout = Layout::RailLeft.name();
         let mut tab = rail.clone();
         tab.display.layout = Layout::NotchTab.name();
+        tab.display.shape = None;
         registry.panels.insert("bar-a-tab".into(), tab);
         assert_eq!(registry.layout_notice_targets("a"), ["bar-a-tab"]);
         registry.panels.get_mut("bar-a-tab").unwrap().shown = false;
         assert!(registry.layout_notice_targets("a").is_empty());
-    }
-
-    #[test]
-    fn a_centre_wing_only_takes_input_after_appearing_and_before_folding() {
-        let (_, mut panel) = panel("local", true, 32);
-        assert!(panel.interactive());
-        panel.wing = Some(Presentation {
-            id: 1,
-            appeared: false,
-        });
-        assert!(!panel.interactive());
-        panel.wing.as_mut().unwrap().appeared = true;
-        assert!(panel.interactive());
-        panel.shown = false;
-        assert!(!panel.interactive());
     }
 
     #[test]
@@ -1308,7 +1309,6 @@ mod tests {
             notch_height: 32.0,
             notch_offset: 0.0,
             layout: Layout::RailLeft.name(),
-            wing_limit: None,
             narrow: false,
             widgets: vec![
                 WidgetSetting {
@@ -1349,20 +1349,20 @@ mod tests {
             bar: 0,
             area: [0.0; 4],
             frame: [0.0; 4],
-            shape: None,
+            shape: test_shape(Layout::RailLeft),
             kind: "external",
             drawn_notch: false,
             show_percentages: true,
         };
         let mut tab = rail.clone();
         tab.layout = Layout::NotchTab.name();
+        tab.shape = None;
         registry.panels.insert(
             "bar-d1".into(),
             PanelState {
                 display: rail.clone(),
                 reservation: Reservation::default(),
                 shown: true,
-                wing: None,
             },
         );
         registry.panels.insert(
@@ -1371,7 +1371,6 @@ mod tests {
                 display: tab.clone(),
                 reservation: Reservation::default(),
                 shown: true,
-                wing: None,
             },
         );
 
@@ -1403,7 +1402,6 @@ mod tests {
                     display: tab.clone(),
                     reservation: Reservation::default(),
                     shown: true,
-                    wing: None,
                 },
             )]),
             ..Registry::default()
@@ -1429,7 +1427,6 @@ mod tests {
                 notch_height: 0.0,
                 notch_offset: 0.0,
                 layout: layout.name(),
-                wing_limit: None,
                 narrow: false,
                 widgets,
                 preset: Preset::default(),
@@ -1439,7 +1436,7 @@ mod tests {
                 bar: 0,
                 area: [0.0; 4],
                 frame: [0.0; 4],
-                shape: None,
+                shape: test_shape(layout),
                 kind: "external",
                 drawn_notch: false,
                 show_percentages: true,
@@ -1448,10 +1445,18 @@ mod tests {
         registry.panels.insert(
             "bar-a".into(),
             PanelState {
-                display: make_display("a", true, Layout::RailLeft, Vec::new()),
+                display: make_display(
+                    "a",
+                    true,
+                    Layout::RailLeft,
+                    vec![WidgetSetting {
+                        id: "workspaces".into(),
+                        enabled: false,
+                        zone: None,
+                    }],
+                ),
                 reservation: Reservation::default(),
                 shown: true,
-                wing: None,
             },
         );
         registry.panels.insert(
@@ -1460,7 +1465,6 @@ mod tests {
                 display: make_display("a", true, Layout::NotchTab, Vec::new()),
                 reservation: Reservation::default(),
                 shown: true,
-                wing: None,
             },
         );
         registry.panels.insert(
@@ -1478,7 +1482,6 @@ mod tests {
                 ),
                 reservation: Reservation::default(),
                 shown: true,
-                wing: None,
             },
         );
         registry.panels.insert(
@@ -1487,7 +1490,6 @@ mod tests {
                 display: make_display("c", false, Layout::Full, Vec::new()),
                 reservation: Reservation::default(),
                 shown: false,
-                wing: None,
             },
         );
 
@@ -1575,6 +1577,7 @@ mod tests {
         );
         let (tab, mut rail_tab) = panel("a", true, 32);
         rail_tab.display.layout = Layout::NotchTab.name();
+        rail_tab.display.shape = None;
         registry.panels.insert(format!("{tab}-tab"), rail_tab);
         assert_eq!(
             registry.keyboard_target(Some("a"), None).as_deref(),

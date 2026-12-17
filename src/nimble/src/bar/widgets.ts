@@ -66,9 +66,3 @@ export function widgetGroups(saved: BarWidgetSetting[], available: WidgetDefinit
   }
   return groups;
 }
-
-/** The zone the display gave the Workspaces, if it moved them. */
-export function workspacesZone(saved: BarWidgetSetting[]): CapsuleZone | undefined {
-  const zone = saved.find((widget) => widget.id === "workspaces")?.zone;
-  return zone === "start" || zone === "centre" || zone === "end" ? zone : undefined;
-}

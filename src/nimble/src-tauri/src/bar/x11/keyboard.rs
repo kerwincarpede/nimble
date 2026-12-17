@@ -208,10 +208,6 @@ pub(super) fn end(window: &WebviewWindow, label: &str) {
     }
 }
 
-pub(super) fn rest(window: &WebviewWindow) {
-    accept_focus(window, false);
-}
-
 pub(super) fn release() -> Option<String> {
     let mut keyboard = lock(&KEYBOARD);
     let hold = keyboard.release(None)?;

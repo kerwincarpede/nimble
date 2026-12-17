@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { StoredPreset } from "./preset";
 import type { Platform } from "../runtime/types";
 
-export type BarLayout = "capsules" | "centre-wing" | "full" | "rail-left" | "rail-right" | "notch-tab" | "bottom";
+export type BarLayout = "capsules" | "full" | "rail-left" | "rail-right" | "notch-tab" | "bottom";
 
 export interface BarWidgetSetting {
   id: string;
@@ -18,12 +18,10 @@ export interface BarDisplay {
   notchHeight: number;
   notchOffset: number;
   layout: BarLayout;
-  wingLimit?: number;
   narrow: boolean;
   widgets: BarWidgetSetting[];
   preset?: StoredPreset;
   windowSides?: BarWindowSides;
-  /** How this bar draws its preset; missing for the notch sleeve and old layouts. */
   shape?: BarShape;
   /** The resolved preset ID. */
   barPreset?: string;
@@ -109,13 +107,7 @@ export interface BarState {
   workspaces: BarWorkspaces;
   frontApp: BarFrontApp | null;
   panel: BarPanel | null;
-  wing?: WingPresentation;
   bench?: BenchProgress | null;
-}
-
-export interface WingPresentation {
-  id: number;
-  appeared: boolean;
 }
 
 export type BarPanelId = "overview" | "cpu" | "memory" | "aiUsage" | "battery" | "volume" | "clock" | "network" | "bluetooth" | "teams" | "github";
@@ -200,11 +192,6 @@ export function barPanelPlace(session: number, start: number): Promise<void> {
   return invoke("bar_panel_place", { session, start });
 }
 
-/** Tells the Workspace tab's window where the tab is drawn, so Windows lets clicks beside it through. */
-export function barTabPlace(left: number, width: number, height: number): Promise<void> {
-  return invoke("bar_tab_place", { left, width, height });
-}
-
 /** Tells the bar window which parts of a top or bottom bar are drawn, each `[left, right]` in points, so a click beside a pill or between islands reaches the window beneath. An empty list gives the whole row back. */
 export function barPartsPlace(parts: [number, number][]): Promise<void> {
   return invoke("bar_parts_place", { parts });
@@ -216,12 +203,6 @@ export function barPanelPin(): Promise<void> {
 }
 
 export const BAR_STATE_EVENT = "bar://state-changed";
-
-export const BAR_WING_FOLD_EVENT = "bar://wing-fold";
-
-export function barWingUpdate(presentation: number, width?: number): Promise<void> {
-  return invoke("bar_wing_update", { presentation, width });
-}
 
 export function barBenchExpand(expanded: boolean): Promise<void> {
   return invoke("bar_bench_expand", { expanded });
@@ -287,10 +268,6 @@ export function barFocusPass(forward: boolean): Promise<boolean> {
 
 export function barState(): Promise<BarState> {
   return invoke("bar_state");
-}
-
-export function barClose(): Promise<void> {
-  return invoke("bar_close");
 }
 
 export const BAR_OPEN_WORKSPACES_EVENT = "bar://open-workspaces";

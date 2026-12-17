@@ -2553,9 +2553,6 @@ mod tests {
             );
         }
         let current = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            crate::test_build::bar_layout_settings(&current, id, Layout::CentreWing.name())
-                .is_err()
-        );
+        assert!(crate::test_build::bar_layout_settings(&current, id, "centre-wing").is_err());
     }
 }

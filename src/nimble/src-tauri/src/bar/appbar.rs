@@ -84,8 +84,7 @@ pub(super) enum Edge {
 
 /// The edge and thickness in pixels a bar in `layout` reserves, given its
 /// window rectangle on `monitor`. Rails take their side; top layouts take
-/// their row, without the shadow room the Capsules window keeps below it;
-/// the notch tab reserves nothing.
+/// their row, without the shadow room the Capsules window keeps below it.
 pub(super) fn strip_for(
     layout: Layout,
     window: ScreenRect,
@@ -93,9 +92,6 @@ pub(super) fn strip_for(
     scale: f64,
 ) -> Option<(Edge, i32)> {
     match layout {
-        // The Workspace tab beside a rail sits at the top of the display, so
-        // tiles start below it rather than under it.
-        Layout::NotchTab => Some((Edge::Top, window.bottom - monitor.top)),
         Layout::RailLeft => Some((Edge::Left, window.width())),
         Layout::RailRight => Some((Edge::Right, window.width())),
         // A bottom bar keeps its shadow room above its row. Its window
@@ -125,28 +121,6 @@ pub(super) fn strip_for(
 pub(super) fn inside_hits((x, y): (i32, i32), hits: &[ScreenRect]) -> bool {
     hits.iter()
         .any(|hit| x >= hit.left && x < hit.right && y >= hit.top && y < hit.bottom)
-}
-
-/// Narrows the bar row's hit area to the Workspace tab the page drew,
-/// `(left, width, height)` in points, so clicks on the transparent rest of
-/// the tab's window reach the windows beneath.
-pub(super) fn tab_hits(
-    mut rects: Vec<ScreenRect>,
-    (left, width, height): (f64, f64, f64),
-    scale: f64,
-) -> Vec<ScreenRect> {
-    #[allow(clippy::cast_possible_truncation)]
-    let px = |value: f64| (value * scale).round() as i32;
-    if let Some(row) = rects.first_mut() {
-        let drawn = ScreenRect {
-            left: px(left).max(row.left),
-            top: row.top,
-            right: px(left + width).min(row.right),
-            bottom: (row.top + px(height)).min(row.bottom),
-        };
-        *row = drawn;
-    }
-    rects
 }
 
 /// Narrows the bar row's hit area to the parts of a bar the page drew, such
@@ -268,7 +242,7 @@ pub(super) fn island_open_hits(
 }
 
 /// Whether a bar in `layout` lets the page narrow its row to the parts it
-/// drew: a row along the top or bottom, or a rail, not the Workspace tab.
+/// drew: a row along the top or bottom, or a rail.
 pub(super) const fn narrows_to_parts(layout: Layout) -> bool {
     matches!(
         layout,
@@ -855,10 +829,6 @@ mod tests {
             strip_for(Layout::RailRight, right, MONITOR, 1.5),
             Some((Edge::Right, 72))
         );
-        assert_eq!(
-            strip_for(Layout::NotchTab, window(0, 48), MONITOR, 1.0),
-            Some((Edge::Top, 48))
-        );
         let bottom = ScreenRect {
             top: MONITOR.bottom - 102,
             bottom: MONITOR.bottom,
@@ -905,27 +875,6 @@ mod tests {
         assert!(!inside_hits((100, 200), &hits));
         assert!(!inside_hits((1024, 10), &hits));
         assert!(!inside_hits((10, 10), &[]));
-    }
-
-    #[test]
-    fn the_tab_takes_clicks_only_where_it_is_drawn() {
-        let row = ScreenRect {
-            left: 0,
-            top: 0,
-            right: 540,
-            bottom: 46,
-        };
-        assert_eq!(
-            tab_hits(vec![row], (245.0, 48.0, 31.0), 1.0),
-            vec![ScreenRect {
-                left: 245,
-                top: 0,
-                right: 293,
-                bottom: 31,
-            }]
-        );
-        // At 150% the drawn points become more pixels.
-        assert_eq!(tab_hits(vec![row], (10.0, 20.0, 20.0), 1.5)[0].right, 45);
     }
 
     #[test]
@@ -1001,7 +950,7 @@ mod tests {
             "in the rail's empty run"
         );
         assert!(narrows_to_parts(Layout::Capsules) && narrows_to_parts(Layout::Bottom));
-        assert!(!narrows_to_parts(Layout::NotchTab) && narrows_to_parts(Layout::RailLeft));
+        assert!(narrows_to_parts(Layout::RailLeft));
         assert!(!narrows_to_parts(Layout::Full));
     }
 
