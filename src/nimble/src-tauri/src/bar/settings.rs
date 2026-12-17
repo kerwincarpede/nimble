@@ -394,17 +394,6 @@ fn in_bar_order(mut listed: Vec<Listed>) -> Vec<Shows> {
     listed.into_iter().map(|listed| listed.shown).collect()
 }
 
-/// Where the camera moves a capsule given `zone` at the top of a notched
-/// display: nothing sits under it, so the middle goes to `aside`. A pill wraps
-/// the camera instead, which `drawn` reports for the capsules it shows.
-fn beside_camera(zone: styles::Zone, at_camera: bool, aside: styles::Zone) -> styles::Zone {
-    if at_camera && zone == styles::Zone::Centre {
-        aside
-    } else {
-        zone
-    }
-}
-
 /// The zone each capsule of `bar` is drawn in on `side`.
 fn drawn_zone(drawn: &[Vec<String>; 3], id: &str) -> Option<styles::Zone> {
     styles::ZONES
@@ -414,23 +403,28 @@ fn drawn_zone(drawn: &[Vec<String>; 3], id: &str) -> Option<styles::Zone> {
         .map(|(zone, _)| zone)
 }
 
-fn file_zones(at_camera: bool) -> Vec<styles::Zone> {
-    styles::surface_zones(at_camera).to_vec()
-}
-
 fn file_shows(
     entry: &Entry,
     widgets: &[WidgetSetting],
+    around_notch: &[&str],
     side: super::geometry::Side,
     at_camera: bool,
 ) -> Vec<Shows> {
-    let bars = super::screens::file_bars(&entry.preset.bars, widgets, at_camera);
-    let zones = file_zones(at_camera);
+    let bars = super::screens::file_bars(&entry.preset.bars, widgets, around_notch, at_camera);
+    let stays = |id: &str| at_camera && around_notch.contains(&id);
+    let zones = |id: &str| {
+        if stays(id) {
+            vec![styles::Zone::Centre]
+        } else {
+            styles::ZONES.to_vec()
+        }
+    };
     let mut listed: Vec<Listed> = Vec::new();
     for (index, bar) in bars.iter().enumerate() {
         let drawn = (index == 0).then(|| super::screens::drawn(bar, side, at_camera));
         for (given, ids) in [
             (styles::Zone::Start, &bar.start),
+            (styles::Zone::Centre, &bar.around_camera),
             (styles::Zone::Centre, &bar.centre),
             (styles::Zone::End, &bar.end),
         ] {
@@ -441,12 +435,16 @@ fn file_shows(
                         shown: Shows {
                             id: id.to_owned(),
                             enabled: true,
-                            zone: drawn
-                                .as_ref()
-                                .and_then(|drawn| drawn_zone(drawn, id))
-                                .unwrap_or(given),
+                            zone: if stays(id) {
+                                styles::Zone::Centre
+                            } else {
+                                drawn
+                                    .as_ref()
+                                    .and_then(|drawn| drawn_zone(drawn, id))
+                                    .unwrap_or(given)
+                            },
                             saved: saved_zone(widgets, id),
-                            zones: zones.clone(),
+                            zones: zones(id),
                         },
                         given,
                     });
@@ -466,9 +464,13 @@ fn file_shows(
                 shown: Shows {
                     id: id.to_owned(),
                     enabled: false,
-                    zone: beside_camera(given, at_camera, styles::Zone::End),
+                    zone: if at_camera && given == styles::Zone::Centre && !stays(id) {
+                        styles::Zone::End
+                    } else {
+                        given
+                    },
                     saved: saved_zone(widgets, id),
-                    zones: zones.clone(),
+                    zones: zones(id),
                 },
                 given,
             };
@@ -489,35 +491,21 @@ fn style_shows(
     widgets: &[WidgetSetting],
     style: &Style,
     ai_configured: bool,
-    (position, side, at_camera): (Edge, super::geometry::Side, bool),
+    at_camera: bool,
 ) -> Vec<Shows> {
-    let shows = what_shows(widgets, style, ai_configured);
-    let zones = style.zones_here(at_camera);
-    let placed: Vec<(String, styles::Zone)> = shows
-        .iter()
-        .filter(|widget| widget.enabled)
-        .map(|widget| {
-            (
-                widget.id.clone(),
-                style.place(&widget.id, widget.zone, at_camera),
-            )
-        })
-        .collect();
-    let bar = style.bar_placed(position, &placed);
-    let drawn = super::screens::drawn(&bar, side, at_camera);
-    let listed = shows
+    let listed = what_shows(widgets, style, ai_configured)
         .into_iter()
         .map(|widget| {
-            let given = style.place(&widget.id, widget.zone, at_camera);
-            let zone = widget
-                .enabled
-                .then(|| drawn_zone(&drawn, &widget.id))
-                .flatten()
-                .unwrap_or_else(|| beside_camera(given, at_camera, bar.beside_camera()));
+            let zone = style.place(&widget.id, widget.zone, at_camera);
+            let given = if style.steps_aside(&widget.id, widget.zone, at_camera) {
+                styles::Zone::Centre
+            } else {
+                zone
+            };
             Listed {
                 shown: Shows {
-                    zones: zones.clone(),
-                    zone: style.nearest(zone, given),
+                    zones: style.zones_for(&widget.id, at_camera),
+                    zone,
                     saved: widget.zone,
                     id: widget.id,
                     enabled: widget.enabled,
@@ -551,18 +539,15 @@ pub(super) fn describe(
     let at_notch = side == super::geometry::Side::Top && choice.notch.shows_one(place.notched);
     let own = choice.widgets.as_slice();
     let (zones, what_shows, defaults) = match source {
-        Source::Shipped(style) => {
-            let here = (position, side, at_notch);
-            (
-                style.zones_here(at_notch),
-                style_shows(own, style, ai_configured, here),
-                style_shows(&[], style, ai_configured, here),
-            )
-        }
+        Source::Shipped(style) => (
+            style.zones.to_vec(),
+            style_shows(own, style, ai_configured, at_notch),
+            style_shows(&[], style, ai_configured, at_notch),
+        ),
         Source::File(entry) => (
-            file_zones(at_notch),
-            file_shows(entry, own, side, at_notch),
-            file_shows(entry, &[], side, at_notch),
+            styles::ZONES.to_vec(),
+            file_shows(entry, own, source.around_notch(), side, at_notch),
+            file_shows(entry, &[], source.around_notch(), side, at_notch),
         ),
     };
     let differs = !own.is_empty() && enabled_places(&what_shows) != enabled_places(&defaults);
@@ -635,6 +620,7 @@ pub(super) fn preset_summaries(catalogue: &Catalogue, top_only: bool) -> Vec<Pre
             default_position: styles::position_name(edge),
             default_capsules: enabled_ids(&file_shows(
                 entry,
+                &[],
                 &[],
                 super::geometry::Side::Top,
                 false,
@@ -1272,7 +1258,6 @@ mod tests {
         style_shows, what_shows, with_ai_default,
     };
     use crate::bar::bar_presets::{Catalogue, Edge, Entry};
-    use crate::bar::geometry::Side;
     use crate::bar::styles;
     use crate::runtime::{config::ConfigStore, settings};
     use serde_json::json;
@@ -1569,11 +1554,7 @@ mod tests {
             !macbook.differs,
             "the MacBook's list draws the same bar as Monolith's own capsules"
         );
-        assert_eq!(
-            macbook.zones,
-            [styles::Zone::Start, styles::Zone::End],
-            "no middle under the camera"
-        );
+        assert_eq!(macbook.zones, styles::ZONES);
         let hisense = described(&bar, HISENSE, &desk);
         assert!(!hisense.at_notch);
         assert!(hisense.around_notch.is_empty());
@@ -1608,11 +1589,11 @@ mod tests {
         let display = bar.displays.entry(HISENSE.into()).or_default();
         display.notch = NotchChoice::Notch;
         let hisense = described(&bar, HISENSE, &desk);
-        assert_eq!(hisense.zones, [styles::Zone::Start, styles::Zone::End]);
+        assert_eq!(hisense.zones, styles::ZONES);
         assert_eq!(
             zone_of(&hisense, "workspaces"),
-            Some(styles::Zone::End),
-            "listed beside the notch, as on the MacBook"
+            Some(styles::Zone::Centre),
+            "listed round the notch, as on the MacBook"
         );
         assert!(hisense.at_notch);
         bar.displays.get_mut(HISENSE).unwrap().position = Some("bottom".into());
@@ -1730,46 +1711,34 @@ mod tests {
 
     #[test]
     fn the_page_learns_which_zones_each_theme_has_and_which_each_capsule_may_take() {
-        use styles::Zone::{Centre, End, Start};
         let mut bar = owner_bar();
         let desk = owner_desk();
-        for (theme, position, macbook_zones, hisense_zones) in [
-            (
-                "monolith",
-                "top",
-                vec![Start, End],
-                vec![Start, Centre, End],
-            ),
-            ("ember", "top", vec![Start, End], vec![Start, Centre, End]),
-            (
-                "monolith",
-                "left",
-                vec![Start, Centre, End],
-                vec![Start, Centre, End],
-            ),
-            (
-                "ember",
-                "bottom",
-                vec![Start, Centre, End],
-                vec![Start, Centre, End],
-            ),
-        ] {
-            bar.theme.id = theme.into();
-            for (id, wanted) in [(MACBOOK, &macbook_zones), (HISENSE, &hisense_zones)] {
-                let display = bar.displays.entry(id.into()).or_default();
-                display.position = Some(position.into());
-                let described = described(&bar, id, &desk);
-                assert_eq!(&described.zones, wanted, "{theme} {position} on {id}");
-                for (capsule, _, zones) in zones_of(&described) {
-                    assert_eq!(&zones, wanted, "{theme} {capsule} on {id}");
+        for style in styles::shipped() {
+            bar.theme.id = style.id.into();
+            for position in ["top", "bottom", "left"] {
+                for id in [MACBOOK, HISENSE] {
+                    let display = bar.displays.entry(id.into()).or_default();
+                    display.position = Some(position.into());
+                    let described = described(&bar, id, &desk);
+                    let name = format!("{} {position} on {id}", style.id);
+                    assert_eq!(described.zones, styles::ZONES, "{name}");
+                    let round_notch = id == MACBOOK && position == "top";
+                    for (capsule, zone, zones) in zones_of(&described) {
+                        if round_notch && style.around_notch.contains(&capsule) {
+                            assert_eq!(zone, styles::Zone::Centre, "{name} {capsule}");
+                            assert_eq!(zones, [styles::Zone::Centre], "{name} {capsule}");
+                        } else {
+                            assert_eq!(zones, styles::ZONES, "{name} {capsule}");
+                        }
+                    }
                 }
             }
         }
     }
 
     #[test]
-    fn a_moved_capsule_is_listed_where_it_now_sits_and_a_zone_it_cannot_take_falls_back() {
-        use styles::Zone::{Centre, End, Start};
+    fn a_moved_capsule_is_listed_where_it_now_sits_on_a_notched_display_too() {
+        use styles::Zone::{Centre, Start};
         let mut bar = owner_bar();
         let desk = owner_desk();
         moved(&mut bar, HISENSE, &[("clock", Centre), ("cpu", Start)]);
@@ -1792,8 +1761,8 @@ mod tests {
         assert_eq!(zone(&macbook, "cpu"), Some(Start));
         assert_eq!(
             zone(&macbook, "clock"),
-            Some(End),
-            "no middle under the camera: the clock keeps its own place, beside it"
+            Some(Centre),
+            "the middle is the room next to the camera"
         );
     }
 
@@ -1807,7 +1776,7 @@ mod tests {
         ]))
         .unwrap();
         for at_notch in [false, true] {
-            let shows = style_shows(&widgets, &spine, false, (Edge::Left, Side::Left, at_notch));
+            let shows = style_shows(&widgets, &spine, false, at_notch);
             assert_eq!(shows.len(), styles::drawn(&styles::CAPSULES).len());
             for shown in shows {
                 assert_eq!(shown.zones, [styles::Zone::Centre], "{}", shown.id);
@@ -1894,7 +1863,7 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_zone_is_reported_even_where_the_notch_moves_the_widget() {
+    fn a_saved_zone_is_reported_beside_where_the_widget_sits() {
         let mut bar = owner_bar();
         let list = json!([
             { "id": "clock", "enabled": true, "zone": "centre" },
@@ -1904,11 +1873,7 @@ mod tests {
         let macbook = described(&bar, MACBOOK, &owner_desk());
         let of = |id: &str| macbook.what_shows.iter().find(|shown| shown.id == id);
         let clock = of("clock").unwrap();
-        assert_eq!(
-            clock.zone,
-            styles::Zone::End,
-            "nothing sits under the notch"
-        );
+        assert_eq!(clock.zone, styles::Zone::Centre);
         assert_eq!(clock.saved, Some(styles::Zone::Centre));
         assert_eq!(of("battery").unwrap().saved, None);
     }

@@ -24,7 +24,7 @@ import { themeOf } from "./themes/themes";
 import { HaloShape } from "./HaloShape";
 import { growsIsland } from "./island";
 import { BarIsland } from "./BarIsland";
-import { islandFlanks } from "./flanks";
+import { cameraZones, islandFlanks, type ZoneIds } from "./flanks";
 
 /** The least tint that keeps a glass preset readable without native blur. */
 const READABLE_TINT = 0.82;
@@ -71,11 +71,10 @@ function zoneRuns(ids: string[]): (string | string[])[] {
   return runs;
 }
 
-const ZONES = ["start", "centre", "end"] as const;
+const BESIDE: Partial<Record<ZoneIds[1], "left" | "right">> = { "camera-left": "left", "camera-right": "right" };
 
 /** The zones in order, with the Display awake cup before the battery, as Nimble places it. */
-function withCup(shape: { start: string[]; centre: string[]; end: string[] }): [string[], string][] {
-  const zones: [string[], string][] = ZONES.map((name) => [shape[name], name]);
+function withCup(zones: ZoneIds[]): ZoneIds[] {
   for (const target of ["battery", "volume", "clock"]) {
     const found = zones.find(([ids]) => ids.includes(target));
     if (found) {
@@ -84,7 +83,8 @@ function withCup(shape: { start: string[]; centre: string[]; end: string[] }): [
       return zones;
     }
   }
-  zones[2][0] = [...zones[2][0], "cup"];
+  const last = zones[zones.length - 1];
+  last[0] = [...last[0], "cup"];
   return zones;
 }
 
@@ -225,16 +225,16 @@ export function BarFace({
     const buttons = shown && workspaceContent ? buildButtons(slots) : [];
     const sleeve = atCamera && atNotch === "sleeve" && shown && workspaceContent;
     const tabbed = atNotch === "sleeve" && display.notchHeight > 0 && shape.side !== "top";
-    const broken = atCamera && atNotch === "split" && shown;
+    const broken = atCamera && shown && atNotch !== "sleeve" && (atNotch === "split" || shape.centre.includes("workspaces"));
     const [halfLeft, halfRight] = sleeve || broken ? splitSlots(buttons, true) : [[], []];
     let capIndex = 0;
     const capStyle = () => still ? undefined : { "--cap-index": capIndex++ } as CSSProperties;
-    const presetWorkspaces = (run: string) => {
+    const presetWorkspaces = (run: string, beside?: "left" | "right") => {
       if (!workspaceContent) return null;
       const half = run === "workspaces:left" ? "left" : run === "workspaces:right" ? "right" : null;
       const shownSlots = half === "left" ? halfLeft : half === "right" ? halfRight : buttons;
       return (
-        <nav key={run} data-panel-owner aria-label={half ? `Workspaces, ${half} of the camera` : "Workspaces"} data-half={half ?? undefined}
+        <nav key={run} data-panel-owner aria-label={half ? `Workspaces, ${half} of the camera` : "Workspaces"} data-half={half ?? undefined} data-beside={beside}
           className="bar-cap bar-workspaces-capsule bar-preset-workspaces" style={capStyle()}>
           {workspaces.managing ? shownSlots : half !== "right" && <ManagementOff />}
         </nav>
@@ -242,29 +242,25 @@ export function BarFace({
     };
     const cup = still ? null : <DisplayAwakeCup key="display-awake" glyph={glyphs} onStop={actions.stopAwake} />;
     const themedProblem = Boolean(look.data["data-skin"]) && problem;
-    const zone = (ids: string[], name: string) => (
-      <div className={`bar-preset-zone bar-preset-${name}`} data-panel-owner>
-        {zoneRuns(ids).map((run) => typeof run === "string" ? presetWorkspaces(run) : capsuleGroups(run, group).map((members) => (
-          <div key={members.join(",")} className="bar-cap" style={capStyle()}>
-            {members.map((id) => id === "cup" ? cup : renderWidget(id))}
-          </div>
-        )))}
+    const capsulesOf = ([ids, name]: ZoneIds) => zoneRuns(ids).map((run) => typeof run === "string"
+      ? presetWorkspaces(run, BESIDE[name])
+      : capsuleGroups(run, group).map((members) => (
+        <div key={members.join(",")} className="bar-cap" data-beside={BESIDE[name]} style={capStyle()}>
+          {members.map((id) => id === "cup" ? cup : renderWidget(id))}
+        </div>
+      )));
+    const zone = (parts: ZoneIds[], name: string) => (
+      <div key={name} className={`bar-preset-zone bar-preset-${name}`} data-panel-owner>
+        {parts.map((part) => <Fragment key={part[1]}>{capsulesOf(part)}</Fragment>)}
         {themedProblem && name === "end" && (
           <div key="problem" className="bar-cap bar-error-cap" style={capStyle()}>{problem}</div>
         )}
       </div>
     );
-    const islandOfZone = ([ids, name]: [string[], string]) => <BarIsland key={name} zone={name}>{zone(ids, name)}</BarIsland>;
-    const without = (ids: string[]) => ids.filter((id) => id !== "workspaces");
-    const zones = withCup(broken ? {
-      start: [...without(shape.start), ...without(shape.centre), "workspaces:left"],
-      centre: [],
-      end: ["workspaces:right", ...without(shape.end)],
-    } : sleeve || tabbed ? {
-      start: without(shape.start),
-      centre: without(shape.centre),
-      end: without(shape.end),
-    } : shape);
+    const islandOfZone = (part: ZoneIds) => <BarIsland key={part[1]} zone={part[1]}>{zone([part], part[1])}</BarIsland>;
+    const without = (ids: string[]) => tabbed ? ids.filter((id) => id !== "workspaces") : ids;
+    const zones = withCup(atCamera ? cameraZones(shape, broken ? "split" : sleeve ? "sleeve" : "placed")
+      : [[without(shape.start), "start"], [without(shape.centre), "centre"], [without(shape.end), "end"]]);
     const platform = state.platform ?? "macos";
     const readable = platform !== "macos" && preset.theme === "glass" && preset.tint < READABLE_TINT;
     const shapeStyle = {
@@ -320,10 +316,12 @@ export function BarFace({
           <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
         )}
         {shape.length === "islands"
-          ? broken
+          ? broken || (atCamera && shape.centre.length > 0)
             ? islandFlanks(zones).map(([flank, islands]) => <div key={flank} className="bar-preset-flank" data-flank={flank}>{islands.map(islandOfZone)}</div>)
             : zones.map(islandOfZone)
-          : <div className="bar-preset-surface">{zones.map(([ids, name]) => <Fragment key={name}>{zone(ids, name)}</Fragment>)}</div>}
+          : <div className="bar-preset-surface">{atCamera
+            ? [zone(zones.slice(0, 2), "start"), zone(zones.slice(2), "end")]
+            : zones.map((part) => zone([part], part[1]))}</div>}
         {atCamera && display.drawnNotch && <span className="bar-drawn-notch" aria-hidden="true" />}
         {sleeve && (
           <nav data-panel-owner aria-label="Workspaces" className="bar-theme-sleeve">

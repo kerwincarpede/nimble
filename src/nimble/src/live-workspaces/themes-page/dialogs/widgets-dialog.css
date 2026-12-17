@@ -19,7 +19,6 @@
 .wd-col[data-refuse] { opacity: .5; }
 .wd-col ul { display: grid; gap: 5px; margin: 0 0 4px; padding: 0; list-style: none; }
 .wd-item { position: relative; display: flex; align-items: center; gap: 8px; min-height: 38px; box-sizing: border-box; padding: 3px 4px 3px 6px; border-radius: 7px; background: var(--surface-2); cursor: grab; touch-action: none; }
-.wd-item.fixed { cursor: default; touch-action: auto; }
 .wd-item.dragging { opacity: .35; }
 .wd-area.sorting .wd-item { cursor: grabbing; }
 .wd-move { display: grid; flex: none; }

@@ -310,6 +310,14 @@
   opacity: 0;
   pointer-events: none;
 }
+/* Monolith's Bench card, and a layout notice in the bar, reach past the
+   Workspaces at a camera: the capsules next to it step aside too. */
+.workspace-bar.bar-preset:is([data-skin="monolith"], [data-skin="ember"])[data-notch] [data-beside] { transition: opacity 150ms; }
+.workspace-bar.bar-preset[data-skin="monolith"][data-notch]:has(.bar-bench-shell[data-open]) [data-beside],
+.workspace-bar.bar-preset:is([data-skin="monolith"], [data-skin="ember"])[data-notch]:has(.bar-notice[data-style="bar"][data-open]) [data-beside] {
+  opacity: 0;
+  pointer-events: none;
+}
 .workspace-bar.bar-preset[data-skin] {
   --bench-notch-w: max(440px, calc(var(--bar-camera-width, 0px) + 320px));
 }

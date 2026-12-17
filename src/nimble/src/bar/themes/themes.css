@@ -361,16 +361,14 @@
 
 /* At the top of a notched display the Workspace segment breaks round the
    camera, its halves' slanted ends facing it, 10 pt clear either side. */
-.bar-preset[data-skin="ember"][data-notch] { --camera-clear: calc(var(--bar-camera-width) / 2 + 10px); }
+.bar-preset[data-skin="ember"][data-notch] { --camera-clear: calc(var(--bar-camera-width) / 2 + 10px); --preset-pad: 0px; --preset-pad-end: 0px; }
 .bar-preset[data-skin="ember"][data-notch] .bar-preset-surface > :is(.bar-preset-start, .bar-preset-end) {
   position: absolute;
   inset-block: 0;
   max-width: none;
 }
 .bar-preset[data-skin="ember"][data-notch] .bar-preset-surface > .bar-preset-start { left: 0; right: auto; width: calc(50% + var(--bar-camera-offset) - var(--camera-clear)); padding-inline-start: 8px; }
-.bar-preset[data-skin="ember"][data-notch] .bar-preset-surface > .bar-preset-end { right: 0; left: auto; width: calc(50% - var(--bar-camera-offset) - var(--camera-clear)); padding-inline-end: 8px; }
-.bar-preset[data-skin="ember"][data-notch] [data-half="left"] { margin-inline-start: auto; }
-.bar-preset[data-skin="ember"][data-notch] [data-half="right"] + * { margin-inline-start: auto; }
+.bar-preset[data-skin="ember"][data-notch] .bar-preset-surface > .bar-preset-end { right: 0; left: auto; width: calc(50% - var(--bar-camera-offset) - var(--camera-clear)); justify-content: flex-end; padding-inline-end: 8px; }
 
 /* Monolith's sleeve: at the top of a notched display a black sleeve hangs
    from the top edge round the camera, the Workspaces split either side of

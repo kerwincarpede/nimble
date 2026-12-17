@@ -334,7 +334,6 @@ exports[`Bar face > keeps Nimble's full markup, motion and glass exactly as it w
               svg.bar-ai-mark
                 path
             span.bar-ai-value
-    div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
     div.bar-preset-zone.bar-preset-end [data-panel-owner=true]
       div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
@@ -672,7 +671,6 @@ exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exa
               svg.bar-ai-mark
                 path
             span.bar-ai-value
-    div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
     div.bar-preset-zone.bar-preset-end [data-panel-owner=true]
       div.bar-cap {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
         button.bar-slot.bar-system-reading.bar-system-cpu [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}

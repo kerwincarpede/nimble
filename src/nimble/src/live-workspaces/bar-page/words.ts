@@ -52,9 +52,7 @@ export function themeText(status: BarSettingsStatus | null): string {
 }
 
 export function zonesText(display: BarDisplayStatus): string {
-  const labels = (display.zones ?? [...new Set(display.whatShows.map(({ zone }) => zone))]).map((zone) => zoneLabel(zone, display.using.side));
-  if (display.aroundNotch.length) labels.splice(Math.ceil(labels.length / 2), 0, "Around the notch");
-  return labels.join(", ");
+  return (display.zones ?? [...new Set(display.whatShows.map(({ zone }) => zone))]).map((zone) => zoneLabel(zone, display.using.side)).join(", ");
 }
 
 export function placeableAt(preset: PresetSummary, position: BarPosition): boolean {

@@ -59,7 +59,7 @@ describe("the Themes page with the backend's status for a MacBook and an externa
     const widgets = screen.getByRole("group", { name: "Widgets" });
     const count = (display: typeof MACBOOK) => `${display.whatShows.filter(({ enabled }) => enabled).length} shown`;
     expect(widgets).toHaveTextContent(count(MACBOOK));
-    expect(widgets).toHaveTextContent("Left, Around the notch, Right");
+    expect(widgets).toHaveTextContent("Left, Centre, Right");
     expect(screen.getByRole("group", { name: "Notch" })).toHaveTextContent(`Found a notch on ${MACBOOK.name}.`);
 
     await user.click(within(screen.getByRole("radiogroup", { name: "Display" })).getByRole("radio", { name: HISENSE.name }));

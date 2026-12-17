@@ -18,7 +18,6 @@ function sideways(display: BarDisplayStatus): boolean {
 }
 
 function guidance(display: BarDisplayStatus, themeName: string): string {
-  if (display.aroundNotch.length) return "Drag a widget to move it. The notch sits between the two sides.";
   if (display.zones?.length === 1) return `${themeName} keeps everything in one place. Drag a widget to change the order.`;
   return "Drag a widget to move it, or click its handle to choose where.";
 }

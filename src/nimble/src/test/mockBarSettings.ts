@@ -260,9 +260,8 @@ function cameraOf(display: FakeDisplay, side: BarSide): { width: number; height:
   return display.camera ?? (display.notch === "notch" ? DRAWN_NOTCH : undefined);
 }
 
-function zonesAt(style: FakeStyle, atCamera: boolean): CapsuleZone[] {
-  const { zones } = style.summary;
-  return atCamera && zones.length > 1 ? zones.filter((zone) => zone !== "centre") : zones;
+function aroundNotch(style: FakeStyle, atCamera: boolean): CapsuleId[] {
+  return atCamera && style.summary.zones.length > 1 && style.summary.id !== "overdrive" ? ["workspaces"] : [];
 }
 
 function whatShows(display: FakeDisplay | undefined, style: FakeStyle, atCamera: boolean, capsules: CapsuleId[] = CAPSULES, aiConfigured = false): FakeWhatShows[] {
@@ -270,9 +269,12 @@ function whatShows(display: FakeDisplay | undefined, style: FakeStyle, atCamera:
   const listed = withAi(own, aiConfigured).filter(({ id }) => capsules.includes(id));
   const rest: FakeWidget[] = capsules.filter((id) => !listed.some((entry) => entry.id === id))
     .map((id) => ({ id, enabled: style.summary.defaultCapsules.includes(id) }));
-  const zones = zonesAt(style, atCamera);
+  const { zones } = style.summary;
+  const around = aroundNotch(style, atCamera);
   const rows = [...listed, ...rest].map(({ id, enabled, zone }): FakeWhatShows => {
-    const preferred = zone ?? style.zone(id);
+    if (around.includes(id)) return { id, enabled, zone: "centre", zones: ["centre"], ...(zone && { saved: zone }) };
+    const aside = atCamera && style.summary.id === "orchid" && id === "clock";
+    const preferred = zone ?? (aside ? "end" : style.zone(id));
     const resolved = zones.includes(preferred) ? preferred : zones.includes(style.zone(id)) ? style.zone(id) : zones[zones.length - 1];
     return { id, enabled, zone: resolved, zones, ...(zone && { saved: zone }) };
   });
@@ -350,7 +352,7 @@ function displayStatus(setup: FakeBarSettings, display: FakeDisplay): FakeDispla
     id: display.id, name: display.name, notched: !!display.camera, main: !!display.main, builtIn: !!display.builtIn,
     size: display.size, kind: display.kind,
     using: { position, side },
-    zones: zonesAt(style, atNotch),
+    zones: style.summary.zones,
     whatShows: shows,
     whatShowsDiffers: !!display.widgets && placed(shows) !== placed(defaults),
     fallback: setup.topOnly && position !== "top" ? `This desktop shows the Workspace bar only at the top, so this display uses ${style.summary.name} at the top.` : undefined,
@@ -358,7 +360,7 @@ function displayStatus(setup: FakeBarSettings, display: FakeDisplay): FakeDispla
     previews: Object.fromEntries(stylesOf(setup).map((entry) => [entry.summary.id, barsFor(setup, display, entry.summary.id, positionOf(entry, display))])),
     notch: display.notch ?? "automatic",
     atNotch,
-    aroundNotch: atNotch && style.summary.zones.length > 1 ? ["workspaces"] : [],
+    aroundNotch: aroundNotch(style, atNotch),
   };
 }
 

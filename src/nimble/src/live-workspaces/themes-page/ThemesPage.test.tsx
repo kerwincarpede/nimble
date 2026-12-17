@@ -574,7 +574,7 @@ describe("what each display shows", () => {
     await waitFor(() => expect(fake(bar, HISENSE.id).notch).toBe("notch"));
     expect(row("Notch")).toHaveTextContent("Draws a notch and keeps the middle clear.");
     expect(map()).toHaveTextContent(`${HISENSE.name}Top · notch`);
-    expect(row("Widgets")).toHaveTextContent("Left, Around the notch, Right");
+    expect(row("Widgets")).toHaveTextContent("Left, Centre, Right");
     await user.click(within(row("Position")).getByRole("radio", { name: "Bottom" }));
     await waitFor(() => expect(row("Notch")).toHaveTextContent("Only for a bar at the top."));
     for (const choice of within(row("Notch")).getAllByRole("radio")) expect(choice).toBeDisabled();
@@ -650,14 +650,14 @@ describe("what each display shows", () => {
     const arrange = () => user.click(within(row("Widgets")).getByRole("button", { name: "Arrange widgets" }));
     await arrange();
     const dialog = screen.getByRole("dialog");
-    expect(within(within(dialog).getByRole("region", { name: "Right" })).getByText("Clock")).toBeInTheDocument();
+    expect(within(within(dialog).getByRole("region", { name: "Centre" })).getByText("Clock")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Hide CPU" }));
     await waitFor(() => expect(fake(bar, HISENSE.id).widgets).toContainEqual({ id: "cpu", enabled: false }));
     expect(sides()).toEqual({ battery: "start", clock: "centre" });
 
     within(dialog).getByRole("button", { name: "Move Battery" }).focus();
     await user.keyboard("{ArrowRight}");
-    await waitFor(() => expect(sides()).toEqual({ battery: "end", clock: "centre" }));
+    await waitFor(() => expect(sides()).toEqual({ battery: "centre", clock: "centre" }));
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     await user.click(undoDisplay(HISENSE.name));
     await waitFor(() => expect(sides()).toEqual({ battery: "start", clock: "centre" }));

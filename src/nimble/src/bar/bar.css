@@ -552,8 +552,8 @@
 .bar-preset[data-length="islands"] .bar-preset-island[data-zone="end"] { right: var(--preset-margin); }
 
 /* At the top of a notched display a preset keeps its own shape round the
-   camera: the backend leaves the centre empty, and each end stops short of
-   the camera, which sits --bar-camera-offset off the middle. */
+   camera: each end stops short of the camera, which sits
+   --bar-camera-offset off the middle. */
 .bar-preset[data-notch] { --camera-clear: calc(var(--bar-camera-width) / 2 + 10px); }
 .bar-preset[data-notch] .bar-preset-surface > .bar-preset-start {
   max-width: calc(50% + var(--bar-camera-offset) - var(--camera-clear) - var(--preset-pad));
@@ -571,6 +571,17 @@
   max-width: calc(50% - var(--bar-camera-offset) - var(--camera-clear) - var(--preset-margin));
   overflow-x: clip;
 }
+
+/* The middle of a bar round a camera is the room next to it: those capsules
+   hug the camera, and the rest keep to the ends. The front app's name gives
+   up its room first. */
+.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-preset-surface > .bar-preset-end { margin-inline-start: auto; }
+.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-cap:has(> .bar-front-app) { flex: 0 1 auto; min-width: 40px; }
+.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-front-app { flex: 0 1 auto; min-width: 40px; }
+.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-preset-surface > .bar-preset-start:has(> [data-beside]) { width: calc(50% + var(--bar-camera-offset) - var(--camera-clear) - var(--preset-pad)); }
+.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-preset-surface > .bar-preset-end:has(> [data-beside]) { width: calc(50% - var(--bar-camera-offset) - var(--camera-clear) - var(--preset-pad-end)); }
+.workspace-bar.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-preset-start > [data-beside]:not(:empty, [data-beside]:not(:empty) ~ *) { margin-inline-start: auto; }
+.workspace-bar.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-preset-end > [data-beside]:not(:empty, :has(~ [data-beside]:not(:empty))) { margin-inline-end: auto; }
 
 /* Side bars: the window is the rail; Workspaces run down the top zone and
    each reading stacks its icon over its value. */

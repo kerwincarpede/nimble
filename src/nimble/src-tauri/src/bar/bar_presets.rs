@@ -77,11 +77,11 @@ pub struct Bar {
     /// camera rather than matching it.
     #[serde(skip)]
     pub below_camera: u32,
-    /// The middle ends the left of a camera instead of leading its right.
-    #[serde(skip)]
-    pub middle_before_camera: bool,
     #[serde(skip)]
     pub beside_camera: Option<RowSize>,
+    /// The middle's capsules at the camera, next to it on either side.
+    #[serde(skip)]
+    pub around_camera: Vec<String>,
     pub start: Vec<String>,
     pub centre: Vec<String>,
     pub end: Vec<String>,
@@ -109,8 +109,8 @@ impl Default for Bar {
             main_display_readings: false,
             hugs_camera: false,
             below_camera: 0,
-            middle_before_camera: false,
             beside_camera: None,
+            around_camera: Vec::new(),
             start: Vec::new(),
             centre: Vec::new(),
             end: Vec::new(),
@@ -128,12 +128,17 @@ impl Bar {
         self
     }
 
-    /// Where the middle's capsules go beside a camera.
-    pub fn beside_camera(&self) -> super::styles::Zone {
-        if self.middle_before_camera {
-            super::styles::Zone::Start
+    /// The capsules drawn in one zone, where the middle may be the room next
+    /// to the camera.
+    pub fn drawn_zone_mut(
+        &mut self,
+        zone: super::styles::Zone,
+        at_camera: bool,
+    ) -> &mut Vec<String> {
+        if at_camera && zone == super::styles::Zone::Centre {
+            &mut self.around_camera
         } else {
-            super::styles::Zone::End
+            self.zone_mut(zone)
         }
     }
 

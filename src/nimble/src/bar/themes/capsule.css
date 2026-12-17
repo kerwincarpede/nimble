@@ -131,6 +131,7 @@
 }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-zone > .bar-cap:has(.bar-system-reading) + .bar-cap:has(> .bar-device-widget:first-child, > .bar-device-cup:first-child) { padding-inline-start: 0; }
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-zone > .bar-cap:has(.bar-system-reading) + .bar-cap:has(> .bar-device-widget:first-child, > .bar-device-cup:first-child)::after { content: none; }
+.workspace-bar.bar-preset[data-skin="capsule"][data-side][data-length] .bar-preset-centre > .bar-cap:not(:empty):not(:not(:empty) ~ *)::after { content: none; }
 
 /* The recessed Workspace well: a round track, its slots 26 pt discs. */
 .workspace-bar.bar-preset[data-skin="capsule"] .bar-preset-workspaces {
