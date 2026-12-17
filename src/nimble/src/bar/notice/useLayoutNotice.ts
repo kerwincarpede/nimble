@@ -1,7 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { reducedMotion } from "../../app/motion";
-import { BAR_LAYOUT_EVENT, barNoticeExpand, type LayoutNotice } from "../api";
+import { BAR_LAYOUT_EVENT, barNoticeExpand, barNoticePlace, type LayoutNotice } from "../api";
 import { noticeTiming } from "./layoutNotice";
 
 export interface LayoutNoticeState {
@@ -11,7 +11,8 @@ export interface LayoutNoticeState {
 
 const HIDDEN: LayoutNoticeState = { shown: null, open: false };
 
-export function useLayoutNotice({ ready, benchShown, panelOpen, speed }: {
+export function useLayoutNotice({ root, ready, benchShown, panelOpen, speed }: {
+  root: RefObject<HTMLElement | null>;
   ready: boolean;
   benchShown: boolean;
   panelOpen: boolean;
@@ -61,6 +62,19 @@ export function useLayoutNotice({ ready, benchShown, panelOpen, speed }: {
     void barNoticeExpand(true).catch(() => {});
     return () => { void barNoticeExpand(false).catch(() => {}); };
   }, [expanded]);
+
+  useEffect(() => {
+    if (!shown) return;
+    const place = () => {
+      const skin = root.current?.querySelector(".bar-notice-skin");
+      if (!skin) return;
+      const { left, top, right, bottom } = skin.getBoundingClientRect();
+      void barNoticePlace([left, top, right, bottom]).catch(() => {});
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [root, shown]);
 
   return notice;
 }

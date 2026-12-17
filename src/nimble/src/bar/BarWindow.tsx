@@ -523,6 +523,7 @@ function Bar() {
     active.speed,
   );
   const layoutNotice = useLayoutNotice({
+    root: bar,
     ready: Boolean(activeState) && !activeRail,
     benchShown: Boolean(benchNotch.shown),
     panelOpen: Boolean(panel),

@@ -1061,14 +1061,62 @@ fn workspace_layouts() -> Result<(), String> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
-fn bar_label(nimble: &mut Nimble, selector: &str) -> Result<Value, String> {
+fn shown_bar(nimble: &mut Nimble) -> Result<Value, String> {
     let state = nimble.request(&json!({ "probe": "barState" }))?;
-    let label = state["panels"]
+    state["panels"]
         .as_array()
         .and_then(|panels| panels.iter().find(|panel| panel["shown"] == true))
-        .map(|panel| panel["label"].clone())
-        .ok_or_else(|| format!("No Workspace bar shows: {state}"))?;
-    nimble.request(&json!({ "probe": "barLabel", "label": label, "selector": selector }))
+        .cloned()
+        .ok_or_else(|| format!("No Workspace bar shows: {state}"))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn notice_is_on_screen(system: &System, nimble: &mut Nimble, says: &str) -> Result<bool, String> {
+    let bar = shown_bar(nimble)?;
+    let notice = nimble.request(&json!({ "probe": "barNotice", "label": bar["label"] }))?;
+    if notice["says"] != says || notice["moving"] != false {
+        return Err(format!("The notice is {notice}."));
+    }
+    let (Some(window), Some(card), Some(word)) = (
+        rect_of(&bar["window"]),
+        rect_of(&notice["card"]),
+        rect_of(&notice["word"]),
+    ) else {
+        return Err(format!("The notice {notice} has no place in {bar}."));
+    };
+    let colour: Vec<u8> = serde_json::from_value(notice["colour"].clone()).unwrap_or_default();
+    let [red, green, blue, alpha @ 230..=255] = colour[..] else {
+        return Err(format!("The notice is see-through: {notice}."));
+    };
+    let distance = |seen: [u8; 3]| {
+        seen.iter()
+            .zip([red, green, blue])
+            .map(|(seen, wanted)| u16::from(seen.abs_diff(wanted)))
+            .max()
+            .unwrap_or(0)
+    };
+    let image = system.capture()?;
+    let y = window[1] + card[3] - 3;
+    for part in [2, 5, 8] {
+        let x = window[0] + card[0] + (card[2] - card[0]) * part / 10;
+        let seen = image.pixel(x, y);
+        if !seen.is_some_and(|seen| distance(seen) <= 263 - u16::from(alpha)) {
+            return Err(format!(
+                "The notice is cut off: the screen has {seen:?} at {x}, {y}, not {notice}. The bar is {bar}."
+            ));
+        }
+    }
+    let inked = (word[1]..word[3])
+        .flat_map(|y| (word[0]..word[2]).map(move |x| (x, y)))
+        .filter_map(|(x, y)| image.pixel(window[0] + x, window[1] + y))
+        .filter(|&seen| distance(seen) > 120)
+        .count();
+    if inked < 40 {
+        return Err(format!(
+            "The notice's word is not on the screen: {inked} inked pixels in {notice}. The bar is {bar}."
+        ));
+    }
+    Ok(true)
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -1076,7 +1124,12 @@ fn layout_notice_after_shortcut() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_managed_with_layout_shortcut()?;
     wait_until("the bar draws its Workspaces", || {
-        Ok(bar_label(&mut nimble, "[aria-label='Workspace 1']")? == "Workspace 1")
+        let label = shown_bar(&mut nimble)?["label"].clone();
+        Ok(nimble.request(&json!({
+            "probe": "barLabel",
+            "label": label,
+            "selector": "[aria-label='Workspace 1']",
+        }))? == "Workspace 1")
     })?;
     let _windows = nimble.open_windows(&system, 2)?;
     wait_until("two windows share the display in Tiles", || {
@@ -1090,21 +1143,23 @@ fn layout_notice_after_shortcut() -> Result<(), String> {
         .and(system.key("Alt", false));
     pressed.and(system.key("Control", false))?;
 
-    let mut said = Value::Null;
-    wait_until("the bar says the layout is Accordion", || {
-        said = bar_label(&mut nimble, ".bar-notice[data-open]")?;
-        Ok(said == "Layout: Accordion")
+    let mut problem = String::from("No notice was seen.");
+    wait_until("the whole notice says the layout is Accordion", || {
+        notice_is_on_screen(&system, &mut nimble, "Layout: Accordion").inspect_err(|error| {
+            if !error.starts_with("The notice is {") && !error.contains("notice is null") {
+                problem.clone_from(error);
+            }
+        })
     })
     .map_err(|error| {
         format!(
-            "{error} The bar says {said}. Nimble's status is {:?}.",
+            "{error} Before that: {problem} Nimble's status is {:?}.",
             nimble.cli(&["status"])
         )
     })?;
-    wait_until("the shortcut stacks the windows", || {
-        Ok(tiled(&system)?.is_none())
-    })?;
-    std::thread::sleep(Duration::from_millis(500));
+    if tiled(&system)?.is_some() {
+        return Err("The shortcut left the windows side by side.".into());
+    }
     Ok(())
 }
 

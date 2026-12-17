@@ -231,6 +231,10 @@ export function barNoticeExpand(expanded: boolean): Promise<void> {
   return invoke("bar_notice_expand", { expanded });
 }
 
+export function barNoticePlace(card: [left: number, top: number, right: number, bottom: number]): Promise<void> {
+  return invoke("bar_notice_place", { card });
+}
+
 export const BAR_LAYOUT_EVENT = "bar://layout-changed";
 
 export type LayoutNoticeStyle = "drop" | "bar" | "all";

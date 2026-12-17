@@ -315,6 +315,35 @@ pub(crate) async fn bar_tab_place(
     }
 }
 
+#[tauri::command]
+pub(crate) async fn bar_notice_place(
+    window: WebviewWindow,
+    card: (f64, f64, f64, f64),
+) -> Result<(), String> {
+    let (left, top, right, bottom) = card;
+    if ![left, top, right, bottom]
+        .iter()
+        .all(|side| side.is_finite())
+    {
+        return Err("The notice must have a place.".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        super::windows::place_notice(window.app_handle(), window.label(), card)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        super::session::place_notice(window.app_handle(), window.label(), card)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = window;
+        Ok(())
+    }
+}
+
 /// The page reports the parts of a top or bottom bar it drew, such as a pill
 /// or three islands, each `(left, right)` in points from the window's left
 /// edge, so a click in the empty row beside or between them reaches the

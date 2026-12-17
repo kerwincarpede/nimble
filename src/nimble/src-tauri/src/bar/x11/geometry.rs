@@ -149,6 +149,29 @@ pub(in crate::bar) fn hits(window: Rect, shape: &Shape<'_>) -> Vec<Rect> {
         .collect()
 }
 
+pub(super) fn painted(
+    window: Rect,
+    hits: &[Rect],
+    notice: Option<appbar::NoticeCard>,
+    scale: f64,
+) -> Vec<Rect> {
+    let room = ScreenRect {
+        left: 0,
+        top: 0,
+        right: window.width,
+        bottom: window.height,
+    };
+    let notice = notice
+        .map(|card| appbar::notice_area(card, room, scale))
+        .map(|area| Rect {
+            x: area.left,
+            y: area.top,
+            width: area.width().max(0),
+            height: area.height().max(0),
+        });
+    hits.iter().copied().chain(notice).collect()
+}
+
 pub(super) fn takes_click(window: Rect, hits: &[Rect], (x, y): (i32, i32)) -> bool {
     hits.iter()
         .any(|hit| hit.contains(x - window.x, y - window.y))

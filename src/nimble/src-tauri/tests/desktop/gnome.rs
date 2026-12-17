@@ -64,8 +64,8 @@ pub const CASES: &[(&str, Case)] = &[
         on_gnome(bar_notice)
     }),
     (
-        "GNOME: the bar says when a shortcut changes the layout",
-        || on_gnome(bar_notice_after_shortcut),
+        "GNOME: the bar says when cycle-layout changes the layout",
+        || on_gnome(bar_notice_after_cycle_layout),
     ),
 ];
 
@@ -724,7 +724,7 @@ fn bar_notice(shell: &dyn Shell) -> Result<(), String> {
     })
 }
 
-fn bar_notice_after_shortcut(shell: &dyn Shell) -> Result<(), String> {
+fn bar_notice_after_cycle_layout(shell: &dyn Shell) -> Result<(), String> {
     let (mut nimble, _windows) = start_with_bar_settings(shell, LONG_NOTICES, 2)?;
     let label = label_of(&mut nimble, FIRST_BAR)?;
     nimble.cli(&["cycle-layout"])?;
