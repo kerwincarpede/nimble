@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leader menus · Nimble</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..800&family=Geist+Mono:wght@400..800&family=Instrument+Sans:wght@400..700&family=Space+Grotesk:wght@400..700&display=swap">
+<link rel="stylesheet" href="design.css">
+<header>
+  <div class="brand"><svg viewBox="0 0 120 120" width="30" fill="currentColor"><rect x="14" y="16" width="42" height="88" rx="11"/><rect x="64" y="64" width="42" height="40" rx="10" opacity=".34"/><rect x="70" y="9" width="42" height="40" rx="10" transform="rotate(-13 91 29)" fill="#526de1"/></svg>Nimble <span>/</span> Leader menus</div>
+  <div class="edition">ASTRA &nbsp; / &nbsp; 01—06</div>
+</header>
+<nav>
+  <div class="navIn">
+    <div id="links"></div>
+    <select id="themePicker" aria-label="Theme"></select>
+    <div class="transport">
+      <label><span>Motion</span> <select id="motion" aria-label="Motion"><option>Lively</option><option>Calm</option><option>Off</option></select></label>
+      <label><input type="checkbox" id="slow"> 0.25×</label>
+      <button id="replay">↻ Replay</button>
+    </div>
+  </div>
+</nav>
+<main></main>
+<script src="tokens.js"></script>
+<script src="studio.js"></script>
+</html>
