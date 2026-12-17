@@ -35,6 +35,7 @@ import "./effects/slide.css";
 import "./effects/rise.css";
 import "./effects/spread.css";
 import "./effects/morph.css";
+import "./effects/snap.css";
 
 const loadPanelHost = () => import("./panels/PanelHost");
 const PanelHost = lazy(loadPanelHost);

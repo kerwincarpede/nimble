@@ -5,7 +5,7 @@ import { layoutTitle } from "../../live-workspaces/zones/settings";
 import type { LayoutNotice } from "../api";
 import { notchPath } from "../notchPath";
 import { islandNotice, type IslandNoticeSpace, type IslandSpan } from "./islandNotice";
-import { miniClip, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+import { miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 import "./notice.css";
 
 interface Props {
@@ -162,7 +162,10 @@ function drawJoined(card: HTMLElement, need: number, props: Props) {
     "--notice-canvas": canvas, "--notice-rise": rise,
   };
   for (const [name, value] of Object.entries(lengths)) card.style.setProperty(name, `${value}px`);
-  if (middle !== null) card.style.setProperty("--notice-x", `${middle}px`);
+  if (middle !== null) {
+    const room = card.parentElement?.clientWidth ?? 0;
+    card.style.setProperty("--notice-x", `${room ? noticeMiddle(middle, canvas, room) : middle}px`);
+  }
 }
 
 export function LayoutNoticeCard(props: Props) {

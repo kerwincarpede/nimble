@@ -395,11 +395,11 @@ fn in_bar_order(mut listed: Vec<Listed>) -> Vec<Shows> {
 }
 
 /// Where the camera moves a capsule given `zone` at the top of a notched
-/// display: nothing sits under it, so the middle leads the end. A pill wraps
+/// display: nothing sits under it, so the middle goes to `aside`. A pill wraps
 /// the camera instead, which `drawn` reports for the capsules it shows.
-fn beside_camera(zone: styles::Zone, at_camera: bool) -> styles::Zone {
+fn beside_camera(zone: styles::Zone, at_camera: bool, aside: styles::Zone) -> styles::Zone {
     if at_camera && zone == styles::Zone::Centre {
-        styles::Zone::End
+        aside
     } else {
         zone
     }
@@ -466,7 +466,7 @@ fn file_shows(
                 shown: Shows {
                     id: id.to_owned(),
                     enabled: false,
-                    zone: beside_camera(given, at_camera),
+                    zone: beside_camera(given, at_camera, styles::Zone::End),
                     saved: saved_zone(widgets, id),
                     zones: zones.clone(),
                 },
@@ -503,7 +503,8 @@ fn style_shows(
             )
         })
         .collect();
-    let drawn = super::screens::drawn(&style.bar_placed(position, &placed), side, at_camera);
+    let bar = style.bar_placed(position, &placed);
+    let drawn = super::screens::drawn(&bar, side, at_camera);
     let listed = shows
         .into_iter()
         .map(|widget| {
@@ -512,7 +513,7 @@ fn style_shows(
                 .enabled
                 .then(|| drawn_zone(&drawn, &widget.id))
                 .flatten()
-                .unwrap_or_else(|| beside_camera(given, at_camera));
+                .unwrap_or_else(|| beside_camera(given, at_camera, bar.beside_camera()));
             Listed {
                 shown: Shows {
                     zones: zones.clone(),
@@ -2026,7 +2027,14 @@ mod tests {
         let focus = status["focus"].as_object().unwrap();
         assert_eq!(
             focus.keys().collect::<Vec<_>>(),
-            ["ember", "halo", "monolith", "orchid"]
+            [
+                "capsule",
+                "ember",
+                "halo",
+                "monolith",
+                "orchid",
+                "overdrive"
+            ]
         );
         assert_eq!(focus["ember"]["defaults"]["opacity"], 55);
         assert_eq!(focus["ember"]["overrides"], json!({ "opacity": 40 }));
@@ -2069,7 +2077,18 @@ mod tests {
         };
         let all = preset_summaries(&catalogue, false);
         let ids: Vec<_> = all.iter().map(|summary| summary.id.as_str()).collect();
-        assert_eq!(ids, ["monolith", "ember", "halo", "orchid", "studio"]);
+        assert_eq!(
+            ids,
+            [
+                "monolith",
+                "ember",
+                "halo",
+                "capsule",
+                "overdrive",
+                "orchid",
+                "studio"
+            ]
+        );
         let value = serde_json::to_value(&all[0]).unwrap();
         assert_eq!(value["name"], "Monolith");
         assert_eq!(
@@ -2092,10 +2111,22 @@ mod tests {
             (halo["name"].as_str(), halo["source"].as_str()),
             (Some("Halo"), Some("shipped"))
         );
-        let orchid = serde_json::to_value(&all[3]).unwrap();
-        assert_eq!(orchid["name"], "Orchid");
-        assert_eq!(orchid["source"], "shipped");
-        let studio = serde_json::to_value(&all[4]).unwrap();
+        let capsule = serde_json::to_value(&all[3]).unwrap();
+        assert_eq!(
+            (capsule["name"].as_str(), capsule["source"].as_str()),
+            (Some("Dynamic Capsule"), Some("shipped"))
+        );
+        let overdrive = serde_json::to_value(&all[4]).unwrap();
+        assert_eq!(
+            (overdrive["name"].as_str(), overdrive["source"].as_str()),
+            (Some("Overdrive"), Some("shipped"))
+        );
+        let orchid = serde_json::to_value(&all[5]).unwrap();
+        assert_eq!(
+            (orchid["name"].as_str(), orchid["source"].as_str()),
+            (Some("Orchid"), Some("shipped"))
+        );
+        let studio = serde_json::to_value(&all[6]).unwrap();
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
@@ -2109,7 +2140,7 @@ mod tests {
         let gnome = preset_summaries(&catalogue, true);
         assert!(gnome[0].placeable["top"].ok);
         assert!(!gnome[0].placeable["left"].ok);
-        assert!(gnome[4].placeable["left"].reason.is_some());
+        assert!(gnome[6].placeable["left"].reason.is_some());
     }
 
     #[test]
@@ -2153,8 +2184,18 @@ mod tests {
             .iter()
             .map(|theme| theme["id"].clone())
             .collect();
-        assert_eq!(themes, ["monolith", "ember", "halo", "orchid"]);
-        assert_eq!(status["focus"].as_object().unwrap().len(), 4);
+        assert_eq!(
+            themes,
+            [
+                "monolith",
+                "ember",
+                "halo",
+                "capsule",
+                "overdrive",
+                "orchid"
+            ]
+        );
+        assert_eq!(status["focus"].as_object().unwrap().len(), 6);
     }
 
     #[test]

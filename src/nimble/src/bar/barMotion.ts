@@ -21,7 +21,8 @@ const OVERSHOOT = "cubic-bezier(.34, 1.45, .64, 1)";
 type MarkerMove =
   | { mode: "glide"; ms: number; easing: string }
   | { mode: "fade"; ms: number; easing: string }
-  | { mode: "dot"; ms: number; easing: string };
+  | { mode: "dot"; ms: number; easing: string }
+  | { mode: "wedge"; ms: number; easing: string };
 
 const MARKER: Record<string, MarkerMove> = {
   quiet: { mode: "fade", ms: 120, easing: "linear" },
@@ -29,6 +30,7 @@ const MARKER: Record<string, MarkerMove> = {
   rise: { mode: "glide", ms: 260, easing: EASE_OUT },
   spread: { mode: "glide", ms: 280, easing: OVERSHOOT },
   morph: { mode: "dot", ms: 240, easing: OVERSHOOT },
+  snap: { mode: "wedge", ms: 165, easing: EASE_OUT },
 };
 
 export const STRETCH = {
@@ -112,6 +114,7 @@ export function useMarkerGlide(root: RefObject<HTMLElement | null>, current: str
       const timing = { duration: own.ms, easing: own.easing };
       if (own.mode === "fade") marker.animate([{ opacity: 0.35 }, { opacity: 1 }], timing);
       else if (own.mode === "dot") marker.animate([start, { transform: "none" }], { ...timing, pseudoElement: "::after" });
+      else if (own.mode === "wedge") marker.animate([{ translate: axis === "y" ? `0 ${distance}px` : `${distance}px 0` }, { translate: "0 0" }], { ...timing, pseudoElement: "::before" });
       else marker.animate([start, { transform: "none" }], timing);
       return;
     }

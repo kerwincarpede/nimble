@@ -89,6 +89,7 @@ The other presets:
 - **Card** (`rise`). The card rises 10 pt from its edge as it fades in. The ring glides to the new Workspace, and a reading lifts a point on hover.
 - **Islands** (`spread`). The middle island appears, then the side islands spread out from it with a small overshoot; round a notch, where there is no middle island, the sides spread at once. The accent pill slides with a small overshoot, and an island lifts a point on hover.
 - **Pill** (`morph`). The pill grows out from its centre. The dot slides under the new number, and panels grow out of the pill.
+- **Overdrive** (`snap`). The band wipes in on the wedge's slant. The wedge slides to the new Workspace in 165 ms with no overshoot, its number changes colour at once, and panels unroll away from the bar without a fade.
 - **Rail** (`slide`). The column slides in from its screen edge, then its groups fade in one after another. The marker glides up or down, and a reading's backing fades up on hover.
 
 Whatever the preset:

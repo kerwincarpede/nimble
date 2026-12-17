@@ -137,7 +137,7 @@ impl Source for Checker {
     const DETAIL_EVERY: Duration = Duration::from_secs(20);
     const IDLE_EVERY: Option<Duration> = Some(Duration::from_secs(20));
 
-    fn read(&mut self, cause: Cause, detail: bool) -> Reading {
+    fn read(&mut self, _: Cause, _: bool) -> Reading {
         let shared = self.app.state::<Shared>();
         let wanted = settings(&self.app);
         let refresh = shared.refresh.swap(false, Ordering::SeqCst);
@@ -145,12 +145,7 @@ impl Source for Checker {
             .schedule
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
-            .plan(
-                &wanted,
-                refresh,
-                cause == Cause::Change && detail,
-                check::now(),
-            );
+            .plan(&wanted, refresh, check::now());
         if let Some(plan) = plan {
             if plan.publish_first {
                 let checking = shared

@@ -238,6 +238,56 @@ fn halo_look() -> Preset {
     }
 }
 
+/// Dynamic Capsule: one centred crystal pill with a double rim, the
+/// Workspaces in a recessed well, the current one a glowing disc
+/// (`gemini-dynamic-capsule`).
+fn capsule_look() -> Preset {
+    Preset {
+        theme: "glass".into(),
+        tint: 92,
+        ptint: 95,
+        blur: h(36),
+        sat: 170,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: h(17),
+        slot: h(26),
+        slot_h: h(22),
+        slot_r: h(11),
+        size: h(13),
+        weight: h(500),
+        panel_r: h(18),
+        dividers: false,
+        effects: "morph".into(),
+        skin: "capsule".into(),
+        ..Preset::default()
+    }
+}
+
+/// Overdrive: a solid band read at a glance, the current Workspace a slanted
+/// amber wedge and every load a row of segments (`codex-strip-riced`).
+fn overdrive_look() -> Preset {
+    Preset {
+        theme: "black".into(),
+        tint: 100,
+        ptint: 100,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: 0,
+        slot: h(36),
+        slot_h: h(30),
+        slot_r: h(2),
+        size: h(12),
+        weight: h(500),
+        panel_r: 0,
+        bounce: 0,
+        dividers: false,
+        effects: "snap".into(),
+        skin: "overdrive".into(),
+        ..Preset::default()
+    }
+}
+
 fn orchid_look() -> Preset {
     Preset {
         theme: "glass".into(),
@@ -305,6 +355,32 @@ fn halo_template(position: Edge) -> Bar {
     }
 }
 
+fn capsule_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Fit,
+        align: Align::Centre,
+        thickness: if side(position) { 46 } else { 34 },
+        margin: 8,
+        radius: if side(position) { 23 } else { 17 },
+        hugs_camera: true,
+        below_camera: 6,
+        ..Bar::default()
+    }
+}
+
+fn overdrive_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Full,
+        thickness: if side(position) { 46 } else { 30 },
+        margin: 1,
+        radius: 0,
+        middle_before_camera: true,
+        ..Bar::default()
+    }
+}
+
 fn orchid_template(position: Edge) -> Bar {
     Bar {
         edge: position,
@@ -334,6 +410,12 @@ const HOMES: [(&str, Zone); 12] = [
     ("battery", Zone::End),
     ("volume", Zone::End),
     ("clock", Zone::End),
+];
+
+const OVERDRIVE_HOMES: [(&str, Zone); 3] = [
+    ("workspaces", Zone::Start),
+    ("ai", Zone::Start),
+    ("frontApp", Zone::Centre),
 ];
 
 const ORCHID_HOMES: [(&str, Zone); 4] = [
@@ -398,7 +480,7 @@ const ORCHID_CAPSULES: [&str; 7] = [
     "volume",
 ];
 
-static SHIPPED: [Style; 4] = [
+static SHIPPED: [Style; 6] = [
     Style {
         id: DEFAULT,
         name: "Monolith",
@@ -448,6 +530,38 @@ static SHIPPED: [Style; 4] = [
         template: halo_template,
     },
     Style {
+        id: "capsule",
+        name: "Dynamic Capsule",
+        blurb: "One crystal pill in the middle",
+        positions: &EVERY_EDGE,
+        default_position: Edge::Top,
+        default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &HOMES,
+        around_notch: &["workspaces"],
+        workspace_tab: false,
+        accent: ("#8297ff", "#485fdf"),
+        focus: FocusStyle::themed(80),
+        look: capsule_look,
+        template: capsule_template,
+    },
+    Style {
+        id: "overdrive",
+        name: "Overdrive",
+        blurb: "Slanted wedge and meters",
+        positions: &EVERY_EDGE,
+        default_position: Edge::Top,
+        default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &OVERDRIVE_HOMES,
+        around_notch: &[],
+        workspace_tab: false,
+        accent: ("#ffb242", "#bd6000"),
+        focus: FocusStyle::themed(70),
+        look: overdrive_look,
+        template: overdrive_template,
+    },
+    Style {
         id: "orchid",
         name: "Orchid",
         blurb: "Plump pastel islands",
@@ -474,7 +588,9 @@ pub fn get(id: &str) -> Option<&'static Style> {
         "monolith" => Some(&SHIPPED[0]),
         "ember" => Some(&SHIPPED[1]),
         "halo" => Some(&SHIPPED[2]),
-        "orchid" => Some(&SHIPPED[3]),
+        "capsule" => Some(&SHIPPED[3]),
+        "overdrive" => Some(&SHIPPED[4]),
+        "orchid" => Some(&SHIPPED[5]),
         _ => None,
     }
 }
@@ -591,7 +707,17 @@ mod tests {
     #[test]
     fn every_theme_ships_and_monolith_is_the_default() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
-        assert_eq!(ids, ["monolith", "ember", "halo", "orchid"]);
+        assert_eq!(
+            ids,
+            [
+                "monolith",
+                "ember",
+                "halo",
+                "capsule",
+                "overdrive",
+                "orchid"
+            ]
+        );
         assert_eq!(default_style().id, "monolith");
         for style in shipped() {
             assert!(style.offers(style.default_position), "{}", style.id);
@@ -663,6 +789,8 @@ mod tests {
             ("monolith", (30, 4, 9), (48, 8, 10)),
             ("ember", (28, 1, 0), (44, 1, 0)),
             ("halo", (34, 8, 17), (44, 8, 14)),
+            ("capsule", (34, 8, 17), (46, 8, 23)),
+            ("overdrive", (30, 1, 0), (46, 1, 0)),
             ("orchid", (34, 10, 17), (46, 10, 18)),
         ] {
             let style = get(id).unwrap();
@@ -767,6 +895,68 @@ mod tests {
             ]
         );
         assert!(!halo.shows_by_default("ai"), "AI usage is opt-in");
+    }
+
+    #[test]
+    fn dynamic_capsule_is_one_centred_crystal_pill_that_wraps_the_camera() {
+        let capsule = get("capsule").unwrap();
+        assert_eq!(capsule.name, "Dynamic Capsule");
+        assert_eq!(capsule.positions, EVERY_EDGE);
+        assert!(
+            !capsule.workspace_tab,
+            "other edges leave the notch to the menu bar"
+        );
+        for position in EVERY_EDGE {
+            let bar = capsule.template(position);
+            assert_eq!(
+                (bar.length, bar.align),
+                (Length::Fit, Align::Centre),
+                "{position:?}"
+            );
+            assert!(bar.hugs_camera, "{position:?}");
+            assert_eq!(
+                bar.below_camera, 6,
+                "{position:?}: the ears wrap the camera"
+            );
+            assert_eq!(bar.radius * 2, bar.thickness, "{position:?} is fully round");
+        }
+        let look = capsule.look();
+        assert_eq!(
+            (look.theme.as_str(), look.skin.as_str()),
+            ("glass", "capsule")
+        );
+        assert_eq!(
+            (look.cur.as_str(), look.cur_fill.as_str()),
+            ("pill", "accent")
+        );
+        assert_eq!((look.tint, look.blur, look.sat), (92, h(36), 170));
+        assert_eq!((look.slot, look.slot_h, look.slot_r), (h(26), h(22), h(11)));
+        assert_eq!((look.size, look.panel_r), (h(13), h(18)));
+        assert_eq!(look.effects, "morph");
+        let bar = capsule.bar(Edge::Top, &all());
+        assert_eq!(bar.start, ["frontApp", "ai"]);
+        assert_eq!(bar.centre, ["workspaces"]);
+        assert!(!capsule.shows_by_default("ai"), "AI usage is opt-in");
+    }
+
+    #[test]
+    fn overdrive_is_a_solid_band_with_the_workspaces_first_and_the_app_in_the_middle() {
+        let overdrive = get("overdrive").unwrap();
+        for position in EVERY_EDGE {
+            let bar = overdrive.bar(position, &all());
+            assert_eq!(
+                (bar.length, bar.finish),
+                (Length::Full, Finish::Plain),
+                "{position:?}"
+            );
+            assert_eq!(bar.start, ["workspaces", "ai"], "{position:?}");
+            assert_eq!(bar.centre, ["frontApp"], "{position:?}");
+            assert_eq!(bar.end.last().map(String::as_str), Some("clock"));
+        }
+        let look = overdrive.look();
+        assert_eq!(look.cur_fill, "accent");
+        assert_eq!(look.bounce, 0, "the wedge snaps without overshoot");
+        assert!(super::super::preset::EFFECTS.contains(&look.effects.as_str()));
     }
 
     #[test]

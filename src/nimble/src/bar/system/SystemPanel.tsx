@@ -54,7 +54,7 @@ function CpuCard({ reading }: { reading: SystemReading | null }) {
                   const label = `Core ${group.first + index + 1}: ${load === null ? "unavailable" : `${load}%`}`;
                   return (
                     <span key={index} role="img" aria-label={label} title={label} className="bar-system-core" data-hot={(load ?? 0) > 60 || undefined}>
-                      <span style={{ height: `${load ?? 0}%` }} />
+                      <span style={{ height: `${load ?? 0}%`, "--v": load ?? 0 } as CSSProperties} />
                     </span>
                   );
                 })}
@@ -96,6 +96,7 @@ function MemoryCard({ reading }: { reading: SystemReading | null }) {
   const showPressure = isMac || Boolean(pressure);
   const showSwap = isMac || Boolean(swap);
   const showBreakdown = isMac || Boolean(breakdown);
+  const used = memory && memory.totalBytes > 0 ? Math.max(0, Math.min(100, 100 * memory.usedBytes / memory.totalBytes)) : 0;
   const showTrack = showBreakdown || Boolean(memory);
   return (
     <section className="bar-system-card" aria-label="Memory" data-level={pressure ? alertLevel[pressure] : undefined}>
@@ -122,10 +123,10 @@ function MemoryCard({ reading }: { reading: SystemReading | null }) {
       {showTrack && (
         <div className="bar-system-memory-track" aria-hidden="true">
           {memory && breakdown && memoryParts.map(({ key, tone }) => (
-            <span key={key} data-part={tone} style={{ width: `${100 * breakdown[key] / memory.totalBytes}%` }} />
+            <span key={key} data-part={tone} style={{ width: `${100 * breakdown[key] / memory.totalBytes}%`, "--v": 100 * breakdown[key] / memory.totalBytes } as CSSProperties} />
           ))}
           {!isMac && memory && !breakdown && (
-            <span data-part="apps" style={{ width: `${Math.max(0, Math.min(100, memory.totalBytes > 0 ? 100 * memory.usedBytes / memory.totalBytes : 0))}%` }} />
+            <span data-part="apps" style={{ width: `${used}%`, "--v": used } as CSSProperties} />
           )}
         </div>
       )}
@@ -153,7 +154,7 @@ function AppRank({ pid, name, index, share, value }: { pid: number; name: string
       <span className={`bar-app-tile bar-system-app-tile t${tileTone(name)}`} aria-hidden="true">{initials(name)}</span>
       <span className="bar-app-name" title={name}>{name}</span>
       <span className="bar-app-track" aria-hidden="true">
-        <span style={{ width: `${Math.max(0, Math.min(100, share))}%`, "--i": index } as CSSProperties} />
+        <span style={{ width: `${Math.max(0, Math.min(100, share))}%`, "--i": index, "--v": Math.max(0, Math.min(100, share)) } as CSSProperties} />
       </span>
       <span className="bar-app-load">{value}</span>
     </li>

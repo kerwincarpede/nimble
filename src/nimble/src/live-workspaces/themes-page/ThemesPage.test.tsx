@@ -71,7 +71,7 @@ describe("choosing a theme", () => {
     const user = userEvent.setup();
     const bar = backend(ownerSetup());
     const view = open();
-    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Orchid"]);
+    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Dynamic Capsule", "Overdrive", "Orchid"]);
     expect(await theme("Monolith")).toBeChecked();
     expect(await theme("Ember")).toHaveAccessibleDescription("Warm slanted segments");
     await user.click(await theme("Ember"));
@@ -166,7 +166,7 @@ describe("choosing a theme", () => {
       problems: [{ file: "broken.toml", message: "line 12, edge must be top, bottom, left, right or outer." }],
     });
     open();
-    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Orchid", "Night", "broken.toml, can’t be read"]);
+    expect(names(await themes())).toEqual(["Monolith", "Ember", "Halo", "Dynamic Capsule", "Overdrive", "Orchid", "Night", "broken.toml, can’t be read"]);
     expect(await theme("Night")).toHaveAccessibleDescription("presets/night.toml Yours");
     expect(await theme("broken.toml, can’t be read")).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByText(/Nimble skipped/)).toHaveTextContent("Nimble skipped presets/broken.toml: line 12, edge must be top, bottom, left, right or outer.");
@@ -201,16 +201,18 @@ describe("choosing a theme", () => {
 
 describe("a shelf with more themes than fit", () => {
   const CARD = 230;
+  let room = 4;
   const measures = (["clientWidth", "offsetWidth"] as const).map((name) => {
     const owner = name === "clientWidth" ? Element.prototype : HTMLElement.prototype;
     return { name, owner, before: Object.getOwnPropertyDescriptor(owner, name)! };
   });
 
   beforeEach(() => {
+    room = 4;
     for (const { name, owner } of measures) {
       Object.defineProperty(owner, name, {
         configurable: true,
-        get(this: HTMLElement) { return this.matches('[role="radiogroup"]') ? 4 * CARD + 30 : this.matches('[role="radiogroup"] > [role="radio"]') ? CARD : 0; },
+        get(this: HTMLElement) { return this.matches('[role="radiogroup"]') ? room * (CARD + 10) - 10 : this.matches('[role="radiogroup"] > [role="radio"]') ? CARD : 0; },
       });
     }
     vi.stubGlobal("ResizeObserver", class {
@@ -276,11 +278,12 @@ describe("a shelf with more themes than fit", () => {
   });
 
   it("hides the buttons and count when every card fits", async () => {
+    room = SHIPPED;
     backend(ownerSetup());
     open();
     await themes();
     expect(screen.queryByRole("button", { name: "Next themes" })).toBeNull();
-    expect(within(part("Theme")).queryByText(/ of 2/)).toBeNull();
+    expect(within(part("Theme")).queryByText(new RegExp(` of ${SHIPPED}`))).toBeNull();
   });
 });
 

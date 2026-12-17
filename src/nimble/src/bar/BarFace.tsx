@@ -133,6 +133,7 @@ export function BarFace({
   const theme = themeOf(look.data["data-skin"]);
   const glyphs = theme?.capsuleValues === "hover";
   const stateIcons = glyphs || display.showPercentages === false;
+  const segments = theme?.bar.segments === true;
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
   );
@@ -141,13 +142,13 @@ export function BarFace({
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} glyph={stateIcons} still={still} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow} glyph={stateIcons} segments={segments} still={still} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
     if (id === "ai") {
       return (
-        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={stateIcons}
+        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={stateIcons} segments={segments}
           most={look.data["data-skin"] ? (rail ? 1 : display.narrow ? 2 : 4) : undefined} onClick={actions.aiUsage} />
       );
     }
@@ -286,7 +287,7 @@ export function BarFace({
         notice={notice.shown}
         open={notice.open}
         speed={preset.speed}
-        camera={notched ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
+        camera={notched && theme?.bar.notch !== "gate" ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
         blackCentre={!capsuleLayout || preset.sleeve === "black"}
         corner={themeNotice?.corner ?? preset.sleeveR}
         flare={themeNotice?.flare ?? preset.flare}

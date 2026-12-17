@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { miniClip, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+import { miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 
 const notched: NoticeSpace = { cameraWidth: 180, cameraHeight: 32, centre: { width: 374, bottom: 32, numbers: 374 }, black: true, corner: 12, flare: 10 };
 const flat: NoticeSpace = { cameraWidth: 0, cameraHeight: 0, centre: { width: 180, bottom: 32, numbers: 180 }, black: true, corner: 12, flare: 10 };
@@ -45,6 +45,17 @@ describe("layout notice shape", () => {
     expect(noticeShape("bar", 330, notched)).toMatchObject({ join: "row", width: 374, height: 32 });
     expect(noticeShape("bar", 140, { ...flat, centre: null })).toMatchObject({ width: 140, height: 32 });
   });
+});
+
+it("keeps a notice wider than the Workspaces it hangs from on the display", () => {
+  expect(noticeMiddle(92, 325, 1920)).toBe(162.5);
+  expect(noticeMiddle(1900, 325, 1920)).toBe(1757.5);
+  expect(noticeMiddle(960, 325, 1920)).toBe(960);
+  expect(noticeMiddle(92, 400, 300)).toBe(150);
+});
+
+it("squares a notice off under a bar without corners", () => {
+  expect(noticeShape("all", 300, { cameraWidth: 0, cameraHeight: 0, centre: { width: 1920, bottom: 30, numbers: 184 }, black: true, corner: 0, flare: 0 }).corner).toBe(0);
 });
 
 it("draws each tiny window on its 32 by 21 display, with the right one in Scrolling running off it", () => {

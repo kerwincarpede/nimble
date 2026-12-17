@@ -68,6 +68,28 @@ const STYLES: Record<string, FakeStyle> = {
     across: { length: "fit", thickness: 34, margin: 8, radius: 17, finish: "plain" },
     down: { length: "fit", thickness: 44, margin: 8, radius: 14, finish: "plain" },
   },
+  capsule: {
+    summary: shipped({
+      id: "capsule", name: "Dynamic Capsule", blurb: "One crystal pill in the middle",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES, zones: ZONES,
+    }),
+    zone: HOME_ZONE,
+    focus: { ...FRAME, opacity: 80 },
+    look: { skin: "capsule", theme: "glass", tint: 92, cur: "pill", curFill: "accent", effects: "morph", dividers: false },
+    across: { length: "fit", thickness: 34, margin: 8, radius: 17, finish: "plain" },
+    down: { length: "fit", thickness: 46, margin: 8, radius: 23, finish: "plain" },
+  },
+  overdrive: {
+    summary: shipped({
+      id: "overdrive", name: "Overdrive", blurb: "Slanted wedge and meters",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES, zones: ZONES,
+    }),
+    zone: (id) => id === "workspaces" || id === "ai" ? "start" : id === "frontApp" ? "centre" : "end",
+    focus: { ...FRAME, opacity: 70 },
+    look: { skin: "overdrive", theme: "black", tint: 100, cur: "pill", curFill: "accent", effects: "snap", dividers: false },
+    across: { length: "full", thickness: 30, margin: 1, radius: 0, finish: "plain" },
+    down: { length: "full", thickness: 46, margin: 1, radius: 0, finish: "plain" },
+  },
   orchid: {
     summary: shipped({
       id: "orchid", name: "Orchid", blurb: "Plump pastel islands",

@@ -90,13 +90,7 @@ impl Schedule {
         self.shown.retry_at.is_some_and(|at| now < at)
     }
 
-    pub fn plan(
-        &mut self,
-        settings: &GithubSettings,
-        refresh: bool,
-        panel: bool,
-        now: i64,
-    ) -> Option<Plan> {
+    pub fn plan(&mut self, settings: &GithubSettings, refresh: bool, now: i64) -> Option<Plan> {
         let names = &settings.repositories;
         if names.is_empty() {
             self.shown = Snapshot {
@@ -116,7 +110,7 @@ impl Schedule {
         let interval = i64::from(settings.interval_minutes) * MINUTE;
         let due = self.last_attempt.is_none_or(|last| now - last >= interval);
         let changed = names.iter().any(|name| !self.checked.contains(name));
-        if !(refresh || due || changed || (panel && due)) {
+        if !(refresh || due || changed) {
             return None;
         }
         self.shown.checking = true;
@@ -421,24 +415,19 @@ mod tests {
     fn checks_when_due_on_refresh_or_for_a_new_repository_and_not_otherwise() {
         let mut schedule = Schedule::default();
         let two = settings(&["a/one", "a/two"], 5);
-        assert_eq!(schedule.plan(&settings(&[], 5), false, false, 0), None);
-        let plan = schedule.plan(&two, false, false, 0).expect("first check");
+        assert_eq!(schedule.plan(&settings(&[], 5), false, 0), None);
+        let plan = schedule.plan(&two, false, 0).expect("first check");
         assert!(schedule.snapshot().checking);
         schedule.finish(&plan, loaded(), 0);
-        assert_eq!(schedule.plan(&two, false, false, 60), None, "not due yet");
-        assert_eq!(
-            schedule.plan(&two, false, true, 60),
-            None,
-            "the panel checks only when due"
-        );
+        assert_eq!(schedule.plan(&two, false, 60), None, "not due yet");
         assert!(
-            schedule.plan(&two, true, false, 60).is_some(),
+            schedule.plan(&two, true, 60).is_some(),
             "Refresh checks now"
         );
         schedule.finish(&plan, loaded(), 60);
         let three = settings(&["a/one", "a/two", "a/three"], 5);
         assert!(
-            schedule.plan(&three, false, false, 90).is_some(),
+            schedule.plan(&three, false, 90).is_some(),
             "a new repository is checked"
         );
         schedule.finish(
@@ -451,7 +440,7 @@ mod tests {
             90,
         );
         assert!(
-            schedule.plan(&three, false, false, 90 + 300).is_some(),
+            schedule.plan(&three, false, 90 + 300).is_some(),
             "due after the interval"
         );
     }
@@ -460,7 +449,7 @@ mod tests {
     fn waits_ten_to_thirty_minutes_after_a_rate_limit_and_keeps_saved_results() {
         let mut schedule = Schedule::default();
         let one = settings(&["a/one"], 1);
-        let plan = schedule.plan(&one, false, false, 0).unwrap();
+        let plan = schedule.plan(&one, false, 0).unwrap();
         schedule.finish(
             &plan,
             Outcome::Loaded {
@@ -472,7 +461,7 @@ mod tests {
             },
             0,
         );
-        let plan = schedule.plan(&one, true, false, 100).unwrap();
+        let plan = schedule.plan(&one, true, 100).unwrap();
         schedule.finish(
             &plan,
             Outcome::RateLimited {
@@ -485,11 +474,11 @@ mod tests {
         assert!(shown.stale && shown.checked_at == Some(0) && shown.repositories.len() == 1);
         assert!(schedule.waiting(500));
         assert_eq!(
-            schedule.plan(&one, true, false, 500),
+            schedule.plan(&one, true, 500),
             None,
             "Refresh is off meanwhile"
         );
-        let plan = schedule.plan(&one, false, false, 700).unwrap();
+        let plan = schedule.plan(&one, false, 700).unwrap();
         schedule.finish(
             &plan,
             Outcome::RateLimited {
@@ -509,7 +498,7 @@ mod tests {
         let one = settings(&["a/one"], 5);
         for outcome in [Outcome::Failed, Outcome::RateLimited { retry_at: None }] {
             let mut schedule = Schedule::default();
-            let plan = schedule.plan(&one, false, false, 0).unwrap();
+            let plan = schedule.plan(&one, false, 0).unwrap();
             let checking = schedule.snapshot();
             assert!(checking.checking);
             assert_eq!(checking.status, Status::Ready, "never No repositories yet");
@@ -525,7 +514,7 @@ mod tests {
     fn signing_out_clears_personal_results_and_a_failure_keeps_them_stale() {
         let mut schedule = Schedule::default();
         let one = settings(&["a/one"], 1);
-        let plan = schedule.plan(&one, false, false, 0).unwrap();
+        let plan = schedule.plan(&one, false, 0).unwrap();
         schedule.finish(
             &plan,
             Outcome::Loaded {
@@ -537,11 +526,11 @@ mod tests {
             },
             0,
         );
-        let plan = schedule.plan(&one, true, false, 10).unwrap();
+        let plan = schedule.plan(&one, true, 10).unwrap();
         schedule.finish(&plan, Outcome::Failed, 10);
         assert!(schedule.snapshot().stale);
         assert_eq!(schedule.snapshot().repositories.len(), 1);
-        let plan = schedule.plan(&one, true, false, 20).unwrap();
+        let plan = schedule.plan(&one, true, 20).unwrap();
         schedule.finish(&plan, Outcome::SignedOut, 20);
         assert_eq!(schedule.snapshot().status, Status::SignedOut);
         assert!(schedule.snapshot().repositories.is_empty());

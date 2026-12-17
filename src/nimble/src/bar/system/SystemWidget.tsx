@@ -3,6 +3,7 @@ import { CpuGlyph, MemoryGlyph } from "../glyphs/Glyphs";
 import { cpuLook, memoryLook } from "../glyphs/glyphState";
 import type { SystemPressure, SystemReading } from "./api";
 import { SystemPanelReading, useSystemReading } from "./useSystemReading";
+import { SegmentMeter } from "./SegmentMeter";
 import "./system.css";
 
 const CpuPercent = createContext<number | null>(null);
@@ -67,6 +68,10 @@ export function SystemReadings({ enabled = true, value, children }: { enabled?: 
   return <LiveSystemReadings enabled={enabled}>{children}</LiveSystemReadings>;
 }
 
+function loadLevel(percent: number | null): SystemPressure | null {
+  return percent === null ? null : percent >= 90 ? "critical" : percent >= 70 ? "warning" : "normal";
+}
+
 function levelOf(kind: "cpu" | "memory", percent: number | null, pressure: SystemPressure | null) {
   const { tone } = kind === "cpu" ? cpuLook(percent) : memoryLook(percent, pressure);
   return tone === "warn" || tone === "bad" ? tone : undefined;
@@ -92,10 +97,11 @@ const MEMORY_ICON = (
   </svg>
 );
 
-export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, glyph = false, still = false, expanded, onClick }: {
+export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, glyph = false, segments = false, still = false, expanded, onClick }: {
   kind: "cpu" | "memory";
   iconOnly: boolean;
   glyph?: boolean;
+  segments?: boolean;
   still?: boolean;
   expanded: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
@@ -109,7 +115,8 @@ export const SystemWidget = memo(function SystemWidget({ kind, iconOnly, glyph =
     <button type="button" className={`bar-slot bar-system-reading bar-system-${kind}`} aria-label={description}
       title={glyph ? description : undefined} data-level={levelOf(kind, percent, pressure)} data-glyph={glyph || undefined}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={onClick}>
-      {glyph ? (kind === "cpu" ? <CpuGlyph percent={percent} /> : <MemoryGlyph percent={percent} pressure={pressure} />) : kind === "cpu" ? CPU_ICON : MEMORY_ICON}
+      {glyph && !segments ? (kind === "cpu" ? <CpuGlyph percent={percent} /> : <MemoryGlyph percent={percent} pressure={pressure} />) : kind === "cpu" ? CPU_ICON : MEMORY_ICON}
+      {segments && <SegmentMeter percent={percent} level={kind === "cpu" ? loadLevel(percent) : pressure} />}
       {!iconOnly && !glyph && (still ? <StaticPercent percent={percent} /> : <PercentGlyphs percent={percent} />)}
     </button>
   );

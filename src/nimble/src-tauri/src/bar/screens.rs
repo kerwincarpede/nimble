@@ -349,8 +349,9 @@ pub(crate) struct Shape {
 impl Shape {
     /// The shape of `bar` on `side`. At the top of a display with a camera
     /// `notch_height` tall, nothing sits under the camera: the centre's
-    /// capsules lead the end, and a full-length bar grows to the camera's
-    /// height so the notch sits inside it.
+    /// capsules lead the end, or close the start when the bar asks, and a
+    /// full-length bar grows to the camera's height so the notch sits inside
+    /// it.
     fn of(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> Option<Self> {
         let ids = |zone: &[String]| -> Vec<String> {
             zone.iter().map(|id| window_id(id).to_owned()).collect()
@@ -372,6 +373,15 @@ impl Shape {
                     .cloned()
                     .chain(ids(&bar.end))
                     .collect(),
+            )
+        } else if at_camera && bar.middle_before_camera {
+            (
+                ids(&bar.start)
+                    .into_iter()
+                    .chain(ids(&bar.centre))
+                    .collect(),
+                Vec::new(),
+                ids(&bar.end),
             )
         } else if at_camera {
             (
@@ -719,7 +729,7 @@ fn at_camera(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> bar_prese
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let camera = notch_height.ceil() as u32;
         bar.margin = 0;
-        bar.thickness = camera;
+        bar.thickness = camera + bar.below_camera;
     }
     bar
 }
@@ -1501,6 +1511,37 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_capsule_wraps_the_camera_in_ears_a_little_deeper_than_it() {
+        let mut saved = owner_settings();
+        saved.theme.id = "capsule".into();
+        for id in [MACBOOK, HISENSE] {
+            let display = saved.displays.entry(id.into()).or_default();
+            display.position = Some("top".into());
+        }
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let macbook = screen_of(&screens, MACBOOK);
+        let shape = macbook.display.shape.as_ref().unwrap();
+        assert_eq!((shape.side, shape.length), ("top", Length::Fit));
+        assert_eq!(
+            (shape.margin, shape.thickness),
+            (0, 38),
+            "flush with the top edge, 6 pt below the camera"
+        );
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(shape.start.last().map(String::as_str), Some("workspaces"));
+        assert_eq!(macbook.display.preset.skin, "capsule");
+        assert_eq!(
+            macbook.frame.height,
+            f64::from(38 + shape_gap()) + layout::SHADOW_BELOW,
+            "windows start just below the ears"
+        );
+        let hisense = screen_of(&screens, HISENSE);
+        let shape = hisense.display.shape.as_ref().unwrap();
+        assert_eq!((shape.margin, shape.thickness, shape.radius), (8, 34, 17));
+        assert_eq!(shape.centre, ["workspaces"]);
+    }
+
+    #[test]
     fn halo_hangs_from_the_camera_with_its_workspaces_either_side_and_floats_elsewhere() {
         let mut saved = owner_settings();
         saved.theme.id = "halo".into();
@@ -1563,6 +1604,35 @@ mod tests {
             );
             assert_eq!(shape.centre, ["workspaces"], "{position}");
         }
+    }
+
+    #[test]
+    fn overdrive_runs_past_the_camera_with_the_front_app_just_left_of_it() {
+        let mut saved = owner_settings();
+        saved.theme.id = "overdrive".into();
+        for id in [MACBOOK, HISENSE] {
+            let display = saved.displays.entry(id.into()).or_default();
+            display.position = Some("top".into());
+        }
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let macbook = screen_of(&screens, MACBOOK);
+        let shape = macbook.display.shape.as_ref().unwrap();
+        assert_eq!((shape.side, shape.length), ("top", Length::Full));
+        assert_eq!(
+            (shape.margin, shape.radius, shape.thickness),
+            (0, 0, 32),
+            "one solid band as tall as the camera"
+        );
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(shape.start.first().map(String::as_str), Some("workspaces"));
+        assert_eq!(shape.start.last().map(String::as_str), Some("frontApp"));
+        assert_eq!(shape.end.first().map(String::as_str), Some("cpu"));
+
+        let hisense = screen_of(&screens, HISENSE);
+        let shape = hisense.display.shape.as_ref().unwrap();
+        assert_eq!((shape.margin, shape.radius, shape.thickness), (0, 0, 30));
+        assert_eq!(shape.centre, ["frontApp"], "the middle away from a camera");
+        assert_eq!(shape.start.first().map(String::as_str), Some("workspaces"));
     }
 
     #[test]
@@ -2372,6 +2442,7 @@ style = "all"
             ("monolith", false),
             ("ember", false),
             ("halo", false),
+            ("overdrive", false),
         ] {
             let mut saved = owner_settings();
             saved.theme.id = theme.into();
@@ -2460,11 +2531,14 @@ style = "all"
                     let silhouette: Vec<_> = bars
                         .iter()
                         .map(|bar| {
+                            // Two themes may share a pill's size, as Halo and
+                            // Dynamic Capsule do, and still draw it in their own skin.
                             (
                                 bar.display.layout,
                                 bar.display.shape.as_ref().map(|shape| {
                                     (shape.side, shape.length, shape.thickness, shape.finish)
                                 }),
+                                bar.display.preset.skin.clone(),
                             )
                         })
                         .collect();
