@@ -26,7 +26,8 @@ use objc2_foundation::{
     NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSRect, NSSize,
 };
 use tauri::{
-    AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 
 use super::appbar::{self, ScreenRect};
@@ -46,7 +47,7 @@ use super::registry::{
 use super::screens::{self, Screen};
 use super::settings::BarSettings;
 use super::window::{self, BarWindows, DisplayArea};
-use super::{Snapshot, Workspaces, ai_usage, device, front_app, settings, system};
+use super::{Expansion, Snapshot, Workspaces, ai_usage, device, front_app, settings, system};
 
 const STATE_CHANGED: &str = "bar://state-changed";
 const PARKED: &str = "bar://parked";
@@ -182,12 +183,6 @@ struct Island {
 }
 
 const CLOSE_FALLBACK: std::time::Duration = std::time::Duration::from_millis(700);
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Expansion {
-    Bench,
-    Notice,
-}
 
 fn room_below_row(panel: &Panel, current: NSRect) -> Option<f64> {
     let closed = panel.closed_frame?;
@@ -1424,13 +1419,30 @@ pub(super) fn pass_keyboard(app: &AppHandle, from: &str, forward: bool) -> Resul
     Ok(true)
 }
 
-pub(super) fn release(app: &AppHandle, label: &str) {
+pub(super) fn shutdown() {}
+
+pub(super) fn on_window_event(window: &Window, event: &WindowEvent) {
+    if matches!(event, WindowEvent::Destroyed) {
+        super::glass::forget(window.label());
+        on_close(window.app_handle(), window.label());
+    }
+}
+
+pub(super) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
+    window::area_for_windows(visible, reservation(id).as_ref(), window::support())
+}
+
+pub(super) fn release(app: &AppHandle, label: &str) -> bool {
+    if snapshot(app, label).is_none() {
+        return false;
+    }
     let label = label.to_owned();
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         stop_monitor_for(&label);
         end_interaction(&handle, &label, true);
     });
+    true
 }
 
 fn give_back(app: &AppHandle, label: &str) {
@@ -1445,7 +1457,7 @@ fn give_back(app: &AppHandle, label: &str) {
     send_resigned(label.to_owned());
 }
 
-pub(super) fn is_detail_open(app: &AppHandle, id: PanelId) -> bool {
+pub(super) fn is_panel_open(app: &AppHandle, id: PanelId) -> bool {
     app.try_state::<State>()
         .is_some_and(|state| state.registry.lock().unwrap().details.is_open(id))
 }
@@ -1457,12 +1469,16 @@ pub(crate) fn open_sessions(app: &AppHandle, id: PanelId) -> Vec<(String, u64)> 
     state.registry.lock().unwrap().details.sessions(id)
 }
 
-pub(super) fn open_detail(
+pub(super) async fn open_panel(
     app: &AppHandle,
     label: &str,
     id: PanelId,
     hover: bool,
 ) -> Result<(), String> {
+    open_detail(app, label, id, hover)
+}
+
+fn open_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
     let handle = app.clone();
     let label = label.to_owned();
     on_main(app, move |_| show_detail(&handle, &label, id, hover))?
@@ -1556,7 +1572,7 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
     Ok(())
 }
 
-pub(super) fn fit_detail(
+pub(super) fn fit_panel(
     app: &AppHandle,
     label: &str,
     session: u64,
@@ -1936,7 +1952,28 @@ fn end_interaction(app: &AppHandle, label: &str, after_the_page: bool) {
     give_back(app, label);
 }
 
-pub(super) fn close_detail_command(app: &AppHandle, label: &str) -> Result<(), String> {
+pub(super) fn place_card(
+    _app: &AppHandle,
+    _label: &str,
+    _session: u64,
+    _start: f64,
+) -> Result<(), String> {
+    Ok(())
+}
+
+pub(super) fn place_notice(
+    _app: &AppHandle,
+    _label: &str,
+    _card: (f64, f64, f64, f64),
+) -> Result<(), String> {
+    Ok(())
+}
+
+pub(super) fn pin_panel(_app: &AppHandle, _label: &str) -> Result<(), String> {
+    Ok(())
+}
+
+pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
     let handle = app.clone();
     let label = label.to_owned();
     on_main(app, move |_| {
@@ -1957,7 +1994,7 @@ pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
 }
 
 #[cfg(feature = "desktop-tests")]
-pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
+pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
     let state = app.state::<State>();
     let registry = state.registry.lock().unwrap();
     let panels: Vec<_> = registry
@@ -1981,7 +2018,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
 }
 
 #[cfg(feature = "desktop-tests")]
-pub(super) fn primary_label(app: &AppHandle) -> Option<String> {
+fn primary_label(app: &AppHandle) -> Option<String> {
     let state = app.state::<State>();
     let registry = state.registry.lock().unwrap();
     registry
@@ -1990,6 +2027,18 @@ pub(super) fn primary_label(app: &AppHandle) -> Option<String> {
         .find(|(_, panel)| panel.display.primary && panel.shown)
         .or_else(|| registry.panels.iter().find(|(_, panel)| panel.shown))
         .map(|(label, _)| label.clone())
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_open_panel(app: &AppHandle, id: PanelId) -> Result<(), String> {
+    let label = primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    open_detail(app, &label, id, false)
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
+    let label = primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    close_panel(app, &label)
 }
 
 fn remove_panel_state(app: &AppHandle, label: &str) -> bool {
@@ -2003,7 +2052,7 @@ fn remove_panel_state(app: &AppHandle, label: &str) -> bool {
         .is_some()
 }
 
-pub(super) fn on_close(app: &AppHandle, label: &str) {
+fn on_close(app: &AppHandle, label: &str) {
     if !label.starts_with("bar-") {
         return;
     }
@@ -2039,7 +2088,7 @@ fn update_reservations(app: &AppHandle) {
     }
 }
 
-pub(super) fn reservation(id: &str) -> Option<Reservation> {
+fn reservation(id: &str) -> Option<Reservation> {
     RESERVATIONS.read().unwrap().get(id).copied()
 }
 

@@ -2,19 +2,11 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde::Serialize;
-use tauri::WebviewWindow;
+use tauri::{Manager, WebviewWindow};
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn is_open(app: &tauri::AppHandle, id: PanelId) -> bool {
-    #[cfg(target_os = "macos")]
-    return super::macos::is_detail_open(app, id);
-    #[cfg(target_os = "linux")]
-    return super::session::is_panel_open(app, id);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = (app, id);
-        false
-    }
+    super::platform::is_panel_open(app, id)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -124,42 +116,13 @@ pub(crate) async fn bar_panel_open(
     id: PanelId,
     hover: Option<bool>,
 ) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        super::macos::open_detail(
-            window.app_handle(),
-            window.label(),
-            id,
-            hover.unwrap_or(false),
-        )
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::Manager;
-        super::windows::open_detail(
-            window.app_handle(),
-            window.label(),
-            id,
-            hover.unwrap_or(false),
-        )
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        super::session::open_panel(
-            window.app_handle(),
-            window.label(),
-            id,
-            hover.unwrap_or(false),
-        )
-        .await
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        let _ = (window, id, hover);
-        Err(crate::bar::window::UNSUPPORTED.into())
-    }
+    super::platform::open_panel(
+        window.app_handle(),
+        window.label(),
+        id,
+        hover.unwrap_or(false),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -175,26 +138,7 @@ pub(crate) async fn bar_panel_fit(
         phase: phase.unwrap_or_default(),
         seq,
     };
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        super::macos::fit_detail(window.app_handle(), window.label(), session, fit)
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::Manager;
-        super::windows::fit_detail(window.app_handle(), window.label(), session, fit)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        super::session::fit_panel(window.app_handle(), window.label(), session, fit)
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        let _ = (window, session, fit);
-        Err(crate::bar::window::UNSUPPORTED.into())
-    }
+    super::platform::fit_panel(window.app_handle(), window.label(), session, fit)
 }
 
 #[tauri::command]
@@ -209,89 +153,26 @@ pub(crate) async fn bar_island_draw(
         return Ok(());
     }
     let drawn = super::island::Drawn { session, rects };
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        super::macos::place_drawn(window.app_handle(), window.label(), drawn)
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::Manager;
-        super::windows::place_drawn(window.app_handle(), window.label(), drawn)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        super::session::place_drawn(window.app_handle(), window.label(), drawn)
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        let _ = (window, drawn);
-        Ok(())
-    }
+    super::platform::place_drawn(window.app_handle(), window.label(), drawn)
 }
 
 #[tauri::command]
 pub(crate) async fn bar_panel_closed(window: WebviewWindow, session: u64) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        super::macos::finish_close(window.app_handle(), window.label(), session)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (window, session);
-        Ok(())
-    }
+    super::platform::finish_close(window.app_handle(), window.label(), session)
 }
 
 #[tauri::command]
 pub(crate) async fn bar_panel_close(window: WebviewWindow) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        super::macos::close_detail_command(window.app_handle(), window.label())
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::Manager;
-        super::windows::close_detail_command(window.app_handle(), window.label())
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        super::session::close_panel(window.app_handle(), window.label())
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-    {
-        let _ = window;
-        Err(crate::bar::window::UNSUPPORTED.into())
-    }
+    super::platform::close_panel(window.app_handle(), window.label())
 }
 
-/// The page reports where it put the open panel's card. Windows and X11 need
-/// it, to let clicks beside the card through; elsewhere it does nothing.
 #[tauri::command]
 pub(crate) async fn bar_panel_place(
     window: WebviewWindow,
     session: u64,
     start: f64,
 ) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::Manager;
-        super::windows::place_card(window.app_handle(), window.label(), session, start)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        super::session::place_card(window.app_handle(), window.label(), session, start)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = (window, session, start);
-        Ok(())
-    }
+    super::platform::place_card(window.app_handle(), window.label(), session, start)
 }
 
 #[tauri::command]
@@ -306,75 +187,21 @@ pub(crate) async fn bar_notice_place(
     {
         return Err("The notice must have a place.".into());
     }
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::Manager;
-        super::windows::place_notice(window.app_handle(), window.label(), card)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        super::session::place_notice(window.app_handle(), window.label(), card)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = window;
-        Ok(())
-    }
+    super::platform::place_notice(window.app_handle(), window.label(), card)
 }
 
-/// The page reports the parts of a top or bottom bar it drew, such as a pill
-/// or three islands, each `(left, right)` in points from the window's left
-/// edge, so a click in the empty row beside or between them reaches the
-/// window beneath on every system. An empty list gives the whole row back.
 #[tauri::command]
 pub(crate) async fn bar_parts_place(
     window: WebviewWindow,
     parts: Vec<(f64, f64)>,
 ) -> Result<(), String> {
     let parts = super::layout::checked_parts(parts)?;
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::Manager;
-        super::windows::place_parts(window.app_handle(), window.label(), parts)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        super::session::place_parts(window.app_handle(), window.label(), parts)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::Manager;
-        super::macos::place_parts(window.app_handle(), window.label(), parts)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-    {
-        let _ = (window, parts);
-        Ok(())
-    }
+    super::platform::place_parts(window.app_handle(), window.label(), parts)
 }
 
-/// A click pins a panel the pointer opened. Windows and X11 have no pointer
-/// watch to close a pinned panel, so the bar takes the keyboard as a clicked
-/// panel does and closes on Escape or click-away; elsewhere it does nothing.
 #[tauri::command]
 pub(crate) async fn bar_panel_pin(window: WebviewWindow) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use tauri::Manager;
-        super::windows::pin_detail(window.app_handle(), window.label())
-    }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::Manager;
-        super::session::pin_panel(window.app_handle(), window.label())
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        let _ = window;
-        Ok(())
-    }
+    super::platform::pin_panel(window.app_handle(), window.label())
 }
 
 #[cfg(test)]

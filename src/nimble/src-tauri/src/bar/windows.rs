@@ -14,7 +14,8 @@ use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use tauri::{
-    AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
+    WindowEvent,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -49,7 +50,7 @@ use super::registry::{PanelState, State, commit_detail, label_for, reservations}
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea, Level};
-use super::{Snapshot, Workspaces, device, front_app, system};
+use super::{Expansion, Snapshot, Workspaces, device, front_app, system};
 
 const STATE_CHANGED: &str = "bar://state-changed";
 const LAYOUT_CHANGED: &str = "bar://layout-changed";
@@ -84,7 +85,7 @@ fn answer(app: &AppHandle, request: Request) {
         Request::Apply => apply(app),
         Request::ClosePanels(labels) => {
             for label in labels {
-                let _ = close_detail_command(app, &label);
+                let _ = close_panel(app, &label);
             }
         }
     }
@@ -281,7 +282,7 @@ fn update_front_app(app: &AppHandle) {
 
 /// Hands every strip back to the shell, so a closing Nimble leaves no
 /// reserved space behind.
-pub(crate) fn release_all() {
+pub(super) fn shutdown() {
     let mut held = None;
     crate::backoff::wait_until(
         || {
@@ -511,8 +512,41 @@ fn update_reservations(app: &AppHandle) {
     }
 }
 
-pub(super) fn reservation(id: &str) -> Option<Reservation> {
+pub(super) fn on_window_event(_window: &Window, _event: &WindowEvent) {}
+
+pub(super) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
+    super::window::area_for_windows(visible, reservation(id).as_ref(), super::window::support())
+}
+
+fn reservation(id: &str) -> Option<Reservation> {
     RESERVATIONS.read().unwrap().get(id).copied()
+}
+
+pub(super) fn focus(_app: &AppHandle, _start: Option<&'static str>) -> Result<(), String> {
+    Err(super::no_keyboard(super::window::support().shows_bar).into())
+}
+
+pub(super) fn release_keyboard() {}
+
+pub(super) fn release(_app: &AppHandle, _label: &str) -> bool {
+    false
+}
+
+pub(super) fn pass_keyboard(_app: &AppHandle, _from: &str, _forward: bool) -> Result<bool, String> {
+    Ok(false)
+}
+
+pub(super) fn pointer_position(_app: &AppHandle, _label: &str) -> Result<(f64, f64), String> {
+    Err(super::no_bar())
+}
+
+pub(super) fn is_panel_open(app: &AppHandle, id: PanelId) -> bool {
+    app.try_state::<State>()
+        .is_some_and(|state| state.registry.lock().unwrap().details.is_open(id))
+}
+
+pub(super) fn finish_close(_app: &AppHandle, _label: &str, _session: u64) -> Result<(), String> {
+    Ok(())
 }
 
 pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
@@ -633,7 +667,7 @@ pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
 /// shell keeps its strip out of the work area, and whether any monitor has
 /// top space reserved that neither a top taskbar nor a running bar explains.
 #[cfg(feature = "desktop-tests")]
-pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
+pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
     let measured = monitors();
     type Probed = (
         String,
@@ -754,7 +788,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
 /// What Settings shows on the Themes page, built the way
 /// `bar_settings` builds it, so a desktop test can read it with the bar off.
 #[cfg(feature = "desktop-tests")]
-pub(super) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {
+pub(crate) fn probe_settings_status(app: &AppHandle) -> serde_json::Value {
     let connected = connected(app);
     let desk = desk(app)
         .filter(|desk| !desk.areas.is_empty())
@@ -797,7 +831,7 @@ fn top_taskbar() -> Option<ScreenRect> {
 
 /// The bar the desktop tests drive: the primary display's, or any shown.
 #[cfg(feature = "desktop-tests")]
-pub(super) fn primary_label(app: &AppHandle) -> Option<String> {
+pub(crate) fn probe_primary_label(app: &AppHandle) -> Option<String> {
     let state = app.state::<State>();
     let registry = state.registry.lock().unwrap();
     registry
@@ -808,12 +842,22 @@ pub(super) fn primary_label(app: &AppHandle) -> Option<String> {
         .map(|(label, _)| label.clone())
 }
 
-/// Grows the primary bar for Bench progress, or puts it back, for the
-/// desktop tests.
 #[cfg(feature = "desktop-tests")]
-pub(super) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
-    let label = primary_label(app).ok_or("No visible Workspace bar is open.")?;
-    expand(app, &label, true, expanded)
+pub(crate) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
+    let label = probe_primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    expand(app, &label, Expansion::Bench, expanded)
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_open_panel(app: &AppHandle, id: PanelId) -> Result<(), String> {
+    let label = probe_primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    open_detail(app, &label, id, false)
+}
+
+#[cfg(feature = "desktop-tests")]
+pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
+    let label = probe_primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    close_panel(app, &label)
 }
 
 /// Tells the bars on a display that its Workspace layout changed.
@@ -1263,7 +1307,7 @@ pub(super) fn place_notice(
 pub(super) fn expand(
     app: &AppHandle,
     label: &str,
-    bench: bool,
+    expansion: Expansion,
     expanded: bool,
 ) -> Result<(), String> {
     let mut desktop = desktop();
@@ -1279,10 +1323,9 @@ pub(super) fn expand(
     let Some(bar) = desktop.bars.get_mut(label) else {
         return Ok(());
     };
-    let current = if bench {
-        &mut bar.bench_expanded
-    } else {
-        &mut bar.notice_expanded
+    let current = match expansion {
+        Expansion::Bench => &mut bar.bench_expanded,
+        Expansion::Notice => &mut bar.notice_expanded,
     };
     if *current == expanded {
         return Ok(());
@@ -1325,12 +1368,16 @@ fn workspace_rows(registry: &super::registry::Registry) -> usize {
 /// Opens panel `id` below the bar in `label`. A clicked panel takes the
 /// keyboard and remembers the app that had it; a hover panel leaves the
 /// keyboard where it is.
-pub(super) fn open_detail(
+pub(super) async fn open_panel(
     app: &AppHandle,
     label: &str,
     id: PanelId,
     hover: bool,
 ) -> Result<(), String> {
+    open_detail(app, label, id, hover)
+}
+
+fn open_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result<(), String> {
     let state = app.state::<State>();
     let (room, session, rows, switching) = {
         let registry = state.registry.lock().unwrap();
@@ -1360,7 +1407,7 @@ pub(super) fn open_detail(
         .cloned()
         .collect();
     for other in others {
-        close_detail_command(app, &other).ok();
+        close_panel(app, &other).ok();
     }
     {
         let mut desktop = desktop();
@@ -1409,7 +1456,7 @@ pub(super) fn open_detail(
 /// Takes the keyboard for the panel the pointer opened in `label` once a
 /// click pins it, so it closes on Escape or click-away and hands the
 /// keyboard back, as a panel opened by a click does.
-pub(super) fn pin_detail(app: &AppHandle, label: &str) -> Result<(), String> {
+pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
     let open = app
         .state::<State>()
         .registry
@@ -1467,7 +1514,7 @@ fn hold_keyboard(app: &AppHandle, bar: &mut Bar, measured: &[Monitor]) {
 }
 
 /// Fits the open panel to the height its page measured.
-pub(super) fn fit_detail(
+pub(super) fn fit_panel(
     app: &AppHandle,
     label: &str,
     session: u64,
@@ -1535,7 +1582,7 @@ pub(super) fn fit_detail(
 
 /// Closes the panel in `label` on Escape or its own close button, and hands
 /// the keyboard back to the app that had it.
-pub(super) fn close_detail_command(app: &AppHandle, label: &str) -> Result<(), String> {
+pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
     if snapshot(app, label).is_none() {
         return Err("This window has no Workspace bar.".into());
     }

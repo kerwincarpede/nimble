@@ -27,7 +27,7 @@ use super::registry::{PanelState, State, combine, commit_detail, label_for, rese
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea, Level, Support};
-use super::{ai_usage, front_app, system};
+use super::{Expansion, ai_usage, front_app, system};
 use crate::tiling::Rect;
 use crate::x11_displays::Strut;
 
@@ -76,12 +76,6 @@ struct Bar {
     /// The parts of a top or bottom bar the page drew, `(left, right)` in
     /// points; the row beside them lets clicks through.
     parts: Vec<(f64, f64)>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Expansion {
-    Bench,
-    Notice,
 }
 
 #[derive(Default)]
