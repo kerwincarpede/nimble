@@ -5,8 +5,8 @@ const el = (markup) => { const t = document.createElement('template'); t.innerHT
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 const ORIGINAL = {
-  dark: { surface: 'rgb(31 26 46 / 90%)', segment: 'rgb(201 167 249 / 14%)', segmentHigh: 'rgb(201 167 249 / 24%)', panel: '#211b32', ink: '#ede6f8', inkMuted: '#b0a3c9', accent: '#c9a7f9', accent2: '#f7a8cb', accent3: '#fdba8c', onAccent: '#1a1426', ok: '#8fe6b4', warn: '#f0b21b', bad: '#fb7188', line: 'rgb(237 230 248 / 11%)', track: 'rgb(237 230 248 / 13%)', fill: 'rgb(201 167 249 / 9%)', pace: '#ede6f8' },
-  light: { surface: 'rgb(251 246 253 / 94%)', segment: 'rgb(124 79 224 / 10%)', segmentHigh: 'rgb(124 79 224 / 18%)', panel: '#fdfaff', ink: '#3a2d52', inkMuted: '#685a82', accent: '#7c4fe0', accent2: '#c93d7c', accent3: '#b85618', onAccent: '#ffffff', ok: '#146d71', warn: '#8a5a00', bad: '#841635', line: 'rgb(58 45 82 / 12%)', track: 'rgb(58 45 82 / 12%)', fill: 'rgb(124 79 224 / 7%)', pace: '#3a2d52' },
+  dark: { surface: 'rgb(31 26 46 / 90%)', segment: 'rgb(201 167 249 / 14%)', segmentHigh: 'rgb(201 167 249 / 24%)', panel: '#211b32', ink: '#ede6f8', inkMuted: '#b0a3c9', accent: '#c9a7f9', accent2: '#f7a8cb', accent3: '#fdba8c', onAccent: '#1a1426', ok: '#8fe6b4', warn: '#f0b21b', bad: '#ff6f6b', line: 'rgb(237 230 248 / 11%)', track: 'rgb(237 230 248 / 13%)', fill: 'rgb(201 167 249 / 9%)', pace: '#ede6f8' },
+  light: { surface: 'rgb(251 246 253 / 94%)', segment: 'rgb(124 79 224 / 10%)', segmentHigh: 'rgb(124 79 224 / 18%)', panel: '#fdfaff', ink: '#3a2d52', inkMuted: '#685a82', accent: '#7c4fe0', accent2: '#c93d7c', accent3: '#b85618', onAccent: '#ffffff', ok: '#146d71', warn: '#8a5a00', bad: '#86112a', line: 'rgb(58 45 82 / 12%)', track: 'rgb(58 45 82 / 12%)', fill: 'rgb(124 79 224 / 7%)', pace: '#3a2d52' },
 };
 const PALETTES = { Original: ORIGINAL, ...DATA.palettes };
 const NOTES = {

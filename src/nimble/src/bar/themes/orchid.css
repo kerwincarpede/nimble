@@ -29,7 +29,7 @@
   --theme-dark-on-accent: #1a1426;
   --theme-dark-ok: #8fe6b4;
   --theme-dark-warn: #f0b21b;
-  --theme-dark-bad: #fb7188;
+  --theme-dark-bad: #ff6f6b;
   --theme-dark-panel: #211b32;
   --theme-dark-line: rgb(237 230 248 / 11%);
   --theme-dark-track: rgb(237 230 248 / 13%);
@@ -48,7 +48,7 @@
   --theme-light-on-accent: #ffffff;
   --theme-light-ok: #146d71;
   --theme-light-warn: #8a5a00;
-  --theme-light-bad: #841635;
+  --theme-light-bad: #86112a;
   --theme-light-panel: #fdfaff;
   --theme-light-line: rgb(58 45 82 / 12%);
   --theme-light-track: rgb(58 45 82 / 12%);
@@ -74,8 +74,10 @@
   --orchid-hatch: repeating-linear-gradient(135deg, transparent 0 3px, rgb(0 0 0 / 24%) 3px 5px);
   --orchid-reach: calc((var(--preset-thickness) - 26px) / 2);
   --ai-stale-opacity: 1;
+  --orchid-deep: var(--theme-dark-panel);
+  --orchid-step: .17;
+  --orchid-chroma: 1.35;
   --orchid-cap: linear-gradient(#000 0 3px, transparent 3px 5px, #000 5px);
-  --orchid-fall: 22px;
   --orchid-stale: repeating-linear-gradient(115deg, #000 0 4px, transparent 4px 7px);
   --orchid-rose: var(--theme-dark-accent-2);
   --orchid-peach: var(--theme-dark-accent-3);
@@ -85,7 +87,7 @@
   --orchid-neutral: color-mix(in oklab, var(--bar-ink) 9%, transparent);
   --orchid-chip: var(--orchid-peach);
   --orchid-chip-ink: var(--bar-on-accent);
-  --orchid-panel-shade: 0 var(--orchid-fall) 44px -18px rgb(10 5 18 / 90%);
+  --orchid-panel-shade: 0 22px 44px -18px rgb(10 5 18 / 90%);
   --orchid-float: rgb(10 5 18 / 45%);
   --theme-notch: #000;
   --preset-glass: var(--theme-surface);
@@ -94,9 +96,11 @@
   --glyph-surface: var(--theme-surface);
   font-weight: 500;
 }
-.workspace-bar.bar-preset[data-skin="orchid"][data-side="bottom"] { --orchid-fall: -22px; }
 @media (prefers-color-scheme: light) {
   .workspace-bar.bar-preset[data-skin="orchid"] {
+    --orchid-deep: var(--theme-light-ink);
+    --orchid-step: .11;
+    --orchid-chroma: .88;
     --orchid-hatch: repeating-linear-gradient(135deg, transparent 0 3px, rgb(255 255 255 / 30%) 3px 5px);
     --orchid-rose: var(--theme-light-accent-2);
     --orchid-peach: var(--theme-light-accent-3);
@@ -106,8 +110,13 @@
     --orchid-rail-rim: inset 0 0 0 1px rgb(255 255 255 / 85%), 0 0 0 1px color-mix(in oklab, var(--theme-light-ink) 12%, transparent);
     --orchid-shade: 0 8px 20px -12px color-mix(in oklab, var(--theme-light-accent) 45%, transparent);
     --orchid-float: color-mix(in oklab, var(--theme-light-accent) 22%, transparent);
-    --orchid-panel-shade: 0 var(--orchid-fall) 44px -20px color-mix(in oklab, var(--theme-light-accent) 50%, rgb(40 20 60 / 60%));
+    --orchid-panel-shade: 0 22px 44px -20px color-mix(in oklab, var(--theme-light-accent) 50%, rgb(40 20 60 / 60%));
   }
+}
+
+.workspace-bar.bar-preset[data-skin="orchid"][data-side="bottom"] { --orchid-panel-shade: 0 0 26px -10px rgb(10 5 18 / 70%); }
+@media (prefers-color-scheme: light) {
+  .workspace-bar.bar-preset[data-skin="orchid"][data-side="bottom"] { --orchid-panel-shade: 0 0 24px -8px color-mix(in oklab, var(--theme-light-accent) 34%, transparent); }
 }
 
 .workspace-bar.bar-preset[data-skin="orchid"] .bar-preset-island {
@@ -331,6 +340,7 @@
 
 .workspace-bar.bar-preset[data-skin="orchid"] .bar-error-cap { --error-least: 30px; min-width: var(--error-least); overflow: hidden; margin-inline: 4px 2px; border-radius: 13px; background: color-mix(in oklab, var(--theme-bad) 16%, transparent); }
 .workspace-bar.bar-preset[data-skin="orchid"] .bar-error-cap .bar-error { min-width: 0; height: 24px; padding-inline: 7px 10px; font-size: 12px; font-weight: 550; }
+.workspace-bar.bar-preset[data-skin="orchid"] .bar-error-cap .bar-error > .i { padding: 2px; background: currentColor content-box; -webkit-mask: var(--orchid-warning) center / 12px no-repeat; mask: var(--orchid-warning) center / 12px no-repeat; }
 .workspace-bar.bar-preset[data-skin="orchid"]:not(.bar-rail) :is(.bar-error-cap .bar-error, .bar-front-app) { flex-wrap: wrap; justify-content: center; overflow: hidden; row-gap: var(--preset-thickness); }
 .workspace-bar.bar-preset[data-skin="orchid"]:not(.bar-rail) .bar-error-cap .bar-error-text { flex: 1 1 10ch; max-width: max-content; }
 .workspace-bar.bar-preset[data-skin="orchid"]:not(.bar-rail) .bar-front-app-name { flex: 1 1 5ch; max-width: max-content; }
@@ -613,9 +623,12 @@
 .bar-preset[data-skin="orchid"] .bar-panel .bar-system-memory-details dt::before,
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-key span::before { width: 8px; height: 10px; border-radius: 3px 3px 1px 1px; }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-system-card [data-part="apps"] { --memory-part: color-mix(in oklab, var(--orchid-rose) var(--soft), #fff); }
-.bar-preset[data-skin="orchid"] .bar-panel .bar-system-card [data-part="wired"] { --memory-part: color-mix(in oklab, var(--bar-accent) var(--soft), #fff); }
+.bar-preset[data-skin="orchid"] .bar-panel .bar-system-card [data-part="wired"] { --memory-part: color-mix(in oklab, var(--bar-accent) 64%, var(--orchid-deep)); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-system-card [data-part="compressed"] { --memory-part: color-mix(in oklab, var(--orchid-peach) var(--soft), #fff); }
-.bar-preset[data-skin="orchid"] .bar-panel .bar-system-card [data-part="cached"] { --memory-part: color-mix(in oklab, var(--p-ink-2) 70%, var(--p-surface)); }
+.bar-preset[data-skin="orchid"] .bar-panel .bar-system-card [data-part="cached"] { --memory-part: color-mix(in oklab, var(--p-ink-2) 54%, var(--p-surface)); }
+@supports (color: oklch(from red l c h)) {
+  .bar-preset[data-skin="orchid"] .bar-panel .bar-system-card [data-part="wired"] { --memory-part: oklch(from var(--bar-accent) calc(l - var(--orchid-step)) calc(c * var(--orchid-chroma)) h); }
+}
 .bar-preset[data-skin="orchid"] .bar-panel .bar-system-memory-track { height: 12px; }
 
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-time { font: 600 42px/.95 "Orchid Display", var(--theme-font); letter-spacing: -.04em; }
@@ -701,7 +714,9 @@
 .bar-preset[data-skin="orchid"] .bar-panel .bar-ai-hero-value small { font-family: var(--theme-font); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-ai-key-pace { transform: none; border-radius: 1px; }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-ai-key-behind { width: 14px; height: 8px; border-radius: 4px; background: var(--orchid-hatch), var(--p-amber); box-shadow: none; }
-.bar-preset[data-skin="orchid"] .bar-panel .bar-ai-panel:not(:has([data-behind])) .bar-ai-key > span:last-child { display: none; }
+.bar-preset[data-skin="orchid"] .bar-panel .bar-ai-panel:not(:has([data-behind])) .bar-ai-key > [data-key="behind"] { display: none; }
+.bar-preset[data-skin="orchid"] .bar-panel .bar-ai-key > [data-key="stale"] { display: inline-flex; }
+.bar-preset[data-skin="orchid"] .bar-panel .bar-ai-key-stale { width: 14px; height: 8px; border-radius: 4px; background: var(--lead); -webkit-mask: var(--orchid-stale); mask: var(--orchid-stale); }
 .bar-preset[data-skin="orchid"] .bar-panel :is(.bar-ai-pace:is([style*=" 100%"], [style*=" 99%"]), .bar-ai-limit .bar-ai-pace:is([style*=" 98%"], [style*=" 97%"], [style*=" 96%"])) { inset-inline: auto 0 !important; }
 .bar-preset[data-skin="orchid"] .bar-panel :is(.bar-ai-pace[style*=" 0%"], .bar-ai-pace[style*=" 1%"]) { transform: translateX(2px); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-ai-reset { position: relative; top: -.7px; }
@@ -753,11 +768,11 @@
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-key [data-state="charging"]::before { background: color-mix(in oklab, var(--p-good) var(--soft), #fff); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-bars i[data-state="charging"] { -webkit-mask: var(--orchid-cap); mask: var(--orchid-cap); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-key [data-state="charging"]::before { -webkit-mask: var(--orchid-cap); mask: var(--orchid-cap); }
-.bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-bars i[data-state="low"] { background: color-mix(in oklab, var(--p-bad) var(--soft), #fff); }
+.bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-bars i[data-state="low"] { background: var(--orchid-hatch), color-mix(in oklab, var(--p-bad) var(--soft), #fff); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-bars i[data-state="none"] { background: var(--p-track); }
 .bar-preset[data-skin="orchid"] .bar-panel :is(.bar-ai-limit, .bar-ai-hero):is([data-tone="warn"], [data-behind]):not([data-tone="bad"]) .bar-ai-fill { background: var(--orchid-hatch), var(--p-amber); }
-.bar-preset[data-skin="orchid"] .bar-panel .bar-ai-provider[data-status="stale"] { --p-meter: var(--lead); --p-amber: var(--p-warn); }
-.bar-preset[data-skin="orchid"] .bar-panel .bar-ai-provider[data-status="stale"] .bar-ai-fill {
+.bar-preset[data-skin="orchid"] .bar-panel :is(.bar-ai-provider, .bar-ai-hero)[data-status="stale"] { --p-meter: var(--lead); --p-amber: var(--p-warn); }
+.bar-preset[data-skin="orchid"] .bar-panel :is(.bar-ai-provider, .bar-ai-hero)[data-status="stale"] .bar-ai-fill {
   background-image: none;
   opacity: .85;
   -webkit-mask: var(--orchid-stale);

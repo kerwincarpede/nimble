@@ -146,6 +146,7 @@ export function AiUsagePanel() {
   const firsts = providers.map((_, at) => providers.slice(0, at).reduce((count, other) => count + other.limits.length, 0));
   const closest = closestLimit(providers);
   const pace = closest ? shownPace(closest.provider) : null;
+  const staleNote = closest?.provider.status === "stale" ? " · Stale" : "";
   // A theme's banner or hero already says how far the closest limit
   // is behind and when it runs out; every other behind limit keeps its note.
   const usageStyle = themeOf(skin)?.bar.usage;
@@ -160,7 +161,7 @@ export function AiUsagePanel() {
         )}
       </PanelHeader>
       {closest && usageStyle === "hero" && (
-        <section className="bar-ai-hero" aria-label="Closest to its limit" data-tone={closest.limit.tone} data-behind={pace?.behind ? true : undefined}>
+        <section className="bar-ai-hero" aria-label="Closest to its limit" data-status={closest.provider.status} data-tone={closest.limit.tone} data-behind={pace?.behind ? true : undefined}>
           <span className="bar-panel-caps">Closest to its limit</span>
           <span className="bar-ai-hero-name">
             <span className="bar-ai-tile"><ProviderMark id={closest.provider.provider ?? closest.provider.id} name={closest.provider.name} /></span>
@@ -172,8 +173,8 @@ export function AiUsagePanel() {
             {closest.limit.pace !== null && <span className="bar-ai-pace" style={{ insetInlineStart: `${closest.limit.pace}%` }} />}
           </span>
           {pace?.behind
-            ? <span className="bar-ai-hero-note">{pace.behind}% behind pace{pace.runsOutAt !== null ? ` · runs out ${runsOutText(pace.runsOutAt)}` : ""}</span>
-            : closest.limit.resetsAt !== null && <span className="bar-ai-hero-note">Resets {clockText(closest.limit.resetsAt)}</span>}
+            ? <span className="bar-ai-hero-note">{pace.behind}% behind pace{pace.runsOutAt !== null ? ` · runs out ${runsOutText(pace.runsOutAt)}` : ""}{staleNote}</span>
+            : closest.limit.resetsAt !== null && <span className="bar-ai-hero-note">Resets {clockText(closest.limit.resetsAt)}{staleNote}</span>}
         </section>
       )}
       {closest && usageStyle === "banner" && pace?.behind && (
@@ -203,7 +204,10 @@ export function AiUsagePanel() {
       {shown && usageStyle === "hero" && (
         <p className="bar-ai-key">
           <span><i className="bar-ai-key-pace" aria-hidden="true" />Pace: what would be left now with even use until the reset</span>
-          <span><i className="bar-ai-key-behind" aria-hidden="true" />Behind pace</span>
+          <span data-key="behind"><i className="bar-ai-key-behind" aria-hidden="true" />Behind pace</span>
+          {providers.some((provider) => provider.status === "stale" && provider.limits.length > 0) && (
+            <span data-key="stale"><i className="bar-ai-key-stale" aria-hidden="true" />Stale: from an earlier check</span>
+          )}
         </p>
       )}
       {failure && <p className="bar-ai-error" role="alert">{failure}</p>}
