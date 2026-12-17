@@ -11,7 +11,7 @@ import { useSaid } from "../useSaid";
 const DRAG_START = 4;
 const name = (id: CapsuleId) => CAPSULE_NAME[id];
 
-type Place = CapsuleZone | "notch" | "tray";
+type Place = CapsuleZone | "tray";
 
 interface Press {
   id: CapsuleId;
@@ -44,7 +44,7 @@ function MoveMenu({ label, items, onClose }: {
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
   useEffect(() => {
-    popup.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled')?.focus({ preventScroll: true });
+    (popup.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled') ?? popup.current)?.focus({ preventScroll: true });
     popup.current?.scrollIntoView?.({ block: "nearest" });
     const outside = (event: globalThis.PointerEvent) => {
       if (event.target instanceof Node && !popup.current?.parentElement?.contains(event.target)) close.current(false);
@@ -109,11 +109,9 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
   };
 
   const list = display.whatShows;
-  const fixed = (capsule: CapsuleId) => display.aroundNotch.includes(capsule);
   const drawn = list.filter((row) => capsules.includes(row.id));
-  const around = drawn.filter((row) => fixed(row.id));
   const hidden = drawn.filter((row) => !row.enabled);
-  const movable = (rows: WhatShows[]) => rows.filter((row) => row.enabled && capsules.includes(row.id) && !fixed(row.id)).map((row) => row.id);
+  const movable = (rows: WhatShows[]) => rows.filter((row) => row.enabled && capsules.includes(row.id)).map((row) => row.id);
   const columns = columnsOf(display, list, movable(list));
   const zones = columns.map((column) => column.zone);
   const single = columns.length === 1;
@@ -147,7 +145,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
     refocus.current = { id: capsule, control: enabled ? "grip" : "show" };
     onArrange(next);
     const now = enabled ? spot(next, capsule) : null;
-    say(!enabled ? `${name(capsule)} hidden.` : now ? `${name(capsule)} shown in ${now.label}, ${now.at} of ${now.of}.` : `${name(capsule)} shown around the notch.`);
+    say(now ? `${name(capsule)} shown in ${now.label}, ${now.at} of ${now.of}.` : `${name(capsule)} hidden.`);
   };
   const step = (capsule: CapsuleId, by: -1 | 1) => {
     const column = columnOf(capsule);
@@ -232,7 +230,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
     cancel();
     if (!current || !drop || !current.allowed) return;
     if (current.over === "tray") show(current.id, false);
-    else if (current.over !== "notch") place(current.id, current.over, current.index);
+    else place(current.id, current.over, current.index);
   };
 
   const menuFor = (column: Column, row: WhatShows) => {
@@ -260,59 +258,44 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
   );
 
   const draggedRow = drag ? rowOf(drag.id) : undefined;
-  const shownAround = around.filter((row) => row.enabled);
-  const several = around.length > 1 || around[0]?.id === "workspaces";
-  const them = several ? "them" : "it";
-  const notch = around.length > 0 && (
-    <section className="wd-col wd-notch" data-place="notch" aria-labelledby={`${id}-notch`} data-refuse={!!drag || undefined}>
-      <h3 id={`${id}-notch`}>Around the notch</h3>
-      <ul aria-labelledby={`${id}-notch`}>
-        {shownAround.map((row) => <li key={row.id} data-k={row.id} className="wd-item fixed"><WidgetName id={row.id} />{actions(row.id)}</li>)}
-        {!shownAround.length && <li className="wd-empty">Hidden</li>}
-      </ul>
-      <p className="wd-note">{listed(around.map((row) => name(row.id)))} {several ? "sit" : "sits"} either side of the notch, so you can hide {them} but not move {them}.</p>
-    </section>
-  );
-  const middle = Math.ceil(columns.length / 2);
+  const staying = listed(display.aroundNotch.map(name));
+  const aroundNotch = `These sit either side of the notch.${staying && ` ${staying} always stay here.`}`;
 
   return (
     <div className="wd-board">
       <div ref={board} role="group" aria-label={`Widgets on ${display.name}`} aria-describedby={`${id}-help`} className={drag ? "wd-area sorting" : "wd-area"}
         onPointerMove={movePointer} onPointerUp={(event) => endPointer(event, true)} onPointerCancel={(event) => endPointer(event, false)}>
-        <div className="wd-cols" style={{ "--columns": columns.length + (notch ? 1 : 0) } as CSSProperties}>
+        <div className="wd-cols" style={{ "--columns": columns.length } as CSSProperties}>
           {preview}
-          {columns.map((column, index) => (
-            <Fragment key={column.zone}>
-              {index === middle && notch}
-              <section className="wd-col" data-place={column.zone} aria-labelledby={`${id}-${column.zone}`} data-single={single || undefined} data-open={column.rows.some((row) => row.id === menu) || undefined}
-                data-refuse={(draggedRow && !zonesOf(draggedRow).includes(column.zone)) || undefined} data-over={drag?.over === column.zone || undefined}>
-                <h3 id={`${id}-${column.zone}`}>{column.label}</h3>
-                <ul aria-labelledby={`${id}-${column.zone}`}>
-                  {column.rows.map((row) => (
-                    <li key={row.id} data-k={row.id} className={drag?.id === row.id ? "wd-item dragging" : "wd-item"} data-open={menu === row.id || undefined}
-                      onPointerDown={(event) => startPress(event, row.id)} onLostPointerCapture={(event) => endPointer(event, true)}>
-                      <span className="menu wd-move">
-                        <button type="button" className="wd-grip" data-control={`grip-${row.id}`} aria-label={`Move ${name(row.id)}`} aria-describedby={`${id}-help`}
-                          title={`Move ${name(row.id)}`} aria-haspopup="menu" aria-expanded={menu === row.id}
-                          onKeyDown={(event) => keyMove(event, row.id)} onPointerDown={(event) => startPress(event, row.id)}
-                          onClick={(event) => {
-                            const dropped = dragged.current && event.detail > 0;
-                            dragged.current = false;
-                            if (!dropped) setMenu(menu === row.id ? null : row.id);
-                          }}><Grip /></button>
-                        {menu === row.id && <MoveMenu label={`Move ${name(row.id)}`} items={menuFor(column, row)} onClose={closeMenu} />}
-                      </span>
-                      <WidgetName id={row.id} />
-                      {actions(row.id)}
-                    </li>
-                  ))}
-                  {!column.rows.length && <li className="wd-empty">Drag a widget here</li>}
-                </ul>
-                {drag?.over === column.zone && drag.line !== null && <span className="wd-drop-line" aria-hidden="true" style={{ top: drag.line }} />}
-              </section>
-            </Fragment>
+          {columns.map((column) => (
+            <section key={column.zone} className="wd-col" data-place={column.zone} aria-labelledby={`${id}-${column.zone}`} data-single={single || undefined} data-open={column.rows.some((row) => row.id === menu) || undefined}
+              data-refuse={(draggedRow && !zonesOf(draggedRow).includes(column.zone)) || undefined} data-over={drag?.over === column.zone || undefined}>
+              <h3 id={`${id}-${column.zone}`}>{column.label}</h3>
+              <ul aria-labelledby={`${id}-${column.zone}`}>
+                {column.rows.map((row) => (
+                  <li key={row.id} data-k={row.id} className={drag?.id === row.id ? "wd-item dragging" : "wd-item"} data-open={menu === row.id || undefined}
+                    onPointerDown={(event) => startPress(event, row.id)} onLostPointerCapture={(event) => endPointer(event, true)}>
+                    <span className="menu wd-move">
+                      <button type="button" className="wd-grip" data-control={`grip-${row.id}`} aria-label={`Move ${name(row.id)}`} aria-describedby={`${id}-help`}
+                        title={`Move ${name(row.id)}`} aria-haspopup="menu" aria-expanded={menu === row.id}
+                        onKeyDown={(event) => keyMove(event, row.id)} onPointerDown={(event) => startPress(event, row.id)}
+                        onClick={(event) => {
+                          const dropped = dragged.current && event.detail > 0;
+                          dragged.current = false;
+                          if (!dropped) setMenu(menu === row.id ? null : row.id);
+                        }}><Grip /></button>
+                      {menu === row.id && <MoveMenu label={`Move ${name(row.id)}`} items={menuFor(column, row)} onClose={closeMenu} />}
+                    </span>
+                    <WidgetName id={row.id} />
+                    {actions(row.id)}
+                  </li>
+                ))}
+                {!column.rows.length && <li className="wd-empty">Drag a widget here</li>}
+              </ul>
+              {column.zone === "centre" && display.atNotch && <p className="wd-note">{aroundNotch}</p>}
+              {drag?.over === column.zone && drag.line !== null && <span className="wd-drop-line" aria-hidden="true" style={{ top: drag.line }} />}
+            </section>
           ))}
-          {middle >= columns.length && notch}
         </div>
         <section className="wd-tray" data-place="tray" aria-labelledby={`${id}-tray`} data-over={drag?.over === "tray" || undefined}>
           <h3 id={`${id}-tray`}>Not shown</h3>

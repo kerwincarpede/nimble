@@ -348,10 +348,10 @@ pub(crate) struct Shape {
 
 impl Shape {
     /// The shape of `bar` on `side`. At the top of a display with a camera
-    /// `notch_height` tall, nothing sits under the camera: the centre's
-    /// capsules lead the end, or close the start when the bar asks, and a
-    /// full-length bar grows to the camera's height so the notch sits inside
-    /// it.
+    /// `notch_height` tall, the middle is the capsules around the camera,
+    /// which the bar window draws either side of it. A preset file's own
+    /// middle leads the end instead, and a full-length bar grows to the
+    /// camera's height so the notch sits inside it.
     fn of(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> Option<Self> {
         let ids = |zone: &[String]| -> Vec<String> {
             zone.iter().map(|id| window_id(id).to_owned()).collect()
@@ -367,26 +367,17 @@ impl Shape {
                     .into_iter()
                     .chain(centre[..left].iter().cloned())
                     .collect(),
-                Vec::new(),
+                ids(&bar.around_camera),
                 centre[left..]
                     .iter()
                     .cloned()
                     .chain(ids(&bar.end))
                     .collect(),
             )
-        } else if at_camera && bar.middle_before_camera {
-            (
-                ids(&bar.start)
-                    .into_iter()
-                    .chain(ids(&bar.centre))
-                    .collect(),
-                Vec::new(),
-                ids(&bar.end),
-            )
         } else if at_camera {
             (
                 ids(&bar.start),
-                Vec::new(),
+                ids(&bar.around_camera),
                 ids(&bar.centre).into_iter().chain(ids(&bar.end)).collect(),
             )
         } else {
@@ -504,25 +495,26 @@ pub(super) fn choose(
     };
     let mut chosen = match resolved.source {
         Source::Shipped(style) => {
-            let shown: Vec<(String, styles::Zone)> =
-                settings::what_shows(&choice.widgets, style, ai_configured)
-                    .into_iter()
-                    .filter(|widget| widget.enabled)
-                    .map(|widget| {
-                        let zone = style.place(&widget.id, widget.zone, at_camera);
-                        (widget.id, zone)
-                    })
-                    .collect();
+            let widgets = settings::what_shows(&choice.widgets, style, ai_configured);
+            let shown = widgets
+                .iter()
+                .filter(|widget| widget.enabled)
+                .map(|widget| (widget.id.as_str(), widget.zone));
             from_bars(
                 style.id,
-                &[style.bar_placed(resolved.position, &shown)],
+                &[style.bar_placed(resolved.position, shown, at_camera)],
                 style.look(),
                 &display,
             )
         }
         Source::File(entry) => from_bars(
             &entry.id,
-            &file_bars(&entry.preset.bars, &choice.widgets, at_camera),
+            &file_bars(
+                &entry.preset.bars,
+                &choice.widgets,
+                resolved.source.around_notch(),
+                at_camera,
+            ),
             entry.preset.style.clone(),
             &display,
         ),
@@ -590,20 +582,33 @@ fn at_the_top<'a>(
 
 /// A preset file's bars as a display shows them: without the capsules it
 /// switched off, with any other capsule it switched on in the first bar, and
-/// with each capsule it moved to a zone the first bar has in that zone.
+/// with each capsule it moved to a zone in that zone of the first bar. At the
+/// camera, the capsules in `around_notch` join the middle in the display's
+/// order, unless they sit in a later bar.
 pub(super) fn file_bars(
     bars: &[bar_presets::Bar],
     widgets: &[settings::WidgetSetting],
+    around_notch: &[&str],
     at_camera: bool,
 ) -> Vec<bar_presets::Bar> {
+    let later = |id: &str| {
+        bars.iter().skip(1).any(|bar| {
+            [&bar.start, &bar.centre, &bar.end]
+                .iter()
+                .any(|zone| zone.iter().any(|shown| window_id(shown) == id))
+        })
+    };
     let moved: Vec<(String, styles::Zone)> = widgets
         .iter()
         .filter(|widget| widget.enabled && styles::CAPSULES.contains(&widget.id.as_str()))
         .filter_map(|widget| {
-            widget
-                .zone
-                .filter(|zone| styles::surface_zones(at_camera).contains(zone))
-                .map(|zone| (widget.id.clone(), zone))
+            let id = widget.id.as_str();
+            let zone = if at_camera && around_notch.contains(&id) && !later(id) {
+                Some(styles::Zone::Centre)
+            } else {
+                widget.zone
+            };
+            zone.map(|zone| (widget.id.clone(), zone))
         })
         .collect();
     let off = |id: &String| {
@@ -642,7 +647,7 @@ pub(super) fn file_bars(
             zone.insert(at.unwrap_or(zone.len()), id);
         }
         for (id, zone) in moved {
-            first.zone_mut(zone).push(id);
+            first.drawn_zone_mut(zone, at_camera).push(id);
         }
     }
     bars
@@ -774,6 +779,7 @@ fn capsules(bar: &bar_presets::Bar) -> Vec<settings::WidgetSetting> {
     for id in bar
         .start
         .iter()
+        .chain(&bar.around_camera)
         .chain(&bar.centre)
         .chain(&bar.end)
         .map(|id| window_id(id))
@@ -1317,13 +1323,12 @@ mod tests {
             "the strip is as tall as the camera, so the notch sits inside it"
         );
         assert_eq!(screen.frame.height, 32.0);
-        assert!(shape.centre.is_empty(), "nothing under the camera");
-        assert_eq!(shape.start, styles::drawn(&["frontApp", "ai"]));
         assert_eq!(
-            shape.end.first().map(String::as_str),
-            Some("workspaces"),
-            "the Workspaces lead the right of the camera"
+            shape.centre,
+            ["workspaces"],
+            "the bar splits the Workspaces round the camera"
         );
+        assert_eq!(shape.start, styles::drawn(&["frontApp", "ai"]));
         assert_eq!(screen.display.notch_width, 192.0);
         assert!(!screen.display.drawn_notch, "the camera is real");
         let mut own = shown(screen);
@@ -1359,7 +1364,7 @@ mod tests {
             (shape.thickness, shape.margin),
             (template.thickness, template.margin)
         );
-        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(shape.centre, ["workspaces"], "round the camera");
         assert_eq!(shape.start, styles::drawn(&["frontApp", "ai"]));
         assert!(screen.display.notch_width > 0.0);
         assert_eq!(screen.display.preset, styles::default_style().look());
@@ -1485,12 +1490,11 @@ mod tests {
         );
         let macbook = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
         let shape = display.shape.clone().unwrap();
-        assert!(shape.centre.is_empty(), "nothing under the notch");
         assert_eq!(shape.start, macbook.start, "front app and AI at the left");
         assert_eq!(
-            shape.end.first().map(String::as_str),
-            Some("workspaces"),
-            "the Workspaces sit beside the notch, which the bar splits"
+            shape.centre,
+            ["workspaces"],
+            "the Workspaces sit either side of the notch"
         );
         assert_eq!(display.kind, "external", "the display rule does not change");
         assert_eq!(
@@ -1527,8 +1531,7 @@ mod tests {
             (0, 38),
             "flush with the top edge, 6 pt below the camera"
         );
-        assert!(shape.centre.is_empty(), "nothing under the camera");
-        assert_eq!(shape.start.last().map(String::as_str), Some("workspaces"));
+        assert_eq!(shape.centre, ["workspaces"], "round the camera");
         assert_eq!(macbook.display.preset.skin, "capsule");
         assert_eq!(
             macbook.frame.height,
@@ -1558,11 +1561,10 @@ mod tests {
             (0, 32),
             "flush with the top edge, as tall as the camera"
         );
-        assert!(shape.centre.is_empty(), "nothing under the camera");
         assert_eq!(
-            shape.start.last().map(String::as_str),
-            Some("workspaces"),
-            "the Workspaces end the left of the camera, and the bar splits them round it"
+            shape.centre,
+            ["workspaces"],
+            "the bar splits the Workspaces round the camera"
         );
         assert_eq!(shape.end.first().map(String::as_str), Some("cpu"));
         assert_eq!(macbook.display.preset.skin, "halo");
@@ -1592,7 +1594,7 @@ mod tests {
             (0, 32),
             "a drawn notch's housing, as on the MacBook"
         );
-        assert!(shape.centre.is_empty());
+        assert_eq!(shape.centre, ["workspaces"]);
 
         for position in ["bottom", "left"] {
             saved.displays.get_mut(MACBOOK).unwrap().position = Some(position.into());
@@ -1623,9 +1625,8 @@ mod tests {
             (0, 0, 32),
             "one solid band as tall as the camera"
         );
-        assert!(shape.centre.is_empty(), "nothing under the camera");
         assert_eq!(shape.start.first().map(String::as_str), Some("workspaces"));
-        assert_eq!(shape.start.last().map(String::as_str), Some("frontApp"));
+        assert_eq!(shape.centre, ["frontApp"], "next to the camera");
         assert_eq!(shape.end.first().map(String::as_str), Some("cpu"));
 
         let hisense = screen_of(&screens, HISENSE);
@@ -1652,12 +1653,12 @@ mod tests {
             (4, 30, 15),
             "slimmer islands, level with the camera"
         );
-        assert!(shape.centre.is_empty(), "nothing under the camera");
         assert_eq!(
-            shape.start.first().map(String::as_str),
-            Some("workspaces"),
-            "the Workspaces lead, and the bar splits them round the camera"
+            shape.centre,
+            ["workspaces"],
+            "the bar splits the Workspaces round the camera"
         );
+        assert_eq!(shape.start.first().map(String::as_str), Some("frontApp"));
         assert_eq!(
             shape.end.first().map(String::as_str),
             Some("clock"),
@@ -1882,16 +1883,89 @@ mod tests {
     }
 
     #[test]
-    fn a_zone_a_theme_cannot_hold_on_a_display_leaves_the_capsule_in_its_own_place() {
+    fn a_capsule_moved_to_the_centre_sits_at_the_notch_in_every_theme() {
         use styles::Zone::{Centre, Start};
-        let mut saved = owner_settings();
-        saved.theme.id = "ember".into();
-        move_capsules(&mut saved, MACBOOK, &[("cpu", Centre), ("clock", Start)]);
-        let screens = plan_for(owner_desk(), &saved);
-        let shape = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
-        assert!(shape.centre.is_empty(), "nothing sits under the camera");
-        assert!(shape.end.contains(&"cpu".into()), "CPU keeps its own place");
-        assert!(shape.start.contains(&"clock".into()));
+        for style in styles::shipped() {
+            let mut saved = owner_settings();
+            saved.theme.id = style.id.into();
+            for id in [MACBOOK, HISENSE] {
+                saved.displays.entry(id.into()).or_default().position = Some("top".into());
+                move_capsules(&mut saved, id, &[("clock", Centre), ("cpu", Start)]);
+            }
+            for (id, notch) in [
+                (MACBOOK, NotchChoice::Automatic),
+                (HISENSE, NotchChoice::Automatic),
+                (HISENSE, NotchChoice::Notch),
+            ] {
+                saved.displays.get_mut(id).unwrap().notch = notch;
+                let screens = plan_for(owner_desk(), &saved);
+                let display = &screen_of(&screens, id).display;
+                let shape = display.shape.clone().unwrap();
+                let name = format!("{} on {id}, {notch:?}", style.id);
+                assert!(shape.centre.contains(&"clock".into()), "{name}");
+                assert!(!shape.end.contains(&"clock".into()), "{name}");
+                assert!(shape.start.contains(&"cpu".into()), "{name}");
+                let shown = [&shape.start, &shape.centre, &shape.end]
+                    .iter()
+                    .map(|zone| zone.len())
+                    .sum::<usize>();
+                assert_eq!(
+                    shown,
+                    display.widgets.iter().filter(|w| w.enabled).count(),
+                    "{name} draws every capsule once"
+                );
+                if id == MACBOOK && !style.around_notch.is_empty() {
+                    assert!(shape.centre.contains(&"workspaces".into()), "{name}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_preset_file_at_the_camera_puts_a_moved_capsule_next_to_it_in_order() {
+        let bar = bar_presets::Bar {
+            start: vec!["workspaces".into()],
+            centre: vec!["frontApp".into()],
+            end: vec!["clock".into(), "cpu".into()],
+            ..bar_presets::Bar::default()
+        };
+        let widget = |id: &str, zone| settings::WidgetSetting {
+            id: id.into(),
+            enabled: true,
+            zone,
+        };
+        let widgets = [
+            widget("clock", Some(styles::Zone::Centre)),
+            widget("workspaces", None),
+            widget("cpu", Some(styles::Zone::Centre)),
+        ];
+        let shape = |bars: &[bar_presets::Bar], around: &[&str]| {
+            let bars = file_bars(bars, &widgets, around, true);
+            Shape::of(&bars[0], Side::Top, 32.0).unwrap()
+        };
+        let own = shape(std::slice::from_ref(&bar), &[]);
+        assert_eq!(own.start, ["workspaces"]);
+        assert_eq!(own.centre, ["clock", "cpu"]);
+        assert_eq!(own.end, ["frontApp"], "the file's own middle leads the end");
+
+        let themed = shape(std::slice::from_ref(&bar), &["workspaces"]);
+        assert!(themed.start.is_empty());
+        assert_eq!(themed.centre, ["clock", "workspaces", "cpu"]);
+
+        let top = bar_presets::Bar {
+            start: Vec::new(),
+            ..bar.clone()
+        };
+        let bottom = bar_presets::Bar {
+            edge: Edge::Bottom,
+            start: vec!["workspaces".into()],
+            ..bar_presets::Bar::default()
+        };
+        assert_eq!(
+            shape(&[top, bottom], &["workspaces"]).centre,
+            ["clock", "cpu"],
+            "a later bar keeps its Workspaces"
+        );
     }
 
     #[test]

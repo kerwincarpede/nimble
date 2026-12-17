@@ -15,15 +15,6 @@ pub enum Zone {
 /// Every zone, in bar order: left to right, or top to bottom on a side.
 pub const ZONES: [Zone; 3] = [Zone::Start, Zone::Centre, Zone::End];
 
-/// The ends of a bar, where every capsule may sit.
-const ENDS: [Zone; 2] = [Zone::Start, Zone::End];
-
-/// The zones a bar that draws its own shape has: no middle at the top of a
-/// notched display, where the camera sits.
-pub fn surface_zones(at_camera: bool) -> &'static [Zone] {
-    if at_camera { &ENDS } else { &ZONES }
-}
-
 impl Zone {
     fn away_from(self, other: Self) -> usize {
         let place = |zone| ZONES.iter().position(|one| *one == zone).unwrap_or(0);
@@ -83,6 +74,7 @@ pub struct Style {
     pub zones: &'static [Zone],
     pub homes: &'static [(&'static str, Zone)],
     pub around_notch: &'static [&'static str],
+    pub aside_at_notch: &'static [&'static str],
     pub workspace_tab: bool,
     pub accent: (&'static str, &'static str),
     pub focus: FocusStyle,
@@ -118,26 +110,32 @@ impl Style {
         self.nearest(home, home)
     }
 
-    pub fn zones_here(&self, at_camera: bool) -> Vec<Zone> {
-        let beside: Vec<Zone> = self
-            .zones
-            .iter()
-            .copied()
-            .filter(|zone| !at_camera || *zone != Zone::Centre)
-            .collect();
-        if beside.is_empty() {
-            self.zones.to_vec()
+    /// The zones `capsule` may take. At the camera the capsules a theme draws
+    /// round it stay in the middle.
+    pub fn zones_for(&self, capsule: &str, at_camera: bool) -> Vec<Zone> {
+        if at_camera && self.around_notch.contains(&capsule) {
+            vec![self.place(capsule, None, true)]
         } else {
-            beside
+            self.zones.to_vec()
         }
     }
 
+    /// Whether `capsule` leaves the theme's own middle to lead the end while
+    /// the camera is there, until the display puts it in the middle itself.
+    pub fn steps_aside(&self, capsule: &str, saved: Option<Zone>, at_camera: bool) -> bool {
+        at_camera && saved.is_none() && self.aside_at_notch.contains(&capsule)
+    }
+
+    /// The zone `capsule` is drawn in. At the camera the middle is the room
+    /// next to it, on either side.
     pub fn place(&self, capsule: &str, saved: Option<Zone>, at_camera: bool) -> Zone {
         let home = self.home(capsule);
-        match saved {
-            Some(Zone::Centre) if at_camera => home,
-            Some(zone) => self.nearest(zone, home),
-            None => home,
+        if at_camera && self.around_notch.contains(&capsule) {
+            self.nearest(Zone::Centre, home)
+        } else if self.steps_aside(capsule, saved, at_camera) {
+            Zone::End
+        } else {
+            saved.map_or(home, |zone| self.nearest(zone, home))
         }
     }
 
@@ -147,20 +145,30 @@ impl Style {
 
     #[cfg(test)]
     pub fn bar(&self, position: Edge, shown: &[String]) -> Bar {
-        let placed: Vec<(String, Zone)> =
-            shown.iter().map(|id| (id.clone(), self.home(id))).collect();
-        self.bar_placed(position, &placed)
+        self.bar_placed(position, shown.iter().map(|id| (id.as_str(), None)), false)
     }
 
     pub fn template(&self, position: Edge) -> Bar {
         (self.template)(position)
     }
 
-    /// The bar at `position` with each capsule in the zone given with it.
-    pub fn bar_placed(&self, position: Edge, shown: &[(String, Zone)]) -> Bar {
+    /// The bar at `position` with each capsule in the zone the display gave
+    /// it, or its own.
+    pub fn bar_placed<'a>(
+        &self,
+        position: Edge,
+        shown: impl IntoIterator<Item = (&'a str, Option<Zone>)>,
+        at_camera: bool,
+    ) -> Bar {
         let mut bar = self.template(position);
-        for (id, zone) in shown {
-            bar.zone_mut(*zone).push(id.clone());
+        for (id, saved) in shown {
+            let zone = self.place(id, saved, at_camera);
+            let capsules = if self.steps_aside(id, saved, at_camera) {
+                &mut bar.centre
+            } else {
+                bar.drawn_zone_mut(zone, at_camera)
+            };
+            capsules.push(id.to_owned());
         }
         bar
     }
@@ -376,7 +384,6 @@ fn overdrive_template(position: Edge) -> Bar {
         thickness: if side(position) { 46 } else { 30 },
         margin: 1,
         radius: 0,
-        middle_before_camera: true,
         ..Bar::default()
     }
 }
@@ -491,6 +498,7 @@ static SHIPPED: [Style; 6] = [
         zones: &ZONES,
         homes: &HOMES,
         around_notch: &["workspaces"],
+        aside_at_notch: &[],
         workspace_tab: true,
         accent: ("#ecedef", "#0e1014"),
         focus: FocusStyle::themed(90),
@@ -507,6 +515,7 @@ static SHIPPED: [Style; 6] = [
         zones: &ZONES,
         homes: &HOMES,
         around_notch: &["workspaces"],
+        aside_at_notch: &[],
         workspace_tab: false,
         accent: ("#f4a259", "#e48f3a"),
         focus: FocusStyle::themed(55),
@@ -523,6 +532,7 @@ static SHIPPED: [Style; 6] = [
         zones: &ZONES,
         homes: &HOMES,
         around_notch: &["workspaces"],
+        aside_at_notch: &[],
         workspace_tab: false,
         accent: ("#33ccff", "#087aad"),
         focus: FocusStyle::themed(60),
@@ -539,6 +549,7 @@ static SHIPPED: [Style; 6] = [
         zones: &ZONES,
         homes: &HOMES,
         around_notch: &["workspaces"],
+        aside_at_notch: &[],
         workspace_tab: false,
         accent: ("#8297ff", "#485fdf"),
         focus: FocusStyle::themed(80),
@@ -555,6 +566,7 @@ static SHIPPED: [Style; 6] = [
         zones: &ZONES,
         homes: &OVERDRIVE_HOMES,
         around_notch: &[],
+        aside_at_notch: &[],
         workspace_tab: false,
         accent: ("#ffb242", "#bd6000"),
         focus: FocusStyle::themed(70),
@@ -571,6 +583,7 @@ static SHIPPED: [Style; 6] = [
         zones: &ZONES,
         homes: &ORCHID_HOMES,
         around_notch: &["workspaces"],
+        aside_at_notch: &["clock"],
         workspace_tab: false,
         accent: ("#c9a7f9", "#7c4fe0"),
         focus: FocusStyle::themed(60),
@@ -688,6 +701,7 @@ pub(super) fn spine() -> Style {
         zones: &[Zone::Centre],
         homes: &HOMES,
         around_notch: &[],
+        aside_at_notch: &[],
         workspace_tab: false,
         accent: ("#ffffff", "#000000"),
         focus: FocusStyle::themed(70),
@@ -1034,7 +1048,7 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_zone_holds_unless_the_camera_takes_it() {
+    fn a_saved_zone_holds_at_the_camera_too_and_the_workspaces_stay_round_it() {
         let monolith = default_style();
         assert_eq!(
             monolith.place("clock", Some(Zone::Centre), false),
@@ -1042,10 +1056,35 @@ mod tests {
         );
         assert_eq!(
             monolith.place("clock", Some(Zone::Centre), true),
-            Zone::End,
-            "nothing sits under the camera"
+            Zone::Centre,
+            "next to the camera"
         );
-        assert_eq!(monolith.zones_here(true), [Zone::Start, Zone::End]);
+        assert_eq!(monolith.zones_for("clock", true), ZONES);
+        for saved in [None, Some(Zone::Start), Some(Zone::End)] {
+            assert_eq!(monolith.place("workspaces", saved, true), Zone::Centre);
+        }
+        assert_eq!(monolith.zones_for("workspaces", true), [Zone::Centre]);
+        assert_eq!(monolith.zones_for("workspaces", false), ZONES);
+
+        let overdrive = get("overdrive").unwrap();
+        assert_eq!(overdrive.zones_for("workspaces", true), ZONES);
+        assert_eq!(
+            overdrive.place("workspaces", Some(Zone::Centre), true),
+            Zone::Centre
+        );
+
+        let orchid = get("orchid").unwrap();
+        assert_eq!(orchid.place("clock", None, false), Zone::Centre);
+        assert_eq!(
+            orchid.place("clock", None, true),
+            Zone::End,
+            "its own middle leads the end there"
+        );
+        assert_eq!(
+            orchid.place("clock", Some(Zone::Centre), true),
+            Zone::Centre,
+            "until the display puts it in the middle"
+        );
     }
 
     #[test]
@@ -1060,8 +1099,7 @@ mod tests {
             );
             assert_eq!(spine.place(capsule, None, true), Zone::Centre, "{capsule}");
         }
-        assert_eq!(spine.zones_here(false), [Zone::Centre]);
-        assert_eq!(spine.zones_here(true), [Zone::Centre], "its only zone");
+        assert_eq!(spine.zones_for("clock", true), [Zone::Centre]);
         let bar = spine.bar(Edge::Left, &all());
         assert!(bar.start.is_empty() && bar.end.is_empty());
         assert_eq!(bar.centre, CAPSULES, "in the order given");

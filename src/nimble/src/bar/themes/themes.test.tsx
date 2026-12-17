@@ -231,10 +231,9 @@ describe("Workspace bar themes", () => {
 
   it("breaks Ember's Workspace segment round a notched display's camera, the readings at the ends", () => {
     const state = themed("ember", "top", 6);
-    // The backend moves the middle zone to lead the end at the camera.
     state.display = {
       ...state.display, notchWidth: 180, notchHeight: 32,
-      shape: { ...state.display.shape!, start: ["frontApp"], centre: [], end: ["workspaces", "cpu", "memory", "battery", "volume", "clock"] },
+      shape: { ...state.display.shape!, start: ["frontApp"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "clock"] },
     };
     const bar = draw(state);
     const left = within(bar).getByRole("navigation", { name: "Workspaces, left of the camera" });
@@ -248,6 +247,28 @@ describe("Workspace bar themes", () => {
     expect(start.firstElementChild).not.toBe(left);
     expect(start.lastElementChild).toBe(left);
     expect(bar.querySelector(".bar-preset-end")!.firstElementChild).toBe(right);
+  });
+
+  it.each([
+    ["monolith", "floating"], ["ember", "full"], ["halo", "fit"], ["capsule", "fit"], ["overdrive", "full"], ["orchid", "islands"],
+  ] as const)("puts %s's centre either side of the camera, turning at the Workspaces", (skin, length) => {
+    const state = themed("ember", "top", 4);
+    state.display = {
+      ...state.display, notchWidth: 180, notchHeight: 32, preset: { ...state.display.preset!, skin },
+      shape: { ...state.display.shape!, length, start: ["cpu"], centre: ["battery", "workspaces", "clock"], end: ["memory"] },
+    };
+    const bar = draw(state);
+    const beside = (side: string) => Array.from(bar.querySelectorAll(`[data-beside="${side}"]`));
+    const [left, right] = [beside("left"), beside("right")];
+    expect(left[0].querySelector(".bar-device-battery")).not.toBeNull();
+    expect(right[right.length - 1].querySelector(".bar-device-clock")).not.toBeNull();
+    expect(bar.querySelectorAll(".bar-device-battery, .bar-device-clock, .bar-system-reading")).toHaveLength(4);
+    expect(bar.querySelectorAll(".bar-workspace")).toHaveLength(4);
+    if (skin !== "monolith") {
+      expect(left[1]).toBe(within(bar).getByRole("navigation", { name: "Workspaces, left of the camera" }));
+      expect(right[0]).toBe(within(bar).getByRole("navigation", { name: "Workspaces, right of the camera" }));
+    }
+    expect(bar.querySelector(".bar-preset-centre .bar-cap")).toBeNull();
   });
 
   it.each([

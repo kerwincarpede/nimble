@@ -42,6 +42,7 @@ export interface BarShape {
   align: "start" | "centre" | "end";
   finish: "plain" | "segments" | "curved";
   start: string[];
+  /** At a camera, the capsules next to it, which the bar draws either side. */
   centre: string[];
   end: string[];
 }

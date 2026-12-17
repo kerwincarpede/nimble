@@ -82,9 +82,10 @@
             },
             "shape": {
               "align": "centre",
-              "centre": [],
+              "centre": [
+                "workspaces"
+              ],
               "end": [
-                "workspaces",
                 "cpu",
                 "memory",
                 "battery",
@@ -232,7 +233,9 @@
               },
               "shape": {
                 "align": "centre",
-                "centre": [],
+                "centre": [
+                  "workspaces"
+                ],
                 "end": [
                   "cpu",
                   "memory",
@@ -247,8 +250,7 @@
                 "side": "top",
                 "start": [
                   "frontApp",
-                  "ai",
-                  "workspaces"
+                  "ai"
                 ],
                 "thickness": 38
               },
@@ -374,9 +376,10 @@
               },
               "shape": {
                 "align": "centre",
-                "centre": [],
+                "centre": [
+                  "workspaces"
+                ],
                 "end": [
-                  "workspaces",
                   "cpu",
                   "memory",
                   "battery",
@@ -516,7 +519,9 @@
               },
               "shape": {
                 "align": "centre",
-                "centre": [],
+                "centre": [
+                  "workspaces"
+                ],
                 "end": [
                   "cpu",
                   "memory",
@@ -531,8 +536,7 @@
                 "side": "top",
                 "start": [
                   "frontApp",
-                  "ai",
-                  "workspaces"
+                  "ai"
                 ],
                 "thickness": 32
               },
@@ -658,9 +662,10 @@
               },
               "shape": {
                 "align": "centre",
-                "centre": [],
+                "centre": [
+                  "workspaces"
+                ],
                 "end": [
-                  "workspaces",
                   "cpu",
                   "memory",
                   "battery",
@@ -800,7 +805,9 @@
               },
               "shape": {
                 "align": "centre",
-                "centre": [],
+                "centre": [
+                  "workspaces"
+                ],
                 "end": [
                   "clock",
                   "cpu",
@@ -814,7 +821,6 @@
                 "radius": 15,
                 "side": "top",
                 "start": [
-                  "workspaces",
                   "frontApp",
                   "ai"
                 ],
@@ -823,15 +829,15 @@
               "widgets": [
                 {
                   "enabled": true,
-                  "id": "workspaces"
-                },
-                {
-                  "enabled": true,
                   "id": "frontApp"
                 },
                 {
                   "enabled": true,
                   "id": "ai"
+                },
+                {
+                  "enabled": true,
+                  "id": "workspaces"
                 },
                 {
                   "enabled": true,
@@ -942,7 +948,9 @@
               },
               "shape": {
                 "align": "centre",
-                "centre": [],
+                "centre": [
+                  "frontApp"
+                ],
                 "end": [
                   "cpu",
                   "memory",
@@ -957,8 +965,7 @@
                 "side": "top",
                 "start": [
                   "workspaces",
-                  "ai",
-                  "frontApp"
+                  "ai"
                 ],
                 "thickness": 32
               },
@@ -1037,6 +1044,7 @@
           "zone": "start",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
@@ -1046,16 +1054,16 @@
           "zone": "start",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
         {
           "enabled": true,
           "id": "workspaces",
-          "zone": "end",
+          "zone": "centre",
           "zones": [
-            "start",
-            "end"
+            "centre"
           ]
         },
         {
@@ -1064,6 +1072,7 @@
           "zone": "end",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
@@ -1073,6 +1082,7 @@
           "zone": "end",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
@@ -1082,6 +1092,7 @@
           "zone": "end",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
@@ -1091,6 +1102,7 @@
           "zone": "end",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
@@ -1100,6 +1112,7 @@
           "zone": "end",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
@@ -1109,6 +1122,7 @@
           "zone": "end",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
@@ -1118,6 +1132,7 @@
           "zone": "end",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
@@ -1127,6 +1142,7 @@
           "zone": "end",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         },
@@ -1136,6 +1152,7 @@
           "zone": "end",
           "zones": [
             "start",
+            "centre",
             "end"
           ]
         }
@@ -1143,6 +1160,7 @@
       "whatShowsDiffers": false,
       "zones": [
         "start",
+        "centre",
         "end"
       ]
     },

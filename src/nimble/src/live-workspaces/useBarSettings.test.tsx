@@ -57,7 +57,7 @@ describe("useBarSettings", () => {
   it("shows a widget's new side, and keeps one where it is when its saved side isn't offered, before the backend answers", async () => {
     const setup = ownerSetup();
     const bar = mockBarSettings({ ...setup, displays: [setup.displays[0], {
-      ...HISENSE, notch: "notch", widgets: [{ id: "clock", enabled: true, zone: "centre" }, { id: "battery", enabled: true, zone: "start" }],
+      ...HISENSE, notch: "notch", widgets: [{ id: "workspaces", enabled: true, zone: "start" }, { id: "battery", enabled: true, zone: "start" }],
     }] });
     mockCommands({ bar_settings: (request) => request.display ? new Promise(() => {}) as never : bar.handler(request) });
     const { result } = open();
@@ -66,10 +66,11 @@ describe("useBarSettings", () => {
       const row = hisense(result.current.status)!.whatShows.find((entry) => entry.id === id)!;
       return { zone: row.zone, saved: row.saved };
     };
-    expect(widget("clock")).toEqual({ zone: "end", saved: "centre" });
-    act(() => void result.current.save({ display: { id: HISENSE.id, widgets: [{ id: "cpu", enabled: true, zone: "start" }, { id: "clock", enabled: true, zone: "centre" }, { id: "battery", enabled: true }] } }));
+    expect(widget("workspaces")).toEqual({ zone: "centre", saved: "start" });
+    act(() => void result.current.save({ display: { id: HISENSE.id, widgets: [{ id: "cpu", enabled: true, zone: "start" }, { id: "clock", enabled: true, zone: "centre" }, { id: "workspaces", enabled: true, zone: "start" }, { id: "battery", enabled: true }] } }));
     expect(widget("cpu")).toEqual({ zone: "start", saved: "start" });
-    expect(widget("clock")).toEqual({ zone: "end", saved: "centre" });
+    expect(widget("clock")).toEqual({ zone: "centre", saved: "centre" });
+    expect(widget("workspaces")).toEqual({ zone: "centre", saved: "start" });
     expect(widget("battery")).toEqual({ zone: "start", saved: undefined });
   });
 

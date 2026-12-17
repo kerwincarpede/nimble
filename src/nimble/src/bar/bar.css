@@ -656,6 +656,13 @@
   overflow-x: clip;
 }
 
+/* The middle of a bar round a camera is the room next to it: those capsules
+   hug the camera, and the rest keep to the ends. */
+.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-preset-surface > .bar-preset-start:has(> [data-beside]) { width: calc(50% + var(--bar-camera-offset) - var(--camera-clear) - var(--preset-pad)); }
+.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-preset-surface > .bar-preset-end:has(> [data-beside]) { width: calc(50% - var(--bar-camera-offset) - var(--camera-clear) - var(--preset-pad-end)); }
+.workspace-bar.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-preset-start > [data-beside]:not(:empty, [data-beside]:not(:empty) ~ *) { margin-inline-start: auto; }
+.workspace-bar.bar-preset[data-notch]:is([data-length="full"], [data-length="floating"]) .bar-preset-end > [data-beside]:not(:empty, :has(~ [data-beside]:not(:empty))) { margin-inline-end: auto; }
+
 /* Side bars: the window is the rail; Workspaces run down the top zone and
    each reading stacks its icon over its value. */
 .bar-preset:is([data-side="left"], [data-side="right"]) { --preset-gap: 8px; }

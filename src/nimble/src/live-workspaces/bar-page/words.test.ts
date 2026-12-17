@@ -31,7 +31,7 @@ describe("the words for themes and displays", () => {
     const zones = (change: object) => zonesText(barStatus({ ...ownerSetup(), displays: [MACBOOK, { ...HISENSE, ...change }] }).displays[1]);
     expect(zones({})).toBe("Left, Centre, Right");
     expect(zones({ position: "right" })).toBe("Top, Middle, Bottom");
-    expect(zones({ notch: "notch" })).toBe("Left, Around the notch, Right");
+    expect(zones({ notch: "notch" })).toBe("Left, Centre, Right");
     const centred = barStatus({ ...ownerSetup(), theme: "pill", more: [{ id: "pill", name: "Pill", zones: ["centre"] }] });
     expect(zonesText(centred.displays[1])).toBe("Centre");
   });

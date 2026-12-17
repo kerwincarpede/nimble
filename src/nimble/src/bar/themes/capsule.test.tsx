@@ -100,7 +100,7 @@ describe("Dynamic Capsule", () => {
       expect([...halves].map((half) => half.querySelectorAll(".bar-workspace").length)).toEqual([3, 2]);
       expect(halves[0].closest(".bar-preset-start")).not.toBeNull();
       expect(halves[1].closest(".bar-preset-end")).not.toBeNull();
-      expect(bar.querySelector(".bar-preset-centre")!.children).toHaveLength(0);
+      expect(bar.querySelector(".bar-preset-centre")).not.toBeInTheDocument();
       expect(getComputedStyle(bar.querySelector(".bar-preset-start")!).borderRadius).toBe("0 0 0 18px");
       expect(getComputedStyle(bar.querySelector(".bar-preset-end")!).borderRadius).toBe("0 0 18px 0");
       expect(pseudo(bar.querySelector(".bar-preset-surface")!, "after", "background")).toMatch(/^(#000|rgb\(0, 0, 0\))$/);

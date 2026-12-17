@@ -239,35 +239,47 @@ describe("moving widgets", () => {
 });
 
 describe("a bar with fewer places", () => {
-  const SIDES: CapsuleZone[] = ["start", "end"];
   const notched = () => display(
-    [row("frontApp", "start", true, SIDES), row("workspaces", "end", true, SIDES), row("cpu", "end", true, SIDES), row("clock", "end", true, SIDES)],
-    { zones: SIDES, atNotch: true, aroundNotch: ["workspaces"] },
+    [row("frontApp", "start"), row("workspaces", "centre", true, ["centre"]), row("cpu", "end"), row("clock", "end")],
+    { atNotch: true, aroundNotch: ["workspaces"] },
   );
 
-  it("keeps the Workspaces around the notch, to hide and show but not move or join", async () => {
+  it("puts widgets either side of the notch, where the Workspaces stay", async () => {
     const user = userEvent.setup();
     const { last, sent } = start(notched());
-    expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["Left", "Around the notch", "Right", "Not shown"]);
-    expect(shownIn("Around the notch")).toEqual(["Workspaces"]);
-    expect(screen.queryByRole("button", { name: "Move Workspaces" })).toBeNull();
+    expect(screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["Left", "Centre", "Right", "Not shown"]);
+    expect(column("Centre")).toHaveTextContent("These sit either side of the notch. Workspaces always stay here.");
     grip("Clock").focus();
     await user.keyboard("{ArrowLeft}");
-    expect(shownIn("Left")).toEqual(["Front app", "Clock"]);
-    layOut({ Left: [0, 0], "Around the notch": [210, 0], Right: [420, 0], "Not shown": [0, 320] });
+    expect(shownIn("Centre")).toEqual(["Workspaces", "Clock"]);
+    expect(last()).toContainEqual({ id: "clock", enabled: true, zone: "centre" });
+    await user.keyboard("{ArrowUp}");
+    expect(shownIn("Centre")).toEqual(["Clock", "Workspaces"]);
+
     const moves = sent.length;
-    await user.pointer([
-      { keys: "[MouseLeft>]", target: grip("CPU"), coords: { clientX: 430, clientY: 50 } },
-      { target: grip("CPU"), coords: { clientX: 300, clientY: 50 } },
-      { keys: "[/MouseLeft]", target: grip("CPU") },
-    ]);
+    grip("Workspaces").focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByText("Workspaces can’t move further left.")).toBeInTheDocument();
+    await user.click(grip("Workspaces"));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Move up↑", "Move down↓"]);
+    await user.keyboard("{Escape}");
+    expect(grip("Workspaces")).toHaveFocus();
     expect(sent).toHaveLength(moves);
+
     await user.click(screen.getByRole("button", { name: "Hide Workspaces" }));
     expect(last()).toContainEqual({ id: "workspaces", enabled: false });
-    expect(shownIn("Around the notch")).toEqual(["Hidden"]);
     await user.click(screen.getByRole("button", { name: "Show Workspaces" }));
-    expect(screen.getByText("Workspaces shown around the notch.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Hide Workspaces" })).toHaveFocus();
+    expect(shownIn("Centre")).toContain("Workspaces");
+  });
+
+  it("closes a menu with nowhere to move to", async () => {
+    const user = userEvent.setup();
+    const { onClose } = start(notched());
+    await user.click(grip("Workspaces"));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(grip("Workspaces")).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("changes only the order when the theme has one place", async () => {

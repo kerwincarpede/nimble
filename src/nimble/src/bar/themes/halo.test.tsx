@@ -133,7 +133,7 @@ describe("Halo", () => {
       const after = within(bar).queryByRole("navigation", { name: "Workspaces, right of the camera" });
       expect(after ? within(after).queryAllByRole("button") : []).toHaveLength(rows - left);
       if (after) expect(bar.querySelector(".bar-preset-end")!.firstElementChild).toBe(after);
-      expect(bar.querySelector(".bar-preset-centre")).toBeEmptyDOMElement();
+      expect(bar.querySelector(".bar-preset-centre")).not.toBeInTheDocument();
       cleanup();
     }
   });
