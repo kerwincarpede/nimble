@@ -5,10 +5,10 @@
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, RwLock};
 
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 
 use super::bench::BenchProgress;
 use super::layout::{Layout, Reservation};
@@ -26,6 +26,228 @@ use super::{
 pub(super) struct State {
     pub(super) request: AtomicU64,
     pub(super) registry: Mutex<Registry>,
+}
+
+pub(super) const STATE_CHANGED: &str = "bar://state-changed";
+
+static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
+
+pub(super) fn reservation(id: &str) -> Option<Reservation> {
+    RESERVATIONS
+        .read()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .get(id)
+        .copied()
+}
+
+fn apply_reservations(
+    current: &mut BTreeMap<String, Reservation>,
+    next: BTreeMap<String, Reservation>,
+) -> bool {
+    if *current == next {
+        return false;
+    }
+    *current = next;
+    true
+}
+
+fn sync_reservations(
+    app: &AppHandle,
+    reserved: BTreeMap<String, Reservation>,
+    visible: bool,
+    ai_widget_visible: bool,
+) {
+    let changed = {
+        let mut current = RESERVATIONS
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner());
+        apply_reservations(&mut current, reserved)
+    };
+    if changed {
+        crate::manager::window_settled();
+    }
+    if follow_visibility(app, visible, ai_widget_visible) {
+        crate::manager::bar_changed();
+    }
+}
+
+pub(super) fn update_reservations(app: &AppHandle) {
+    let ((reserved, visible), ai_widget_visible) = {
+        let state = app.state::<State>();
+        let registry = state
+            .registry
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        (
+            reservations(&registry.panels),
+            registry.has_visible_ai_widget(),
+        )
+    };
+    sync_reservations(app, reserved, visible, ai_widget_visible);
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(super) fn set_reservations(app: &AppHandle, reserved: BTreeMap<String, Reservation>) {
+    let ((_, visible), ai_widget_visible) = {
+        let state = app.state::<State>();
+        let registry = state
+            .registry
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        (
+            reservations(&registry.panels),
+            registry.has_visible_ai_widget(),
+        )
+    };
+    sync_reservations(app, reserved, visible, ai_widget_visible);
+}
+
+pub(super) fn listen_for_settings(
+    app: &AppHandle,
+    on_change: impl Fn(&AppHandle) + Send + Sync + 'static,
+) {
+    let handle = app.clone();
+    app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
+        let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
+        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
+            on_change(&handle);
+        }
+    });
+}
+
+pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
+    read(app, None, |registry| {
+        let panel = registry.panels.get(label)?;
+        Some(registry.snapshot(label, &panel.display))
+    })
+}
+
+pub(super) fn emit_snapshot(app: &AppHandle, label: &str) {
+    let snapshot = {
+        let state = app.state::<State>();
+        let mut registry = state
+            .registry
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        registry.revision += 1;
+        registry
+            .panels
+            .get(label)
+            .map(|panel| registry.snapshot(label, &panel.display))
+    };
+    if let Some(snapshot) = snapshot {
+        let _ = app.emit_to(label, STATE_CHANGED, snapshot);
+    }
+}
+
+pub(super) fn emit_snapshots(app: &AppHandle, snapshots: Vec<(String, Snapshot)>) {
+    for (label, snapshot) in snapshots {
+        let _ = app.emit_to(label, STATE_CHANGED, snapshot);
+    }
+}
+
+pub(super) fn is_panel_open(app: &AppHandle, id: PanelId) -> bool {
+    read(app, false, |registry| registry.details.is_open(id))
+}
+
+pub(crate) fn open_sessions(app: &AppHandle, id: PanelId) -> Vec<(String, u64)> {
+    read(app, Vec::new(), |registry| registry.details.sessions(id))
+}
+
+#[cfg_attr(not(feature = "desktop-tests"), allow(dead_code))]
+pub(crate) fn primary_label(app: &AppHandle) -> Option<String> {
+    read(app, None, Registry::primary_label)
+}
+
+pub(super) fn publish_workspaces(
+    app: &AppHandle,
+    workspaces: Workspaces,
+    close_overviews: impl FnOnce(Vec<(String, u64)>),
+) -> bool {
+    if !workspaces.managing {
+        let open = open_sessions(app, PanelId::Overview);
+        if !open.is_empty() {
+            close_overviews(open);
+        }
+    }
+    let Some((tabs_changed, snapshots)) = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .set_workspaces(workspaces)
+    else {
+        return false;
+    };
+    emit_snapshots(app, snapshots);
+    tabs_changed
+}
+
+pub(super) fn publish_overview(
+    app: &AppHandle,
+    sessions: Vec<(String, u64)>,
+    overview: super::overview::Overview,
+) {
+    for (label, session) in sessions {
+        let changed = app
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .details
+            .update(&label, session, &overview);
+        if changed {
+            emit_snapshot(app, &label);
+        }
+    }
+}
+
+pub(super) fn showing_bench_progress(app: &AppHandle) -> bool {
+    read(app, false, Registry::showing_bench_progress)
+}
+
+pub(super) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
+    let snapshots = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .set_bench(progress);
+    emit_snapshots(app, snapshots);
+}
+
+pub(super) fn sync_system_detail(app: &AppHandle) {
+    let open = read(app, false, |registry| registry.details.any_system());
+    system::set_detail_open(app, open);
+}
+
+pub(super) fn refresh_system_detail(app: &AppHandle) {
+    sync_system_detail(app);
+    follow_opt_in(app);
+}
+
+pub(super) fn forget_detail(app: &AppHandle, label: &str) -> bool {
+    let closed = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .details
+        .close(label);
+    if closed {
+        refresh_system_detail(app);
+    }
+    closed
+}
+
+pub(super) fn remove_panel(app: &AppHandle, label: &str) -> bool {
+    app.state::<State>()
+        .registry
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .panels
+        .remove(label)
+        .is_some()
 }
 
 pub(super) fn prepare<R: Runtime>(app: &AppHandle<R>) {
@@ -328,6 +550,24 @@ impl Registry {
                 .then(|| self.bench.clone())
                 .flatten(),
         }
+    }
+
+    pub(super) fn workspace_rows(&self) -> usize {
+        self.workspaces
+            .rows
+            .iter()
+            .map(|row| row.display_id.as_deref())
+            .collect::<BTreeSet<_>>()
+            .len()
+    }
+
+    #[cfg_attr(not(feature = "desktop-tests"), allow(dead_code))]
+    pub(super) fn primary_label(&self) -> Option<String> {
+        self.panels
+            .iter()
+            .find(|(_, panel)| panel.display.primary && panel.shown)
+            .or_else(|| self.panels.iter().find(|(_, panel)| panel.shown))
+            .map(|(label, _)| label.clone())
     }
 
     pub(super) fn showing_bench_progress(&self) -> bool {
@@ -1706,5 +1946,116 @@ mod tests {
         assert!(registry.remove_bar(&b));
         assert!(!registry.details.any_system(), "unplugging the display");
         assert!(!registry.remove_bar(&b));
+    }
+
+    #[test]
+    fn primary_label_prefers_shown_primary_bar_and_falls_back_to_any_shown() {
+        let mut registry = Registry::default();
+        assert_eq!(registry.primary_label(), None);
+
+        let (label_a, mut bar_a) = panel("a", true, 32);
+        let (label_b, mut bar_b) = panel("b", true, 32);
+        bar_b.display.primary = true;
+        registry.panels.insert(label_a.clone(), bar_a.clone());
+        registry.panels.insert(label_b.clone(), bar_b.clone());
+        assert_eq!(registry.primary_label().as_deref(), Some(label_b.as_str()));
+
+        registry.panels.get_mut(&label_b).unwrap().shown = false;
+        assert_eq!(registry.primary_label().as_deref(), Some(label_a.as_str()));
+
+        bar_a.shown = false;
+        registry.panels.insert(label_a, bar_a);
+        assert_eq!(registry.primary_label(), None);
+    }
+
+    #[test]
+    fn workspace_rows_counts_distinct_display_assignments() {
+        let mut registry = Registry::default();
+        assert_eq!(registry.workspace_rows(), 0);
+        let row = |name: &str, display_id: Option<&str>| super::super::Workspace {
+            name: name.into(),
+            display_id: display_id.map(Into::into),
+            focused: false,
+            showing: false,
+            windows: 0,
+        };
+        registry.workspaces.rows = vec![
+            row("1", Some("a")),
+            row("2", Some("a")),
+            row("3", None),
+            row("4", Some("b")),
+        ];
+        assert_eq!(registry.workspace_rows(), 3);
+    }
+
+    #[test]
+    fn a_bar_returning_from_fullscreen_restores_visibility_and_catches_up() {
+        let (label_a, shown) = panel("a", true, 32);
+        let mut hidden = shown.clone();
+        hidden.shown = false;
+
+        let mut registry = Registry {
+            panels: BTreeMap::from([(label_a.clone(), shown.clone())]),
+            ..Registry::default()
+        };
+        let mut reserved = BTreeMap::new();
+        let (next, visible) = reservations(&registry.panels);
+        assert!(apply_reservations(&mut reserved, next));
+        assert!(visible);
+        assert_eq!(reserved.get("a"), Some(&top(32)));
+
+        registry.panels.insert(label_a.clone(), hidden.clone());
+        let (next, visible) = reservations(&registry.panels);
+        assert!(!apply_reservations(&mut reserved, next));
+        assert!(!visible);
+        assert_eq!(reserved.get("a"), Some(&top(32)));
+        assert_eq!(registry.primary_label(), None);
+
+        registry.panels.insert(label_a.clone(), shown.clone());
+        let (next, visible) = reservations(&registry.panels);
+        assert!(!apply_reservations(&mut reserved, next));
+        assert!(visible);
+        assert_eq!(registry.primary_label().as_deref(), Some(label_a.as_str()));
+
+        let mut sent_snapshot = false;
+        let mut sent_reading = false;
+        shown.notify_after_reconcile(
+            Some(&hidden),
+            false,
+            false,
+            false,
+            || sent_snapshot = true,
+            || sent_reading = true,
+        );
+        assert!(sent_snapshot);
+        assert!(sent_reading);
+    }
+
+    #[test]
+    fn unplugging_a_display_clears_its_reservation_and_panel_state() {
+        let (label_a, bar_a) = panel("a", true, 32);
+        let (label_b, bar_b) = panel("b", true, 40);
+        let mut registry = Registry {
+            panels: BTreeMap::from([(label_a.clone(), bar_a), (label_b.clone(), bar_b)]),
+            ..Registry::default()
+        };
+        let mut reserved = BTreeMap::new();
+        let (next, visible) = reservations(&registry.panels);
+        assert!(apply_reservations(&mut reserved, next));
+        assert!(visible);
+
+        registry.remove_bar(&label_b);
+        let (next, visible) = reservations(&registry.panels);
+        assert!(apply_reservations(&mut reserved, next));
+        assert!(visible);
+        assert_eq!(reserved, BTreeMap::from([("a".into(), top(32))]));
+        assert_eq!(registry.primary_label().as_deref(), Some(label_a.as_str()));
+
+        registry.remove_bar(&label_a);
+        let (next, visible) = reservations(&registry.panels);
+        assert!(apply_reservations(&mut reserved, next));
+        assert!(!visible);
+        assert!(reserved.is_empty());
+        assert_eq!(registry.primary_label(), None);
     }
 }

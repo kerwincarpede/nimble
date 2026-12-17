@@ -70,7 +70,7 @@ mod platform {
 
     use super::island::{Drawn, Fit};
     use super::panels::PanelId;
-    use super::{Expansion, Snapshot, registry, system, window};
+    use super::{Expansion, registry, system, window};
 
     pub(super) fn start(app: &AppHandle) {
         system::start(app);
@@ -89,10 +89,6 @@ mod platform {
     }
 
     pub(super) fn desk(_app: &AppHandle) -> Option<registry::Desk> {
-        None
-    }
-
-    pub(super) fn snapshot(_app: &AppHandle, _label: &str) -> Option<Snapshot> {
         None
     }
 
@@ -125,10 +121,6 @@ mod platform {
 
     pub(super) fn pointer_position(_app: &AppHandle, _label: &str) -> Result<(f64, f64), String> {
         Err(super::no_bar())
-    }
-
-    pub(super) fn is_panel_open(_app: &AppHandle, _id: PanelId) -> bool {
-        false
     }
 
     pub(super) async fn open_panel(
@@ -369,12 +361,11 @@ pub(crate) struct Snapshot {
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 pub(crate) use platform::{
-    announce_layout, open_sessions, publish, publish_bench, publish_overview,
-    showing_bench_progress,
+    announce_layout, publish, publish_bench, publish_overview, showing_bench_progress,
 };
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-pub(crate) use registry::has_visible_panels;
+pub(crate) use registry::{has_visible_panels, open_sessions};
 
 pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {
     platform::connected(app)
@@ -467,7 +458,7 @@ pub(crate) fn bar_focus_pass(window: WebviewWindow, forward: bool) -> Result<boo
 
 #[tauri::command]
 pub(crate) fn bar_state(window: WebviewWindow) -> Result<Snapshot, String> {
-    platform::snapshot(window.app_handle(), window.label()).ok_or_else(no_bar)
+    registry::snapshot(window.app_handle(), window.label()).ok_or_else(no_bar)
 }
 
 #[cfg(all(
@@ -483,7 +474,10 @@ pub(crate) use platform::{probe_close_panel, probe_open_panel, probe_state};
 pub(crate) use platform::probe_expand;
 
 #[cfg(all(feature = "desktop-tests", target_os = "windows"))]
-pub(crate) use windows::{probe_primary_label, probe_settings_status};
+pub(crate) use registry::primary_label as probe_primary_label;
+
+#[cfg(all(feature = "desktop-tests", target_os = "windows"))]
+pub(crate) use windows::probe_settings_status;
 
 #[tauri::command]
 pub(crate) async fn bar_set_workspace_layout(
@@ -491,7 +485,7 @@ pub(crate) async fn bar_set_workspace_layout(
     workspace: String,
     layout: Option<crate::tiling::tree::Mode>,
 ) -> Result<(), String> {
-    if platform::snapshot(window.app_handle(), window.label()).is_none() {
+    if registry::snapshot(window.app_handle(), window.label()).is_none() {
         return Err(no_bar());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -506,7 +500,7 @@ pub(crate) async fn bar_switch_workspace(
     window: WebviewWindow,
     workspace: String,
 ) -> Result<(), String> {
-    if platform::snapshot(window.app_handle(), window.label()).is_none() {
+    if registry::snapshot(window.app_handle(), window.label()).is_none() {
         return Err(no_bar());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -577,7 +571,7 @@ fn open_main_at<P: Serialize + Clone>(
     event: &str,
     payload: P,
 ) -> Result<(), String> {
-    if platform::snapshot(window.app_handle(), window.label()).is_none() {
+    if registry::snapshot(window.app_handle(), window.label()).is_none() {
         return Err(no_bar());
     }
     let app = window.app_handle();

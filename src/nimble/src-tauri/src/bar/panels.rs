@@ -6,7 +6,7 @@ use tauri::{Manager, WebviewWindow};
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn is_open(app: &tauri::AppHandle, id: PanelId) -> bool {
-    super::platform::is_panel_open(app, id)
+    super::registry::is_panel_open(app, id)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]

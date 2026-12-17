@@ -182,7 +182,7 @@ pub(super) fn with_bar<T>(
     window: &WebviewWindow,
     task: impl FnOnce(&AppHandle) -> Result<T, String>,
 ) -> Result<T, String> {
-    if super::super::macos::snapshot(window.app_handle(), window.label()).is_none() {
+    if super::super::registry::snapshot(window.app_handle(), window.label()).is_none() {
         return Err("This window has no Workspace bar.".into());
     }
     task(window.app_handle())
