@@ -291,9 +291,19 @@ gh workflow run main.yml --ref my-branch -f suites=windows      # all, linux, wi
 
 On a manual run with `macos`, select **Prove the macOS layout check rejects overlapping tiles** to check that the layout assertion fails when the test windows overlap.
 
+### Stable performance
+
+[`.github/workflows/stable-performance.yml`](../.github/workflows/stable-performance.yml) runs after every push to `main` that changes more than docs. It compares the [benchmarks](#performance-checks) with the Stable release, the way the main build compares them with the last release, and uploads `stable-benchmark-report`. This catches a slowdown that built up over several releases or was only partly fixed. It opens an issue when a benchmark is slower, once per benchmark and Stable release. It never delays or stops a release.
+
+To compare a branch with Stable, which opens no issue:
+
+```sh
+gh workflow run stable-performance.yml --ref my-branch
+```
+
 ### Caches
 
-GitHub keeps 10 GB of caches per repository. Pull requests read Rust caches but never save them, since a pull request's copy is no use to any other. The main build saves each cache when the job that uses it passes, so an early failure cannot store an old cache under a new key: `linux` (Checks), `linux-desktop` (the Linux desktop jobs), `windows` (Desktop tests (Windows)), `macos` (macOS), `bench` (Benchmarks) and `installers` (each Installers job). The workflow-level `CARGO_*` variables are part of the cache key, so keep them the same in `ci.yml` and `main.yml`, and set any other `CARGO_*` variable on a step, never on a job.
+GitHub keeps 10 GB of caches per repository. Pull requests read Rust caches but never save them, since a pull request's copy is no use to any other. The main build saves each cache when the job that uses it passes, so an early failure cannot store an old cache under a new key: `linux` (Checks), `linux-desktop` (the Linux desktop jobs), `windows` (Desktop tests (Windows)), `macos` (macOS), `bench` (Benchmarks, which Stable performance also reads) and `installers` (each Installers job). The workflow-level `CARGO_*` variables are part of the cache key, so keep them the same in `ci.yml`, `main.yml` and `stable-performance.yml`, and set any other `CARGO_*` variable on a step, never on a job.
 
 GitHub runs at most five macOS jobs at a time per account, so a branch that repeats tests to track down a flaky one holds up every pull request. Run one such probe at a time, name its workflow `Probe` rather than `CI`, give it `timeout-minutes: 20`, and cancel it once it has answered the question.
 
