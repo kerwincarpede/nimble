@@ -24,6 +24,7 @@
   --sample-segment: var(--theme-dark-segment);
   --sample-high: var(--theme-dark-segment-high);
   --sample-good: var(--theme-dark-ok);
+  --sample-track: var(--theme-dark-track);
   --sample-ridge: color-mix(in oklab, var(--sample-accent) 40%, var(--sample-surface));
   --sample-hill: color-mix(in oklab, var(--sample-accent) 27%, var(--sample-surface));
   --sample-shade: color-mix(in oklab, var(--sample-accent) 14%, var(--sample-surface));
@@ -44,6 +45,7 @@
     --sample-segment: var(--theme-light-segment);
     --sample-high: var(--theme-light-segment-high);
     --sample-good: var(--theme-light-ok);
+    --sample-track: var(--theme-light-track);
   }
 }
 .bp-sample:not([data-skin])[data-ink="dark"] {

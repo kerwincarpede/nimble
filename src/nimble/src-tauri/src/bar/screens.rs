@@ -349,8 +349,9 @@ pub(crate) struct Shape {
 impl Shape {
     /// The shape of `bar` on `side`. At the top of a display with a camera
     /// `notch_height` tall, nothing sits under the camera: the centre's
-    /// capsules lead the end, and a full-length bar grows to the camera's
-    /// height so the notch sits inside it.
+    /// capsules lead the end, or close the start when the bar asks, and a
+    /// full-length bar grows to the camera's height so the notch sits inside
+    /// it.
     fn of(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> Option<Self> {
         let ids = |zone: &[String]| -> Vec<String> {
             zone.iter().map(|id| window_id(id).to_owned()).collect()
@@ -372,6 +373,15 @@ impl Shape {
                     .cloned()
                     .chain(ids(&bar.end))
                     .collect(),
+            )
+        } else if at_camera && bar.middle_before_camera {
+            (
+                ids(&bar.start)
+                    .into_iter()
+                    .chain(ids(&bar.centre))
+                    .collect(),
+                Vec::new(),
+                ids(&bar.end),
             )
         } else if at_camera {
             (
@@ -1588,6 +1598,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn overdrive_runs_past_the_camera_with_the_front_app_just_left_of_it() {
+        let mut saved = owner_settings();
+        saved.theme.id = "overdrive".into();
+        for id in [MACBOOK, HISENSE] {
+            let display = saved.displays.entry(id.into()).or_default();
+            display.position = Some("top".into());
+        }
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let macbook = screen_of(&screens, MACBOOK);
+        let shape = macbook.display.shape.as_ref().unwrap();
+        assert_eq!((shape.side, shape.length), ("top", Length::Full));
+        assert_eq!(
+            (shape.margin, shape.radius, shape.thickness),
+            (0, 0, 32),
+            "one solid band as tall as the camera"
+        );
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(shape.start.first().map(String::as_str), Some("workspaces"));
+        assert_eq!(shape.start.last().map(String::as_str), Some("frontApp"));
+        assert_eq!(shape.end.first().map(String::as_str), Some("cpu"));
+
+        let hisense = screen_of(&screens, HISENSE);
+        let shape = hisense.display.shape.as_ref().unwrap();
+        assert_eq!((shape.margin, shape.radius, shape.thickness), (0, 0, 30));
+        assert_eq!(shape.centre, ["frontApp"], "the middle away from a camera");
+        assert_eq!(shape.start.first().map(String::as_str), Some("workspaces"));
+    }
+
     fn shape_gap() -> u32 {
         bar_presets::Bar::default().gap
     }
@@ -2335,6 +2374,7 @@ style = "all"
             ("monolith", false),
             ("ember", false),
             ("halo", false),
+            ("overdrive", false),
         ] {
             let mut saved = owner_settings();
             saved.theme.id = theme.into();

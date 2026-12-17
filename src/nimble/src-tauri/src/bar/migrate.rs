@@ -574,7 +574,8 @@ mod tests {
                 "monolith": { "width": 3, "motion": "glide" },
                 "ember": { "width": 3, "motion": "glide", "opacity": 40 },
                 "halo": { "width": 3, "motion": "glide" },
-                "capsule": { "width": 3, "motion": "glide" }
+                "capsule": { "width": 3, "motion": "glide" },
+                "overdrive": { "width": 3, "motion": "glide" }
             }),
             "the theme still colours the highlight, as strongly as before"
         );
@@ -611,7 +612,7 @@ mod tests {
         let blue = json!({ "color": "#3366ff", "opacity": 100 });
         assert_eq!(
             bar["theme"]["focus"],
-            json!({ "monolith": blue, "ember": blue, "halo": blue, "capsule": blue, "studio": { "color": "#3366ff" }, "dusk": blue })
+            json!({ "monolith": blue, "ember": blue, "halo": blue, "capsule": blue, "overdrive": blue, "studio": { "color": "#3366ff" }, "dusk": blue })
         );
         assert_eq!(highlight, json!({ "enabled": true }));
         let (bar, _) = read(Value::Null, json!({ "enabled": true }));
@@ -640,7 +641,7 @@ mod tests {
         assert!(bar["theme"].get("palettes").is_none());
         assert_eq!(
             of_the_shipped_themes(&bar),
-            json!({ "monolith": { "opacity": 72 }, "ember": { "opacity": 44 }, "halo": { "opacity": 48 }, "capsule": { "opacity": 64 } })
+            json!({ "monolith": { "opacity": 72 }, "ember": { "opacity": 44 }, "halo": { "opacity": 48 }, "capsule": { "opacity": 64 }, "overdrive": { "opacity": 56 } })
         );
         let faint = json!({ "theme": { "palettes": { "focus": "ember" }, "focusOpacity": { "ember": 0 } } });
         let (bar, _) = read(faint, json!({ "enabled": true }));
@@ -654,7 +655,7 @@ mod tests {
         assert_eq!(bar["theme"]["dark"], json!({ "accent": "#73e5cf" }));
         assert_eq!(
             of_the_shipped_themes(&bar),
-            json!({ "monolith": { "opacity": 80 }, "ember": { "opacity": 80 }, "halo": { "opacity": 80 } })
+            json!({ "monolith": { "opacity": 80 }, "ember": { "opacity": 80 }, "halo": { "opacity": 80 }, "overdrive": { "opacity": 80 } })
         );
     }
 
@@ -688,7 +689,7 @@ mod tests {
         let (bar, highlight) = read(bar, json!({ "enabled": true, "width": 6 }));
         assert_eq!(
             of_the_shipped_themes(&bar),
-            json!({ "ember": { "opacity": 30 }, "monolith": { "width": 6 }, "halo": { "width": 6 }, "capsule": { "width": 6 } })
+            json!({ "ember": { "opacity": 30 }, "monolith": { "width": 6 }, "halo": { "width": 6 }, "capsule": { "width": 6 }, "overdrive": { "width": 6 } })
         );
         assert_eq!(highlight, json!({ "enabled": true }));
     }

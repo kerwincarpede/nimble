@@ -6,6 +6,7 @@ The design reference for Workspace bar themes ([#371](https://github.com/kerwinc
 - `PANELS.md`: everything the bar and its panels show today. **Nothing in it may be lost.** Implementation PRs tick it off item by item.
 - `RATING.md`: how Fable scored the prototypes.
 - `codex/`, `gemini/`, `opus/`: one interactive prototype per designer. Open `index.html` in a browser. Each page opens with its "AI usage, rethought" section, then one section per theme: a live desktop with Display, Edge and Wallpaper controls, real-size close-ups of every edge, a panel sheet, a states sheet and a spec of tokens.
+- `overdrive/`: the Overdrive prototype, drawn from the app's own markup and the theme's CSS, with each review round's scores and fixes.
 - `review-r1.md` and `review-r1.json` in each designer folder: Fable's scores, the missing `PANELS.md` items and the fixes it asked for.
 
 ## Themes

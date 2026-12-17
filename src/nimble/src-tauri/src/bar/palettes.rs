@@ -43,6 +43,19 @@ mod tests {
     }
 
     #[test]
+    fn overdrive_palettes_give_every_colour_in_both_appearances() {
+        let overdrive = &PALETTES["overdrive"];
+        let names: Vec<_> = overdrive.keys().map(String::as_str).collect();
+        assert_eq!(names, ["Afterglow", "Chrome", "Gulf", "Paddock", "Volt"]);
+        let keys: Vec<_> = overdrive["Gulf"].dark.keys().collect();
+        for (name, palette) in overdrive {
+            for colours in [&palette.dark, &palette.light] {
+                assert_eq!(colours.keys().collect::<Vec<_>>(), keys, "{name}");
+            }
+        }
+    }
+
+    #[test]
     fn halo_palettes_carry_a_gradient_pair_in_both_appearances() {
         let halo = &PALETTES["halo"];
         let names: Vec<_> = halo.keys().map(String::as_str).collect();

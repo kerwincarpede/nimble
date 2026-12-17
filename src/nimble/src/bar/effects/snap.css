@@ -1,0 +1,42 @@
+.bar-preset[data-effects="snap"][data-intro] .bar-preset-surface {
+  animation: fx-snap 165ms cubic-bezier(.2, .8, .2, 1) backwards;
+}
+.bar-preset[data-effects="snap"]:is([data-side="left"], [data-side="right"])[data-intro] .bar-preset-surface { animation-name: fx-snap-rail; }
+
+@keyframes fx-snap {
+  from { clip-path: polygon(0 0, 0 0, -12px 100%, -12px 100%); }
+  to { clip-path: polygon(0 0, calc(100% + 12px) 0, 100% 100%, -12px 100%); }
+}
+
+@keyframes fx-snap-rail {
+  from { clip-path: polygon(0 0, 100% 0, 100% -14px, 0 0); }
+  to { clip-path: polygon(0 0, 100% 0, 100% 100%, 0 calc(100% + 14px)); }
+}
+
+.bar-preset[data-effects="snap"] .bar-cap .bar-workspace { transition: none; }
+
+.bar-preset[data-effects="snap"][data-open="grow"] .bar-panel {
+  --panel-duration: 165ms;
+  --panel-ease: cubic-bezier(.2, .8, .2, 1);
+  animation-name: fx-snap-panel;
+}
+.bar-preset[data-effects="snap"][data-side="bottom"][data-open="grow"] .bar-panel { animation-name: fx-snap-panel-up; }
+.bar-preset[data-effects="snap"][data-side="left"][data-open="grow"] .bar-panel { animation-name: fx-snap-panel-right; }
+.bar-preset[data-effects="snap"][data-side="right"][data-open="grow"] .bar-panel { animation-name: fx-snap-panel-left; }
+
+@keyframes fx-snap-panel {
+  from { clip-path: inset(0 0 100% 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes fx-snap-panel-up {
+  from { clip-path: inset(100% 0 0 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes fx-snap-panel-right {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes fx-snap-panel-left {
+  from { clip-path: inset(0 0 0 100%); }
+  to { clip-path: inset(0); }
+}

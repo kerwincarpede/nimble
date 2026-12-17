@@ -77,6 +77,9 @@ pub struct Bar {
     /// camera rather than matching it.
     #[serde(skip)]
     pub below_camera: u32,
+    /// The middle ends the left of a camera instead of leading its right.
+    #[serde(skip)]
+    pub middle_before_camera: bool,
     pub start: Vec<String>,
     pub centre: Vec<String>,
     pub end: Vec<String>,
@@ -97,6 +100,7 @@ impl Default for Bar {
             main_display_readings: false,
             hugs_camera: false,
             below_camera: 0,
+            middle_before_camera: false,
             start: Vec::new(),
             centre: Vec::new(),
             end: Vec::new(),
@@ -112,6 +116,15 @@ impl Bar {
         self.margin = self.margin.clamp(1, 24);
         self.radius = self.radius.min(30);
         self
+    }
+
+    /// Where the middle's capsules go beside a camera.
+    pub fn beside_camera(&self) -> super::styles::Zone {
+        if self.middle_before_camera {
+            super::styles::Zone::Start
+        } else {
+            super::styles::Zone::End
+        }
     }
 
     /// The capsules in one zone, in order.

@@ -1,5 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { cpuHistoryPlot, SAMPLE_SECONDS } from "./history";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { cpuHistoryPlot, SAMPLES, SAMPLE_SECONDS } from "./history";
 import { themeOf } from "../themes/themes";
 
 interface Props {
@@ -21,8 +21,11 @@ export function HistoryChart({ label, samples, scale, describe, marks = false, v
   const readoutId = useId();
   const root = useRef<HTMLDivElement>(null);
   const [framed, setFramed] = useState(false);
+  const [columns, setColumns] = useState(false);
   useLayoutEffect(() => {
-    setFramed(themeOf(root.current?.closest<HTMLElement>("[data-skin]")?.dataset.skin)?.bar.chartHead ?? false);
+    const bar = themeOf(root.current?.closest<HTMLElement>("[data-skin]")?.dataset.skin)?.bar;
+    setFramed(bar?.chartHead ?? false);
+    setColumns(bar?.segments ?? false);
   }, []);
   const gradient = `chart${useId().replace(/\W/g, "")}`;
   const plot = cpuHistoryPlot(samples, 100);
@@ -61,9 +64,9 @@ export function HistoryChart({ label, samples, scale, describe, marks = false, v
   const half = 98 - 0.96 * 50;
 
   return (
-    <div ref={root} className="bar-system-history" data-variant={variant}>
+    <div ref={root} className="bar-system-history" data-variant={variant} data-columns={columns || undefined}>
       {framed && <div className="bar-system-chart-head" aria-hidden="true">
-        <span>{scale.join(" · ")}</span>
+        <span>{columns ? scale[0] : scale.join(" · ")}</span>
         <strong>{last ? `now: ${describe(shown[count - 1])}` : ""}</strong>
         <span>{plot ? `peak ${describe(plot.peak)}` : ""}</span>
       </div>}
@@ -98,6 +101,15 @@ export function HistoryChart({ label, samples, scale, describe, marks = false, v
             {point && <line className="bar-system-pick" x1={point[0]} x2={point[0]} y1="0" y2="100" vectorEffect="non-scaling-stroke" />}
           </>}
         </svg>
+        {columns && (
+          <span className="bar-system-columns" aria-hidden="true">
+            {Array.from({ length: SAMPLES }, (_, column) => {
+              const index = column - (SAMPLES - count);
+              return <i key={column} style={{ "--v": shown[index] ?? 0 } as CSSProperties}
+                data-peak={plot && index === peakIndex ? true : undefined} data-picked={selected !== null && index === selected ? true : undefined} />;
+            })}
+          </span>
+        )}
         {marks && peak && plot && (
           <span className="bar-system-peak" aria-hidden="true" data-end={peak[0] > 84 || undefined}
             data-start={peak[0] < 18 || undefined}

@@ -52,7 +52,7 @@ it("stills every element of a preset bar under Reduce motion, its surface and ca
   bar.innerHTML = '<div class="bar-preset-surface"><div class="bar-preset-zone"><div class="bar-cap"><button class="bar-slot" aria-current="true"></button></div></div></div>';
   document.body.append(bar);
   try {
-    for (const effects of [null, "quiet", "slide", "rise", "spread", "morph"]) {
+    for (const effects of [null, "quiet", "slide", "rise", "spread", "morph", "snap"]) {
       if (effects) bar.dataset.effects = effects;
       bar.dataset.hover = "";
       for (const element of [bar, ...bar.querySelectorAll("*")]) {

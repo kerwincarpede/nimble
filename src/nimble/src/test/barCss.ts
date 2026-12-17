@@ -7,4 +7,5 @@ export const BAR_MOTION_CSS = [
   "src/bar/effects/rise.css",
   "src/bar/effects/spread.css",
   "src/bar/effects/morph.css",
+  "src/bar/effects/snap.css",
 ] as const;

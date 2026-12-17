@@ -4,7 +4,7 @@ import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import type { LayoutNotice } from "../api";
 import { notchPath } from "../notchPath";
-import { miniClip, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+import { miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 import "./notice.css";
 
 interface Props {
@@ -122,7 +122,10 @@ export function LayoutNoticeCard(props: Props) {
       "--notice-canvas": canvas, "--notice-rise": rise,
     };
     for (const [name, value] of Object.entries(lengths)) element.style.setProperty(name, `${value}px`);
-    if (middle !== null) element.style.setProperty("--notice-x", `${middle}px`);
+    if (middle !== null) {
+      const room = element.parentElement?.clientWidth ?? 0;
+      element.style.setProperty("--notice-x", `${room ? noticeMiddle(middle, canvas, room) : middle}px`);
+    }
     if (!posed.current) {
       posed.current = true;
       pose(element, previous);
