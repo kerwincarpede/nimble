@@ -28,6 +28,14 @@ Each theme has an id, which is its section on the designer's page (for example `
 | Pebbles | `opus-pebbles` | Minimal | Islands | 7 |
 | Tide | `opus-tide` | Riced | Card | 7 |
 
+Orchid was designed later, in its own folder with one page:
+
+| Theme | Folder | Style | Grew from | Fable round 3, lowest |
+| --- | --- | --- | --- | --- |
+| Orchid | `orchid/` | Riced | Islands · Riced (`../workspace-bar-styles/opus/`, `opus-islands-riced`) | 9.5 |
+
+Orchid's page draws the app's own markup and CSS, copied into `orchid/data.js` and `orchid/bar.css`. Change the theme in `src/nimble/src/bar/`, not there.
+
 #371 builds Monolith and Ember with the theme engine; #372 builds the other ten in pairs.
 
 ## Status

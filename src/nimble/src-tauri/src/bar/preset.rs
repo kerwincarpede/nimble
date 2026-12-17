@@ -62,8 +62,8 @@ pub struct Preset {
     #[schemars(with = "String")]
     pub effects: String,
     /// The theme whose palettes, per-edge sizes and panel tokens the bar
-    /// draws over this look: `monolith`, `ember`, `halo`, `overdrive`, or empty for the look
-    /// alone.
+    /// draws over this look: `monolith`, `ember`, `halo`, `capsule`,
+    /// `overdrive`, `orchid`, or empty for the look alone.
     /// Older files leave it out, and any value Nimble does not know draws as
     /// empty.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -73,8 +73,8 @@ pub struct Preset {
     pub wallpaper: String,
     /// Colours that replace the theme's dark palette, by token name
     /// (`surface`, `segment`, `segmentHigh`, `ink`, `inkMuted`, `accent`,
-    /// `onAccent`, `ok`, `warn`, `bad`, `panel`). The bar ignores names and
-    /// values it does not know.
+    /// `accent2`, `accent3`, `onAccent`, `ok`, `warn`, `bad`, `panel`). The
+    /// bar ignores names and values it does not know.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dark: BTreeMap<String, String>,
     /// Colours that replace the theme's light palette, as `dark` does.

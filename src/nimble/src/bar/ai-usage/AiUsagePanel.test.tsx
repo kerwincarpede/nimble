@@ -276,7 +276,7 @@ it("shows a plan as its own chip beside a one-line account name", async () => {
   expect(within(codex).getByText("Plus")).toHaveClass("bar-ai-plan");
 });
 
-function themedPanel(skin: "monolith" | "ember") {
+function themedPanel(skin: "monolith" | "ember" | "orchid") {
   render(
     <main className="workspace-bar bar-preset" data-skin={skin}>
       <AiUsageReadings>
@@ -303,6 +303,22 @@ it("gives Ember a Closest to its limit card and a pace key", async () => {
   expect(hero).toHaveTextContent("12% behind pace");
   expect(screen.getByText("Pace: what would be left now with even use until the reset")).toBeInTheDocument();
   expect(screen.queryByText(/^Closest ·/)).not.toBeInTheDocument();
+});
+
+it("says when the closest limit comes from an earlier check, and names the stale stripes", async () => {
+  mockCommands({ ai_usage: () => usage({ providers: [provider({ status: "stale", ageMinutes: 24, limits: [limit({ name: "5-hour", remaining: 58, resetsAt: 1_800_000_000 })] })] }) });
+  themedPanel("orchid");
+  const hero = await screen.findByRole("region", { name: "Closest to its limit" });
+  expect(hero).toHaveTextContent(/Resets .* · Stale$/);
+  expect(hero).toHaveAttribute("data-status", "stale");
+  expect(screen.getByText("Stale: from an earlier check")).toBeInTheDocument();
+});
+
+it("leaves the stale stripes out of the key while every reading is fresh", async () => {
+  mockCommands({ ai_usage: behindUsage });
+  themedPanel("orchid");
+  expect(await screen.findByRole("region", { name: "Closest to its limit" })).not.toHaveTextContent("Stale");
+  expect(screen.queryByText("Stale: from an earlier check")).not.toBeInTheDocument();
 });
 
 it("gives Monolith a one-line behind-pace banner and no Closest line", async () => {

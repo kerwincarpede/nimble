@@ -202,6 +202,13 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     expect(screen.getByText("→")).toHaveAttribute("aria-hidden", "true");
   });
 
+  it("never takes on the look of the app's switches", () => {
+    mockCommands({ bar_bench_expand: () => null });
+    const { container } = render(<Harness bench={sample({ id: 32, mode: "switch" })} />);
+    expect(container.querySelector(".bar-bench-mode")).toHaveClass("is-switch");
+    expect(container.querySelector(".sw")).toBeNull();
+  });
+
   it("shows a fast successful run's display fallback in the bar", () => {
     vi.useFakeTimers();
     mockCommands({ bar_bench_expand: () => null });

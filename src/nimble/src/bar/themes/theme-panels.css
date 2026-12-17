@@ -163,7 +163,7 @@
 /* The floating card's words follow its surface's ink, so they stay legible
    on the light panel too. */
 .bar-preset[data-skin] .bar-bench-floating :is(.bar-bench, .bar-bench-name, .bar-bench-title:not(.ok, .warn, .bad), .bar-bench-ring-center:not(.ok)) { color: inherit; }
-.bar-preset[data-skin] .bar-bench-floating :is(.bar-bench-mode:not(.sw), .bar-bench-ratio:not(.ok, .warn, .bad), .bar-bench-sub) { color: color-mix(in oklab, currentColor 62%, transparent); }
+.bar-preset[data-skin] .bar-bench-floating :is(.bar-bench-mode:not(.is-switch), .bar-bench-ratio:not(.ok, .warn, .bad), .bar-bench-sub) { color: color-mix(in oklab, currentColor 62%, transparent); }
 .bar-preset[data-skin] .bar-bench-floating .bar-bench-ring-track { stroke: color-mix(in oklab, currentColor 14%, transparent); }
 .bar-preset[data-skin] .bar-bench-floating .bar-bench-details { border-color: color-mix(in oklab, currentColor 22%, transparent); background: color-mix(in oklab, currentColor 8%, transparent); color: inherit; }
 .bar-preset[data-skin="monolith"] .bar-bench-floating .bar-bench-surface {

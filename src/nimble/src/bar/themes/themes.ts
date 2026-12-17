@@ -17,6 +17,7 @@ export interface ThemePalette {
   inkMuted: string;
   accent: string;
   accent2?: string;
+  accent3?: string;
   onAccent: string;
   ok: string;
   warn: string;
@@ -47,9 +48,9 @@ interface ThemeDefinition {
    * radius on each edge come from the backend's bar shape, so they have one
    * source. */
   panel: { radius: number; blur: number };
-  sample: { body: "groups" | "segments" | "island" | "pill" | "wedge"; markerRadius: number };
+  sample: { body: "groups" | "segments" | "island" | "pill" | "wedge" | "islands"; markerRadius: number };
   bar: {
-    body: "capsules" | "surface";
+    body: "capsules" | "surface" | "islands";
     notch: "sleeve" | "split" | "gate";
     notice?: { corner: number; flare: number };
     chartHead: boolean;
@@ -197,6 +198,32 @@ const DEFINITIONS = {
     ],
     capsuleValues: "text",
   },
+  orchid: {
+    name: "Orchid",
+    font: '"Orchid Figures", "Geist Variable", system-ui, sans-serif',
+    palettes: {
+      dark: {
+        surface: "rgb(31 26 46 / 90%)", segment: "rgb(201 167 249 / 14%)", segmentHigh: "rgb(201 167 249 / 24%)", ink: "#ede6f8", inkMuted: "#b0a3c9",
+        accent: "#c9a7f9", accent2: "#f7a8cb", accent3: "#fdba8c", onAccent: "#1a1426", ok: "#8fe6b4", warn: "#f0b21b", bad: "#ff6f6b", panel: "#211b32",
+        line: "rgb(237 230 248 / 11%)", track: "rgb(237 230 248 / 13%)", fill: "rgb(201 167 249 / 9%)",
+        chart: "#c9a7f9", meter: "#c9a7f9", pace: "#ede6f8",
+      },
+      light: {
+        surface: "rgb(251 246 253 / 94%)", segment: "rgb(124 79 224 / 10%)", segmentHigh: "rgb(124 79 224 / 18%)", ink: "#3a2d52", inkMuted: "#685a82",
+        accent: "#7c4fe0", accent2: "#ca3a87", accent3: "#b85618", onAccent: "#ffffff", ok: "#146d71", warn: "#8a5a00", bad: "#86112a", panel: "#fdfaff",
+        line: "rgb(58 45 82 / 12%)", track: "rgb(58 45 82 / 12%)", fill: "rgb(124 79 224 / 7%)",
+        chart: "#7c4fe0", meter: "#7c4fe0", pace: "#3a2d52",
+      },
+    },
+    panel: { radius: 18, blur: 0 },
+    sample: { body: "islands", markerRadius: 13 },
+    bar: { body: "islands", notch: "split", notice: { corner: 17, flare: 0 }, chartHead: false, usage: "hero" },
+    wallpapers: [
+      { id: "orchid-moonrise", name: "Moonrise", appearance: "dark", description: "A peach moon low over violet hills, clear of every island." },
+      { id: "orchid-petal", name: "Petal", appearance: "light", description: "Overlapping petals in lilac, rose and peach on warm paper." },
+    ],
+    capsuleValues: "text",
+  },
 } satisfies Record<string, ThemeDefinition>;
 
 export type ThemeId = keyof typeof DEFINITIONS;
@@ -210,7 +237,7 @@ export function themeOf(skin: unknown): Theme | null {
 
 export const PALETTE_KEYS: [keyof ThemePalette, string][] = [
   ["surface", "surface"], ["segment", "segment"], ["segmentHigh", "segment-high"], ["ink", "ink"], ["inkMuted", "ink-muted"], ["accent", "accent"],
-  ["accent2", "accent-2"], ["onAccent", "on-accent"], ["ok", "ok"], ["warn", "warn"], ["bad", "bad"], ["panel", "panel"],
+  ["accent2", "accent-2"], ["accent3", "accent-3"], ["onAccent", "on-accent"], ["ok", "ok"], ["warn", "warn"], ["bad", "bad"], ["panel", "panel"],
   ["line", "line"], ["track", "track"], ["fill", "fill"], ["chart", "chart"], ["meter", "meter"], ["pace", "pace"],
 ];
 
@@ -235,7 +262,9 @@ export function themeTokens(id: ThemeId): ThemeTokens {
   };
   for (const appearance of ["dark", "light"] as const) {
     const palette = theme.palettes[appearance];
-    for (const [key, name] of PALETTE_KEYS) tokens[`--theme-${appearance}-${name}`] = palette[key] ?? palette.accent;
+    for (const [key, name] of PALETTE_KEYS) {
+      if (key !== "accent3" || palette.accent3) tokens[`--theme-${appearance}-${name}`] = palette[key] ?? palette.accent;
+    }
   }
   const frozen = Object.freeze(tokens);
   cache.set(id, frozen);

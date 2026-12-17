@@ -6,9 +6,7 @@ import { BarFace } from "../../bar/BarFace";
 import { SampleReadings } from "../../bar/SampleReadings";
 import { sampleBarState } from "../../bar/sampleState";
 import "../../bar/bar.css";
-import "../../bar/themes/themes.css";
-import "../../bar/themes/capsule.css";
-import "../../bar/themes/overdrive.css";
+import "../../bar/themes/styles";
 import { edgeOf, fitCanvas, placeIn, TILE_ASPECT } from "./miniature";
 import "./bar-page.css";
 

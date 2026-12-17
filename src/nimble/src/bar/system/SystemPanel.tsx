@@ -12,6 +12,8 @@ function loadLevel(percent: number): SystemPressure {
   return percent >= 90 ? "critical" : percent >= 70 ? "warning" : "normal";
 }
 
+const alertLevel: Record<SystemPressure, "warn" | "bad" | undefined> = { normal: undefined, warning: "warn", critical: "bad" };
+
 const loadLabel: Record<SystemPressure, string> = {
   normal: "Normal load",
   warning: "High load",
@@ -30,7 +32,7 @@ function CpuCard({ reading }: { reading: SystemReading | null }) {
     ? [{ key: "performance", label: "Performance", load: coreLoad.slice(0, split), first: 0 }, { key: "efficiency", label: "Efficiency", load: coreLoad.slice(split), first: split }]
     : [{ key: "cores", label: null, load: coreLoad, first: 0 }];
   return (
-    <section className="bar-system-card" aria-label="CPU">
+    <section className="bar-system-card" aria-label="CPU" data-level={percent === null ? undefined : alertLevel[loadLevel(percent)]}>
       <PanelHeader title="CPU" subtitle="Last minute, every 2 s">
         {percent !== null && <span className="bar-chip bar-system-pressure" data-level={loadLevel(percent)}>{loadLabel[loadLevel(percent)]}</span>}
       </PanelHeader>
@@ -97,7 +99,7 @@ function MemoryCard({ reading }: { reading: SystemReading | null }) {
   const used = memory && memory.totalBytes > 0 ? Math.max(0, Math.min(100, 100 * memory.usedBytes / memory.totalBytes)) : 0;
   const showTrack = showBreakdown || Boolean(memory);
   return (
-    <section className="bar-system-card" aria-label="Memory">
+    <section className="bar-system-card" aria-label="Memory" data-level={pressure ? alertLevel[pressure] : undefined}>
       <PanelHeader title="Memory" subtitle="Used out of installed">
         {showPressure && (
           <span className="bar-chip bar-system-pressure" data-level={pressure ?? undefined}>

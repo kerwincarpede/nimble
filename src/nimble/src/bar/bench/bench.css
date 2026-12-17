@@ -217,7 +217,7 @@
   white-space: nowrap;
 }
 
-.bar-bench-mode.sw {
+.bar-bench-mode.is-switch {
   color: var(--bench-switch);
   font-weight: 550;
 }

@@ -717,7 +717,15 @@ fn from_bars(id: &str, bars: &[bar_presets::Bar], look: Preset, here: &Here<'_>)
 
 fn at_camera(bar: &bar_presets::Bar, side: Side, notch_height: f64) -> bar_presets::Bar {
     let mut bar = bar.clone();
-    if bar.hugs_camera && side == Side::Top && notch_height > 0.0 {
+    if side != Side::Top || notch_height <= 0.0 {
+        return bar;
+    }
+    if let Some(row) = bar.beside_camera {
+        bar.thickness = row.thickness;
+        bar.margin = row.margin;
+        bar.radius = row.radius;
+    }
+    if bar.hugs_camera {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let camera = notch_height.ceil() as u32;
         bar.margin = 0;
@@ -1625,6 +1633,66 @@ mod tests {
         assert_eq!((shape.margin, shape.radius, shape.thickness), (0, 0, 30));
         assert_eq!(shape.centre, ["frontApp"], "the middle away from a camera");
         assert_eq!(shape.start.first().map(String::as_str), Some("workspaces"));
+    }
+
+    #[test]
+    fn orchid_keeps_its_islands_either_side_of_the_camera_and_the_clock_in_the_middle_elsewhere() {
+        let mut saved = owner_settings();
+        saved.theme.id = "orchid".into();
+        for id in [MACBOOK, HISENSE] {
+            let display = saved.displays.entry(id.into()).or_default();
+            display.position = Some("top".into());
+        }
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let macbook = screen_of(&screens, MACBOOK);
+        let shape = macbook.display.shape.as_ref().unwrap();
+        assert_eq!((shape.side, shape.length), ("top", Length::Islands));
+        assert_eq!(
+            (shape.margin, shape.thickness, shape.radius),
+            (4, 30, 15),
+            "slimmer islands, level with the camera"
+        );
+        assert!(shape.centre.is_empty(), "nothing under the camera");
+        assert_eq!(
+            shape.start.first().map(String::as_str),
+            Some("workspaces"),
+            "the Workspaces lead, and the bar splits them round the camera"
+        );
+        assert_eq!(
+            shape.end.first().map(String::as_str),
+            Some("clock"),
+            "the clock leads the readings beside the camera"
+        );
+        assert_eq!(
+            macbook.frame.height,
+            f64::from(4 + 30 + shape_gap()) + layout::SHADOW_BELOW,
+        );
+
+        let hisense = screen_of(&screens, HISENSE);
+        let shape = hisense.display.shape.as_ref().unwrap();
+        assert_eq!((shape.margin, shape.thickness, shape.radius), (10, 34, 17));
+        assert_eq!(shape.start[..2], ["workspaces", "frontApp"]);
+        assert_eq!(shape.centre, ["clock"]);
+        assert_eq!(shape.end.first().map(String::as_str), Some("cpu"));
+
+        drawn_notch(&mut saved, HISENSE, "top", "orchid");
+        let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+        let drawn = screen_of(&screens, HISENSE);
+        assert!(drawn.display.drawn_notch);
+        let shape = drawn.display.shape.as_ref().unwrap();
+        assert_eq!((shape.margin, shape.thickness, shape.radius), (4, 30, 15));
+
+        for (position, sizes) in [("bottom", (10, 34, 17)), ("left", (10, 46, 18))] {
+            saved.displays.get_mut(MACBOOK).unwrap().position = Some(position.into());
+            let screens = plan(owner_desk(), 982.0, &saved, true, |_, _, _| None);
+            let shape = screen_of(&screens, MACBOOK).display.shape.clone().unwrap();
+            assert_eq!(
+                (shape.margin, shape.thickness, shape.radius),
+                sizes,
+                "{position}"
+            );
+            assert_eq!(shape.centre, ["clock"], "{position}");
+        }
     }
 
     fn shape_gap() -> u32 {

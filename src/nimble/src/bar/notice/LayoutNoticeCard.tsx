@@ -4,6 +4,7 @@ import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import type { LayoutNotice } from "../api";
 import { notchPath } from "../notchPath";
+import { islandNotice, type IslandNoticeSpace, type IslandSpan } from "./islandNotice";
 import { miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 import "./notice.css";
 
@@ -99,6 +100,74 @@ function besideCamera(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "cent
   return { ...space, centre: { width, bottom: space.cameraHeight, numbers: width }, middle: null };
 }
 
+function around(elements: Element[], origin: number): IslandSpan | null {
+  const boxes = elements.map((element) => element.getBoundingClientRect());
+  if (!boxes.length) return null;
+  return {
+    left: Math.min(...boxes.map((box) => box.left)) - origin,
+    right: Math.max(...boxes.map((box) => box.right)) - origin,
+  };
+}
+
+function islandSpace(bar: HTMLElement, camera: Props["camera"]): IslandNoticeSpace | null {
+  const rows = [...bar.querySelectorAll(".bar-preset-workspaces")];
+  const islands = rows.flatMap((row) => row.closest(".bar-preset-island") ?? []);
+  const box = bar.getBoundingClientRect();
+  const workspaces = around(rows, box.left);
+  const island = around(islands, box.left);
+  if (!workspaces || !island) return null;
+  const { top, bottom } = islands[0].getBoundingClientRect();
+  const edge = bar.dataset.side === "bottom" ? "bottom" : "top";
+  const offset = Number.parseFloat(getComputedStyle(bar).getPropertyValue("--bar-camera-offset")) || 0;
+  return {
+    bar: { width: box.width, height: box.height },
+    edge,
+    inset: edge === "top" ? { near: top - box.top, far: bottom - box.top } : { near: box.bottom - bottom, far: box.bottom - top },
+    margin: Math.max(0, Math.min(island.left, box.width - island.right)),
+    workspaces,
+    island,
+    camera: camera.width ? { middle: box.width / 2 + offset, width: camera.width } : null,
+  };
+}
+
+function drawIsland(card: HTMLElement, need: number, { notice, camera }: Props): boolean {
+  const bar = card.parentElement;
+  if (bar?.dataset.length !== "islands") return false;
+  const space = islandSpace(bar, camera);
+  if (!space) return false;
+  const shape = islandNotice(notice.style, need, space);
+  card.dataset.join = "island";
+  card.dataset.edge = space.edge;
+  card.style.setProperty("--notice-closed", shape.closed);
+  card.style.setProperty("--notice-opened", shape.opened);
+  const lengths = {
+    "--notice-top": shape.offset, "--notice-h": shape.height, "--notice-body-top": 0,
+    "--notice-canvas": shape.width, "--notice-rise": 0, "--notice-x": shape.middle, "--notice-r": shape.radius,
+  };
+  for (const [name, value] of Object.entries(lengths)) card.style.setProperty(name, `${value}px`);
+  return true;
+}
+
+function drawJoined(card: HTMLElement, need: number, props: Props) {
+  const { middle, ...space } = measure(card, props);
+  const shape = noticeShape(props.notice.style, need, space);
+  card.dataset.join = shape.join;
+  const rise = shape.join === "hang" ? HANG_OVERLAP : 0;
+  const canvas = shape.width + 2 * shape.flare;
+  const from = { ...shape.from, width: Math.min(shape.from.width, shape.width) };
+  card.style.setProperty("--notice-closed", notchPath(canvas, from, rise));
+  card.style.setProperty("--notice-opened", notchPath(canvas, shape, rise));
+  const lengths = {
+    "--notice-top": shape.top, "--notice-h": shape.height, "--notice-body-top": shape.bodyTop,
+    "--notice-canvas": canvas, "--notice-rise": rise,
+  };
+  for (const [name, value] of Object.entries(lengths)) card.style.setProperty(name, `${value}px`);
+  if (middle !== null) {
+    const room = card.parentElement?.clientWidth ?? 0;
+    card.style.setProperty("--notice-x", `${room ? noticeMiddle(middle, canvas, room) : middle}px`);
+  }
+}
+
 export function LayoutNoticeCard(props: Props) {
   const { notice, open, speed, camera } = props;
   const { layout, previous, style, zoneLayoutName } = notice;
@@ -108,24 +177,8 @@ export function LayoutNoticeCard(props: Props) {
   useLayoutEffect(() => {
     const element = card.current;
     if (!element) return;
-    const { middle, ...space } = measure(element, props);
     const need = element.querySelector<HTMLElement>(".bar-notice-body")?.offsetWidth ?? 0;
-    const shape = noticeShape(style, need, space);
-    element.dataset.join = shape.join;
-    const rise = shape.join === "hang" ? HANG_OVERLAP : 0;
-    const canvas = shape.width + 2 * shape.flare;
-    const from = { ...shape.from, width: Math.min(shape.from.width, shape.width) };
-    element.style.setProperty("--notice-closed", notchPath(canvas, from, rise));
-    element.style.setProperty("--notice-opened", notchPath(canvas, shape, rise));
-    const lengths = {
-      "--notice-top": shape.top, "--notice-h": shape.height, "--notice-body-top": shape.bodyTop,
-      "--notice-canvas": canvas, "--notice-rise": rise,
-    };
-    for (const [name, value] of Object.entries(lengths)) element.style.setProperty(name, `${value}px`);
-    if (middle !== null) {
-      const room = element.parentElement?.clientWidth ?? 0;
-      element.style.setProperty("--notice-x", `${room ? noticeMiddle(middle, canvas, room) : middle}px`);
-    }
+    if (!drawIsland(element, need, props)) drawJoined(element, need, props);
     if (!posed.current) {
       posed.current = true;
       pose(element, previous);

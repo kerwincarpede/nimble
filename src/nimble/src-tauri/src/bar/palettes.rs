@@ -91,4 +91,35 @@ mod tests {
         }
         assert_eq!(named("capsule", "Mauve").unwrap().dark["accent"], "#cba6f7");
     }
+
+    #[test]
+    fn orchid_palettes_carry_three_colours_and_every_token_in_both_appearances() {
+        let orchid = &PALETTES["orchid"];
+        let names: Vec<_> = orchid.keys().map(String::as_str).collect();
+        assert_eq!(
+            names,
+            ["Anemone", "Eucalyptus", "Hydrangea", "Marigold", "Sakura"]
+        );
+        for (name, palette) in orchid {
+            for colours in [&palette.dark, &palette.light] {
+                for key in [
+                    "surface",
+                    "segment",
+                    "segmentHigh",
+                    "ink",
+                    "inkMuted",
+                    "accent",
+                    "accent2",
+                    "accent3",
+                    "onAccent",
+                    "ok",
+                    "warn",
+                    "bad",
+                    "panel",
+                ] {
+                    assert!(colours.contains_key(key), "{name} {key}");
+                }
+            }
+        }
+    }
 }

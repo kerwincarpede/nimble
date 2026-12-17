@@ -100,7 +100,7 @@ A bar above your windows switches Workspaces and changes layouts. On Linux it ru
 
 ### Themes: one look for the bar and your windows
 
-Choose **Monolith** or **Ember**, pick its colours, and every display follows. Each display keeps its own widgets, bar position and notch. You can also add a theme of your own as a TOML file.
+Choose **Monolith**, **Ember**, **Halo** or **Orchid**, pick its colours, and every display follows. Each display keeps its own widgets, bar position and notch. You can also add a theme of your own as a TOML file.
 
 [Read about themes →](https://kerwincarpede.github.io/nimble/themes/)
 

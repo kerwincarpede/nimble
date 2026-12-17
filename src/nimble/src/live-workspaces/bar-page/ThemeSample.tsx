@@ -83,6 +83,24 @@ function OverdriveBand() {
   );
 }
 
+function OrchidIslands() {
+  return (
+    <g>
+      <rect x="12" y="-15" width="98" height="30" rx="15" fill="var(--sample-surface)" />
+      <rect x="125" y="-15" width="48" height="30" rx="15" fill="var(--sample-surface)" />
+      <rect x="179" y="-15" width="49" height="30" rx="15" fill="var(--sample-surface)" />
+      <rect x="48" y="-11" width="26" height="22" rx="11" fill="var(--sample-accent)" />
+      {[33, 61, 89].map((x, index) => (
+        <text key={x} x={x} y="5" fill={index === 1 ? "var(--sample-on)" : "var(--sample-ink)"} opacity={index === 2 ? 0.64 : 1}>{index + 1}</text>
+      ))}
+      <text x="149" y="5" fontSize="13" fill="var(--sample-ink)">9:41</text>
+      <circle cx="191" cy="0" r="5.5" fill="var(--sample-accent)" />
+      <circle cx="203.5" cy="0" r="5.5" fill="var(--sample-accent-2)" />
+      <circle cx="216" cy="0" r="5.5" fill="var(--sample-accent-3)" />
+    </g>
+  );
+}
+
 function Picture({ bar, skin: named, palette, centred = false, appearance }: Sample) {
   const stored = {
     ...bar?.display.preset, ...(named && { skin: named }), ...(palette && { dark: palette.colours?.dark, light: palette.colours?.light }),
@@ -101,6 +119,7 @@ function Picture({ bar, skin: named, palette, centred = false, appearance }: Sam
   const full = body === "segments" || body === "wedge" || shape?.length === "full";
   const island = body === "island" && !rail && !centred;
   const capsule = body === "pill" && !rail && !centred;
+  const islands = body === "islands" && !rail && !centred;
   const pill = shape?.length === "fit";
   const active = sleeve ? "#fff" : theme || curFill === "accent" ? "var(--sample-accent)" : "var(--sample-ink)";
   const foreground = sleeve ? "#101218" : theme || curFill === "accent" ? "var(--sample-on)" : "var(--sample-inverse)";
@@ -125,6 +144,7 @@ function Picture({ bar, skin: named, palette, centred = false, appearance }: Sam
       </g>}
       {capsule ? <g transform={side === "bottom" ? "translate(0 72)" : "translate(0 24)"}><CapsulePill /></g>
       : island ? <g transform={side === "bottom" ? "translate(0 72)" : "translate(0 24)"}><HaloIsland rim={rim} /></g>
+      : islands ? <g transform={side === "bottom" ? "translate(0 72)" : "translate(0 24)"}><OrchidIslands /></g>
       : wedge ? <g transform="translate(0 48)"><OverdriveBand /></g>
       : <g transform={rail ? `translate(${side === "left" ? 0 : 198} 0)` : "translate(0 48)"}>
         {rail ? <rect width="42" height="96" fill="var(--sample-surface)" />

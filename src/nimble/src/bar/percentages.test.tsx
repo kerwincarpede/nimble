@@ -15,6 +15,7 @@ const THEMES: [string, Partial<StoredPreset>][] = [
   ["Monolith", { skin: "monolith" }],
   ["Ember", { skin: "ember" }],
   ["Halo", { skin: "halo" }],
+  ["Orchid", { skin: "orchid" }],
   ["a theme file", {}],
   ["a theme file drawn over Ember", { skin: "ember", dark: { accent: "#65e3cb" } }],
 ];

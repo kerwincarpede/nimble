@@ -250,7 +250,12 @@ pub fn what_shows(
             shown.push(widget);
         }
     }
-    for id in styles::CAPSULES {
+    for id in style
+        .default_capsules
+        .iter()
+        .copied()
+        .chain(styles::CAPSULES)
+    {
         if styles::draws(id) && !shown.iter().any(|seen| seen.id == id) {
             let home = styles::home_zone(id);
             let beside = shown.iter().map(|widget| {
@@ -1672,6 +1677,34 @@ mod tests {
         assert_eq!(serde_json::to_value(&widgets).unwrap(), moved);
     }
 
+    #[test]
+    fn a_display_that_only_moved_one_capsule_keeps_the_theme_s_own_order() {
+        let orchid = styles::get("orchid").unwrap();
+        let own = [WidgetSetting {
+            id: "clock".into(),
+            enabled: true,
+            zone: Some(styles::Zone::End),
+        }];
+        let order: Vec<_> = what_shows(&own, orchid, false)
+            .into_iter()
+            .filter(|widget| widget.enabled)
+            .map(|widget| widget.id)
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "clock",
+                "workspaces",
+                "frontApp",
+                "cpu",
+                "memory",
+                "battery",
+                "volume"
+            ],
+            "the Workspaces still lead the front app"
+        );
+    }
+
     fn zones_of(described: &Described) -> Vec<(&str, styles::Zone, Vec<styles::Zone>)> {
         described
             .what_shows
@@ -1994,7 +2027,14 @@ mod tests {
         let focus = status["focus"].as_object().unwrap();
         assert_eq!(
             focus.keys().collect::<Vec<_>>(),
-            ["capsule", "ember", "halo", "monolith", "overdrive"]
+            [
+                "capsule",
+                "ember",
+                "halo",
+                "monolith",
+                "orchid",
+                "overdrive"
+            ]
         );
         assert_eq!(focus["ember"]["defaults"]["opacity"], 55);
         assert_eq!(focus["ember"]["overrides"], json!({ "opacity": 40 }));
@@ -2045,6 +2085,7 @@ mod tests {
                 "halo",
                 "capsule",
                 "overdrive",
+                "orchid",
                 "studio"
             ]
         );
@@ -2080,7 +2121,12 @@ mod tests {
             (overdrive["name"].as_str(), overdrive["source"].as_str()),
             (Some("Overdrive"), Some("shipped"))
         );
-        let studio = serde_json::to_value(&all[5]).unwrap();
+        let orchid = serde_json::to_value(&all[5]).unwrap();
+        assert_eq!(
+            (orchid["name"].as_str(), orchid["source"].as_str()),
+            (Some("Orchid"), Some("shipped"))
+        );
+        let studio = serde_json::to_value(&all[6]).unwrap();
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
@@ -2094,7 +2140,7 @@ mod tests {
         let gnome = preset_summaries(&catalogue, true);
         assert!(gnome[0].placeable["top"].ok);
         assert!(!gnome[0].placeable["left"].ok);
-        assert!(gnome[5].placeable["left"].reason.is_some());
+        assert!(gnome[6].placeable["left"].reason.is_some());
     }
 
     #[test]
@@ -2140,9 +2186,16 @@ mod tests {
             .collect();
         assert_eq!(
             themes,
-            ["monolith", "ember", "halo", "capsule", "overdrive"]
+            [
+                "monolith",
+                "ember",
+                "halo",
+                "capsule",
+                "overdrive",
+                "orchid"
+            ]
         );
-        assert_eq!(status["focus"].as_object().unwrap().len(), 5);
+        assert_eq!(status["focus"].as_object().unwrap().len(), 6);
     }
 
     #[test]

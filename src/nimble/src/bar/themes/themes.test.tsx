@@ -24,13 +24,16 @@ const EDGES = {
   halo: [{ thickness: 34, margin: 8, radius: 17 }, { thickness: 44, margin: 8, radius: 14 }],
   capsule: [{ thickness: 34, margin: 8, radius: 17 }, { thickness: 46, margin: 8, radius: 23 }],
   overdrive: [{ thickness: 30, margin: 1, radius: 0 }, { thickness: 46, margin: 1, radius: 0 }],
+  orchid: [{ thickness: 34, margin: 10, radius: 17 }, { thickness: 46, margin: 10, radius: 18 }],
 } as const;
+
+const LENGTHS = { monolith: "floating", ember: "full", halo: "fit", capsule: "fit", overdrive: "full", orchid: "islands" } as const;
 
 function themed(skin: ThemeId, side: BarShape["side"], rows = 4, managing = true): BarState {
   const vertical = side === "left" || side === "right";
   const edge = EDGES[skin][vertical ? 1 : 0];
   const shape: BarShape = {
-    side, length: skin === "ember" || skin === "overdrive" ? "full" : skin === "halo" || skin === "capsule" ? "fit" : "floating", ...edge, align: "centre",
+    side, length: LENGTHS[skin], ...edge, align: "centre",
     finish: skin === "ember" ? "segments" : "plain",
     start: ["frontApp"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "clock"],
   };
@@ -73,7 +76,7 @@ const draw = (state: BarState, failure: string | null = null) =>
 
 describe("Workspace bar themes", () => {
   it("works out each theme's tokens once and keeps them", () => {
-    for (const id of ["monolith", "ember", "halo", "overdrive"] as const) {
+    for (const id of Object.keys(THEMES) as ThemeId[]) {
       const tokens = themeTokens(id);
       expect(themeTokens(id)).toBe(tokens);
       expect(Object.isFrozen(tokens)).toBe(true);
@@ -549,9 +552,9 @@ describe("Workspace bar themes", () => {
   });
 
   it("declares every shipped theme's default tokens in CSS and only inlines overrides on the bar", () => {
-    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css", "src/bar/themes/overdrive.css");
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css", "src/bar/themes/capsule.css", "src/bar/themes/overdrive.css", "src/bar/themes/orchid.css");
     try {
-      for (const id of ["monolith", "ember", "halo", "overdrive"] as const) {
+      for (const id of Object.keys(THEMES) as ThemeId[]) {
         const bar = draw(themed(id, "top"));
         const computed = getComputedStyle(bar);
         const tidy = (value: string) => value.trim().replace(/\s*([,/])\s*/g, "$1");

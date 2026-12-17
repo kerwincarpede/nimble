@@ -342,7 +342,8 @@ custom = { mark = "aura", width = 9 }
                     "monolith": { "width": 5 },
                     "halo": { "width": 5 },
                     "capsule": { "width": 5 },
-                    "overdrive": { "width": 5 }
+                    "overdrive": { "width": 5 },
+                    "orchid": { "width": 5 }
                 }
             })
         );

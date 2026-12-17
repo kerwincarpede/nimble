@@ -33,7 +33,7 @@ The bar sits beside your desktop's own panel or taskbar and never replaces it: a
 - Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it, and other maximised windows can reach under the bar.
 - The bar hides on a display while an app there is fullscreen.
 - The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, network, Bluetooth, Teams, GitHub, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
-- Monolith, Ember, Halo, Dynamic Capsule and Overdrive work in every position.
+- Monolith, Ember, Halo, Dynamic Capsule, Overdrive and Orchid work in every position.
 - The rounded shadows around the bar need a compositor. Without one, the space around them is black.
 - Nimble can't tell whether a display has a camera notch. If yours does, [choose **Notch**](/nimble/themes/#choose-the-notch) to keep the middle of the bar clear.
 
@@ -63,7 +63,7 @@ The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/g
 - Click the current number or the **+N** overflow button to open the overview. The overview shows a card for each Workspace, grouped by display. Each card draws the shape of the Workspace's layout with its windows, and gives the layout, the window count and any assigned shortcut. Select a card to switch to that Workspace.
 - In the overview, choose **Tiles**, **Accordion**, **Scrolling** or **Zones** for the current Workspace. Nimble remembers the choice for that Workspace. Choose **Use default layout** to clear the override. See how the layouts behave in [Layouts](/nimble/layouts/).
 
-A click beside the bar's widgets, such as between Monolith's capsules, reaches the window underneath.
+A click beside the bar's widgets, such as between Monolith's capsules or Orchid's islands, reaches the window underneath.
 
 ### Use the bar from the keyboard
 
@@ -196,9 +196,9 @@ These settings apply on every display. Adding your first account also shows **AI
 
 Choose **Configure** beside an account to give it a nickname, pause its checks, see its connection details or remove it. Removing an account stops tracking it and offers **Undo**; it keeps the sign-in, and the profile folder of a Codex account signed in through Nimble. If a Codex sign-in expires, the account shows **Needs sign-in** with **Reconnect** beside it. Any other account that shows **Needs sign-in** needs you to sign in again in its own tool, such as Claude Code or the GitHub CLI.
 
-**Rings** and **Numbers** show the percentage left on each account, unless you [hide the percentages](/nimble/themes/#hide-the-percentages), which draws every choice as rings without numbers. Hover over the widget for the pace and reset times. **Lowest balance** shows a single ring with the account name and reset time when space allows. A clock means Nimble is waiting to check again. A crossed-out mark means the account needs you to sign in again. Monolith and Ember show up to four accounts, two on a narrow display and one down a side. **+N** counts the remaining accounts. The panel lists them all.
+**Rings** and **Numbers** show the percentage left on each account, unless you [hide the percentages](/nimble/themes/#hide-the-percentages), which draws every choice as rings without numbers. Hover over the widget for the pace and reset times. **Lowest balance** shows a single ring with the account name and reset time when space allows. A clock means Nimble is waiting to check again. A crossed-out mark means the account needs you to sign in again. Monolith, Ember and Orchid show up to four accounts, two on a narrow display and one down a side. **+N** counts the remaining accounts. The panel lists them all.
 
-Open the panel to see usage by limit and reset time where available. The top line names the closest limit, such as **Closest · Claude 5 h · 58% left · resets 11:51**. The tick on each meter, under **Even pace**, shows how much you'd have left if you used it evenly until the reset, so a meter that stops short of its tick is running out early. When a limit is behind pace, a note under it says by how much and when it runs out, such as **12% behind pace. Runs out at 11:20, 31 min before the 11:51 reset.** Rings and meters turn amber below 30% left and red below 10%; a meter behind pace turns amber too. Under Ember and Overdrive, a **Closest to its limit** card heads the panel; under Monolith, Halo and Dynamic Capsule, a one-line banner says when the closest limit is behind pace. Either one takes the place of that limit's note, and every other limit behind pace keeps its own. A **Stale** reading says how old it is, and a provider that is limiting checks shows **Waiting · 429** with when Nimble checks again. An account whose sign-in has expired shows **Needs sign-in** with **Open AI usage settings ↗** to reconnect it. A reading shows as **Stale** when the last check failed or it's more than 15 minutes old. Use **Refresh** to check now; Claude needs two minutes between checks. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
+Open the panel to see usage by limit and reset time where available. The top line names the closest limit, such as **Closest · Claude 5 h · 58% left · resets 11:51**. The tick on each meter, under **Even pace**, shows how much you'd have left if you used it evenly until the reset, so a meter that stops short of its tick is running out early. When a limit is behind pace, a note under it says by how much and when it runs out, such as **12% behind pace. Runs out at 11:20, 31 min before the 11:51 reset.** Rings and meters turn amber below 30% left and red below 10%; a meter behind pace turns amber too. Under Ember, Overdrive and Orchid, a **Closest to its limit** card heads the panel; under Monolith, Halo and Dynamic Capsule, a one-line banner says when the closest limit is behind pace. Either one takes the place of that limit's note, and every other limit behind pace keeps its own. A **Stale** reading says how old it is, and a provider that is limiting checks shows **Waiting · 429** with when Nimble checks again. An account whose sign-in has expired shows **Needs sign-in** with **Open AI usage settings ↗** to reconnect it. A reading shows as **Stale** when the last check failed or it's more than 15 minutes old. Use **Refresh** to check now; Claude needs two minutes between checks. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
 
 ## See what changed at the notch
 
@@ -220,7 +220,7 @@ When the bar can show Bench progress, the notch expands to show which [Bench](/n
 
 ## Choose a theme
 
-A [theme](/nimble/themes/) sets the bar's shape, colours, type and motion on every display, and how the focused window is marked. Open **Workspaces → Themes** to choose **Monolith**, **Ember**, **Halo**, **Dynamic Capsule**, **Overdrive** or [your own](/nimble/themes/#your-own-themes), and [its colours](/nimble/themes/#choose-its-colours).
+A [theme](/nimble/themes/) sets the bar's shape, colours, type and motion on every display, and how the focused window is marked. Open **Workspaces → Themes** to choose **Monolith**, **Ember**, **Halo**, **Dynamic Capsule**, **Overdrive**, **Orchid** or [your own](/nimble/themes/#your-own-themes), and [its colours](/nimble/themes/#choose-its-colours).
 
 <span id="position"></span><span id="defaults-for-each-kind-of-display"></span><span id="on-a-macbook-with-a-notch"></span><span id="draw-a-notch-on-other-displays"></span><span id="what-shows"></span><span id="your-own-themes"></span>
 
