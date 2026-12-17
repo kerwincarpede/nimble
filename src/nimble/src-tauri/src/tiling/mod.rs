@@ -233,7 +233,6 @@ const DROP_LIFE: std::time::Duration = std::time::Duration::from_secs(3);
 const DROP_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct LayoutChange {
     pub display: String,
     pub previous: tree::Mode,
@@ -2430,7 +2429,6 @@ impl Tiler {
         std::mem::take(&mut self.engine.zone_placement_changed)
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn take_layout_change(&mut self) -> Option<LayoutChange> {
         self.engine.layout_change.take()
     }

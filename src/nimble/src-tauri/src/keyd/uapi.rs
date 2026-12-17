@@ -495,7 +495,7 @@ mod tests {
         keyboard.grab(true).expect("grab");
 
         let mut router = Router::default();
-        router.configure(Config {
+        let _ = router.configure(Config {
             leaders: vec![LeaderKey {
                 id: 7,
                 key: F1,

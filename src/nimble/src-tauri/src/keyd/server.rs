@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use super::access;
 use super::protocol::{
-    EMERGENCY_EXIT, Event, QUIET_LIMIT_MS, Request, SOCKET, VERSION, decode, encode, take_lines,
+    Config, EMERGENCY_EXIT, Event, QUIET_LIMIT_MS, Request, SOCKET, VERSION, decode, encode,
+    take_lines,
 };
 use super::router::{Output, Router};
 use super::uapi::{self, EV_KEY, EV_LED, EV_SYN, Keyboard, Virtual};
@@ -285,7 +286,7 @@ impl Server {
             }
             let _ = client.stream.set_nonblocking(true);
             self.let_go("Nimble connected again.");
-            self.router.configure(Default::default());
+            self.configure(Default::default());
             self.client = Some(client);
         }
     }
@@ -345,7 +346,7 @@ impl Server {
                         });
                     }
                 }
-                Request::Configure { config } => self.router.configure(config),
+                Request::Configure { config } => self.configure(config),
                 Request::MenuOpen => {
                     let outputs = self.router.menu_open();
                     self.deliver(outputs, self.last_device);
@@ -478,6 +479,17 @@ impl Server {
         }
     }
 
+    fn configure(&mut self, config: Config) {
+        let outputs = self.router.configure(config);
+        self.deliver_everywhere(&outputs);
+    }
+
+    fn deliver_everywhere(&mut self, outputs: &[Output]) {
+        for index in 0..self.devices.len() {
+            self.deliver(outputs.to_vec(), index);
+        }
+    }
+
     /// Takes or lets go of the keyboards to match what is wanted now.
     fn settle(&mut self) {
         let now = Instant::now();
@@ -523,16 +535,7 @@ impl Server {
     fn let_go(&mut self, reason: &str) {
         if self.grabbed {
             let outputs = self.router.release_all();
-            for index in 0..self.devices.len() {
-                self.deliver(
-                    outputs
-                        .iter()
-                        .filter(|output| matches!(output, Output::Emit { .. }))
-                        .copied()
-                        .collect(),
-                    index,
-                );
-            }
+            self.deliver_everywhere(&outputs);
             for device in &mut self.devices {
                 let _ = device.keyboard.grab(false);
                 device.copy = None;
@@ -649,7 +652,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use super::super::protocol::{Config, LeaderKey, Mode};
+    use super::super::protocol::{LeaderKey, Mode};
     use super::super::uapi::read_events;
 
     fn observe(path: &Path) -> std::fs::File {

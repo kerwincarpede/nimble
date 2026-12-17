@@ -163,6 +163,11 @@ pub const CASES: &[(&str, Case)] = &[
         "Opens on leaves a running app in its Workspace",
         leader_opens_on_running_app,
     ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "Workspace bar says when a shortcut changes the layout",
+        layout_notice_after_shortcut,
+    ),
     #[cfg(target_os = "windows")]
     ("Workspace bar gallery in light", bar_gallery_light),
     #[cfg(target_os = "windows")]
@@ -1053,6 +1058,54 @@ fn workspace_layouts() -> Result<(), String> {
         }))
     })
     .map_err(|error| frames_note(&system, error, Some(tiles)))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn bar_label(nimble: &mut Nimble, selector: &str) -> Result<Value, String> {
+    let state = nimble.request(&json!({ "probe": "barState" }))?;
+    let label = state["panels"]
+        .as_array()
+        .and_then(|panels| panels.iter().find(|panel| panel["shown"] == true))
+        .map(|panel| panel["label"].clone())
+        .ok_or_else(|| format!("No Workspace bar shows: {state}"))?;
+    nimble.request(&json!({ "probe": "barLabel", "label": label, "selector": selector }))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn layout_notice_after_shortcut() -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_managed_with_layout_shortcut()?;
+    wait_until("the bar draws its Workspaces", || {
+        Ok(bar_label(&mut nimble, "[aria-label='Workspace 1']")? == "Workspace 1")
+    })?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_until("two windows share the display in Tiles", || {
+        Ok(tiled(&system)?.is_some())
+    })?;
+
+    system.key("Control", true)?;
+    let pressed = system
+        .key("Alt", true)
+        .and_then(|()| system.tap("L"))
+        .and(system.key("Alt", false));
+    pressed.and(system.key("Control", false))?;
+
+    let mut said = Value::Null;
+    wait_until("the bar says the layout is Accordion", || {
+        said = bar_label(&mut nimble, ".bar-notice[data-open]")?;
+        Ok(said == "Layout: Accordion")
+    })
+    .map_err(|error| {
+        format!(
+            "{error} The bar says {said}. Nimble's status is {:?}.",
+            nimble.cli(&["status"])
+        )
+    })?;
+    wait_until("the shortcut stacks the windows", || {
+        Ok(tiled(&system)?.is_none())
+    })?;
+    std::thread::sleep(Duration::from_millis(500));
+    Ok(())
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

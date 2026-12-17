@@ -160,7 +160,7 @@ mod probe {
                 };
                 bar_point(app, text("label")?, text("selector")?)
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             "barLabel" => {
                 let text = |key: &str| {
                     value
@@ -308,7 +308,7 @@ mod probe {
         serde_json::from_str(&result).map_err(|error| error.to_string())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn bar_label(app: &AppHandle, label: &str, selector: &str) -> Result<Value, String> {
         let bar = app
             .get_webview_window(label)
