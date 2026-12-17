@@ -4,13 +4,11 @@ mod server;
 mod watch;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, RwLock};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use tauri::{
-    AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use self::geometry::{
     Shape, area_for_bar, clamp_to, scale_reservation, strut_for, takes_click, to_bounds, to_frame,
@@ -23,7 +21,7 @@ use super::layout::{self, Frame, Reservation};
 use super::notice::LayoutNotice;
 use super::panels::{OpenPanel, PanelId};
 use super::placement::{Room, switching_frame};
-use super::registry::{PanelState, State, combine, commit_detail, label_for, reservations};
+use super::registry::{self, PanelState, STATE_CHANGED, State, combine, commit_detail, label_for};
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea, Level, Support};
@@ -31,7 +29,6 @@ use super::{Expansion, ai_usage, front_app, system};
 use crate::tiling::Rect;
 use crate::x11_displays::Strut;
 
-pub(super) const STATE_CHANGED: &str = "bar://state-changed";
 pub(super) const LAYOUT_CHANGED: &str = "bar://layout-changed";
 const PARKED: &str = "bar://parked";
 
@@ -87,7 +84,6 @@ struct Desktop {
 }
 
 static DESKTOP: Mutex<Option<Desktop>> = Mutex::new(None);
-static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
 
 fn desktop<T>(run: impl FnOnce(&mut Desktop) -> T) -> T {
     let mut slot = DESKTOP.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -96,13 +92,7 @@ fn desktop<T>(run: impl FnOnce(&mut Desktop) -> T) -> T {
 
 pub(super) fn start(app: &AppHandle) {
     ai_usage::start(app);
-    let handle = app.clone();
-    app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
-        let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
-        if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
-            apply(&handle);
-        }
-    });
+    registry::listen_for_settings(app, apply);
     apply(app);
     watch::start(app);
 }
@@ -471,7 +461,7 @@ fn reconcile(app: &AppHandle) {
                 .insert(label.clone(), panel_state.clone());
             let bar = previous.remove(&label).or_else(|| backend.create(&label));
             let Some(mut bar) = bar else {
-                remove_panel_state(app, &label);
+                registry::remove_panel(app, &label);
                 continue;
             };
             if bar.strut != strut {
@@ -492,11 +482,11 @@ fn reconcile(app: &AppHandle) {
                 .get(&label)
                 .is_some();
             if open && (geometry_changed || !shown) {
-                forget_detail(app, &label);
+                registry::forget_detail(app, &label);
                 bar.card_start = None;
                 bar.drawn = None;
                 end_keyboard(app, &bar, &label);
-                emit_snapshot(app, &label);
+                registry::emit_snapshot(app, &label);
             } else if open {
                 next.insert(label, bar);
                 continue;
@@ -508,7 +498,7 @@ fn reconcile(app: &AppHandle) {
                 false,
                 false,
                 false,
-                || emit_snapshot(app, &label),
+                || registry::emit_snapshot(app, &label),
                 || {
                     system::send_current(app, &label);
                     ai_usage::send_current(app, &label);
@@ -518,17 +508,17 @@ fn reconcile(app: &AppHandle) {
         }
     }
     for (label, mut bar) in previous {
-        if forget_detail(app, &label) {
+        if registry::forget_detail(app, &label) {
             end_keyboard(app, &bar, &label);
         }
-        remove_panel_state(app, &label);
+        registry::remove_panel(app, &label);
         with_connection(|x| x.set_strut(bar.xid, None));
         backend.hide(&mut bar);
         let _ = app.emit_to(&label, PARKED, ());
         backend.destroy(&bar);
     }
     desktop(|desktop| desktop.bars = next);
-    update_reservations(app, reserved);
+    registry::set_reservations(app, reserved);
 }
 
 pub(super) static FITTED: Mutex<BTreeMap<PanelId, f64>> = Mutex::new(BTreeMap::new());
@@ -550,16 +540,6 @@ pub(super) fn on_main<T: Send + 'static>(
 fn end_keyboard(app: &AppHandle, bar: &Bar, label: &str) {
     keyboard::end(&bar.window, label);
     let _ = app.emit_to(label, super::RESIGNED_EVENT, ());
-}
-
-pub(super) fn workspace_rows(registry: &super::registry::Registry) -> usize {
-    registry
-        .workspaces
-        .rows
-        .iter()
-        .map(|row| row.display_id.as_deref())
-        .collect::<BTreeSet<_>>()
-        .len()
 }
 
 pub(super) fn open_detail(
@@ -592,20 +572,20 @@ pub(super) fn openable(
     Ok((
         Room::of(&panel.display),
         registry.revision + 1,
-        workspace_rows(&registry),
+        registry.workspace_rows(),
         registry.details.get(label).is_some(),
     ))
 }
 
 pub(super) fn send_readings(app: &AppHandle, label: &str, id: PanelId) {
-    refresh_system_detail(app);
+    registry::refresh_system_detail(app);
     if id.is_system() {
         system::catch_up_panel(app, label);
     }
     if id == PanelId::AiUsage {
         ai_usage::catch_up_panel(app, label);
     }
-    emit_snapshot(app, label);
+    registry::emit_snapshot(app, label);
     crate::manager::bar_changed();
 }
 
@@ -842,7 +822,7 @@ pub(super) fn fit_detail(
             ) else {
                 return;
             };
-            (Room::of(&panel.display), open, workspace_rows(&registry))
+            (Room::of(&panel.display), open, registry.workspace_rows())
         };
         if !fresh_fit(&label, session, fit.seq) {
             return;
@@ -880,39 +860,13 @@ pub(super) fn fit_detail(
         });
         if let Some(detail) = detail {
             commit_detail(&state.registry, &label, detail, |_| {});
-            emit_snapshot(&handle, &label);
+            registry::emit_snapshot(&handle, &label);
         }
     })
 }
 
-pub(super) fn refresh_system_detail(app: &AppHandle) {
-    let open = app
-        .state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .details
-        .any_system();
-    system::set_detail_open(app, open);
-    super::registry::follow_opt_in(app);
-}
-
-pub(super) fn forget_detail(app: &AppHandle, label: &str) -> bool {
-    let closed = app
-        .state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .details
-        .close(label);
-    if closed {
-        refresh_system_detail(app);
-    }
-    closed
-}
-
 fn close_detail(app: &AppHandle, label: &str) {
-    let closed = forget_detail(app, label);
+    let closed = registry::forget_detail(app, label);
     desktop(|desktop| {
         if let Some(bar) = desktop.bars.get_mut(label) {
             bar.card_start = None;
@@ -927,7 +881,7 @@ fn close_detail(app: &AppHandle, label: &str) {
         }
     });
     if closed {
-        emit_snapshot(app, label);
+        registry::emit_snapshot(app, label);
     }
 }
 
@@ -935,7 +889,7 @@ pub(super) fn close_detail_command(app: &AppHandle, label: &str) -> Result<(), S
     let handle = app.clone();
     let label = label.to_owned();
     on_main(app, move || {
-        if super::session::snapshot(&handle, &label).is_none() {
+        if registry::snapshot(&handle, &label).is_none() {
             return Err("This window has no Workspace bar.".to_owned());
         }
         close_detail(&handle, &label);
@@ -1091,7 +1045,7 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
                     .and_then(|detail| detail.overview.as_ref())
                     .map(|overview| overview.displays.len()),
                 "strut": strut,
-                "tilingTop": reservation(&panel.display.id).and_then(|rest| rest.top),
+                "tilingTop": registry::reservation(&panel.display.id).and_then(|rest| rest.top),
             })
         })
         .collect();
@@ -1101,91 +1055,6 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         "panels": panels,
         "closeRequests": CLOSE_REQUESTS.load(std::sync::atomic::Ordering::Relaxed),
     })
-}
-
-#[cfg(feature = "desktop-tests")]
-pub(super) fn primary_label(app: &AppHandle) -> Option<String> {
-    let state = app.state::<State>();
-    let registry = state.registry.lock().unwrap();
-    registry
-        .panels
-        .iter()
-        .find(|(_, panel)| panel.display.primary && panel.shown)
-        .or_else(|| registry.panels.iter().find(|(_, panel)| panel.shown))
-        .map(|(label, _)| label.clone())
-}
-
-pub(super) fn emit_snapshot(app: &AppHandle, label: &str) {
-    let state = app.state::<State>();
-    let snapshot = {
-        let mut registry = state.registry.lock().unwrap();
-        registry.revision += 1;
-        registry
-            .panels
-            .get(label)
-            .map(|panel| registry.snapshot(label, &panel.display))
-    };
-    if let Some(snapshot) = snapshot {
-        let _ = app.emit_to(label, STATE_CHANGED, snapshot);
-    }
-}
-
-pub(super) fn remove_panel_state(app: &AppHandle, label: &str) -> bool {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .panels
-        .remove(label)
-        .is_some()
-}
-
-fn update_reservations(app: &AppHandle, reserved: BTreeMap<String, Reservation>) {
-    let state = app.state::<State>();
-    let ((_, visible), ai_widget_visible) = {
-        let registry = state.registry.lock().unwrap();
-        (
-            reservations(&registry.panels),
-            registry.has_visible_ai_widget(),
-        )
-    };
-    {
-        let mut current = RESERVATIONS.write().unwrap();
-        if *current != reserved {
-            *current = reserved;
-            crate::manager::window_settled();
-        }
-    }
-    if super::registry::follow_visibility(app, visible, ai_widget_visible) {
-        crate::manager::bar_changed();
-    }
-}
-
-pub(super) fn reservation(id: &str) -> Option<Reservation> {
-    RESERVATIONS.read().unwrap().get(id).copied()
-}
-
-pub(crate) fn showing_bench_progress(app: &AppHandle) -> bool {
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .showing_bench_progress()
-}
-
-pub(crate) fn publish_bench(app: &AppHandle, progress: super::bench::BenchProgress) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        let snapshots = handle
-            .state::<State>()
-            .registry
-            .lock()
-            .unwrap()
-            .set_bench(progress);
-        for (label, snapshot) in snapshots {
-            let _ = handle.emit_to(label, STATE_CHANGED, snapshot);
-        }
-    });
 }
 
 pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
@@ -1228,8 +1097,8 @@ pub(super) fn on_close_request(api: &tauri::CloseRequestApi) {
 }
 
 pub(super) fn on_close(app: &AppHandle, label: &str) {
-    if remove_panel_state(app, label) {
-        forget_detail(app, label);
+    if registry::remove_panel(app, label) {
+        registry::forget_detail(app, label);
         keyboard::remove_bar(label);
         desktop(|desktop| desktop.bars.remove(label));
         redraw(app);

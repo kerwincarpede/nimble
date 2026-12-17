@@ -76,6 +76,6 @@ pub(crate) fn report(app: &AppHandle, window: Option<&Window>) {
         registry.set_front_app(next)
     };
     for (label, snapshot) in snapshots {
-        let _ = app.emit_to(label, crate::bar::linux::STATE_CHANGED, snapshot);
+        let _ = app.emit_to(label, crate::bar::registry::STATE_CHANGED, snapshot);
     }
 }

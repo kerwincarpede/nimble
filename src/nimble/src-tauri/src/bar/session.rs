@@ -1,12 +1,12 @@
 use std::sync::OnceLock;
 
-use tauri::{AppHandle, Emitter, Manager, Window, WindowEvent};
+use tauri::{AppHandle, Manager, Window, WindowEvent};
 
 use super::bench::BenchProgress;
 use super::overview::Overview;
 use super::panels::PanelId;
 use super::window::{LAYER_SHELL, Support, UNSUPPORTED};
-use super::{Expansion, Snapshot, Workspaces, gnome, linux as layer_shell, registry, system, x11};
+use super::{Expansion, Workspaces, gnome, linux as layer_shell, registry, system, x11};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -83,17 +83,10 @@ pub(super) fn desk(app: &AppHandle) -> Option<registry::Desk> {
     }
 }
 
-pub(super) fn snapshot(app: &AppHandle, label: &str) -> Option<Snapshot> {
-    let state = app.state::<registry::State>();
-    let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
-    let panel = registry.panels.get(label)?;
-    Some(registry.snapshot(label, &panel.display))
-}
-
 pub(super) fn shutdown() {}
 
 pub(super) fn available_area(id: &str, visible: crate::tiling::Rect) -> crate::tiling::Rect {
-    x11::reservation(id).map_or(visible, |rest| super::layout::reserve(visible, &rest))
+    registry::reservation(id).map_or(visible, |rest| super::layout::reserve(visible, &rest))
 }
 
 pub(super) fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -196,7 +189,7 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
     if gnome::available() {
         return gnome::close_detail_command(app, label);
     }
-    if snapshot(app, label).is_none() {
+    if registry::snapshot(app, label).is_none() {
         return Err("This window has no Workspace bar.".into());
     }
     let handle = app.clone();
@@ -205,13 +198,6 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> Result<(), String> {
         layer_shell::close_panel(&handle, &label);
     })
     .map_err(|error| error.to_string())
-}
-
-pub(super) fn is_panel_open(app: &AppHandle, id: PanelId) -> bool {
-    app.try_state::<registry::State>().is_some_and(|state| {
-        let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
-        registry.details.is_open(id)
-    })
 }
 
 pub(super) fn pin_panel(app: &AppHandle, label: &str) -> Result<(), String> {
@@ -317,7 +303,7 @@ pub(super) fn pointer_position(_app: &AppHandle, _label: &str) -> Result<(f64, f
 
 pub(super) fn release(app: &AppHandle, label: &str) -> bool {
     let on_gnome = gnome::available();
-    let shown = (x11::available() || on_gnome) && snapshot(app, label).is_some();
+    let shown = (x11::available() || on_gnome) && registry::snapshot(app, label).is_some();
     if shown && on_gnome {
         gnome::release(app, label);
     } else if shown {
@@ -327,49 +313,17 @@ pub(super) fn release(app: &AppHandle, label: &str) -> bool {
 }
 
 pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
-    if !workspaces.managing {
-        for (label, _) in open_sessions(app, PanelId::Overview) {
+    registry::publish_workspaces(app, workspaces, |open| {
+        for (label, _) in open {
             if !release(app, &label) {
                 let _ = close_panel(app, &label);
             }
         }
-    }
-    let state = app.state::<registry::State>();
-    let changed = state
-        .registry
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .set_workspaces(workspaces);
-    let Some((_, snapshots)) = changed else {
-        return;
-    };
-    for (label, snapshot) in snapshots {
-        let _ = app.emit_to(label, x11::STATE_CHANGED, snapshot);
-    }
-}
-
-pub(crate) fn open_sessions(app: &AppHandle, id: PanelId) -> Vec<(String, u64)> {
-    app.try_state::<registry::State>()
-        .map(|state| {
-            let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
-            registry.details.sessions(id)
-        })
-        .unwrap_or_default()
+    });
 }
 
 pub(crate) fn publish_overview(app: &AppHandle, sessions: Vec<(String, u64)>, overview: Overview) {
-    for (label, session) in sessions {
-        let changed = app
-            .state::<registry::State>()
-            .registry
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .details
-            .update(&label, session, &overview);
-        if changed {
-            x11::emit_snapshot(app, &label);
-        }
-    }
+    registry::publish_overview(app, sessions, overview);
 }
 
 pub(crate) fn announce_layout(change: crate::tiling::LayoutChange) {
@@ -384,12 +338,13 @@ pub(crate) fn announce_layout(change: crate::tiling::LayoutChange) {
 }
 
 pub(crate) fn showing_bench_progress(app: &AppHandle) -> bool {
-    (x11::available() || gnome::available()) && x11::showing_bench_progress(app)
+    (x11::available() || gnome::available()) && registry::showing_bench_progress(app)
 }
 
 pub(crate) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
     if x11::available() || gnome::available() {
-        x11::publish_bench(app, progress);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || registry::publish_bench(&handle, progress));
     }
 }
 
@@ -407,11 +362,11 @@ pub(crate) fn probe_state(app: &AppHandle) -> serde_json::Value {
 #[cfg(feature = "desktop-tests")]
 pub(crate) fn probe_open_panel(app: &AppHandle, id: PanelId) -> Result<(), String> {
     if x11::available() {
-        let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+        let label = registry::primary_label(app).ok_or("No visible Workspace bar is open.")?;
         return x11::open_detail(app, &label, id, false);
     }
     if gnome::available() {
-        let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+        let label = registry::primary_label(app).ok_or("No visible Workspace bar is open.")?;
         return gnome::open_detail(app, &label, id, false);
     }
     let (reply, received) = std::sync::mpsc::channel();
@@ -428,11 +383,11 @@ pub(crate) fn probe_open_panel(app: &AppHandle, id: PanelId) -> Result<(), Strin
 #[cfg(feature = "desktop-tests")]
 pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
     if x11::available() {
-        let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+        let label = registry::primary_label(app).ok_or("No visible Workspace bar is open.")?;
         return x11::close_detail_command(app, &label);
     }
     if gnome::available() {
-        let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+        let label = registry::primary_label(app).ok_or("No visible Workspace bar is open.")?;
         return gnome::close_detail_command(app, &label);
     }
     let handle = app.clone();
@@ -442,7 +397,7 @@ pub(crate) fn probe_close_panel(app: &AppHandle) -> Result<(), String> {
 
 #[cfg(feature = "desktop-tests")]
 pub(crate) fn probe_expand(app: &AppHandle, expanded: bool) -> Result<(), String> {
-    let label = x11::primary_label(app).ok_or("No visible Workspace bar is open.")?;
+    let label = registry::primary_label(app).ok_or("No visible Workspace bar is open.")?;
     expand(app, &label, Expansion::Bench, expanded)
 }
 
