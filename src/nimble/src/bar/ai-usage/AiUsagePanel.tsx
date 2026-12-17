@@ -30,7 +30,7 @@ function LimitRow({ limit, index }: { limit: AiLimit; index: number }) {
     <li className="bar-ai-limit" data-tone={limit.tone} data-behind={limit.behind ? true : undefined}>
       <span className="bar-ai-limit-name" title={name}>{main}{window && <em>{window}</em>}</span>
       <div className="bar-ai-meter" role="img" aria-label={label}>
-        <span className="bar-ai-fill" style={{ inlineSize: `${limit.remaining}%`, "--i": index } as CSSProperties} />
+        <span className="bar-ai-fill" style={{ inlineSize: `${limit.remaining}%`, "--i": index, "--v": limit.remaining } as CSSProperties} />
         {limit.pace !== null && <span className="bar-ai-pace" data-testid="pace" style={{ insetInlineStart: `${limit.pace}%` }} />}
       </div>
       <strong>{limit.remaining}%</strong>
@@ -168,7 +168,7 @@ export function AiUsagePanel() {
           </span>
           <strong className="bar-ai-hero-value">{closest.limit.remaining}%<small> left</small></strong>
           <span className="bar-ai-meter" aria-hidden="true">
-            <span className="bar-ai-fill" style={{ inlineSize: `${closest.limit.remaining}%` }} />
+            <span className="bar-ai-fill" style={{ inlineSize: `${closest.limit.remaining}%`, "--v": closest.limit.remaining } as CSSProperties} />
             {closest.limit.pace !== null && <span className="bar-ai-pace" style={{ insetInlineStart: `${closest.limit.pace}%` }} />}
           </span>
           {pace?.behind

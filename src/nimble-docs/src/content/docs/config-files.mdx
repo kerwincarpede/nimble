@@ -202,7 +202,7 @@ id = "ember"
 palettes = { ember = "Garnet", monolith = "Lagoon" }
 ```
 
-- `id` is `"monolith"`, `"ember"`, `"halo"`, `"capsule"` or the ID of your own [theme file](#theme-files). Without it, or when the file is gone, Nimble uses Monolith.
+- `id` is `"monolith"`, `"ember"`, `"halo"`, `"capsule"`, `"overdrive"` or the ID of your own [theme file](#theme-files). Without it, or when the file is gone, Nimble uses Monolith.
 - `palettes` takes the [names on the **Themes** page](/nimble/themes/#choose-its-colours). Leave a theme out, or give it `""`, for its original colours. A theme file that sets `skin` can use the palettes of the theme it draws, under the file's own ID.
 
 ## Window focus
@@ -216,7 +216,7 @@ width = 3
 color = "theme"
 ```
 
-Monolith, Ember, Halo and Dynamic Capsule start with `color = "theme"`, at 90, 55, 60 and 80 `opacity`. A theme file starts with the style of the theme in its `skin`, or with `color = "accent"` and 100 `opacity` without one. [Config reference](/nimble/config-reference/#window-focus) lists every key.
+Monolith, Ember, Halo, Dynamic Capsule and Overdrive start with `color = "theme"`, at 90, 55, 60, 80 and 70 `opacity`. A theme file starts with the style of the theme in its `skin`, or with `color = "accent"` and 100 `opacity` without one. [Config reference](/nimble/config-reference/#window-focus) lists every key.
 
 `color = "theme"` is the accent of the theme's palette, light or dark to match your system. An `accent` under [`[settings.bar.theme.dark]` or `[settings.bar.theme.light]`](#bar-colours-and-window-focus) replaces it.
 
@@ -224,7 +224,7 @@ Whether the mark shows at all, and when, is under `[settings.highlight]` and app
 
 ## Bar colours and window focus
 
-In `settings.toml`, set colours for Monolith, Ember, Halo, Dynamic Capsule and any theme file that draws one of them. Each colour replaces the same one in the theme and its palette. Use six hex digits after `#`.
+In `settings.toml`, set colours for Monolith, Ember, Halo, Dynamic Capsule, Overdrive and any theme file that draws one of them. Each colour replaces the same one in the theme and its palette. Use six hex digits after `#`.
 
 ```toml
 [settings.bar.theme.dark]
@@ -242,7 +242,7 @@ panel = "#fff5ee"
 
 `accent` also colours the mark on the focused window, unless you gave it a **Colour** other than **Theme**. Remove it from either table to use the palette's accent in that appearance.
 
-The selected Workspace, charts and meters use the accent. Nimble chooses black or white text over it. Set `onAccent`, `chart` or `meter` to choose your own. Halo blends `accent` into `accent2` along its pill and rim; Dynamic Capsule draws its bottom rim line in `accent2`; under Monolith and Ember, `accent2` follows `accent`. You can also set `ink`, `inkMuted`, `line`, `track`, `fill`, `pace`, `ok`, `warn` and `bad`.
+The selected Workspace, charts and meters use the accent. Nimble chooses black or white text over it. Set `onAccent`, `chart` or `meter` to choose your own. Halo blends `accent` into `accent2` along its pill and rim; Dynamic Capsule draws its bottom rim line in `accent2`; under the other themes, `accent2` follows `accent`. You can also set `ink`, `inkMuted`, `line`, `track`, `fill`, `pace`, `ok`, `warn` and `bad`.
 
 <span id="bar-presets"></span>
 
@@ -292,8 +292,8 @@ effects = "slide"
 | `tint` | Glass tint, 0 to 100 |
 | `dividers` | `true` for hairlines between readings |
 | `intro` | `false` to show the bar without its opening motion |
-| `effects` | The motion: `"nimble"`, `"quiet"` (Strip), `"rise"` (Card), `"spread"` (Islands), `"morph"` (Pill) or `"slide"` (Rail) |
-| `skin` | Draws a shipped theme's colours, type and segments over the file's bars: `"monolith"`, `"ember"`, `"halo"` or `"capsule"`. Each follows the system's light or dark appearance, and `"halo"` draws each reading as an icon. Leave it out, or give a value Nimble doesn't know, for the look alone. |
+| `effects` | The motion: `"nimble"`, `"quiet"` (Strip), `"rise"` (Card), `"spread"` (Islands), `"morph"` (Pill), `"slide"` (Rail) or `"snap"` (Overdrive) |
+| `skin` | Draws a shipped theme's colours, type and segments over the file's bars: `"monolith"`, `"ember"`, `"halo"`, `"capsule"` or `"overdrive"`. Each follows the system's light or dark appearance, `"halo"` draws each reading as an icon, and `"overdrive"` adds a segmented meter to CPU, memory and AI usage. Leave it out, or give a value Nimble doesn't know, for the look alone. |
 | `wallpaper` | The theme wallpaper the file was made for, such as `"ember-dusk"` |
 | `panelR`, `panelBlur` | The panels' corner radius and blur, in hundredths: `panelBlur = 2800` is 28 pt. `0` keeps the theme's blur |
 | `[style.dark]`, `[style.light]` | Colours that replace the theme's dark or light palette: `surface`, `segment`, `segmentHigh`, `ink`, `inkMuted`, `accent`, `accent2`, `onAccent`, `ok`, `warn`, `bad`, `panel`, `line`, `track`, `fill`, `chart`, `meter` and `pace`, each a hex colour or an `rgb()`, `hsl()`, `oklch()` or `oklab()` value. Nimble ignores other names and values. |

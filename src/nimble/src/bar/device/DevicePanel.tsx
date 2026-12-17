@@ -113,7 +113,7 @@ function BatteryDetails() {
     {
       name: "Maximum capacity",
       value: capacity == null ? null : `${capacity}%`,
-      extra: capacity == null ? null : <span className="bar-device-mini" aria-hidden="true"><i style={{ width: `${capacity}%` }} /></span>,
+      extra: capacity == null ? null : <span className="bar-device-mini" aria-hidden="true"><i style={{ width: `${capacity}%`, "--v": capacity } as CSSProperties} /></span>,
     },
     { name: "Cycle count", value: health?.cycleCount == null ? null : health.cycleCount.toLocaleString() },
     {
@@ -158,7 +158,7 @@ export function BatteryPanel() {
           <strong>{battery.percent}<small className="bar-device-unit">%</small></strong>
           <span>{batteryStatus(battery, platform)}</span>
         </div>
-        <div className="bar-device-gauge" aria-hidden="true"><i style={{ width: `${battery.percent}%` }} /></div>
+        <div className="bar-device-gauge" aria-hidden="true"><i style={{ width: `${battery.percent}%`, "--v": battery.percent } as CSSProperties} /></div>
       </section> : <p className="bar-device-card-note">No battery</p>}
       {battery && <BatteryHistory />}
       {battery && <BatteryDetails />}

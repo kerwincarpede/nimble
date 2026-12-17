@@ -146,6 +146,14 @@ it.each([
     effects: "morph", axis: "x", to: { left: 37, top: 40 },
     call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.34, 1.45, .64, 1)", pseudoElement: "::after" }],
   },
+  {
+    effects: "snap", axis: "x", to: { left: 37, top: 40 },
+    call: [[{ translate: "-30px 0" }, { translate: "0 0" }], { duration: 165, easing: "cubic-bezier(.2, .8, .2, 1)", pseudoElement: "::before" }],
+  },
+  {
+    effects: "snap", axis: "y", to: { left: 7, top: 70 },
+    call: [[{ translate: "0 -30px" }, { translate: "0 0" }], { duration: 165, easing: "cubic-bezier(.2, .8, .2, 1)", pseudoElement: "::before" }],
+  },
 ] as const)("moves the $effects marker its own way, in under 300 ms, and not at all under Reduce motion", ({ effects, axis, to, call }) => {
   const { root, moveTo } = railWithMarker();
   const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, true, axis, effects), { initialProps: { current: "Code" } });

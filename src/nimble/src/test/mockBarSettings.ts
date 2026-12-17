@@ -76,6 +76,17 @@ const STYLES: Record<string, FakeStyle> = {
     across: { length: "fit", thickness: 34, margin: 8, radius: 17, finish: "plain" },
     down: { length: "fit", thickness: 46, margin: 8, radius: 23, finish: "plain" },
   },
+  overdrive: {
+    summary: shipped({
+      id: "overdrive", name: "Overdrive", blurb: "Slanted wedge and meters",
+      positions: ["top", "bottom", "left", "right", "outer"], defaultPosition: "top", defaultCapsules: THEME_CAPSULES, zones: ZONES,
+    }),
+    zone: (id) => id === "workspaces" || id === "ai" ? "start" : id === "frontApp" ? "centre" : "end",
+    focus: { ...FRAME, opacity: 70 },
+    look: { skin: "overdrive", theme: "black", tint: 100, cur: "pill", curFill: "accent", effects: "snap", dividers: false },
+    across: { length: "full", thickness: 30, margin: 1, radius: 0, finish: "plain" },
+    down: { length: "full", thickness: 46, margin: 1, radius: 0, finish: "plain" },
+  },
 };
 
 export interface FakeDisplay {

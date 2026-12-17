@@ -5,6 +5,7 @@ import { AiDisplayContext, AiSummaryContext, AiUsagePanelContext, useAiUsage } f
 import { ProviderMark } from "./ProviderMark";
 import { RingGlyph } from "../glyphs/Glyphs";
 import { ringLook } from "../glyphs/glyphState";
+import { SegmentMeter } from "../system/SegmentMeter";
 import "./ai-usage.css";
 
 const RADIUS = 6;
@@ -60,12 +61,13 @@ function lowestAccount(balances: AiBalance[]): AiBalance | null {
   return balances.reduce<AiBalance | null>((low, balance) => balance.percent !== null && (low === null || balance.percent < (low.percent ?? 101)) ? balance : low, null);
 }
 
-function ProviderBalances({ balances, providers, expanded, most, glyph, checking, onClick }: {
+function ProviderBalances({ balances, providers, expanded, most, glyph, segments, checking, onClick }: {
   balances: AiBalance[];
   providers: AiProvider[];
   expanded: boolean;
   most: number;
   glyph: boolean;
+  segments: boolean;
   checking: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
@@ -84,9 +86,9 @@ function ProviderBalances({ balances, providers, expanded, most, glyph, checking
   return (
     <button type="button" className="bar-slot bar-ai-reading bar-ai-providers" aria-label={description}
       title={more > 0 || glyph ? description.replace(/^AI usage: /, "").split("; ").join("\n") : undefined}
-      data-glyph={glyph || undefined} aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={onClick}>
+      data-glyph={(glyph && !segments) || undefined} aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={onClick}>
       {shown.map((balance) => {
-        if (glyph) {
+        if (glyph && !segments) {
           const look = ringLook(balance.percent, states.get(balance.id)!, checking, paces.get(balance.id)?.limit.pace ?? null);
           return (
             <span key={balance.id} className="bar-ai-provider-balance" data-provider={balance.provider ?? balance.id} data-account={balance.id}
@@ -101,7 +103,7 @@ function ProviderBalances({ balances, providers, expanded, most, glyph, checking
           <span key={balance.id} className="bar-ai-provider-balance" data-provider={balance.provider ?? balance.id} data-account={balance.id}
             data-state={states.get(balance.id)} data-tone={balance.tone} data-behind={behind || undefined}>
             <span className="bar-ai-emblem">
-              {rings && balance.percent !== null && (
+              {rings && !segments && balance.percent !== null && (
                 <svg className="bar-ai-ring" viewBox="0 0 24 24" aria-hidden="true">
                   <circle className="bar-ai-track" cx="12" cy="12" r="10.5" />
                   <circle className="bar-ai-arc" cx="12" cy="12" r="10.5" pathLength="100"
@@ -110,7 +112,8 @@ function ProviderBalances({ balances, providers, expanded, most, glyph, checking
               )}
               <ProviderMark id={balance.provider ?? balance.id} name={balance.name} />
             </span>
-            <span className="bar-ai-value" aria-hidden="true">{balance.percent === null ? "—" : `${balance.percent}%`}</span>
+            {segments && <SegmentMeter percent={balance.percent} level={balance.tone} />}
+            {!glyph && <span className="bar-ai-value" aria-hidden="true">{balance.percent === null ? "—" : `${balance.percent}%`}</span>}
           </span>
         );
       })}
@@ -119,11 +122,12 @@ function ProviderBalances({ balances, providers, expanded, most, glyph, checking
   );
 }
 
-export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = Infinity, glyph = false, onClick }: {
+export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = Infinity, glyph = false, segments = false, onClick }: {
   expanded: boolean;
   /** How many accounts By provider shows before a +N cue; every one by default. */
   most?: number;
   glyph?: boolean;
+  segments?: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
 }) {
   const summary = useContext(AiSummaryContext);
@@ -133,7 +137,7 @@ export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = Infi
   const checking = usage?.refresh.running === true;
   if (display !== "lowest" && summary && summary.balances.length > 0) {
     return <ProviderBalances balances={summary.balances} providers={providers} expanded={expanded} most={most}
-      glyph={glyph} checking={checking} onClick={onClick} />;
+      glyph={glyph} segments={segments} checking={checking} onClick={onClick} />;
   }
   const percent = summary?.percent ?? null;
   const lowest = percent === null ? null : lowestAccount(summary?.balances ?? []);
@@ -142,7 +146,7 @@ export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = Infi
   const state = accountState(provider, percent, Boolean(summary?.stale));
   const name = lowest?.name ?? summary?.provider ?? null;
   const description = summary ? summaryText(summary) + behindText(pace) + stateWords(state, glyph && checking) : "AI usage: no reading";
-  if (glyph) {
+  if (glyph && !segments) {
     const look = ringLook(percent, state, checking, pace?.limit.pace ?? null);
     return (
       <button type="button" className="bar-slot bar-ai-reading" aria-label={`${description}, lowest balance`} title={description}
@@ -156,10 +160,10 @@ export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = Infi
   }
   const angle = pace?.limit.pace == null ? null : (pace.limit.pace / 100) * 2 * Math.PI;
   return (
-    <button type="button" className="bar-slot bar-ai-reading" aria-label={description}
+    <button type="button" className="bar-slot bar-ai-reading" aria-label={description} title={glyph ? description : undefined}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger
       data-state={state} data-tone={summary?.tone ?? "ok"} data-behind={pace?.behind ? true : undefined} onClick={onClick}>
-      <svg className="bar-ai-ring" viewBox="0 0 16 16" aria-hidden="true">
+      {segments ? <SegmentMeter percent={percent} level={summary?.tone} /> : <svg className="bar-ai-ring" viewBox="0 0 16 16" aria-hidden="true">
         <circle className="bar-ai-track" cx="8" cy="8" r={RADIUS} />
         {percent !== null && (
           <circle className="bar-ai-arc" cx="8" cy="8" r={RADIUS}
@@ -168,10 +172,10 @@ export const AiUsageWidget = memo(function AiUsageWidget({ expanded, most = Infi
         {angle !== null && pace?.behind && (
           <circle className="bar-ai-pip" cx={8 + RADIUS * Math.cos(angle)} cy={8 + RADIUS * Math.sin(angle)} r="1.6" />
         )}
-      </svg>
+      </svg>}
       {name && percent !== null && <span className="bar-ai-name" aria-hidden="true">{shortAccountName(name)}</span>}
-      <span className="bar-ai-value" aria-hidden="true">{pace?.behind ? <Behind /> : null}{percent === null ? "AI —" : `${percent}%`}</span>
-      {pace && <Hint limit={pace.limit} />}
+      {(!glyph || percent === null) && <span className="bar-ai-value" aria-hidden="true">{pace?.behind ? <Behind /> : null}{percent === null ? "AI —" : `${percent}%`}</span>}
+      {!glyph && pace && <Hint limit={pace.limit} />}
     </button>
   );
 });

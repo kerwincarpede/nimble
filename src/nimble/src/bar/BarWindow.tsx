@@ -30,6 +30,7 @@ import "./bar.css";
 import "./themes/themes.css";
 import "./themes/theme-panels.css";
 import "./themes/capsule.css";
+import "./themes/overdrive.css";
 import "./motion.css";
 import "./effects/nimble.css";
 import "./effects/quiet.css";
@@ -37,6 +38,7 @@ import "./effects/slide.css";
 import "./effects/rise.css";
 import "./effects/spread.css";
 import "./effects/morph.css";
+import "./effects/snap.css";
 
 const loadPanelHost = () => import("./panels/PanelHost");
 const PanelHost = lazy(loadPanelHost);

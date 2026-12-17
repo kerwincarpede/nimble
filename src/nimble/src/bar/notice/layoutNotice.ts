@@ -16,6 +16,10 @@ export function noticeTiming(speed: number): { open: number; close: number } {
   return { open: Math.round(OPEN_MS * speed), close: Math.round(CLOSE_MS * speed) };
 }
 
+export function noticeMiddle(middle: number, width: number, room: number): number {
+  return width >= room ? room / 2 : Math.max(width / 2, Math.min(room - width / 2, middle));
+}
+
 type Box = readonly [x: number, y: number, width: number, height: number];
 
 export const MINI = { width: 32, height: 21 } as const;
@@ -69,7 +73,7 @@ export function noticeShape(style: LayoutNoticeStyle, need: number, space: Notic
     };
   }
   const body = BODY_HEIGHT[style];
-  const round = CORNER[style];
+  const round = corner === 0 ? 0 : CORNER[style];
   if (centre && black && need + 2 * (HANG_FLARE + corner) <= centre.width) {
     return {
       join: "hang", top: edge, width: need, height: body, corner: round, flare: flare ? HANG_FLARE : 0, bodyTop: 0,

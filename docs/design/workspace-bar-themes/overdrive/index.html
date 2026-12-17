@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en-GB" data-scheme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Overdrive bar theme</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700;800&family=Geist:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="overdrive.css">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="wrap">
+    <h1>Overdrive</h1>
+    <p>One solid band, one accent wedge and segmented meters that keep load in view. For people watching a long build.</p>
+  </div>
+</header>
+<div class="toolbar" id="toolbar">
+  <div class="wrap">
+    <nav aria-label="Sections"><a href="#live">Live</a><a href="#edges">Edges</a><a href="#panels">Panels</a><a href="#states">States</a><a href="#palettes">Palettes</a><a href="#wallpapers">Wallpapers</a><a href="#spec">Spec</a></nav>
+    <div class="pickers">
+      <label class="pick">Palette <select id="palette"></select></label>
+      <div class="seg" id="scheme" role="group" aria-label="Appearance"><button type="button" data-value="dark">Dark</button><button type="button" data-value="light">Light</button></div>
+    </div>
+  </div>
+</div>
+<main id="overdrive" class="wrap">
+  <section id="live">
+    <h2>Live desktop</h2>
+    <p class="note">Tap a reading to open its panel. Tap a Workspace to switch, or the current one for the Overview. Press Esc to close.</p>
+    <div class="controls">
+      <div class="seg" id="display" role="group" aria-label="Display"><button type="button" data-value="external">External</button><button type="button" data-value="notch">Notched MacBook</button></div>
+      <div class="seg" id="edge" role="group" aria-label="Edge"><button type="button" data-value="top">Top</button><button type="button" data-value="bottom">Bottom</button><button type="button" data-value="left">Left</button><button type="button" data-value="right">Right</button></div>
+      <div class="seg" id="wallpaper" role="group" aria-label="Wallpaper"><button type="button" data-value="overpass">Overpass</button><button type="button" data-value="flats">Salt flats</button></div>
+    </div>
+    <div class="stage-frame" id="stage-frame" tabindex="0" role="region" aria-label="Live desktop"><div class="stage-size"><div class="stage od" id="stage"></div></div></div>
+  </section>
+  <section id="edges"><h2>Every edge, at real size</h2><div id="edge-list"></div></section>
+  <section id="panels"><h2>Panels</h2><p class="note">Each at real size. The accent edge is always on the side away from the bar.</p><div class="panel-grid" id="panel-list"></div></section>
+  <section id="states"><h2>States</h2><h3>In the bar</h3><div class="state-grid" id="state-list"></div><h3>In the panels</h3><div class="panel-grid" id="panel-state-list"></div><h3>Bench progress</h3><div class="scene-grid" id="bench-list"></div><h3>Layout notice</h3><div class="scene-grid" id="notice-list"></div></section>
+  <section id="palettes"><h2>Palettes</h2><p class="note">Six palettes, each with a dark and a light side. Every ratio below is measured on the page from the same values the app uses.</p><div class="palette-grid" id="palette-list"></div></section>
+  <section id="wallpapers"><h2>Wallpapers</h2><div class="wall-grid" id="wall-list"></div></section>
+  <section id="spec"><h2>Spec</h2><div class="spec" id="spec-list"></div></section>
+</main>
+<script src="palettes.js"></script>
+<script src="frames.js"></script>
+<script src="wallpapers.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

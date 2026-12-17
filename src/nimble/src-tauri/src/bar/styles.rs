@@ -264,6 +264,30 @@ fn capsule_look() -> Preset {
     }
 }
 
+/// Overdrive: a solid band read at a glance, the current Workspace a slanted
+/// amber wedge and every load a row of segments (`codex-strip-riced`).
+fn overdrive_look() -> Preset {
+    Preset {
+        theme: "black".into(),
+        tint: 100,
+        ptint: 100,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: 0,
+        slot: h(36),
+        slot_h: h(30),
+        slot_r: h(2),
+        size: h(12),
+        weight: h(500),
+        panel_r: 0,
+        bounce: 0,
+        dividers: false,
+        effects: "snap".into(),
+        skin: "overdrive".into(),
+        ..Preset::default()
+    }
+}
+
 const fn h(whole: i32) -> i32 {
     whole * 100
 }
@@ -322,6 +346,18 @@ fn capsule_template(position: Edge) -> Bar {
     }
 }
 
+fn overdrive_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Full,
+        thickness: if side(position) { 46 } else { 30 },
+        margin: 1,
+        radius: 0,
+        middle_before_camera: true,
+        ..Bar::default()
+    }
+}
+
 const HOMES: [(&str, Zone); 12] = [
     ("frontApp", Zone::Start),
     ("workspaces", Zone::Centre),
@@ -335,6 +371,12 @@ const HOMES: [(&str, Zone); 12] = [
     ("battery", Zone::End),
     ("volume", Zone::End),
     ("clock", Zone::End),
+];
+
+const OVERDRIVE_HOMES: [(&str, Zone); 3] = [
+    ("workspaces", Zone::Start),
+    ("ai", Zone::Start),
+    ("frontApp", Zone::Centre),
 ];
 
 fn home_in(homes: &[(&str, Zone)], capsule: &str) -> Zone {
@@ -382,7 +424,7 @@ const DEFAULT_CAPSULES: [&str; 7] = [
     "clock",
 ];
 
-static SHIPPED: [Style; 4] = [
+static SHIPPED: [Style; 5] = [
     Style {
         id: DEFAULT,
         name: "Monolith",
@@ -447,6 +489,22 @@ static SHIPPED: [Style; 4] = [
         look: capsule_look,
         template: capsule_template,
     },
+    Style {
+        id: "overdrive",
+        name: "Overdrive",
+        blurb: "Slanted wedge and meters",
+        positions: &EVERY_EDGE,
+        default_position: Edge::Top,
+        default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &OVERDRIVE_HOMES,
+        around_notch: &[],
+        workspace_tab: false,
+        accent: ("#ffb242", "#bd6000"),
+        focus: FocusStyle::themed(70),
+        look: overdrive_look,
+        template: overdrive_template,
+    },
 ];
 
 pub fn shipped() -> &'static [Style] {
@@ -459,6 +517,7 @@ pub fn get(id: &str) -> Option<&'static Style> {
         "ember" => Some(&SHIPPED[1]),
         "halo" => Some(&SHIPPED[2]),
         "capsule" => Some(&SHIPPED[3]),
+        "overdrive" => Some(&SHIPPED[4]),
         _ => None,
     }
 }
@@ -573,9 +632,9 @@ mod tests {
     }
 
     #[test]
-    fn monolith_ember_and_halo_ship_and_monolith_is_the_default() {
+    fn five_themes_ship_and_monolith_is_the_default() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
-        assert_eq!(ids, ["monolith", "ember", "halo", "capsule"]);
+        assert_eq!(ids, ["monolith", "ember", "halo", "capsule", "overdrive"]);
         assert_eq!(default_style().id, "monolith");
         for style in shipped() {
             assert!(style.offers(style.default_position), "{}", style.id);
@@ -636,6 +695,7 @@ mod tests {
         assert_eq!(retired().count(), 16);
         assert!(is_reserved("monolith") && is_reserved("ember") && is_reserved("halo"));
         assert!(is_reserved("capsule"));
+        assert!(is_reserved("overdrive"));
         assert!(alias("halo").is_none());
         assert!(alias("monolith").is_none());
         assert!(alias("studio").is_none());
@@ -649,6 +709,7 @@ mod tests {
             ("ember", (28, 1, 0), (44, 1, 0)),
             ("halo", (34, 8, 17), (44, 8, 14)),
             ("capsule", (34, 8, 17), (46, 8, 23)),
+            ("overdrive", (30, 1, 0), (46, 1, 0)),
         ] {
             let style = get(id).unwrap();
             assert_eq!(style.look().skin, id, "{id} draws its own theme");
@@ -794,6 +855,26 @@ mod tests {
         assert_eq!(bar.start, ["frontApp", "ai"]);
         assert_eq!(bar.centre, ["workspaces"]);
         assert!(!capsule.shows_by_default("ai"), "AI usage is opt-in");
+    }
+
+    #[test]
+    fn overdrive_is_a_solid_band_with_the_workspaces_first_and_the_app_in_the_middle() {
+        let overdrive = get("overdrive").unwrap();
+        for position in EVERY_EDGE {
+            let bar = overdrive.bar(position, &all());
+            assert_eq!(
+                (bar.length, bar.finish),
+                (Length::Full, Finish::Plain),
+                "{position:?}"
+            );
+            assert_eq!(bar.start, ["workspaces", "ai"], "{position:?}");
+            assert_eq!(bar.centre, ["frontApp"], "{position:?}");
+            assert_eq!(bar.end.last().map(String::as_str), Some("clock"));
+        }
+        let look = overdrive.look();
+        assert_eq!(look.cur_fill, "accent");
+        assert_eq!(look.bounce, 0, "the wedge snaps without overshoot");
+        assert!(super::super::preset::EFFECTS.contains(&look.effects.as_str()));
     }
 
     #[test]
