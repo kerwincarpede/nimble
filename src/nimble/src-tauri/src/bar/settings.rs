@@ -1993,7 +1993,7 @@ mod tests {
         let focus = status["focus"].as_object().unwrap();
         assert_eq!(
             focus.keys().collect::<Vec<_>>(),
-            ["ember", "halo", "monolith"]
+            ["capsule", "ember", "halo", "monolith"]
         );
         assert_eq!(focus["ember"]["defaults"]["opacity"], 55);
         assert_eq!(focus["ember"]["overrides"], json!({ "opacity": 40 }));
@@ -2036,7 +2036,7 @@ mod tests {
         };
         let all = preset_summaries(&catalogue, false);
         let ids: Vec<_> = all.iter().map(|summary| summary.id.as_str()).collect();
-        assert_eq!(ids, ["monolith", "ember", "halo", "studio"]);
+        assert_eq!(ids, ["monolith", "ember", "halo", "capsule", "studio"]);
         let value = serde_json::to_value(&all[0]).unwrap();
         assert_eq!(value["name"], "Monolith");
         assert_eq!(
@@ -2059,7 +2059,12 @@ mod tests {
             (halo["name"].as_str(), halo["source"].as_str()),
             (Some("Halo"), Some("shipped"))
         );
-        let studio = serde_json::to_value(&all[3]).unwrap();
+        let capsule = serde_json::to_value(&all[3]).unwrap();
+        assert_eq!(
+            (capsule["name"].as_str(), capsule["source"].as_str()),
+            (Some("Dynamic Capsule"), Some("shipped"))
+        );
+        let studio = serde_json::to_value(&all[4]).unwrap();
         assert_eq!(studio["source"], "file");
         assert_eq!(studio["fixedPosition"], true);
         assert_eq!(studio["positions"], json!(["left"]));
@@ -2073,7 +2078,7 @@ mod tests {
         let gnome = preset_summaries(&catalogue, true);
         assert!(gnome[0].placeable["top"].ok);
         assert!(!gnome[0].placeable["left"].ok);
-        assert!(gnome[3].placeable["left"].reason.is_some());
+        assert!(gnome[4].placeable["left"].reason.is_some());
     }
 
     #[test]
@@ -2117,8 +2122,8 @@ mod tests {
             .iter()
             .map(|theme| theme["id"].clone())
             .collect();
-        assert_eq!(themes, ["monolith", "ember", "halo"]);
-        assert_eq!(status["focus"].as_object().unwrap().len(), 3);
+        assert_eq!(themes, ["monolith", "ember", "halo", "capsule"]);
+        assert_eq!(status["focus"].as_object().unwrap().len(), 4);
     }
 
     #[test]

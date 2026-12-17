@@ -238,6 +238,32 @@ fn halo_look() -> Preset {
     }
 }
 
+/// Dynamic Capsule: one centred crystal pill with a double rim, the
+/// Workspaces in a recessed well, the current one a glowing disc
+/// (`gemini-dynamic-capsule`).
+fn capsule_look() -> Preset {
+    Preset {
+        theme: "glass".into(),
+        tint: 92,
+        ptint: 95,
+        blur: h(36),
+        sat: 170,
+        cur: "pill".into(),
+        cur_fill: "accent".into(),
+        cap_r: h(17),
+        slot: h(26),
+        slot_h: h(22),
+        slot_r: h(11),
+        size: h(13),
+        weight: h(500),
+        panel_r: h(18),
+        dividers: false,
+        effects: "morph".into(),
+        skin: "capsule".into(),
+        ..Preset::default()
+    }
+}
+
 const fn h(whole: i32) -> i32 {
     whole * 100
 }
@@ -278,6 +304,20 @@ fn halo_template(position: Edge) -> Bar {
         margin: 8,
         radius: if side(position) { 14 } else { 17 },
         hugs_camera: true,
+        ..Bar::default()
+    }
+}
+
+fn capsule_template(position: Edge) -> Bar {
+    Bar {
+        edge: position,
+        length: Length::Fit,
+        align: Align::Centre,
+        thickness: if side(position) { 46 } else { 34 },
+        margin: 8,
+        radius: if side(position) { 23 } else { 17 },
+        hugs_camera: true,
+        below_camera: 6,
         ..Bar::default()
     }
 }
@@ -342,7 +382,7 @@ const DEFAULT_CAPSULES: [&str; 7] = [
     "clock",
 ];
 
-static SHIPPED: [Style; 3] = [
+static SHIPPED: [Style; 4] = [
     Style {
         id: DEFAULT,
         name: "Monolith",
@@ -391,6 +431,22 @@ static SHIPPED: [Style; 3] = [
         look: halo_look,
         template: halo_template,
     },
+    Style {
+        id: "capsule",
+        name: "Dynamic Capsule",
+        blurb: "One crystal pill in the middle",
+        positions: &EVERY_EDGE,
+        default_position: Edge::Top,
+        default_capsules: &DEFAULT_CAPSULES,
+        zones: &ZONES,
+        homes: &HOMES,
+        around_notch: &["workspaces"],
+        workspace_tab: false,
+        accent: ("#8297ff", "#485fdf"),
+        focus: FocusStyle::themed(80),
+        look: capsule_look,
+        template: capsule_template,
+    },
 ];
 
 pub fn shipped() -> &'static [Style] {
@@ -402,6 +458,7 @@ pub fn get(id: &str) -> Option<&'static Style> {
         "monolith" => Some(&SHIPPED[0]),
         "ember" => Some(&SHIPPED[1]),
         "halo" => Some(&SHIPPED[2]),
+        "capsule" => Some(&SHIPPED[3]),
         _ => None,
     }
 }
@@ -518,7 +575,7 @@ mod tests {
     #[test]
     fn monolith_ember_and_halo_ship_and_monolith_is_the_default() {
         let ids: Vec<_> = shipped().iter().map(|style| style.id).collect();
-        assert_eq!(ids, ["monolith", "ember", "halo"]);
+        assert_eq!(ids, ["monolith", "ember", "halo", "capsule"]);
         assert_eq!(default_style().id, "monolith");
         for style in shipped() {
             assert!(style.offers(style.default_position), "{}", style.id);
@@ -578,6 +635,7 @@ mod tests {
         }
         assert_eq!(retired().count(), 16);
         assert!(is_reserved("monolith") && is_reserved("ember") && is_reserved("halo"));
+        assert!(is_reserved("capsule"));
         assert!(alias("halo").is_none());
         assert!(alias("monolith").is_none());
         assert!(alias("studio").is_none());
@@ -590,6 +648,7 @@ mod tests {
             ("monolith", (30, 4, 9), (48, 8, 10)),
             ("ember", (28, 1, 0), (44, 1, 0)),
             ("halo", (34, 8, 17), (44, 8, 14)),
+            ("capsule", (34, 8, 17), (46, 8, 23)),
         ] {
             let style = get(id).unwrap();
             assert_eq!(style.look().skin, id, "{id} draws its own theme");
@@ -693,6 +752,48 @@ mod tests {
             ]
         );
         assert!(!halo.shows_by_default("ai"), "AI usage is opt-in");
+    }
+
+    #[test]
+    fn dynamic_capsule_is_one_centred_crystal_pill_that_wraps_the_camera() {
+        let capsule = get("capsule").unwrap();
+        assert_eq!(capsule.name, "Dynamic Capsule");
+        assert_eq!(capsule.positions, EVERY_EDGE);
+        assert!(
+            !capsule.workspace_tab,
+            "other edges leave the notch to the menu bar"
+        );
+        for position in EVERY_EDGE {
+            let bar = capsule.template(position);
+            assert_eq!(
+                (bar.length, bar.align),
+                (Length::Fit, Align::Centre),
+                "{position:?}"
+            );
+            assert!(bar.hugs_camera, "{position:?}");
+            assert_eq!(
+                bar.below_camera, 6,
+                "{position:?}: the ears wrap the camera"
+            );
+            assert_eq!(bar.radius * 2, bar.thickness, "{position:?} is fully round");
+        }
+        let look = capsule.look();
+        assert_eq!(
+            (look.theme.as_str(), look.skin.as_str()),
+            ("glass", "capsule")
+        );
+        assert_eq!(
+            (look.cur.as_str(), look.cur_fill.as_str()),
+            ("pill", "accent")
+        );
+        assert_eq!((look.tint, look.blur, look.sat), (92, h(36), 170));
+        assert_eq!((look.slot, look.slot_h, look.slot_r), (h(26), h(22), h(11)));
+        assert_eq!((look.size, look.panel_r), (h(13), h(18)));
+        assert_eq!(look.effects, "morph");
+        let bar = capsule.bar(Edge::Top, &all());
+        assert_eq!(bar.start, ["frontApp", "ai"]);
+        assert_eq!(bar.centre, ["workspaces"]);
+        assert!(!capsule.shows_by_default("ai"), "AI usage is opt-in");
     }
 
     #[test]

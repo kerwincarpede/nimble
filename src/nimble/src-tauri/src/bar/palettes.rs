@@ -60,4 +60,22 @@ mod tests {
         assert_eq!(named("halo", "Frost").unwrap().dark["accent2"], "#c6a8ff");
         assert!(named("halo", "Lagoon").is_none(), "Lagoon is Monolith's");
     }
+
+    #[test]
+    fn dynamic_capsule_palettes_are_whole_in_both_appearances() {
+        let capsule = &PALETTES["capsule"];
+        let names: Vec<_> = capsule.keys().map(String::as_str).collect();
+        assert_eq!(names, ["Fern", "Fjord", "Mauve", "Neon", "Rosewood"]);
+        for (name, palette) in capsule {
+            for colours in [&palette.dark, &palette.light] {
+                for key in [
+                    "surface", "panel", "segment", "ink", "inkMuted", "accent", "accent2",
+                    "onAccent", "ok", "warn", "bad", "line", "track", "fill", "pace",
+                ] {
+                    assert!(colours.contains_key(key), "{name} {key}");
+                }
+            }
+        }
+        assert_eq!(named("capsule", "Mauve").unwrap().dark["accent"], "#cba6f7");
+    }
 }

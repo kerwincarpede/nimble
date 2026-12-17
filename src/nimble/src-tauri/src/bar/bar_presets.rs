@@ -73,6 +73,10 @@ pub struct Bar {
     pub main_display_readings: bool,
     #[serde(skip)]
     pub hugs_camera: bool,
+    /// How far a bar that hugs the camera reaches below it, so it wraps the
+    /// camera rather than matching it.
+    #[serde(skip)]
+    pub below_camera: u32,
     pub start: Vec<String>,
     pub centre: Vec<String>,
     pub end: Vec<String>,
@@ -92,6 +96,7 @@ impl Default for Bar {
             fallback: Fallback::Left,
             main_display_readings: false,
             hugs_camera: false,
+            below_camera: 0,
             start: Vec::new(),
             centre: Vec::new(),
             end: Vec::new(),

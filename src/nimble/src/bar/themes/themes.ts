@@ -2,7 +2,7 @@
  * Workspace bar themes: the palettes, per-edge sizes, panel tokens and
  * wallpapers a theme draws over its look. Values come from the theme's
  * prototype in docs/design/workspace-bar-themes (`gemini-monolith`,
- * `opus-ember`, `halo/v2`) and its Spec section.
+ * `opus-ember`, `halo/v2`, `gemini-dynamic-capsule`) and its Spec section.
  */
 export type Appearance = "light" | "dark";
 
@@ -47,7 +47,7 @@ interface ThemeDefinition {
    * radius on each edge come from the backend's bar shape, so they have one
    * source. */
   panel: { radius: number; blur: number };
-  sample: { body: "groups" | "segments" | "island"; markerRadius: number };
+  sample: { body: "groups" | "segments" | "island" | "pill"; markerRadius: number };
   bar: {
     body: "capsules" | "surface";
     notch: "sleeve" | "split";
@@ -143,6 +143,32 @@ const DEFINITIONS = {
     ],
     capsuleValues: "hover",
     workspaceMarker: "stretch",
+  },
+  capsule: {
+    name: "Dynamic Capsule",
+    font: '"Geist Variable", system-ui, sans-serif',
+    palettes: {
+      dark: {
+        surface: "rgb(14 17 28 / 92%)", segment: "rgb(255 255 255 / 7%)", segmentHigh: "rgb(130 151 255 / 18%)", ink: "#f4f6ff", inkMuted: "#a3adcc",
+        accent: "#8297ff", accent2: "#7ee0ff", onAccent: "#070914", ok: "#5fe0a6", warn: "#f2b866", bad: "#ff6b81", panel: "rgb(14 17 28 / 95%)",
+        line: "rgb(130 151 255 / 16%)", track: "rgb(255 255 255 / 11%)", fill: "rgb(255 255 255 / 5.5%)",
+        chart: "#8297ff", meter: "#8297ff", pace: "#dfe5ff",
+      },
+      light: {
+        surface: "rgb(250 251 255 / 92%)", segment: "rgb(34 48 96 / 7%)", segmentHigh: "rgb(72 95 223 / 14%)", ink: "#121628", inkMuted: "#4c5675",
+        accent: "#485fdf", accent2: "#0b7ea3", onAccent: "#ffffff", ok: "#176959", warn: "#8a5d00", bad: "#c2185b", panel: "rgb(250 251 255 / 97%)",
+        line: "rgb(72 95 223 / 16%)", track: "rgb(34 48 96 / 11%)", fill: "rgb(34 48 96 / 5%)",
+        chart: "#485fdf", meter: "#485fdf", pace: "#121628",
+      },
+    },
+    panel: { radius: 18, blur: 36 },
+    sample: { body: "pill", markerRadius: 11 },
+    bar: { body: "surface", notch: "split", chartHead: true, usage: "banner" },
+    wallpapers: [
+      { id: "capsule-velvet-eclipse", name: "Velvet Eclipse", appearance: "dark", description: "An off-centre eclipse with a periwinkle rim on obsidian violet, crossed by orbital hairlines." },
+      { id: "capsule-porcelain-halo", name: "Porcelain Halo", appearance: "light", description: "A frosted ivory disc in a periwinkle halo on cool pearl, with the same orbits." },
+    ],
+    capsuleValues: "text",
   },
 } satisfies Record<string, ThemeDefinition>;
 

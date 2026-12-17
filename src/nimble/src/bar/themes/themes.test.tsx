@@ -22,13 +22,14 @@ const EDGES = {
   monolith: [{ thickness: 30, margin: 4, radius: 9 }, { thickness: 48, margin: 8, radius: 10 }],
   ember: [{ thickness: 28, margin: 1, radius: 0 }, { thickness: 44, margin: 1, radius: 0 }],
   halo: [{ thickness: 34, margin: 8, radius: 17 }, { thickness: 44, margin: 8, radius: 14 }],
+  capsule: [{ thickness: 34, margin: 8, radius: 17 }, { thickness: 46, margin: 8, radius: 23 }],
 } as const;
 
 function themed(skin: ThemeId, side: BarShape["side"], rows = 4, managing = true): BarState {
   const vertical = side === "left" || side === "right";
   const edge = EDGES[skin][vertical ? 1 : 0];
   const shape: BarShape = {
-    side, length: skin === "ember" ? "full" : skin === "halo" ? "fit" : "floating", ...edge, align: "centre",
+    side, length: skin === "ember" ? "full" : skin === "halo" || skin === "capsule" ? "fit" : "floating", ...edge, align: "centre",
     finish: skin === "ember" ? "segments" : "plain",
     start: ["frontApp"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "clock"],
   };
