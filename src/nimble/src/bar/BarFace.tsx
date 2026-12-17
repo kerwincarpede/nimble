@@ -321,7 +321,7 @@ export function BarFace({
           <HaloShape session={panel?.session ?? null} layout={`${shape.side}:${shape.length}:${atCamera}:${display.notchWidth}:${display.notchOffset}`} />
         )}
         {shape.length === "islands"
-          ? atCamera
+          ? broken || (atCamera && shape.centre.length > 0)
             ? islandFlanks(zones).map(([flank, islands]) => <div key={flank} className="bar-preset-flank" data-flank={flank}>{islands.map(islandOfZone)}</div>)
             : zones.map(islandOfZone)
           : <div className="bar-preset-surface">{atCamera
