@@ -1,8 +1,10 @@
+import { emit } from "@tauri-apps/api/event";
+import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands } from "../../test/mockCommands";
-import type { BenchProgress } from "../api";
+import { BAR_BENCH_CAUGHT_EVENT, type BenchProgress } from "../api";
 import { DEFAULT_PRESET, storedPreset } from "../preset";
 import type { ThemeId } from "../themes/themes";
 import {
@@ -79,6 +81,7 @@ afterEach(() => {
 });
 
 describe("NotchBenchProgress and useBenchNotch", () => {
+  beforeEach(() => mockWindows("bar"));
   it("renders circular ring progress without a close button and auto-closes after finishing", () => {
     vi.useFakeTimers();
     const calls = mockCommands({ bar_bench_expand: () => null });
@@ -402,5 +405,109 @@ describe("NotchBenchProgress and useBenchNotch", () => {
     });
     expect(screen.queryByText("Dev is ready")).not.toBeInTheDocument();
     expect(calls).toContainEqual({ cmd: "bar_bench_expand", payload: { expanded: false } });
+  });
+
+  describe("from a Leader key", () => {
+    const pressed = { profileId: "dev", color: 3, glyph: "ring" };
+    const start = async (at = 0, before: BenchProgress | null = null, panelOpen = false) => {
+      vi.useFakeTimers();
+      const calls = mockCommands({ bar_bench_expand: () => null });
+      const view = render(<Harness bench={before} panelOpen={panelOpen} />);
+      await act(async () => {});
+      await act(() => emit(BAR_BENCH_CAUGHT_EVENT, { ...pressed, at: Date.now() - at }));
+      const run = (changes: Partial<BenchProgress>) => view.rerender(<Harness bench={sample({ id: 8, settled: 0, total: 3, durationMs: 0, color: 3, ...changes })} />);
+      return { ...view, calls, run, tab: () => view.container.querySelector<HTMLElement>(".bench-tab") };
+    };
+    const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+    it("drops the plate at the press, and unfolds the run's card 300 ms after it", async () => {
+      const { run, tab, calls } = await start();
+      const first = tab();
+      expect(first).toHaveAttribute("data-phase", "caught");
+      expect(first!.querySelector(".bench-plate")).toHaveClass("c3");
+      expect(calls).toEqual([{ cmd: "bar_bench_expand", payload: { expanded: true } }]);
+      pass(200);
+      run({});
+      expect(tab()).toBe(first);
+      pass(99);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      pass(1);
+      expect(screen.getByRole("status")).toHaveAttribute("data-phase", "open");
+      expect(tab()).toBe(first);
+      expect(first).toHaveAttribute("data-phase", "leaving");
+      pass(148);
+      expect(tab()).toBeNull();
+      expect(calls).toHaveLength(1);
+    });
+
+    it("takes off the time the press took to arrive", async () => {
+      const { run, tab } = await start(20);
+      expect(tab()!.style.getPropertyValue("--since")).toBe("20ms");
+      run({});
+      pass(279);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      pass(1);
+      expect(screen.getByRole("status")).toBeInTheDocument();
+    });
+
+    it("holds the plate for a run that begins late, then opens its card at once", async () => {
+      const { run, tab } = await start();
+      pass(900);
+      expect(tab()).toHaveAttribute("data-phase", "caught");
+      run({});
+      pass(0);
+      expect(screen.getByRole("status")).toBeInTheDocument();
+    });
+
+    it("lights the notch for a run that ends clean before its card opens", async () => {
+      const { run, tab, container } = await start();
+      pass(180);
+      run({});
+      pass(60);
+      run({ state: "finished", settled: 3, durationMs: 60 });
+      expect(tab()).toBeNull();
+      expect(container.querySelector(".bench-flash")).toBeInTheDocument();
+      pass(600);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("takes the plate back when the run cannot start, or never does", async () => {
+      const { tab, calls, unmount } = await start();
+      await act(() => emit(BAR_BENCH_CAUGHT_EVENT, null));
+      expect(tab()).toBeNull();
+      expect(calls[calls.length - 1]).toEqual({ cmd: "bar_bench_expand", payload: { expanded: false } });
+      unmount();
+      const silent = await start();
+      pass(3000);
+      expect(silent.tab()).toBeNull();
+    });
+
+    it("leaves a run that has begun alone when a later key fails", async () => {
+      const { run, tab } = await start();
+      run({});
+      await act(() => emit(BAR_BENCH_CAUGHT_EVENT, null));
+      expect(tab()).toHaveAttribute("data-phase", "caught");
+      pass(300);
+      expect(screen.getByRole("status")).toBeInTheDocument();
+    });
+
+    it("takes the place of the last run's card for good", async () => {
+      vi.useFakeTimers();
+      mockCommands({ bar_bench_expand: () => null });
+      const view = render(<Harness bench={sample()} />);
+      view.rerender(<Harness bench={sample({ state: "finished", settled: 37, durationMs: 2000 })} />);
+      await act(async () => {});
+      expect(screen.getByText("Dev is ready")).toBeInTheDocument();
+      await act(() => emit(BAR_BENCH_CAUGHT_EVENT, { ...pressed, at: Date.now() }));
+      expect(screen.queryByText("Dev is ready")).not.toBeInTheDocument();
+      expect(view.container.querySelector(".bench-tab")).toBeInTheDocument();
+      await act(() => emit(BAR_BENCH_CAUGHT_EVENT, null));
+      expect(view.container.querySelector(".bench-run")).toBeNull();
+    });
+
+    it("stays out of the way of an open panel", async () => {
+      const { tab } = await start(0, null, true);
+      expect(tab()).toBeNull();
+    });
   });
 });

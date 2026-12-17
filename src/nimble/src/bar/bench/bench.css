@@ -47,7 +47,7 @@
   border-radius: 0 0 11px 11px;
   background: var(--solid);
   box-shadow: inset 0 0 0 1px var(--line), inset 0 -2px rgb(from var(--ink) r g b / .24);
-  animation: bench-catch 120ms var(--ease) 48ms backwards, bench-widen 120ms var(--fold) 180ms backwards;
+  animation: bench-catch 120ms var(--ease) calc(48ms - var(--since, 0ms)) backwards, bench-widen 120ms var(--fold) calc(180ms - var(--since, 0ms)) backwards;
 }
 .bench-run[data-side="bottom"] .bench-tab { top: auto; bottom: var(--bench-top); border-radius: 11px 11px 0 0; }
 .bench-tab[data-phase="leaving"] { animation: bench-leave 100ms var(--ease) 48ms forwards; }
@@ -202,7 +202,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bench-run :is(.bench-flash, .bench-step, .bench-ears, .bench-progress, .bench-ears > *, .bench-meter, .bench-meter .lit) { animation: none !important; }
-  .bench-run .bench-tab { width: 78px; animation: bench-appear 90ms linear 48ms backwards; }
+  .bench-run .bench-tab { width: 78px; animation: bench-appear 90ms linear calc(48ms - var(--since, 0ms)) backwards; }
   .bench-run .bench-tab[data-phase="leaving"] { visibility: hidden; animation: none; }
   .bench-run .bench-card { animation: bench-dim 90ms linear; }
   .bench-run .bench-card[data-phase="folding"] { animation: bench-vanish 90ms linear forwards; }
@@ -212,4 +212,11 @@
 /* The bar itself keeps the dark plates; the run follows the system's look. */
 @media (prefers-color-scheme: light) {
   .bench-run { --c1: #3d6882; --c2: #2c7a68; --c3: #5f7337; --c4: #a9761a; --c5: #a24537; --c6: #685887; }
+}
+
+/* WebKit before 16.4 has no relative colours. */
+@supports not (color: rgb(from red r g b)) {
+  .bench-tab { box-shadow: inset 0 0 0 1px var(--line); }
+  .sk-halo .bench-card { --join-line: var(--accent); }
+  .sk-halo .bench-inside { box-shadow: inset 0 1px var(--accent); }
 }

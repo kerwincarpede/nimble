@@ -9,7 +9,7 @@ import { boundsOf, changeMenu, closeMenu, leaveMs, leavingFor, openMenu, resizin
 import { placePanel } from "./menuPlace";
 import { DEFAULT_MENU_SETTINGS, effectiveMotion, menuDress, type MenuLook, type MenuSettings } from "./menuSettings";
 import { breadcrumbs, isModifierKey, itemsAt, step } from "./navigation";
-import Pairs from "./Pairs";
+import PairsPanel from "./PairsPanel";
 import { leaderName, type Activation, type Leader, type NativeMenuError, type NativeMenuInput } from "./types";
 import { useMenuGlass } from "./useMenuGlass";
 import "../bar/themes/themed.css";
@@ -26,12 +26,14 @@ interface Props {
   initialError?: string;
   nativeInput?: NativeMenuInput;
   consume?: (input: NativeMenuInput) => void;
+  /** Whether macOS draws glass behind the menu. */
+  nativeGlass?: boolean;
 }
 
 const MISS_MS = 1600;
 const FAILED_MS = 4200;
 
-export default function Overlay({ leader, platform, revision, initialPath, settings = DEFAULT_MENU_SETTINGS, look = null, capture, initialError, nativeInput, consume }: Props) {
+export default function Overlay({ leader, platform, revision, initialPath, settings = DEFAULT_MENU_SETTINGS, look = null, capture, initialError, nativeInput, consume, nativeGlass = false }: Props) {
   const motion = effectiveMotion(settings.motion);
   const [path, setPath] = useState<string[]>(() => initialPath ?? []);
   const [helpShown, setHelpShown] = useState(false);
@@ -46,21 +48,30 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const before = useRef<{ opened: number; depth: number; waiting: boolean; bounds: Bounds } | null>(null);
   const rootScroll = useRef(0);
   const leaveTimer = useRef<number | undefined>(undefined);
+  /** Sends a pressed key's action when something else takes the menu's place first. */
+  const pending = useRef<(() => void) | null>(null);
   const pressedChoice = useRef<{ button: HTMLButtonElement; path: string[] } | null>(null);
   const focus = useCallback(() => {
     if (capture === undefined) root.current?.focus();
   }, [capture]);
 
+  const interrupt = useCallback(() => {
+    window.clearTimeout(leaveTimer.current);
+    const send = pending.current;
+    pending.current = null;
+    send?.();
+  }, []);
+
   const reset = useCallback((nextPath: string[] = []) => {
+    interrupt();
     setPath(nextPath);
     setFeedback(null);
     setHelpShown(false);
     setReporting(false);
     setFiring(null);
     setLeaving(null);
-    window.clearTimeout(leaveTimer.current);
     setOpened((count) => count + 1);
-  }, []);
+  }, [interrupt]);
 
   useLayoutEffect(focus, [focus]);
 
@@ -85,7 +96,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     };
   }, [reset, focus]);
 
-  useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
+  useEffect(() => interrupt, [interrupt]);
 
   useEffect(() => {
     if (leader.helpMode !== "delayed" || helpShown) return;
@@ -103,6 +114,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     setLeaving(kind);
     if (panel.current) closeMenu(panel.current, skin, motion, kind);
     const finish = () => {
+      pending.current = null;
       send().catch((error: unknown) => {
         reset();
         if (kind === "close") return;
@@ -121,11 +133,15 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     const key = keys[keys.length - 1];
     setFiring(key);
     setFeedback(null);
-    leave(leavingFor(itemsAt(leader.items, path)?.find((item) => item.key === key)), () => request({
-      kind: "run", leaderId: leader.id, keys,
-      ...(revision ? { revision } : {}),
-      ...(capture === undefined ? {} : { capture }),
-    }));
+    const item = itemsAt(leader.items, path)?.find((item) => item.key === key);
+    const named = { leaderId: leader.id, keys, ...(revision ? { revision } : {}) };
+    // A Bench's plate drops from the bar as its key goes down. The run keeps behind it.
+    const caught = item?.type === "workspace" || item?.type === "bench"
+      ? request({ kind: "handOff", ...named, at: Date.now() }).catch(() => {})
+      : null;
+    pending.current = () => void request({ kind: "run", ...named, late: true }).catch(() => {});
+    const send = () => request({ kind: "run", ...named, ...(capture === undefined ? {} : { capture }) });
+    leave(leavingFor(item), () => caught ? caught.then(send) : send());
   };
 
   const press = (key: string) => {
@@ -240,7 +256,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     }
   }, [opened, path, waiting, showing, leaving, skin, motion, place, anchor]);
 
-  useMenuGlass(root, alpha < 1);
+  useMenuGlass(root, nativeGlass && alpha < 1);
 
   return (
     <div
@@ -256,7 +272,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
       // The window is wider than the panel, so a press beside it closes the menu.
       onPointerDown={(event) => { if (capture === undefined && event.target === event.currentTarget) press("Escape"); }}
     >
-      <Pairs
+      <PairsPanel
         panel={panel}
         items={items}
         crumbs={[leaderName(leader), ...breadcrumbs(leader.items, path)]}

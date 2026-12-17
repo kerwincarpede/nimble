@@ -36,14 +36,16 @@ function leaderWith(helpMode: HelpMode, changes: Partial<Leader> = {}): Leader {
 
 function open(leader: Leader, props: { revision?: string; initialPath?: string[]; platform?: Platform; settings?: MenuSettings; look?: MenuLook } = {}, handlers: CommandHandlers = {}) {
   const calls = mockCommands({ leader_request: () => null, ...handlers });
-  render(<Overlay leader={leader} platform={props.platform ?? "macos"} revision={props.revision} initialPath={props.initialPath} settings={props.settings} look={props.look} />);
+  const { unmount } = render(<Overlay leader={leader} platform={props.platform ?? "macos"} revision={props.revision} initialPath={props.initialPath} settings={props.settings} look={props.look} />);
   const menu = screen.getByRole("dialog", { name: `${leader.name} leader menu` });
   const press = (key: string) => fireEvent.keyDown(menu, { key });
   const allRequests = () => calls.filter(({ cmd }) => cmd === "leader_request").map(({ payload }) => (payload as { request: unknown }).request);
   const isReveal = (request: unknown) => (request as { kind?: string }).kind === "reveal";
-  const requests = () => allRequests().filter((request) => !isReveal(request));
+  const isHandOff = (request: unknown) => (request as { kind?: string }).kind === "handOff";
+  const requests = () => allRequests().filter((request) => !isReveal(request) && !isHandOff(request));
+  const handOffs = () => allRequests().filter(isHandOff);
   const reveals = () => allRequests().filter(isReveal).length;
-  return { menu, press, requests, reveals };
+  return { menu, press, requests, handOffs, reveals, unmount };
 }
 
 const settle = () => act(async () => {});
@@ -232,6 +234,61 @@ describe("Overlay", () => {
     expect(requests()).toEqual([]);
     await after(120);
     expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["m", "t"] }]);
+  });
+
+  it("shows a Bench's plate as its key goes down, and runs it once the menu has left", async () => {
+    const at = Date.now();
+    const { press, handOffs, requests } = open(leaderWith("always"), { initialPath: ["m"], revision: "rev-3" });
+    press("t");
+    expect(requests()).toEqual([]);
+    expect(handOffs()).toEqual([{ kind: "handOff", leaderId: "main", keys: ["m", "t"], revision: "rev-3", at: expect.any(Number) as number }]);
+    expect((handOffs()[0] as { at: number }).at).toBeGreaterThanOrEqual(at);
+    await after(180);
+    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["m", "t"], revision: "rev-3" }]);
+  });
+
+  it("shows no plate for a key that starts no Bench", () => {
+    const { press, handOffs } = open(leaderWith("always"));
+    press("s");
+    expect(handOffs()).toEqual([]);
+  });
+
+  it("still runs a Bench whose plate could not show", async () => {
+    const { press, requests } = open(leaderWith("always"), { initialPath: ["m"] }, {
+      leader_request: ({ request }) => {
+        if ((request as { kind: string }).kind === "handOff") throw "No bar.";
+        return null;
+      },
+    });
+    press("t");
+    await after(180);
+    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["m", "t"] }]);
+  });
+
+  it.each([
+    ["another leader key", () => emit(ACTIVATE_EVENT, null)],
+    ["an error report", () => emit(ERROR_EVENT, "Slack could not open.")],
+  ])("runs a pressed key at once when %s takes the menu's place", async (_, interrupt) => {
+    const { press, requests } = open(leaderWith("always"));
+    await settle();
+    press("s");
+    await act(interrupt);
+    const late = [{ kind: "run", leaderId: "main", keys: ["s"], late: true }];
+    expect(requests()).toEqual(late);
+    await after(400);
+    expect(requests()).toEqual(late);
+  });
+
+  it("runs a pressed key when the menu is replaced, but never closes the new menu", async () => {
+    const first = open(leaderWith("always"));
+    first.press("s");
+    first.unmount();
+    expect(first.requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], late: true }]);
+    const second = open(leaderWith("always"));
+    second.press("Escape");
+    second.unmount();
+    await after(400);
+    expect(second.requests()).toEqual([]);
   });
 
   it("sends the revision it opened on", async () => {

@@ -60,3 +60,8 @@
 .themed:is(.sk-ember, .sk-overdrive) { --font: var(--mono); --cap: 3px; }
 .themed.sk-overdrive { --cap: 0px; }
 .themed.sk-orchid { --cap: 14px; }
+
+/* WebKit before 16.4 has no relative colours, so surfaces keep the theme's own panel. */
+@supports not (color: rgb(from red r g b)) {
+  .themed { --solid: var(--panel); }
+}

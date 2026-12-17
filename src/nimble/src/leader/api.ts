@@ -14,7 +14,9 @@ export type LeaderRequest =
   | { kind: "menuSettings" }
   | { kind: "menuLook" }
   | { kind: "setMenuSettings"; settings: MenuSettings }
-  | { kind: "run"; leaderId: string; keys: string[]; revision?: string; capture?: number }
+  | { kind: "run"; leaderId: string; keys: string[]; revision?: string; capture?: number; late?: boolean }
+  /** A Bench's key was pressed at this time; its run follows once the menu has left. */
+  | { kind: "handOff"; leaderId: string; keys: string[]; revision?: string; at: number }
   | { kind: "open"; leaderId: string }
   | { kind: "dismiss"; capture?: number }
   | { kind: "reveal" }
@@ -31,6 +33,7 @@ export interface LeaderResults {
   menuLook: MenuLook | null;
   setMenuSettings: MenuSettings;
   run: RunOutcome | WorkspaceActivation;
+  handOff: null;
   open: null;
   dismiss: null;
   reveal: null;

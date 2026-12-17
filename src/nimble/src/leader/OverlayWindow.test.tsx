@@ -37,7 +37,7 @@ function start(load: () => LoadedConfig, platform: () => Platform = () => "macos
   });
   render(<OverlayWindow />);
   const allRequests = () => calls.filter(({ cmd }) => cmd === "leader_request").map(({ payload }) => (payload as { request: { kind: string } }).request);
-  const leaderRequests = () => allRequests().filter((request) => !["menuSettings", "menuLook", "reveal"].includes(request.kind));
+  const leaderRequests = () => allRequests().filter((request) => !["menuSettings", "menuLook", "reveal", "handOff"].includes(request.kind));
   return { leaderRequests, allRequests };
 }
 
@@ -196,6 +196,15 @@ describe("OverlayWindow", () => {
     });
     expect(await screen.findByRole("dialog", { name: "Main 3 leader menu" })).toBeInTheDocument();
     expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "load" }, { kind: "load" }]);
+  });
+
+  it("runs a pressed key when the next leader key replaces its menu", async () => {
+    const { leaderRequests } = start(() => loaded([leader("main", "Main")]));
+    await screen.findByRole("dialog", { name: "Main leader menu" });
+    await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-8", path: ["m"], capture: 8 }));
+    await act(() => emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "t" } }));
+    await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 9 }));
+    expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", late: true }]);
   });
 
   it("drops a load that a newer activation overtook", async () => {

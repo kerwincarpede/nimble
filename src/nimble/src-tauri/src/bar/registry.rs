@@ -10,7 +10,7 @@ use std::sync::{Mutex, RwLock};
 
 use tauri::{AppHandle, Emitter, Listener, Manager, Runtime};
 
-use super::bench::BenchProgress;
+use super::bench::{BenchProgress, CaughtBench};
 use super::layout::{Layout, Reservation};
 use super::opt_in::Wanted;
 use super::panels::{OpenPanel, PanelId, Panels};
@@ -29,6 +29,7 @@ pub(super) struct State {
 }
 
 pub(super) const STATE_CHANGED: &str = "bar://state-changed";
+const BENCH_CAUGHT: &str = "bar://bench-caught";
 
 static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
 
@@ -216,6 +217,12 @@ pub(super) fn publish_bench(app: &AppHandle, progress: BenchProgress) {
     emit_snapshots(app, snapshots);
 }
 
+pub(super) fn catch_bench(app: &AppHandle, caught: Option<&CaughtBench>) {
+    for label in read(app, Vec::new(), Registry::bench_targets) {
+        let _ = app.emit_to(label, BENCH_CAUGHT, caught);
+    }
+}
+
 pub(super) fn sync_system_detail(app: &AppHandle) {
     let open = read(app, false, |registry| registry.details.any_system());
     system::set_detail_open(app, open);
@@ -289,27 +296,10 @@ pub(super) fn workspaces(app: &AppHandle) -> Workspaces {
     })
 }
 
-/// The look of each bar that shows, for the Leader menu to match.
-pub(super) fn shown_presets<R: Runtime>(app: &AppHandle<R>) -> Vec<super::menu_theme::Shown> {
-    read(app, Vec::new(), |registry| {
-        let in_use = registry
-            .workspaces
-            .rows
-            .iter()
-            .find(|row| row.focused)
-            .and_then(|row| row.display_id.as_deref());
-        registry
-            .panels
-            .values()
-            .filter(|panel| panel.shown)
-            .map(|panel| super::menu_theme::Shown {
-                area: panel.display.area,
-                primary: panel.display.primary,
-                in_use: in_use == Some(panel.display.id.as_str()),
-                preset: panel.display.preset.clone(),
-            })
-            .collect()
-    })
+/// The look of each display's bar, for the Leader menu to match. A bar that a
+/// full-screen app hides for now still has the theme its display was given.
+pub(super) fn bar_presets<R: Runtime>(app: &AppHandle<R>) -> Vec<super::menu_theme::Shown> {
+    read(app, Vec::new(), Registry::bar_presets)
 }
 
 fn read<R: Runtime, T>(app: &AppHandle<R>, none: T, read: impl FnOnce(&Registry) -> T) -> T {
@@ -597,6 +587,33 @@ impl Registry {
         self.panels
             .values()
             .any(|panel| panel.shown && shows_bench_progress(&panel.display))
+    }
+
+    fn bar_presets(&self) -> Vec<super::menu_theme::Shown> {
+        let in_use = self
+            .workspaces
+            .rows
+            .iter()
+            .find(|row| row.focused)
+            .and_then(|row| row.display_id.as_deref());
+        self.panels
+            .values()
+            .map(|panel| super::menu_theme::Shown {
+                area: panel.display.area,
+                primary: panel.display.primary,
+                in_use: in_use == Some(panel.display.id.as_str()),
+                preset: panel.display.preset.clone(),
+            })
+            .collect()
+    }
+
+    /// The bars a Bench's run shows on.
+    pub(super) fn bench_targets(&self) -> Vec<String> {
+        self.panels
+            .iter()
+            .filter(|(_, panel)| panel.shown && shows_bench_progress(&panel.display))
+            .map(|(label, _)| label.clone())
+            .collect()
     }
 
     pub(super) fn layout_notice_targets(&self, display: &str) -> Vec<String> {
@@ -1092,6 +1109,34 @@ mod tests {
             zone: None,
         }];
         assert!(!registry.workspace_tabs_changed(&before));
+    }
+
+    #[test]
+    fn a_bar_hidden_by_a_full_screen_app_still_gives_the_menu_its_look() {
+        let (label, mut only) = panel("a", false, 32);
+        only.display.preset.skin = "ember".into();
+        let mut registry = Registry::default();
+        assert!(registry.bar_presets().is_empty());
+        registry.panels.insert(label, only);
+        let skins: Vec<_> = registry
+            .bar_presets()
+            .into_iter()
+            .map(|bar| bar.preset.skin)
+            .collect();
+        assert_eq!(skins, ["ember"]);
+    }
+
+    #[test]
+    fn a_pressed_bench_shows_on_the_bars_that_will_show_its_run() {
+        let (shown, bar) = panel("a", true, 32);
+        let (hidden, other) = panel("b", false, 32);
+        let (rail, mut side) = panel("c", true, 32);
+        side.display.layout = Layout::RailLeft.name();
+        let registry = Registry {
+            panels: BTreeMap::from([(shown.clone(), bar), (hidden, other), (rail, side)]),
+            ..Registry::default()
+        };
+        assert_eq!(registry.bench_targets(), [shown]);
     }
 
     #[test]

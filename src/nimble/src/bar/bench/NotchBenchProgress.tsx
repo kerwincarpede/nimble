@@ -42,7 +42,7 @@ function StepIcon({ bench, tone }: { bench: BenchProgress; tone: BenchTone }): R
   );
 }
 
-function BenchPlate({ bench }: { bench: BenchProgress }) {
+function BenchPlate({ bench }: { bench: Pick<BenchProgress, "profileId" | "color" | "glyph"> }) {
   return <span className={`bench-plate c${plateColour(bench)}`} aria-hidden="true"><Glyph shape={plateGlyph(bench)} /></span>;
 }
 
@@ -120,7 +120,9 @@ export function NotchBenchProgress({ notch, preset, side, top, camera, onOpenDet
     <div className={`bench-run themed sk-${theme.id}`} style={style} data-side={side} data-joined={camera ? "" : undefined}>
       {fastFlash > 0 && <span key={fastFlash} className="bench-flash" />}
       {caught && (
-        <span key={caught.id} className="bench-tab" data-phase={shown ? "leaving" : "caught"} aria-hidden="true"><BenchPlate bench={caught} /></span>
+        <span key={caught.key} className="bench-tab" data-phase={shown ? "leaving" : "caught"} style={{ "--since": `${caught.since}ms` } as CSSProperties} aria-hidden="true">
+          <BenchPlate bench={caught.bench} />
+        </span>
       )}
       {shown && <div className="bench-landing"><Card bench={shown} notch={notch} onOpenDetails={onOpenDetails} /></div>}
     </div>

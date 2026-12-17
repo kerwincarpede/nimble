@@ -207,3 +207,13 @@ html.overlay-window, html.overlay-window body, html.overlay-window #root { backg
   .ov-panel .ov-keys { gap: 7px; }
   .ov-panel .ov-tile span { font-size: 13px; }
 }
+
+/* WebKit before 16.4 has no relative colours, so the menu keeps the theme's own panel. */
+@supports not (color: rgb(from red r g b)) {
+  .ov-panel { --material: var(--panel); text-shadow: none; }
+  .ov-panel kbd { --lip: var(--line); }
+  .sk-monolith .ov-panel { --shadow: inset 0 0 0 1px var(--line), 0 18px 42px -15px #000a; }
+  .sk-ember .ov-panel kbd { color: var(--ink); }
+  .ov-rim { box-shadow: none; }
+  .sk-orchid .ov-panel kbd { --lip: var(--line); }
+}

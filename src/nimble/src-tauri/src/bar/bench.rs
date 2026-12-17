@@ -80,6 +80,19 @@ pub(crate) struct BenchProgress {
     pub duration_ms: u64,
 }
 
+/// A Bench whose key was just pressed, for the bars to catch before it runs.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CaughtBench {
+    pub profile_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glyph: Option<String>,
+    /// When the key was pressed, in the page's clock.
+    pub at: f64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

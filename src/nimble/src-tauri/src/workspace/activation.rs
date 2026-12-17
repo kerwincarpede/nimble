@@ -501,6 +501,21 @@ impl Activations {
         self.update(|state| state.sequence == sequence)
     }
 
+    /// Whether a new run would have to wait for the one in progress. Only a
+    /// Switch takes over from another Switch.
+    pub(super) fn is_busy_for(&self, mode: ActivationMode) -> bool {
+        self.update(|state| Self::refuses(state, mode == ActivationMode::Switch))
+    }
+
+    fn refuses(state: &SessionState, supersede_switch: bool) -> bool {
+        state.active.as_ref().is_some_and(|plan| {
+            matches!(
+                plan.state,
+                ActivationState::Running | ActivationState::Cancelling
+            ) && !(supersede_switch && plan.mode == ActivationMode::Switch)
+        })
+    }
+
     pub(super) fn current_bench(&self) -> Option<String> {
         self.update(|state| state.current_bench.clone())
     }
@@ -587,13 +602,7 @@ impl Activations {
     ) -> Result<(Activation, u64), String> {
         let meta = BenchMeta::from_profile(profile, items, Platform::current());
         self.update(|state| {
-            if let Some(plan) = state.active.as_ref()
-                && matches!(
-                    plan.state,
-                    ActivationState::Running | ActivationState::Cancelling
-                )
-                && !(supersede_switch && plan.mode == ActivationMode::Switch)
-            {
+            if Self::refuses(state, supersede_switch) {
                 return Err("A Bench is already running.".into());
             }
             state.generation = state.generation.wrapping_add(1);
@@ -2524,6 +2533,7 @@ mod tests {
         let (launch_run, launch_gen) = activations.start_activate_run(&bench_a).unwrap();
         assert!(activations.is_current_run(launch_run.id, launch_gen));
         assert!(activations.start_switch_run(&bench_b).is_err());
+        assert!(activations.is_busy_for(ActivationMode::Switch));
         assert_eq!(activations.current_bench().as_deref(), Some("a"));
         assert_eq!(activations.previous_bench(), None);
         activations.execute_run_with_layout(
@@ -2537,6 +2547,8 @@ mod tests {
         let (switch_b, gen_b) = activations.start_switch_run(&bench_b).unwrap();
         assert_eq!(activations.current_bench().as_deref(), Some("b"));
         assert_eq!(activations.previous_bench().as_deref(), Some("a"));
+        assert!(!activations.is_busy_for(ActivationMode::Switch));
+        assert!(activations.is_busy_for(ActivationMode::Activate));
         let (switch_c, gen_c) = activations.start_switch_run(&bench_c).unwrap();
         assert!(!activations.is_current_run(switch_b.id, gen_b));
         assert!(activations.is_current_run(switch_c.id, gen_c));

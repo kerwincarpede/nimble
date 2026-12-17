@@ -1,5 +1,5 @@
-//! The theme the Leader menu wears: the one the Workspace bar shows on the
-//! display the menu opens on.
+//! The theme the Leader menu wears: the one the Workspace bar has on the
+//! display the menu opens on, even while a full-screen app hides that bar.
 
 use std::collections::BTreeMap;
 
@@ -92,7 +92,7 @@ fn resolve(bars: &[Shown], spot: &Spot) -> MenuTheme {
 }
 
 pub(crate) fn menu_theme<R: Runtime>(app: &AppHandle<R>, spot: &Spot) -> MenuTheme {
-    resolve(&registry::shown_presets(app), spot)
+    resolve(&registry::bar_presets(app), spot)
 }
 
 #[cfg(test)]

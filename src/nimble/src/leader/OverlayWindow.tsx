@@ -21,7 +21,8 @@ function usable(settings: MenuSettings | null | undefined): MenuSettings {
 }
 
 export default function OverlayWindow() {
-  const [platform, setPlatform] = useState<Platform>("macos");
+  const [system, setSystem] = useState<Platform | null>(null);
+  const platform = system ?? "macos";
   const [menu, setMenu] = useState<MenuSnapshot>(() => ({ leader: newLeader("Leader"), path: [], activation: 0 }));
   const [settings, setSettings] = useState<MenuSettings>(DEFAULT_MENU_SETTINGS);
   const [look, setLook] = useState<MenuLook | null>(null);
@@ -32,7 +33,7 @@ export default function OverlayWindow() {
   }, []);
 
   useEffect(() => {
-    runtime({ kind: "platform" }).then(setPlatform).catch(() => {});
+    runtime({ kind: "platform" }).then(setSystem).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -131,5 +132,5 @@ export default function OverlayWindow() {
       void stop.then((unlisten) => unlisten()).catch(() => {});
     };
   }, []);
-  return <Overlay key={menu.activation} leader={menu.leader} platform={platform} revision={menu.revision} initialPath={menu.path} settings={settings} look={look} capture={menu.capture} initialError={menu.error} nativeInput={current?.input} consume={consume} />;
+  return <Overlay key={menu.activation} leader={menu.leader} platform={platform} revision={menu.revision} initialPath={menu.path} settings={settings} look={look} capture={menu.capture} initialError={menu.error} nativeInput={current?.input} consume={consume} nativeGlass={system === "macos"} />;
 }
