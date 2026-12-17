@@ -26,6 +26,10 @@ pub const CASES: &[(&str, Case)] = &[
         fullscreen_covers_bar,
     ),
     (
+        "Sway: a fullscreen app covers the bar after a settings change closes its panel",
+        fullscreen_covers_bar_after_settings_change,
+    ),
+    (
         "Sway: the highlight draws around a fixed frame",
         fixed_frame,
     ),
@@ -589,6 +593,28 @@ fn rail_reserves_its_side() -> Result<(), String> {
 fn fullscreen_covers_bar() -> Result<(), String> {
     let nimble = start(BAR_ON, &[])?;
     wait_until("the bar reserves space", || Ok(reserved_top()? > 0))?;
+    expect_fullscreen_over_bar(nimble)
+}
+
+fn fullscreen_covers_bar_after_settings_change() -> Result<(), String> {
+    let mut nimble = start(BAR_ON, &[])?;
+    wait_until("the bar reserves space", || Ok(reserved_top()? > 0))?;
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": "clock" }))?;
+    wait_until("the panel opens", || Ok(open_panels(&mut nimble)? == 1))?;
+    let settings = nimble.settings_path();
+    let current = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    let next = nimble_lib::test_build::bar_without_percentages(&current)?;
+    std::fs::write(&settings, next).map_err(|error| error.to_string())?;
+    wait_until("the settings change closes the panel", || {
+        Ok(open_panels(&mut nimble)? == 0)
+    })?;
+    wait_until("the click-away surface goes", || {
+        Ok(click_away(&mut nimble)?.is_empty())
+    })?;
+    expect_fullscreen_over_bar(nimble)
+}
+
+fn expect_fullscreen_over_bar(nimble: Nimble) -> Result<(), String> {
     // The bar draws a pill somewhere along the reserved strip once its page
     // has loaded. Find the pixels it covers on one row of that strip.
     let y = i32::try_from(reserved_top()? / 2).unwrap_or(10);

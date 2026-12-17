@@ -188,6 +188,22 @@ pub const CASES: &[(&str, Case)] = &[
         bar_reserves_space,
     ),
     #[cfg(target_os = "windows")]
+    ("Workspace bar opens its CPU panel", || {
+        bar_opens_panel("cpu")
+    }),
+    #[cfg(target_os = "windows")]
+    ("Workspace bar opens its Memory panel", || {
+        bar_opens_panel("memory")
+    }),
+    #[cfg(target_os = "windows")]
+    ("Workspace bar opens its Battery panel", || {
+        bar_opens_panel("battery")
+    }),
+    #[cfg(target_os = "windows")]
+    ("Workspace bar opens its Volume panel", || {
+        bar_opens_panel("volume")
+    }),
+    #[cfg(target_os = "windows")]
     (
         "Workspace bar on Outer rail reserves a side of the display, not the top",
         outer_rail_reserves_a_side,
@@ -1579,6 +1595,77 @@ fn open_panel(nimble: &mut Nimble) -> Result<Value, String> {
         .as_array()
         .and_then(|panels| panels.iter().find(|panel| panel["primary"] == true))
         .map_or(Value::Null, |panel| panel["panel"].clone()))
+}
+
+#[cfg(target_os = "windows")]
+fn expect_system_detail(nimble: &mut Nimble, sampled: bool) -> Result<(), String> {
+    let what = if sampled {
+        "the top apps are read while a CPU or Memory panel is open"
+    } else {
+        "the top apps are no longer read"
+    };
+    wait_within(Duration::from_secs(10), what, || {
+        let reading = nimble.request(&json!({ "probe": "systemReading" }))?;
+        let detail = &reading["detail"];
+        let ready = if sampled {
+            detail["busiestApps"].is_array() && detail["largestApps"].is_array()
+        } else {
+            detail.is_null()
+        };
+        if ready {
+            Ok(true)
+        } else {
+            Err(format!("{reading}"))
+        }
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn bar_opens_panel(panel: &str) -> Result<(), String> {
+    let system = System::open()?;
+    let mut nimble = Nimble::start_with_bar()?;
+    shown_bars(&mut nimble)?;
+    let _windows = nimble.open_windows(&system, 1)?;
+    system.focus(&title(1))?;
+    expect_lasting_focus(&system, &title(1))?;
+    let resting = primary_window_height(&mut nimble)?;
+    let is_system = matches!(panel, "cpu" | "memory");
+    let first = if panel == "cpu" { "volume" } else { "cpu" };
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": first }))?;
+    expect_system_detail(&mut nimble, first == "cpu")?;
+    if panel == "volume" {
+        nimble.request(&json!({ "probe": "barClosePanel" }))?;
+        expect_system_detail(&mut nimble, false)?;
+        if primary_window_height(&mut nimble)? != resting {
+            return Err("The bar stayed grown after its panel closed.".into());
+        }
+    }
+    nimble.request(&json!({ "probe": "barOpenPanel", "panel": panel }))?;
+    expect_focus(&system, "Workspace bar")?;
+    expect_system_detail(&mut nimble, is_system)?;
+    let device = nimble.request(&json!({ "probe": "deviceReading" }))?;
+    if device["clock"].is_null() {
+        return Err(format!("The device readings are missing: {device}"));
+    }
+    point_beside_card(&mut nimble)?;
+    let settings = nimble.settings_path();
+    let current = std::fs::read_to_string(&settings).map_err(|error| error.to_string())?;
+    let next = nimble_lib::test_build::bar_without_percentages(&current)?;
+    std::fs::write(&settings, next).map_err(|error| error.to_string())?;
+    std::thread::sleep(Duration::from_millis(1500));
+    if open_panel(&mut nimble)? != panel {
+        return Err(format!(
+            "A settings change in place closed the {panel} panel."
+        ));
+    }
+    point_beside_card(&mut nimble)?;
+    let grown = primary_window_height(&mut nimble)?;
+    if grown < resting + 80 {
+        return Err(format!(
+            "A settings change in place clipped the {panel} panel to {grown} pixels, from a bar of {resting}."
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

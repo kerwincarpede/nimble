@@ -72,6 +72,34 @@ impl Bar {
     fn clicks(&self) -> Vec<Frame> {
         layer_edge::drawn(self.strip, self.closed, &self.parts)
     }
+
+    fn rested(&mut self) -> Rested {
+        self.open = None;
+        self.drawn = None;
+        Rested {
+            window: self.window.clone(),
+            surface: surface(self.full, self.edge, &[self.closed]),
+            clicks: self.clicks(),
+        }
+    }
+}
+
+struct Rested {
+    window: WebviewWindow,
+    surface: Frame,
+    clicks: Vec<Frame>,
+}
+
+impl Rested {
+    fn apply(&self) {
+        let size = LogicalSize::new(self.surface.width, self.surface.height);
+        let _ = self.window.set_size(size);
+        if let Ok(gtk) = self.window.gtk_window() {
+            let input = input_rects(self.surface, &self.clicks, None);
+            crate::layer_shell::set_input_region(&gtk, &input);
+            crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Top);
+        }
+    }
 }
 
 thread_local! {
@@ -426,8 +454,8 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
         bar.visible = visible;
         bar.full = full;
         bar.strip = strip;
-        if changed || moved {
-            close_panel(app, &label);
+        if (changed || moved) && close_panel(app, &label) {
+            bar.rested().apply();
         }
         if bar.edge != edge {
             // A new preset moved the bar to another edge of its display.
@@ -633,20 +661,9 @@ pub(super) fn close_panel(app: &AppHandle, label: &str) -> bool {
     }
     super::x11::refresh_system_detail(app);
     crate::layer_shell::hide_click_away_everywhere(label);
-    let resting = BARS.with_borrow_mut(|bars| {
-        bars.get_mut(label).map(|bar| {
-            bar.open = None;
-            bar.drawn = None;
-            let resting = surface(bar.full, bar.edge, &[bar.closed]);
-            (bar.window.clone(), resting, bar.clicks())
-        })
-    });
-    if let Some((window, resting, strip)) = resting {
-        let _ = window.set_size(LogicalSize::new(resting.width, resting.height));
-        if let Ok(gtk) = window.gtk_window() {
-            crate::layer_shell::set_input_region(&gtk, &input_rects(resting, &strip, None));
-            crate::layer_shell::set_layer(&gtk, crate::layer_shell::Layer::Top);
-        }
+    let rested = BARS.with_borrow_mut(|bars| bars.get_mut(label).map(Bar::rested));
+    if let Some(rested) = rested {
+        rested.apply();
     }
     take_keyboard(app, label, false);
     emit_snapshot(app, label);

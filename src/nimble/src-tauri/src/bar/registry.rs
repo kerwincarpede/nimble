@@ -453,6 +453,12 @@ impl Registry {
             })
     }
 
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub(super) fn remove_bar(&mut self, label: &str) -> bool {
+        self.panels.remove(label);
+        self.details.close(label)
+    }
+
     pub(super) fn shows_detail(&self, label: &str, id: PanelId) -> bool {
         self.details.get(label).is_some_and(|panel| panel.id == id)
     }
@@ -1649,5 +1655,53 @@ mod tests {
         assert!(super::display_label_is_bar("bar-a:bar"));
         assert!(!super::display_label_is_bar("bar-a-tab"));
         assert!(!super::display_label_is_bar("bar-a:bar1"));
+    }
+
+    #[test]
+    fn a_bar_whose_display_goes_ends_its_open_panel() {
+        let open = |id, session| OpenPanel {
+            id,
+            session,
+            width: 380.0,
+            height: 300.0,
+            inset: 10.0,
+            last_start: 100.0,
+            overview: None,
+        };
+        let (a, b) = (label("a"), label("b"));
+        let sampled = system::Changes {
+            cpu: false,
+            memory: false,
+            detail: true,
+        };
+        let mut registry = Registry {
+            panels: BTreeMap::from([panel("a", true, 32), panel("b", true, 32)]),
+            ..Registry::default()
+        };
+
+        registry.details.open(&a, open(PanelId::Overview, 1));
+        assert_eq!(
+            registry.details.sessions(PanelId::Overview),
+            [(a.clone(), 1)]
+        );
+        assert!(registry.remove_bar(&a));
+        assert!(registry.details.sessions(PanelId::Overview).is_empty());
+        assert!(!registry.details.update(&a, 1, &Default::default()));
+        assert!(!registry.panels.contains_key(&a));
+
+        registry.details.open(&b, open(PanelId::Cpu, 2));
+        assert!(registry.details.any_system());
+        assert_eq!(
+            registry.system_reading_targets(sampled),
+            [(b.clone(), true)]
+        );
+        registry.details.open(&b, open(PanelId::Battery, 3));
+        assert!(!registry.details.any_system(), "switching away");
+        assert!(registry.system_reading_targets(sampled).is_empty());
+        registry.details.open(&b, open(PanelId::Memory, 4));
+        assert!(registry.details.any_system());
+        assert!(registry.remove_bar(&b));
+        assert!(!registry.details.any_system(), "unplugging the display");
+        assert!(!registry.remove_bar(&b));
     }
 }

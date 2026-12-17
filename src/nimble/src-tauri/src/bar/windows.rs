@@ -8,7 +8,9 @@
 //! `super::appbar` and `super::screens`, which every system tests.
 
 use std::collections::BTreeMap;
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock, RwLock, TryLockError};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use tauri::{
@@ -36,7 +38,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::PCWSTR;
 
-use super::appbar::{self, AppWindow, Edge, ScreenRect};
+use super::appbar::{self, AppWindow, Edge, Place, ScreenRect};
 use super::bench::BenchProgress;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layout::{self, Frame, Layout, Reservation};
@@ -48,7 +50,7 @@ use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea, Level};
 use super::wing::Presentation;
-use super::{Snapshot, Workspaces, front_app, system};
+use super::{Snapshot, Workspaces, device, front_app, system};
 
 const STATE_CHANGED: &str = "bar://state-changed";
 const LAYOUT_CHANGED: &str = "bar://layout-changed";
@@ -64,6 +66,32 @@ const WATCH_STEPS: u32 = 10;
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static RESERVATIONS: RwLock<BTreeMap<String, Reservation>> = RwLock::new(BTreeMap::new());
 static DESKTOP: Mutex<Desktop> = Mutex::new(Desktop::new());
+static MAIN_THREAD: OnceLock<ThreadId> = OnceLock::new();
+static REQUESTS: OnceLock<Sender<Request>> = OnceLock::new();
+
+enum Request {
+    Apply,
+    Reconcile,
+    ClosePanels(Vec<String>),
+}
+
+fn request(request: Request) {
+    if let Some(requests) = REQUESTS.get() {
+        let _ = requests.send(request);
+    }
+}
+
+fn answer(app: &AppHandle, request: Request) {
+    match request {
+        Request::Apply => apply(app),
+        Request::Reconcile => reconcile(app),
+        Request::ClosePanels(labels) => {
+            for label in labels {
+                let _ = close_detail_command(app, &label);
+            }
+        }
+    }
+}
 
 /// One monitor as Win32 reports it, in physical screen pixels.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +108,7 @@ struct Monitor {
 
 struct Bar {
     window: WebviewWindow,
+    handle: isize,
     /// The monitor this bar sits on, which converts its frames to pixels.
     monitor: ScreenRect,
     scale: f64,
@@ -125,6 +154,22 @@ struct Bar {
     drawn: std::cell::RefCell<Option<Drawn>>,
 }
 
+impl Bar {
+    fn hwnd(&self) -> HWND {
+        HWND(self.handle as *mut core::ffi::c_void)
+    }
+
+    fn place(&self) -> Option<Place> {
+        Some(Place {
+            monitor: self.monitor,
+            scale: self.scale,
+            layout: self.layout,
+            closed: self.closed_frame?,
+            visible: self.visible_frame?,
+        })
+    }
+}
+
 struct Desktop {
     enabled: bool,
     settings: Option<BarSettings>,
@@ -154,6 +199,9 @@ fn desktop() -> std::sync::MutexGuard<'static, Desktop> {
 
 pub(super) fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    let _ = MAIN_THREAD.set(std::thread::current().id());
+    let (sender, requests) = mpsc::channel();
+    let _ = REQUESTS.set(sender);
     // The app in front before any bar exists gets the keyboard back if a
     // bar ever takes it without a panel open.
     let front = unsafe { GetForegroundWindow() };
@@ -165,7 +213,11 @@ pub(super) fn start(app: &AppHandle) {
     app.listen_any(crate::runtime::CONFIG_CHANGED_EVENT, move |event| {
         let payload: serde_json::Value = serde_json::from_str(event.payload()).unwrap_or_default();
         if crate::bar::bar_presets::touches_bar(payload["file"].as_str()) {
-            apply(&handle);
+            if MAIN_THREAD.get() == Some(&std::thread::current().id()) {
+                request(Request::Apply);
+            } else {
+                apply(&handle);
+            }
         }
     });
     let handle = app.clone();
@@ -176,7 +228,11 @@ pub(super) fn start(app: &AppHandle) {
             let mut front = 0;
             loop {
                 for _ in 0..WATCH_STEPS {
-                    std::thread::sleep(WATCH_EVERY / WATCH_STEPS);
+                    match requests.recv_timeout(WATCH_EVERY / WATCH_STEPS) {
+                        Ok(request) => answer(&handle, request),
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
                     close_on_click_away(&handle);
                     update_front_app(&handle);
                     let now = unsafe { GetForegroundWindow() }.0 as isize;
@@ -279,6 +335,8 @@ fn reconcile(app: &AppHandle) {
     let measured = desktop.measured.clone();
     let mut previous = std::mem::take(&mut desktop.bars);
     let mut next = BTreeMap::new();
+    let mut system_readings = Vec::new();
+    let mut device_readings = Vec::new();
     if enabled {
         let own = previous.values().filter_map(|bar| bar.strip).collect();
         let mut backend = Win32 {
@@ -310,7 +368,8 @@ fn reconcile(app: &AppHandle) {
                 continue;
             };
             let shown = !full_screen;
-            let previous_state = {
+            let room = Room::of(&display);
+            let (panel_state, previous_state, open, rows) = {
                 let state = app.state::<State>();
                 let mut registry = state.registry.lock().unwrap();
                 // The bar window spans the strip and the page centres the
@@ -325,14 +384,18 @@ fn reconcile(app: &AppHandle) {
                             appeared: true,
                         })
                 });
-                registry.panels.insert(
-                    label.clone(),
-                    PanelState {
-                        display,
-                        shown,
-                        reservation,
-                        wing,
-                    },
+                let panel_state = PanelState {
+                    display,
+                    shown,
+                    reservation,
+                    wing,
+                };
+                let previous_state = registry.panels.insert(label.clone(), panel_state.clone());
+                (
+                    panel_state,
+                    previous_state,
+                    registry.details.get(&label).cloned(),
+                    workspace_rows(&registry),
                 )
             };
             let Some(mut bar) = previous.remove(&label).or_else(|| backend.create(&label)) else {
@@ -344,35 +407,51 @@ fn reconcile(app: &AppHandle) {
                     .remove(&label);
                 continue;
             };
-            bar.monitor = monitor.bounds;
-            bar.scale = monitor.scale;
-            bar.layout = layout;
-            if bar.closed_frame != Some(frame) || !shown {
+            let place = Place {
+                monitor: monitor.bounds,
+                scale: monitor.scale,
+                layout,
+                closed: frame,
+                visible,
+            };
+            let open = open.filter(|_| place.keeps_panel(bar.place(), shown));
+            if open.is_none() {
                 close_open_panel(app, &label, &mut bar, false);
             }
+            bar.monitor = place.monitor;
+            bar.scale = place.scale;
+            bar.layout = layout;
             bar.closed_frame = Some(frame);
             bar.visible_frame = Some(visible);
-            if shown {
+            if let Some(open) = open {
+                backend.hold_strip(&mut bar, frame);
+                keep_panel(app, &label, &bar, (place, room), (open, rows), &measured);
+            } else if shown {
                 backend.place(&mut bar, frame);
             } else {
                 backend.hide(&mut bar, false);
             }
+            emit_snapshot(app, &label);
             if previous_state.is_none() {
-                emit_snapshot(app, &label);
-                system::send_current(app, &label);
-            } else {
-                emit_snapshot(app, &label);
+                system_readings.push(label.clone());
             }
+            panel_state.notify_after_reconcile(
+                previous_state.as_ref(),
+                false,
+                false,
+                false,
+                || {},
+                || system_readings.push(label.clone()),
+            );
+            panel_state.catch_up_device(previous_state.as_ref(), false, || {
+                device_readings.push(label.clone());
+            });
             next.insert(label, bar);
         }
     }
-    for (label, bar) in previous {
-        app.state::<State>()
-            .registry
-            .lock()
-            .unwrap()
-            .panels
-            .remove(&label);
+    for (label, mut bar) in previous {
+        let closed = forget_bar(app, &label);
+        end_panel(app, &mut bar, closed, false);
         let mut backend = Win32 {
             app,
             measured: &measured,
@@ -383,6 +462,42 @@ fn reconcile(app: &AppHandle) {
     desktop.bars = next;
     drop(desktop);
     update_reservations(app);
+    for label in system_readings {
+        send_system_reading(app, &label);
+    }
+    for label in device_readings {
+        device::send_current(app, &label);
+    }
+}
+
+fn keep_panel(
+    app: &AppHandle,
+    label: &str,
+    bar: &Bar,
+    (place, room): (Place, Room),
+    (open, rows): (OpenPanel, usize),
+    measured: &[Monitor],
+) {
+    if bar.island.get() == room.island
+        && let Some(frame) = bar.applied.get()
+    {
+        resize(bar, frame, measured, Some(&open));
+        return;
+    }
+    let (frame, detail) = place.refit(room, &open, rows);
+    bar.island.set(room.island);
+    bar.card_start.set(None);
+    bar.drawn.replace(None);
+    resize(bar, frame, measured, Some(&detail));
+    commit_detail(&app.state::<State>().registry, label, detail, |_| {});
+}
+
+fn send_system_reading(app: &AppHandle, label: &str) {
+    if super::registry::has_system_detail(app, label) {
+        system::catch_up_panel(app, label);
+    } else {
+        system::send_current(app, label);
+    }
 }
 
 fn emit_snapshot(app: &AppHandle, label: &str) {
@@ -474,7 +589,15 @@ pub(super) fn desk(app: &AppHandle) -> Option<super::registry::Desk> {
 }
 
 pub(super) fn close(app: &AppHandle, label: &str) {
-    let bar = desktop().bars.remove(label);
+    let bar = {
+        let mut desktop = desktop();
+        let mut bar = desktop.bars.remove(label);
+        let closed = forget_bar(app, label);
+        if let Some(bar) = &mut bar {
+            end_panel(app, bar, closed, false);
+        }
+        bar
+    };
     if let Some(bar) = bar {
         let measured = Vec::new();
         Win32 {
@@ -484,12 +607,6 @@ pub(super) fn close(app: &AppHandle, label: &str) {
         }
         .destroy(&bar);
     }
-    app.state::<State>()
-        .registry
-        .lock()
-        .unwrap()
-        .panels
-        .remove(label);
     update_reservations(app);
 }
 
@@ -497,12 +614,9 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
     if !workspaces.managing {
         let open = open_sessions(app, PanelId::Overview);
         if !open.is_empty() {
-            let handle = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                for (label, _) in open {
-                    let _ = close_detail_command(&handle, &label);
-                }
-            });
+            request(Request::ClosePanels(
+                open.into_iter().map(|(label, _)| label).collect(),
+            ));
         }
     }
     let state = app.state::<State>();
@@ -514,8 +628,7 @@ pub(crate) fn publish(app: &AppHandle, workspaces: Workspaces) {
         let _ = app.emit_to(label, STATE_CHANGED, snapshot);
     }
     if tabs_changed {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || reconcile(&handle));
+        request(Request::Reconcile);
     }
 }
 
@@ -595,15 +708,11 @@ pub(super) fn probe_panels(app: &AppHandle) -> serde_json::Value {
         .bars
         .iter()
         .map(|(label, bar)| {
-            let window = bar.window.hwnd().ok().and_then(|raw| {
-                let mut rect = RECT::default();
-                unsafe { GetWindowRect(HWND(raw.0), &raw mut rect) }
-                    .ok()
-                    .map(|()| from_rect(rect))
-            });
-            let style = bar.window.hwnd().map_or(0, |raw| unsafe {
-                GetWindowLongPtrW(HWND(raw.0), GWL_STYLE) as i64
-            });
+            let mut rect = RECT::default();
+            let window = unsafe { GetWindowRect(bar.hwnd(), &raw mut rect) }
+                .ok()
+                .map(|()| from_rect(rect));
+            let style = unsafe { GetWindowLongPtrW(bar.hwnd(), GWL_STYLE) as i64 };
             (
                 label.clone(),
                 bar.strip,
@@ -863,6 +972,7 @@ impl BarWindows for Win32<'_> {
         }
         Some(Bar {
             window,
+            handle: hwnd.0 as isize,
             monitor: ScreenRect {
                 left: 0,
                 top: 0,
@@ -893,29 +1003,8 @@ impl BarWindows for Win32<'_> {
     }
 
     fn place(&mut self, bar: &mut Bar, frame: Frame) {
-        let Ok(raw) = bar.window.hwnd() else {
-            return;
-        };
-        let hwnd = HWND(raw.0);
-        let wanted = to_screen(frame, bar.scale, desktop_height(self.measured));
-        match appbar::strip_for(bar.layout, wanted, bar.monitor, bar.scale) {
-            Some((edge, thickness)) => {
-                if bar.edge.is_some_and(|held| held != edge) {
-                    unregister(bar);
-                }
-                bar.strip = register(hwnd, bar.monitor, edge, thickness, bar.strip);
-                bar.edge = bar.strip.map(|_| edge);
-            }
-            None => {
-                unregister(bar);
-                bar.edge = None;
-            }
-        }
-        let frame = if bar.bench_expanded || bar.notice_expanded {
-            layout::bench_frame(frame, bar.layout, None)
-        } else {
-            frame
-        };
+        self.hold_strip(bar, frame);
+        let frame = resting(bar, frame);
         bar.shown = true;
         resize(bar, frame, self.measured, None);
     }
@@ -924,28 +1013,21 @@ impl BarWindows for Win32<'_> {
     /// a fullscreen app covers the display. The strip goes back to the shell
     /// only when the bar is turned off or its display goes away (`destroy`).
     fn hide(&mut self, bar: &mut Bar, _animate: bool) {
-        if let Ok(raw) = bar.window.hwnd() {
-            unsafe {
-                let _ = ShowWindow(HWND(raw.0), SW_HIDE);
-            }
+        unsafe {
+            let _ = ShowWindow(bar.hwnd(), SW_HIDE);
         }
         bar.shown = false;
     }
 
     fn destroy(&mut self, bar: &Bar) -> bool {
-        if let Ok(raw) = bar.window.hwnd() {
-            remove_strip(HWND(raw.0));
-        }
+        remove_strip(bar.hwnd());
         bar.window.destroy().is_ok()
     }
 
     fn set_level(&mut self, _bar: &Bar, _level: Level) {}
 
     fn take_keyboard(&mut self, bar: &Bar) -> bool {
-        let Ok(raw) = bar.window.hwnd() else {
-            return false;
-        };
-        let hwnd = HWND(raw.0);
+        let hwnd = bar.hwnd();
         // The shared route retries while Nimble holds the last input and
         // checks the bar really came to the front, which a console or
         // another process in front can refuse.
@@ -967,10 +1049,7 @@ impl BarWindows for Win32<'_> {
     }
 
     fn set_click_through(&mut self, bar: &Bar, through: bool) {
-        let Ok(raw) = bar.window.hwnd() else {
-            return;
-        };
-        let hwnd = HWND(raw.0);
+        let hwnd = bar.hwnd();
         let flags = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
         unsafe {
             let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -986,14 +1065,30 @@ impl BarWindows for Win32<'_> {
     }
 }
 
+impl Win32<'_> {
+    fn hold_strip(&self, bar: &mut Bar, frame: Frame) {
+        let wanted = to_screen(frame, bar.scale, desktop_height(self.measured));
+        match appbar::strip_for(bar.layout, wanted, bar.monitor, bar.scale) {
+            Some((edge, thickness)) => {
+                if bar.edge.is_some_and(|held| held != edge) {
+                    unregister(bar);
+                }
+                bar.strip = register(bar.hwnd(), bar.monitor, edge, thickness, bar.strip);
+                bar.edge = bar.strip.map(|_| edge);
+            }
+            None => {
+                unregister(bar);
+                bar.edge = None;
+            }
+        }
+    }
+}
+
 /// Moves a bar's window to `frame` without changing the strip it holds, as
 /// an open panel or an expansion does when it grows below the bar, and lets
 /// clicks outside the row and `panel`'s card reach the windows beneath.
 fn resize(bar: &Bar, frame: Frame, measured: &[Monitor], panel: Option<&OpenPanel>) {
-    let Ok(raw) = bar.window.hwnd() else {
-        return;
-    };
-    let hwnd = HWND(raw.0);
+    let hwnd = bar.hwnd();
     let wanted = to_screen(frame, bar.scale, desktop_height(measured));
     let (dx, dy) = match (bar.edge, bar.strip) {
         (Some(edge), Some(strip)) => appbar::shift(wanted, edge, strip),
@@ -1161,6 +1256,7 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
     if ![left, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 {
         return Err("The tab must have a size.".into());
     }
+    let desktop = desktop();
     let open = app
         .state::<State>()
         .registry
@@ -1169,7 +1265,6 @@ pub(super) fn place_tab(app: &AppHandle, label: &str, tab: (f64, f64, f64)) -> R
         .details
         .get(label)
         .cloned();
-    let desktop = desktop();
     if let Some(bar) = desktop.bars.get(label)
         && bar.tab.get() != Some(tab)
     {
@@ -1192,6 +1287,7 @@ pub(super) fn place_parts(
     if snapshot(app, label).is_none() {
         return Err("This window has no Workspace bar.".into());
     }
+    let desktop = desktop();
     let open = app
         .state::<State>()
         .registry
@@ -1200,7 +1296,6 @@ pub(super) fn place_parts(
         .details
         .get(label)
         .cloned();
-    let desktop = desktop();
     if let Some(bar) = desktop.bars.get(label)
         && *bar.parts.borrow() != parts
     {
@@ -1220,6 +1315,7 @@ pub(super) fn expand(
     bench: bool,
     expanded: bool,
 ) -> Result<(), String> {
+    let mut desktop = desktop();
     let detail_open = app
         .state::<State>()
         .registry
@@ -1228,7 +1324,6 @@ pub(super) fn expand(
         .details
         .get(label)
         .is_some();
-    let mut desktop = desktop();
     let measured = desktop.measured.clone();
     let Some(bar) = desktop.bars.get_mut(label) else {
         return Ok(());
@@ -1296,15 +1391,7 @@ pub(super) fn open_detail(
         if id == PanelId::Overview && !registry.workspaces.managing {
             return Err("Window management is off.".into());
         }
-        if !matches!(
-            id,
-            PanelId::Overview
-                | PanelId::Clock
-                | PanelId::Network
-                | PanelId::Bluetooth
-                | PanelId::Teams
-                | PanelId::Github
-        ) {
+        if !id.opens_on_windows() {
             return Err("This reading is not available on Windows yet.".into());
         }
         super::opt_in::check_panel(&panel.display, id)?;
@@ -1333,7 +1420,8 @@ pub(super) fn open_detail(
         let bar = desktop
             .bars
             .get_mut(label)
-            .ok_or("This window has no Workspace bar.")?;
+            .filter(|bar| bar.shown)
+            .ok_or("This window has no visible Workspace bar.")?;
         let (closed, visible) = bar
             .closed_frame
             .zip(bar.visible_frame)
@@ -1356,8 +1444,12 @@ pub(super) fn open_detail(
         // Under the desktop lock, as closing is, so a panel closed on
         // another thread is never recorded as open again.
         commit_detail(&state.registry, label, detail, |_| {});
+        refresh_system_detail(app);
     }
     super::registry::follow_opt_in(app);
+    if id.is_system() {
+        system::catch_up_panel(app, label);
+    }
     emit_snapshot(app, label);
     crate::manager::bar_changed();
     Ok(())
@@ -1519,6 +1611,19 @@ fn close_open_panel(app: &AppHandle, label: &str, bar: &mut Bar, give_back: bool
         .unwrap()
         .details
         .close(label);
+    end_panel(app, bar, closed, give_back);
+    closed
+}
+
+fn forget_bar(app: &AppHandle, label: &str) -> bool {
+    app.state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .remove_bar(label)
+}
+
+fn end_panel(app: &AppHandle, bar: &mut Bar, closed: bool, give_back: bool) {
     bar.unfocused = false;
     bar.clicked = false;
     if let Some(window) = bar.return_to.take()
@@ -1530,10 +1635,21 @@ fn close_open_panel(app: &AppHandle, label: &str, bar: &mut Bar, give_back: bool
         }
     }
     if closed {
+        refresh_system_detail(app);
         super::registry::follow_opt_in(app);
         crate::manager::bar_changed();
     }
-    closed
+}
+
+fn refresh_system_detail(app: &AppHandle) {
+    let open = app
+        .state::<State>()
+        .registry
+        .lock()
+        .unwrap()
+        .details
+        .any_system();
+    system::set_detail_open(app, open);
 }
 
 /// The app window that last had the keyboard, outside Nimble's bars.
@@ -1584,10 +1700,7 @@ fn remember_app_in_front(desktop: &Desktop, front: isize) -> bool {
     if front == 0 {
         return false;
     }
-    let is_bar = desktop
-        .bars
-        .values()
-        .any(|bar| bar.window.hwnd().is_ok_and(|own| own.0 as isize == front));
+    let is_bar = desktop.bars.values().any(|bar| bar.handle == front);
     if is_bar || is_own_overlay(HWND(front as *mut core::ffi::c_void)) {
         return false;
     }
@@ -1632,7 +1745,7 @@ fn close_on_click_away(app: &AppHandle) {
                 if bar.unfocused {
                     return pressed_away(bar);
                 }
-                bar.clicked && bar.window.hwnd().is_ok_and(|own| own.0 as isize != front)
+                bar.clicked && bar.handle != front
             })
             .map(|(label, bar)| {
                 bar.return_to = None;
@@ -1676,12 +1789,9 @@ fn pressed_away(bar: &Bar) -> bool {
 
 /// Whether the pointer is over a part of the bar that takes clicks.
 fn pointer_on(bar: &Bar) -> bool {
-    let Ok(raw) = bar.window.hwnd() else {
-        return false;
-    };
     let mut window = RECT::default();
     let mut point = windows::Win32::Foundation::POINT::default();
-    if unsafe { GetWindowRect(HWND(raw.0), &raw mut window) }.is_err()
+    if unsafe { GetWindowRect(bar.hwnd(), &raw mut window) }.is_err()
         || unsafe { GetCursorPos(&raw mut point) }.is_err()
     {
         return false;
@@ -1744,10 +1854,8 @@ fn note_error(message: String) {
 }
 
 fn unregister(bar: &mut Bar) {
-    if bar.strip.take().is_some()
-        && let Ok(raw) = bar.window.hwnd()
-    {
-        remove_strip(HWND(raw.0));
+    if bar.strip.take().is_some() {
+        remove_strip(bar.hwnd());
     }
 }
 

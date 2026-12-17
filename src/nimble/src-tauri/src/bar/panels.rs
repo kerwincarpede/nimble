@@ -43,6 +43,11 @@ impl PanelId {
     pub(crate) fn is_device(self) -> bool {
         matches!(self, Self::Battery | Self::Volume | Self::Clock)
     }
+
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub(crate) fn opens_on_windows(self) -> bool {
+        self != Self::AiUsage
+    }
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -453,5 +458,26 @@ mod tests {
         );
         assert!(panels.any_system());
         assert!(!panels.is_open(PanelId::Cpu));
+    }
+
+    #[test]
+    fn windows_opens_every_panel_but_ai_usage() {
+        let refused: Vec<PanelId> = [
+            PanelId::Overview,
+            PanelId::Cpu,
+            PanelId::Memory,
+            PanelId::AiUsage,
+            PanelId::Battery,
+            PanelId::Volume,
+            PanelId::Clock,
+            PanelId::Network,
+            PanelId::Bluetooth,
+            PanelId::Teams,
+            PanelId::Github,
+        ]
+        .into_iter()
+        .filter(|id| !id.opens_on_windows())
+        .collect();
+        assert_eq!(refused, [PanelId::AiUsage]);
     }
 }
