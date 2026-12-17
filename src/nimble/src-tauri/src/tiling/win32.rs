@@ -2,6 +2,7 @@
 //! tested on every system.
 
 use super::tree::Rect;
+use crate::runtime::action::AppId;
 
 /// What Windows reports about a top-level window when Nimble decides whether
 /// to manage it.
@@ -26,6 +27,43 @@ pub(crate) struct Candidate {
 }
 
 pub(crate) const APP_FRAME: &str = "ApplicationFrameWindow";
+pub(crate) const CORE_WINDOW: &str = "Windows.UI.Core.CoreWindow";
+
+pub(crate) trait WindowOwner {
+    fn class(&self) -> String;
+    fn frame_id(&self) -> Option<String>;
+    fn content_matches(&mut self, app: &AppId) -> bool;
+    fn content_app(&mut self) -> Option<AppId>;
+    fn process_matches(&mut self, app: &AppId) -> bool;
+    fn process_app(&mut self) -> Option<AppId>;
+}
+
+pub(crate) fn window_matches(window: &mut impl WindowOwner, app: &AppId) -> bool {
+    match window.class().as_str() {
+        CORE_WINDOW => false,
+        APP_FRAME => {
+            let AppId::Aumid { id } = app else {
+                return false;
+            };
+            match window.frame_id() {
+                Some(frame_id) => frame_id.eq_ignore_ascii_case(id),
+                None => window.content_matches(app),
+            }
+        }
+        _ => window.process_matches(app),
+    }
+}
+
+pub(crate) fn window_app(window: &mut impl WindowOwner) -> Option<AppId> {
+    match window.class().as_str() {
+        CORE_WINDOW => None,
+        APP_FRAME => window
+            .frame_id()
+            .map(|id| AppId::Aumid { id })
+            .or_else(|| window.content_app()),
+        _ => window.process_app(),
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FrameStyle {
@@ -40,8 +78,7 @@ impl FrameStyle {
     }
 }
 
-pub(crate) fn app_settled(class: &str, app: Option<&crate::runtime::action::AppId>) -> bool {
-    use crate::runtime::action::AppId;
+pub(crate) fn app_settled(class: &str, app: Option<&AppId>) -> bool {
     class != APP_FRAME || matches!(app, Some(AppId::Aumid { .. }))
 }
 
@@ -50,7 +87,7 @@ const SHELL_CLASSES: &[&str] = &[
     "WorkerW",
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
-    "Windows.UI.Core.CoreWindow",
+    CORE_WINDOW,
     "NotifyIconOverflowWindow",
     "TopLevelWindowForOverflowXamlIsland",
     "XamlExplorerHostIslandWindow",
@@ -316,8 +353,7 @@ pub(crate) fn overlaps(frame: Rect, area: Rect) -> bool {
 }
 
 /// A short app name from an executable path or packaged app ID.
-pub(crate) fn app_name(app: &crate::runtime::action::AppId) -> String {
-    use crate::runtime::action::AppId;
+pub(crate) fn app_name(app: &AppId) -> String {
     match app {
         AppId::Exe { path } => {
             let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
@@ -385,7 +421,6 @@ pub(crate) fn wakes(event: u32, whole_window: bool, itself: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::action::AppId;
 
     fn window() -> Candidate {
         Candidate {
@@ -445,6 +480,104 @@ mod tests {
         ] {
             assert!(!resizable.fixed_size(), "{resizable:?}");
         }
+    }
+
+    struct FakeWindow {
+        class: &'static str,
+        frame_id: Option<&'static str>,
+        content: Option<AppId>,
+        process: AppId,
+    }
+
+    impl WindowOwner for FakeWindow {
+        fn class(&self) -> String {
+            self.class.into()
+        }
+        fn frame_id(&self) -> Option<String> {
+            self.frame_id.map(Into::into)
+        }
+        fn content_matches(&mut self, app: &AppId) -> bool {
+            self.content.as_ref() == Some(app)
+        }
+        fn content_app(&mut self) -> Option<AppId> {
+            self.content.clone()
+        }
+        fn process_matches(&mut self, app: &AppId) -> bool {
+            self.process == *app
+        }
+        fn process_app(&mut self) -> Option<AppId> {
+            Some(self.process.clone())
+        }
+    }
+
+    const CALCULATOR: &str = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+
+    fn packaged(id: &str) -> AppId {
+        AppId::Aumid { id: id.into() }
+    }
+
+    fn frame_host() -> AppId {
+        AppId::Exe {
+            path: "C:\\Windows\\System32\\ApplicationFrameHost.exe".into(),
+        }
+    }
+
+    fn store_frame(frame_id: Option<&'static str>, content: Option<AppId>) -> FakeWindow {
+        FakeWindow {
+            class: APP_FRAME,
+            frame_id,
+            content,
+            process: frame_host(),
+        }
+    }
+
+    #[test]
+    fn a_store_frame_belongs_to_the_app_it_names() {
+        let mut frame = store_frame(Some(CALCULATOR), None);
+        assert!(window_matches(&mut frame, &packaged(CALCULATOR)));
+        assert!(window_matches(
+            &mut frame,
+            &packaged(&CALCULATOR.to_lowercase())
+        ));
+        assert!(!window_matches(&mut frame, &packaged("Vendor.Other_1!App")));
+        assert!(!window_matches(&mut frame, &frame_host()));
+        assert_eq!(window_app(&mut frame), Some(packaged(CALCULATOR)));
+    }
+
+    #[test]
+    fn a_store_frame_without_a_name_belongs_to_the_app_inside_it() {
+        let mut frame = store_frame(None, Some(packaged(CALCULATOR)));
+        assert!(window_matches(&mut frame, &packaged(CALCULATOR)));
+        assert!(!window_matches(&mut frame, &packaged("Vendor.Other_1!App")));
+        assert_eq!(window_app(&mut frame), Some(packaged(CALCULATOR)));
+
+        let mut empty = store_frame(None, None);
+        assert!(!window_matches(&mut empty, &packaged(CALCULATOR)));
+        assert!(!window_matches(&mut empty, &frame_host()));
+        assert_eq!(window_app(&mut empty), None);
+    }
+
+    #[test]
+    fn other_windows_belong_to_their_process_and_store_content_is_not_a_window() {
+        let terminal = packaged("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App");
+        let mut window = FakeWindow {
+            class: "CASCADIA_HOSTING_WINDOW_CLASS",
+            frame_id: None,
+            content: None,
+            process: terminal.clone(),
+        };
+        assert!(window_matches(&mut window, &terminal));
+        assert!(!window_matches(&mut window, &packaged(CALCULATOR)));
+        assert_eq!(window_app(&mut window), Some(terminal));
+
+        let mut content = FakeWindow {
+            class: CORE_WINDOW,
+            frame_id: None,
+            content: None,
+            process: packaged(CALCULATOR),
+        };
+        assert!(!window_matches(&mut content, &packaged(CALCULATOR)));
+        assert_eq!(window_app(&mut content), None);
     }
 
     #[test]
