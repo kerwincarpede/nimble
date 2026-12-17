@@ -14,9 +14,9 @@
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 use super::island::{Drawn, DrawnRect};
-use super::layout::{BENCH_MIN_WIDTH, Layout, SHADOW_BELOW};
+use super::layout::{BENCH_MIN_WIDTH, Frame, Layout, SHADOW_BELOW};
 use super::panels::OpenPanel;
-use super::placement::SHADOW_MARGIN;
+use super::placement::{self, Room, SHADOW_MARGIN};
 
 /// A rectangle in screen pixels, top-left origin, right and bottom exclusive,
 /// matching Win32's `RECT`.
@@ -35,6 +35,41 @@ impl ScreenRect {
 
     pub(super) const fn height(self) -> i32 {
         self.bottom - self.top
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Place {
+    pub monitor: ScreenRect,
+    pub scale: f64,
+    pub layout: Layout,
+    pub closed: Frame,
+    pub visible: Frame,
+}
+
+impl Place {
+    pub(super) fn keeps_panel(self, before: Option<Self>, shown: bool) -> bool {
+        shown && before == Some(self)
+    }
+
+    pub(super) fn refit(self, room: Room, open: &OpenPanel, rows: usize) -> (Frame, OpenPanel) {
+        let (frame, detail) = placement::fitted_frame(
+            self.closed,
+            self.visible,
+            room,
+            open.id,
+            open.session,
+            rows,
+            Some(open.height),
+            true,
+        );
+        (
+            frame,
+            OpenPanel {
+                overview: open.overview.clone(),
+                ..detail
+            },
+        )
     }
 }
 
@@ -550,6 +585,11 @@ pub(super) fn leftover_reservation(
 
 #[cfg(test)]
 mod tests {
+    use super::super::overview::Overview;
+    use super::super::panels::PanelId;
+    use super::super::screens;
+    use super::super::settings::BarSettings;
+    use super::super::window::DisplayArea;
     use super::*;
 
     const MONITOR: ScreenRect = ScreenRect {
@@ -1329,5 +1369,144 @@ mod tests {
         assert!(leftover_reservation(MONITOR, deeper, Some(bar), &[gap]));
         let joined = ScreenRect { top: 32, ..gap };
         assert!(!leftover_reservation(MONITOR, deeper, Some(bar), &[joined]));
+    }
+
+    const THEMES: [&str; 6] = [
+        "monolith",
+        "ember",
+        "halo",
+        "capsule",
+        "overdrive",
+        "orchid",
+    ];
+
+    fn themed(theme: &str) -> (Place, Room) {
+        let full = Frame {
+            x: 0.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let area = DisplayArea {
+            id: "a".into(),
+            name: "Display".into(),
+            full,
+            visible: Frame {
+                y: 48.0,
+                height: 1032.0,
+                ..full
+            },
+            notch_height: 0.0,
+            notch_left: 0.0,
+            notch_right: 0.0,
+            primary: true,
+            full_screen: false,
+            built_in: false,
+        };
+        let mut saved = BarSettings {
+            enabled: true,
+            ..BarSettings::default()
+        };
+        saved.theme.id = theme.into();
+        let screen = screens::plan(vec![area], 1080.0, &saved, false, |_, _, _| None).remove(0);
+        assert_eq!(screen.display.preset.skin, theme);
+        let room = Room::of(&screen.display);
+        let place = Place {
+            monitor: ScreenRect {
+                right: 1920,
+                bottom: 1080,
+                ..MONITOR
+            },
+            scale: 1.0,
+            layout: room.layout,
+            closed: screen.frame,
+            visible: screen.visible,
+        };
+        (place, room)
+    }
+
+    #[test]
+    fn a_panel_stays_open_only_while_its_bar_stays_in_place() {
+        let (place, _) = themed("monolith");
+        assert!(place.keeps_panel(Some(place), true));
+        assert!(!place.keeps_panel(Some(place), false), "the bar hides");
+        assert!(!place.keeps_panel(None, true), "a new bar has no panel");
+        let taller = Frame {
+            height: place.closed.height + 8.0,
+            ..place.closed
+        };
+        for moved in [
+            Place {
+                closed: taller,
+                ..place
+            },
+            Place {
+                visible: taller,
+                ..place
+            },
+            Place {
+                monitor: SECOND,
+                ..place
+            },
+            Place {
+                scale: 1.5,
+                ..place
+            },
+            Place {
+                layout: Layout::Bottom,
+                ..place
+            },
+        ] {
+            assert!(!moved.keeps_panel(Some(place), true), "{moved:?}");
+        }
+    }
+
+    #[test]
+    fn a_kept_panel_is_whole_in_every_theme() {
+        for theme in THEMES {
+            let (place, room) = themed(theme);
+            for id in [
+                PanelId::Overview,
+                PanelId::Cpu,
+                PanelId::Memory,
+                PanelId::Battery,
+                PanelId::Volume,
+            ] {
+                let (frame, open) = placement::fitted_frame(
+                    place.closed,
+                    place.visible,
+                    room,
+                    id,
+                    7,
+                    1,
+                    Some(280.0),
+                    true,
+                );
+                let open = OpenPanel {
+                    overview: (id == PanelId::Overview).then(Overview::default),
+                    ..open
+                };
+                assert_eq!(open.height, 280.0, "{theme}");
+                assert_eq!(
+                    place.refit(room, &open, 1),
+                    (frame, open.clone()),
+                    "{theme} {id:?}"
+                );
+                let other = Room {
+                    island: !room.island,
+                    ..room
+                };
+                let (refitted, detail) = place.refit(other, &open, 1);
+                assert_eq!(
+                    (detail.session, detail.height, detail.overview.as_ref()),
+                    (7, 280.0, open.overview.as_ref()),
+                    "{theme} {id:?}"
+                );
+                assert!(
+                    refitted.height >= place.closed.height + 280.0 - SHADOW_BELOW,
+                    "{theme} {id:?} clips its panel: {refitted:?}"
+                );
+            }
+        }
     }
 }

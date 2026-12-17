@@ -89,6 +89,15 @@ pub(super) fn with_bar<T>(
     task(window.app_handle())
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(in crate::bar) fn send_current(app: &AppHandle, label: &str) {
+    send(app, label, &current(app));
+}
+
+fn send(app: &AppHandle, label: &str, reading: &Snapshot) {
+    let _ = app.emit_to(label, &format!("bar://device-reading/{label}"), reading);
+}
+
 pub(super) fn current(app: &AppHandle) -> Snapshot {
     let events = {
         let state = app.state::<State>();
@@ -242,7 +251,7 @@ fn update<E>(
     };
     if changes.any() {
         for label in bar_labels(app) {
-            let _ = app.emit_to(&label, &format!("bar://device-reading/{label}"), &reading);
+            send(app, &label, &reading);
         }
     }
     Ok(reading)
