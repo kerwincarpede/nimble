@@ -766,7 +766,7 @@
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-battery-card .bar-device-gauge i,
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-mini i { background: color-mix(in oklab, var(--pc, var(--p-good)) var(--soft), #fff); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-bars i,
-.bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-key span::before { background: color-mix(in oklab, var(--p-accent) var(--soft), #fff); }
+.bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-key span::before { background: color-mix(in oklab, var(--orchid-rose) var(--soft), #fff); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-bars i[data-state="charging"],
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-key [data-state="charging"]::before { background: color-mix(in oklab, var(--p-good) var(--soft), #fff); }
 .bar-preset[data-skin="orchid"] .bar-panel .bar-device-history-bars i[data-state="charging"] { -webkit-mask: var(--orchid-cap); mask: var(--orchid-cap); }

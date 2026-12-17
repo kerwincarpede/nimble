@@ -11,10 +11,10 @@ const ORIGINAL = {
 const PALETTES = { Original: ORIGINAL, ...DATA.palettes };
 const NOTES = {
   Original: 'Mauve, rose and peach over aubergine. The colours of the orchid the theme is named after.',
-  Sakura: 'Blossom pink with wisteria and warm apricot on plum bark.',
-  Hydrangea: 'Periwinkle, lilac and a cool sea blue, like a hedge after rain.',
+  Sakura: 'Blossom pink against a spring sky, with warm apricot, on plum bark.',
+  Hydrangea: 'Periwinkle, petal pink and a cool sea blue, like a hedge after rain.',
   Eucalyptus: 'Grey-green leaves with lavender and straw.',
-  Marigold: 'Honey and fig on dark soil, with duck-egg blue by night and leaf green by day.',
+  Marigold: 'Honey on dark soil, with duck-egg blue and fig by night, and cornflower and leaf green by day.',
   Anemone: 'Nearly black and white, with a violet centre and a dusty rose.',
 };
 const KEYS = { surface: 'surface', segment: 'segment', segmentHigh: 'segment-high', ink: 'ink', inkMuted: 'ink-muted', accent: 'accent', accent2: 'accent-2', accent3: 'accent-3', onAccent: 'on-accent', ok: 'ok', warn: 'warn', bad: 'bad', panel: 'panel', line: 'line', track: 'track', fill: 'fill', pace: 'pace' };
