@@ -78,6 +78,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, s
     const step = forward ? 1 : back ? -1 : 0;
     if (!step) return;
     const usable = options.filter((option) => !option.disabled);
+    if (!usable.length) return;
     const at = usable.findIndex((option) => option.value === value);
     const next = usable[(at + step + usable.length) % usable.length];
     event.preventDefault();

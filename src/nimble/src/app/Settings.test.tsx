@@ -15,7 +15,7 @@ import type { SettingsSection } from "./openSettings";
 import { HostContext, type Host } from "./platform";
 import Settings from "./Settings";
 import { ToastProvider } from "./toasts";
-import type { Updates } from "./useUpdates";
+import { useUpdates, type Updates } from "./useUpdates";
 import { THEME_EVENT, type Theme } from "./theme";
 import type { TextSize } from "./useTextSize";
 
@@ -810,6 +810,45 @@ describe("Settings", () => {
       expect(screen.getByText(/moving back to Stable keeps this version/)).toBeInTheDocument();
     });
 
+    it("holds the channel until an install ends", async () => {
+      const user = userEvent.setup();
+      let fail: (reason: string) => void = () => {};
+      const calls = mockCommands({
+        app_info: () => ({ name: "Nimble", version: "0.4.0" }),
+        update_channel: () => "stable",
+        fake_update: () => null,
+        check_update: () => ({ current: "0.4.0", version: "0.5.0", date: null, changes: [] }),
+        install_update: () => new Promise<null>((_, reject) => (fail = reject)),
+      });
+      const Live = () => {
+        const updates = useUpdates();
+        return (
+          <ToastProvider>
+            <Settings section="updates" onSection={() => {}} onClose={() => {}} updates={updates} textSize={textSizeValue()} />
+            <button type="button" onClick={() => void updates.install()}>Start install</button>
+            {updates.installError && <p>{updates.installError}</p>}
+          </ToastProvider>
+        );
+      };
+      render(<Live />);
+      await screen.findByText("Nimble 0.5.0 is available");
+      expect(screen.getByRole("radio", { name: "Edge" })).toBeEnabled();
+
+      await user.click(screen.getByText("Start install"));
+      expect(screen.getByText("Stable · Installing…")).toBeInTheDocument();
+      const edge = screen.getByRole("radio", { name: "Edge" });
+      expect(edge).toBeDisabled();
+      expect(edge).toHaveAccessibleDescription("You can change the channel when the update finishes installing.");
+      expect(screen.getByRole("radio", { name: "Stable" })).toBeDisabled();
+      await user.click(edge);
+      fireEvent.keyDown(screen.getByRole("radiogroup", { name: "Update channel" }), { key: "ArrowRight" });
+      expect(calls.map((call) => call.cmd)).not.toContain("set_update_channel");
+
+      await act(async () => fail("bad signature"));
+      expect(await screen.findByText("bad signature")).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "Edge" })).toBeEnabled();
+    });
+
     it("says why the channel could not be saved", async () => {
       const user = userEvent.setup();
       backend();
@@ -1005,7 +1044,7 @@ describe("Settings › About", () => {
       platform: "windows",
       wayland: false,
       pill: "Windows",
-      statement: "Benches, Leader Cuts, Workspaces and window focus work on Windows. The Workspace bar runs on macOS.",
+      statement: "Benches, Leader Cuts, Workspaces, the Workspace bar and window focus work on Windows.",
     },
     {
       platform: "linux",

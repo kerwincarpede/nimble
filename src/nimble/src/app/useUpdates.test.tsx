@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
 import type { InstallProgress, UpdateInfo } from "./updates";
-import { CHECK_EVERY_MS, channelName, useUpdates } from "./useUpdates";
+import { CHANNEL_LOCKED, CHECK_EVERY_MS, channelName, useUpdates } from "./useUpdates";
 
 const offer = (version: string): UpdateInfo => ({ current: "0.4.0", version, date: null, changes: [] });
 
@@ -143,6 +143,78 @@ describe("useUpdates", () => {
     expect(result.current.available?.info.version).toBe("0.5.0");
     expect(calls).toContainEqual({ cmd: "set_update_channel", payload: { channel: "edge" } });
     expect(checks(calls)).toBe(2);
+  });
+
+  it("refuses a channel change during an install, and still says why that install failed", async () => {
+    let fail: (reason: string) => void = () => {};
+    const calls = backend(() => "0.5.0", {
+      install_update: () => new Promise<null>((_, reject) => (fail = reject)),
+    });
+    const { result } = renderHook(() => useUpdates());
+    await waitFor(() => expect(result.current.available).not.toBeNull());
+    let installing: Promise<void> = Promise.resolve();
+    act(() => {
+      installing = result.current.install();
+    });
+    await act(() => expect(result.current.setChannel("edge")).rejects.toBe(CHANNEL_LOCKED));
+    expect(result.current.channel).toBe("stable");
+    expect(calls.map((call) => call.cmd)).not.toContain("set_update_channel");
+    await act(async () => {
+      fail("bad signature");
+      await installing;
+    });
+    expect(result.current.installError).toBe("bad signature");
+    expect(result.current.available?.info.version).toBe("0.5.0");
+    await act(() => result.current.setChannel("edge"));
+    expect(result.current.channel).toBe("edge");
+  });
+
+  it("starts no install while a channel change is being saved", async () => {
+    let finish: () => void = () => {};
+    const calls = backend(() => "0.5.0", {
+      set_update_channel: () => new Promise<null>((resolve) => (finish = () => resolve(null))),
+    });
+    const { result } = renderHook(() => useUpdates());
+    await waitFor(() => expect(result.current.available).not.toBeNull());
+    let switching: Promise<void> = Promise.resolve();
+    act(() => {
+      switching = result.current.setChannel("edge");
+    });
+    await act(() => result.current.install());
+    expect(calls.map((call) => call.cmd)).not.toContain("install_update");
+    await act(async () => {
+      finish();
+      await switching;
+    });
+    expect(result.current.channel).toBe("edge");
+    expect(checks(calls)).toBe(2);
+  });
+
+  it("keeps a failed install's error when a check from before the install ends after it", async () => {
+    let answer: (found: UpdateInfo | null) => void = () => {};
+    let held = false;
+    backend(() => null, {
+      check_update: () => (held ? new Promise<UpdateInfo | null>((resolve) => (answer = resolve)) : offer("0.5.0")),
+      install_update: () => {
+        throw "bad signature";
+      },
+    });
+    const { result } = renderHook(() => useUpdates());
+    await waitFor(() => expect(result.current.available).not.toBeNull());
+    held = true;
+    let checking: Promise<void> = Promise.resolve();
+    await act(async () => {
+      checking = result.current.check();
+    });
+    expect(result.current.state).toBe("checking");
+    await act(() => result.current.install());
+    await act(async () => {
+      answer(null);
+      await checking;
+    });
+    expect(result.current.installError).toBe("bad signature");
+    expect(result.current.available?.info.version).toBe("0.5.0");
+    expect(result.current.state).toBe("done");
   });
 
   it("keeps the channel when it cannot be saved", async () => {

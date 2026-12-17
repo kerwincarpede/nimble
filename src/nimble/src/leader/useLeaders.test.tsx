@@ -237,6 +237,93 @@ describe("useLeaderStore", () => {
     expect(result.current.dirty).toBe(false);
   });
 
+  describe("while a reload is loading", () => {
+    async function reloading(backend: Backend = {}) {
+      const held: ((value: LoadedConfig) => void)[] = [];
+      let hold = false;
+      const store = await loadedStore({
+        ...backend,
+        load: () => (hold ? new Promise((resolve) => held.push(resolve)) : { config: config("Main"), revision: "rev-1", recoveredFrom: null }),
+      });
+      hold = true;
+      await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "rev-2" }));
+      await waitFor(() => expect(held).toHaveLength(1));
+      const finish = (name: string, revision: string) => act(async () => held.shift()?.({ config: config(name), revision, recoveredFrom: null }));
+      return { ...store, held, finish };
+    }
+
+    it("keeps an edit, warns, and lets the next Save report the conflict", async () => {
+      const { result, requests, finish } = await reloading({
+        save: () => {
+          throw new Error("The configuration changed outside Nimble.");
+        },
+      });
+      act(() => result.current.edit(config("Mine")));
+      await finish("Outside", "rev-2");
+      expect(result.current.config).toEqual(config("Mine"));
+      expect(result.current.dirty).toBe(true);
+      expect(result.current.changedOutside).toBe(true);
+      await act(async () => {
+        await result.current.save();
+      });
+      expect(requests()).toContainEqual({ kind: "saveConfig", config: config("Mine"), basedOn: "rev-1" });
+      expect(result.current.error).toContain("changed outside Nimble");
+      expect(result.current.config).toEqual(config("Mine"));
+    });
+
+    it("keeps an edit without a warning when the leaders did not change", async () => {
+      const { result, requests, finish } = await reloading();
+      act(() => result.current.edit(config("Mine")));
+      await finish("Main", "rev-2");
+      expect(result.current.config).toEqual(config("Mine"));
+      expect(result.current.changedOutside).toBe(false);
+      await act(async () => {
+        await result.current.save();
+      });
+      expect(requests()).toContainEqual({ kind: "saveConfig", config: config("Mine"), basedOn: "rev-2" });
+    });
+
+    it("takes the loaded leaders when the edit was discarded", async () => {
+      const { result, finish } = await reloading();
+      act(() => result.current.edit(config("Mine")));
+      act(() => result.current.discard());
+      await finish("Outside", "rev-2");
+      expect(result.current.config).toEqual(config("Outside"));
+      expect(result.current.dirty).toBe(false);
+      expect(result.current.changedOutside).toBe(false);
+    });
+
+    it("keeps an edit that was saved before the older leaders arrived", async () => {
+      const { result, finish } = await reloading({ save: () => ({ revision: "rev-3" }) });
+      act(() => result.current.edit(config("Mine")));
+      await act(async () => {
+        await result.current.save();
+      });
+      await finish("Main", "rev-1");
+      expect(result.current.config).toEqual(config("Mine"));
+      expect(result.current.saved).toEqual(config("Mine"));
+      expect(result.current.changedOutside).toBe(false);
+    });
+
+    it("drops the draft Reload was chosen for, but keeps one made after", async () => {
+      const { result, held, finish } = await reloading();
+      await finish("Outside", "rev-2");
+      act(() => result.current.edit(config("Old draft")));
+      act(() => result.current.reload());
+      await waitFor(() => expect(held).toHaveLength(1));
+      await finish("Latest", "rev-3");
+      expect(result.current.config).toEqual(config("Latest"));
+
+      act(() => result.current.edit(config("Old draft")));
+      act(() => result.current.reload());
+      await waitFor(() => expect(held).toHaveLength(1));
+      act(() => result.current.edit(config("New draft")));
+      await finish("Newest", "rev-4");
+      expect(result.current.config).toEqual(config("New draft"));
+      expect(result.current.changedOutside).toBe(true);
+    });
+  });
+
   it("ignores an outside change before the first load", async () => {
     let finish: (value: LoadedConfig) => void = () => {};
     const { result, loads } = start({ load: () => new Promise((resolve) => (finish = resolve)) });
