@@ -11,21 +11,23 @@ import Shot from '../../components/Shot.astro';
 
 ## Try it here
 
-Pick a look, then click another window or choose **Move focus**.
+Focus moves from window to window on its own. Pick a look, a motion or a signal, then click a window or choose **Move focus**.
 
 <FocusDemo />
 
 ## Turn it on
 
-Open **Workspaces → Themes** and turn on **Window focus**, under **Customise** and your theme's name.
+Window focus starts off. Open **Workspaces → Themes** and turn on **Window focus**, under **Customise** and your theme's name. The map on that page shows the mark on each display's focused window.
 
 ## It comes with your theme
 
-Each [theme](/nimble/themes/) has its own focus style, so the mark matches the bar. Each shipped theme draws a thin frame in the colour of the palette you chose: Monolith at 90% opacity, Ember at 55%, Halo and Orchid at 60%, Dynamic Capsule at 80% and Overdrive at 70%.
+Each [theme](/nimble/themes/) has its own focus style, so the mark matches the bar. Each shipped theme draws a 2 px frame just outside the window, in the accent of the palette you chose: Monolith at 90% opacity, Ember at 55%, Halo and Orchid at 60%, Dynamic Capsule at 80% and Overdrive at 70%.
 
-Choose **Change…** to adjust it. Your changes belong to that theme and apply on every display. Choose another theme and you get its style, and your changes are still there when you come back. The row says **From Monolith** until you change something, and then how many settings differ.
+Choose **Change…** to adjust it. Your changes belong to that theme and apply on every display. Choose another theme and you get its style, and your changes are still there when you come back. The row says **From Monolith** until you change something, and then how many settings changed, with **Reset** to drop them.
 
 <Shot name="focus" alt="The Monolith window focus dialog, with a preview, two looks and the settings for the mark" />
+
+The preview in the dialog follows each change at once. Choose **Move focus** under it to see the motion.
 
 <span id="pick-a-preset"></span>
 
@@ -33,37 +35,41 @@ Choose **Change…** to adjust it. Your changes belong to that theme and apply o
 
 | Look | What you see |
 | --- | --- |
-| **Frame** | A thin line |
-| **Aura** | A soft glow past the window's edge |
+| **Frame** | A thin line around the window |
+| **Aura** | A soft glow that spills past the edge |
 
-After you change something, **Your changes** joins the looks, so you can try another and come back. Choose **Save look…** to give it a name. Saved looks are there for every theme.
+Both use the theme's colour. **Frame** keeps its opacity, and **Aura** is 4 px wide at 65%. After you change something, **Your changes** joins the looks, so you can try another and come back. Choose **Save look…** to give it a name of up to 32 characters; a name you already used replaces that look. Saved looks are there for every theme, and **✕** deletes one, with **Undo** to bring it back.
 
 ## Make it your own
 
 | Setting | Choices |
 | --- | --- |
-| **Colour** | **Theme**, the accent of the theme's palette; **Accent**, Nimble's own; **System**; **Workspace**; or **Custom** |
+| **Colour** | **Theme**, the accent of the theme's palette; **Accent**, Nimble's own; **System**, your system's accent; **Workspace**, the colour of the window's Workspace, or the accent for a window without one; or **Custom** |
 | **Opacity** | 10 to 100% |
 | **Style** | **Frame** or **Aura** |
-| **Blend** | How much a frame glows, from 0 to 100% |
+| **Blend** | How much a frame glows, from 0 to 100%. Only for **Frame**. |
 | **Width** | 1 to 12 pixels |
 | **Roundness** | **Automatic**, to match the window's corners, or **Custom**, from 0 to 24 pixels |
 | **Placement** | **Outside**, **On the edge** or **Inside** the window |
-| **Motion** | **Jump** straight there, or **Glide** across |
+| **Motion** | **Jump** straight there, or **Glide** across in 140 ms |
 
-A setting you changed has a button beside it that puts back the theme's own value. **Reset to Monolith** puts back all of them, as does **Reset** on the **Themes** page.
+A setting you changed has a button beside it that puts back the theme's own value. **Reset to Monolith** puts back all of them, as does **Reset** on the **Themes** page. On macOS, the mark doesn't glide while **Reduce motion** is on.
 
 ## When it shows
 
-These apply to every theme.
+These are under **When it shows** in the dialog, and apply to every theme.
 
 - **Show signals** turns the mark amber while a leader menu is open, and dashed while window management is paused. This starts on.
 - **Hide in full screen** hides it over a full-screen window. This starts on.
-- **Hide while moving** hides it while you drag or resize. This starts off.
-- **Skip these apps** leaves apps out. Put each on its own line.
+- **Hide while moving** hides it while you drag or resize a window. This starts off.
+- **Skip these apps** leaves apps out, one per line: a bundle ID, program name or window class on macOS, a program name such as `Code.exe` on Windows, and a window class on Linux. Case doesn't matter.
 
-## On Wayland
+Nimble never marks dialogs and system prompts, or its own leader menu. The mark also hides while the Workspace overview is open.
 
-The mark works on [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/). On GNOME 50 and 51, [Nimble's GNOME extension](/nimble/gnome/) draws it as a plain border, without glow or motion.
+## On Linux
 
-Other Wayland desktops don't let Nimble draw over other windows. Use your compositor's own focus border there. On niri, and on Hyprland when Nimble can't manage its windows, **Change…** shows settings to copy into your config for the same mark.
+On X11, the mark needs a compositor for its glow and fading. Without one, the dialog says so and the mark is drawn solid.
+
+On Sway, KDE Plasma 6 and Hyprland, Nimble draws the mark when it [manages windows there](/nimble/compositors/). On GNOME 50 and 51, [Nimble's GNOME extension](/nimble/gnome/) draws it as a plain border: colour, opacity, width, roundness, placement and skipped apps apply, but not glow or motion.
+
+Other Wayland desktops don't let Nimble draw over other windows, so the **Window focus** row says your desktop draws its own, and its switch can't be turned on. Use your compositor's own focus border there. On niri, and on Sway or Hyprland while Nimble can't manage their windows, **Change…** shows the same mark as lines for your compositor's config, with **Copy**.

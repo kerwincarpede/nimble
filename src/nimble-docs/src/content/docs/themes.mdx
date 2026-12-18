@@ -1,32 +1,58 @@
 ---
 title: Themes
-description: Choose one look for the Workspace bar and the focused window, then choose what each display shows.
+description: Choose one look for the Workspace bar, the leader menu and the focused window, then choose what each display shows.
 ---
 
-<p class="lead">A theme sets how the Workspace bar looks and how Nimble marks the window you're typing in. Pick one and every display follows.</p>
+import Recording from '../../components/Recording.astro';
+import ThemesDemo from '../../components/ThemesDemo.astro';
+
+<p class="lead">A theme sets how the Workspace bar, the leader menu and the mark on the window you're typing in look. Pick one and every display follows.</p>
 
 Open **Workspaces → Themes**. The themes and the settings every display shares are on the left. On the right are the settings of the display you select on the map, then the theme's colours. In a narrow window the right side moves below the left. Changes save as you make them. The map draws each display with its bar, its windows and the mark on the focused window, so you can see a change before you look up at the real thing.
 
-On a desktop where Nimble can't show the bar, the page still offers the theme, its colours and window focus.
+<Recording name="themes-page" width={1120} height={484} alt="The Themes page: pointing at each theme card draws that theme's bar on both displays on the map, then choosing Ember makes it the theme." />
+
+Point to a theme's card and the map shows it on every display, labelled **Trying** and the theme's name, without changing your settings. Choose the card to use it.
+
+On a desktop where Nimble can't show the bar, the page still offers the theme, its colours and window focus. On macOS, if the menu bar doesn't hide, a note at the top asks you to set **Automatically hide and show the menu bar** to **Always**, and **Open System Settings** takes you there.
+
+<span id="if-you-used-an-earlier-version"></span>
 
 ## Choose a theme
 
-Choose a card under **Theme** and every display uses it at once. The [leader menu](/nimble/leader-menu/) and a Bench's progress wear it too. Point to a card to see it on the map first, without changing your settings. With more themes than fit, use the arrows beside the title to see the rest.
+Choose a card under **Theme** and every display uses it at once. There is one theme for every display. With more themes than fit, use the arrows beside the title to see the rest. Monolith is the theme until you choose another.
+
+<ThemesDemo />
+
+The theme also dresses the [leader menu](/nimble/leader-menu/), a Bench's progress, the bar's panels and its [layout notices](/nimble/workspace-bar/#layout-changes), and it gives the focused window [its own mark](/nimble/focus-highlight/#it-comes-with-your-theme).
 
 | Theme | What you see | Window focus |
 | --- | --- | --- |
-| **Monolith** | Smoked glass: the front app and readings in separate 30 pt capsules, the Workspaces in a glass tab hanging from the edge, and the current Workspace drawn in inverted ink. At the top of a display with a notch, the Workspaces sit in a black sleeve round the camera. At the bottom or down a side there, a small black tab round the camera holds them. Down a side, a 48 pt column of capsules. | A 2 px frame in the theme's colour, at 90% opacity |
-| **Ember** | A solid warm strip, 28 pt high, with its widgets on slanted segments in a monospaced face. The current Workspace is a glowing amber block, and each reading has its own colour. At the top of a display with a notch, the Workspace segment breaks round the camera. Down a side, a 44 pt column. | A 2 px frame in the theme's colour, at 55% opacity |
-| **Halo** | A 34 pt glass island, as wide as its widgets and centred on the display, with a thin gradient rim. The Workspaces sit on the display's centre line, the current one a gradient pill with its number, and each reading is an icon whose shape shows its state. At the top of a display with a notch, the island becomes the camera housing: black, flush with the top edge, as tall as the camera, with half the Workspaces on each side. Down a side, a 44 pt column. | A 2 px frame in the theme's colour, at 60% opacity |
-| **Dynamic Capsule** | One 34 pt crystal pill, centred, with a double rim: a white line along its top and a line of the palette's second colour along its bottom. The Workspaces lead it in a recessed well, the current one a glowing disc, followed by the front app's icon, AI usage in an accent chip, the readings and the clock without its date. At the top of a display with a notch, the pill wraps the camera in two ears, each as wide as its contents and 6 pt deeper than the camera, with a black core as deep as the ears between them and half the Workspaces on each side. On another edge of a display with a notch, the strip beside the camera is left to the menu bar. Down a side, a 46 pt pill on end. | A 2 px frame in the theme's colour, at 80% opacity |
-| **Overdrive** | A solid band, 30 pt high and the full length of the display, for watching load at a glance. The current Workspace is a slanted amber wedge, and CPU, memory and each AI account have a meter of slanted segments beside the number. The time sits on an amber block at the end. At the top of a display with a notch, the band grows as tall as the camera and runs past it, with a slanted line on each side of the camera and the front app to its left. Down a side, a 46 pt column. | A 2 px frame in the theme's colour, at 70% opacity |
-| **Orchid** | Plump pastel islands, 34 pt high, with nothing drawn between them. The Workspaces and the front app share the first, the clock has the middle one and the readings the last, each icon in one of the palette's three colours. One round shape marks the current Workspace. At the top of a display with a notch, the islands slim to 30 pt and the Workspaces stand either side of the camera. Down a side, 46 pt wide islands. | A 2 px frame in the theme's colour, at 60% opacity |
+| **Monolith** | Smoked glass: the front app and readings in separate 30 pt capsules, the Workspaces in a glass tab hanging from the edge, and the current Workspace drawn in inverted ink. At the top of a display with a notch, the Workspaces sit in a black sleeve round the camera. At the bottom or down a side there, a small black tab round the camera holds them. Down a side, a 48 pt column of capsules. | A 2 px frame at 90% opacity |
+| **Ember** | A solid warm strip, 28 pt high, with its widgets on slanted segments in a monospaced face. The current Workspace is a glowing amber block, and each reading has its own colour. At the top of a display with a notch, the Workspace segment breaks round the camera. Down a side, a 44 pt column. | A 2 px frame at 55% opacity |
+| **Halo** | A 34 pt glass island, as wide as its widgets and centred on the display, with a thin gradient rim. The Workspaces sit on the display's centre line, the current one a gradient pill with its number, and each reading is [an icon whose shape shows its state](#halos-icons). At the top of a display with a notch, the island becomes the camera housing: black, flush with the top edge, as tall as the camera, with half the Workspaces on each side. Down a side, a 44 pt column. | A 2 px frame at 60% opacity |
+| **Dynamic Capsule** | One 34 pt crystal pill, centred, with a double rim: a white line along its top and a line of the palette's second colour along its bottom. The Workspaces lead it in a recessed well, the current one a glowing disc, followed by the front app's icon, AI usage in an accent chip, the readings and the clock without its date. At the top of a display with a notch, the pill wraps the camera in two ears, each as wide as its contents and 6 pt deeper than the camera, with half the Workspaces on each side. On another edge of a display with a notch, the strip beside the camera is left to the menu bar. Down a side, a 46 pt pill on end. | A 2 px frame at 80% opacity |
+| **Overdrive** | A solid band, 30 pt high and the full length of the display, for watching load at a glance. The current Workspace is a slanted amber wedge, and CPU, memory and each AI account have [a meter of slanted segments](#overdrives-meters) beside the number. The time sits on an amber block at the end. At the top of a display with a notch, the band grows as tall as the camera and runs past it, with a slanted line on each side of the camera and the front app to its left. Down a side, a 46 pt column. | A 2 px frame at 70% opacity |
+| **Orchid** | Plump pastel islands, 34 pt high, with nothing drawn between them. The Workspaces and the front app share the first, the clock has the middle one and the readings the last, each icon in one of the palette's three colours. One round shape marks the current Workspace. At the top of a display with a notch, the islands slim to 30 pt and the Workspaces stand either side of the camera. Down a side, 46 pt wide islands. | A 2 px frame at 60% opacity |
 
-Monolith, Ember, Halo and Dynamic Capsule start with the front app on the left and the Workspaces in the middle. Overdrive starts with the Workspaces on the left and the front app in the middle. Orchid starts with the Workspaces and then the front app on the left, and the clock in the middle. All of them put CPU, memory, battery and volume on the right, with the clock at the end except in Orchid. **Network**, **Bluetooth**, **Teams** and **GitHub** start hidden. Each can sit on any edge. Monolith is the theme until you choose another.
+Every frame is drawn in the accent of the palette you chose.
 
-Every theme follows your system's light or dark appearance, except Halo's camera housing, which stays black. Their panels, Bench progress and layout notices take the theme's look too: Monolith's smoked glass under a black collar, Ember's warm panels with an amber header and slanted meters, and Dynamic Capsule's crystal drawers with the bar's double rim, a handle at the top, round controls and the glowing disc for the chosen layout and today. Overdrive's square panels carry the wedge into their title, and draw every meter and history in segments. Halo has no separate panel: the island itself grows to hold the details, under the reading that opened them and kept within the island when they fit, below a top bar, above a bottom bar or beside a side bar. A floating island turns solid as it opens and its rim traces the whole shape, dimmed. At the camera, the black housing grows down around the camera and its details stay dark in light mode. Orchid's panels, Bench progress and layout notices are islands of their own, floating just clear of the bar.
+Monolith, Ember, Halo and Dynamic Capsule start with the front app on the left and the Workspaces in the middle. Overdrive starts with the Workspaces on the left and the front app in the middle. Orchid starts with the Workspaces and then the front app on the left, and the clock in the middle. All of them put CPU, memory, battery and volume on the right, with the clock at the end except in Orchid. **AI usage** joins the left once you [add an AI account](/nimble/bar-ai-usage/#add-accounts). **Network**, **Bluetooth**, **Teams** and **GitHub** start hidden; [arrange the widgets](#arrange-widgets) to show them. Every theme can sit on any edge.
 
-Each theme moves its own way. Monolith's capsules drop in one after another as its sleeve unrolls, and Ember's amber block snaps into place. Overdrive's wedge slides to the next Workspace in 165 ms and its panels unroll from the bar, with no fade or overshoot. Halo's island drops in, or grows out of the camera housing. It opens its details with a slight overshoot, reshapes without closing when you move to another reading, and shrinks back when they close. On a Workspace switch its pill stretches to the new Workspace, or grows out of the camera's edge when it crosses the notch, and its rim's gradient turns once. An icon whose state changes pops in once. Dynamic Capsule's pill drops in with a slight spring, and on a Workspace switch its disc springs to the new Workspace. Orchid's islands spread out from the middle as they arrive. The only loop is the cup shown while the display is kept awake, whose steam drifts up slowly. When your system asks for less motion, the bar doesn't animate.
+### How they look and move
+
+Every theme follows your system's light or dark appearance, except Halo's camera housing, which stays black. Their panels, Bench progress and layout notices take the theme's look too: Monolith's smoked glass under a black collar, Ember's warm panels with an amber header and slanted meters, and Dynamic Capsule's crystal drawers with the bar's double rim, a handle at the top, round controls and the glowing disc for the chosen layout and today. Overdrive's square panels carry the wedge into their title, and draw every meter and history in segments. Orchid's panels, Bench progress and layout notices are islands of their own, floating just clear of the bar. Halo has no separate panel: the island itself grows to hold the details, under the reading that opened them, below a top bar, above a bottom bar or beside a side bar. At the camera, the black housing grows down around the camera, and its details stay dark in light mode.
+
+Each theme moves its own way:
+
+- **Monolith**'s capsules drop in one after another as its sleeve unrolls.
+- **Ember**'s amber block snaps into place.
+- **Halo**'s island drops in, or grows out of the camera housing. It opens its details with a slight overshoot, reshapes without closing when you move to another reading, and shrinks back when they close. On a Workspace switch its pill stretches to the new Workspace, or grows out of the camera's edge when it crosses the notch, and its rim's gradient turns once. An icon whose state changes pops in once.
+- **Dynamic Capsule**'s pill drops in with a slight spring, and on a Workspace switch its disc springs to the new Workspace.
+- **Overdrive**'s wedge slides to the next Workspace in 165 ms, and its panels unroll from the bar, with no fade or overshoot.
+- **Orchid**'s islands spread out from the middle as they arrive.
+
+The only loop is the cup shown while the display is kept awake, whose steam drifts up slowly. When your system asks for less motion, the bar doesn't animate.
 
 ### Halo's icons
 
@@ -55,7 +81,7 @@ Each meter fills from the left, or from the bottom in a panel's history. Colour 
 
 ## Choose its colours
 
-**Monolith colours**, or the colours of the theme you chose, on the right, changes every display. It shows each palette with its dark and light colours side by side.
+**Monolith colours**, or the colours of the theme you chose, changes every display. Each card shows the palette with its dark and light colours side by side.
 
 | Theme | Palettes |
 | --- | --- |
@@ -75,19 +101,19 @@ Carbon keeps the bar and panels black even when your system uses light mode. Hal
 The rows under **Customise Monolith**, or the theme you chose, apply to every display.
 
 - **Window focus** shows how the theme marks the focused window. Choose **Change…** to adjust it, and use the switch to turn it on or off. See [Window focus](/nimble/focus-highlight/).
-- **Workspace bar** shows or hides the bar on every display. Your theme and what each display shows are kept while it's off. See [Workspace bar](/nimble/workspace-bar/).
+- **Workspace bar** shows or hides the bar on every display. Your theme and what each display shows are kept while it's off, and a note at the top of the page offers **Turn on**. See [Workspace bar](/nimble/workspace-bar/).
 - **Percentages** shows or hides the % numbers in the bar. See [Hide the percentages](#hide-the-percentages).
 - **Layout changes** sets the notice the bar shows when a layout changes. See [Layout changes](/nimble/workspace-bar/#layout-changes).
 
 ### Hide the percentages
 
-Turn off **Show percentages** to take the % numbers out of the bar on every display. Under Monolith, Ember, Orchid and your own themes, CPU, memory, battery and volume then show [the same icons as Halo](#halos-icons), in the theme's own colours. **Network**, **Bluetooth** and **Teams** grow to match them. **AI usage** shows rings, even when you chose **Numbers**. Overdrive keeps its meters for CPU, memory and AI usage, without the numbers. The numbers stay in each reading's panel, its tooltip and its label for screen readers. The clock and the front app don't change.
+Turn off **Show percentages** to take the % numbers out of the bar on every display. Each reading then shows [the same icon as in Halo](#halos-icons), in the theme's own colours, and **AI usage** shows rings, even when you chose **Numbers**. Overdrive keeps its meters for CPU, memory and AI usage, without the numbers. The numbers stay in each reading's panel, its tooltip and its label for screen readers. The clock and the front app don't change.
 
 Halo never shows numbers in the bar, so its switch is greyed out. Nimble keeps your choice for the other themes.
 
 ## What each display shows
 
-Each display has its own widgets, bar position and notch, and keeps them whichever theme you choose. Click a display on the map and its settings show on the right. In a narrow window, you can also pick the display above them.
+Each display has its own widgets, bar position and notch, and keeps them whichever theme you choose. Click a display on the map and its settings show on the right. With two or three displays you can also pick one above them, and with more, from a menu.
 
 ### Arrange widgets
 
@@ -102,11 +128,11 @@ The row says **Changed** when a display differs from the theme. Choose **Reset**
 
 ### Choose a position
 
-**Position** lists the edges the theme offers: **Top**, **Bottom**, **Left**, **Right** and **Outer side**. Choosing one moves the bar at once.
+**Position** lists the edges the theme offers: **Top**, **Bottom**, **Left**, **Right** and **Outer side**. Choosing one moves the bar at once, and the map names the new place.
 
 **Outer side** is the side away from your other displays, so a bar on a display to the left of your laptop sits on its left edge. It appears only when you have more than one display. With displays on both sides, the bar takes the left side.
 
-On GNOME the bar goes only at the top, so the other positions can't be chosen.
+On GNOME the bar goes only at the top, so the other positions can't be chosen, and a theme file that sits elsewhere is marked **Unavailable**. See [On GNOME](/nimble/workspace-bar/#on-gnome).
 
 ### Choose the notch
 
@@ -128,14 +154,10 @@ Nimble remembers each display's widgets, position and notch while it's unplugged
 
 ## Undo a change
 
-**Undo** appears beside a section after you change it: the theme, its colours, window focus, percentages and what a display shows. It steps back through your changes one at a time, until you leave the page.
+**Undo** appears beside a section after you change it: the theme, its colours, window focus, percentages and what a display shows. It steps back through your changes one at a time, until you leave the page. Everything you change in one visit to a dialog, such as **Change…** for window focus or **Arrange…**, undoes in one step.
 
 ## Your own themes
 
-Put a theme file in the `presets` folder of your [config folder](/nimble/config-files/#find-or-move-your-configuration) and it appears under **Theme**, marked **Yours**. **Open presets folder**, under the cards, opens the folder, and creates it when there isn't one. Nimble reloads the themes when a file changes. [Config files](/nimble/config-files/#theme-files) describes the format.
+Put a theme file in the `presets` folder of your [config folder](/nimble/config-files/#find-or-move-your-configuration) and it appears under **Theme**, after the shipped themes, marked **Yours**. **Open presets folder**, under the cards, opens the folder, and creates it when there isn't one. Nimble reloads the themes when a file changes. [Config files](/nimble/config-files/#theme-files) describes the format.
 
 A theme file sets its own bar position, so **Position** says **Set in the file**. It has its own window focus too, starting from the theme it draws. If Nimble can't read a file, a note at the top of the page names it and the reason, and its card says **Can't be read**.
-
-## If you used an earlier version
-
-Earlier versions let each display have its own theme. There is now one theme for every display, and the one your main display used wins. Each display keeps its bar position, its widgets and its drawn notch, and window focus keeps the look you gave it. [Older settings](/nimble/config-files/#older-bar-settings) says how each setting carries over.

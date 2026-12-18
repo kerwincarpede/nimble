@@ -1,0 +1,40 @@
+---
+// A muted, looping recording of the real app that follows the page's theme. `name` is a pair of files in
+// public/clips, `<name>-light.mp4` and `<name>-dark.mp4`, each with a `.webp` poster of the same name.
+// It plays only while on screen, and not at all under reduced motion, where it shows its controls instead.
+interface Props { name: string; alt: string; width: number; height: number }
+const { name, alt, width, height } = Astro.props;
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/clips/${name}`;
+---
+
+<nimble-recording class="nimble-recording not-content">
+	{(['light', 'dark'] as const).map((theme) => (
+		<video class={`only-${theme}`} src={`${base}-${theme}.mp4`} poster={`${base}-${theme}.webp`} width={width} height={height}
+			muted loop playsinline preload="metadata" aria-label={alt} />
+	))}
+</nimble-recording>
+
+<script>
+	class NimbleRecording extends HTMLElement {
+		connectedCallback() {
+			const videos = [...this.querySelectorAll("video")];
+			if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+				videos.forEach((video) => { video.controls = true; });
+				return;
+			}
+			const sync = (seen: boolean) => videos.forEach((video) => {
+				if (seen && video.offsetParent !== null) void video.play().catch(() => { video.controls = true; });
+				else video.pause();
+			});
+			let seen = false;
+			new IntersectionObserver(([entry]) => sync((seen = entry.isIntersecting)), { threshold: 0.4 }).observe(this);
+			new MutationObserver(() => sync(seen)).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+		}
+	}
+	customElements.define("nimble-recording", NimbleRecording);
+</script>
+
+<style>
+	.nimble-recording { display: block; margin: 26px 0; }
+	video { display: block; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2); background: var(--room); }
+</style>
