@@ -102,7 +102,7 @@ Run these after `nimble`, as in `nimble focus left`, or give them a key. **In Ke
 | `balance` | **Even out sizes** | Make the tiles equal again. |
 | `flatten` | **Flatten the layout** | Put every window back in one row. |
 | `toggle-layout` | **Tiles or Accordion** | Switch the focused group between Tiles and Accordion. Leaves Scrolling and Zones alone. |
-| `cycle-layout` | **Cycle Workspace layout** | Move the Workspace to the next layout in [`cycleLayouts`](/nimble/config-files/#default-layout-and-layout-cycle). |
+| `cycle-layout` | **Cycle Workspace layout** | Move the Workspace to the next layout in [`cycleLayouts`](/nimble/config-reference/#layouts-and-spacing). |
 | `choose-layout` | **Choose Workspace layout** | Open the layouts on the Workspace bar. |
 | `toggle-float` | **Float or tile** | Take the window out of the layout, or put it back. |
 | `toggle-fullscreen` | **Fill the display** | Fill the display inside the edge gaps, or go back. |
@@ -148,7 +148,6 @@ These are meant for keys:
 | Command | What it does |
 | --- | --- |
 | `service` | **Service mode**: the next key runs a [service key](/nimble/config-reference/#service-keys). Not on Wayland. |
-| `pause` | Pause window management. Nimble's window keys stop while it's paused, so the key can't resume it. Choose **Resume** in **Workspaces**, or run `nimble resume`. |
 | `reload` | Read the configuration again. `nimble reload` works too. |
 | `{ run = "…" }` | Run a shell command of your own. See [Command keys](/nimble/config-reference/#command-keys). |
 

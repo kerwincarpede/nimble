@@ -1,6 +1,6 @@
 ---
 title: Config files
-description: The files Nimble keeps in your config folder, and the settings you may want to edit by hand.
+description: Where Nimble keeps its configuration, how to split it into files, and what happens when you edit, import or upgrade it.
 ---
 
 <p class="lead">Nimble starts with one file, <code>settings.toml</code>. Keep everything there or split it into the files you choose.</p>
@@ -73,182 +73,6 @@ Either import replaces your whole configuration straight away, including its com
 
 To keep several computers in step instead, put the folder in your dotfiles or a synced folder, then use **Change…** on each one.
 
-## Preferred displays
-
-In a `[[benches.profiles.layouts.placements]]` entry under `[benches]`, list displays by name, ID or both:
-
-```toml
-preferredDisplays = [{ name = "Studio Display" }, { id = "DP-1" }]
-```
-
-A matching ID tells monitors with the same name apart. If the list is empty or missing, `displayId` sets the preference.
-
-Nimble records each display's work area under `displayWorkAreas` in the setup's `[[benches.profiles.layouts]]` entry, by display ID. Older setups without work areas still run.
-
-## Workspace layouts for a Bench
-
-In a `[[benches.profiles]]` entry under `[benches]`:
-
-```toml
-workspaceLayouts = { Code = "tiles", Mail = "accordion", Write = "scrolling", Review = "unchanged" }
-```
-
-Use `"tiles"`, `"accordion"`, `"scrolling"`, `"zones"` or `"unchanged"`. An existing `workspaceLayout` still applies to Workspaces without their own entry. `"unchanged"` is **Leave as it is**, and overrides it.
-
-## Workspaces
-
-Named Workspaces are under `[tiling.workspaces]`:
-
-```toml
-[[tiling.workspaces.named]]
-id = "mail"
-name = "Mail"
-layout = "accordion"
-```
-
-`layout` is `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"`. Leave it out to follow the display.
-
-Nimble adds an `id` to each Workspace that lacks one, keeping your comments. At the same time it changes Workspace keys, Bench targets and layouts, and preferred displays to use the ID, so they survive a rename. It leaves the Workspace names in your own shell commands alone. A Workspace without an `id` uses its name in lowercase, with hyphens for spaces. Keep IDs unique and use lowercase letters, digits and hyphens. An older Nimble ignores the IDs until it updates.
-
-## Default layout and layout cycle
-
-Under `[tiling]`:
-
-```toml
-[tiling]
-layout = "tiles"
-cycleLayouts = ["tiles", "scrolling", "zones"]
-```
-
-`layout` is the layout for every display and Workspace without its own. It takes the same names as a Workspace, and starts as `"tiles"`.
-
-`cycleLayouts` lists the layouts that **Cycle Workspace layout** includes. The order in the list doesn't matter: it always goes through Tiles, Accordion, Scrolling, then Zones. Leave it out to include all four. The list needs at least one layout.
-
-## Scrolling
-
-[Scrolling](/nimble/layouts/#scroll-through-windows) has its own table. These are the values it starts with, so add only the ones you want to change:
-
-```toml
-[tiling.scrolling]
-peek = 12
-sides = "leading"
-shared = "narrow"
-zones = "whole"
-ends = "space"
-single = "centre"
-animate = true
-duration = 220
-```
-
-| Key | Values | In **Edit scrolling** |
-| --- | --- | --- |
-| `peek` | 0 to 40, as a percentage of the display, or `{ left = 12, right = 25 }` | **Show on each side** |
-| `sides` | `"leading"`, `"edge"` or `"fit"` | **How they sit**: **Show their left side**, **Run off the edge** or **Fit the space** |
-| `shared` | `"narrow"` or `"tuck"` | **With a display on the right**: **Narrow it** or **Tuck it behind** |
-| `zones` | `"whole"`, `"top-and-bottom"`, `"halves"` or `"main-and-two"` | **Zones**: **One window**, **Top and bottom**, **Halves** or **Main and two** |
-| `ends` | `"space"` or `"wrap"` | **First and last window**: **Leave space** or **Wrap around** |
-| `single` | `"centre"` or `"fill"` | **Only one window**: **Keep centred** or **Fill the display** |
-
-`animate` and `duration`, from 0 to 500 milliseconds, are **Animate scrolling** in **Configure…** on **Scrolling**. They work on macOS, Windows and Linux with X11, and share `easing` with `[tiling.animation]`.
-
-On a portrait display, `left` is above and `right` is below.
-
-Give one display its own layout or amount in its `[[tiling.displays]]` entry:
-
-```toml
-[[tiling.displays]]
-name = "LG UltraFine"
-layout = "scrolling"
-scrolling = { peek = 18 }
-```
-
-`peek` is the only Scrolling key a display can set. If you give only `left` or `right`, the other side keeps the amount from `[tiling.scrolling]`.
-
-On Windows, a monitor that doesn't report a model name is named from its maker and product code, such as `HKM 2700` or `Dell 40F1`. Earlier versions named it `\\.\DISPLAY1`, a number Windows can change. Entries and Workspaces that still use that name keep matching the monitor while it has that number. Change the display's layout, gaps or side windows in Nimble to save the entry under the readable name.
-
-## Built-in exclusions
-
-Nimble leaves [some system windows](/nimble/workspace-rules/#excluded-by-default) alone. To manage them, list the group or entry IDs to switch off under `[tiling.builtInExclusions]`:
-
-```toml
-[tiling.builtInExclusions]
-off = ["launchers", "installers.inno-setup"]
-```
-
-| Group | Entries |
-| --- | --- |
-| `system-settings` | `.macos`, `.windows`, `.control-panel`, `.gnome`, `.kde`, `.cinnamon` |
-| `installers` | `.macos`, `.windows-installer`, `.windows-update`, `.inno-setup`, `.smart-install-maker`, `.gdebi`, `.captain` |
-| `system-prompts` | `.windows-security`, `.git-credential-manager`, `.kde-polkit` |
-| `file-dialogs` | `.copy-progress`, `.windows-dialogs`, `.gtk-portal`, `.gnome-portal`, `.kde-portal` |
-| `launchers` | `.raycast`, `.alfred`, `.powertoys-run`, `.command-palette`, `.ueli`, `.ulauncher`, `.vicinae`, `.albert` |
-| `fixed-size-windows` | None |
-
-An entry's full ID is its group followed by the ending above, such as `launchers.raycast`. Nimble keeps IDs it doesn't know and ignores them.
-
-## Layout changes in the bar
-
-Under `[settings]`:
-
-```toml
-[settings.bar]
-layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
-```
-
-`style` is `"drop"`, `"bar"` or `"all"`, which shows all four layouts. `stayMs` is 500 to 5000.
-
-## Theme and colours
-
-Under `[settings.bar.theme]`, `id` is the theme every display uses, and `palettes` holds the palette chosen for each theme:
-
-```toml
-[settings.bar.theme]
-id = "ember"
-palettes = { ember = "Garnet", monolith = "Lagoon" }
-```
-
-- `id` is `"monolith"`, `"ember"`, `"halo"`, `"capsule"`, `"overdrive"`, `"orchid"` or the ID of your own [theme file](#theme-files). Without it, or when the file is gone, Nimble uses Monolith.
-- `palettes` takes the [names on the **Themes** page](/nimble/themes/#choose-its-colours). Leave a theme out, or give it `""`, for its original colours. A theme file that sets `skin` can use the palettes of the theme it draws, under the file's own ID.
-
-## Window focus
-
-Each theme has its own [window focus](/nimble/focus-highlight/) style. Write only what you want to change, in a table named after the theme's ID:
-
-```toml
-[settings.bar.theme.focus.ember]
-opacity = 40
-width = 3
-color = "theme"
-```
-
-Monolith, Ember, Halo, Dynamic Capsule, Overdrive and Orchid start with `color = "theme"`, at 90, 55, 60, 80, 70 and 60 `opacity`. A theme file starts with the style of the theme in its `skin`, or with `color = "accent"` and 100 `opacity` without one. [Config reference](/nimble/config-reference/#window-focus) lists every key.
-
-`color = "theme"` is the accent of the theme's palette, light or dark to match your system. An `accent` under [`[settings.bar.theme.dark]` or `[settings.bar.theme.light]`](#bar-colours-and-window-focus) replaces it.
-
-Whether the mark shows at all, and when, is under `[settings.highlight]` and applies to every theme.
-
-## Bar colours and window focus
-
-In `settings.toml`, set colours for Monolith, Ember, Halo, Dynamic Capsule, Overdrive, Orchid and any theme file that draws one of them. Each colour replaces the same one in the theme and its palette. Use six hex digits after `#`.
-
-```toml
-[settings.bar.theme.dark]
-accent = "#73e5cf"
-surface = "#121e29"
-panel = "#162432"
-
-[settings.bar.theme.light]
-accent = "#913951"
-surface = "#f9e6de"
-segment = "#f1d7cc"
-segmentHigh = "#eec7bd"
-panel = "#fff5ee"
-```
-
-`accent` also colours the mark on the focused window, unless you gave it a **Colour** other than **Theme**. Remove it from either table to use the palette's accent in that appearance.
-
-The selected Workspace, charts and meters use the accent. Nimble chooses black or white text over it. Set `onAccent`, `chart` or `meter` to choose your own. Halo blends `accent` into `accent2` along its pill and rim; Dynamic Capsule draws its bottom rim line in `accent2`; Orchid colours its icons with `accent`, `accent2` and `accent3`; under the other themes, `accent2` follows `accent`. You can also set `ink`, `inkMuted`, `line`, `track`, `fill`, `pace`, `ok`, `warn` and `bad`.
-
 <span id="bar-presets"></span>
 
 ## Theme files
@@ -283,7 +107,7 @@ effects = "slide"
 - `type = "bar"` marks a theme file. Nimble leaves files with another `type` alone. It skips a file with no `type`, one that doesn't parse, or one named after a theme Nimble ships or an [older theme ID](#older-bar-settings), and **Themes** names the file and the reason.
 - `name` is shown on the theme's card. Without it, the card shows the ID.
 - Each `[[bars]]` entry is one bar. If you set `bars = []`, Nimble uses one default bar at the top. `start`, `centre` and `end` list its widgets: `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"network"`, `"bluetooth"`, `"teams"`, `"github"`, `"battery"`, `"volume"`, `"clock"` and `"ai"`. The first bar's `edge` sets where the bar sits, so **Themes** shows its position as **Set in the file**. Later bars go on their own edges, except on GNOME, which shows only the first at the top. When two bars land on the same edge, the display shows the first and the page says so.
-- A display's [own widgets](#what-each-display-shows) still apply: a widget hidden there is left out, and one shown there that the file doesn't list joins the first bar.
+- A display's [own widgets](/nimble/config-reference/#what-each-display-shows) still apply: a widget hidden there is left out, and one shown there that the file doesn't list joins the first bar.
 - `[style]` sets the look. A key you leave out keeps its default.
 
 | `[style]` key | Values |
@@ -323,37 +147,9 @@ wallpaper = "ember-dusk"
 accent = "#ffb000"
 ```
 
-<span id="workspace-bar-presets-and-positions"></span>
+## Older bar settings
 
-## What each display shows
-
-Give one display its own bar position, notch and widgets, whichever theme you use:
-
-```toml
-[settings.bar.displays."DELL U2723QE 1"]
-position = "right"
-notch = "none"
-widgets = [{ id = "workspaces" }, { id = "clock", zone = "start" }, { id = "cpu", enabled = false }]
-```
-
-- `position` is `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`, the side away from your other displays. Leave it out for the theme's own position. Nimble also uses that when the theme doesn't offer the one you give.
-- `notch` is `"notch"` to keep the middle of a bar at the top clear, or `"none"` to use the full width. Leave it out for automatic, which keeps clear of a real notch. Nimble finds real notches only on macOS. On a display without one, `"notch"` draws a notch 185 by 32 points, centred, in the theme's notch colour. With `"none"` on a MacBook, Monolith also leaves out its tab round the camera when the bar is at the bottom or a side.
-- `widgets` lists the widgets, in the order they sit within each part of the bar. A widget is shown unless it has `enabled = false`, and widgets you leave out follow the theme. Without a list, the display shows the theme's own widgets.
-- `zone` puts one widget at the `"start"` of the bar, its `"centre"` or its `"end"`: left, middle and right on a top or bottom bar, and top, middle and bottom on a side bar. On a bar laid round a notch, `"centre"` is the space on either side of the notch. Widgets listed before `workspaces` sit to its left and the rest to its right. Monolith, Ember, Halo, Dynamic Capsule and Orchid always draw the Workspaces there. Without Workspaces in the centre, the first half of the widgets sit to the left. Leave `zone` out and the widget takes the theme's own place.
-
-AI usage settings live under `[settings.aiUsage]` and apply on every display:
-
-```toml
-[settings.aiUsage]
-display = "byProvider"   # Rings. Use "numbers" or "lowest" for the other views.
-intervalMinutes = 5      # 1, 2, 5, 10, 15 or 30
-```
-
-`accounts` in the same table lists the accounts you added in **Configure…**.
-
-### Older bar settings
-
-Nimble understands a settings file from an earlier version. It rewrites the theme, display and window focus settings in the form above the first time you change something on **Themes**. Until then it adds only the theme's `id`, and leaves the rest of the file as it was.
+Nimble understands a settings file from an earlier version. It rewrites the theme, display and window focus settings in the [current form](/nimble/config-reference/#theme) the first time you change something on **Themes**. Until then it adds only the theme's `id`, and leaves the rest of the file as it was.
 
 | Before | Now |
 | --- | --- |
@@ -381,4 +177,4 @@ Nimble ignores `[settings.bar.shared]` and a theme file's `[overrides]` tables. 
 
 ## Known displays
 
-`knownDisplays` under `[settings]` keeps each display's name by ID, so Nimble can name it while it's unplugged. To remove it, open **Workspaces → Displays**, select the display's dashed outline and choose **Forget**.
+`knownDisplays` under `[settings]` keeps each display's name by ID, so Nimble can name it while it's [unplugged](/nimble/workspaces/#unplug-a-display). To remove one, open **Workspaces → Displays**, turn on **Show disconnected**, select the display marked **Not connected**, choose **Forget** followed by its name, then **Forget** again.
