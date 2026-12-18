@@ -109,6 +109,35 @@ it("draws from its own corner for an element the size of its box", () => {
   expect(outline.box).toEqual({ x: 390, y: 0, width: 720, height: 332 });
 });
 
+it("draws the outline as another element sees it, the same as moving each point of the path", () => {
+  const moved = (path: string, [dx, dy]: [number, number]) => path.replace(/(-?[\d.]+) (-?[\d.]+)/g,
+    (_, x: string, y: string) => `${+(Number(x) - dx).toFixed(2)} ${+(Number(y) - dy).toFixed(2)}`);
+  const rows = [
+    floating, housing,
+    { ...floating, side: "bottom" as const, edge: 1072 },
+    { ...floating, side: "left" as const, edge: 8, thickness: 44, radius: 14 },
+    { ...floating, side: "right" as const, start: 0.125, edge: 344.375, thickness: 44, radius: 14 },
+  ];
+  let compared = 0;
+  for (const row of rows) {
+    const corners = row.flare ? HOUSING : FLOATING;
+    for (const depth of [0, 0.125, 7.375, 163.625, 300, 541.3]) {
+      const body = { start: row.start + 89.125 - depth / 7, end: row.end - 100.3 + depth / 3, depth };
+      const seen = islandPath(row, body, corners);
+      for (const from of [[0, 0], [1, 1], [499, 42], [-3, 870], [33, -12]] as [number, number][]) {
+        expect(islandPath(row, body, corners, false, from).fill).toBe(moved(seen.fill, from));
+        expect(islandPath(row, body, corners, false, from).box).toEqual(seen.box);
+        compared += 1;
+      }
+    }
+  }
+  expect(compared).toBe(150);
+  expect(islandPath(floating, { start: 89, end: 489, depth: 300 }, FLOATING, false, [499, 42]).fill).toMatch(/^M-482 -34 L62 -34 /);
+  const tie = islandPath({ ...floating, start: 0.125 }, { start: 89, end: 489, depth: 300 }, FLOATING, false, [1, 0]).fill;
+  expect(tie).toContain("C-0.87 ");
+  expect(tie).not.toContain("C-0.88 ");
+});
+
 it("draws one closed silhouette with every corner rounded, wherever the shut body was", () => {
   for (const row of [floating, housing, { ...floating, side: "bottom" as const, edge: 1072 }, { ...floating, side: "left" as const, edge: 8, thickness: 44, radius: 14 }]) {
     const corners = row.flare ? HOUSING : FLOATING;

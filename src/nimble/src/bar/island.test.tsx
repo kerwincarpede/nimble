@@ -527,6 +527,82 @@ describe("The island's morph", () => {
     }
   });
 
+  it("keeps the fading details clipped to the shape through a switch, measured from where they sit", () => {
+    Element.prototype.animate = () => ({ finished: new Promise(() => {}), cancel: () => {} }) as unknown as Animation;
+    try {
+      const { bar, host, island } = drawn();
+      const copy = host.cloneNode.bind(host);
+      const next = copy(true) as HTMLElement;
+      const sits = { left: 499, top: 42, asked: 0 };
+      host.cloneNode = (deep?: boolean) => {
+        const ghost = copy(deep) as HTMLElement;
+        Object.defineProperty(ghost, "offsetLeft", { configurable: true, get: () => { sits.asked += 1; return sits.left; } });
+        Object.defineProperty(ghost, "offsetTop", { configurable: true, get: () => sits.top });
+        return ghost;
+      };
+      island.present(host, 1);
+      vi.advanceTimersByTime(400);
+      host.querySelector<HTMLElement>(".bar-panel-body")!.style.opacity = "1";
+      island.leave(host);
+      const ghost = bar.querySelector<HTMLElement>(".halo-ghost")!;
+      const clips = [ghost.style.clipPath];
+
+      host.after(next);
+      sized(next, { left: 533, top: 42, width: 312, height: 360 });
+      island.present(next, 2);
+      const asked = sits.asked;
+      vi.advanceTimersByTime(48);
+      clips.push(ghost.style.clipPath);
+      vi.advanceTimersByTime(16);
+      clips.push(ghost.style.clipPath);
+      const askedWhileMoving = sits.asked - asked;
+
+      sits.left = 480;
+      sits.top = 50;
+      sized(next, { left: 533, top: 42, width: 312, height: 380 });
+      island.present(next, 2);
+      vi.advanceTimersByTime(16);
+      clips.push(ghost.style.clipPath);
+      const row = "M-82 -34 L462 -34 C471.39 -34 479 -26.39 479 -17 L479 -17 C479 -7.61 471.39 0 462 0";
+      const back = "C-91.39 0 -99 -7.61 -99 -17 L-99 -17 C-99 -26.39 -91.39 -34 -82 -34 Z";
+      expect(clips).toEqual([
+        `path("${row} L394 0 C386.27 0 380 6.27 380 14 L380 278 C380 290.15 370.15 300 358 300 L22 300 C9.85 300 0 290.15 0 278 L0 14 C0 6.27 -6.27 0 -14 0 L-82 0 ${back}")`,
+        `path("${row} L369.54 0 C361.81 0 355.54 6.27 355.54 14 L355.54 321.16 C355.54 333.31 345.69 343.16 333.54 343.16 L46.46 343.16 C34.31 343.16 24.46 333.31 24.46 321.16 L24.46 14 C24.46 6.27 18.19 0 10.46 0 L-82 0 ${back}")`,
+        `path("${row} L365.7 0 C357.97 0 351.7 6.27 351.7 14 L351.7 327.94 C351.7 340.09 341.85 349.94 329.7 349.94 L50.3 349.94 C38.15 349.94 28.3 340.09 28.3 327.94 L28.3 14 C28.3 6.27 22.03 0 14.3 0 L-82 0 ${back}")`,
+        "path(\"M-63 -42 L481 -42 C490.39 -42 498 -34.39 498 -25 L498 -25 C498 -15.61 490.39 -8 481 -8 L382.43 -8 C374.7 -8 368.43 -1.73 368.43 6 L368.43 331.91 C368.43 344.06 358.58 353.91 346.43 353.91 L71.57 353.91 C59.42 353.91 49.57 344.06 49.57 331.91 L49.57 6 C49.57 -1.73 43.3 -8 35.57 -8 L-63 -8 C-72.39 -8 -80 -15.61 -80 -25 L-80 -25 C-80 -34.39 -72.39 -42 -63 -42 Z\")",
+      ]);
+      expect(askedWhileMoving).toBe(0);
+    } finally {
+      delete (Element.prototype as Partial<Element>).animate;
+    }
+  });
+
+  it("reads the row's style and the bar's once each to switch details, and none while it moves", () => {
+    const asked: string[] = [];
+    window.matchMedia = (query: string) => {
+      asked.push(query);
+      return { matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList;
+    };
+    try {
+      const { bar, parts, host, island } = drawn();
+      bar.querySelector<HTMLElement>(".bar-preset-surface")!.style.borderTopLeftRadius = "17px";
+      island.present(host, 1);
+      vi.advanceTimersByTime(400);
+      const next = host.cloneNode(true) as HTMLElement;
+      host.after(next);
+      sized(next, { left: 533, top: 42, width: 312, height: 360 });
+      const read = vi.spyOn(window, "getComputedStyle");
+      island.present(next, 2);
+      expect(read.mock.calls.map(([element]) => element)).toEqual([bar.querySelector(".bar-preset-surface"), bar]);
+      vi.advanceTimersByTime(400);
+      expect(depth(parts)).toBe(360);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(asked).toEqual(["(prefers-reduced-motion: reduce)"]);
+    } finally {
+      delete (window as Partial<Window>).matchMedia;
+    }
+  });
+
   it("turns the rim at the motion speed and stops every motion when reduced motion turns on", () => {
     const listeners: (() => void)[] = [];
     let reduce = false;

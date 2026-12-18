@@ -42,6 +42,7 @@ const LABELS = [
   [/^frontend\/highlight\/follow-focus$/, () => 'Follow 12 focus changes'],
   [/^frontend\/bar\/workspace-switch$/, () => 'Show a Workspace switch and back'],
   [/^frontend\/bar\/(\d+)$/, (n) => `Open the bar, ${n} windows`],
+  [/^frontend\/bar\/island-ghost-frame$/, () => 'Draw a frame of the Halo island over fading details'],
   [/^frontend\/desktop-map\/(\d+)$/, (n) => `Draw the map, ${n} windows`],
   [/^frontend\/desktop-map\/first-(\d+)$/, (n) => `Draw the map for the first time, ${n} windows`],
 ];
