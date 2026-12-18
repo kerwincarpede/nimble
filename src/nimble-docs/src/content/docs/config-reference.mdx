@@ -5,7 +5,16 @@ description: Every section, key and value you can write in Nimble's configuratio
 
 <p class="lead">Nimble's own pages can change almost all of this for you. Use this one when you'd rather write it.</p>
 
-Each heading is a section of `settings.toml`. [Config files](/nimble/config-files/) explains where the file is and how to split it up. Leave out anything you don't want to change.
+Everything lives in `settings.toml` or a file it includes. Each heading below is one section of it: `[settings]`, `[tiling]`, `[benches]` and `[leaders]`. [Config files](/nimble/config-files/) explains where the file is, how to split it up and what happens when you save. Leave out anything you don't want to change: a key you leave out keeps the value in **Starts as**.
+
+## The file itself
+
+| Key | Values |
+| --- | --- |
+| `version` | `2` at the top of `settings.toml`. An included file may leave it out. Nimble refuses a file from a newer version. |
+| `include` | The files to read as well: `"parts/keys.toml"`, or `{ path = "tiling.toml", into = "tiling" }` to put a file under a section. See [Use more than one file](/nimble/config-files/#use-more-than-one-file). |
+
+A first line such as `#:schema file:///…/settings.schema.json` points your editor at Nimble's schema, which Nimble writes to its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things). An editor that supports it, such as VS Code with a TOML extension, then suggests keys as you type.
 
 ## App settings
 
@@ -14,11 +23,14 @@ Under `[settings]`:
 | Key | Values | Starts as |
 | --- | --- | --- |
 | `theme` | `"system"`, `"light"` or `"dark"` | `"system"` |
-| `textScale` | 85 to 130, as a percentage | `110` |
-| `startAtLogin` | `true` or `false` | `false` |
+| `textScale` | 85 to 130, as a percentage, in steps of 5 | `110` |
+| `startAtLogin` | `true` or `false`. Without it, Nimble leaves your system's login item as it is. | None |
 | `autosave` | `true` or `false`. **Save changes automatically** for Leader Cuts | `true` |
 | `manageNimble` | `true` or `false`. **Manage Nimble's window** | `false` |
 | `updateChannel` | `"stable"` or `"edge"` | `"stable"` |
+| `keyboard` | The keyboard drawn in the Leader Cuts keyboard map: `"laptop"`, `"sixty"`, `"sixty-five"`, `"seventy-five"`, `"tenkeyless"`, `"ninety-six"` or `"full"`, and on a Mac also `"macbook"`, `"magic"` or `"magic-numpad"` | `"magic-numpad"` on a Mac, `"full"` elsewhere |
+| `workspaceDisplays` | The display each Workspace belongs to, by Workspace ID or name: `{ writing = "Studio Display" }`. A display is its ID, its name or `"built-in"`. | None |
+| `knownDisplays` | Display names by ID, which Nimble keeps so it can name a display while it's unplugged. See [Known displays](/nimble/config-files/#known-displays). | Written by Nimble |
 
 ### The leader menu
 
@@ -32,16 +44,16 @@ motion = "lively"
 toggleApps = true
 ```
 
-| Key | Values |
-| --- | --- |
-| `place` | `"center"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"topLeft"`, `"topRight"`, `"bottomLeft"`, `"bottomRight"` or `"pointer"` |
-| `screen` | `"pointer"` or `"main"` |
-| `seeThrough` | 0 to 80. `30` follows the bar theme. |
-| `roundness` | 0 to 28. `16` follows the bar theme. |
-| `motion` | `"lively"`, `"calm"` or `"off"` |
-| `toggleApps` | **Hide apps already in front** |
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `place` | `"center"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"topLeft"`, `"topRight"`, `"bottomLeft"`, `"bottomRight"` or `"pointer"` | `"center"` |
+| `screen` | `"pointer"` or `"main"` | `"pointer"` |
+| `seeThrough` | 0 to 80. `30` follows the bar theme. | `30` |
+| `roundness` | 0 to 28. `16` follows the bar theme. | `16` |
+| `motion` | `"lively"`, `"calm"` or `"off"` | `"lively"` |
+| `toggleApps` | `true` or `false`. **Hide apps already in front** | `true` |
 
-Nimble ignores a `style` left by an earlier version. The menu now takes its look from the Workspace bar's theme.
+Nimble ignores a `style` left by an earlier version. The menu takes its look from the Workspace bar's theme.
 
 ### Hyper key
 
@@ -50,11 +62,17 @@ Nimble ignores a `style` left by an earlier version. The menu now takes its look
 enabled = true
 key = "capsLock"
 quickPress = "escape"
-includeShift = true
-secureInput = false
 ```
 
-`key` is `"capsLock"`, or `left` or `right` followed by `Command`, `Option`, `Control` or `Shift`, such as `"rightOption"`. On Windows and Linux, `Command` is `Win` or `Super` and `Option` is `Alt`. `quickPress` is `"none"`, `"escape"` or `"capsLock"`.
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `enabled` | `true` or `false` | `false` |
+| `key` | `"capsLock"`, or `left` or `right` followed by `Command`, `Option`, `Control` or `Shift`, such as `"rightOption"`. On Windows and Linux, `Command` is `Win` or `Super` and `Option` is `Alt`. | `"capsLock"` |
+| `quickPress` | What a quick press on its own does: `"none"`, `"escape"` or `"capsLock"` | `"none"` |
+| `includeShift` | `true` adds `Shift` to the other three modifiers | `true` |
+| `secureInput` | `true` or `false` | `false` |
+
+See [Hyper key](/nimble/hyper-key/) for what each one does.
 
 ### Theme
 
@@ -127,7 +145,13 @@ notch = "none"
 widgets = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", enabled = false }]
 ```
 
-Under `[settings.bar]`, `enabled` shows the bar and starts as `false`. `showPercentages` shows the % numbers in the bar and starts as `true`; Halo never shows them. [Layout changes in the bar](/nimble/config-files/#layout-changes-in-the-bar) covers `layoutNotice`.
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `enabled` | `true` shows the bar | `false` |
+| `showPercentages` | `true` shows the % numbers in the bar. Off, readings are icons and rings. Halo never shows them. | `true` |
+| `layoutNotice.enabled` | `true` shows [layout changes in the bar](/nimble/config-files/#layout-changes-in-the-bar) | `true` |
+| `layoutNotice.style` | `"drop"`, `"bar"` or `"all"` | `"drop"` |
+| `layoutNotice.stayMs` | 500 to 5000 milliseconds | `1200` |
 
 Nimble matches a display by the `name` you give, or by its ID in place of `studio`. [What each display shows](/nimble/config-files/#what-each-display-shows) explains each key:
 
@@ -143,7 +167,38 @@ Nimble matches a display by the `name` you give, or by its ID in place of `studi
 | `enabled` | `true` or `false` | `true` |
 | `zone` | `"start"`, `"centre"` or `"end"` | The theme's own place |
 
-AI usage settings are under `[settings.aiUsage]`.
+### AI usage
+
+```toml
+[settings.aiUsage]
+display = "byProvider"
+intervalMinutes = 5
+accounts = [
+  { id = "claude", provider = "claude" },
+  { id = "codex-2", provider = "codex", nickname = "Work", profile = "/Users/you/.codex-work" },
+]
+```
+
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `display` | `"lowest"` (**Lowest balance**), `"byProvider"` (**Rings**) or `"numbers"` (**Numbers**) | `"byProvider"` |
+| `intervalMinutes` | `1`, `2`, `5`, `10`, `15` or `30` | `5` |
+| `accounts` | The accounts you added in **Configure…**, in order | `[]` |
+
+Each account has an `id` and a `provider`: `"claude"`, `"codex"`, `"copilot"` or `"antigravity"`. `nickname` names it, and `paused = true` stops its checks. Nimble writes `name` and `identity` when the account connects, and `profile`, the Codex folder (`CODEX_HOME`) the account signs in with. [Privacy](/nimble/privacy/#ai-usage) lists what each check contacts.
+
+### GitHub
+
+```toml
+[settings.github]
+repositories = ["kerwincarpede/nimble"]
+intervalMinutes = 5
+```
+
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `repositories` | The repositories the **GitHub** widget checks, as `"owner/name"` | `[]` |
+| `intervalMinutes` | `1`, `2`, `5`, `10`, `15` or `30` | `5` |
 
 ## Layouts and spacing
 
@@ -152,13 +207,15 @@ Under `[tiling]`:
 | Key | Values | Starts as |
 | --- | --- | --- |
 | `layout` | `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"` | `"tiles"` |
-| `cycleLayouts` | The layouts that **Cycle Workspace layout** goes through | All four |
+| `cycleLayouts` | The layouts that **Cycle Workspace layout** goes through. At least one. | All four |
 | `inner` | The gap between windows: a number, or `{ horizontal = 8, vertical = 8 }` | `8` |
 | `outer` | The gap at the edges: a number, or `{ top = 10, bottom = 10, left = 10, right = 10 }`. A side you leave out is 0. | `10` |
 | `accordionPadding` | How much of the windows behind peeks out | `30` |
 | `zoneLayout` | `"whole"`, `"halves"`, `"thirds"`, `"main-and-sides"` or the ID of your own layout | None |
 | `zoneDragModifier` | The key that shows zones on a Mac: `"command"`, `"control"`, `"shift"` or `"off"` | `"command"` |
 | `desktopZoneDragModifier` | The same for Windows and Linux: `"control"`, `"shift"`, `"alt"` or `"off"` | `"control"` |
+
+[Default layout and layout cycle](/nimble/config-files/#default-layout-and-layout-cycle) says more about `layout` and `cycleLayouts`.
 
 ```toml
 [tiling.animation]
@@ -167,7 +224,13 @@ duration = 180
 easing = "ease-out"
 ```
 
-`duration` is 0 to 500 milliseconds. `easing` is `"ease-out"`, `"ease-in-out"` or `"linear"`. Scrolling has [its own table](/nimble/config-files/#scrolling).
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `retile` | `true` animates windows as they tile | `false` |
+| `duration` | 0 to 500 milliseconds | `180` |
+| `easing` | `"ease-out"`, `"ease-in-out"` or `"linear"` | `"ease-out"` |
+
+Scrolling has [its own table](/nimble/config-files/#scrolling): `[tiling.scrolling]` with `peek`, `sides`, `shared`, `zones`, `ends`, `single`, `animate` and `duration`.
 
 ### One display
 
@@ -178,9 +241,10 @@ layout = "zones"
 zoneLayout = "main-and-sides"
 inner = 12
 outer = { top = 4 }
+scrolling = { peek = 18 }
 ```
 
-Match a display by `name` or `id`. Here, an `outer` side you leave out keeps the value from `[tiling]`.
+Match a display by `name` or `id`. Each other key is optional and takes the same values as in `[tiling]`. Here, an `outer` side you leave out keeps the value from `[tiling]`. `scrolling` takes only `peek`.
 
 ### Your own zones
 
@@ -193,10 +257,14 @@ zones = [
   { id = "notes", x = 7000, y = 0, width = 3000, height = 5000 },
   { id = "music", x = 7000, y = 5000, width = 3000, height = 5000 },
 ]
-spacing = { inner = 12 }
+spacing = { inner = 12, outer = { top = 4 } }
 ```
 
-A display is 10,000 wide and 10,000 high, whatever its real size. Windows fill the zones in the order you list them. Each side of a zone needs to be at least 800, and zones can't overlap. `spacing` is optional.
+A display is 10,000 wide and 10,000 high, whatever its real size. Windows fill the zones in the order you list them. Each side of a zone needs to be at least 800. Zones can't overlap, and together they cover the whole display. Each layout and each zone in it needs its own `id`, and a layout can't use the ID of a built-in one. `spacing` is optional and takes `inner` and `outer` as above.
+
+### Built-in exclusions
+
+`[tiling.builtInExclusions]` takes `off`, a list of the [built-in exclusions](/nimble/config-files/#built-in-exclusions) to switch off.
 
 ## App rules
 
@@ -211,7 +279,7 @@ platform = "windows"
 exe = "obs64.exe"
 ```
 
-`[[tiling.float]]` is **Float on its Workspace** and `[[tiling.exclude]]` is **Exclude from management**. Use identifiers for one system in each rule: `bundleId` or `appName` with `"macos"`, `exe` or `aumid` with `"windows"`, and `desktopId` or `wmClass` with `"linux"`. See [how each one matches](/nimble/workspace-rules/#app-rules).
+`[[tiling.float]]` is **Float on its Workspace** and `[[tiling.exclude]]` is **Exclude from management**. `platform` is `"macos"`, `"windows"` or `"linux"`, and `label` is the name the page shows. Use identifiers for one system in each rule: `bundleId` or `appName` on macOS, `exe` or `aumid` on Windows, and `desktopId` or `wmClass` on Linux. See [how each one matches](/nimble/workspace-rules/#app-rules).
 
 ## Workspaces
 
@@ -222,18 +290,41 @@ overlay = "com.example.dictation"
 [[tiling.workspaces.named]]
 id = "writing"
 name = "Writing"
-display = "Studio Display"
 color = "#1f9d72"
 layout = "zones"
 zoneLayout = "halves"
+displayLayouts = { "DP-2" = { layout = "scrolling" } }
 enter = [
   { command = "echo $NIMBLE_WORKSPACE" },
   { app = "com.apple.Notes", label = "Notes" },
 ]
 leave = [{ url = "https://example.com/timer/stop" }]
+
+[settings.workspaceDisplays]
+writing = "Studio Display"
 ```
 
-`display` is a display's name. An action in `enter` or `leave` has one of `command`, `bench`, `app` or `url`. `overlay` is the **Overlay app**.
+`overlay` is the **Overlay app**: an app's name, or its bundle ID on a Mac. List Workspaces in the order you want them. Each one takes:
+
+| Key | Values |
+| --- | --- |
+| `id` | Lowercase letters, digits and hyphens, unique. Nimble adds one from the name when it's missing. See [Workspaces](/nimble/config-files/#workspaces). |
+| `name` | The name shown on the bar and in Nimble |
+| `color` | A colour such as `"#1f9d72"` |
+| `layout`, `zoneLayout` | The Workspace's layout and zone layout. Leave them out to follow the display. |
+| `displayLayouts` | A `layout` and `zoneLayout` for this Workspace on one display, by display ID |
+| `enter`, `leave` | Actions to run as you switch to or away from it |
+
+Set the display a Workspace belongs to in `[settings.workspaceDisplays]`. Nimble ignores a `display` key here.
+
+Each action in `enter` or `leave` has one of these:
+
+| Key | What it does |
+| --- | --- |
+| `command` | Runs a shell command, with [these variables](/nimble/workspace-rules/#events) |
+| `bench` | Switches to a Bench |
+| `app` | Opens an app, with an optional `label`. It's skipped on a computer that doesn't have it. |
+| `url` | Opens an `http://`, `https://` or `mailto:` link |
 
 ## Events
 
@@ -243,13 +334,13 @@ workspaceChanged = "echo $NIMBLE_FOCUSED_WORKSPACE > /tmp/nimble-workspace"
 focusChanged = "echo $NIMBLE_FOCUSED_APP"
 ```
 
-See [the variables](/nimble/workspace-rules/#events) each command can use.
+Each runs a shell command when the Workspace or the focused window changes. See [the variables](/nimble/workspace-rules/#events) each command can use.
 
 ## Keys
 
 ### Command keys
 
-`[tiling.shortcuts.direct]` gives keys to [Nimble's commands](/nimble/commands/#manage-windows), or to a shell command of your own:
+`[tiling.shortcuts.direct]` gives keys to [Nimble's commands](/nimble/commands/#window-commands), to the [Workspace commands](/nimble/commands/#manage-windows), or to a shell command of your own:
 
 ```toml
 [tiling.shortcuts.direct]
@@ -260,7 +351,17 @@ See [the variables](/nimble/workspace-rules/#events) each command can use.
 "Alt+Enter" = { run = "open -a Terminal" }
 ```
 
-Each key needs a modifier: `Alt`, `Shift`, `Control`, `Super` or `Hyper`. A shell command runs with `sh -c`, or `cmd /C` on Windows. These keys work while Nimble manages windows and isn't paused, except `snap …`, `show-keys` and `toggle-nimble`, which work at any time. `pause` works as a key too.
+- Write a key as modifiers and a key joined by `+`. Each key needs a modifier: `Alt` (or `Option`), `Shift`, `Control` (or `Ctrl`), `Super` (or `Command`, `Cmd`), or `Hyper` for all four. Name the key as printed, such as `A`, `1`, `F5` or `Space`, or by its code, such as `Semicolon`, `Equal`, `Comma` or `Backquote`.
+- A shell command runs with `sh -c`, or `cmd /C` on Windows, only while Nimble manages windows.
+- `resize grow`, `resize shrink`, `snap grow` and `snap shrink` repeat while you hold the key. In [service mode](#service-keys), add `--stay` to stay in it after one.
+- `pause` pauses window management. It works only as a key: resume from **Workspaces** or with `nimble resume`.
+- `reload` reads the configuration again.
+
+These keys work while Nimble manages windows and isn't paused. `snap …`, `show-keys` and `toggle-nimble` work at any time.
+
+On a Mac, two keys are set up for you unless you use them for something else: `Alt+Backquote` runs `toggle-nimble` until another key does, and `Alt+T` runs `cycle-layout` until another key does. A key on `Alt+T` set to `toggle-layout` or `choose-layout` cycles the layout instead, unless another key already runs `cycle-layout`.
+
+Windows and Linux keep `Alt+Tab`, `Alt+F4` and `Alt+Space` for themselves, and Windows keeps every combination with the Windows key. Nimble skips those and says so in **Workspaces → Keys**.
 
 :::caution
 One entry that Nimble can't read, or one key used twice, stops all of them. **Workspaces → Keys** says which one.
@@ -281,11 +382,19 @@ Give one key to `service`, then press a second key for what you want. It's a way
 "Equal" = "resize grow --stay"
 ```
 
-Here, `Alt+;` and then `H` joins the window with the one on its left. Service mode ends after one command, unless a resize ends with `--stay`. It isn't available on Wayland.
+Here, `Alt+;` and then `H` joins the window with the one on its left. A key here needs no modifier, and can't be `service` itself. Service mode ends after one command, unless a resize or snap size ends with `--stay`. It isn't available on Wayland.
 
 ### The Workspace key
 
-`[tiling.shortcuts.workspaceLayer]` holds what you set up in **Leader Cuts → Workspace shortcuts**. `enabled` turns it on or off, and `modifier` is `"Alt"`, `"Control"` or `"Super"`. Edit its `items` in the app.
+`[tiling.shortcuts.workspaceLayer]` holds what you set up in **Leader Cuts → Workspace shortcuts**:
+
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `enabled` | `true` or `false` | `true` |
+| `modifier` | `"Alt"`, `"Control"` or `"Super"` | `"Alt"` |
+| `items` | The shortcuts, in the same form a leader uses. Edit them in the app. | `[]` |
+
+These shortcuts work while window management is off. While `enabled` is `false`, Nimble also ignores Workspace commands on command keys that use `modifier`, with or without `Shift`, such as `Alt+1` and `Alt+Shift+1`.
 
 ## Leader Cuts
 
@@ -305,18 +414,36 @@ d = { folder = "/Users/you/Documents", label = "Documents" }
 m = { url = "https://example.com/mail", label = "Mail" }
 s = { run = "cd /srv/site && git pull", label = "Update site" }
 "w n" = { app = "com.apple.Notes", label = "Notes" }
+"w b" = { type = "bench", run = "back", label = "Previous Bench" }
 ```
 
-| Key | Values |
+Each leader is a table under `[leaders]`, named by its ID, in the order they're listed:
+
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `name` | The leader's name. Needed. | |
+| `description` | A note about it | None |
+| `trigger.key` | The key that opens it, as a key code: `"Space"`, `"Tab"` or `"AltRight"`, or a shortcut such as `"Control+Alt+Space"` | None |
+| `trigger.mode` | `"shortcut"`, `"tap"`, `"hold"` or `"hyper"`. On a right modifier key, `"hold"` opens on a quick tap too. | `"shortcut"` |
+| `trigger.holdMs` | How long a hold takes: 1 to 5000 milliseconds | `300` |
+| `helpMode` | When the choices show: `"delayed"`, `"always"` or `"never"` | `"delayed"` |
+| `helpDelayMs` | How long `"delayed"` waits, in milliseconds | `2000` |
+
+`Esc` and `Backspace` can't open a leader, and Caps Lock opens one only with `"tap"`.
+
+A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name a menu under `menus`, as text or `{ label = "Writing" }`. `?`, `Esc` and `Backspace` are kept for moving around the menu. Each key does one of these:
+
+| Entry | What it does |
 | --- | --- |
-| `trigger.mode` | `"tap"`, `"hold"`, `"shortcut"` or `"hyper"`. On a right modifier key, `"hold"` opens on a quick tap too |
-| `trigger.holdMs` | How long a hold takes, in milliseconds |
-| `helpMode` | `"delayed"`, `"always"` or `"never"` |
-| `helpDelayMs` | How long to wait before showing the choices |
+| `{ app = "…" }` | Opens an app: a bundle ID on macOS, an executable on Windows or a desktop ID on Linux, so it's right for one system |
+| `{ url = "…" }` | Opens a link on every system |
+| `{ folder = "…" }` | Opens a folder on every system |
+| `{ run = "…" }` | Runs a shell command on every system, with `sh -c`, or `cmd /C` on Windows. It stops after 60 seconds. |
+| `{ type = "workspace", profileId = "…", mode = "activate" }` | Runs a Bench, by its ID. `mode` is `"activate"`, `"switch"` or `"restore"`. |
+| `{ type = "bench", run = "back" }` | **Previous Bench**, or `run = "reapply"` to rearrange the current one |
+| `{ type = "submenu" }` | A menu with nothing in it yet |
 
-A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name the menu under `menus`. `run` uses `sh -c`, or `cmd /C` on Windows.
-
-`app` is a bundle ID on macOS, an executable on Windows or a desktop ID on Linux, so it's right for one system. `url`, `folder` and `run` apply to all three. For a different target on each system, set the cut up in the app.
+Each takes a `label`, which the `type = …` entries need. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system.
 
 ## Benches
 
@@ -329,5 +456,23 @@ The app writes most of a Bench, because its windows and displays need exact IDs.
 | `glyph` | `"ring"`, `"square"`, `"tri"`, `"diamond"`, `"bars"` or `"cross"` |
 | `landingWorkspace` | The ID of its **Landing Workspace** |
 | `workspaceLayouts` | [Layouts for its Workspaces](/nimble/config-files/#workspace-layouts-for-a-bench) |
+| `rerunOnSwitch` | The IDs of items that run again each time you switch to the Bench |
+| `disabledItems` | The IDs of items that are turned off |
 
-[Preferred displays](/nimble/config-files/#preferred-displays) covers each window's place.
+Nimble writes `id`, `items` (what the Bench opens), `layouts` (where its windows go on each set of displays) and `waylandCommand` (the command that places windows on Wayland). [Preferred displays](/nimble/config-files/#preferred-displays) covers each window's place.
+
+## Older names
+
+Nimble still reads the names an earlier version wrote, and keeps them in a file that already uses them:
+
+| Older | Now |
+| --- | --- |
+| `[tiling.desks]` | `[tiling.workspaces]` |
+| `deskChanged` | `workspaceChanged` |
+| `deskDisplays` | `workspaceDisplays` |
+| `landingDesk` | `landingWorkspace` |
+| `desk` in a Bench placement | `workspace` |
+| `desk-switch` and the other `desk-…` commands | `workspace-switch` and the other `workspace-…` commands |
+| `workspaces.toml` for Benches | `benches.toml` |
+
+Use one spelling of each in a file, not both.

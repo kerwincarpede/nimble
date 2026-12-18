@@ -32,7 +32,7 @@ Use a longer **Hold for**, or choose **Shortcut** with a combination you never t
 
 Right `Alt` is `AltGr` on many keyboards. Choose another leader or Hyper key.
 
-### The menu says "Nothing on" a key
+### The menu says "No key for" a key
 
 No cut uses that key in this menu. Capitals count, so check that Caps Lock is off. Press `Backspace` to go back a menu or `Esc` to close it.
 
@@ -48,9 +48,9 @@ No cut uses that key in this menu. Capitals count, so check that Caps Lock is of
 | --- | --- |
 | **Turn on and resume window management first.** | Choose **Turn on** or **Resume** in **Workspaces**. |
 | **Window management needs Accessibility permission.** | Allow Nimble in **Settings → Permissions**. If it's already on in System Settings, turn it off and on again. |
-| **Window management stays off because another window manager may be running.** | Quit the other one, such as yabai, AeroSpace, komorebi, GlazeWM or i3, then choose **Turn on**. |
+| **Window management is off because another window manager may be running.**, or names the one it found | Quit the other one, such as yabai, AeroSpace, komorebi, GlazeWM or i3, then choose **Turn on**. |
 | **Window management needs Nimble's GNOME extension, which is off.** | Turn it on in **Settings → Permissions**, then [sign out and in](/nimble/gnome/). |
-| **Window management needs your compositor, which is not answering Nimble.** | Wait a few seconds. If it stays, check [the version you need](/nimble/compositors/#supported-versions). |
+| **Window management needs your desktop, which isn't answering Nimble.** | Nimble tries again every few seconds. If it stays, check [the version you need](/nimble/compositors/#supported-versions). |
 
 ### One app won't tile
 
@@ -70,7 +70,7 @@ Choose **Even out sizes** to make tiles equal again. If some windows are grouped
 
 1. Choose **My keys** at the top of the window to check that the key is set.
 2. Open **Workspaces → Keys**. A key Nimble couldn't take has a warning beside it. If the page says some keys need your permission, choose **Review**.
-3. Check whether another app or your system uses it. Windows and Linux keep `Alt+Tab`, `Alt+Space` and `Alt+F4`.
+3. Check whether another app or your system uses it. Windows and Linux keep `Alt+Tab`, `Alt+Space` and `Alt+F4`, and Windows keeps every combination with the Windows key.
 4. Most window keys need window management on. [Snap keys](/nimble/snap-windows/), **Show your keys** and **Show or hide Nimble** work without it.
 5. If every key stopped at once, look for a mistake in `[tiling.shortcuts.direct]`. [One bad entry stops them all](/nimble/config-reference/#command-keys).
 
@@ -110,7 +110,7 @@ There's only one tile here, so there's nothing to take space from. Open another 
 ## Workspace bar
 
 - **The numbers are missing.** Window management is off. Choose **Turn on** in **Workspaces**.
-- **There's no bar on Linux.** Install `gtk-layer-shell` (called `libgtk-layer-shell0` on Debian and Ubuntu) and restart Nimble. On GNOME, install [Nimble's extension](/nimble/gnome/) instead.
+- **There's no bar on Wayland.** Install `gtk-layer-shell` (called `libgtk-layer-shell0` on Debian and Ubuntu) and restart Nimble. On GNOME, install [Nimble's extension](/nimble/gnome/) instead.
 - **The macOS menu bar covers it.** [Hide the menu bar](/nimble/workspace-bar/#turn-on-the-bar).
 - **The app name or date is missing.** A narrow display leaves some readings out to make room.
 - **The middle of the bar sits behind the camera.** Nimble finds notches only on macOS. In **Workspaces → Themes**, pick the display and set [**Notch**](/nimble/themes/#choose-the-notch) to **Notch**.
@@ -120,14 +120,33 @@ There's only one tile here, so there's nothing to take space from. Open another 
 
 ## Configuration
 
+Each message names the file and, where it can, the line.
+
 | What Nimble says | What to do |
 | --- | --- |
 | **The configuration changed outside Nimble. Reload it before saving.** | Choose **Reload**. Your unsaved change in the app is lost, and the one in the file is kept. |
-| **The configuration is not valid** | Open the file and fix the line it names. Nimble keeps using the last version that worked. |
+| **The configuration is not valid** | Open the file and fix the line it names. Nimble keeps using the last version that worked, and [saves nothing from the app](/nimble/config-files/#edit-or-back-up-your-setup) until you fix it. |
+| **… is also defined in …** | Two files set the same value. Keep it in one of them. |
+| **This file is included more than once.** | Remove one of the `include` entries. |
+| **Include cycle** | A file includes itself through another. Remove one of the `include` entries it names. |
+| **Expected version = 2 in settings.toml.** | Put `version = 2` at the top of `settings.toml`. |
+| **Each include needs a local file path.** | Point the `include` at a file on your computer, not a website. |
+| **Too many included files.** or **The configuration is too large.** | Use fewer files: up to 128, 32 levels deep and 8 MB in all. |
 | **The configuration was written by a newer Nimble.** | [Update Nimble](/nimble/updates/) on this computer. |
 | **Keep only one Bench file in the folder** | You have both `benches.toml` and `workspaces.toml`. Move one out of the folder. |
-| **This file is included more than once.** | Remove one of the `include` entries. |
+
+## Where Nimble keeps things
+
+| What | Where |
+| --- | --- |
+| Your configuration | `~/.config/nimble`, or the folder you chose in **Settings → Configuration** |
+| Nimble's data folder | `~/Library/Application Support/com.kerwincarpede.nimble` on macOS, `%LOCALAPPDATA%\com.kerwincarpede.nimble` on Windows, `~/.local/share/com.kerwincarpede.nimble` on Linux |
+| Command log | `logs/commands.jsonl` in the data folder: the result of each recent window command from a key, the command line or Nimble itself. It keeps about 3 MB in three files. |
+| Last good configuration | `last-good` in the data folder, which Nimble uses when a file has a mistake |
+| Editor schemas | `schemas` in the data folder, for the `#:schema` line |
+
+**Settings → About → Open logs folder** opens the command log. Nothing in the data folder leaves your computer unless you share it.
 
 ## Still stuck?
 
-Open **Settings → About** for your version and platform, and **Open logs folder** for recent window management commands. The logs stay on your computer unless you share them. Then [open an issue on GitHub](https://github.com/kerwincarpede/nimble/issues) and say what you did, what you expected and what happened.
+Open **Settings → About** for your version and platform, and **Open logs folder** for recent window management commands. Then [open an issue on GitHub](https://github.com/kerwincarpede/nimble/issues) and say what you did, what you expected and what happened.
