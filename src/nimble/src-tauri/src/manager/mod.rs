@@ -2735,16 +2735,20 @@ impl Manager {
         }
         if state.ownership() == "manager" {
             let mut apply = |state: &mut State, next: crate::tiling::TilingConfig| {
-                let mut layout = config.clone();
-                layout.hooks = next.hooks.clone();
-                layout.exclude = next.exclude.clone();
-                layout.built_in_exclusions = next.built_in_exclusions.clone();
-                layout.problems = next.problems.clone();
-                if layout != next {
-                    state.isolation.reset_gate();
+                if next != *config {
+                    let mut layout = config.clone();
+                    layout.hooks = next.hooks.clone();
+                    layout.exclude = next.exclude.clone();
+                    layout.built_in_exclusions = next.built_in_exclusions.clone();
+                    layout.problems = next.problems.clone();
+                    if layout != next {
+                        state.isolation.reset_gate();
+                    }
+                    *config = next;
                 }
-                *config = next;
-                state.tiling_config = config.clone();
+                if state.tiling_config != *config {
+                    state.tiling_config = config.clone();
+                }
                 state.tiling_unread = false;
             };
             match settings() {
@@ -2801,7 +2805,7 @@ impl Manager {
         };
         tiler.set_overlay(overlay);
         tiler.set_desks(state.desks.view(&screens));
-        let config = effective(config, overlay, &screens, known);
+        let config = effective_ref(config, overlay, &screens, known);
         let command = Command::Tick {
             active: state.tiling(),
         };
@@ -2941,7 +2945,7 @@ impl Manager {
         tiler.set_overlay(&overlay);
         tiler.set_desks(view);
         let known = self.known_displays_at(&state);
-        let config = effective(config, &overlay, &displays, &known);
+        let config = effective_ref(config, &overlay, &displays, &known);
         let result = if action == Action::CycleLayout {
             if state.workspace_edit_pending {
                 return Err(EDIT_PENDING.into());
@@ -3203,6 +3207,22 @@ fn effective(
         });
     }
     config
+}
+
+fn effective_ref<'a>(
+    config: &'a crate::tiling::TilingConfig,
+    overlay: &str,
+    screens: &[crate::tiling::Screen],
+    known: &[crate::runtime::known_displays::KnownDisplay],
+) -> std::borrow::Cow<'a, crate::tiling::TilingConfig> {
+    use std::borrow::Cow;
+    if config.displays.is_empty()
+        && (overlay.is_empty() || config.excludes_macos(Some(overlay), overlay))
+    {
+        Cow::Borrowed(config)
+    } else {
+        Cow::Owned(effective(config, overlay, screens, known))
+    }
 }
 
 fn read_workspaces(
@@ -5238,6 +5258,40 @@ mod tests {
         );
         assert!(effective.floats(None, "openwhispr"));
         assert_eq!(effective.shortcuts, config.shortcuts);
+    }
+
+    #[test]
+    fn effective_settings_are_copied_only_when_a_display_rule_or_the_overlay_changes_them() {
+        use std::borrow::Cow;
+        let screens = crate::tiling::screens(&json!([
+            {"id":"a","name":"DELL U2720Q","formerName":"Studio","primary":true,
+             "workArea":{"x":0,"y":0,"width":1000,"height":800}}
+        ]));
+        let known = [crate::runtime::known_displays::KnownDisplay {
+            id: "b".into(),
+            name: "Studio".into(),
+        }];
+        let plain =
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({"inner": 3}))).unwrap();
+        let with_rule = crate::tiling::TilingConfig::from_namespace(Some(
+            &json!({"displays":[{"name":"u2720","inner":3}]}),
+        ))
+        .unwrap();
+        let excluding = crate::tiling::TilingConfig::from_namespace(Some(
+            &json!({"exclude":[{"appName":"OpenWhispr"}]}),
+        ))
+        .unwrap();
+
+        for (config, overlay, copied) in [
+            (&plain, "", false),
+            (&plain, "OpenWhispr", true),
+            (&with_rule, "", true),
+            (&excluding, "OpenWhispr", false),
+        ] {
+            let resolved = effective_ref(config, overlay, &screens, &known);
+            assert_eq!(*resolved, effective(config, overlay, &screens, &known));
+            assert_eq!(matches!(resolved, Cow::Owned(_)), copied, "{overlay:?}");
+        }
     }
 
     #[test]
