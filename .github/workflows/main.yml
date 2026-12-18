@@ -667,8 +667,9 @@ jobs:
     if: needs.changes.outputs.performance == 'true'
     continue-on-error: true
     runs-on: ubuntu-24.04
-    # A comparison runs twice when the first finds a slower benchmark.
-    timeout-minutes: 40
+    # A comparison runs twice when the first finds a slower benchmark, which
+    # takes about 45 minutes now that Nimble's crate builds as one unit.
+    timeout-minutes: 60
     outputs:
       slower: ${{ steps.compare.outputs.slower }}
     steps:
