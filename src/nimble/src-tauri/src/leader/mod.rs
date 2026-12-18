@@ -740,16 +740,21 @@ fn show_menu<R: Runtime>(overlay: &WebviewWindow<R>, activation: Activation) {
         activation: activation.clone(),
         keys: Vec::new(),
     });
-    menu::announce(app);
+    let placement = menu::announce(app);
     let _ = overlay.emit(ACTIVATE_EVENT, activation);
     panel::reveal(overlay, false);
-    present(overlay, non_activating);
+    present(overlay, non_activating, &placement);
 }
 
 #[cfg(target_os = "linux")]
 static PRESENTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn present<R: Runtime>(overlay: &WebviewWindow<R>, non_activating: bool) {
+fn present<R: Runtime>(
+    overlay: &WebviewWindow<R>,
+    non_activating: bool,
+    placement: &menu::Placement,
+) {
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     let app = overlay.app_handle().clone();
     #[cfg(target_os = "linux")]
     {
@@ -764,7 +769,7 @@ fn present<R: Runtime>(overlay: &WebviewWindow<R>, non_activating: bool) {
         // Capture realizes the window on X11, so it can take its place before it shows.
         // Moving it afterwards would shift the choices under the pointer.
         if !first || non_activating {
-            menu::place(&app, overlay);
+            menu::place_at(overlay, placement);
         }
         panel::take_keyboard(overlay, !non_activating);
         let _ = overlay.show();
@@ -787,7 +792,7 @@ fn present<R: Runtime>(overlay: &WebviewWindow<R>, non_activating: bool) {
     {
         #[cfg(target_os = "windows")]
         let _ = overlay.set_focusable(!non_activating);
-        menu::place(&app, overlay);
+        menu::place_at(overlay, placement);
         #[cfg(target_os = "windows")]
         if non_activating {
             if !panel::show_non_activating(overlay) {
@@ -1279,22 +1284,22 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
                         return;
                     }
                     *lock(&state.reported) = Some(Instant::now());
-                    menu::announce(menu.app_handle());
+                    let placement = menu::announce(menu.app_handle());
                     let _ = menu.emit(
                         ERROR_EVENT,
                         json!({ "message": message, "capture": capture }),
                     );
                     crate::highlight::report_leader(menu.app_handle(), true);
-                    present(&menu, capture.is_some());
+                    present(&menu, capture.is_some(), &placement);
                 });
             });
             return;
         }
         *lock(&app.state::<LeaderState>().reported) = Some(Instant::now());
-        menu::announce(&app);
+        let placement = menu::announce(&app);
         let _ = overlay.emit(ERROR_EVENT, &message);
         panel::reveal(&overlay, true);
-        present(&overlay, false);
+        present(&overlay, false, &placement);
         std::thread::sleep(REPORT_GRACE);
         let still_reporting = lock(&app.state::<LeaderState>().reported).is_some();
         if still_reporting

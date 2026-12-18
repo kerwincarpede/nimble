@@ -42,10 +42,13 @@ pub fn session_from(wayland_display: Option<&str>, session_type: Option<&str>) -
 }
 
 pub fn session() -> Session {
-    session_from(
-        std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
-        std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
-    )
+    static SESSION: std::sync::OnceLock<Session> = std::sync::OnceLock::new();
+    *SESSION.get_or_init(|| {
+        session_from(
+            std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+            std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+        )
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
