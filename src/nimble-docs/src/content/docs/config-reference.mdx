@@ -74,6 +74,8 @@ quickPress = "escape"
 
 See [Hyper key](/nimble/hyper-key/) for what each one does.
 
+<span id="theme-and-colours"></span>
+
 ### Theme
 
 ```toml
@@ -84,9 +86,33 @@ palettes = { ember = "Garnet" }
 
 | Key | Values | Starts as |
 | --- | --- | --- |
-| `id` | `"monolith"`, `"ember"`, `"halo"`, `"capsule"`, `"overdrive"`, `"orchid"` or the ID of [your own theme file](/nimble/config-files/#theme-files) | `"monolith"` |
-| `palettes.<theme>` | For `monolith`: `"Lagoon"`, `"Iris"`, `"Glacier"`, `"Orchid"` or `"Lichen"`. For `ember`: `"Saffron"`, `"Garnet"`, `"Copper"`, `"Juniper"`, `"Damson"` or `"Carbon"`. For `halo`: `"Orchid"`, `"Dusk"`, `"Frost"`, `"Moss"` or `"Graphite"`. For `capsule`: `"Mauve"`, `"Rosewood"`, `"Fern"`, `"Fjord"` or `"Neon"`. For `overdrive`: `"Gulf"`, `"Paddock"`, `"Volt"`, `"Afterglow"` or `"Chrome"`. For `orchid`: `"Sakura"`, `"Hydrangea"`, `"Eucalyptus"`, `"Marigold"` or `"Anemone"`. | The theme's original colours |
-| `dark`, `light` | [Single colours](/nimble/config-files/#bar-colours-and-window-focus) that replace the theme's in that appearance | None |
+| `id` | The theme every display uses: `"monolith"`, `"ember"`, `"halo"`, `"capsule"`, `"overdrive"`, `"orchid"` or the ID of [your own theme file](/nimble/config-files/#theme-files). Nimble uses Monolith when that file is gone. | `"monolith"` |
+| `palettes.<theme>` | For `monolith`: `"Lagoon"`, `"Iris"`, `"Glacier"`, `"Orchid"` or `"Lichen"`. For `ember`: `"Saffron"`, `"Garnet"`, `"Copper"`, `"Juniper"`, `"Damson"` or `"Carbon"`. For `halo`: `"Orchid"`, `"Dusk"`, `"Frost"`, `"Moss"` or `"Graphite"`. For `capsule`: `"Mauve"`, `"Rosewood"`, `"Fern"`, `"Fjord"` or `"Neon"`. For `overdrive`: `"Gulf"`, `"Paddock"`, `"Volt"`, `"Afterglow"` or `"Chrome"`. For `orchid`: `"Sakura"`, `"Hydrangea"`, `"Eucalyptus"`, `"Marigold"` or `"Anemone"`. `""` is the original colours. A theme file that sets `skin` can use the palettes of the theme it draws, under the file's own ID. | The theme's original colours |
+| `dark`, `light` | [Single colours](#your-own-colours) that replace the theme's in that appearance | None |
+
+<span id="bar-colours-and-window-focus"></span>
+
+#### Your own colours
+
+`[settings.bar.theme.dark]` and `[settings.bar.theme.light]` work with Monolith, Ember, Halo, Dynamic Capsule, Overdrive, Orchid and any theme file that draws one of them. Each colour replaces the same one in the theme and its palette. Use six hex digits after `#`, and remove a colour to use the palette's in that appearance.
+
+```toml
+[settings.bar.theme.dark]
+accent = "#73e5cf"
+surface = "#121e29"
+panel = "#162432"
+
+[settings.bar.theme.light]
+accent = "#913951"
+surface = "#f9e6de"
+segment = "#f1d7cc"
+segmentHigh = "#eec7bd"
+panel = "#fff5ee"
+```
+
+- `accent` colours the selected Workspace, charts and meters, and the mark on the focused window while its `color` is `"theme"`. Nimble chooses black or white text over it. Set `onAccent`, `chart` or `meter` to choose your own.
+- Halo blends `accent` into `accent2` along its pill and rim, Dynamic Capsule draws its bottom rim line in `accent2`, and Orchid colours its icons with `accent`, `accent2` and `accent3`. Under the other themes, `accent2` follows `accent`.
+- You can also set `ink`, `inkMuted`, `line`, `track`, `fill`, `pace`, `ok`, `warn` and `bad`.
 
 <span id="focus-highlight"></span>
 
@@ -117,7 +143,7 @@ ignore = ["com.example.videos"]
 | `placement` | `"outside"`, `"center"` or `"inside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` | `"outside"` |
 | `motion` | `"jump"` or `"glide"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` | `"jump"` |
 
-A theme file starts with the values of the theme in its `skin`. Without one, it starts with `color = "accent"` and `opacity = 100`, and the rest as above.
+`color = "theme"` is light or dark to match your system, and an `accent` in [your own colours](#your-own-colours) replaces it. A theme file starts with the values of the theme in its `skin`. Without one, it starts with `color = "accent"` and `opacity = 100`, and the rest as above.
 
 `[settings.highlight]` applies to every theme:
 
@@ -129,6 +155,8 @@ A theme file starts with the values of the theme in its `skin`. Without one, it 
 | `hideWhileMoving` | `true` or `false`. **Hide while moving** | `false` |
 | `ignore` | A list of apps. **Skip these apps** | `[]` |
 | `presets` | Your saved looks: a `name` and any of the keys in the table above | `[]` |
+
+<span id="layout-changes-in-the-bar"></span>
 
 ### Workspace bar
 
@@ -149,23 +177,30 @@ widgets = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", e
 | --- | --- | --- |
 | `enabled` | `true` shows the bar | `false` |
 | `showPercentages` | `true` shows the % numbers in the bar. Off, readings are icons and rings. Halo never shows them. | `true` |
-| `layoutNotice.enabled` | `true` shows [layout changes in the bar](/nimble/config-files/#layout-changes-in-the-bar) | `true` |
-| `layoutNotice.style` | `"drop"`, `"bar"` or `"all"` | `"drop"` |
+| `layoutNotice.enabled` | `true` shows [layout changes](/nimble/workspace-bar/#layout-changes) in the bar | `true` |
+| `layoutNotice.style` | `"drop"`, `"bar"` or `"all"`, which shows all four layouts | `"drop"` |
 | `layoutNotice.stayMs` | 500 to 5000 milliseconds | `1200` |
 
-Nimble matches a display by the `name` you give, or by its ID in place of `studio`. [What each display shows](/nimble/config-files/#what-each-display-shows) explains each key:
+<span id="what-each-display-shows"></span>
+<span id="workspace-bar-presets-and-positions"></span>
+
+`[settings.bar.displays.<id>]` gives one display its own bar position, notch and widgets, whichever theme you use. Nimble matches the display by the `name` you give, or by its ID in place of `studio`:
 
 | Key | Values | Without it |
 | --- | --- | --- |
-| `position` | `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"` | The theme's own position |
-| `notch` | `"automatic"`, `"notch"` or `"none"` | `"automatic"` |
-| `widgets` | A list of widgets, each with an `id` | The theme's own widgets |
+| `position` | `"top"`, `"bottom"`, `"left"`, `"right"` or `"outer"`, the side away from your other displays. A position the theme doesn't offer uses the theme's own. | The theme's own position |
+| `notch` | `"notch"` keeps the middle of a bar at the top clear, `"none"` uses the full width, and `"automatic"` keeps clear of a real notch | `"automatic"` |
+| `widgets` | The widgets, in the order they sit within each part of the bar. Widgets you leave out follow the theme. | The theme's own widgets |
+
+Nimble finds real notches only on macOS. On a display without one, `"notch"` draws a notch 185 by 32 points, centred, in the theme's notch colour. With `"none"` on a MacBook, Monolith also leaves out its tab round the camera when the bar is at the bottom or a side.
 
 | Widget key | Values | Without it |
 | --- | --- | --- |
 | `id` | `"workspaces"`, `"frontApp"`, `"cpu"`, `"memory"`, `"network"`, `"bluetooth"`, `"teams"`, `"github"`, `"battery"`, `"volume"`, `"clock"` or `"ai"` | Needed |
-| `enabled` | `true` or `false` | `true` |
-| `zone` | `"start"`, `"centre"` or `"end"` | The theme's own place |
+| `enabled` | `false` hides the widget | `true` |
+| `zone` | `"start"`, `"centre"` or `"end"`: left, middle and right on a top or bottom bar, and top, middle and bottom on a side bar | The theme's own place |
+
+On a bar laid round a notch, `"centre"` is the space on either side of the notch. Widgets listed before `workspaces` sit to its left and the rest to its right. Monolith, Ember, Halo, Dynamic Capsule and Orchid always draw the Workspaces there. Without Workspaces in the centre, the first half of the widgets sit to the left.
 
 ### AI usage
 
@@ -185,6 +220,8 @@ accounts = [
 | `intervalMinutes` | `1`, `2`, `5`, `10`, `15` or `30` | `5` |
 | `accounts` | The accounts you added in **Configure…**, in order | `[]` |
 
+These apply on every display.
+
 Each account has an `id` and a `provider`: `"claude"`, `"codex"`, `"copilot"` or `"antigravity"`. `nickname` names it, and `paused = true` stops its checks. Nimble writes `name` and `identity` when the account connects, and `profile`, the Codex folder (`CODEX_HOME`) the account signs in with. [Privacy](/nimble/privacy/#ai-usage) lists what each check contacts.
 
 ### GitHub
@@ -200,22 +237,22 @@ intervalMinutes = 5
 | `repositories` | The repositories the **GitHub** widget checks, as `"owner/name"` | `[]` |
 | `intervalMinutes` | `1`, `2`, `5`, `10`, `15` or `30` | `5` |
 
+<span id="default-layout-and-layout-cycle"></span>
+
 ## Layouts and spacing
 
 Under `[tiling]`:
 
 | Key | Values | Starts as |
 | --- | --- | --- |
-| `layout` | `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"` | `"tiles"` |
-| `cycleLayouts` | The layouts that **Cycle Workspace layout** goes through. At least one. | All four |
+| `layout` | The layout for every display and Workspace without its own: `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"` | `"tiles"` |
+| `cycleLayouts` | The layouts that **Cycle Workspace layout** goes through, at least one. The order in the list doesn't matter: it always goes Tiles, Accordion, Scrolling, then Zones. | All four |
 | `inner` | The gap between windows: a number, or `{ horizontal = 8, vertical = 8 }` | `8` |
 | `outer` | The gap at the edges: a number, or `{ top = 10, bottom = 10, left = 10, right = 10 }`. A side you leave out is 0. | `10` |
 | `accordionPadding` | How much of the windows behind peeks out | `30` |
 | `zoneLayout` | `"whole"`, `"halves"`, `"thirds"`, `"main-and-sides"` or the ID of your own layout | None |
 | `zoneDragModifier` | The key that shows zones on a Mac: `"command"`, `"control"`, `"shift"` or `"off"` | `"command"` |
 | `desktopZoneDragModifier` | The same for Windows and Linux: `"control"`, `"shift"`, `"alt"` or `"off"` | `"control"` |
-
-[Default layout and layout cycle](/nimble/config-files/#default-layout-and-layout-cycle) says more about `layout` and `cycleLayouts`.
 
 ```toml
 [tiling.animation]
@@ -230,7 +267,32 @@ easing = "ease-out"
 | `duration` | 0 to 500 milliseconds | `180` |
 | `easing` | `"ease-out"`, `"ease-in-out"` or `"linear"` | `"ease-out"` |
 
-Scrolling has [its own table](/nimble/config-files/#scrolling): `[tiling.scrolling]` with `peek`, `sides`, `shared`, `zones`, `ends`, `single`, `animate` and `duration`.
+### Scrolling
+
+[Scrolling](/nimble/layouts/#scroll-through-windows) has its own table. These are the values it starts with:
+
+```toml
+[tiling.scrolling]
+peek = 12
+sides = "leading"
+shared = "narrow"
+zones = "whole"
+ends = "space"
+single = "centre"
+animate = true
+duration = 220
+```
+
+| Key | Values | In **Edit scrolling** |
+| --- | --- | --- |
+| `peek` | 0 to 40, as a percentage of the display, or `{ left = 12, right = 25 }`. On a portrait display, `left` is above and `right` is below. | **Show on each side** |
+| `sides` | `"leading"`, `"edge"` or `"fit"` | **How they sit**: **Show their left side**, **Run off the edge** or **Fit the space** |
+| `shared` | `"narrow"` or `"tuck"` | **With a display on the right**: **Narrow it** or **Tuck it behind** |
+| `zones` | `"whole"`, `"top-and-bottom"`, `"halves"` or `"main-and-two"` | **Zones**: **One window**, **Top and bottom**, **Halves** or **Main and two** |
+| `ends` | `"space"` or `"wrap"` | **First and last window**: **Leave space** or **Wrap around** |
+| `single` | `"centre"` or `"fill"` | **Only one window**: **Keep centred** or **Fill the display** |
+
+`animate` and `duration`, from 0 to 500 milliseconds, are **Animate scrolling** in **Configure…** on **Scrolling**. They work on macOS, Windows and Linux with X11, and share `easing` with `[tiling.animation]`.
 
 ### One display
 
@@ -244,7 +306,9 @@ outer = { top = 4 }
 scrolling = { peek = 18 }
 ```
 
-Match a display by `name` or `id`. Each other key is optional and takes the same values as in `[tiling]`. Here, an `outer` side you leave out keeps the value from `[tiling]`. `scrolling` takes only `peek`.
+Match a display by `name` or `id`. Each other key is optional and takes the same values as in `[tiling]`. Here, an `outer` side you leave out keeps the value from `[tiling]`. `scrolling` takes only `peek`, and if you give only its `left` or `right`, the other side keeps the amount from `[tiling.scrolling]`.
+
+On Windows, a monitor that doesn't report a model name is named from its maker and product code, such as `HKM 2700` or `Dell 40F1`. Earlier versions named it `\\.\DISPLAY1`, a number Windows can change. Entries and Workspaces that still use that name keep matching the monitor while it has that number. Change the display's layout, gaps or side windows in Nimble to save the entry under the readable name.
 
 ### Your own zones
 
@@ -264,7 +328,23 @@ A display is 10,000 wide and 10,000 high, whatever its real size. Windows fill t
 
 ### Built-in exclusions
 
-`[tiling.builtInExclusions]` takes `off`, a list of the [built-in exclusions](/nimble/config-files/#built-in-exclusions) to switch off.
+Nimble leaves [some system windows](/nimble/workspace-rules/#excluded-by-default) alone. To manage them, list the group or entry IDs to switch off under `[tiling.builtInExclusions]`:
+
+```toml
+[tiling.builtInExclusions]
+off = ["launchers", "installers.inno-setup"]
+```
+
+| Group | Entries |
+| --- | --- |
+| `system-settings` | `.macos`, `.windows`, `.control-panel`, `.gnome`, `.kde`, `.cinnamon` |
+| `installers` | `.macos`, `.windows-installer`, `.windows-update`, `.inno-setup`, `.smart-install-maker`, `.gdebi`, `.captain` |
+| `system-prompts` | `.windows-security`, `.git-credential-manager`, `.kde-polkit` |
+| `file-dialogs` | `.copy-progress`, `.windows-dialogs`, `.gtk-portal`, `.gnome-portal`, `.kde-portal` |
+| `launchers` | `.raycast`, `.alfred`, `.powertoys-run`, `.command-palette`, `.ueli`, `.ulauncher`, `.vicinae`, `.albert` |
+| `fixed-size-windows` | None |
+
+An entry's full ID is its group followed by the ending above, such as `launchers.raycast`. Nimble keeps IDs it doesn't know and ignores them.
 
 ## App rules
 
@@ -304,16 +384,18 @@ leave = [{ url = "https://example.com/timer/stop" }]
 writing = "Studio Display"
 ```
 
-`overlay` is the **Overlay app**: an app's name, or its bundle ID on a Mac. List Workspaces in the order you want them. Each one takes:
+`overlay` is the **Overlay app**: the app's name, or its bundle ID on macOS, executable or AUMID on Windows, or desktop ID on Linux. List Workspaces in the order you want them. Each one takes:
 
 | Key | Values |
 | --- | --- |
-| `id` | Lowercase letters, digits and hyphens, unique. Nimble adds one from the name when it's missing. See [Workspaces](/nimble/config-files/#workspaces). |
+| `id` | Lowercase letters, digits and hyphens, unique. See [Workspace IDs](/nimble/workspaces/#workspace-ids). |
 | `name` | The name shown on the bar and in Nimble |
 | `color` | A colour such as `"#1f9d72"` |
-| `layout`, `zoneLayout` | The Workspace's layout and zone layout. Leave them out to follow the display. |
+| `layout`, `zoneLayout` | The Workspace's layout and zone layout, as in `[tiling]`. Leave them out to follow the display. |
 | `displayLayouts` | A `layout` and `zoneLayout` for this Workspace on one display, by display ID |
 | `enter`, `leave` | Actions to run as you switch to or away from it |
+
+Nimble adds an `id` to each Workspace that lacks one, from its name in lowercase with hyphens for spaces, and keeps your comments. At the same time it changes Workspace keys, Bench targets and layouts, and preferred displays to use the ID, so they survive a rename. It leaves the Workspace names in your own shell commands alone. An older Nimble ignores the IDs until it updates.
 
 Set the display a Workspace belongs to in `[settings.workspaceDisplays]`. Nimble ignores a `display` key here.
 
@@ -354,7 +436,7 @@ Each runs a shell command when the Workspace or the focused window changes. See 
 - Write a key as modifiers and a key joined by `+`. Each key needs a modifier: `Alt` (or `Option`), `Shift`, `Control` (or `Ctrl`), `Super` (or `Command`, `Cmd`), or `Hyper` for all four. Name the key as printed, such as `A`, `1`, `F5` or `Space`, or by its code, such as `Semicolon`, `Equal`, `Comma` or `Backquote`.
 - A shell command runs with `sh -c`, or `cmd /C` on Windows, only while Nimble manages windows.
 - `resize grow`, `resize shrink`, `snap grow` and `snap shrink` repeat while you hold the key. In [service mode](#service-keys), add `--stay` to stay in it after one.
-- `pause` pauses window management. It works only as a key: resume from **Workspaces** or with `nimble resume`.
+- `pause` pauses window management, like `nimble pause`. Window keys stop while Nimble is paused, so resume with **Resume** in **Workspaces** or `nimble resume`.
 - `reload` reads the configuration again.
 
 These keys work while Nimble manages windows and isn't paused. `snap …`, `show-keys` and `toggle-nimble` work at any time.
@@ -443,7 +525,7 @@ A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name a menu 
 | `{ type = "bench", run = "back" }` | **Previous Bench**, or `run = "reapply"` to rearrange the current one |
 | `{ type = "submenu" }` | A menu with nothing in it yet |
 
-Each takes a `label`, which the `type = …` entries need. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. On macOS, an app entry of this kind can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
+Each takes a `label`, which the `type = …` entries need. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. Any app entry, including `{ app = "…" }`, can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
 
 ## Benches
 
@@ -455,11 +537,21 @@ The app writes most of a Bench, because its windows and displays need exact IDs.
 | `color` | A number that picks one of Nimble's colours |
 | `glyph` | `"ring"`, `"square"`, `"tri"`, `"diamond"`, `"bars"` or `"cross"` |
 | `landingWorkspace` | The ID of its **Landing Workspace** |
-| `workspaceLayouts` | [Layouts for its Workspaces](/nimble/config-files/#workspace-layouts-for-a-bench) |
+| `workspaceLayouts` | <span id="workspace-layouts-for-a-bench"></span>The layout a run sets on each of its Workspaces, such as `{ Code = "tiles", Review = "unchanged" }`. Use `"tiles"`, `"accordion"`, `"scrolling"`, `"zones"` or `"unchanged"`, which is **Leave as it is**. An older `workspaceLayout` still applies to Workspaces without their own entry, and `"unchanged"` overrides it. |
 | `rerunOnSwitch` | The IDs of items that run again each time you switch to the Bench |
 | `disabledItems` | The IDs of items that are turned off |
 
-Nimble writes `id`, `items` (what the Bench opens), `layouts` (where its windows go on each set of displays) and `waylandCommand` (the command that places windows on Wayland). [Preferred displays](/nimble/config-files/#preferred-displays) covers each window's place.
+Nimble writes `id`, `items` (what the Bench opens), `layouts` (where its windows go on each set of displays) and `waylandCommand` (the command that places windows on Wayland).
+
+<span id="preferred-displays"></span>
+
+In a window's `[[benches.profiles.layouts.placements]]` entry, `preferredDisplays` lists displays by name, ID or both. A matching ID tells monitors with the same name apart. If the list is empty or missing, `displayId` sets the preference.
+
+```toml
+preferredDisplays = [{ name = "Studio Display" }, { id = "DP-1" }]
+```
+
+Nimble records each display's work area under `displayWorkAreas` in the setup's `[[benches.profiles.layouts]]` entry, by display ID. Older setups without work areas still run.
 
 ## Older names
 
