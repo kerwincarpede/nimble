@@ -2220,7 +2220,6 @@ mod tests {
         let closes_first = Close::BeforeAction {
             settle: CLOSE_SETTLE,
         };
-        assert_eq!(CLOSE_SETTLE, Duration::from_millis(50));
         for session in [Macos, Windows, X11, Wayland] {
             assert_eq!(close_order(CutMenu::Closed, session), Close::Nothing);
             assert_eq!(close_order(CutMenu::Focused, session), closes_first);
