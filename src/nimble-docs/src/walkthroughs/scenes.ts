@@ -137,13 +137,13 @@ export const scenes = {
 			{ text: '**Rearrange** moves the open windows back to their places, and opens nothing.', keys: ['Rearrange'], frames: [beforeRun, { at: 1200, windows: { editor: saved.editor, browser: saved.browser }, focus: 'editor' }] },
 		],
 	},
-	place: {
-		label: 'Dropping an app to save its place',
-		start: { windows: { browser: { x: 270, y: 120, w: 260, h: 180, z: 1 } }, focus: 'browser' },
+	'bench-launch': {
+		label: 'How a Launch opens and places windows',
+		start: { windows: {}, focus: null, outlines: [{ ...saved.editor, label: '1' }, { ...saved.browser, label: '2' }, { ...saved.terminal, label: '3' }] },
 		steps: [
-			{ text: 'Drop an app on an **edge** to give it half the display.', frames: drag('browser', { x: 270, y: 120, w: 260, h: 180 }, { x: 60, y: 190 }, left, { windows: { browser: left } }) },
-			{ text: 'Drop it in a **corner** for a quarter.', frames: drag('browser', left, { x: 750, y: 50 }, stacked(right, 0, 2), { windows: { browser: stacked(right, 0, 2) } }) },
-			{ text: 'Drop it in the **middle** to fill the display.', frames: drag('browser', stacked(right, 0, 2), { x: 400, y: 190 }, area, { windows: { browser: area } }) },
+			{ text: 'Items open in order. The editor opens wherever it likes, and Nimble moves its window to its saved place.', keys: ['Launch'], frames: [{ at: 300, windows: { editor: { x: 230, y: 60, w: 380, h: 270, z: 1 } }, focus: 'editor' }, { at: 1300, windows: { editor: saved.editor } }] },
+			{ text: 'The browser is slow to start. After a second without its window, Nimble opens the next item.', frames: [{ at: 1300, windows: { terminal: { x: 380, y: 150, w: 300, h: 200, z: 3 } }, focus: 'terminal' }, { at: 2200, windows: { terminal: saved.terminal } }] },
+			{ text: 'When the browser’s window turns up, Nimble still puts it in its place. It keeps watching for late windows for 15 seconds after the last item.', frames: [{ at: 500, windows: { browser: { x: 110, y: 40, w: 420, h: 300, z: 4 } }, focus: 'browser' }, { at: 1500, windows: { browser: saved.browser } }] },
 		],
 	},
 	workspaces: {
