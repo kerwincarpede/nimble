@@ -108,6 +108,24 @@ export const scenes = {
 			{ text: 'Press a key in that menu, or [[Backspace]] to go back. [[Esc]] closes it.', keys: ['N'], frames: [{ at: 400, hot: 'N' }, { at: 850, menu: null, hot: null }, { at: 1050, windows: { notes: opened.notes }, focus: 'notes' }] },
 		],
 	},
+	chord: {
+		label: 'Choosing cuts without the menu',
+		start: desktop,
+		steps: [
+			{ text: 'Hold your leader key and press [[B]]. The browser opens, and no menu shows.', keys: ['Leader', 'then', 'B'], hold: true, frames: [{ at: 1250, windows: { browser: opened.browser }, focus: 'browser' }] },
+			{ text: 'Keep holding and press [[M]] as well. Each cut opens in turn.', keys: ['Leader', 'M'], hold: true, frames: [{ at: 600, windows: { music: { x: 130, y: 120, w: 300, h: 240, z: 3 } }, focus: 'music' }] },
+		],
+	},
+	toggle: {
+		label: 'Bringing an app forward, then hiding it',
+		menus: mainMenu,
+		start: { windows: { browser: { ...opened.browser, z: 0 }, editor: { x: 60, y: 30, w: 470, h: 330, z: 1 } }, focus: 'editor' },
+		steps: [
+			{ text: 'The browser is open behind your editor. Its cut, [[B]], brings it forward.', keys: ['Leader', 'then', 'B'], frames: [{ at: 300, menu: 'main' }, { at: 1100, hot: 'B' }, { at: 1450, menu: null, hot: null }, { at: 1600, windows: { browser: { ...opened.browser, z: 3 } }, focus: 'browser' }] },
+			{ text: 'Press [[B]] again while the browser is in front. It goes away, and you’re back in your editor.', keys: ['Leader', 'then', 'B'], frames: [{ at: 300, menu: 'main' }, { at: 1100, hot: 'B' }, { at: 1450, menu: null, hot: null }, { at: 1600, windows: { browser: null }, focus: 'editor' }] },
+			{ text: 'Press it once more to bring the browser back.', keys: ['Leader', 'then', 'B'], frames: [{ at: 300, menu: 'main' }, { at: 1100, hot: 'B' }, { at: 1450, menu: null, hot: null }, { at: 1600, windows: { browser: { ...opened.browser, z: 3 } }, focus: 'browser' }] },
+		],
+	},
 	trigger: {
 		label: 'Three ways to open a leader menu',
 		menus: mainMenu,

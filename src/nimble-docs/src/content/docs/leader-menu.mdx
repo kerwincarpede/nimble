@@ -1,19 +1,30 @@
 ---
 title: Leader menu
-description: How the leader menu looks, and where it opens.
+description: How the leader menu looks, where it opens, and what closes it.
 ---
 
+import ScreenVideo from '../../components/ScreenVideo.astro';
 import Shot from '../../components/Shot.astro';
 
 <p class="lead">Each choice is a key and its label. The menu takes its look from the Workspace bar.</p>
 
-<Shot name="menu-monolith" alt="The leader menu in Monolith: two columns of key caps with their labels" />
+<div style={{ maxWidth: '420px' }}>
+	<ScreenVideo name="leader-menu" width={420} height={230} label="The leader menu opening over a window" caption="W opens the Writing menu, with the trail Main › Writing, and N chooses Notes. X has nothing on it, so the menu says so." />
+</div>
 
-Up to five choices make one column. More make two, read down the left and then the right. After eight rows the menu scrolls. A `›` marks a key that opens another menu.
+Up to five choices make one column. More make two, read down the left and then the right. After eight rows the menu scrolls. A `›` marks a key that opens another menu, and inside one, a trail such as **Main › Writing** shows where you are, with a back button beside it. A menu with nothing in it says **Nothing in this menu yet.**
+
+## When the choices show
+
+**Key hints in this menu**, in each [leader's settings](/nimble/leader-cuts/#choose-how-a-leader-opens), decides when you see the choices: **After a pause**, **Always** or **Never**. Until they show, the menu waits for a key. On a Mac it stays out of sight. On Windows and Linux it shows **Press a key, or ? for options.**, or just **Press a key.** with **Never**. Press `?` to see the choices straight away.
+
+A key with nothing on it shows **No key for** and the key, and the menu waits for another. If a cut can't open, such as a command that fails, the menu comes back with **That did not work** and the reason. Press `Esc` or choose **Close**.
 
 ## It matches your bar
 
 The menu wears the [theme](/nimble/themes/) and palette of the bar on the display it opens on, light or dark with your system. If that display has no bar, it uses the main display's theme. If neither has one, it uses Monolith. To change how the menu looks, change the bar's theme.
+
+<Shot name="menu-monolith" alt="The leader menu in Monolith: two columns of key caps with their labels" />
 
 <Shot name="menu-ember" alt="The leader menu in Ember, with slanted keys" />
 
@@ -25,30 +36,34 @@ The menu wears the [theme](/nimble/themes/) and palette of the bar on the displa
 
 <Shot name="menu-orchid" alt="The leader menu in Orchid, as two islands" />
 
-When a key starts a Bench, the menu rises and the Bench's progress drops from the bar, in the same theme.
+When a key launches or switches a Bench, the menu rises and the Bench's progress drops from the bar, in the same theme.
 
 ## Place and look
 
-These are in **Settings → Leader menu**. After you change **See-through** or **Roundness**, choose **Use theme** to follow the bar again.
+These are in **Settings → Leader menu**, and stay on this computer. After you change **See-through** or **Roundness**, choose **Use theme** to follow the bar again. **Text size** in **Settings → Appearance** scales the menu too.
 
 | Setting | What it does | Starts as |
 | --- | --- | --- |
-| **Where it opens** | A fixed spot, or the pointer | Centre |
-| **Screen** | The main display, or the one with the pointer | The pointer's display |
+| **Where it opens** | One of nine spots on the screen, or **At the pointer** | **Centre** |
+| **Screen** | **Pointer's screen** or **Main screen** | **Pointer's screen** |
 | **See-through** | How much of your desktop shows through, from 0 to 80% | The bar theme's |
 | **Roundness** | The corners, from 0 to 28 px | The bar theme's |
-| **Motion** | **Lively**, **Calm** or **Off** | Lively |
+| **Motion** | **Lively** settles into place, **Calm** fades and **Off** appears at once | **Lively** |
 
-Nimble uses calmer motion when your system asks for reduced motion. On Wayland, the menu opens in the middle of the active display, except on GNOME with [Nimble's extension](/nimble/gnome/), where it follows these settings.
+Nimble uses **Calm** when your system asks for reduced motion.
 
-On macOS, Windows and X11 the current app keeps focus while Nimble captures your choice. Choose a cut with the keyboard or click it in the menu.
+On GNOME, [Nimble's extension](/nimble/gnome/) places the menu and follows these settings. On other Wayland desktops, the desktop decides, so **Where it opens** and **Screen** don't show. On Sway, KDE Plasma, Hyprland and other desktops with the `gtk-layer-shell` library, which most of them already install, the menu opens in the middle of the active display and floats above every window. Without the library, or on GNOME without the extension, the menu opens as an ordinary window.
 
-On Sway, Hyprland and KDE, the menu floats above every window and takes your keys only while it is open. When it closes, the app you were using has focus again. This needs the `gtk-layer-shell` library, which most of these desktops already install. On GNOME, [Nimble's extension](/nimble/gnome/) places the menu. Without the library or the extension, the menu opens as an ordinary window and your desktop decides where it goes.
+## Where your keys go
+
+On a Mac, the app you're using stays active while the menu takes your keys. On Windows and X11, the app keeps focus while Nimble captures your keys in the background. On Wayland, the menu takes your keys while it's open, and gives focus back when it closes.
+
+The menu takes focus itself when Nimble can't capture keys in the background: on Windows, while an app running as administrator is in front, and on X11 when the desktop won't let Nimble hold the keyboard.
 
 ## Close the menu
 
-Press `Esc` or click outside it. [Use the menu](/nimble/leader-cuts/#use-the-menu) lists the other keys. On Windows and X11, a desktop shortcut such as `Alt+Tab` closes it too, and on X11 it closes after 30 seconds without keyboard or pointer activity.
+Press `Esc` or click outside it. [Use the menu](/nimble/leader-cuts/#use-the-menu) lists the other keys. The menu also closes when:
 
-:::note
-The menu takes focus when Nimble can't capture keys in the background, for example while an administrator window is active on Windows.
-:::
+- **macOS and Wayland:** another window takes focus.
+- **Windows:** you switch windows, such as with `Alt+Tab`, press `Win` on its own, or lock the computer. `Alt+Tab` still does its job.
+- **X11:** you switch windows, such as with `Alt+Tab` or a `Super` shortcut, lock the screen, or leave it for 30 seconds without touching the keyboard or pointer.

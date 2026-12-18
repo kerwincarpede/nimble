@@ -3,7 +3,7 @@ title: Leader Cuts
 description: Open apps, folders, websites, commands and Benches with a leader key and one more key.
 ---
 
-import Shot from '../../components/Shot.astro';
+import ScreenVideo from '../../components/ScreenVideo.astro';
 import Walkthrough from '../../components/Walkthrough.astro';
 
 <p class="lead">Open your menu with a leader key, then press a key to go. Give your favourite apps the keys you can reach before your coffee.</p>
@@ -17,41 +17,61 @@ import Walkthrough from '../../components/Walkthrough.astro';
 | A key in the menu | Opens its app, folder, website, command, Bench or menu. You can click a choice instead. |
 | `Backspace` (`delete` on a Mac) | Goes back one menu, or closes the first one |
 | `Esc` | Closes the menu |
-| `?` | Shows the choices, if they're hidden |
+| `?` | Shows the choices, if they're hidden. It does nothing when **Key hints in this menu** is **Never**. |
 
-A key with nothing on it says so and leaves the menu open, so you can try again. If something can't open, the menu stays to tell you why. Press `Esc` to close it.
+A key with nothing on it says so, such as **No key for X**, and leaves the menu open, so you can try again. If something can't open, the menu stays to tell you why. [Leader menu](/nimble/leader-menu/) covers how the menu looks, where it opens and what closes it.
 
-Once you know a cut, you can skip the menu. On macOS, Windows and X11, keep holding a Tap or Hold leader and press the cut's letter: it opens without showing the menu.
+### Skip the menu
+
+<Walkthrough scene="chord" />
+
+Once you know a cut, you don't need the menu. On macOS, Windows and X11, keep holding a **Tap** or **Hold** leader and press the cut's key: it opens, and no menu shows. Keep holding to open several in a row.
+
+- This works for keys that type a character: letters, numbers and symbols. A cut on `F5`, an arrow or another named key needs the menu.
+- On a Mac you can walk into a menu inside the menu the same way, such as the leader with `W` and then `N`. On Windows and X11 only the first menu works like this: a key that opens a menu opens the leader menu there, for you to finish with the next key.
+- While you hold the leader, a key that isn't a cut in its first menu works as normal. So with right `⌘` as the leader, right `⌘` and `C` copies, unless `C` is a cut. Then it runs the cut. Your left `⌘` still copies.
+
+Shortcut leaders, the Hyper key and Wayland always show the menu.
 
 ## Add a cut
 
-<Shot name="leader-cuts" alt="The Leader Cuts page, with a keyboard map above the Main menu" />
+<ScreenVideo name="add-a-cut" width={740} height={784} label="The Leader Cuts page, adding a cut for Notes" caption="A dashed E key on the keyboard map, then Open app, then Choose from your apps… and Notes. E now opens Notes." />
 
 1. Open **Leader Cuts** and choose a dashed key on the keyboard map.
-2. Choose what it opens: an app, folder, website, command, Bench or another menu.
-3. Give it a label, and choose what it **Does** if you want something else.
+2. Choose what it **Does**: open an app, folder or website, run a command, run a Bench, or open another menu.
+3. Fill in what it opens. The label follows what you choose until you type your own. Clear it to have Nimble name it again.
+
+You can also select a key in the menu list under the map, or choose **Add** above the list. A new, empty leader offers a few ideas to start from: **Benches**, with a key for each Bench and the same key with Shift to rearrange its windows, **Projects** and **Links**.
 
 | What it **Does** | Good to know |
 | --- | --- |
 | **Open app** | Brings the app forward if it's already open. See [Open or hide an app](#open-or-hide-an-app). |
-| **Open folder** | Opens it in your file manager. To open it in your editor instead, use **Open app** and give the app a folder. |
-| **Open website** | Choose **Add another website** to open several at once, in order. A link to another app works too, such as `raycast://`. |
+| **Open folder** | Opens it in Finder, File Explorer or your file manager. Write the whole path, or use **Choose folder…**: `~` isn't expanded. |
+| **Open website** | Choose **Add another website** to open up to 50 at once, as tabs in this order. A link to another app works too, such as a full `raycast://` link. |
 | **Run command** | Runs in the background. See [Run a command](#run-a-command). |
 | **Launch Bench**, **Switch Bench**, **Rearrange windows** | Runs a [Bench](/nimble/benches/#run-it). |
-| **Previous Bench**, **Reapply Bench** | Goes back to the Bench you used before this one, or puts this one's windows back. Both forget when you quit Nimble. |
+| **Previous Bench**, **Reapply Bench** | Goes back to the Bench you ran before this one, or puts this one's windows back in place. Both forget when you quit Nimble. |
 | **Open menu** | Holds more cuts, so you can group them by project or task. |
 
-Drag a key to move it. If you drop it on a key that's in use, the two swap. Right-click a key to copy, cut, paste or delete it. `Esc`, `Backspace` and `?` belong to the menu, so you can't give them a cut. Capitals count: `A` is `Shift+A`, a different key from `a`.
+Changes save as you make them. If you turn off **Save changes automatically** in **Settings → Leader menu**, choose **Save** when you're done, or **Discard**. If the file changes outside Nimble meanwhile, choose **Reload**.
 
-A cut you set up for another system shows as **Not set up here**. Choose it to pick what it opens on this computer. Changes normally save as you make them. If you turn off **Save changes automatically** in **Settings → Leader menu**, save your edits to activate them.
+### Change and move keys
+
+- **Change a key:** select the cut, click the big key in its details and press a new one. Letters, numbers, symbols, `F` keys, arrows, numpad keys, `Tab`, `Space`, `Enter`, `Insert`, `Delete`, `Home`, `End`, `Page Up` and `Page Down` all work. `Esc`, `Backspace` and `?` belong to the menu.
+- **Capitals count:** `A` is `Shift` with `A`, a different key from `a`. To use one, press `Shift` with the letter when you change a key. Keys that aren't on the map, such as capitals, show under **Other keys**.
+- **Move:** drag a key to another key. If that key is in use, the two swap. In the menu list, drag a cut to put it in another order or into a menu.
+- **Copy, cut, paste or delete:** right-click a key, or select it and press `⌘ C`, `⌘ X` or `⌘ V` (`Ctrl` on Windows and Linux). A copied key can go into another menu or leader. Pasting on a key in use replaces it.
+- **Find one kind:** choose a tag above the map, such as **App** or **Command**, to show only those keys.
+
+A cut you set up on another system shows as **Not set up here** in the menu list, and says so if you press it. Select it to pick what it opens on this computer.
 
 ### Put a menu inside a menu
 
 1. Choose a dashed key, then **Open menu**. Name it.
-2. Double-click the key to step into the new menu, and add cuts to it.
-3. Choose a name in the trail above the keyboard to go back up.
+2. Double-click the key, or choose **Open menu** in its details, to step into the new menu. Add cuts to it.
+3. Choose a name in the trail above the keyboard, or press `Backspace`, to go back up.
 
-The menu shows a trail such as **Main › Writing**, so you always know where you are.
+The leader menu shows a trail such as **Main › Writing**, so you always know where you are.
 
 ### Run a command
 
@@ -62,43 +82,48 @@ A command cut runs a program on its own, without a shell. Put the program in **P
 | **Program** | `sh` | `cmd` |
 | **Arguments, one per line** | `-c`<br />`cd /srv/site && git pull` | `/C`<br />`cd C:\site && git pull` |
 
-Write paths in full. `~` isn't expanded, so use **Choose…** beside **Run in folder (optional)**.
+Write paths in full, including in **Run in folder (optional)**: `~` isn't expanded. On macOS and Linux, Nimble also looks for programs in the usual places for Homebrew, Nix, Snap, `~/.local/bin` and `~/.cargo/bin`. To open a folder in your editor, run the editor with the folder as its argument.
 
 Under **Advanced**:
 
-- **Stop it after (seconds)** ends the command and anything it started. It starts at 60 and goes up to 3,600.
-- **Output kept (KB)** sets how much output Nimble keeps, from 0 to 1,024. It starts at 64.
+- **Stop it after (seconds)** ends the command and anything it started. It starts at 60 and goes from 1 to 3,600.
+- **Output kept (KB)** sets how much output Nimble keeps for a report, from 0 to 1,024. It starts at 64.
 - **Environment, one NAME=value per line** adds variables.
 
-A server or anything else that keeps running also stops at the limit. To leave it running, start it in the background from a shell: end the script with `&` on macOS and Linux, or begin it with `start` on Windows.
+A command that works shows nothing. If it fails, stops at the limit or can't start, the menu comes back to say so, with the start of its output. A server or anything else that keeps running also stops at the limit. To leave it running, start it in the background from a shell: end the script with `&` on macOS and Linux, or begin it with `start` on Windows.
+
+A cut written as `run = "…"` in your [configuration](/nimble/config-reference/#leader-cuts) runs through `sh -c`, or `cmd /C` on Windows, and shows as one **Command** box.
 
 ### Quick assign
 
-Choose **Quick assign** to give several apps letters without leaving the keyboard:
+Choose **Quick assign** to give several apps letters in your leader's first menu without leaving the keyboard:
 
-1. Type part of an app's name. Apps that are running come first.
+1. Type part of an app's name. Apps with open windows come first.
 2. Press `Enter`, then the letter you want. `Enter` again uses the letter Nimble suggests.
 3. Search for the next app, or choose **Done**.
 
-If the letter is taken, press it again to replace the other app, or press `Space` to move that app to a free letter. **Undo** takes back the last change.
+If the letter is taken, press it again to replace the other app, or press `Space` to move that app to a free letter. **Undo** takes back the last change, and **Remove key** takes an app's letter away.
 
-## Choose your keyboard
+## The keyboard map
 
-Use the keyboard menu above the map to match the keyboard you type on. Every computer offers 60%, 65%, 75%, Tenkeyless (80%), 96% and Full size (100%) boards with this computer's modifier keys. On a Mac, the menu also lists the MacBook and Magic Keyboards. Windows and Linux add a laptop keyboard. On 60% and 65% boards the top-left key is `Esc`, which every menu keeps for closing.
+The map shows the keys of the menu you're in. A coloured key holds a cut, a dashed key is free and a striped key belongs to every menu. A key with an amber tag opens a leader.
+
+Use the keyboard menu above the map to match the keyboard you type on. Every computer offers 60%, 65%, 75%, Tenkeyless (80%), 96% and Full size (100%) boards with this computer's modifier keys. A Mac also lists the MacBook keyboard and the Magic Keyboards, and Windows and Linux a laptop keyboard. On a 60% board the top-left key is `Esc`, which every menu keeps for closing.
 
 ## Choose how a leader opens
 
-Under **How it opens**, choose **Tap**, **Hold** or **Shortcut**.
+Choose **Add leader**, or the pencil beside a leader, to name it, add a description and choose its key. Click the key, then press the one you want, or pick one under **Or choose a key**. `Esc` stops listening, and so does waiting 15 seconds. Under **How it opens**, choose **Tap**, **Hold** or **Shortcut**:
 
 - **Tap** opens the menu when you let go of the key, however long you held it.
-- **Hold** opens the menu once you've held the key for the time you set. A short press of `Tab` or `Space` still types it.
+- **Hold** opens the menu once you've held the key for the time you set. A shorter press types the key as usual.
 - On the right `⌘`, `⌥` and `⌃` keys (right `Win` or `Super`, `Alt` and `Ctrl` on Windows and Linux), **Hold** is called **Tap or hold**: a quick tap opens the menu too, because these keys type nothing on their own.
+- **Shortcut** is a combination such as `Ctrl+Alt+Space`. It works on every desktop.
 
-Press another key with the leader key straight away and both work as normal, so `⌘ C` still copies. A right modifier still opens its leader when you press it before the last letter you typed has come up.
+A Tap or Hold leader only starts when you press its key on its own. A right modifier still opens its leader when you press it before the last letter you typed has come up.
 
 <Walkthrough scene="trigger" />
 
-**Hold for** sets how long a hold takes, from 100 to 1,000 milliseconds. The [Hyper key](/nimble/hyper-key/) has its own shortcuts.
+**Hold for** sets how long a hold takes, from 100 to 1,000 milliseconds. It starts at 300. Choose **Try it** to open the leader's menu once it's saved.
 
 | Computer | Keys you can tap or hold |
 | --- | --- |
@@ -106,37 +131,42 @@ Press another key with the leader key straight away and both work as normal, so 
 | Windows, Linux (X11) | `Tab`, `Space`, `F1` to `F24`, right `Win` or `Super`, right `Alt`, right `Ctrl`, `Menu`, `Insert`, `Pause` and `Scroll Lock` |
 | Linux (Wayland) | Use a shortcut, or turn on the [keyboard helper](/nimble/wayland-keyboard-helper/) for the same keys as X11. |
 
-Right `Alt` types accents and symbols on many European keyboards. If yours does, choose another key.
+- **`Caps Lock`** can be a Tap leader when it's your [Hyper key](/nimble/hyper-key/#when-you-only-tap-it) and **Quick Press** is **Does Nothing**. Let go within 300 milliseconds for the tap to count.
+- **Right `Alt`** types accents and symbols on many keyboards, as `AltGr`. Nimble warns you, because a leader there takes it away.
+- **Tap and Hold on a Mac** need **Input Monitoring**. If it's missing, the leader shows a link to allow it in **Settings → Permissions**.
+- **On Windows**, apps running as administrator may ignore the keys Nimble passes back to them.
 
-Choose **Add leader** for another key with its own menu. If a trigger shows a warning, select it to see whether it clashes with another key or needs permission.
+Choose **Add leader** for another key with its own menu. A warning beside a leader says when another leader uses the same key, when your desktop won't let Nimble use it, or when Nimble needs permission. The **Leaders** keys at the top of the window show the same warning, and choosing one opens that leader. Every leader has a menu of its own, and **My keys** lists them all with your [Workspace shortcuts](/nimble/workspace-shortcuts/). To remove a leader, edit it and choose **Remove leader…**. Your only leader stays.
 
-**Key hints in this menu** decides when the choices show: **Always**, **After a pause** or **Never**. It starts at **After a pause**, and **Show after** sets the wait from half a second to five seconds. You can press a cut you know without waiting for them.
+**Key hints in this menu** decides when the choices show: **After a pause**, **Always** or **Never**. It starts at **After a pause**, and **Show after** sets the wait from half a second to five seconds. Each key you press starts the wait again. You can press a cut you know without waiting.
 
 ### Wayland shortcuts
 
-Choose **Shortcut** and approve the registration in your desktop's prompt. Check **Settings → Permissions** for the portal status. If your desktop has no working shortcuts portal, bind a desktop shortcut that runs `nimble --leader` to open the first leader's menu.
+Choose **Shortcut** and approve it when your desktop asks. **Settings → Permissions** shows whether your desktop's shortcuts portal registered your leaders. If your desktop has no working portal, such as Sway, bind a desktop shortcut that runs `nimble --leader`. It opens your first leader's menu, on any system.
 
 ## Open or hide an app
 
-On macOS, Windows and X11, an app cut can bring an open window forward. If the app has no open window, the cut opens it. On [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on GNOME with [Nimble's GNOME extension](/nimble/gnome/), app cuts work as they do on X11. On other Wayland desktops, app cuts launch apps through the desktop.
+An app cut brings the app forward if it has a window, and opens it if not. On Windows and X11, it brings forward the window you used last, switching virtual desktop if needed. A window you can see comes before one in a hidden Workspace. While Nimble manages windows, the cut switches to the window's Workspace first.
 
-While Nimble manages windows, the cut switches to the window's Workspace first.
-
-On Windows and X11, the cut brings forward the window you used last, switching virtual desktop if needed. A window you can see comes before one in a hidden Workspace. Cuts with a folder open the app too, as do cuts with arguments on Windows.
+On [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on GNOME with [Nimble's GNOME extension](/nimble/gnome/), app cuts work as they do on X11. On other Wayland desktops, an app cut asks the desktop to launch the app.
 
 ### Open an app on a Workspace
 
-On macOS, Windows, X11, Sway, KDE Plasma 6 and Hyprland, and on GNOME with the extension, an app cut can choose where its app opens while Nimble manages windows. Under **Opens on**, keep **Focused Workspace** or choose a Workspace. When the app isn't running, the cut switches to that Workspace and opens the app there. When the app is already running, the cut switches to where it is, as before.
+While Nimble manages windows, an app cut can choose where its app opens. Under **Opens on**, keep **Focused Workspace** or choose a Workspace. When the app isn't running, the cut switches to that Workspace and opens the app there. When it is, the cut shows it where it is.
 
-In your configuration, the choice is saved as the Workspace's [ID](/nimble/workspaces/#workspace-ids), so renaming the Workspace keeps it:
+In `leaders.toml`, the choice is saved as the Workspace's [ID](/nimble/workspaces/#workspace-ids), so renaming the Workspace keeps it:
 
 ```toml
 [leaders.main.keys]
-t = { app = "com.mitchellh.ghostty", opensOn = "dev-tools" }
+t = { app = "com.mitchellh.ghostty", label = "Terminal", opensOn = "dev-tools" }
 ```
 
-If no Workspace has that ID, the field shows a warning and the app opens on the focused Workspace. While Nimble isn't managing windows, cuts ignore `opensOn`. Cuts that open a folder always ignore it.
+If no Workspace has that ID, the field shows a warning and the app opens on the focused Workspace. While Nimble isn't managing windows, cuts ignore **Opens on**.
 
 ### Hide an app with the same key
 
-Press an app's cut while that app is in front to put it away. On a Mac, the app hides and you go back to the one you used before. On Windows and Linux, its windows minimise, and the same cut brings them back. If you'd rather the app stayed put, turn off **Hide apps already in front** in **Settings → Leader menu** on macOS, Windows or X11.
+<Walkthrough scene="toggle" />
+
+Press an app's cut while that app is in front to put it away. On a Mac, the app hides and you go back to the one you used before. On Windows, X11, KDE Plasma and GNOME, its windows minimise. Sway moves them to its scratchpad and Hyprland to a hidden workspace. The same cut brings them back.
+
+If you'd rather the app stayed put, turn off **Hide apps already in front** in **Settings → Leader menu**. It's there wherever Nimble can place windows.
