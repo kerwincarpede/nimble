@@ -120,6 +120,14 @@ fn default_hold_duration() -> u64 {
     DEFAULT_HOLD_MS
 }
 
+pub(super) const RIGHT_MODIFIERS: [Code; 3] = [Code::MetaRight, Code::AltRight, Code::ControlRight];
+
+impl LeaderTrigger {
+    pub(super) fn on_right_modifier(&self) -> bool {
+        native_code(&self.key).is_some_and(|code| RIGHT_MODIFIERS.contains(&code))
+    }
+}
+
 pub(super) const NATIVE_CODES: &[Code] = &[
     Code::Tab,
     Code::Space,

@@ -213,6 +213,22 @@ describe("LeaderSettings", () => {
     expect(bigKey()).toHaveAccessibleName(/Main leader key/);
   });
 
+  it("calls Hold on a right modifier Tap or hold, since a quick tap opens it too", () => {
+    backend();
+    const { onChange, rerender } = showLeader();
+    const held: Leader = { ...main, trigger: { ...main.trigger, mode: "hold" } };
+    rerender(
+      <HostContext.Provider value={{ platform: "macos", wayland: false }}>
+        <LeaderSettings leader={held} leaders={[held, code]} status={status} saved onChange={onChange} onRemove={() => {}} />
+      </HostContext.Provider>,
+    );
+    expect(screen.getByRole("radio", { name: "Tap or hold" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Tap or hold Right ⌘ anywhere to open this menu.")).toBeInTheDocument();
+    expect(screen.getByText(/Tap the key, or hold it, to open the menu/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Hold for")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Main leader key: Tap or hold Right ⌘/ })).toBeInTheDocument();
+  });
+
   it("switches between Tap, Hold and Shortcut and sets how long to hold", async () => {
     const user = userEvent.setup();
     backend();
@@ -220,7 +236,7 @@ describe("LeaderSettings", () => {
     const modes = screen.getByRole("radiogroup", { name: "How it opens" });
     expect(within(modes).getByRole("radio", { name: "Tap" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText(/Press and release the key on its own/)).toBeInTheDocument();
-    await user.click(within(modes).getByRole("radio", { name: "Hold" }));
+    await user.click(within(modes).getByRole("radio", { name: "Tap or hold" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...main, trigger: { ...main.trigger, mode: "hold" } });
     await user.click(within(modes).getByRole("radio", { name: "Shortcut" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...main, trigger: { ...main.trigger, mode: "shortcut", key: "" } });
@@ -359,7 +375,7 @@ describe("LeaderSettings", () => {
     backend();
     showLeader({ status: { ...status, nativeInput: false, nativeError: "No input device access." } }, { platform: "linux", wayland: false });
     expect(screen.getByRole("radio", { name: "Tap" })).toBeDisabled();
-    expect(screen.getByRole("radio", { name: "Hold" })).toHaveAttribute("title", "No input device access.");
+    expect(screen.getByRole("radio", { name: "Tap or hold" })).toHaveAttribute("title", "No input device access.");
     expect(screen.getByText("No input device access. Choose Shortcut to use this leader here.")).toBeInTheDocument();
   });
 

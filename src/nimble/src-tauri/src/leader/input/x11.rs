@@ -20,6 +20,7 @@ use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 use super::super::hyper::HyperKey;
+use super::super::model::RIGHT_MODIFIERS;
 use super::desktop::{Capture, Menu, MenuInput};
 use super::{
     Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, NativeInput,
@@ -255,14 +256,15 @@ fn is_down(keys: &[u8; 32], key: u8) -> bool {
     keys[usize::from(key / 8)] & (1 << (key % 8)) != 0
 }
 
-fn has_other_key_down(keys: &[u8; 32], key: u8) -> bool {
-    keys.iter().enumerate().any(|(byte, &bits)| {
-        let mask = if byte == usize::from(key / 8) {
-            bits & !(1 << (key % 8))
-        } else {
-            bits
-        };
-        mask != 0
+fn holds_a_modifier(modifier_masks: &BTreeMap<u8, u16>, lock_mask: u8, key: u8) -> bool {
+    modifier_masks
+        .get(&key)
+        .is_some_and(|mask| mask & !u16::from(lock_mask) != 0)
+}
+
+fn has_other_key_down(keys: &[u8; 32], key: u8, counts: impl Fn(u8) -> bool) -> bool {
+    (0..=u8::MAX).any(|other| {
+        other != key && keys[usize::from(other / 8)] & (1 << (other % 8)) != 0 && counts(other)
     })
 }
 
@@ -634,7 +636,13 @@ impl Keyboard {
 
     fn other_keys_down(&self, key: u8) -> Result<bool> {
         let keys = self.connection.query_keymap()?.reply()?.keys;
-        Ok(has_other_key_down(&keys, key))
+        let right_modifier = self
+            .keys
+            .get(&key)
+            .is_some_and(|code| RIGHT_MODIFIERS.contains(code));
+        Ok(has_other_key_down(&keys, key, |other| {
+            !right_modifier || holds_a_modifier(&self.modifier_masks, self.lock_mask, other)
+        }))
     }
 
     fn take_keyboard(&self, time: u32) -> Result<()> {
@@ -749,7 +757,7 @@ impl Keyboard {
         grabbed: &[u8],
         muted: &[u8],
         initial_state: XkbLockState,
-        first_unrelated: Option<Edge>,
+        unrelated: Vec<Edge>,
         queue: &mut EventQueue,
     ) -> Result<()> {
         let conn = &self.connection;
@@ -763,7 +771,7 @@ impl Keyboard {
                 self.fake(key, false)?;
             }
             let mut buffered = BufferedKeys::default();
-            if let Some(edge) = first_unrelated {
+            for edge in unrelated {
                 buffered.record(edge);
             }
             self.drain_and_replay(muted, initial_state, buffered, queue)?;
@@ -801,8 +809,7 @@ impl Keyboard {
         grabbed: &[u8],
         original: u8,
         initial_state: XkbLockState,
-        event: KeyPressEvent,
-        down: bool,
+        after: Vec<Edge>,
         queue: &mut EventQueue,
     ) -> Result<()> {
         let conn = &self.connection;
@@ -817,10 +824,9 @@ impl Keyboard {
                 key: original,
                 down: true,
             });
-            buffered.record(Edge {
-                key: event.detail,
-                down,
-            });
+            for edge in after {
+                buffered.record(edge);
+            }
             self.drain_and_replay(&[], initial_state, buffered, queue)?;
             for &key in grabbed {
                 self.grab(key)?;
@@ -1162,6 +1168,14 @@ fn install_hyper(
     }
 }
 
+fn holds_back(gate: &InputGate, down: bool) -> bool {
+    !down
+        && gate
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.opens_on_tap)
+}
+
 fn take_consumed(gate: &mut InputGate, trigger: u8) -> Vec<u8> {
     gate.down.clear();
     gate.holding = None;
@@ -1451,6 +1465,7 @@ fn run(driver: &Driver) -> Result<()> {
     let mut grabbed = Vec::new();
     let mut gate = InputGate::default();
     let mut original: Option<(u8, XkbLockState)> = None;
+    let mut lifted: Vec<Edge> = Vec::new();
     let mut installed_hyper = None;
     let mut installed_runtime = None;
     let mut capture: Option<HyperCapture> = None;
@@ -1475,7 +1490,8 @@ fn run(driver: &Driver) -> Result<()> {
         if let Some(menu) = requested.filter(|menu| menu.capture == Capture::Pending) {
             if let Some((first, initial_state)) = original.take() {
                 let muted = take_consumed(&mut gate, first);
-                keyboard.finish_hold(&grabbed, &muted, initial_state, None, &mut queue)?;
+                let lifted = std::mem::take(&mut lifted);
+                keyboard.finish_hold(&grabbed, &muted, initial_state, lifted, &mut queue)?;
             }
             if let Some(mut capture) = capture.take() {
                 keyboard.replay_hyper(driver, &mut capture, None, &grabbed, &mut queue)?;
@@ -1662,7 +1678,14 @@ fn run(driver: &Driver) -> Result<()> {
                     {
                         original = None;
                         let muted = take_consumed(&mut gate, first);
-                        keyboard.finish_hold(&grabbed, &muted, initial_state, None, &mut queue)?;
+                        let lifted = std::mem::take(&mut lifted);
+                        keyboard.finish_hold(
+                            &grabbed,
+                            &muted,
+                            initial_state,
+                            lifted,
+                            &mut queue,
+                        )?;
                     } else {
                         keyboard
                             .connection
@@ -1670,18 +1693,28 @@ fn run(driver: &Driver) -> Result<()> {
                     }
                 }
                 Decision::Pass if event.response_type & 0x80 != 0 => {}
+                Decision::Pass if original.is_some() && holds_back(&gate, down) => {
+                    lifted.push(Edge {
+                        key: event.detail,
+                        down,
+                    });
+                    keyboard
+                        .connection
+                        .allow_events(Allow::SYNC_KEYBOARD, event.time)?;
+                }
                 Decision::Pass if gate.holding.is_some() || !gate.swallowed.is_empty() => {
                     if let Some((first, initial_state)) = original.take() {
-                        let edge = Edge {
+                        let mut unrelated = std::mem::take(&mut lifted);
+                        unrelated.push(Edge {
                             key: event.detail,
                             down,
-                        };
+                        });
                         let muted = take_consumed(&mut gate, first);
                         keyboard.finish_hold(
                             &grabbed,
                             &muted,
                             initial_state,
-                            Some(edge),
+                            unrelated,
                             &mut queue,
                         )?;
                     }
@@ -1689,7 +1722,12 @@ fn run(driver: &Driver) -> Result<()> {
                 Decision::Pass => {
                     if let Some((first, initial_state)) = original.take() {
                         gate.pending = None;
-                        keyboard.replay(&grabbed, first, initial_state, event, down, &mut queue)?;
+                        let mut after = std::mem::take(&mut lifted);
+                        after.push(Edge {
+                            key: event.detail,
+                            down,
+                        });
+                        keyboard.replay(&grabbed, first, initial_state, after, &mut queue)?;
                         gate.down.clear();
                     } else {
                         gate.down.clear();
@@ -1700,7 +1738,12 @@ fn run(driver: &Driver) -> Result<()> {
                 }
                 Decision::Replay => {
                     if let Some((first, initial_state)) = original.take() {
-                        keyboard.replay(&grabbed, first, initial_state, event, down, &mut queue)?;
+                        let mut after = std::mem::take(&mut lifted);
+                        after.push(Edge {
+                            key: event.detail,
+                            down,
+                        });
+                        keyboard.replay(&grabbed, first, initial_state, after, &mut queue)?;
                     }
                     gate.down.clear();
                 }
@@ -1721,7 +1764,8 @@ fn run(driver: &Driver) -> Result<()> {
             original.filter(|(key, _)| gate.swallowed.contains(&u32::from(*key)))
         {
             let muted = take_consumed(&mut gate, key);
-            keyboard.finish_hold(&grabbed, &muted, initial_state, None, &mut queue)?;
+            let lifted = std::mem::take(&mut lifted);
+            keyboard.finish_hold(&grabbed, &muted, initial_state, lifted, &mut queue)?;
             original = None;
         }
         driver.open(path, generation);
@@ -2055,7 +2099,7 @@ mod tests {
             send(letter_a, false);
 
             keyboard
-                .finish_hold(&[tab], &[tab], initial_state, None, &mut queue)
+                .finish_hold(&[tab], &[tab], initial_state, Vec::new(), &mut queue)
                 .unwrap();
             send(tab, false);
 
@@ -2204,7 +2248,16 @@ mod tests {
         };
         send(space, false);
         keyboard
-            .replay(&[space], space, initial_state, second, true, &mut queue)
+            .replay(
+                &[space],
+                space,
+                initial_state,
+                vec![Edge {
+                    key: second.detail,
+                    down: true,
+                }],
+                &mut queue,
+            )
             .unwrap();
         assert!(
             !is_down_in_keymap(space),
@@ -2264,7 +2317,16 @@ mod tests {
         send(letter_a, true);
         send(letter_a, false);
         keyboard
-            .replay(&[tab], tab, initial_state, release, false, &mut queue)
+            .replay(
+                &[tab],
+                tab,
+                initial_state,
+                vec![Edge {
+                    key: release.detail,
+                    down: false,
+                }],
+                &mut queue,
+            )
             .unwrap();
         assert!(!is_down_in_keymap(tab));
         assert!(!is_down_in_keymap(letter_a));
@@ -2295,11 +2357,28 @@ mod tests {
     #[test]
     fn other_keys_down_bitmask_ignores_only_the_trigger_key() {
         let mut keys = [0_u8; 32];
-        assert!(!has_other_key_down(&keys, 65));
+        let any = |_| true;
+        assert!(!has_other_key_down(&keys, 65, any));
         keys[65 / 8] |= 1 << (65 % 8);
-        assert!(!has_other_key_down(&keys, 65));
+        assert!(!has_other_key_down(&keys, 65, any));
         keys[26 / 8] |= 1 << (26 % 8);
-        assert!(has_other_key_down(&keys, 65));
+        assert!(has_other_key_down(&keys, 65, any));
+        keys[255 / 8] |= 1 << (255 % 8);
+        assert!(has_other_key_down(&keys, 65, |key| key == 255));
+    }
+
+    #[test]
+    fn a_right_modifier_counts_only_held_modifiers_not_typed_keys() {
+        let mut keys = [0_u8; 32];
+        let (letter, shift, caps) = (40_u8, 50_u8, 66_u8);
+        let modifiers: BTreeMap<u8, u16> = [(shift, 1), (caps, 2)].into();
+        let modifier = |key| holds_a_modifier(&modifiers, 2, key);
+        for key in [letter, caps] {
+            keys[usize::from(key / 8)] |= 1 << (key % 8);
+        }
+        assert!(!has_other_key_down(&keys, 134, modifier));
+        keys[usize::from(shift / 8)] |= 1 << (shift % 8);
+        assert!(has_other_key_down(&keys, 134, modifier));
     }
 
     #[test]
@@ -2508,7 +2587,16 @@ mod tests {
         assert_eq!(pass.decision, Decision::Pass);
         gate.pending = None;
         keyboard
-            .replay(&[space], space, initial_state, rel, false, &mut queue)
+            .replay(
+                &[space],
+                space,
+                initial_state,
+                vec![Edge {
+                    key: rel.detail,
+                    down: false,
+                }],
+                &mut queue,
+            )
             .unwrap();
         gate.down.clear();
         assert!(gate.expire(now + Duration::from_secs(1)).is_none());
@@ -2537,6 +2625,186 @@ mod tests {
             ]
         );
         keyboard.ungrab(space).unwrap();
+    }
+
+    #[test]
+    fn a_right_super_leader_outlasts_a_typed_key_lifting_in_x11() {
+        if std::env::var_os("DISPLAY").is_none() {
+            return;
+        }
+        let _guard = lock_x11_test();
+        use std::time::Instant;
+        use x11rb::protocol::xproto::{CreateWindowAux, EventMask, InputFocus, WindowClass};
+        use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT};
+
+        let (receiver, screen) = x11rb::connect(None).unwrap();
+        let (sender, _) = x11rb::connect(None).unwrap();
+        let root = receiver.setup().roots[screen].root;
+        let window = receiver.generate_id().unwrap();
+        receiver
+            .create_window(
+                COPY_DEPTH_FROM_PARENT,
+                window,
+                root,
+                0,
+                0,
+                400,
+                300,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                COPY_FROM_PARENT,
+                &CreateWindowAux::new().event_mask(EventMask::KEY_PRESS | EventMask::KEY_RELEASE),
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        receiver.map_window(window).unwrap().check().unwrap();
+        receiver
+            .set_input_focus(InputFocus::PARENT, window, CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+
+        let keyboard = Keyboard::new().unwrap();
+        let min = sender.setup().min_keycode;
+        let max = sender.setup().max_keycode;
+        let map = sender
+            .get_keyboard_mapping(min, max - min + 1)
+            .unwrap()
+            .reply()
+            .unwrap();
+        let keycode = |sym: u32| {
+            min + map
+                .keysyms
+                .chunks_exact(usize::from(map.keysyms_per_keycode))
+                .position(|values| values.contains(&sym))
+                .unwrap() as u8
+        };
+        let super_r = keycode(0xffec);
+        let letter_e = keycode(0x65);
+        let send = |key: u8, down: bool| {
+            let kind = if down {
+                KEY_PRESS_EVENT
+            } else {
+                KEY_RELEASE_EVENT
+            };
+            sender
+                .xtest_fake_input(kind, key, CURRENT_TIME, root, 0, 0, 0)
+                .unwrap()
+                .check()
+                .unwrap();
+        };
+        let is_down_in_keymap = |key: u8| {
+            let reply = sender.query_keymap().unwrap().reply().unwrap();
+            (reply.keys[usize::from(key / 8)] & (1 << (key % 8))) != 0
+        };
+        let collect_receiver = || {
+            receiver.get_input_focus().unwrap().reply().unwrap();
+            let mut edges = Vec::new();
+            while let Some(event) = receiver.poll_for_event().unwrap() {
+                if let Some(edge) = Edge::physical(&event) {
+                    edges.push(edge);
+                }
+            }
+            edges
+        };
+        let event = |key: u8, down: bool| KeyEvent {
+            key: u32::from(key),
+            code: keyboard.keys.get(&key).copied(),
+            down,
+            repeat: false,
+            injected: false,
+            modified: false,
+            text: None,
+        };
+
+        let hold_super = crate::leader::model::LeaderTrigger {
+            key: "MetaRight".into(),
+            mode: crate::leader::model::TriggerMode::Hold,
+            path: vec!["main".into()],
+            hold_ms: 300,
+        };
+        keyboard.grab(super_r).unwrap();
+        let mut gate = InputGate::default();
+        let mut queue = EventQueue::default();
+        let now = Instant::now();
+        send(letter_e, true);
+        send(super_r, true);
+        let lead = loop {
+            if let Event::KeyPress(lead) = keyboard.connection.wait_for_event().unwrap() {
+                break lead;
+            }
+        };
+        assert!(!keyboard.other_keys_down(lead.detail).unwrap());
+        let initial_state = XkbLockState::from_event_state(lead.state, keyboard.lock_mask);
+        let defer = gate.decide(event(lead.detail, true), Some(&hold_super), now);
+        assert_eq!(defer.decision, Decision::Defer);
+        keyboard.take_keyboard_sync(lead.time).unwrap();
+        keyboard
+            .connection
+            .allow_events(Allow::SYNC_KEYBOARD, lead.time)
+            .unwrap()
+            .check()
+            .unwrap();
+
+        send(letter_e, false);
+        let lifted = loop {
+            if let Event::KeyRelease(lifted) = keyboard.connection.wait_for_event().unwrap() {
+                break lifted;
+            }
+        };
+        let pass = gate.decide(event(lifted.detail, false), None, now);
+        assert_eq!(pass.decision, Decision::Pass);
+        assert!(holds_back(&gate, false));
+        keyboard
+            .connection
+            .allow_events(Allow::SYNC_KEYBOARD, lifted.time)
+            .unwrap()
+            .check()
+            .unwrap();
+
+        send(super_r, false);
+        let release = loop {
+            if let Event::KeyRelease(release) = keyboard.connection.wait_for_event().unwrap() {
+                break release;
+            }
+        };
+        let open = gate.decide(
+            event(release.detail, false),
+            None,
+            now + Duration::from_millis(50),
+        );
+        assert_eq!(open.decision, Decision::Consume);
+        assert_eq!(open.open, Some(vec!["main".to_string()]));
+        let muted = take_consumed(&mut gate, super_r);
+        keyboard
+            .finish_hold(
+                &[super_r],
+                &muted,
+                initial_state,
+                vec![Edge {
+                    key: letter_e,
+                    down: false,
+                }],
+                &mut queue,
+            )
+            .unwrap();
+        assert!(!is_down_in_keymap(letter_e));
+        assert!(!is_down_in_keymap(super_r));
+        assert_eq!(
+            collect_receiver(),
+            vec![
+                Edge {
+                    key: letter_e,
+                    down: true
+                },
+                Edge {
+                    key: letter_e,
+                    down: false
+                },
+            ]
+        );
+        keyboard.ungrab(super_r).unwrap();
     }
 
     #[test]

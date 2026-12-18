@@ -19,7 +19,7 @@ import { KINDS, KIND_ICONS, convertItem, followsTarget, kindOf, labelOf, namedIt
 import { isNamedKey, isReservedKey, keySpoken, keyText, menuKeyOf } from "./menuKeys";
 import { isModifierKey, restorable } from "./navigation";
 import { capsLockTapAvailable } from "./hyperOptions";
-import { HINT_RANGE, HOLD_RANGE, MODE_HELP, conflicts, countItems, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, triggerPhrase, triggerProblem } from "./triggers";
+import { HINT_RANGE, HOLD_RANGE, conflicts, countItems, holdLabel, modeHelp, nativeKeyHelp, nativeOnly, quickKeys, recordedKey, tapOrHold, triggerPhrase, triggerProblem } from "./triggers";
 import type { HelpMode, Leader, LeaderStatus, MenuItem, TriggerMode } from "./types";
 import { useAutosave } from "./useAutosave";
 
@@ -111,7 +111,9 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
 
   const note = !trigger.key
     ? "No key yet. Click the key to record one."
-    : trigger.mode === "hold"
+    : tapOrHold(trigger)
+      ? `Tap or hold ${keyLabel(trigger.key, platform)} anywhere to open this menu.`
+      : trigger.mode === "hold"
       ? `Hold ${keyLabel(trigger.key, platform)} for ${(trigger.holdMs / 1000).toFixed(trigger.holdMs % 100 ? 2 : 1)} s anywhere to open this menu.`
       : `${trigger.mode === "tap" ? "Tap" : "Press"} ${keyLabel(trigger.key, platform)} anywhere to open this menu.`;
 
@@ -170,12 +172,12 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
           onChange={setMode}
           options={[
             { value: "tap", label: "Tap", disabled: native ? undefined : nativeWhy },
-            { value: "hold", label: "Hold", disabled: native ? undefined : nativeWhy },
+            { value: "hold", label: holdLabel(trigger.key), disabled: native ? undefined : nativeWhy },
             { value: "shortcut", label: "Shortcut" },
           ]}
         />
       </div>
-      <p className="mode-help">{MODE_HELP[trigger.mode]}</p>
+      <p className="mode-help">{modeHelp(trigger)}</p>
       {trigger.mode !== "shortcut" && native && (
         <div className="field">
           <span className="label">Or choose a key</span>
