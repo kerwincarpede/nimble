@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Dropdown, { type DropdownOption } from "../app/Dropdown";
 import FileText from "../app/FileText";
+import { InlineConfirm, NameField } from "../app/forms";
 import { Fader, Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
@@ -45,8 +46,6 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
   const ids = useId();
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const backToRemove = useRef(false);
   const [permissions, setPermissions] = useState<Permissions | null>(null);
   const cap = useRef<HTMLButtonElement>(null);
   const trigger = leader.trigger;
@@ -119,11 +118,8 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
 
   return (
     <>
-      <div className="field">
-        <label htmlFor={`${ids}-name`}>Leader name</label>
-        <input id={`${ids}-name`} type="text" data-autofocus={autoFocus === "name" || undefined} value={leader.name} maxLength={30} autoComplete="off" aria-invalid={!leader.name.trim()} aria-describedby={leader.name.trim() ? undefined : `${ids}-name-problem`} onChange={(e) => onChange({ ...leader, name: e.target.value })} />
-        {!leader.name.trim() && <p id={`${ids}-name-problem`} className="msg bad">Name this leader.</p>}
-      </div>
+      <NameField id={`${ids}-name`} label="Leader name" data-autofocus={autoFocus === "name" || undefined} value={leader.name} maxLength={30}
+        problem={leader.name.trim() ? null : "Name this leader."} onChange={(e) => onChange({ ...leader, name: e.target.value })} />
       <div className="field">
         <label htmlFor={`${ids}-description`}>Description</label>
         <input
@@ -252,14 +248,8 @@ export function LeaderSettings({ leader, leaders, status, saved, onChange, onRem
       {onRemove && <div className="insp-foot">
         {leaders.length < 2 ? (
           <span className="faint small">Your only leader can't be removed.</span>
-        ) : removing ? (
-          <span className="row">
-            <span className="small">Remove {leader.name} and its menu?</span>
-            <button type="button" className="btn sm danger" onClick={onRemove}>Remove</button>
-            <button type="button" className="btn sm" autoFocus onClick={() => { backToRemove.current = true; setRemoving(false); }}>Keep</button>
-          </span>
         ) : (
-          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToRemove)} onClick={() => setRemoving(true)}><Icon name="trash" />Remove leader…</button>
+          <InlineConfirm action="Remove leader…" confirmLabel="Remove" question={`Remove ${leader.name} and its menu?`} onConfirm={onRemove} />
         )}
       </div>}
     </>
@@ -311,20 +301,12 @@ function OpensOn({ id, value, workspaces, onChange }: { id: string; value: strin
   );
 }
 
-function refocus(node: HTMLButtonElement | null, pending: { current: boolean }) {
-  if (!node || !pending.current) return;
-  pending.current = false;
-  node.focus();
-}
-
 export function ItemSettings({ item, path, leader, siblings, profiles, onChange, onDelete, onOpen, physicalKey, renderDoes, workspaces }: ItemProps) {
   const host = useHost();
   const { platform } = host;
   const ids = useId();
   const [listening, setListening] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const backToDelete = useRef(false);
   const apps = useInstalledApps();
   const kind = kindOf(item, platform);
   const duplicate = siblings.filter((sibling) => sibling.key === item.key).length > 1;
@@ -430,14 +412,7 @@ export function ItemSettings({ item, path, leader, siblings, profiles, onChange,
           ) : <kbd className="kc">{leader.trigger.key ? keyLabel(leader.trigger.key, platform) : "—"}</kbd>}
           {(leader.trigger.mode === "hyper" ? path.slice(1) : path).map((key, i) => <kbd key={i} className="kc">{keyText(key, platform)}</kbd>)}
         </span>
-        {deleting ? (
-          <span className="row">
-            <button type="button" className="btn sm danger" onClick={onDelete}>Delete{held ? ` with ${held} item${held === 1 ? "" : "s"}` : ""}</button>
-            <button type="button" className="btn sm" autoFocus onClick={() => { backToDelete.current = true; setDeleting(false); }}>Keep</button>
-          </span>
-        ) : (
-          <button type="button" className="btn sm ghost danger" ref={(node) => refocus(node, backToDelete)} onClick={() => setDeleting(true)}><Icon name="trash" />Delete…</button>
-        )}
+        <InlineConfirm action="Delete…" confirmLabel={`Delete${held ? ` with ${held} item${held === 1 ? "" : "s"}` : ""}`} onConfirm={onDelete} />
       </div>
     </>
   );

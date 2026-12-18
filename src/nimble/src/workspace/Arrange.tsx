@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ConfirmBlock } from "../app/forms";
 import { workspaceName } from "../live-workspaces/keyBindings";
 import { Icon } from "../app/icons";
 import { useOpenAppRules } from "../app/openAppRules";
@@ -300,16 +301,9 @@ export default function Arrange({ profile, displays, deskNames = null, initialSe
           {placement && <ExactPosition placement={placement} name={selectedItem?.label ?? "window"} disabled={selectedExcluded} onChange={updatePlacement}
             onRemove={removePlacement} />}
           {removingSetup ? (
-            <div className="confirm" role="alert" onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
-              event.preventDefault();
-              event.stopPropagation();
-              keepSetup();
-            }}>
-              <p>Remove the <b>{layoutTopologyLabel(current.layout, displays?.displays ?? [])}</b> setup{current.layout.placements.length > 0 && ` and its ${plural(current.layout.placements.length, "saved position")}`}? This can't be undone.</p>
-              <button type="button" className="btn sm danger" onClick={removeSetup}>Remove</button>
-              <button type="button" className="btn sm" autoFocus onClick={keepSetup}>Keep</button>
-            </div>
+            <ConfirmBlock confirmLabel="Remove" onConfirm={removeSetup} onKeep={keepSetup}>
+              Remove the <b>{layoutTopologyLabel(current.layout, displays?.displays ?? [])}</b> setup{current.layout.placements.length > 0 && ` and its ${plural(current.layout.placements.length, "saved position")}`}? This can't be undone.
+            </ConfirmBlock>
           ) : (
             <div className="row">
               <button ref={removeSetupButton} type="button" className="link-btn" onClick={() => setRemovingSetup(true)}>

@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Segmented } from "../app/controls";
 import Dropdown from "../app/Dropdown";
+import { InlineConfirm } from "../app/forms";
 import { Icon } from "../app/icons";
 import { keyLabel, modifierLabel } from "../app/keys";
 import { useHost } from "../app/platform";
@@ -207,8 +208,6 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
   const ids = useId();
   const [recording, setRecording] = useState(false);
   const [ready, setReady] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const backToDelete = useRef(false);
   const { setError, settings, snapshot } = editor;
   const { chord, value } = binding;
   const desk = typeof value === "string" ? parseDesk(value) : null;
@@ -294,21 +293,10 @@ function ShortcutSettings({ binding, editor }: { binding: WorkspaceBinding; edit
       )}
       <div className="insp-foot">
         <span />
-        {deleting ? (
-          <span className="row">
-            <button type="button" className="btn sm danger" onClick={() => {
-              editor.removeShortcut(chord);
-              if (binding.grouped) focusMapKey(binding.key);
-            }}>Delete</button>
-            <button type="button" className="btn sm" autoFocus onClick={() => { backToDelete.current = true; setDeleting(false); }}>Keep</button>
-          </span>
-        ) : (
-          <button type="button" className="btn sm ghost danger" ref={(node) => {
-            if (!node || !backToDelete.current) return;
-            backToDelete.current = false;
-            node.focus();
-          }} onClick={() => setDeleting(true)}><Icon name="trash" />Delete…</button>
-        )}
+        <InlineConfirm action="Delete…" confirmLabel="Delete" onConfirm={() => {
+          editor.removeShortcut(chord);
+          if (binding.grouped) focusMapKey(binding.key);
+        }} />
       </div>
     </>
   );

@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, ty
 import { createPortal } from "react-dom";
 import Dialog from "../app/Dialog";
 import FileText from "../app/FileText";
+import { ConfirmBlock } from "../app/forms";
 import { Icon } from "../app/icons";
 import Menu from "../app/Menu";
 import { runsCompositorCommand, useHost } from "../app/platform";
@@ -508,16 +509,9 @@ export default function Inspector(props: Props) {
       {props.damaged && <p className="notice bad" role="alert"><Icon name="warn" /><FileText text={props.damaged} /></p>}
       <BenchSaveRecovery save={save} onRetry={props.onRetrySave} onDiscard={props.onDiscardEdits} />
       {deleting && (
-        <div className="confirm" role="alert" onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          event.stopPropagation();
-          keep();
-        }}>
-          <p>Delete <b>{profile.name}</b>? {keys.length ? "Its Leader Cuts keys stop working. " : ""}This can't be undone.</p>
-          <button type="button" className="btn sm danger" onClick={props.onDelete}>Delete</button>
-          <button type="button" className="btn sm" autoFocus onClick={keep}>Keep</button>
-        </div>
+        <ConfirmBlock confirmLabel="Delete" onConfirm={props.onDelete} onKeep={keep}>
+          Delete <b>{profile.name}</b>? {keys.length ? "Its Leader Cuts keys stop working. " : ""}This can't be undone.
+        </ConfirmBlock>
       )}
       <div className="bench-board">
         {[arrangement, order]}
