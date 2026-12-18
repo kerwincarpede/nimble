@@ -1,12 +1,13 @@
 ---
 title: Workspace bar
-description: Try the Workspace bar, switch layouts, check your computer's readings and choose what each display shows.
+description: Turn on the Workspace bar, switch and rearrange Workspaces from it, and see how it fits each system.
 ---
 
 import WorkspaceBarDemo from '../../components/WorkspaceBarDemo.astro';
+import BarClip from '../../components/BarClip.astro';
 
 <p class="lead">Switch projects, rearrange your windows and find out which app is keeping your computer busy, all from the edge of the screen.</p>
-<p class="only">macOS, Windows, and Linux with X11, Sway, KDE, Hyprland or GNOME</p>
+<p class="only">macOS, Windows, and Linux with X11, GNOME, or a Wayland desktop with layer-shell such as Sway, KDE or Hyprland</p>
 
 ## Try it here
 
@@ -17,51 +18,67 @@ Choose **2** to switch to Writing and see its windows. Choose **2** again to ope
 ## Turn on the bar
 
 1. Open **Workspaces → Themes**.
-2. Choose **Turn on** in the note at the top, or use the **Workspace bar** switch under **Customise** and your theme's name. Nimble leaves room for the bar when arranging tiled windows.
-3. On macOS, to let Nimble use the top edge, choose **Open System Settings** in the note at the top. Set **Automatically hide and show the menu bar** to **Always** in macOS System Settings. You can still reveal the macOS menu bar at the top edge.
+2. Choose **Turn on** in the note **The Workspace bar is off**, or use the **Workspace bar** switch under **Customise** and your theme's name. The bar shows on every display, and Nimble leaves room for it when arranging tiled windows.
+3. On macOS, if a note asks you to, choose **Open System Settings** and set **Automatically hide and show the menu bar** to **Always**. The bar then takes the top edge, and the menu bar still appears when you move the pointer there.
 
-If you see an icon where the Workspace numbers usually sit, window management is off. Use **Turn on** in [Workspaces](/nimble/workspaces/) to bring the numbers back.
+Turning the bar off keeps your [theme](/nimble/themes/) and what each display shows. If you see an icon where the Workspace numbers usually sit, window management is off: use **Turn on** in [Workspaces](/nimble/workspaces/) to bring the numbers back.
 
-The bar shows on every display, in the [theme](/nimble/themes/) you chose. Turning it off keeps your theme and what each display shows.
+Where Nimble can't show the bar, **Themes** leaves out the switch and offers only the theme and window focus. On Linux, **Workspaces** says why, such as a missing library or a desktop without layer-shell.
 
-On Windows the bar sits beside the taskbar, and Windows keeps other windows out of its space. The bar steps aside while a fullscreen app, game or video fills that display. Windows has no **AI usage** widget.
+## On each system
 
-### On Linux with X11
+### macOS
 
-The bar sits beside your desktop's own panel or taskbar and never replaces it: a bar at the top runs below a panel at the top, and a rail stops above a panel at the bottom. Showing the bar or resting the pointer on it leaves the keyboard with your app. The bar takes the keyboard while a panel you clicked is open, or while you move through it with the **Focus the Workspace bar** [shortcut](/nimble/workspace-shortcuts/). `Esc`, a click elsewhere or a window shortcut gives the keyboard back to your app.
+- The bar shows on every Space, and hides on a display while it shows a fullscreen app.
+- macOS doesn't keep other windows out of the bar's space; Nimble's tiling leaves room for it.
+- Nimble finds the camera notch on a MacBook by itself and keeps the middle of the bar clear. See [Notch](/nimble/themes/#choose-the-notch).
 
-- Where the bar runs along an outer edge of your desktop, it reserves that space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's own tiling leaves room for it, and other maximised windows can reach under the bar.
+### Windows
+
+- The bar sits beside the taskbar on any edge, and Windows keeps other windows out of its space.
+- It steps aside while a fullscreen app, game or video fills that display, and tiled windows stay where they are.
+- A panel you click takes your keys until you close it, but the bar itself can't take the keyboard, so **Focus the Workspace bar** and the panel shortcuts aren't offered.
+- There's no **AI usage** widget.
+
+<span id="on-linux-with-x11"></span>
+
+### Linux with X11
+
+- The bar sits beside your desktop's own panel or taskbar and never replaces it: a bar at the top runs below a panel at the top, and a bar down a side stops above a panel at the bottom.
+- Along an outer edge of your desktop, the bar reserves its space, so maximised windows stay clear of it. Where another display sits beyond that edge, only Nimble's tiling leaves room for it.
 - The bar hides on a display while an app there is fullscreen.
-- The bar shows Workspaces, the front app, Bench progress and readings for CPU, memory, network, Bluetooth, Teams, GitHub, battery, sound, the clock and AI usage. A reading your computer doesn't have, such as a battery on a desktop, is left out.
-- Monolith, Ember, Halo, Dynamic Capsule, Overdrive and Orchid work in every position.
-- The rounded shadows around the bar need a compositor. Without one, the space around them is black.
-- Nimble can't tell whether a display has a camera notch. If yours does, [choose **Notch**](/nimble/themes/#choose-the-notch) to keep the middle of the bar clear.
+- Showing the bar or resting the pointer on it leaves the keyboard with your app. The bar takes the keyboard while a panel you clicked is open, or while you move through it with **Focus the Workspace bar**. `Esc`, a click elsewhere or a window shortcut gives it back.
+- Without a compositor the bar is drawn solid, without its rounded shadows.
+- Nimble can't tell whether a display has a camera notch. If yours does, [choose **Notch**](/nimble/themes/#choose-the-notch).
 
-### On Sway, Hyprland and KDE
+<span id="on-sway-hyprland-and-kde"></span>
 
-On these Wayland desktops the bar runs along the top or bottom of each display, or down its left or right side. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to the app you were using. The bar can't take the keyboard any other way, so **Focus the Workspace bar** and **Choose Workspace layout** say so instead.
+### Sway, KDE, Hyprland and other Wayland desktops
 
-The bar needs the `gtk-layer-shell` library, which most of these desktops already install. If the library is missing, or your desktop has no layer-shell, the Workspaces page says why the bar isn't showing. The bar doesn't show Bench progress or layout changes on these desktops.
+The bar runs on any Wayland desktop that offers layer-shell, other than GNOME. It needs the `gtk-layer-shell` library, which most of these desktops already install; if it's missing, **Workspaces** names the package to install.
 
-### On GNOME
+- The bar can sit on any edge. Your desktop keeps that space clear of other windows, and fullscreen apps cover the bar.
+- A panel you click takes your keys until you press `Esc` or click outside it. The bar can't take the keyboard any other way, so **Focus the Workspace bar**, **Choose Workspace layout** and the panel shortcuts say so instead.
+- The bar doesn't show Bench progress or layout changes.
 
-The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/gnome/). If you installed the extension before it could show the bar, open **Settings → Permissions**, choose **Update** beside **GNOME extension**, then sign out and sign in again. The bar appears only after that.
+<span id="on-gnome"></span>
 
-- The bar sits below GNOME's own top bar and never covers it. GNOME keeps its space clear of maximised and tiled windows.
-- GNOME lets Nimble place the bar only at the top. On **Themes**, positions other than **Top** can't be chosen, and a theme file that sits elsewhere is **Unavailable**. A position saved on another computer, such as a side, shows as the top here, and a theme file that sits elsewhere shows as Monolith at the top. The page says so, and the map marks the display **Shown at the top**. The choice is kept for your other computers.
-- A fullscreen app covers the bar, and the windows behind it stay where they are.
-- Clicking a Workspace number leaves the keyboard with your app. A panel you click takes your keys while it is open. Press `Esc` or click anywhere outside it to close it, and your keys go back to your app.
+### GNOME
+
+The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/gnome/). If you installed the extension before it could show the bar, open **Settings → Permissions**, choose **Update** beside **GNOME extension**, then sign out and sign in again.
+
+- The bar sits below GNOME's own top bar, on each display, and GNOME keeps its space clear of maximised and tiled windows. A fullscreen app covers it.
+- GNOME lets Nimble place the bar only at the top. On **Themes**, the other positions can't be chosen, and a theme file that sits elsewhere is **Unavailable**. A position chosen on another computer shows here as the top, and the map marks the display **Shown at the top**; the other computer keeps it.
 - The bar isn't listed in `Alt+Tab` or the Activities overview.
-- The **Focus the Workspace bar** [shortcut](/nimble/workspace-shortcuts/) moves the keyboard to the bar on the display you're using. `Esc`, a click elsewhere or a window shortcut gives it back to your app.
-- Resting the pointer on a reading opens its panel and leaves the keyboard with your app. The panel closes when the pointer leaves the bar.
-- With more than one display, each has its own bar below whatever GNOME shows at the top of that display.
-- When you choose a layout in the bar's Workspace overview, the bar shows the change. A layout you change with a shortcut doesn't show.
+- Clicking a Workspace number or resting the pointer on a reading leaves the keyboard with your app. A panel you click takes your keys until you press `Esc` or click outside it.
 
 ## Switch and rearrange Workspaces
 
-- Click a Workspace number to switch. The bar shows up to ten; with more, it shows nine and **+N** for the rest. Hover over a number to find its name, window count and whether it is already showing on another display.
-- Click the current number or the **+N** overflow button to open the overview. The overview shows a card for each Workspace, grouped by display. Each card draws the shape of the Workspace's layout with its windows, and gives the layout, the window count and any assigned shortcut. Select a card to switch to that Workspace.
-- In the overview, choose **Tiles**, **Accordion**, **Scrolling** or **Zones** for the current Workspace. Nimble remembers the choice for that Workspace. Choose **Use default layout** to clear the override. See how the layouts behave in [Layouts](/nimble/layouts/).
+- Click a Workspace number to switch. The bar shows up to ten; with more, it shows nine and **+N** for the rest, keeping the current Workspace and those showing elsewhere in view. Hover over a number for its name, its window count and whether it's showing on another display.
+- Click the current number or **+N**, or rest the pointer on them, to open **Workspaces overview**. It shows a card for each Workspace, grouped by display with yours first. Each card draws the Workspace's layout with its windows, and gives the layout, the window count and its key. **Current** and **Showing** mark the Workspaces on screen. Select a card to switch.
+- At the top of the overview, choose **Tiles**, **Accordion**, **Scrolling** or **Zones** for the current Workspace. Nimble remembers the choice for that Workspace; choose **Use default layout** to go back to the default. See how each behaves in [Layouts](/nimble/layouts/).
+
+<BarClip name="bar-overview" width={760} height={390} caption="Choosing the current Workspace opens the overview. Choosing Scrolling rearranges its windows, and choosing the Design card switches to it." />
 
 A click beside the bar's widgets, such as between Monolith's capsules or Orchid's islands, reaches the window underneath.
 
@@ -69,143 +86,42 @@ A click beside the bar's widgets, such as between Monolith's capsules or Orchid'
 
 <p class="only">macOS, Linux with X11, and GNOME</p>
 
-With a tiling [key style](/nimble/workspace-shortcuts/#key-styles), `⌥ B` (`Alt+B` on Linux) moves the keyboard to the bar. Use the arrows to move through Workspace numbers, or `Tab` to reach the readings. Press `Return` (`Enter` on Linux) or `Space` to activate a number or reading. In the overview, use the arrow keys to move between Workspace cards and `Return` or `Enter` to switch. Press `Esc` to close a panel, then again to return the keyboard to your app. Under Halo, focus stays on the reading when its details open: the arrows along the bar move to the next reading's details, and the arrow toward the details moves into them, onto the title or the **Sound** slider.
+With a tiling [key style](/nimble/workspace-shortcuts/#key-styles), `⌥ B` (`Alt+B` on Linux) moves the keyboard to the bar, and `⌥ ⇧ T` (`Alt+Shift+T`) goes straight to the layout choices. On a Mac whose keyboard layout types characters with `⌥`, the keys use `⌃ ⌥` instead.
 
-To go straight to the layout choices, press `⌥ ⇧ T` (`Alt+Shift+T` on Linux).
+- The arrow keys move through the Workspace numbers, `Home` and `End` jump to the first and last, and `Tab` reaches the readings.
+- `Return` (`Enter` on Linux) or `Space` switches to a Workspace, which gives the keyboard back to your app, or opens a reading's panel.
+- With a panel open, the arrows along the bar move to the next reading's panel. Under Halo, focus stays on the reading, and the arrow toward the details moves into them.
+- In the overview, the arrows move between cards and up to the layouts, and `Return` or `Enter` switches.
+- `Esc` closes a panel, then gives the keyboard back to your app.
 
-## Open readings and controls
+## Readings and panels
 
-Hover over the current Workspace or **+N** to see the overview. Hover anywhere in a group of readings for a quick look at the nearest reading, or click it to keep the panel open as you move the pointer away. Click the same reading again or press `Esc` to close it. A bar at the bottom opens its panels upward, and a bar down a side opens them beside it.
+The bar's readings open a panel when you hover over them or click them. [Bar readings](/nimble/bar-readings/) covers each one, from CPU to Teams, and how to add the hidden ones. [GitHub](/nimble/bar-github/) and [AI usage](/nimble/bar-ai-usage/) have their own pages.
 
-| Reading | What you can do |
+<span id="add-network"></span><span id="add-bluetooth"></span><span id="add-teams"></span><span id="keep-the-display-awake"></span><span id="add-github"></span><span id="set-up-ai-usage"></span>
+
+| Reading | Panel |
 | --- | --- |
-| **Front app** | See which app has focus. On narrow bars, you may see its icon on its own. |
-| **CPU** | Check the last minute of CPU use, sampled every two seconds. See load by core and the **Top apps by CPU** too. **Open Activity Monitor**, or your system's own monitor, digs further. |
-| **Memory** | See used and installed memory and the last minute of use. See swap too (**Page file** on Windows), and check the **Top apps by memory** to find the tab collector in the room. macOS adds pressure and a breakdown of apps, wired, compressed and cached memory. |
-| **Network** | See whether you're on Wi-Fi, wired or offline. The panel gives the connection's name, signal, IP address, and download and upload speeds while it's open. Use the **Wi-Fi** switch to turn Wi-Fi on or off, or choose **Open network settings**. [Add it first](#add-network). |
-| **Bluetooth** | See whether Bluetooth is off, on or connected. Use the switch beside the panel's title to turn Bluetooth on or off. The panel lists your paired devices, connected ones first, with the batteries they report. Choose **Connect** or **Disconnect** beside a device, or **Open Bluetooth settings**. [Add it first](#add-bluetooth). |
-| **Teams** | See whether Microsoft Teams is running, in a call or has unread items. Choose **Open Teams** to show its window or start it. [Add it first](#add-teams). |
-| **GitHub** | See the builds, pull requests and issues of the repositories you add. Every pip, number and pull request opens its page on github.com. [Add it first](#add-github). |
-| **Battery** | See charge, estimated time left or charging status, and the last 12 hours of charge history. On supported hardware, check maximum capacity, cycle count, condition and temperature. |
-| **Volume** | Drag the slider, mute or unmute, and choose an output in the **Sound** panel when you have more than one. Some outputs set their volume on the device itself. |
-| **Clock** | Check the full date and ISO week number. Use the arrows on the calendar to browse previous and next months, and **Today** to come back. Weeks start on Monday. |
-| **AI usage** | Check remaining usage by provider and limit, see which limit is closest to running out and when it resets, get a warning when a limit is running out before its reset, and refresh the readings. |
-
-To keep the numbers out of the bar, [hide the percentages](/nimble/themes/#hide-the-percentages). The panels keep them.
+| **Front app**, **CPU**, **Memory**, **Battery**, **Volume**, **Clock** | [Shown in every theme](/nimble/bar-readings/) |
+| **Network**, **Bluetooth**, **Teams** | [Hidden until you add them](/nimble/bar-readings/#add-a-hidden-reading) |
+| **GitHub** | [Builds, pull requests and issues of the repositories you add](/nimble/bar-github/) |
+| **AI usage** | [Usage left on your Claude, Codex, Copilot and Antigravity accounts](/nimble/bar-ai-usage/), on macOS and Linux |
 
 ### Open a panel with a shortcut
 
-On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Bluetooth**, **Show Teams**, **Show GitHub**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. Turn on window management and make sure the widget is on the active display. Press the key to open its panel and **Esc** to close it.
+On macOS, X11 and GNOME, open **Keys → Bar panels** and assign a key to **Show AI usage**, **Show CPU**, **Show Memory**, **Show Network**, **Show Bluetooth**, **Show Teams**, **Show GitHub**, **Show Battery**, **Show Volume**, **Show Clock** or **Show Workspaces overview**. The key opens that panel on the display you're using, when its widget is in the bar there, and pressing it again or `Esc` closes it. Window management must be on.
 
-You can also bind the commands in your configuration. For example, under `[tiling.shortcuts.direct]`, add `"Alt+Shift+A" = "bar-panel ai"`.
-
-### Add Network
-
-The **Network** widget starts hidden in every theme.
-
-1. Open **Workspaces → Themes** and pick a display.
-2. Choose **Arrange…** beside **Widgets**.
-3. Choose **Network** under **Not shown**. It starts on the right, before **Battery**.
-
-On Wi-Fi, more of the icon lights up as the signal gets stronger. Wired connections have their own icon, and a line crosses out the Wi-Fi icon when you're offline. Nimble reads the connection from your computer and sends nothing to do it. While the widget is hidden, it reads nothing.
-
-- On macOS, the widget says **Wi-Fi** without the network's name, because macOS shares the name only with apps allowed to use your location. To see it, open the panel, choose **Show network name** and allow Nimble. If you refuse, the widget keeps saying **Wi-Fi**. You can change your mind in **System Settings → Privacy & Security → Location Services**.
-- On Linux, the name, the signal and the **Wi-Fi** switch come from NetworkManager. Without it, the widget shows the connection, IP address and speeds only.
-- The **Wi-Fi** switch shows only on a computer with Wi-Fi.
-- On Windows, the signal can take up to a minute to update.
-
-### Add Bluetooth
-
-The **Bluetooth** widget starts hidden in every theme.
-
-1. Open **Workspaces → Themes** and pick a display.
-2. Choose **Arrange…** beside **Widgets**.
-3. Choose **Bluetooth** under **Not shown**. It starts on the right, before **Battery**.
-
-The symbol has a dot on each side when a device is connected, and a line crosses it out when Bluetooth is off. On a computer without Bluetooth, the widget is left out. While the widget is hidden, it reads nothing. To turn Bluetooth on or off, use the switch in its panel. To pair a device, choose **Open Bluetooth settings**.
-
-What you get depends on your system:
-
-| | Connect and disconnect | Batteries |
-| --- | --- | --- |
-| **macOS** | Every device in the list | Devices that report one to macOS, updated every minute |
-| **Windows** | Audio devices only, such as headphones and speakers | Devices that report one to Windows, updated every minute |
-| **Linux** | Every device in the list | Devices that report one to BlueZ, as they change |
-
-- On macOS, Nimble asks to use Bluetooth when the widget is first shown. If you refuse, the panel says so. You can change your mind in **System Settings → Privacy & Security → Bluetooth**.
-- On Linux, the widget needs BlueZ, the Bluetooth service most distributions include.
-- If a device doesn't connect, the reason shows beside it. Check that it's on and nearby, then try again.
-
-### Add GitHub
-
-The **GitHub** widget starts hidden in every theme. It uses your GitHub CLI sign-in, so install [GitHub CLI](https://cli.github.com/) and run `gh auth login` first. Nimble never saves your token.
-
-1. Open **Themes** and choose **Arrange…** beside **Widgets**.
-2. Choose **GitHub** under **Not shown**, then choose **Configure…** beside it.
-3. Choose **Add repository**, then enter `owner/name` or paste a github.com link. Nimble checks the repository once when you add it.
-
-The mark turns red when the newest commit on a default branch fails its checks, and amber while one runs. The number counts the pull requests that need you: those that ask you for a review directly, and your own whose checks fail, drafts included. Hover over the mark for a short summary of each repository, and choose it for the panel.
-
-Each repository in the panel shows its last ten default branch commits, oldest first, how long the build has been broken and which workflow failed, its open pull requests and drafts, its open issues and those assigned to you. Choose any of them to open its page on github.com.
-
-In **Configure…**, choose how often to check, from every minute to every 30 minutes, starting at 5. Use the arrows to change the order, and **Remove** to stop checking a repository; **Undo** brings it back. Nimble checks only while a bar shows GitHub. If GitHub limits checks, the panel keeps your last results and tries again in 10 to 30 minutes.
-
-### Add Teams
-
-The **Teams** widget starts hidden in every theme, and needs no Microsoft sign-in.
-
-1. Open **Workspaces → Themes** and pick a display.
-2. Choose **Arrange…** beside **Widgets**.
-3. Choose **Teams** under **Not shown**. It starts on the right, before **Battery**.
-
-The icon changes when Teams starts, joins a call or closes, within about five seconds. A dot means you have unread items, and the panel gives their number when Teams shows one. While the widget is hidden, it reads nothing.
-
-Nimble shows a call while your system reports that Teams is using the microphone. It never opens the microphone or asks for permission to use it. What you see depends on your system, and the widget leaves out what it can't read:
-
-| System | Running | In a call | Unread items |
-| --- | --- | --- | --- |
-| Windows | The Teams app from Microsoft | Yes | From the number on its taskbar button, when Windows shares it with other apps |
-| macOS | The Teams app from Microsoft | On macOS 14 and later | From its badge in the Dock, when Nimble has **Accessibility** permission |
-| Linux, Teams for Linux app | Yes | With PulseAudio or PipeWire | From its window's title, so not while it's only in the tray |
-| Linux, web app or browser | While its window is open. In a browser, only while its tab is in front | No, because the system can't tell which page uses the microphone | From its window's title |
-
-**Open Teams** shows the Teams window, or starts the app if it's closed. On Linux, it starts Teams for Linux or an installed Teams web app. If you have neither, open Teams in your browser yourself.
-
-### Keep the display awake
-
-With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#key-styles), press `⌥ C` (`Alt+C` on Windows and Linux) to keep the display awake. The Scrolling style uses that key for something else, so set your own for **Keep the display awake**. A cup appears on the bar, and the **Battery** panel shows how long you've kept it awake. Click the cup or press the shortcut again to stop. It also stops when you quit Nimble. Change the key in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding).
-
-### Set up AI usage
-
-<p class="only">macOS and Linux</p>
-
-1. Open **Workspaces → Themes**. In the display's settings on the right, choose **Arrange…** beside **Widgets**. Choose **Configure…** beside **AI usage**. If it is under **Not shown**, choose it there to show it in the bar.
-2. Choose **Add account** and pick an integration. Repeat to track more than one Codex subscription.
-3. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead. Claude, GitHub Copilot and Antigravity use your existing Claude Code, GitHub CLI and Antigravity CLI sign-ins.
-4. Under **Show**, choose **Rings** for a progress ring around each account’s icon, **Numbers** for just the icons and percentages, or **Lowest balance** for a single ring with the lowest balance of all. A provider's ring shows its shortest limit, such as a five-hour session, unless another limit has already run out.
-5. Set **Check every** to 1, 2, 5, 10, 15 or 30 minutes. It starts at 5. Claude is checked at most every 10 minutes.
-6. Choose **Done** to close **AI usage**.
-
-These settings apply on every display. Adding your first account also shows **AI usage** on every display that still has the theme's own widgets. To hide it on one display, pick that display, choose **Arrange…** and then **✕** beside **AI usage**.
-
-| To track | Nimble needs |
-| --- | --- |
-| Claude | A sign-in from Claude Code |
-| Codex | The `codex` command. This is the only provider that can have several accounts. |
-| GitHub Copilot | A sign-in from the GitHub CLI (`gh auth login`) |
-| Antigravity | The `agy` command, signed in |
-
-Choose **Configure** beside an account to give it a nickname, pause its checks, see its connection details or remove it. Removing an account stops tracking it and offers **Undo**; it keeps the sign-in, and the profile folder of a Codex account signed in through Nimble. If a Codex sign-in expires, the account shows **Needs sign-in** with **Reconnect** beside it. Any other account that shows **Needs sign-in** needs you to sign in again in its own tool, such as Claude Code or the GitHub CLI.
-
-**Rings** and **Numbers** show the percentage left on each account, unless you [hide the percentages](/nimble/themes/#hide-the-percentages), which draws every choice as rings without numbers. Hover over the widget for the pace and reset times. **Lowest balance** shows a single ring with the account name and reset time when space allows. A clock means Nimble is waiting to check again. A crossed-out mark means the account needs you to sign in again. Monolith, Ember and Orchid show up to four accounts, two on a narrow display and one down a side. **+N** counts the remaining accounts. The panel lists them all.
-
-Open the panel to see usage by limit and reset time where available. The top line names the closest limit, such as **Closest · Claude 5 h · 58% left · resets 11:51**. The tick on each meter, under **Even pace**, shows how much you'd have left if you used it evenly until the reset, so a meter that stops short of its tick is running out early. When a limit is behind pace, a note under it says by how much and when it runs out, such as **12% behind pace. Runs out at 11:20, 31 min before the 11:51 reset.** Rings and meters turn amber below 30% left and red below 10%; a meter behind pace turns amber too. Under Ember, Overdrive and Orchid, a **Closest to its limit** card heads the panel; under Monolith, Halo and Dynamic Capsule, a one-line banner says when the closest limit is behind pace. Either one takes the place of that limit's note, and every other limit behind pace keeps its own. A **Stale** reading says how old it is, and a provider that is limiting checks shows **Waiting · 429** with when Nimble checks again. An account whose sign-in has expired shows **Needs sign-in** with **Open AI usage settings ↗** to reconnect it. A reading shows as **Stale** when the last check failed or it's more than 15 minutes old. Use **Refresh** to check now; Claude needs two minutes between checks. See [Privacy](/nimble/privacy/#ai-usage) for when checks run and what they contact.
+You can also bind the commands in your configuration. For example, under `[tiling.shortcuts.direct]`, add `"Alt+Shift+A" = "bar-panel ai"`. See [the commands](/nimble/commands/).
 
 ## See what changed at the notch
 
+<p class="only">macOS, Windows, and Linux with X11 or GNOME</p>
+
+These notices show on a bar along the top or bottom of a display, at the notch or at the top centre of a display without one. A bar down a side doesn't show them, except in the tab Monolith keeps round the camera when it runs down a side of a display with a notch.
+
 ### Layout changes
 
-When you change layouts, the bar can briefly show the change at the notch, or at the top centre of a display without one. **Layout changes**, under **Customise** and your theme's name on **Workspaces → Themes**, applies to every display and names the style in use. Use its switch to turn notices on or off. Choose **Change…** to pick a style and use **Stays for** to set how long they stay visible, from 0.5 to 5 seconds. They start on, as **Drop**, for 1.2 seconds.
+When a Workspace's layout changes, from the overview or a shortcut, the bar briefly shows the new layout on that display. **Layout changes**, under **Customise** and your theme's name on **Workspaces → Themes**, applies to every display. Use its switch to turn notices on or off, and **Change…** to pick a style and set **Stays for**, from 0.5 to 5 seconds. They start on, as **Drop**, for 1.2 seconds.
 
 | Style | What you see |
 | --- | --- |
@@ -213,20 +129,14 @@ When you change layouts, the bar can briefly show the change at the notch, or at
 | **In the bar** | The new layout briefly takes the place of the Workspace numbers. |
 | **All layouts** | Tiles, Accordion, Scrolling and Zones drop from the notch, with the new one marked. |
 
-Notices show on bars along the top or bottom of a display, and in Monolith's tab round the camera when Monolith runs down a side of a display with a notch. A bar down a side doesn't show them.
+A notice waits while a panel is open, and gives way to Bench progress.
 
 ### Bench progress
 
-When the bar can show Bench progress, the notch expands to show which [Bench](/nimble/benches/) is running, its mode, which item is in progress and how many are done. It shows the result when the run finishes. If something needs attention, choose **Details** to open the Bench. Very quick runs can show a brief rim flash. Like layout changes, Bench progress doesn't show on a bar down a side.
+When a [Bench](/nimble/benches/) runs, the notch grows to show its name, whether it's launching, switching or rearranging, the item in progress and how many are done. It shows the result for a moment when the run finishes, longer if something went wrong; rest the pointer on it to keep it open. If something needs attention, choose **Details** to open the Bench. Very quick runs only flash the rim.
 
 ## Choose a theme
 
-A [theme](/nimble/themes/) sets the bar's shape, colours, type and motion on every display, and how the focused window is marked. Open **Workspaces → Themes** to choose **Monolith**, **Ember**, **Halo**, **Dynamic Capsule**, **Overdrive**, **Orchid** or [your own](/nimble/themes/#your-own-themes), and [its colours](/nimble/themes/#choose-its-colours).
+A [theme](/nimble/themes/) sets the bar's shape, colours, type and motion on every display, and how the focused window is marked. Each display keeps its own [widgets](/nimble/themes/#arrange-widgets), [position](/nimble/themes/#choose-a-position) and [notch](/nimble/themes/#choose-the-notch).
 
 <span id="position"></span><span id="defaults-for-each-kind-of-display"></span><span id="on-a-macbook-with-a-notch"></span><span id="draw-a-notch-on-other-displays"></span><span id="what-shows"></span><span id="your-own-themes"></span>
-
-Each display keeps its own:
-
-- [Widgets](/nimble/themes/#arrange-widgets): what the bar shows there, and in which order.
-- [Position](/nimble/themes/#choose-a-position): the top, the bottom, a side, or the side away from your other displays.
-- [Notch](/nimble/themes/#choose-the-notch): whether the bar keeps the middle clear, for a camera or for a notch it draws.

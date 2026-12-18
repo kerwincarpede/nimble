@@ -1,0 +1,102 @@
+---
+title: Bar readings
+description: What each reading on the Workspace bar shows, what its panel lets you do, and how to add Network, Bluetooth and Teams.
+---
+
+import BarClip from '../../components/BarClip.astro';
+
+<p class="lead">Each reading on the [Workspace bar](/nimble/workspace-bar/) opens a panel with the details and the controls that go with it.</p>
+
+## Open a panel
+
+Hover over a group of readings for a quick look at the nearest one, or click a reading to keep its panel open as you move the pointer away. Click it again or press `Esc` to close it. A bar at the bottom opens its panels upward, and a bar down a side opens them beside it. You can also [give a panel a key](/nimble/workspace-bar/#open-a-panel-with-a-shortcut).
+
+<BarClip name="bar-panels" width={600} height={640} caption="Under Monolith, clicking CPU, Memory, Battery, Volume and the clock in turn opens each panel in place of the last." />
+
+To keep the numbers out of the bar, [hide the percentages](/nimble/themes/#hide-the-percentages). The panels keep them. A reading your computer doesn't have, such as a battery on a desktop, is left out.
+
+## Front app
+
+Shows the app you're typing in, with its icon. On a narrow display, down a side and under Halo, it shows only the icon; hover over it for the name. While a Nimble window is in front, it keeps showing the app before it.
+
+## CPU
+
+The panel shows the last minute of CPU use, sampled every 2 seconds, with the average and peak, and says whether the load is normal, **High load** (70% or more) or **Very high load** (90% or more). Below it are the load on each core, split into performance and efficiency cores on a Mac, and **Top apps by CPU**, the ten busiest. **Open Activity Monitor** (**Open Task Manager** on Windows) digs further. On Linux the button opens System Monitor, Task Manager or Mission Center, when one is installed.
+
+## Memory
+
+The panel shows used and installed memory, swap (**Page file** on Windows), the last minute of use and **Top apps by memory**, the ten largest, to find the tab collector in the room. On macOS it adds memory pressure and a breakdown into **Apps**, **Wired**, **Compressed** and **Cached files**.
+
+## Battery
+
+The panel shows the charge, whether it's charging, on power or on battery, and an estimate of the time left or until full. **Last 12 hours** charts the charge, with charging marked, since Nimble started. On supported hardware it adds **Maximum capacity**, **Cycle count**, **Condition** and **Temperature**. On a computer without a battery, the reading is left out.
+
+### Keep the display awake
+
+With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#key-styles), press `⌥ C` (`Alt+C` on Windows and Linux) to keep the display awake. The Scrolling style uses that key for **Centre column**, so set your own for **Keep the display awake** in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding). It works even while window management is off.
+
+A cup appears on the bar, before **Battery**, and the **Battery** panel says how long you've kept the display awake. Click the cup or press the key again to let the display sleep. It also stops when you quit Nimble. On Linux, it needs your desktop's service for keeping the display awake; without one, Nimble says so.
+
+## Volume
+
+Shows the volume of the current output. The **Sound** panel has the volume slider and a mute button, and under **Output** lists your outputs when you have more than one, so you can work out which speakers are getting the encore. The slider and mute are greyed out for an output that sets its volume on the device itself, such as some HDMI displays.
+
+## Clock
+
+The panel shows the time, the date and the ISO week number, above a calendar with a column of week numbers. Weeks start on Monday. Use **Previous month** and **Next month** to browse, and **Today** to come back.
+
+## Add a hidden reading
+
+**Network**, **Bluetooth**, **Teams** and [GitHub](/nimble/bar-github/) start hidden in every theme. While hidden, they read nothing.
+
+1. Open **Workspaces → Themes** and pick a display on the map.
+2. Choose **Arrange…** beside **Widgets**.
+3. Choose the reading under **Not shown**. It joins the end of the bar, before **Battery**, in the order Network, Bluetooth, Teams, GitHub. [Arrange widgets](/nimble/themes/#arrange-widgets) says how to move it.
+
+Each display keeps its own widgets, so repeat this on each display that should show the reading.
+
+## Network
+
+<p class="only">Hidden until you add it</p>
+
+Shows whether you're on Wi-Fi, wired, another connection such as mobile broadband or a VPN, or offline. On Wi-Fi, more of the icon lights up as the signal gets stronger, and a line crosses it out when you're offline.
+
+The panel is titled with the network's name, and shows the **Connection**, its **Signal** from **Weak** to **Excellent**, the **IP address**, and **Download** and **Upload** speeds, updated every second while it's open. Use the **Wi-Fi** switch, shown on a computer with Wi-Fi, to turn Wi-Fi on or off, or choose **Open network settings**. Nimble reads all this from your computer and contacts nothing.
+
+- On macOS, the reading says **Wi-Fi** without the network's name, because macOS shares the name only with apps allowed to use your location. To see it, open the panel, choose **Show network name** and allow Nimble. If you refuse, change your mind in **System Settings → Privacy & Security → Location Services**.
+- On Linux, the name, the signal and the **Wi-Fi** switch come from NetworkManager. Without it, the panel shows the connection, IP address and speeds only.
+- On Windows, the signal can take up to a minute to update while the panel is closed.
+
+## Bluetooth
+
+<p class="only">Hidden until you add it</p>
+
+The symbol has a dot on each side when a device is connected, and a line crosses it out when Bluetooth is off. On a computer without Bluetooth, the reading is left out.
+
+The panel lists your paired devices, connected ones first, with the batteries they report. Use the switch beside its title to turn Bluetooth on or off, **Connect** or **Disconnect** beside a device, or **Open Bluetooth settings** to pair a new one. If a device doesn't connect, the reason shows beside it: check that it's on and nearby, then try again.
+
+| | Connect and disconnect | Batteries of connected devices |
+| --- | --- | --- |
+| **macOS** | Every device in the list | Those that report one to macOS, every minute, or every 5 seconds while the panel is open |
+| **Windows** | Audio devices only, such as headphones and speakers | Those that report one to Windows, every minute, or every 5 seconds while the panel is open |
+| **Linux** | Every device in the list | Those that report one to BlueZ, as they change |
+
+- On macOS, Nimble asks to use Bluetooth when the reading is first shown. If you refuse, the panel says so; change your mind in **System Settings → Privacy & Security → Bluetooth**.
+- On Linux, the reading needs BlueZ, the Bluetooth service most distributions include.
+
+## Teams
+
+<p class="only">Hidden until you add it</p>
+
+Shows whether Microsoft Teams is **Not running**, **Running** or **In a call**, within about five seconds of a change, with a dot for unread items. The panel gives their number when Teams shows one. It needs no Microsoft sign-in.
+
+Nimble shows a call while your system reports that Teams is using the microphone. It never opens the microphone or asks for permission to use it. What you see depends on your system, and the reading leaves out what it can't read:
+
+| System | Running | In a call | Unread items |
+| --- | --- | --- | --- |
+| Windows | The Teams app from Microsoft | Yes | From the number on its taskbar button, when Windows shares it with other apps |
+| macOS | The Teams app from Microsoft | On macOS 14 and later | From its badge in the Dock, when Nimble has **Accessibility** permission |
+| Linux, Teams for Linux app | Yes | With PulseAudio or PipeWire | From its window's title, so not while it's only in the tray |
+| Linux, web app or browser | While its window is open. In a browser, only while its tab is in front | No, because the system can't tell which page uses the microphone | From its window's title |
+
+**Open Teams** shows the Teams window, or starts the app if it's closed. On Linux, it starts Teams for Linux or an installed Teams web app. If you have neither, open Teams in your browser yourself.

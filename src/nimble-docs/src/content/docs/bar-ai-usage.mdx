@@ -1,0 +1,73 @@
+---
+title: AI usage
+description: Track how much of your Claude, Codex, GitHub Copilot and Antigravity limits you have left, on the Workspace bar.
+---
+
+import BarClip from '../../components/BarClip.astro';
+
+<p class="lead">See which AI limit runs out first, and whether you'll reach it before it resets.</p>
+<p class="only">macOS and Linux</p>
+
+The **AI usage** widget on the [Workspace bar](/nimble/workspace-bar/) shows how much is left on each account you add, and its panel shows every limit with its reset.
+
+<BarClip name="bar-ai-usage" width={470} height={570} caption="Under Ember, AI usage shows a ring for each account. Its panel leads with Claude's five-hour session, 21% behind pace, then lists every limit with its even-pace tick and reset." />
+
+## Add accounts
+
+1. Open **Workspaces → Themes**, pick a display and choose **Arrange…** beside **Widgets**. Choose **Configure…** beside **AI usage**. If it's under **Not shown**, choose it there to show it in the bar.
+2. Choose **Add account** and pick a provider. Claude, GitHub Copilot and Antigravity use the sign-in of their own tools, so each can be added once. Codex can have several accounts, one for each subscription.
+3. For Codex, choose **Sign in with browser** and finish signing in with ChatGPT. Nimble keeps this sign-in in its own profile, apart from your Codex CLI. To use a Codex profile folder you already signed in to, choose **Use an existing profile** instead.
+4. Under **Show**, choose **Rings** for a ring around each account's icon, **Numbers** for just the icons and percentages, or **Lowest balance** for a single ring with the lowest balance of all. It starts on **Rings**.
+5. Set **Check every** to 1, 2, 5, 10, 15 or 30 minutes. It starts at 5. Claude is checked at most every 10 minutes.
+6. Choose **Done**.
+
+These settings apply on every display. Adding your first account also shows **AI usage** on every display that still has the theme's own widgets. To hide it on one display, pick that display, choose **Arrange…** and then **✕** beside **AI usage**.
+
+| To track | Nimble needs |
+| --- | --- |
+| Claude | A sign-in from Claude Code |
+| Codex | The `codex` command |
+| GitHub Copilot | A sign-in from the GitHub CLI (`gh auth login`) |
+| Antigravity | The `agy` command, signed in |
+
+If a tool is missing or signed out, the account says so, such as **Install Claude Code to check limits.**
+
+### Change or remove an account
+
+Choose **Configure** beside an account to:
+
+- Give it a **Name**, shown in the bar and the panel.
+- Turn off **Check usage** to pause it. A paused account says **Paused** and leaves the bar and the panel until you turn it back on.
+- See its **Connection details**, such as the profile folder of a Codex account.
+- **Remove** it. Nimble stops tracking it and offers **Undo**. It keeps the sign-in, and the profile folder of a Codex account.
+
+If a Codex sign-in expires, the account shows **Needs sign-in** with **Reconnect** beside it. Any other account that needs sign-in wants you to sign in again in its own tool, such as Claude Code or the GitHub CLI.
+
+## Read the bar
+
+**Rings** and **Numbers** show the percentage left on each account's limit that matters most: one that has run out, otherwise its session limit, such as five hours, otherwise its lowest. **Lowest balance** shows one ring, with the account's name and time to its reset when there's room.
+
+- Rings and numbers turn amber below 30% left and red below 10%.
+- A clock means Nimble is waiting to check again, and a crossed-out mark means the account needs you to sign in. A red **!** means the last check failed.
+- The bar shows up to four accounts, two on a narrow display and one down a side, and **+N** counts the rest.
+- Halo shows rings without numbers, and Overdrive draws meters. To take the numbers out of other themes, [hide the percentages](/nimble/themes/#hide-the-percentages): every choice then draws rings.
+
+## Read the panel
+
+Each account lists its limits with the percentage left and when each resets. Codex adds its plan and how many limit resets you can use now, Antigravity groups its limits, and Copilot shows **Unlimited** where your plan has no limit.
+
+The tick on each meter, under **Even pace**, shows how much you'd have left if you used the limit evenly until it resets. A meter that stops short of its tick is running out early, and turns amber. Under the account, a note says how far behind its furthest-behind limit is and when it runs out, such as **12% behind pace. Runs out at 11:20, 31 min before the 11:51 reset.**
+
+The theme decides how the panel leads. Under Ember, Overdrive and Orchid, a **Closest to its limit** card heads the panel with the limit that has the least left. Under Monolith, Halo and Dynamic Capsule, a one-line banner appears when that limit is behind pace. Either takes the place of that limit's own note.
+
+| The panel says | What it means |
+| --- | --- |
+| **Stale** | The last check failed, or the reading is older than 15 minutes, or than your interval and a minute when that's longer. It says how old it is. |
+| **Waiting · 429** | The provider is limiting checks. Nimble waits 10 to 30 minutes and says when it checks next. |
+| **Needs sign-in** | The account's sign-in has expired. With no reading to show, **Open AI usage settings ↗** takes you to reconnect it. |
+
+**Refresh** checks every account now, except Claude within two minutes of its last check.
+
+## When Nimble checks
+
+Nimble checks only the accounts you add and haven't paused: at the interval you choose while a visible bar shows **AI usage**, when you open the panel and a check is due, when you choose **Refresh**, and once for an account right after you reconnect it. After a provider limits checks, Nimble waits 10 to 30 minutes before asking it again. The last good readings are saved on your computer, so restarting Nimble doesn't check again until one is due. See [Privacy](/nimble/privacy/#ai-usage) for what each check contacts.
