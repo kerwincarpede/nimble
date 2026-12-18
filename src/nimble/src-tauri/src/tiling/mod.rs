@@ -2761,20 +2761,17 @@ impl Tiler {
         }
         let stale = self.desktop.stale();
         let parks = self.desktop.hiding() == Hiding::Park;
-        let topology = self.desktop.isolation_topology().ok();
-        let hidden = |frame| {
-            topology
-                .as_ref()
-                .is_some_and(|topology| isolation::hidden(frame, topology))
-        };
+        let mut topology = None;
         for window in &mut windows {
             if let Some((logical, parked)) = self.parked_frames.get(&window.id) {
-                if parks
-                    && !stale.contains(&window.id)
-                    && window.frame != *parked
-                    && !hidden(window.frame)
-                {
-                    return Err("Could not confirm the parked windows' current frames.".into());
+                if parks && !stale.contains(&window.id) && window.frame != *parked {
+                    let hidden = topology
+                        .get_or_insert_with(|| self.desktop.isolation_topology().ok())
+                        .as_ref()
+                        .is_some_and(|topology| isolation::hidden(window.frame, topology));
+                    if !hidden {
+                        return Err("Could not confirm the parked windows' current frames.".into());
+                    }
                 }
                 window.frame = *logical;
             }
@@ -4965,6 +4962,75 @@ mod tests {
         assert_eq!(tiler.run(Command::Restore, &screens, &excluded), Ok(0));
         let moved: Vec<WindowId> = applied.lock().unwrap().iter().map(|m| m.id).collect();
         assert_eq!(moved, [1]);
+    }
+
+    struct Hidden {
+        hiding: Hiding,
+        windows: Arc<Mutex<Vec<Observed>>>,
+        topology_reads: Arc<Mutex<usize>>,
+    }
+
+    impl Desktop for Hidden {
+        fn hiding(&self) -> Hiding {
+            self.hiding
+        }
+        fn windows(&mut self) -> Result<Vec<Observed>, String> {
+            Ok(self.windows.lock().unwrap().clone())
+        }
+        fn isolation_topology(&self) -> Result<isolation::Topology, String> {
+            *self.topology_reads.lock().unwrap() += 1;
+            Ok(vec![(1, rect(0, 0, 1000, 500))])
+        }
+        fn apply(&mut self, moves: &[Move]) {
+            settle(&mut self.windows.lock().unwrap(), moves);
+        }
+    }
+
+    #[test]
+    fn a_tick_reads_the_displays_only_to_check_a_parked_window_that_moved() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let config = no_gaps();
+        let tick = Command::Tick { active: true };
+        let (logical, parked) = (rect(0, 0, 500, 500), rect(999, 499, 500, 500));
+        for hiding in [Hiding::Minimise, Hiding::Park] {
+            let windows = Arc::new(Mutex::new(vec![
+                window(1, "Editor", rect(5, 5, 50, 50)),
+                window(2, "Mail", parked),
+            ]));
+            let topology_reads = Arc::new(Mutex::new(0));
+            let mut tiler = Tiler::new(Box::new(Hidden {
+                hiding,
+                windows: windows.clone(),
+                topology_reads: topology_reads.clone(),
+            }));
+            tiler.engine.parked.insert(2);
+            tiler.parked_frames.insert(2, (logical, parked));
+
+            for _ in 0..3 {
+                tiler.run(tick, &screens, &config).unwrap();
+            }
+            assert_eq!(*topology_reads.lock().unwrap(), 0, "{hiding:?}");
+            let seen = |tiler: &Tiler| tiler.observed.iter().find(|w| w.id == 2).unwrap().frame;
+            assert_eq!(seen(&tiler), logical, "{hiding:?}");
+
+            windows.lock().unwrap()[1].frame = rect(100, 100, 500, 300);
+            tiler.settled_until = None;
+            let moved = tiler.run(tick, &screens, &config);
+            match hiding {
+                Hiding::Minimise => {
+                    assert!(moved.is_ok());
+                    assert_eq!(*topology_reads.lock().unwrap(), 0);
+                    assert_eq!(seen(&tiler), logical);
+                }
+                Hiding::Park => {
+                    assert_eq!(
+                        moved,
+                        Err("Could not confirm the parked windows' current frames.".into())
+                    );
+                    assert_eq!(*topology_reads.lock().unwrap(), 1);
+                }
+            }
+        }
     }
 
     struct Clamping {
