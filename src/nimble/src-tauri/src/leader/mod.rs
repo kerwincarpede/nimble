@@ -481,7 +481,7 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
     let _ = foreground;
     if !matches!(menu, CutMenu::Closed) {
         let handle = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
+        runtime::blocking(move || {
             if matches!(menu, CutMenu::Focused) {
                 dismiss(&handle);
             }
@@ -491,8 +491,7 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
                 crate::foreground::share();
             }
         })
-        .await
-        .map_err(|e| e.to_string())?;
+        .await?;
     }
     #[cfg(target_os = "macos")]
     if let Some(crate::runtime::action::AppId::BundleId { id }) =
@@ -501,14 +500,13 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
         use crate::manager::DeskOutcome;
         let id = id.clone();
         let toggle_apps = menu::settings(app).toggle_apps;
-        let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let outcome = runtime::blocking(move || {
             if toggle_apps && toggle::hide_frontmost(&id) {
                 return Ok(DeskOutcome::Done);
             }
             crate::manager::activate_leader_app(&id)
         })
         .await
-        .map_err(|error| error.to_string())
         .and_then(|result| result)
         .inspect_err(|error| {
             if matches!(menu, CutMenu::Focused) {
@@ -528,11 +526,10 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
         let target = target.clone();
         let handle = app.clone();
         let hide = menu::settings(app).toggle_apps;
-        let reused = tauri::async_runtime::spawn_blocking(move || {
+        let reused = runtime::blocking(move || {
             lock(&handle.state::<LeaderState>().app_windows).run(&handle, &target, hide)
         })
-        .await
-        .map_err(|error| error.to_string())?
+        .await?
         .inspect_err(|error| {
             if !matches!(menu, CutMenu::Closed) {
                 show_error(app, error);
@@ -549,13 +546,12 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
     ) {
         (Some(opens_on), Some(target)) => {
             let handle = app.clone();
-            tauri::async_runtime::spawn_blocking(move || {
+            runtime::blocking(move || {
                 (crate::manager::opens_on_elsewhere(&opens_on)
                     && !crate::workspace::LeaderAppWindows::any(&handle, &target))
                 .then_some(opens_on)
             })
-            .await
-            .map_err(|error| error.to_string())?
+            .await?
         }
         _ => None,
     };
@@ -566,11 +562,7 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
             match foreground {
                 Some(_) => {
                     let handle = app.clone();
-                    tauri::async_runtime::spawn_blocking(move || {
-                        crate::workspace::settled_foreground(&handle)
-                    })
-                    .await
-                    .map_err(|error| error.to_string())?
+                    runtime::blocking(move || crate::workspace::settled_foreground(&handle)).await?
                 }
                 None => None,
             }
@@ -588,7 +580,7 @@ async fn run_item(app: &AppHandle, item: MenuItem, menu: CutMenu) -> Result<Valu
     let focus = match focus {
         Some((target, foreground)) => {
             let handle = app.clone();
-            tauri::async_runtime::spawn_blocking(move || {
+            runtime::blocking(move || {
                 let before = crate::workspace::cut_windows(&handle, &target);
                 (target, foreground, before)
             })
@@ -623,9 +615,8 @@ async fn switch_for_opens_on(
     opens_on: String,
     report: bool,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::manager::switch_for_opens_on(&opens_on))
+    runtime::blocking(move || crate::manager::switch_for_opens_on(&opens_on))
         .await
-        .map_err(|error| error.to_string())
         .and_then(|result| result)
         .inspect_err(|error| {
             if report {
@@ -1447,9 +1438,7 @@ async fn pressed_item(
 ) -> Result<MenuItem, String> {
     let live = if leader_id == workspace_layer::ID {
         let handle = app.clone();
-        tauri::async_runtime::spawn_blocking(move || load_workspace_shortcuts(&handle, None))
-            .await
-            .map_err(|error| error.to_string())??
+        runtime::blocking(move || load_workspace_shortcuts(&handle, None)).await??
     } else {
         fresh(app).await?
     };
@@ -1532,9 +1521,7 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
         LeaderRequest::Status => serde_json::to_value(status(&app)).map_err(|e| e.to_string()),
         LeaderRequest::Load => {
             let handle = app.clone();
-            let loaded = tauri::async_runtime::spawn_blocking(move || load_saved(&handle))
-                .await
-                .map_err(|e| e.to_string())??;
+            let loaded = runtime::blocking(move || load_saved(&handle)).await??;
             let mut loaded = serde_json::to_value(loaded).map_err(|e| e.to_string())?;
             // A menu opened while its webview was still starting missed its event.
             if let Some(opened) = open_capture(&app.state::<LeaderState>()) {
@@ -1546,16 +1533,11 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
         LeaderRequest::Validate { items } => model::validate(&items).map(|()| Value::Null),
         LeaderRequest::SaveConfig { config, based_on } => {
             let handle = app.clone();
-            tauri::async_runtime::spawn_blocking(move || save_config(&handle, config, &based_on))
-                .await
-                .map_err(|e| e.to_string())?
+            runtime::blocking(move || save_config(&handle, config, &based_on)).await?
         }
         LeaderRequest::SetHyper { config } => {
             let handle = app.clone();
-            let status =
-                tauri::async_runtime::spawn_blocking(move || hyper::set_config(&handle, config))
-                    .await
-                    .map_err(|e| e.to_string())??;
+            let status = runtime::blocking(move || hyper::set_config(&handle, config)).await??;
             serde_json::to_value(status).map_err(|e| e.to_string())
         }
         LeaderRequest::MenuSettings => {
@@ -1566,16 +1548,12 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
         }
         LeaderRequest::SetMenuSettings { settings } => {
             let handle = app.clone();
-            let saved = tauri::async_runtime::spawn_blocking(move || menu::set(&handle, settings))
-                .await
-                .map_err(|e| e.to_string())??;
+            let saved = runtime::blocking(move || menu::set(&handle, settings)).await??;
             serde_json::to_value(saved).map_err(|e| e.to_string())
         }
         LeaderRequest::RecordTrigger { enabled } => {
             let handle = app.clone();
-            tauri::async_runtime::spawn_blocking(move || record(&handle, enabled))
-                .await
-                .map_err(|e| e.to_string())??;
+            runtime::blocking(move || record(&handle, enabled)).await??;
             Ok(Value::Null)
         }
         LeaderRequest::Run {
@@ -1645,9 +1623,7 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
 
 async fn fresh(app: &AppHandle) -> Result<Snapshot, String> {
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || load_config(&handle))
-        .await
-        .map_err(|e| e.to_string())?
+    runtime::blocking(move || load_config(&handle)).await?
 }
 
 #[cfg(test)]

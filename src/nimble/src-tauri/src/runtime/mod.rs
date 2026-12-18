@@ -17,7 +17,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use action::{Action, Platform, Target};
 use config::{ConfigSnapshot, ConfigStore};
@@ -218,12 +218,9 @@ impl RuntimeState {
 }
 
 pub async fn run_stored(action: Action) -> Result<RunOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        executor::run(&action, Platform::current(), &SystemLauncher)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())
+    blocking(move || executor::run(&action, Platform::current(), &SystemLauncher))
+        .await?
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Deserialize)]
@@ -304,10 +301,37 @@ pub async fn runtime_request(app: AppHandle, request: RuntimeRequest) -> Result<
     handle(&app, request).await
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+/// Runs blocking work off the async runtime's workers. A task that could not
+/// finish reports the runtime's error text.
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Asks for a file or folder, replaces the configuration with it off the async
+/// runtime's workers, then hands the new snapshot to `replaced`. Cancelling the
+/// dialog or failing leaves everything as it was and returns no snapshot.
+async fn replace_configuration(
+    pick: impl FnOnce() -> Option<FilePath> + Send + 'static,
+    replace: impl FnOnce(PathBuf) -> Result<ConfigSnapshot, String> + Send + 'static,
+    replaced: impl FnOnce(&ConfigSnapshot),
+) -> Result<Value, String> {
+    let Some(picked) = blocking(pick).await? else {
+        return Ok(Value::Null);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let snapshot = blocking(move || replace(path)).await??;
+    replaced(&snapshot);
+    to_value(snapshot)
+}
+
+/// Watches the new configuration and tells every page its revision.
+fn configuration_replaced<R: Runtime>(app: &AppHandle<R>, revision: &str) {
+    start_watch(app);
+    settings_changed(app, None, revision);
 }
 
 pub async fn handle<R: Runtime>(
@@ -358,72 +382,63 @@ pub async fn handle<R: Runtime>(
         }
         RuntimeRequest::ChooseFolder => {
             let dialog = app.dialog().clone();
-            let Some(picked) = blocking(move || {
-                dialog
-                    .file()
-                    .set_title("Choose a configuration folder")
-                    .blocking_pick_folder()
-            })
-            .await?
-            else {
-                return Ok(Value::Null);
-            };
-            let folder = picked.into_path().map_err(|e| e.to_string())?;
             let handle = app.clone();
-            let snapshot =
-                blocking(move || handle.state::<RuntimeState>().relocate(&folder)).await??;
-            start_watch(app);
-            settings_changed(app, None, &snapshot.revision);
-            to_value(snapshot)
+            replace_configuration(
+                move || {
+                    dialog
+                        .file()
+                        .set_title("Choose a configuration folder")
+                        .blocking_pick_folder()
+                },
+                move |folder| handle.state::<RuntimeState>().relocate(&folder),
+                |snapshot| configuration_replaced(app, &snapshot.revision),
+            )
+            .await
         }
         RuntimeRequest::Import { based_on } => {
             let dialog = app.dialog().clone();
-            let picked = blocking(move || {
-                dialog
-                    .file()
-                    .set_title("Import a configuration")
-                    .add_filter("Nimble configuration", &["zip"])
-                    .blocking_pick_file()
-            })
-            .await?;
-            let Some(picked) = picked else {
-                return Ok(Value::Null);
-            };
-            let path = picked.into_path().map_err(|e| e.to_string())?;
-            let store = state.store();
-            let snapshot = blocking(move || {
-                store.import(&path, &based_on)?;
-                store.load()
-            })
-            .await?
-            .map_err(|e| e.to_string())?;
-            start_watch(app);
-            settings_changed(app, None, &snapshot.revision);
-            to_value(snapshot)
+            let handle = app.clone();
+            replace_configuration(
+                move || {
+                    dialog
+                        .file()
+                        .set_title("Import a configuration")
+                        .add_filter("Nimble configuration", &["zip"])
+                        .blocking_pick_file()
+                },
+                move |path| {
+                    // The folder in use when the dialog closes.
+                    let store = handle.state::<RuntimeState>().store();
+                    store
+                        .import(&path, &based_on)
+                        .and_then(|_| store.load())
+                        .map_err(|e| e.to_string())
+                },
+                |snapshot| configuration_replaced(app, &snapshot.revision),
+            )
+            .await
         }
         RuntimeRequest::ImportFolder { based_on } => {
             let dialog = app.dialog().clone();
-            let Some(picked) = blocking(move || {
-                dialog
-                    .file()
-                    .set_title("Import a configuration folder")
-                    .blocking_pick_folder()
-            })
-            .await?
-            else {
-                return Ok(Value::Null);
-            };
-            let path = picked.into_path().map_err(|e| e.to_string())?;
-            let store = state.store();
-            let snapshot = blocking(move || {
-                store.import_folder(&path, &based_on)?;
-                store.load()
-            })
-            .await?
-            .map_err(|e| e.to_string())?;
-            start_watch(app);
-            settings_changed(app, None, &snapshot.revision);
-            to_value(snapshot)
+            let handle = app.clone();
+            replace_configuration(
+                move || {
+                    dialog
+                        .file()
+                        .set_title("Import a configuration folder")
+                        .blocking_pick_folder()
+                },
+                move |path| {
+                    // The folder in use when the dialog closes.
+                    let store = handle.state::<RuntimeState>().store();
+                    store
+                        .import_folder(&path, &based_on)
+                        .and_then(|_| store.load())
+                        .map_err(|e| e.to_string())
+                },
+                |snapshot| configuration_replaced(app, &snapshot.revision),
+            )
+            .await
         }
         RuntimeRequest::Export => {
             let dialog = app.dialog().clone();
@@ -688,6 +703,55 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    fn replacing(
+        pick: Option<FilePath>,
+        replace: impl FnOnce(PathBuf) -> Result<ConfigSnapshot, String> + Send + 'static,
+    ) -> (Result<Value, String>, Vec<String>) {
+        let mut announced = Vec::new();
+        let result = tauri::async_runtime::block_on(replace_configuration(
+            move || pick,
+            replace,
+            |snapshot| announced.push(snapshot.revision.clone()),
+        ));
+        (result, announced)
+    }
+
+    #[test]
+    fn a_cancelled_dialog_replaces_and_announces_nothing() {
+        let (result, announced) = replacing(None, |_| panic!("nothing was picked"));
+        assert_eq!(result, Ok(Value::Null));
+        assert!(announced.is_empty());
+    }
+
+    #[test]
+    fn a_failed_import_keeps_its_error_and_announces_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        let missing = dir.path().join("missing.zip");
+        let expected = store.import(&missing, "none").unwrap_err().to_string();
+        let (result, announced) = replacing(Some(FilePath::Path(missing)), move |path| {
+            store
+                .import(&path, "none")
+                .and_then(|_| store.load())
+                .map_err(|e| e.to_string())
+        });
+        assert_eq!(result, Err(expected));
+        assert!(announced.is_empty());
+    }
+
+    #[test]
+    fn a_successful_import_announces_the_new_revision_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        let picked = dir.path().to_path_buf();
+        let (result, announced) = replacing(Some(FilePath::Path(picked.clone())), move |path| {
+            assert_eq!(path, picked);
+            store.load().map_err(|e| e.to_string())
+        });
+        let snapshot = result.unwrap();
+        assert_eq!(announced, [snapshot["revision"].as_str().unwrap()]);
     }
 
     struct Recorder(Mutex<Vec<(String, Vec<String>)>>);
