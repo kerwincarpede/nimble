@@ -3911,18 +3911,18 @@ impl Tiler {
                             .flatten()
                     })
                     .collect::<Vec<_>>();
-                let target = front_of_zone(
-                    &frames,
-                    actions::neighbour(&frames, id, direction)?,
-                    &*self.desktop,
-                );
+                let Some(beside) = actions::neighbour(&frames, id, direction) else {
+                    return self.stopped_at_edge(id, actions::NOTHING_THERE.into());
+                };
+                let target = front_of_zone(&frames, beside, &*self.desktop);
                 (target, tree.has_accordion())
             }
             _ => {
                 let tree = self.engine.trees.get_mut(key)?;
-                tree.focus_target(action, id, area, gap, config.accordion_padding)
-                    .ok()
-                    .flatten()?
+                match tree.focus_target(action, id, area, gap, config.accordion_padding) {
+                    Ok(target) => target?,
+                    Err(error) => return self.stopped_at_edge(id, error),
+                }
             }
         };
         if self.engine.parked.contains(&target)
@@ -3947,6 +3947,15 @@ impl Tiler {
                 .and_then(|observed| self.logical_windows(observed))
                 .map(|observed| self.finish_action(screens, observed, config)),
         )
+    }
+
+    fn stopped_at_edge(&mut self, id: WindowId, error: String) -> Option<Result<(), String>> {
+        if !actions::at_edge(&error) {
+            return None;
+        }
+        self.settled_until = None;
+        self.engine.focus = Some(id);
+        Some(Err(error))
     }
 
     fn finish_action(
@@ -5220,7 +5229,31 @@ mod tests {
             tiler.action(Action::Focus(Direction::Left), &screens, &config),
             Err("No tiled window in that direction.".into())
         );
-        assert_eq!(state.lock().unwrap().scans, 1);
+        assert_eq!(state.lock().unwrap().scans, 0);
+    }
+
+    #[test]
+    fn a_focus_move_at_the_edge_of_any_layout_reads_no_windows() {
+        use actions::{Action, Direction};
+        for layout in ["tiles", "accordion", "zones", "scrolling"] {
+            let config: TilingConfig = serde_json::from_value(
+                serde_json::json!({"inner": 0, "outer": 0, "layout": layout}),
+            )
+            .unwrap();
+            let (state, mut tiler, screens) = navigation(&config);
+            let frames_before = state.lock().unwrap().windows.clone();
+            assert_eq!(
+                tiler.action(Action::Focus(Direction::Left), &screens, &config),
+                Err("No tiled window in that direction.".into()),
+                "{layout}"
+            );
+            let state = state.lock().unwrap();
+            assert_eq!(state.scans, 0, "{layout}");
+            assert!(state.focus_requests.is_empty(), "{layout}");
+            assert_eq!(state.focused, 1, "{layout}");
+            assert_eq!(state.windows, frames_before, "{layout}");
+            assert_eq!(tiler.engine_focus(), Some(1), "{layout}");
+        }
     }
 
     fn spread(
@@ -5330,7 +5363,7 @@ mod tests {
         let desktop = state.lock().unwrap();
         assert_eq!(desktop.focused, 2);
         assert_eq!(desktop.focus_requests, [2]);
-        assert_eq!(desktop.scans, 1);
+        assert_eq!(desktop.scans, 0);
         drop(desktop);
 
         let accordion: TilingConfig = serde_json::from_value(serde_json::json!({
@@ -5374,6 +5407,52 @@ mod tests {
         assert_ne!(desktop.focused, 1);
         assert_ne!(desktop.focused, 4);
         assert_ne!(spans(&desktop), before);
+    }
+
+    #[test]
+    fn focus_crosses_displays_from_any_layout_without_reading_every_window() {
+        use actions::{Action, Direction};
+        for layout in ["tiles", "zones", "scrolling"] {
+            let config: TilingConfig = serde_json::from_value(serde_json::json!({
+                "inner": 0, "outer": 0, "displays": [{"id": "A", "layout": layout}]
+            }))
+            .unwrap();
+            let screens = [
+                screen("A", "Primary", rect(0, 0, 900, 500), true),
+                screen("B", "Second", rect(900, 0, 900, 500), false),
+            ];
+            let (state, mut tiler) = spread(
+                &screens,
+                vec![
+                    window(1, "Editor", rect(10, 10, 300, 300)),
+                    window(2, "Editor", rect(20, 10, 300, 300)),
+                    window(3, "Mail", rect(910, 10, 300, 300)),
+                    window(4, "Mail", rect(920, 10, 300, 300)),
+                ],
+                None,
+                &config,
+            );
+            state.lock().unwrap().focused = 2;
+            settle_ticks(&mut tiler, &screens, &config);
+            let frames_before = frames_of(&state);
+            {
+                let mut desktop = state.lock().unwrap();
+                desktop.scans = 0;
+                desktop.focus_requests.clear();
+            }
+
+            tiler
+                .action(Action::Focus(Direction::Right), &screens, &config)
+                .unwrap_or_else(|error| panic!("{layout}: {error}"));
+
+            let desktop = state.lock().unwrap();
+            assert_eq!(desktop.focused, 3, "{layout}");
+            assert_eq!(desktop.focus_requests, [3], "{layout}");
+            assert_eq!(desktop.scans, 0, "{layout}");
+            drop(desktop);
+            assert_eq!(frames_of(&state), frames_before, "{layout}");
+            assert_eq!(tiler.engine_focus(), Some(3), "{layout}");
+        }
     }
 
     #[test]

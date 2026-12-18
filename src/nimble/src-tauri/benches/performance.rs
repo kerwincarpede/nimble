@@ -216,6 +216,26 @@ fn window_actions(criterion: &mut Criterion) {
     }
 }
 
+fn focus_at_edge(criterion: &mut Criterion) {
+    let config = TilingConfig::default();
+    let screens = [screen()];
+    let edge = Action::Focus(Direction::Left);
+    let mut group = criterion.benchmark_group("focus-move-at-edge");
+    for count in [10, 50] {
+        let (mut tiler, state) = settled_tiler(count, &config, None);
+        assert_eq!(
+            tiler.action(edge, &screens, &config),
+            Err("No tiled window in that direction.".into()),
+            "the first of {count} windows has nothing to its left"
+        );
+        assert_eq!(state.lock().unwrap().focused, 1);
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| tiler.action(black_box(edge), &screens, &config));
+        });
+    }
+    group.finish();
+}
+
 fn scrolling_focus(criterion: &mut Criterion) {
     let config = TilingConfig {
         layout: Mode::Scrolling,
@@ -585,6 +605,7 @@ criterion_group!(
     tiling_step,
     tiling_settled,
     window_actions,
+    focus_at_edge,
     scrolling_focus,
     workspace_switch,
     drag_preview,

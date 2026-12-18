@@ -708,11 +708,10 @@ impl Tiler {
         screens: &[Screen],
         config: &TilingConfig,
     ) -> Option<Result<(), String>> {
-        let target = self
-            .engine
-            .edit_strip(action, key, id, screens, config)
-            .ok()
-            .flatten()?;
+        let target = match self.engine.edit_strip(action, key, id, screens, config) {
+            Ok(target) => target?,
+            Err(error) => return self.stopped_at_edge(id, error),
+        };
         if self.engine.parked.contains(&target)
             || self.desktop.stale().contains(&target)
             || !self.observed.iter().any(|window| window.id == target)
