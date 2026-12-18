@@ -22,7 +22,7 @@ import Walkthrough from '../../components/Walkthrough.astro';
 | **[Scrolling](#scroll-through-windows)** | Keeps one window in the centre, with its neighbours showing at each side. | Focusing on one window among many |
 | **[Zones](/nimble/zones/)** | Fills numbered areas that you draw. | Wide monitors |
 
-Press `⌥ /` (`Alt+/` on Windows and Linux) for the next layout, or `⌥ T` with the Vim or Scrolling [key style](/nimble/workspace-shortcuts/#the-keys-in-each-style). To go straight to one, press `⌥ ⇧ ;` and then `T`, `A`, `S` or `Z`. If you haven't chosen a style, set **Cycle Workspace layout** in **Workspaces → Keys**; on a Mac it's `⌥ T` from the start. You can also click the current Workspace in the bar and pick one. The Workspace remembers it until you choose another or select **Use default layout**. To open that picker from the keyboard on macOS, Linux with X11 or GNOME, press `⌥ ⇧ T`, the key for **Choose Workspace layout**. On Windows the bar can't take the keyboard, so **Keys** leaves that one out. On Sway, KDE Plasma and Hyprland it can't either, and the key says so.
+Press `⌥ /` (`Alt+/` on Windows and Linux) for the next layout, or `⌥ T` with the Vim or Scrolling [key style](/nimble/workspace-shortcuts/#the-keys-in-each-style). To go straight to one, press `⌥ ⇧ ;` and then `T`, `A`, `S` or `Z`. You can also click the current Workspace on the bar and pick one; the Workspace keeps it until you choose another or **Use default layout**. To pick from the keyboard, see [Use the bar from the keyboard](/nimble/workspace-bar/#use-the-bar-from-the-keyboard).
 
 ## Move a window
 
@@ -149,6 +149,8 @@ To change one display, open **Displays** and select it on the map. Under **Layou
 
 **Spacing** sets the default gaps around the edge and between windows, in the same diagram a display's **Gaps** uses: 10 points at the edges and 8 between windows to begin with. Grey numbers are Nimble's defaults; clear a field to go back to one. The preview in **Configure…** on **Accordion** shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it.
 
+To give one Workspace its own layout, pick one on its page, or set `layout` under `[[tiling.workspaces.named]]` in [the configuration](/nimble/config-reference/#workspaces).
+
 ### Animation
 
 <p class="only">macOS, Windows and Linux with X11</p>
@@ -156,13 +158,3 @@ To change one display, open **Displays** and select it on the map. Under **Layou
 Choose **Configure…** on **Tiles** or **Accordion** and turn on **Animate retiling** to glide windows into place when a layout changes. It's off to begin with. Its **Duration** starts at 180 ms and goes up to 500 ms. It applies to Tiles, Accordion and Zones. **Animate scrolling** is in **Configure…** on **Scrolling**. It's on to begin with and takes 220 ms; set it from 0 to 500 ms. Both use the same **Easing**: **Ease out**, **Ease in-out** or **Linear**. A window that can't keep up jumps straight to its place, and pressing a mouse button finishes every glide at once.
 
 Workspace switches don't animate, and nothing does when your system asks for less motion: **Reduce motion** on macOS, **Animation effects** off on Windows, or animations off in your Linux desktop's settings. On Wayland, the **Dragging and animation** card says that dragging tiled windows, dropping into zones and animation don't work there.
-
-Give one Workspace its own layout on its page, or under `[tiling.workspaces]`:
-
-```toml
-[[tiling.workspaces.named]]
-name = "Mail"
-layout = "scrolling"
-```
-
-Use `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"`. This takes precedence over the display's default and the top-level layout. You can also set a layout for one Workspace on one display, with `displayLayouts`; see [Workspaces](/nimble/config-reference/#workspaces) in the configuration reference.

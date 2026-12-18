@@ -54,7 +54,7 @@ On Windows and Linux, read `⌥` as `Alt`, `⇧` as `Shift` and `⌃` as `Ctrl`.
 | Fill the display | `⌥ F` | `⌥ ⇧ F` | `⌥ ⇧ F` |
 | Tiles or Accordion, for the window's group | `⌥ T` | `⌥ /` | |
 | Next layout | `⌥ /` | `⌥ T` | `⌥ T` |
-| Choose a layout on the bar (not on Windows) | `⌥ ⇧ T` | `⌥ ⇧ T` | `⌥ ⇧ T` |
+| Choose a layout on the bar (macOS, X11 and GNOME) | `⌥ ⇧ T` | `⌥ ⇧ T` | `⌥ ⇧ T` |
 
 **Scrolling** has more keys for [its columns](/nimble/layouts/#work-in-columns).
 
@@ -78,9 +78,11 @@ On Windows, Scrolling uses `Alt+O` and `Alt+Shift+O` for displays, like the othe
 | --- | --- |
 | `⌥ ?` | [See every key](#see-every-key) |
 | `⌥ ⇧ ;` | Start [service mode](#service-mode) |
-| `⌥ B` | Focus the Workspace bar (not on Windows) |
-| `⌥ C` | Keep the display awake. In Scrolling, this centres the column instead. |
+| `⌥ B` | Focus the Workspace bar (macOS, X11 and GNOME) |
+| `⌥ C` | [Keep the display awake](/nimble/bar-readings/#keep-the-display-awake). In Scrolling, this centres the column instead. |
 | `` ⌥ ` `` | Show or hide Nimble (macOS) |
+
+The bar keys need a bar that can take the keyboard. On Windows, the key styles and **Keys** leave them out. On Sway, KDE Plasma and Hyprland the keys are set, but the bar can't take the keyboard, and the key says so.
 
 ### Service mode
 
@@ -117,14 +119,14 @@ Nimble never takes `Alt+Tab`, `Alt+F4` or `Alt+Space` on Windows and Linux, or W
 
 Open **Workspaces → Keys** and find the action under **Edit keys**. Select its key, then press the new one. `Esc` cancels, and `Delete` or `Backspace` clears it. If another action already uses the key, Nimble says which before you save: **Use it here** moves it, or keep the key you had. A key needs a modifier, and Nimble won't take one that opens a Leader Cut or that your system keeps, such as `⌘ Tab` or `Ctrl+Alt+Delete`.
 
-The **Workspaces** card has a **Switch to it** and a **Send window and follow** key for each Workspace, and **Step through Workspaces** for **Previous**, **Next**, **Back** and sending to the previous or next one. The **Windows** card starts with a grid for **Focus**, **Move** and **Join** in each direction. Open **Bar panels** (not on Windows), **Displays**, **Layouts**, **Scrolling columns** or **Snap** at the end of its list for more. These are easy to miss:
+The **Workspaces** card has a **Switch to it** and a **Send window and follow** key for each Workspace, and **Step through Workspaces** for **Previous**, **Next**, **Back** and sending to the previous or next one. The **Windows** card starts with a grid for **Focus**, **Move** and **Join** in each direction. Open **Bar panels** (macOS, X11 and GNOME), **Displays**, **Layouts**, **Scrolling columns** or **Snap** at the end of its list for more. These are easy to miss:
 
 | Action | What it does |
 | --- | --- |
 | **Join left**, **Join right**, **Join up**, **Join down** | Stacks the window with its neighbour. See [Group windows](/nimble/layouts/#group-windows). |
 | **Flatten the layout** | Puts every window back in one row. |
 | **Close other windows** | Closes every other tiled window of this Workspace on this display. It doesn't ask first, though an app may ask about unsaved work. |
-| **Choose Workspace layout** | Opens the layouts on the bar (macOS, Linux with X11 and GNOME). |
+| **Choose Workspace layout** | Opens the layouts on the bar (macOS, X11 and GNOME). |
 | **Show or hide Nimble** | Brings Nimble's window to the front, or puts it away. It works even with window management off. |
 
 **Displays** has keys to focus the next, previous, left or right display, and to send the window there and follow it. **Bar panels** opens one of the [Workspace bar's panels](/nimble/workspace-bar/), such as **Show Clock**.
