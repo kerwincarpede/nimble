@@ -11,11 +11,11 @@ There, Nimble captures and arranges Bench windows, runs Workspaces and their lay
 
 | Desktop | What Nimble needs | Tested with |
 | --- | --- | --- |
-| Sway | Any version that also runs the [Workspace bar](/nimble/workspace-bar/) | Sway 1.9 and 1.11 |
+| Sway | Any version, with Nimble started from your Sway session so it finds Sway's socket | Sway 1.9 and 1.11 |
 | KDE Plasma | Plasma 6, in a Wayland session | KWin 6.6.7 |
 | Hyprland | Hyprland 0.55 or later with a Lua config, `hyprland.lua` | Hyprland 0.57.2 |
 
-**Settings → Permissions** says whether Nimble can manage windows on your desktop, and why not if it can't. On an older Plasma, or on Hyprland with `hyprland.conf`, Nimble still launches apps and runs your own [compositor command](/nimble/place-windows/#use-a-compositor-command).
+**Windows on** your desktop in **Settings → Permissions** shows **Ready**, or **Not available** with the reason. While your desktop isn't answering yet, Nimble tries again every few seconds. On an older Plasma, or on Hyprland with `hyprland.conf`, Nimble still launches apps and runs your own [compositor command](/nimble/place-windows/#use-a-compositor-command).
 
 ## Turn it on
 
