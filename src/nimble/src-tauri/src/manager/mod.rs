@@ -337,6 +337,7 @@ struct State {
     reselect_current: bool,
     tiling_config: crate::tiling::TilingConfig,
     tiling_unread: bool,
+    known_displays: Option<Vec<crate::runtime::known_displays::KnownDisplay>>,
     desks: desks::Desks,
     actions: actions::Tracker,
     desk_error: Option<String>,
@@ -494,6 +495,13 @@ type TilingReader = Box<dyn Fn() -> Result<crate::tiling::TilingConfig, String> 
 type KnownDisplaysReader =
     Box<dyn Fn() -> Vec<crate::runtime::known_displays::KnownDisplay> + Send + Sync>;
 
+struct TickConfig {
+    known: Vec<crate::runtime::known_displays::KnownDisplay>,
+    desks: Option<Result<desks::Config, String>>,
+}
+
+type TickConfigReader = Box<dyn Fn(bool) -> TickConfig + Send + Sync>;
+
 type ChoiceWriter = Box<dyn Fn(bool) + Send + Sync>;
 
 type ConflictCheck = Box<dyn Fn() -> Option<String> + Send + Sync>;
@@ -510,6 +518,7 @@ struct Manager {
     read_tiling: Option<TilingReader>,
     last_good_tiling: Option<TilingReader>,
     known_displays: Option<KnownDisplaysReader>,
+    tick_config: Option<TickConfigReader>,
     tiling_read: std::sync::atomic::AtomicBool,
     run_bench: BenchRunner,
     events: std::sync::OnceLock<std::sync::mpsc::Sender<Event>>,
@@ -578,6 +587,7 @@ impl Manager {
                 reselect_current: false,
                 tiling_config: crate::tiling::TilingConfig::default(),
                 tiling_unread: false,
+                known_displays: None,
                 desks,
                 actions: actions::Tracker::default(),
                 desk_error,
@@ -611,6 +621,7 @@ impl Manager {
             read_tiling: None,
             last_good_tiling: None,
             known_displays: None,
+            tick_config: None,
             tiling_read: Default::default(),
             run_bench: Box::new(
                 |_, _| Err("Bench actions are unavailable in this session.".into()),
@@ -773,6 +784,24 @@ impl Manager {
         self
     }
 
+    fn with_tick_config(
+        mut self,
+        tick_config: impl Fn(bool) -> TickConfig + Send + Sync + 'static,
+    ) -> Self {
+        self.tick_config = Some(Box::new(tick_config));
+        self
+    }
+
+    fn known_displays_at(
+        &self,
+        state: &State,
+    ) -> Vec<crate::runtime::known_displays::KnownDisplay> {
+        state
+            .known_displays
+            .clone()
+            .unwrap_or_else(|| self.known_displays())
+    }
+
     fn known_displays(&self) -> Vec<crate::runtime::known_displays::KnownDisplay> {
         self.known_displays
             .as_ref()
@@ -909,9 +938,6 @@ impl Manager {
                     .then(|| tiler.workspace_zone_name(screens, config, &row.name)),
                 layout_override: tiler.has_workspace_mode(&row.name),
                 chord: keys.get(&row.name).map(|chord| (*chord).clone()),
-                tiles: screen.map_or_else(Vec::new, |screen| {
-                    tiler.overview_tiles(&row.name, screen, config)
-                }),
                 name: row.name,
                 showing: row.showing,
                 windows: row.windows,
@@ -1321,7 +1347,8 @@ impl Manager {
         if self.away() {
             return;
         }
-        self.refresh_with(None, true, |state, tiler| {
+        let read_desks = || (self.read_desks)();
+        self.refresh_with(None, read_desks, true, |state, tiler| {
             if state.ownership() != "manager" {
                 return Self::sample_window_app(state, tiler);
             }
@@ -1397,11 +1424,12 @@ impl Manager {
     fn refresh_with(
         &self,
         prefetched_tiling: Option<Option<crate::tiling::TilingConfig>>,
+        read_desks: impl FnOnce() -> Result<desks::Config, String>,
         run_isolation: bool,
         after_refresh: impl FnOnce(&mut State, &mut Tiler) -> bool,
     ) {
         let observe = self.observe.lock().unwrap();
-        let config = (self.read_desks)();
+        let config = read_desks();
         let tiling_update = match prefetched_tiling {
             Some(prefetched) => prefetched,
             None => self.read_tiling().and_then(Result::ok),
@@ -1656,8 +1684,16 @@ impl Manager {
     }
 
     #[cfg(any(target_os = "macos", test))]
-    fn note_focus(state: &mut State, tiler: &mut Tiler, isolated: bool) {
-        let owner = tiler.desktop().focus_owner();
+    fn note_focus(
+        state: &mut State,
+        tiler: &mut Tiler,
+        isolated: bool,
+        focused: Option<crate::tiling::WindowId>,
+    ) {
+        let owner = focused
+            .and_then(|id| tiler.desktop().focus_owner_of(id))
+            .filter(|owner| state.focus_trail.rests_on(*owner))
+            .or_else(|| tiler.desktop().focus_owner());
         let change = state.focus_trail.sample(owner, std::time::Instant::now());
         state.focus_change = change.filter(|change| {
             isolated && state.tiling() && state.isolation.parked_frame(change.window).is_some()
@@ -1697,7 +1733,7 @@ impl Manager {
             if focused.is_none() || tiler.desktop().frontmost(&known) != focused {
                 return false;
             }
-            Self::note_focus(&mut state, &mut tiler, true);
+            Self::note_focus(&mut state, &mut tiler, true, None);
             state
                 .focus_change
                 .take()
@@ -1822,7 +1858,7 @@ impl Manager {
                 .isolation
                 .repark_visible_app(tiler.desktop(), bundle_id, topology)?;
         }
-        let known = self.known_displays();
+        let known = self.known_displays_at(&state);
         let effective_config = effective(
             &state.tiling_config,
             &state.desks.config.overlay,
@@ -2161,10 +2197,14 @@ impl Manager {
     fn hook_focus(&self) -> hooks::Sample {
         let state = self.state.lock().unwrap();
         let tiler = self.tiler.lock().unwrap();
-        Self::hook_sample(&state, &tiler)
+        Self::hook_sample(&state, &tiler, None)
     }
 
-    fn hook_sample(state: &State, tiler: &Tiler) -> hooks::Sample {
+    fn hook_sample(
+        state: &State,
+        tiler: &Tiler,
+        focused: Option<Option<crate::tiling::WindowId>>,
+    ) -> hooks::Sample {
         match state.ownership() {
             "manager" => {}
             "unsupported" | "disabled" => return hooks::Sample::Off,
@@ -2172,7 +2212,13 @@ impl Manager {
         }
         let (desk, window) = state.desks.focus();
         let bundle_id = state.observation.focused.clone();
-        if let Some(excluded) = tiler.focused_excluded(&state.tiling_config) {
+        let excluded = match focused {
+            Some(focused) => focused
+                .and_then(|id| tiler.observed.iter().find(|window| window.id == id))
+                .filter(|window| state.tiling_config.excludes(window.app())),
+            None => tiler.focused_excluded(&state.tiling_config),
+        };
+        if let Some(excluded) = excluded {
             return hooks::Sample::Focused(hooks::Focus {
                 desk: desk.to_owned(),
                 window: Some(excluded.id),
@@ -2183,7 +2229,7 @@ impl Manager {
             });
         }
         if let Some(focused_app) = state.focused_window_app.as_ref()
-            && tiler.focused().is_none()
+            && focused.unwrap_or_else(|| tiler.focused()).is_none()
             && state.tiling_config.excludes(focused_app.app())
         {
             return hooks::Sample::Focused(hooks::Focus {
@@ -2530,9 +2576,24 @@ impl Manager {
         let mut sample = hooks::Sample::Off;
         let mut layout_change = None;
         let debounce = self.action_debounce;
-        let known = self.known_displays();
+        let read_config = |with_workspaces: bool| match &self.tick_config {
+            Some(read) => read(with_workspaces),
+            None => TickConfig {
+                known: self.known_displays(),
+                desks: None,
+            },
+        };
         let fallback = || self.last_good_tiling();
         if refresh {
+            let known = std::cell::OnceCell::new();
+            let read_desks = || {
+                let TickConfig {
+                    known: names,
+                    desks,
+                } = read_config(true);
+                let _ = known.set(names);
+                desks.unwrap_or_else(|| (self.read_desks)())
+            };
             let prefetched = settings().inspect(|_| self.mark_tiling_read());
             let refresh_tiling = prefetched
                 .as_ref()
@@ -2555,15 +2616,20 @@ impl Manager {
                     config,
                     || prefetched.take().unwrap(),
                     fallback,
-                    &known,
+                    known.get().map(Vec::as_slice).unwrap_or_default(),
                     debounce,
                 );
                 sample = next;
                 layout_change = change;
-                Self::sample_window_app(state, tiler) || changed || tiling_changed
+                let sampled = match tiler.tick_focus() {
+                    Some(focused) => Self::sample_window_app_for(state, tiler, focused),
+                    None => Self::sample_window_app(state, tiler),
+                };
+                sampled || changed || tiling_changed
             };
-            self.refresh_with(Some(refresh_tiling), false, tile);
+            self.refresh_with(Some(refresh_tiling), read_desks, false, tile);
         } else {
+            let known = read_config(false).known;
             let settings = || settings().inspect(|_| self.mark_tiling_read());
             self.update(|state| {
                 let (next, changed, change) = Self::tile_state(
@@ -2661,18 +2727,25 @@ impl Manager {
         use crate::tiling::Command;
         let mut error = None;
         let mut layout_change = None;
+        if state.known_displays.as_deref() != Some(known) {
+            state.known_displays = Some(known.to_vec());
+        }
         if state.ownership() == "manager" {
             let mut apply = |state: &mut State, next: crate::tiling::TilingConfig| {
-                let mut layout = config.clone();
-                layout.hooks = next.hooks.clone();
-                layout.exclude = next.exclude.clone();
-                layout.built_in_exclusions = next.built_in_exclusions.clone();
-                layout.problems = next.problems.clone();
-                if layout != next {
-                    state.isolation.reset_gate();
+                if next != *config {
+                    let mut layout = config.clone();
+                    layout.hooks = next.hooks.clone();
+                    layout.exclude = next.exclude.clone();
+                    layout.built_in_exclusions = next.built_in_exclusions.clone();
+                    layout.problems = next.problems.clone();
+                    if layout != next {
+                        state.isolation.reset_gate();
+                    }
+                    *config = next;
                 }
-                *config = next;
-                state.tiling_config = config.clone();
+                if state.tiling_config != *config {
+                    state.tiling_config = config.clone();
+                }
                 state.tiling_unread = false;
             };
             match settings() {
@@ -2729,11 +2802,13 @@ impl Manager {
         };
         tiler.set_overlay(overlay);
         tiler.set_desks(state.desks.view(&screens));
-        let config = effective(config, overlay, &screens, known);
+        let config = effective_ref(config, overlay, &screens, known);
         let command = Command::Tick {
             active: state.tiling(),
         };
+        let mut tick_focus = None;
         let result = tiler.run(command, &screens, &config).and_then(|tiled| {
+            tick_focus = tiler.tick_focus();
             if state.ownership() == "manager" && !state.recovery_pending() && !state.tiling_unread {
                 if state.paused {
                     let _ = tiler.sample()?;
@@ -2761,7 +2836,7 @@ impl Manager {
                     );
                 }
                 layout_change = tiler.take_layout_change();
-                let focused = tiler.focused();
+                let focused = tick_focus.unwrap_or_else(|| tiler.focused());
                 if restoring && tiler.restart.pending.is_none() {
                     state.desks.acknowledge_focus(focused);
                 }
@@ -2800,7 +2875,7 @@ impl Manager {
         }
         state.tiling_error = error;
         #[cfg(any(target_os = "macos", test))]
-        Self::note_focus(state, tiler, topology.is_some());
+        Self::note_focus(state, tiler, topology.is_some(), tick_focus.flatten());
         let changed = before
             != (
                 state.tiled,
@@ -2819,7 +2894,11 @@ impl Manager {
             std::time::Instant::now(),
             action_debounce,
         );
-        (Self::hook_sample(state, tiler), changed, layout_change)
+        (
+            Self::hook_sample(state, tiler, tick_focus),
+            changed,
+            layout_change,
+        )
     }
 
     fn next_check(&self) -> std::time::Duration {
@@ -2862,8 +2941,8 @@ impl Manager {
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_overlay(&overlay);
         tiler.set_desks(view);
-        let known = self.known_displays();
-        let config = effective(config, &overlay, &displays, &known);
+        let known = self.known_displays_at(&state);
+        let config = effective_ref(config, &overlay, &displays, &known);
         let result = if action == Action::CycleLayout {
             if state.workspace_edit_pending {
                 return Err(EDIT_PENDING.into());
@@ -3127,6 +3206,32 @@ fn effective(
     config
 }
 
+fn effective_ref<'a>(
+    config: &'a crate::tiling::TilingConfig,
+    overlay: &str,
+    screens: &[crate::tiling::Screen],
+    known: &[crate::runtime::known_displays::KnownDisplay],
+) -> std::borrow::Cow<'a, crate::tiling::TilingConfig> {
+    use std::borrow::Cow;
+    if config.displays.is_empty()
+        && (overlay.is_empty() || config.excludes_macos(Some(overlay), overlay))
+    {
+        Cow::Borrowed(config)
+    } else {
+        Cow::Owned(effective(config, overlay, screens, known))
+    }
+}
+
+fn read_workspaces(
+    runtime: &crate::runtime::RuntimeState,
+    store: &crate::runtime::config::ConfigStore,
+    displays: impl FnOnce() -> Option<Value>,
+) -> Result<desks::Config, String> {
+    let value = store.peek_namespace("desks").map_err(|e| e.to_string())?;
+    let value = runtime.desks(store, value);
+    Ok(desks::Config::parse(value.as_ref())?.with_displays(displays().as_ref()))
+}
+
 static MANAGER: std::sync::OnceLock<std::sync::Arc<Manager>> = std::sync::OnceLock::new();
 
 static EARLY_RECIPES: Mutex<usize> = Mutex::new(0);
@@ -3152,12 +3257,23 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         };
         let read_desks = move || {
             use tauri::Manager as _;
-            let store = config_app.state::<crate::runtime::RuntimeState>().store();
-            let value = store.peek_namespace("desks").map_err(|e| e.to_string())?;
             let runtime = config_app.state::<crate::runtime::RuntimeState>();
-            let value = runtime.desks(&store, value);
-            let displays = runtime.setting(DESK_DISPLAYS);
-            Ok(desks::Config::parse(value.as_ref())?.with_displays(displays.as_ref()))
+            read_workspaces(&runtime, &runtime.store(), || {
+                runtime.setting(DESK_DISPLAYS)
+            })
+        };
+        let tick_app = app.clone();
+        let tick_config = move |with_workspaces: bool| {
+            use tauri::Manager as _;
+            let runtime = tick_app.state::<crate::runtime::RuntimeState>();
+            let store = runtime.store();
+            let settings = crate::runtime::known_displays::DisplaySettings::read(&store);
+            let desks = with_workspaces
+                .then(|| read_workspaces(&runtime, &store, || settings.workspace_displays));
+            TickConfig {
+                known: settings.known,
+                desks,
+            }
         };
         let read_tiling_app = app.clone();
         let read_tiling = move || {
@@ -3208,6 +3324,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                 .with_last_good_tiling(last_good_tiling)
                 .with_bench(run_bench)
                 .with_known_displays(known_displays)
+                .with_tick_config(tick_config)
                 .with_conflict_check(crate::workspace::window_manager_conflict);
         {
             use tauri::Manager as _;
@@ -5141,6 +5258,40 @@ mod tests {
     }
 
     #[test]
+    fn effective_settings_are_copied_only_when_a_display_rule_or_the_overlay_changes_them() {
+        use std::borrow::Cow;
+        let screens = crate::tiling::screens(&json!([
+            {"id":"a","name":"DELL U2720Q","formerName":"Studio","primary":true,
+             "workArea":{"x":0,"y":0,"width":1000,"height":800}}
+        ]));
+        let known = [crate::runtime::known_displays::KnownDisplay {
+            id: "b".into(),
+            name: "Studio".into(),
+        }];
+        let plain =
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({"inner": 3}))).unwrap();
+        let with_rule = crate::tiling::TilingConfig::from_namespace(Some(
+            &json!({"displays":[{"name":"u2720","inner":3}]}),
+        ))
+        .unwrap();
+        let excluding = crate::tiling::TilingConfig::from_namespace(Some(
+            &json!({"exclude":[{"appName":"OpenWhispr"}]}),
+        ))
+        .unwrap();
+
+        for (config, overlay, copied) in [
+            (&plain, "", false),
+            (&plain, "OpenWhispr", true),
+            (&with_rule, "", true),
+            (&excluding, "OpenWhispr", false),
+        ] {
+            let resolved = effective_ref(config, overlay, &screens, &known);
+            assert_eq!(*resolved, effective(config, overlay, &screens, &known));
+            assert_eq!(matches!(resolved, Cow::Owned(_)), copied, "{overlay:?}");
+        }
+    }
+
+    #[test]
     fn effective_settings_ignore_name_only_zone_rules_when_a_remembered_display_shares_the_name() {
         let config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
             "zoneLayout": "halves",
@@ -5314,16 +5465,10 @@ mod tests {
         assert_eq!(code.chord.as_deref(), Some("Alt+2"));
         assert!(code.showing);
         assert_eq!(code.windows, 1);
-        assert_eq!(code.tiles.len(), 1);
-        assert_eq!(
-            (code.tiles[0].id, code.tiles[0].app.as_str()),
-            (1, "Editor")
-        );
         assert_eq!(empty.name, "Empty");
         assert!(!empty.showing);
         assert!(empty.chord.is_none());
         assert_eq!(empty.windows, 0);
-        assert!(empty.tiles.is_empty());
         assert_eq!(internal.workspaces[0].name, "Mail");
 
         manager.update(|state| {
@@ -5337,12 +5482,7 @@ mod tests {
         assert!(unassigned.id.is_none());
         assert_eq!(unassigned.name, "Unassigned");
         assert_eq!(unassigned.workspaces.len(), 3);
-        assert!(
-            unassigned
-                .workspaces
-                .iter()
-                .all(|row| row.tiles.is_empty() && !row.showing)
-        );
+        assert!(unassigned.workspaces.iter().all(|row| !row.showing));
     }
 
     #[test]
@@ -11211,6 +11351,117 @@ mod tests {
     }
 
     #[test]
+    fn a_tick_reads_the_display_settings_once_for_the_names_and_the_workspaces() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let shared_reads = Arc::new(AtomicUsize::new(0));
+        let desk_reads = Arc::new(AtomicUsize::new(0));
+        let name_reads = Arc::new(AtomicUsize::new(0));
+        let studio = crate::runtime::known_displays::KnownDisplay {
+            id: "gone".into(),
+            name: "Studio".into(),
+        };
+        let workspaces = desks::Config::parse(Some(&json!({"named": [{"name": "Code"}]}))).unwrap();
+        let (count_shared, count_desks, count_names) =
+            (shared_reads.clone(), desk_reads.clone(), name_reads.clone());
+        let (known, shared_workspaces) = (vec![studio.clone()], workspaces.clone());
+        let manager = Manager::with_config(
+            || Observation {
+                supported: true,
+                permission: true,
+                focused: None,
+                displays: isolated_displays(),
+            },
+            move || {
+                count_desks.fetch_add(1, Ordering::Relaxed);
+                Ok(desks::Config::legacy())
+            },
+            Box::new(TestDesktop),
+        )
+        .with_known_displays(move || {
+            count_names.fetch_add(1, Ordering::Relaxed);
+            Vec::new()
+        })
+        .with_tick_config(move |with_workspaces| {
+            count_shared.fetch_add(1, Ordering::Relaxed);
+            TickConfig {
+                known: known.clone(),
+                desks: with_workspaces.then(|| Ok(shared_workspaces.clone())),
+            }
+        });
+        manager.update(|state| {
+            state.requested = true;
+            true
+        });
+        desk_reads.store(0, Ordering::Relaxed);
+        let mut config = crate::tiling::TilingConfig::default();
+
+        manager.tick(true, &mut config, || {
+            Ok(crate::tiling::TilingConfig::default())
+        });
+
+        assert_eq!(shared_reads.load(Ordering::Relaxed), 1);
+        assert_eq!(desk_reads.load(Ordering::Relaxed), 0);
+        assert_eq!(name_reads.load(Ordering::Relaxed), 0);
+        {
+            let state = manager.state.lock().unwrap();
+            assert_eq!(state.desks.config, workspaces);
+            assert_eq!(state.known_displays.as_deref(), Some(&[studio][..]));
+        }
+
+        manager.tick(false, &mut config, || {
+            Ok(crate::tiling::TilingConfig::default())
+        });
+
+        assert_eq!(shared_reads.load(Ordering::Relaxed), 2);
+        assert_eq!(desk_reads.load(Ordering::Relaxed), 0);
+        assert_eq!(name_reads.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_shortcut_uses_the_display_names_the_last_tick_read() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (manager, focused, _) = focus_counting_manager(true);
+        let name_reads = Arc::new(AtomicUsize::new(0));
+        let count = name_reads.clone();
+        let manager = manager.with_known_displays(move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            vec![crate::runtime::known_displays::KnownDisplay {
+                id: "gone".into(),
+                name: "Studio".into(),
+            }]
+        });
+        let mut config = crate::tiling::TilingConfig::default();
+
+        for workspace in ["2", "1"] {
+            manager
+                .desk_command("desk-switch", Some(workspace), false)
+                .unwrap();
+        }
+        assert_eq!(name_reads.swap(0, Ordering::Relaxed), 2);
+
+        for _ in 0..2 {
+            manager.tick(true, &mut config, || {
+                Ok(crate::tiling::TilingConfig::default())
+            });
+        }
+        assert_eq!(name_reads.swap(0, Ordering::Relaxed), 2);
+        manager
+            .window_action(
+                Action::Focus(crate::tiling::actions::Direction::Right),
+                &config,
+            )
+            .unwrap();
+        assert_eq!(*focused.lock().unwrap(), Some(2));
+        manager
+            .desk_command("desk-switch", Some("2"), false)
+            .unwrap();
+
+        assert_eq!(name_reads.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
     fn active_tick_reports_a_changed_tiling_config() {
         let manager = Manager::with_config(
             || Observation {
@@ -11601,6 +11852,242 @@ mod tests {
             .unwrap();
         assert_eq!(desktop.lock().unwrap().focused, Some(2));
         assert_eq!(manager.state.lock().unwrap().desks.focus().0, "Web");
+    }
+
+    #[derive(Clone, Default)]
+    struct FocusReads {
+        focused: Arc<std::sync::atomic::AtomicUsize>,
+        focused_app: Arc<std::sync::atomic::AtomicUsize>,
+        focus_owner: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl FocusReads {
+        fn take(&self) -> (usize, usize, usize) {
+            use std::sync::atomic::Ordering;
+            (
+                self.focused.swap(0, Ordering::Relaxed),
+                self.focused_app.swap(0, Ordering::Relaxed),
+                self.focus_owner.swap(0, Ordering::Relaxed),
+            )
+        }
+    }
+
+    struct FocusCountingDesktop {
+        windows: Vec<crate::tiling::Observed>,
+        focused: Arc<Mutex<Option<crate::tiling::WindowId>>>,
+        reads: FocusReads,
+    }
+
+    impl FocusCountingDesktop {
+        fn owner(id: crate::tiling::WindowId) -> crate::tiling::FocusOwner {
+            crate::tiling::FocusOwner {
+                app: 100 + id as i32,
+                window: Some(id),
+            }
+        }
+    }
+
+    impl crate::tiling::Desktop for FocusCountingDesktop {
+        fn windows(&mut self) -> Result<Vec<crate::tiling::Observed>, String> {
+            Ok(self.windows.clone())
+        }
+
+        fn apply(&mut self, _: &[crate::tiling::Move]) {}
+
+        fn focused(&self) -> Result<crate::tiling::WindowId, String> {
+            use std::sync::atomic::Ordering;
+            self.reads.focused.fetch_add(1, Ordering::Relaxed);
+            self.focused
+                .lock()
+                .unwrap()
+                .ok_or_else(|| "No eligible focused window.".into())
+        }
+
+        fn focused_window_app(&self) -> Option<crate::tiling::FocusedWindowApp> {
+            use std::sync::atomic::Ordering;
+            self.reads.focused_app.fetch_add(1, Ordering::Relaxed);
+            let id = (*self.focused.lock().unwrap())?;
+            let window = self.windows.iter().find(|window| window.id == id)?;
+            Some(crate::tiling::FocusedWindowApp {
+                window: Some(id),
+                name: Some(window.app_name.clone()),
+                bundle_id: window.bundle_id.clone(),
+                app_ids: Vec::new(),
+            })
+        }
+
+        fn focus_owner(&self) -> Option<crate::tiling::FocusOwner> {
+            use std::sync::atomic::Ordering;
+            self.reads.focus_owner.fetch_add(1, Ordering::Relaxed);
+            (*self.focused.lock().unwrap()).map(Self::owner)
+        }
+
+        fn focus_owner_of(&self, id: crate::tiling::WindowId) -> Option<crate::tiling::FocusOwner> {
+            Some(Self::owner(id))
+        }
+
+        fn focus(&self, id: crate::tiling::WindowId) -> Result<(), String> {
+            *self.focused.lock().unwrap() = Some(id);
+            Ok(())
+        }
+    }
+
+    fn focus_counting_manager(
+        requested: bool,
+    ) -> (
+        Manager,
+        Arc<Mutex<Option<crate::tiling::WindowId>>>,
+        FocusReads,
+    ) {
+        let focused = Arc::new(Mutex::new(Some(1)));
+        let reads = FocusReads::default();
+        let manager = Manager::with_config(
+            || Observation {
+                supported: true,
+                permission: true,
+                focused: None,
+                displays: isolated_displays(),
+            },
+            || Ok(desks::Config::legacy()),
+            Box::new(FocusCountingDesktop {
+                windows: vec![
+                    observed_win(1, "com.example.Alpha", "Alpha", 0, 20, 500, 760),
+                    observed_win(2, "com.example.Beta", "Beta", 500, 20, 500, 760),
+                ],
+                focused: focused.clone(),
+                reads: reads.clone(),
+            }),
+        );
+        manager.update(|state| {
+            state.requested = requested;
+            true
+        });
+        (manager, focused, reads)
+    }
+
+    fn focus_seen_by(manager: &Manager) -> [Option<crate::tiling::WindowId>; 3] {
+        let hook = match manager.hook_focus() {
+            hooks::Sample::Focused(focus) => focus.window,
+            _ => None,
+        };
+        let state = manager.state.lock().unwrap();
+        [
+            state.desks.focus().1,
+            state.focused_window_app.as_ref().and_then(|app| app.window),
+            hook,
+        ]
+    }
+
+    #[test]
+    fn an_active_tick_reads_the_focus_once() {
+        let (manager, focused, reads) = focus_counting_manager(true);
+        let mut config = crate::tiling::TilingConfig::default();
+        let mut tick = || {
+            manager.tick(true, &mut config, || {
+                Ok(crate::tiling::TilingConfig::default())
+            })
+        };
+        tick();
+        reads.take();
+
+        let sample = tick();
+
+        assert_eq!(reads.take(), (1, 0, 0));
+        assert!(
+            matches!(&sample, hooks::Sample::Focused(focus) if focus.window == Some(1) && focus.app == "Alpha"),
+        );
+        assert_eq!(focus_seen_by(&manager), [Some(1); 3]);
+
+        *focused.lock().unwrap() = Some(2);
+        reads.take();
+        let sample = tick();
+
+        assert_eq!(reads.take(), (1, 0, 1));
+        assert!(
+            matches!(&sample, hooks::Sample::Focused(focus) if focus.window == Some(2) && focus.app == "Beta"),
+        );
+        let state = manager.state.lock().unwrap();
+        assert_eq!(state.desks.focus().1, Some(2));
+        assert_eq!(
+            state
+                .focused_window_app
+                .as_ref()
+                .and_then(|app| app.name.as_deref()),
+            Some("Beta")
+        );
+    }
+
+    #[test]
+    fn a_tick_with_no_focused_window_still_reads_the_focused_app() {
+        let (manager, focused, reads) = focus_counting_manager(true);
+        let mut config = crate::tiling::TilingConfig::default();
+        let mut tick = || {
+            manager.tick(true, &mut config, || {
+                Ok(crate::tiling::TilingConfig::default())
+            })
+        };
+        tick();
+        *focused.lock().unwrap() = None;
+        reads.take();
+
+        tick();
+
+        assert_eq!(reads.take(), (1, 1, 1));
+        assert!(manager.state.lock().unwrap().focused_window_app.is_none());
+    }
+
+    #[test]
+    fn a_tick_that_leaves_windows_alone_reads_the_focused_app_from_the_desktop() {
+        let (manager, _, reads) = focus_counting_manager(false);
+        let mut config = crate::tiling::TilingConfig::default();
+
+        manager.tick(true, &mut config, || {
+            Ok(crate::tiling::TilingConfig::default())
+        });
+
+        let (_, focused_app, _) = reads.take();
+        assert_eq!(focused_app, 1);
+        assert_eq!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .focused_window_app
+                .as_ref()
+                .and_then(|app| app.window),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn a_tick_that_reads_no_focus_does_not_reuse_the_focus_of_an_earlier_tick() {
+        let (manager, focused, _) = focus_counting_manager(true);
+        let mut config = crate::tiling::TilingConfig::default();
+        let mut tick = || {
+            manager.tick(true, &mut config, || {
+                Ok(crate::tiling::TilingConfig::default())
+            })
+        };
+        tick();
+        assert_eq!(focus_seen_by(&manager), [Some(1); 3]);
+        *focused.lock().unwrap() = Some(2);
+        manager.update(|state| {
+            state.requested = false;
+            true
+        });
+
+        tick();
+
+        assert_eq!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .focused_window_app
+                .as_ref()
+                .and_then(|app| app.window),
+            Some(2)
+        );
     }
 
     #[test]

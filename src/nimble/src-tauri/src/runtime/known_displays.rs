@@ -17,6 +17,39 @@ pub struct KnownDisplay {
     pub name: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DisplaySettings {
+    pub known: Vec<KnownDisplay>,
+    pub workspace_displays: Option<Value>,
+}
+
+impl DisplaySettings {
+    pub fn read(store: &ConfigStore) -> Self {
+        let settings = store.reread_namespace(SETTINGS).ok().flatten();
+        Self {
+            known: sorted(names_in(settings.as_ref())),
+            workspace_displays: settings
+                .as_ref()
+                .and_then(|settings| settings.get(crate::manager::DESK_DISPLAYS))
+                .cloned(),
+        }
+    }
+}
+
+fn sorted(names: BTreeMap<String, String>) -> Vec<KnownDisplay> {
+    let mut known: Vec<KnownDisplay> = names
+        .into_iter()
+        .map(|(id, name)| KnownDisplay { id, name })
+        .collect();
+    known.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    known
+}
+
 #[derive(Default)]
 pub struct Noted {
     folder: Option<PathBuf>,
@@ -221,18 +254,7 @@ impl Noted {
     }
 
     pub fn list(store: &ConfigStore) -> Vec<KnownDisplay> {
-        let mut known: Vec<KnownDisplay> = saved(store)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(id, name)| KnownDisplay { id, name })
-            .collect();
-        known.sort_by(|a, b| {
-            a.name
-                .to_lowercase()
-                .cmp(&b.name.to_lowercase())
-                .then_with(|| a.id.cmp(&b.id))
-        });
-        known
+        sorted(saved(store).unwrap_or_default())
     }
 }
 
@@ -326,6 +348,48 @@ mod tests {
             super::super::settings::resolve(&store, crate::manager::DESK_DISPLAYS),
             Some(json!({"Code": "Studio", "Mail": "a"}))
         );
+    }
+
+    #[test]
+    fn one_read_gives_the_known_displays_and_each_workspace_s_display() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        assert_eq!(DisplaySettings::read(&store), DisplaySettings::default());
+        let mut noted = Noted::default();
+        noted
+            .note(&store, &displays(&[("H1", "HISENSE"), ("1", "Built-in")]))
+            .unwrap();
+        super::super::settings::save(
+            &store,
+            crate::manager::DESK_DISPLAYS,
+            json!({"Code": "HISENSE"}),
+        )
+        .unwrap();
+
+        let settings = DisplaySettings::read(&store);
+
+        assert_eq!(settings.known, Noted::list(&store));
+        assert_eq!(settings.known.len(), 2);
+        assert_eq!(
+            settings.workspace_displays,
+            super::super::settings::resolve(&store, crate::manager::DESK_DISPLAYS)
+        );
+        assert_eq!(
+            settings.workspace_displays,
+            Some(json!({"Code": "HISENSE"}))
+        );
+
+        let file = dir.path().join("settings.toml");
+        let by_hand = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("HISENSE", "Lounge");
+        std::fs::write(&file, by_hand).unwrap();
+
+        let edited = DisplaySettings::read(&store);
+
+        assert_eq!(edited.known, Noted::list(&store));
+        assert!(edited.known.iter().any(|display| display.name == "Lounge"));
+        assert_eq!(edited.workspace_displays, Some(json!({"Code": "Lounge"})));
     }
 
     #[test]

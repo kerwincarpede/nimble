@@ -34,7 +34,6 @@ function displayState(
       rows: Array.from({ length: count }, (_, index) => ({
         name: index === count - 1 ? "Code" : String(index + 1),
         displayId: index < 3 ? "external" : "local",
-        focused: index === count - 1,
         showing: index === 1 || index === count - 1,
         windows: index === 2 ? 0 : 2,
       })),
@@ -542,7 +541,6 @@ describe("Workspace bar system readings", () => {
 
       const rows = state.workspaces.rows.map((row) => ({
         ...row,
-        focused: row.name === "5",
         showing: row.name === "2" || row.name === "5",
       }));
       await act(() => emit(BAR_STATE_EVENT, structuredClone({ ...state, revision: 2, workspaces: { managing: true, rows } })));
@@ -1022,14 +1020,13 @@ const openPanel: BarPanel = {
   overview: {
     displays: [
       { id: "external", name: "Studio Display", workspaces: [
-        { name: "Showing elsewhere", showing: true, windows: 2, chord: null, tiles: [] },
+        { name: "Showing elsewhere", showing: true, windows: 2, chord: null },
       ] },
       { id: "local", name: "MacBook Display", workspaces: [
-        { name: longName, showing: true, windows: 1, chord: "Alt+1",
-          tiles: [{ id: 42, app: "Terminal", x: 0.25, y: 0, width: 0.75, height: 1 }] },
-        { name: "Empty desk", showing: false, windows: 0, chord: null, tiles: [] },
+        { name: longName, showing: true, windows: 1, chord: "Alt+1" },
+        { name: "Empty desk", showing: false, windows: 0, chord: null },
         ...Array.from({ length: 12 }, (_, index) => ({
-          name: `Other Workspace ${index + 1}`, showing: false, windows: 0, chord: null, tiles: [],
+          name: `Other Workspace ${index + 1}`, showing: false, windows: 0, chord: null,
         })),
       ] },
     ],
@@ -1064,7 +1061,7 @@ describe("Workspaces overview", () => {
     const user = userEvent.setup();
     const state = displayState(12);
     let revision = state.revision;
-    const workspace = { name: "Code", showing: true, windows: 0, chord: null, tiles: [] };
+    const workspace = { name: "Code", showing: true, windows: 0, chord: null };
     const push = (layout: "tiles" | "zones") => emit(BAR_STATE_EVENT, {
       ...state, revision: ++revision,
       panel: { ...openPanel, overview: { displays: [{ id: "local", name: "MacBook Display", workspaces: [
@@ -1101,13 +1098,11 @@ describe("Workspaces overview", () => {
 
   it("offers every layout and moves between them and the cards with the arrow keys", async () => {
     const user = userEvent.setup();
-    const tile = (id: number, app: string, x: number, width: number) => ({ id, app, x, y: 0, width, height: 1 });
-    const workspace = { showing: false, windows: 3, chord: null, tiles: [], layout: "tiles" as const };
+    const workspace = { showing: false, windows: 3, chord: null, layout: "tiles" as const };
     const state = displayState(12);
     const panel: BarPanel = { ...openPanel, overview: { displays: [{ id: "local", name: "MacBook Display", workspaces: [
       { ...workspace, name: "Mail" },
-      { ...workspace, name: "Code", showing: true, layout: "scrolling",
-        tiles: [tile(3, "Terminal", 0.875, 0.125), tile(1, "Browser", 0, 0.75), tile(2, "Figma", 0.125, 0.75)] },
+      { ...workspace, name: "Code", showing: true, layout: "scrolling" },
     ] }] } };
     const calls = mockCommands({
       bar_state: () => state,
@@ -1271,6 +1266,110 @@ describe("front app widget", () => {
     expect(widget.querySelector("img")).toHaveAttribute("src", notes.icon);
     expect(widget.querySelector(".bar-front-app-name")).toHaveClass("visually-hidden");
     expect(widget).toHaveTextContent("Notes");
+  });
+
+  const shownIcon = () => screen.getByRole("group", { name: "Front app" }).querySelector("img");
+  const notesWithoutIcon = { pid: notes.pid, name: notes.name, bundleId: notes.bundleId };
+  const safariWithoutIcon = { pid: 77, name: "Safari", bundleId: "com.apple.Safari" };
+  const safari = { ...safariWithoutIcon, icon: "data:image/png;base64,BBBB" };
+
+  it("keeps the app's icon through an update that leaves it out, without asking again", async () => {
+    const state = { ...displayState(3, false, "full"), frontApp: notes };
+    const calls = mockCommands({ bar_state: () => state });
+    render(<BarWindow />);
+    await screen.findByRole("group", { name: "Front app" });
+    const drawn = shownIcon();
+    expect(drawn).toHaveAttribute("src", notes.icon);
+
+    const rows = state.workspaces.rows.map((row) => ({ ...row, windows: row.windows + 1 }));
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, frontApp: notesWithoutIcon, workspaces: { managing: true, rows } }));
+    expect(screen.getByRole("button", { name: "Workspace Code" })).toHaveAccessibleDescription("Showing on another display. 1 window");
+    expect(shownIcon()).toBe(drawn);
+    expect(drawn).toHaveAttribute("src", notes.icon);
+    expect(calls.filter(({ cmd }) => cmd === "bar_state")).toHaveLength(1);
+  });
+
+  it("replaces the icon when another app comes to the front, and keeps a plain icon for an app that has none", async () => {
+    const state = { ...displayState(3, false, "full"), frontApp: notes };
+    const calls = mockCommands({ bar_state: () => state });
+    render(<BarWindow />);
+    await screen.findByRole("group", { name: "Front app" });
+
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, frontApp: safari }));
+    expect(screen.getByRole("group", { name: "Front app" })).toHaveTextContent("Safari");
+    expect(shownIcon()).toHaveAttribute("src", safari.icon);
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3, frontApp: safariWithoutIcon }));
+    expect(shownIcon()).toHaveAttribute("src", safari.icon);
+
+    const redrawn = "data:image/png;base64,CCCC";
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 4, frontApp: { ...safari, icon: redrawn } }));
+    expect(shownIcon()).toHaveAttribute("src", redrawn);
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 5, frontApp: safariWithoutIcon }));
+    expect(shownIcon()).toHaveAttribute("src", redrawn);
+
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 6, frontApp: { ...notes, icon: null } }));
+    expect(screen.getByRole("group", { name: "Front app" })).toHaveTextContent("Notes");
+    expect(shownIcon()).not.toBeInTheDocument();
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 7, frontApp: notesWithoutIcon }));
+    expect(shownIcon()).not.toBeInTheDocument();
+    expect(calls.filter(({ cmd }) => cmd === "bar_state")).toHaveLength(1);
+  });
+
+  it("ends up with the icon when an update without it arrives before the first reply", async () => {
+    const state = { ...displayState(3, false, "full"), frontApp: notes };
+    const replies: ((reply: BarState) => void)[] = [];
+    const calls = mockCommands({ bar_state: () => new Promise<BarState>((resolve) => { replies.push(resolve); }) });
+    render(<BarWindow />);
+    await waitFor(() => expect(replies).toHaveLength(1));
+
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, frontApp: notesWithoutIcon }));
+    expect(screen.getByRole("group", { name: "Front app" })).toHaveTextContent("Notes");
+    expect(shownIcon()).not.toBeInTheDocument();
+
+    await waitFor(() => expect(replies).toHaveLength(2));
+    await act(async () => replies[0]({ ...state, frontApp: { ...notes, icon: "data:image/png;base64,OLD" } }));
+    expect(shownIcon()).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Front app" })).toHaveTextContent("Notes");
+
+    await act(async () => replies[1]({ ...state, revision: 2 }));
+    expect(shownIcon()).toHaveAttribute("src", notes.icon);
+    expect(calls.filter(({ cmd }) => cmd === "bar_state")).toHaveLength(2);
+  });
+
+  it("asks again for the icon of an app it was never sent one for", async () => {
+    const state = { ...displayState(3, false, "full"), frontApp: notes };
+    let current: BarState = state;
+    const calls = mockCommands({ bar_state: () => current });
+    render(<BarWindow />);
+    await screen.findByRole("group", { name: "Front app" });
+    expect(shownIcon()).toHaveAttribute("src", notes.icon);
+
+    current = { ...state, revision: 2, frontApp: safari };
+    await act(() => emit(BAR_STATE_EVENT, { ...current, frontApp: safariWithoutIcon }));
+    expect(screen.getByRole("group", { name: "Front app" })).toHaveTextContent("Safari");
+    await waitFor(() => expect(shownIcon()).toHaveAttribute("src", safari.icon));
+    expect(calls.filter(({ cmd }) => cmd === "bar_state")).toHaveLength(2);
+
+    await act(() => emit(BAR_STATE_EVENT, { ...current, revision: 3, frontApp: safariWithoutIcon }));
+    expect(shownIcon()).toHaveAttribute("src", safari.icon);
+    expect(calls.filter(({ cmd }) => cmd === "bar_state")).toHaveLength(2);
+  });
+
+  it("keeps a newer app when an older reply names another one", async () => {
+    const state = { ...displayState(3, false, "full"), frontApp: notes };
+    const replies: ((reply: BarState) => void)[] = [];
+    mockCommands({ bar_state: () => new Promise<BarState>((resolve) => { replies.push(resolve); }) });
+    render(<BarWindow />);
+    await waitFor(() => expect(replies).toHaveLength(1));
+
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3, frontApp: safariWithoutIcon }));
+    await act(async () => replies[0](state));
+    expect(screen.getByRole("group", { name: "Front app" })).toHaveTextContent("Safari");
+    expect(shownIcon()).not.toBeInTheDocument();
+
+    await waitFor(() => expect(replies).toHaveLength(2));
+    await act(async () => replies[1]({ ...state, revision: 3, frontApp: safari }));
+    expect(shownIcon()).toHaveAttribute("src", safari.icon);
   });
 
   it("is left out until an app is in front", async () => {

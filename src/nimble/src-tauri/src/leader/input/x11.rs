@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1914,8 +1915,17 @@ fn run(driver: &Driver) -> Result<()> {
             if hyper_changed {
                 (driver.notify)();
             }
+        } else {
+            drop(rules);
         }
-        std::thread::sleep(Duration::from_millis(5));
+        if let Some(event) = keyboard.connection.poll_for_event_with_sequence()? {
+            queue.pending.push_back(event);
+        } else {
+            super::wait_readable(
+                keyboard.connection.stream().as_raw_fd(),
+                Duration::from_millis(5),
+            );
+        }
     }
 }
 

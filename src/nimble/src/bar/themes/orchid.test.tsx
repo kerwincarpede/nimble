@@ -31,7 +31,7 @@ function orchid(side: BarShape["side"], notch = 0): BarState {
     workspaces: {
       managing: true,
       rows: Array.from({ length: 4 }, (_, index) => ({
-        name: String(index + 1), displayId: "local", focused: index === 1, showing: index === 1, windows: 1,
+        name: String(index + 1), displayId: "local", showing: index === 1, windows: 1,
       })),
     },
   };

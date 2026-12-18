@@ -64,7 +64,7 @@ export interface IslandOutline {
 const K = 1 - ARC;
 const OPENS_BY = 160;
 
-export function islandPath(row: IslandRow, body: IslandBody, corners: IslandCorners, local = false): IslandOutline {
+export function islandPath(row: IslandRow, body: IslandBody, corners: IslandCorners, local = false, seenFrom?: readonly [number, number]): IslandOutline {
   const t = row.thickness;
   const f = row.flare;
   const depth = Math.max(0, body.depth);
@@ -95,7 +95,10 @@ export function islandPath(row: IslandRow, body: IslandBody, corners: IslandCorn
   const [x1, y1] = map(right + f, bottom);
   const box = { x: Math.min(x0, x1), y: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) };
   const origin = local ? [box.x, box.y] : [0, 0];
-  const at = (u: number, v: number) => map(u, v).map((value, axis) => +(value - origin[axis]).toFixed(2)).join(" ");
+  const at = (u: number, v: number) => map(u, v).map((value, axis) => {
+    const point = +(value - origin[axis]).toFixed(2);
+    return seenFrom ? +(point - seenFrom[axis]).toFixed(2) : point;
+  }).join(" ");
   const parts: string[] = [];
   const move = (u: number, v: number) => parts.push(`M${at(u, v)}`);
   const line = (u: number, v: number) => parts.push(`L${at(u, v)}`);

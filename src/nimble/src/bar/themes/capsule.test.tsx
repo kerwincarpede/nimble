@@ -41,7 +41,7 @@ function capsule(side: Side, notch = 0, rows = 5): BarState {
     workspaces: {
       managing: true,
       rows: Array.from({ length: rows }, (_, index) => ({
-        name: String(index + 1), displayId: index === 3 ? "other" : "local", focused: index === 0, showing: index === 0 || index === 3, windows: index < 3 ? 2 : 0,
+        name: String(index + 1), displayId: index === 3 ? "other" : "local", showing: index === 0 || index === 3, windows: index < 3 ? 2 : 0,
       })),
     },
   };

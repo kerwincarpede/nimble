@@ -52,7 +52,7 @@ function themed(skin: ThemeId, side: BarShape["side"], rows = 4, managing = true
     workspaces: {
       managing,
       rows: Array.from({ length: rows }, (_, index) => ({
-        name: String(index + 1), displayId: "local", focused: index === 0, showing: index === 0, windows: index < 2 ? 2 : 0,
+        name: String(index + 1), displayId: "local", showing: index === 0, windows: index < 2 ? 2 : 0,
       })),
     },
   };

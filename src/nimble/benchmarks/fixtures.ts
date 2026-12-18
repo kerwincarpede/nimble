@@ -69,7 +69,6 @@ export function barState(revision = 1, focused = 0): BarState {
         return {
           name,
           displayId,
-          focused: index === focused,
           showing: here ? index === focused : index === 4,
           windows: here ? (index === focused ? 100 : 0) : members,
         };

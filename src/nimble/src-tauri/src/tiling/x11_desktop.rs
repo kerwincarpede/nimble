@@ -326,9 +326,52 @@ impl Connected {
     }
 
     pub(super) fn extents(&self, window: u32) -> [i32; 4] {
-        <[u32; 4]>::try_from(self.values(window, self.atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL))
-            .map(|values| values.map(|value| value.min(4096) as i32))
-            .unwrap_or_default()
+        extents_from(self.values(window, self.atoms._NET_FRAME_EXTENTS, AtomEnum::CARDINAL))
+    }
+
+    fn frames(&self, windows: &[u32]) -> Vec<Option<Rect>> {
+        let pending: Vec<_> = windows
+            .iter()
+            .map(|&window| {
+                (
+                    self.conn
+                        .get_property(
+                            false,
+                            window,
+                            self.atoms._NET_FRAME_EXTENTS,
+                            AtomEnum::CARDINAL,
+                            0,
+                            65_536,
+                        )
+                        .ok(),
+                    self.conn.get_geometry(window).ok(),
+                    self.conn
+                        .translate_coordinates(window, self.root, 0, 0)
+                        .ok(),
+                )
+            })
+            .collect();
+        pending
+            .into_iter()
+            .map(|(extents, geometry, position)| {
+                let extents: Vec<u32> = extents
+                    .and_then(|cookie| cookie.reply().ok())
+                    .map(|reply| reply.value32().into_iter().flatten().collect())
+                    .unwrap_or_default();
+                let geometry = geometry.and_then(|cookie| cookie.reply().ok());
+                let position = position.and_then(|cookie| cookie.reply().ok());
+                let (geometry, position) = (geometry?, position?);
+                Some(x11::outer_frame(
+                    Rect {
+                        x: i32::from(position.dst_x),
+                        y: i32::from(position.dst_y),
+                        width: i32::from(geometry.width),
+                        height: i32::from(geometry.height),
+                    },
+                    extents_from(extents),
+                ))
+            })
+            .collect()
     }
 
     /// The outer frame, decorations included. A minimised window keeps the
@@ -576,6 +619,12 @@ impl Connected {
 
 fn error(error: impl std::fmt::Display) -> String {
     format!("The X11 window manager did not take the request. {error}")
+}
+
+fn extents_from(values: Vec<u32>) -> [i32; 4] {
+    <[u32; 4]>::try_from(values)
+        .map(|values| values.map(|value| value.min(4096) as i32))
+        .unwrap_or_default()
 }
 
 fn process_start(pid: u32) -> Option<(u64, u64)> {
@@ -827,11 +876,14 @@ impl Desktop for X11Desktop {
         self.requested.retain(|id, _| live.contains(id));
         self.requested_frames.retain(|id, _| live.contains(id));
         let x = self.x()?;
+        let listed: Vec<u32> = windows.iter().map(|(window, _, _)| *window).collect();
+        let frames = x.frames(&listed);
         Ok(windows
             .into_iter()
-            .filter_map(|(window, known, fixed_size)| {
+            .zip(frames)
+            .filter_map(|((window, known, fixed_size), frame)| {
                 let id = WindowId::from(window);
-                let frame = self.reported(id, x.frame(window)?);
+                let frame = self.reported(id, frame?);
                 Some(Self::observed(id, &known, fixed_size, frame))
             })
             .collect())
@@ -1191,14 +1243,19 @@ fn display_topology(x: &Connected) -> Result<Topology, String> {
         .map_err(error)?
         .reply()
         .map_err(error)?;
+    let pending = resources
+        .crtcs
+        .into_iter()
+        .map(|crtc| {
+            x.conn
+                .randr_get_crtc_info(crtc, CURRENT_TIME)
+                .map(|info| (crtc, info))
+                .map_err(error)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let mut topology = Vec::new();
-    for crtc in resources.crtcs {
-        let info = x
-            .conn
-            .randr_get_crtc_info(crtc, CURRENT_TIME)
-            .map_err(error)?
-            .reply()
-            .map_err(error)?;
+    for (crtc, info) in pending {
+        let info = info.reply().map_err(error)?;
         if info.mode == 0 || info.outputs.is_empty() {
             continue;
         }

@@ -16,13 +16,33 @@ pub(in crate::bar) use macos::{current_front_app, is_running};
 #[cfg(target_os = "windows")]
 pub(in crate::bar) use windows::{current_front_app, executable, is_running};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct FrontApp {
     pub pid: i32,
     pub name: String,
     pub bundle_id: Option<String>,
     pub icon: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ShownFrontApp {
+    pub pid: i32,
+    pub name: String,
+    pub bundle_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Option<String>>,
+}
+
+impl FrontApp {
+    pub(super) fn shown(&self, with_icon: bool) -> ShownFrontApp {
+        ShownFrontApp {
+            pid: self.pid,
+            name: self.name.clone(),
+            bundle_id: self.bundle_id.clone(),
+            icon: with_icon.then(|| self.icon.clone()),
+        }
+    }
 }
 
 /// The app the bar shows once `current` is in front. While Nimble's own
@@ -55,6 +75,29 @@ mod tests {
             bundle_id: None,
             icon: None,
         }
+    }
+
+    #[test]
+    fn an_app_is_sent_with_its_icon_or_without_the_field() {
+        let mut zed = app(7, "Zed");
+        zed.icon = Some("data:image/png;base64,AAA".into());
+        assert_eq!(
+            serde_json::to_value(zed.shown(true)).unwrap(),
+            serde_json::json!({
+                "pid": 7,
+                "name": "Zed",
+                "bundleId": null,
+                "icon": "data:image/png;base64,AAA",
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(zed.shown(false)).unwrap(),
+            serde_json::json!({ "pid": 7, "name": "Zed", "bundleId": null })
+        );
+        assert_eq!(
+            serde_json::to_value(app(9, "Notes").shown(true)).unwrap(),
+            serde_json::json!({ "pid": 9, "name": "Notes", "bundleId": null, "icon": null })
+        );
     }
 
     #[test]

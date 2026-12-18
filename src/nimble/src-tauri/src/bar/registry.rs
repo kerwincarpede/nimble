@@ -131,10 +131,7 @@ pub(super) fn emit_snapshot(app: &AppHandle, label: &str) {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         registry.revision += 1;
-        registry
-            .panels
-            .get(label)
-            .map(|panel| registry.snapshot(label, &panel.display))
+        registry.update_for(label)
     };
     if let Some(snapshot) = snapshot {
         let _ = app.emit_to(label, STATE_CHANGED, snapshot);
@@ -252,9 +249,7 @@ pub(super) fn remove_panel(app: &AppHandle, label: &str) -> bool {
         .registry
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
-        .panels
-        .remove(label)
-        .is_some()
+        .forget_panel(label)
 }
 
 pub(super) fn prepare<R: Runtime>(app: &AppHandle<R>) {
@@ -448,6 +443,7 @@ pub(super) struct Registry {
     pub(super) panels: BTreeMap<String, PanelState>,
     pub(super) details: Panels,
     pub(super) followed: BTreeMap<&'static str, BTreeSet<String>>,
+    pub(super) icon_sent: BTreeSet<String>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -543,6 +539,30 @@ impl Registry {
     }
 
     pub(super) fn snapshot(&self, label: &str, display: &Display) -> Snapshot {
+        self.snapshot_of(label, display, true)
+    }
+
+    fn update_for(&mut self, label: &str) -> Option<Snapshot> {
+        let display = &self.panels.get(label)?.display;
+        let with_icon = !self.icon_sent.contains(label);
+        let snapshot = self.snapshot_of(label, display, with_icon);
+        if with_icon && snapshot.front_app.is_some() {
+            self.icon_sent.insert(label.to_owned());
+        }
+        Some(snapshot)
+    }
+
+    fn updates_for(&mut self, labels: Vec<String>) -> Vec<(String, Snapshot)> {
+        labels
+            .into_iter()
+            .filter_map(|label| {
+                let snapshot = self.update_for(&label)?;
+                Some((label, snapshot))
+            })
+            .collect()
+    }
+
+    fn snapshot_of(&self, label: &str, display: &Display, with_icon: bool) -> Snapshot {
         Snapshot {
             revision: self.revision,
             platform: crate::runtime::action::Platform::current(),
@@ -555,9 +575,11 @@ impl Registry {
                     Vec::new()
                 },
             },
-            front_app: shows_front_app(display)
-                .then(|| self.front_app.clone())
-                .flatten(),
+            front_app: self
+                .front_app
+                .as_ref()
+                .filter(|_| shows_front_app(display))
+                .map(|app| app.shown(with_icon)),
             panel: self.details.get(label).cloned(),
             bench: shows_bench_progress(display)
                 .then(|| self.bench.clone())
@@ -638,11 +660,13 @@ impl Registry {
         }
         self.bench = Some(next);
         self.revision += 1;
-        self.panels
+        let labels = self
+            .panels
             .iter()
             .filter(|(_, panel)| panel.shown && shows_bench_progress(&panel.display))
-            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
-            .collect()
+            .map(|(label, _)| label.clone())
+            .collect();
+        self.updates_for(labels)
     }
 
     pub(super) fn set_front_app(
@@ -654,11 +678,14 @@ impl Registry {
         }
         self.front_app = next;
         self.revision += 1;
-        self.panels
+        self.icon_sent.clear();
+        let labels = self
+            .panels
             .iter()
             .filter(|(_, panel)| panel.shown && shows_front_app(&panel.display))
-            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
-            .collect()
+            .map(|(label, _)| label.clone())
+            .collect();
+        self.updates_for(labels)
     }
 
     pub(super) fn set_workspaces(
@@ -672,7 +699,7 @@ impl Registry {
         let previous = std::mem::replace(&mut self.workspaces, workspaces);
         self.revision += 1;
         let managing_changed = previous.managing != self.workspaces.managing;
-        let snapshots = self
+        let labels = self
             .panels
             .iter()
             .filter(|(label, panel)| {
@@ -687,19 +714,16 @@ impl Registry {
                     return true;
                 }
                 shows_ws
-                    && super::rows_for_display(
+                    && !super::draws_the_same_rows(
                         &previous.rows,
-                        &panel.display.id,
-                        panel.display.primary,
-                    ) != super::rows_for_display(
                         &self.workspaces.rows,
                         &panel.display.id,
                         panel.display.primary,
                     )
             })
-            .map(|(label, panel)| (label.clone(), self.snapshot(label, &panel.display)))
+            .map(|(label, _)| label.clone())
             .collect();
-        Some((tabs_changed, snapshots))
+        Some((tabs_changed, self.updates_for(labels)))
     }
 
     /// The bar that takes the keyboard: the one on the `wanted` display,
@@ -724,9 +748,14 @@ impl Registry {
             })
     }
 
+    fn forget_panel(&mut self, label: &str) -> bool {
+        self.icon_sent.remove(label);
+        self.panels.remove(label).is_some()
+    }
+
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub(super) fn remove_bar(&mut self, label: &str) -> bool {
-        self.panels.remove(label);
+        self.forget_panel(label);
         self.details.close(label)
     }
 
@@ -1811,7 +1840,7 @@ mod tests {
         assert_eq!(app_events.len(), 1);
         assert_eq!(app_events[0].0, "bar-a");
         assert_eq!(app_events[0].1.revision, 1);
-        assert_eq!(app_events[0].1.front_app, Some(app.clone()));
+        assert_eq!(app_events[0].1.front_app, Some(app.shown(true)));
         assert_eq!(
             registry
                 .snapshot("bar-a-tab", &registry.panels["bar-a-tab"].display)
@@ -1863,6 +1892,152 @@ mod tests {
         let labels: Vec<&str> = second_events.iter().map(|(l, _)| l.as_str()).collect();
         assert_eq!(labels, vec!["bar-a-tab"]);
         assert_eq!(second_events[0].1.revision, 3);
+    }
+
+    fn two_displays_with_a_workspace_each() -> (Registry, Workspaces) {
+        let workspaces = Workspaces {
+            managing: true,
+            rows: ["a", "b"]
+                .into_iter()
+                .map(|display| crate::bar::Workspace {
+                    name: display.to_uppercase(),
+                    display_id: Some(display.into()),
+                    focused: display == "a",
+                    showing: true,
+                    windows: 1,
+                })
+                .collect(),
+        };
+        let mut registry = Registry {
+            panels: BTreeMap::from([panel("a", true, 32), panel("b", true, 32)]),
+            ..Registry::default()
+        };
+        registry.set_workspaces(workspaces.clone());
+        (registry, workspaces)
+    }
+
+    #[test]
+    fn focus_moving_to_another_display_redraws_no_bar_and_still_names_the_display_in_use() {
+        let (mut registry, mut workspaces) = two_displays_with_a_workspace_each();
+        let in_use = |registry: &Registry| {
+            registry
+                .bar_presets()
+                .into_iter()
+                .map(|bar| bar.in_use)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(in_use(&registry), [true, false]);
+
+        workspaces.rows[0].focused = false;
+        workspaces.rows[1].focused = true;
+        let (_, redrawn) = registry.set_workspaces(workspaces.clone()).unwrap();
+        assert!(redrawn.is_empty());
+        assert_eq!(in_use(&registry), [false, true]);
+        assert!(registry.set_workspaces(workspaces.clone()).is_none());
+
+        workspaces.rows[1].windows = 2;
+        let (_, redrawn) = registry.set_workspaces(workspaces.clone()).unwrap();
+        let labels: Vec<&str> = redrawn.iter().map(|(label, _)| label.as_str()).collect();
+        assert_eq!(labels, ["bar-b"]);
+        assert_eq!(redrawn[0].1.workspaces.rows[0].workspace.windows, 2);
+
+        workspaces.rows[0].focused = true;
+        workspaces.rows[1].focused = false;
+        workspaces.rows[0].showing = false;
+        let (_, redrawn) = registry.set_workspaces(workspaces).unwrap();
+        let labels: Vec<&str> = redrawn.iter().map(|(label, _)| label.as_str()).collect();
+        assert_eq!(labels, ["bar-a"]);
+        assert_eq!(in_use(&registry), [true, false]);
+    }
+
+    #[test]
+    fn the_front_app_s_icon_goes_out_once_per_bar_and_not_with_each_later_update() {
+        const ICON: &str = "data:image/png;base64,AAA";
+        let (mut registry, mut workspaces) = two_displays_with_a_workspace_each();
+        registry.panels.extend([panel("hidden", false, 32)]);
+        let sent = |updates: &[(String, Snapshot)]| {
+            updates
+                .iter()
+                .map(|(label, snapshot)| {
+                    let json = serde_json::to_value(snapshot).unwrap();
+                    (label.clone(), json["frontApp"].clone())
+                })
+                .collect::<Vec<_>>()
+        };
+        let zed = |icon: Option<&str>| front_app::FrontApp {
+            pid: 42,
+            name: "Zed".into(),
+            bundle_id: Some("dev.zed.Zed".into()),
+            icon: icon.map(Into::into),
+        };
+        let with_icon = serde_json::json!({
+            "pid": 42, "name": "Zed", "bundleId": "dev.zed.Zed", "icon": ICON,
+        });
+        let without_icon =
+            serde_json::json!({ "pid": 42, "name": "Zed", "bundleId": "dev.zed.Zed" });
+
+        let changed = registry.set_front_app(Some(zed(Some(ICON))));
+        assert_eq!(
+            sent(&changed),
+            [
+                ("bar-a".to_owned(), with_icon.clone()),
+                ("bar-b".to_owned(), with_icon.clone())
+            ]
+        );
+
+        workspaces.rows[0].windows = 2;
+        workspaces.rows[1].windows = 3;
+        let (_, switched) = registry.set_workspaces(workspaces).unwrap();
+        assert_eq!(
+            sent(&switched),
+            [
+                ("bar-a".to_owned(), without_icon.clone()),
+                ("bar-b".to_owned(), without_icon.clone())
+            ]
+        );
+        let later = registry.update_for("bar-a").unwrap();
+        assert_eq!(sent(&[("bar-a".to_owned(), later)])[0].1, without_icon);
+
+        let asked = registry.snapshot("bar-a", &registry.panels["bar-a"].display);
+        assert_eq!(sent(&[("bar-a".to_owned(), asked)])[0].1, with_icon);
+
+        registry.panels.get_mut("bar-hidden").unwrap().shown = true;
+        let returned = registry.update_for("bar-hidden").unwrap();
+        assert_eq!(sent(&[("bar-hidden".to_owned(), returned)])[0].1, with_icon);
+        let again = registry.update_for("bar-hidden").unwrap();
+        assert_eq!(sent(&[("bar-hidden".to_owned(), again)])[0].1, without_icon);
+
+        assert!(registry.forget_panel("bar-b"));
+        registry.panels.extend([panel("b", true, 32)]);
+        let recreated = registry.update_for("bar-b").unwrap();
+        assert_eq!(sent(&[("bar-b".to_owned(), recreated)])[0].1, with_icon);
+
+        let redrawn = registry.set_front_app(Some(zed(Some("data:image/png;base64,BBB"))));
+        assert_eq!(redrawn.len(), 3);
+        for (_, app) in sent(&redrawn) {
+            assert_eq!(app["pid"], 42);
+            assert_eq!(app["icon"], "data:image/png;base64,BBB");
+        }
+        assert!(
+            registry
+                .set_front_app(Some(zed(Some("data:image/png;base64,BBB"))))
+                .is_empty()
+        );
+
+        let plain = registry.set_front_app(Some(zed(None)));
+        assert_eq!(plain.len(), 3);
+        for (_, app) in sent(&plain) {
+            assert_eq!(app["icon"], serde_json::Value::Null);
+            assert!(app.as_object().unwrap().contains_key("icon"));
+        }
+        let later = registry.update_for("bar-a").unwrap();
+        assert_eq!(sent(&[("bar-a".to_owned(), later)])[0].1, without_icon);
+
+        assert_eq!(
+            sent(&registry.set_front_app(None))[0].1,
+            serde_json::Value::Null
+        );
+        assert!(registry.update_for("bar-missing").is_none());
     }
 
     #[test]

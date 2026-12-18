@@ -83,9 +83,9 @@ let moving = false;
 const finishedOpening = { pending: false, playState: "finished" } as Animation;
 const running = { pending: false, playState: "running" } as Animation;
 
-function Bar({ theme }: { theme: string }) {
+function Bar({ theme, enabled }: { theme: string; enabled?: boolean }) {
   const root = useRef<HTMLElement>(null);
-  useGlass(root, theme, "black", "capsules");
+  useGlass(root, theme, "black", "capsules", undefined, enabled);
   return (
     <main ref={(element) => {
       root.current = element;
@@ -124,6 +124,35 @@ it("reports at most once a frame, only on change, follows a scripted move and cl
   rerender(<Bar theme="black" />);
   const all = reports();
   expect(all[all.length - 1]).toEqual([]);
+});
+
+it("measures nothing and watches nothing while native glass is off, and starts when it comes on", async () => {
+  const calls = mockCommands({ bar_glass_update: () => null });
+  const observed = vi.spyOn(MutationObserver.prototype, "observe");
+  const listened = vi.spyOn(HTMLElement.prototype, "addEventListener");
+  const measured = vi.spyOn(window, "getComputedStyle");
+  const { rerender, container } = render(<Bar theme="glass" enabled={false} />);
+  const main = container.querySelector("main")!;
+  const watched = () => observed.mock.contexts.length;
+  const heard = () => listened.mock.contexts.filter((target) => target === main).length;
+  act(() => { main.dispatchEvent(new Event(MOTION_EVENT)); });
+  act(() => { main.querySelector(".bar-cap")!.dispatchEvent(new Event("transitionrun", { bubbles: true })); });
+  await flush();
+  expect(frames).toHaveLength(0);
+  expect(watched()).toBe(0);
+  expect(heard()).toBe(0);
+  expect(measured).not.toHaveBeenCalled();
+  expect(calls.filter(({ cmd }) => cmd === "bar_glass_update")).toEqual([]);
+
+  rerender(<Bar theme="glass" enabled />);
+  await flush();
+  expect(watched()).toBe(1);
+  expect(heard()).toBe(3);
+  expect(calls.filter(({ cmd }) => cmd === "bar_glass_update")).toHaveLength(1);
+
+  rerender(<Bar theme="glass" enabled={false} />);
+  const updates = calls.filter(({ cmd }) => cmd === "bar_glass_update").map(({ payload }) => (payload as { rects: GlassRect[] }).rects);
+  expect(updates[updates.length - 1]).toEqual([]);
 });
 
 it("ignores interior slot animations, skips target requery on style-only mutations, and compares all rect fields", async () => {
@@ -220,7 +249,7 @@ it("reports a Card bar's surface to the native glass", async () => {
     revision: 1,
     frontApp: null,
     panel: null,
-    workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", focused: true, showing: true, windows: 1 }] },
+    workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", showing: true, windows: 1 }] },
     display: {
       id: "local", notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: "capsules", narrow: false,
       widgets: [{ id: "workspaces", enabled: true }],
@@ -234,6 +263,45 @@ it("reports a Card bar's surface to the native glass", async () => {
   expect(await reported(calls)).toEqual([{ x: 8, y: 8, width: 1496, height: 36, radius: 0, topRadius: 0, alpha: 1 }]);
 });
 
+const monolith: BarState = {
+  revision: 1,
+  frontApp: null,
+  panel: null,
+  workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", showing: true, windows: 1 }] },
+  display: {
+    id: "local", notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: "capsules", narrow: false,
+    widgets: [{ id: "workspaces", enabled: true }, { id: "clock", enabled: true }],
+    preset: { ...storedPreset({ ...DEFAULT_PRESET, theme: "glass" }), skin: "monolith" },
+    shape: { side: "top", length: "floating", thickness: 30, margin: 4, radius: 9, align: "centre", finish: "plain", start: [], centre: ["workspaces"], end: ["clock"] },
+  },
+};
+
+it.each(["linux", "windows"] as const)("reports no glass on %s, where there is none to place", async (platform) => {
+  mockWindows("bar-local");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.matches(".bar-preset-zone > .bar-cap") ? new DOMRect(1300, 4, 120, 30) : new DOMRect(0, 0, 0, 0);
+  });
+  const calls = mockCommands({ bar_state: () => ({ ...monolith, platform }), bar_glass_update: () => null });
+  render(<BarWindow />);
+  const workspace = await screen.findByRole("button", { name: "Workspace Code" });
+  await flush();
+  act(() => { workspace.closest(".bar-cap")!.dispatchEvent(new Event("transitionrun", { bubbles: true })); });
+  await flush();
+  await flush();
+  expect(calls.filter(({ cmd }) => cmd === "bar_glass_update")).toEqual([]);
+});
+
+it("reports a Monolith bar's glass on macOS", async () => {
+  mockWindows("bar-local");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.matches(".bar-preset-zone > .bar-cap") ? new DOMRect(1300, 4, 120, 30) : new DOMRect(0, 0, 0, 0);
+  });
+  const calls = mockCommands({ bar_state: () => ({ ...monolith, platform: "macos" as const }), bar_glass_update: () => null });
+  render(<BarWindow />);
+  await screen.findByRole("button", { name: "Workspace Code" });
+  expect((await reported(calls)).map(({ x, width }) => [x, width])).toContainEqual([1300, 120]);
+});
+
 it("gives a Monolith bar's capsules their own native glass and leaves the row between them clear", async () => {
   mockWindows("bar-local");
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
@@ -241,18 +309,6 @@ it("gives a Monolith bar's capsules their own native glass and leaves the row be
     if (this.matches(".bar-preset-workspaces")) return new DOMRect(680, 0, 150, 34);
     return this.matches(".bar-preset-zone > .bar-cap") ? new DOMRect(1300, 4, 120, 30) : new DOMRect(0, 0, 0, 0);
   });
-  const monolith: BarState = {
-    revision: 1,
-    frontApp: null,
-    panel: null,
-    workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", focused: true, showing: true, windows: 1 }] },
-    display: {
-      id: "local", notchWidth: 0, notchHeight: 0, notchOffset: 0, layout: "capsules", narrow: false,
-      widgets: [{ id: "workspaces", enabled: true }, { id: "clock", enabled: true }],
-      preset: { ...storedPreset({ ...DEFAULT_PRESET, theme: "glass" }), skin: "monolith" },
-      shape: { side: "top", length: "floating", thickness: 30, margin: 4, radius: 9, align: "centre", finish: "plain", start: [], centre: ["workspaces"], end: ["clock"] },
-    },
-  };
   const calls = mockCommands({ bar_state: () => monolith, bar_glass_update: () => null });
   render(<BarWindow />);
   await screen.findByRole("button", { name: "Workspace Code" });

@@ -1,4 +1,3 @@
-import { reducedMotion } from "../app/motion";
 import { islandBody, islandPath, type IslandCorners, type IslandRow, type IslandSide } from "./notchPath";
 export const ISLAND_MS = {
   open: 240,
@@ -95,8 +94,7 @@ export function islandOf(element: Element | null | undefined): Island | null {
 const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
 const samePose = (a: Pose, b: Pose) => near(a.start, b.start) && near(a.end, b.end) && near(a.depth, b.depth) && Math.abs(a.open - b.open) < 0.01;
 
-function translation(element: HTMLElement): [number, number] {
-  const transform = getComputedStyle(element).transform;
+function translation(transform: string): [number, number] {
   const values = /^matrix(3d)?\((.*)\)$/.exec(transform ?? "")?.[2].split(",").map(Number);
   if (!values) return [0, 0];
   return values.length === 16 ? [values[12] || 0, values[13] || 0] : [values[4] || 0, values[5] || 0];
@@ -130,8 +128,9 @@ export class Island {
   private shown = false;
   private closing: { host: HTMLElement | null; done: Promise<boolean>; timer: number; finish: (done: boolean) => void } | null = null;
   private ghost: HTMLElement | null = null;
+  private ghostAt: [number, number] = [0, 0];
   private readonly motion: MediaQueryList | null;
-  private readonly settleNow = () => { if (reducedMotion()) this.jump(); };
+  private readonly settleNow = () => { if (this.motion?.matches) this.jump(); };
 
   constructor(bar: HTMLElement, parts: IslandParts, report: IslandReport = () => {}) {
     this.bar = bar;
@@ -205,8 +204,9 @@ export class Island {
       this.move(to, ISLAND_MS.resize, quint);
       return;
     }
+    const look = getComputedStyle(this.bar);
     if (opening && this.pose.depth < 0.5) {
-      const camera = px(getComputedStyle(this.bar).getPropertyValue("--bar-camera-width"));
+      const camera = px(look.getPropertyValue("--bar-camera-width"));
       const least = row.flare > 0 ? camera + 28 : 120;
       const width = Math.min(row.end - row.start, Math.max(least, (to.end - to.start) * START_WIDTH));
       const middle = (to.start + to.end) / 2;
@@ -215,8 +215,9 @@ export class Island {
     const duration = opening ? ISLAND_MS.open : ISLAND_MS.switch;
     const content = host.querySelector<HTMLElement>(".bar-panel-body");
     if (content && typeof content.getAnimations === "function") for (const running of content.getAnimations()) running.cancel();
-    if (!this.instant()) this.fadeIn(host, duration);
-    this.move(to, duration, opening ? springy : quint);
+    const speed = this.speed(look);
+    if (!this.instant()) this.fadeIn(host, duration, speed);
+    this.move(to, duration, opening ? springy : quint, speed);
   }
 
   leave(host: HTMLElement) {
@@ -243,6 +244,7 @@ export class Island {
     this.ghost = ghost;
     host.parentElement?.append(ghost);
     ghost.scrollTop = host.scrollTop;
+    this.ghostAt = [ghost.offsetLeft, ghost.offsetTop];
     this.clipGhost();
     const fade = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ISLAND_MS.fadeOut * this.speed(), fill: "forwards" });
     const remove = () => {
@@ -340,11 +342,11 @@ export class Island {
   }
 
   private instant() {
-    return reducedMotion() || typeof requestAnimationFrame !== "function";
+    return Boolean(this.motion?.matches) || typeof requestAnimationFrame !== "function";
   }
 
-  private speed() {
-    return (px(getComputedStyle(this.bar).getPropertyValue("--motion-speed")) || DEFAULT_SPEED) / DEFAULT_SPEED;
+  private speed(look = getComputedStyle(this.bar)) {
+    return (px(look.getPropertyValue("--motion-speed")) || DEFAULT_SPEED) / DEFAULT_SPEED;
   }
 
   private corners(row: IslandRow): IslandCorners {
@@ -355,7 +357,8 @@ export class Island {
     const surface = this.bar.querySelector<HTMLElement>(":scope > .bar-preset-surface");
     if (!surface) return null;
     const side = sideOf(this.bar);
-    const [dx, dy] = translation(surface);
+    const look = getComputedStyle(surface);
+    const [dx, dy] = translation(look.transform);
     const x = surface.offsetLeft + dx;
     const y = surface.offsetTop + dy;
     const width = surface.offsetWidth;
@@ -368,9 +371,10 @@ export class Island {
       end: across ? x + width : y + height,
       edge: side === "top" ? y : side === "bottom" ? y + height : side === "left" ? x : x + width,
       thickness: across ? height : width,
-      radius: notch ? 0 : px(getComputedStyle(surface).borderTopLeftRadius) || px(getComputedStyle(this.bar).getPropertyValue("--preset-radius")),
+      radius: notch ? 0 : px(look.borderTopLeftRadius) || px(getComputedStyle(this.bar).getPropertyValue("--preset-radius")),
       flare: notch ? 10 : 0,
     };
+    if (this.ghost) this.ghostAt = [this.ghost.offsetLeft, this.ghost.offsetTop];
     this.paintRow();
     return this.row;
   }
@@ -395,12 +399,11 @@ export class Island {
     return { start: middle - width / 2, end: middle + width / 2, depth: 0, open: 0 };
   }
 
-  private fadeIn(host: HTMLElement, duration: number) {
+  private fadeIn(host: HTMLElement, duration: number, speed: number) {
     const content = host.querySelector<HTMLElement>(".bar-panel-body");
     if (!content || typeof content.animate !== "function") return;
     const side = this.row?.side ?? "top";
     const shift = side === "top" ? `0 ${-RISE}px` : side === "bottom" ? `0 ${RISE}px` : side === "left" ? `${-RISE}px 0` : `${RISE}px 0`;
-    const speed = this.speed();
     content.animate([{ opacity: 0, translate: shift }, { opacity: 1, translate: "0 0" }], {
       duration: ISLAND_MS.fadeIn * speed,
       delay: duration * FADE_AT * speed,
@@ -409,10 +412,10 @@ export class Island {
     });
   }
 
-  private move(to: Pose, duration: number, ease: (x: number) => number) {
+  private move(to: Pose, duration: number, ease: (x: number) => number, speed = this.speed()) {
     this.stop();
     this.target = to;
-    const ms = duration * this.speed();
+    const ms = duration * speed;
     if (ms <= 0 || this.instant()) {
       this.pose = { ...to };
       this.draw();
@@ -500,10 +503,7 @@ export class Island {
     const ghost = this.ghost;
     const row = this.row;
     if (!ghost || !row) return;
-    const outline = islandPath(row, this.pose, this.corners(row));
-    const [dx, dy] = [ghost.offsetLeft, ghost.offsetTop];
-    const moved = outline.fill.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x: string, y: string) => `${+(Number(x) - dx).toFixed(2)} ${+(Number(y) - dy).toFixed(2)}`);
-    ghost.style.clipPath = `path("${moved}")`;
+    ghost.style.clipPath = `path("${islandPath(row, this.pose, this.corners(row), false, this.ghostAt).fill}")`;
   }
 
   private tell(poses: Pose[]) {

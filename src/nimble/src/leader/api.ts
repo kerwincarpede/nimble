@@ -14,7 +14,7 @@ export type LeaderRequest =
   | { kind: "menuSettings" }
   | { kind: "menuLook" }
   | { kind: "setMenuSettings"; settings: MenuSettings }
-  | { kind: "run"; leaderId: string; keys: string[]; revision?: string; capture?: number; late?: boolean }
+  | { kind: "run"; leaderId: string; keys: string[]; revision?: string; capture?: number; leaveMs: number }
   /** A Bench's key was pressed at this time; its run follows once the menu has left. */
   | { kind: "handOff"; leaderId: string; keys: string[]; revision?: string; at: number }
   | { kind: "open"; leaderId: string }

@@ -48,19 +48,12 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const before = useRef<{ opened: number; depth: number; waiting: boolean; bounds: Bounds } | null>(null);
   const rootScroll = useRef(0);
   const leaveTimer = useRef<number | undefined>(undefined);
-  /** Sends a pressed key's action when something else takes the menu's place first. */
-  const pending = useRef<(() => void) | null>(null);
   const pressedChoice = useRef<{ button: HTMLButtonElement; path: string[] } | null>(null);
   const focus = useCallback(() => {
     if (capture === undefined) root.current?.focus();
   }, [capture]);
 
-  const interrupt = useCallback(() => {
-    window.clearTimeout(leaveTimer.current);
-    const send = pending.current;
-    pending.current = null;
-    send?.();
-  }, []);
+  const interrupt = useCallback(() => window.clearTimeout(leaveTimer.current), []);
 
   const reset = useCallback((nextPath: string[] = []) => {
     interrupt();
@@ -114,7 +107,6 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     setLeaving(kind);
     if (panel.current) closeMenu(panel.current, skin, motion, kind);
     const finish = () => {
-      pending.current = null;
       send().catch((error: unknown) => {
         reset();
         if (kind === "close") return;
@@ -139,9 +131,11 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     const caught = item?.type === "workspace" || item?.type === "bench"
       ? request({ kind: "handOff", ...named, at: Date.now() }).catch(() => {})
       : null;
-    pending.current = () => void request({ kind: "run", ...named, late: true }).catch(() => {});
-    const send = () => request({ kind: "run", ...named, ...(capture === undefined ? {} : { capture }) });
-    leave(leavingFor(item), () => caught ? caught.then(send) : send());
+    const kind = leavingFor(item);
+    const send = () => request({ kind: "run", ...named, ...(capture === undefined ? {} : { capture }), leaveMs: leaveMs(skin, motion, kind) });
+    const sent = caught ? caught.then(send) : send();
+    void sent.catch(() => {});
+    leave(kind, () => sent);
   };
 
   const press = (key: string) => {

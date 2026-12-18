@@ -210,7 +210,7 @@ test("Halo's island draws one frame of its morph", async ({ bench }) => {
   }).run();
 });
 
-test("Halo's island writes one frame of its morph to the page", async ({ bench }) => {
+function mockIsland() {
   document.body.innerHTML = `
     <main class="workspace-bar" data-side="top" style="--preset-radius: 17px">
       <div class="halo-reach" hidden></div>
@@ -229,12 +229,18 @@ test("Halo's island writes one frame of its morph to the page", async ({ bench }
   sized(cpu, { offsetLeft: 499, offsetTop: 42, offsetWidth: 380, offsetHeight: 540 });
   sized(clock, { offsetLeft: 533, offsetTop: 42, offsetWidth: 312, offsetHeight: 360 });
   const shades = bar.querySelectorAll<HTMLElement>(".halo-shade");
-  const original = window.matchMedia;
-  window.matchMedia = (query: string) => ({ matches: query.includes("reduce"), media: query }) as MediaQueryList;
-  const island = new Island(bar, {
+  const draw = () => new Island(bar, {
     shape: bar.querySelector(".halo-shape")!, fill: bar.querySelector(".halo-fill")!, rim: bar.querySelector("path")!,
     gradient: bar.querySelector("linearGradient")!, row: shades[0], body: shades[1], reach: bar.querySelector(".halo-reach")!,
   });
+  return { bar, cpu, clock, sized, draw };
+}
+
+test("Halo's island writes one frame of its morph to the page", async ({ bench }) => {
+  const { bar, cpu, clock, draw } = mockIsland();
+  const original = window.matchMedia;
+  window.matchMedia = (query: string) => ({ matches: query.includes("reduce"), media: query }) as MediaQueryList;
+  const island = draw();
   let session = 0;
   island.present(cpu, ++session);
   expect(bar.querySelector<HTMLElement>(".halo-fill")!.style.clipPath).toMatch(/^path\(/);
@@ -243,5 +249,41 @@ test("Halo's island writes one frame of its morph to the page", async ({ bench }
   }).run();
   island.detach();
   window.matchMedia = original;
+  document.body.innerHTML = "";
+});
+
+test("Halo's island draws one frame of a switch while the last details fade out", async ({ bench }) => {
+  const { bar, cpu, clock, sized, draw } = mockIsland();
+  const copy = cpu.cloneNode.bind(cpu);
+  cpu.cloneNode = (deep?: boolean) => {
+    const ghost = copy(deep) as HTMLElement;
+    sized(ghost, { offsetLeft: 499, offsetTop: 42 });
+    return ghost;
+  };
+  cpu.querySelector<HTMLElement>(".bar-panel-body")!.style.opacity = "1";
+  const frames = { request: window.requestAnimationFrame, cancel: window.cancelAnimationFrame };
+  let step: FrameRequestCallback = () => {};
+  window.requestAnimationFrame = (callback) => { step = callback; return 1; };
+  window.cancelAnimationFrame = () => {};
+  Element.prototype.animate = () => ({ finished: new Promise(() => {}), cancel: () => {} }) as unknown as Animation;
+  const island = draw();
+  island.present(cpu, 1);
+  step(performance.now() + 1000);
+  island.leave(cpu);
+  const started = performance.now();
+  island.present(clock, 2);
+  const ghost = bar.querySelector<HTMLElement>(".halo-ghost")!;
+  step(started + 110);
+  expect(ghost.style.clipPath).toMatch(/^path\("M-82 -34 L462 -34 /);
+  expect(Number.parseFloat(bar.querySelector<HTMLElement>(".halo-shape")!.style.height)).toBeGreaterThan(34 + 360);
+  let elapsed = 0;
+  await bench("bar/island-ghost-frame", () => {
+    elapsed = (elapsed + 7) % 200;
+    step(started + elapsed);
+  }).run();
+  island.detach();
+  delete (Element.prototype as Partial<Element>).animate;
+  window.requestAnimationFrame = frames.request;
+  window.cancelAnimationFrame = frames.cancel;
   document.body.innerHTML = "";
 });

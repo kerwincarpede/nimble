@@ -98,7 +98,7 @@ it.each([
   mockCommands({ bar_panel_fit: () => null });
   const overview = {
     layoutChord: chord,
-    displays: [{ id: "local", name: "Retina", workspaces: [{ name: "Code", showing: true, windows: 1, chord: null, tiles: [], layout: "tiles" as const }] }],
+    displays: [{ id: "local", name: "Retina", workspaces: [{ name: "Code", showing: true, windows: 1, chord: null, layout: "tiles" as const }] }],
   };
   render(
     <PanelHost panel={{ ...panel, id: "overview", overview }} displayId="local" layout="capsules" platform="macos" trigger={null} onSwitch={() => {}} theme={theme} />,
@@ -116,7 +116,7 @@ it.each([
   mockCommands({ bar_panel_fit: () => null });
   const overview = {
     displays: [{ id: "local", name: "Retina", workspaces: [
-      { name: "Code", showing: true, windows: 1, chord: null, tiles: [], layout: "tiles" as const, layoutOverride: override },
+      { name: "Code", showing: true, windows: 1, chord: null, layout: "tiles" as const, layoutOverride: override },
     ] }],
   };
   render(

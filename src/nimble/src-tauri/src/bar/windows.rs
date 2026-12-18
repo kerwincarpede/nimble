@@ -251,8 +251,11 @@ pub(super) fn start(app: &AppHandle) {
 /// the bar included, keep the app that was in front before them, or show
 /// Nimble when no other app has been in front.
 fn update_front_app(app: &AppHandle) {
-    let current = front_app::current_front_app();
     let state = app.state::<State>();
+    if state.registry.lock().unwrap().panels.is_empty() {
+        return;
+    }
+    let current = front_app::current_front_app();
     let snapshots = {
         let mut registry = state.registry.lock().unwrap();
         if registry.panels.is_empty() {

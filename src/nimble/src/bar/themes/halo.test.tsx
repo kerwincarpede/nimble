@@ -37,7 +37,7 @@ function halo(rows = 6, notch = 0): BarState {
     workspaces: {
       managing: true,
       rows: Array.from({ length: rows }, (_, index) => ({
-        name: String(index + 1), displayId: index === 3 ? "other" : "local", focused: index === 1, showing: index === 1 || index === 3, windows: index < 2 || index === 3 ? 2 : 0,
+        name: String(index + 1), displayId: index === 3 ? "other" : "local", showing: index === 1 || index === 3, windows: index < 2 || index === 3 ? 2 : 0,
       })),
     },
   };

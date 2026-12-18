@@ -339,17 +339,17 @@ pub fn look<R: Runtime>(app: &AppHandle<R>) -> Option<Look> {
 }
 
 /// Tells the page what the next menu wears and where its panel sits, if that changed.
-fn wear<R: Runtime>(app: &AppHandle<R>, look: Look) {
+fn wear<R: Runtime>(app: &AppHandle<R>, look: &Look) {
     let state = app.state::<LeaderState>();
     let mut menu = lock(&state.menu);
-    if menu.look.as_ref() != Some(&look) {
-        let _ = app.emit(LOOK_EVENT, &look);
-        menu.look = Some(look);
+    if menu.look.as_ref() != Some(look) {
+        let _ = app.emit(LOOK_EVENT, look);
+        menu.look = Some(look.clone());
     }
 }
 
 /// Where the menu goes, worked out before it shows.
-struct Placement {
+pub struct Placement {
     /// The window's size in points, and its corner unless the compositor places it.
     points: (f64, f64),
     at: Option<(f64, f64)>,
@@ -458,14 +458,21 @@ fn plan<R: Runtime>(app: &AppHandle<R>) -> Placement {
 }
 
 /// Sends the page the look of the menu about to open, so its first frame wears it.
-pub fn announce<R: Runtime>(app: &AppHandle<R>) {
+pub fn announce<R: Runtime>(app: &AppHandle<R>) -> Placement {
     let placement = plan(app);
-    wear(app, placement.look);
+    wear(app, &placement.look);
+    placement
 }
 
+#[cfg(target_os = "linux")]
 pub fn place<R: Runtime>(app: &AppHandle<R>, overlay: &WebviewWindow<R>) {
-    let Placement { points, at, look } = plan(app);
-    wear(app, look);
+    let placement = plan(app);
+    wear(app, &placement.look);
+    place_at(overlay, &placement);
+}
+
+pub fn place_at<R: Runtime>(overlay: &WebviewWindow<R>, placement: &Placement) {
+    let Placement { points, at, .. } = *placement;
     let _ = overlay.set_size(LogicalSize::new(points.0, points.1));
     let Some((x, y)) = at else {
         // A layer surface with no anchors is centred on the active display by

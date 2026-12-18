@@ -21,10 +21,10 @@ use windows::{
         System::LibraryLoader::GetModuleHandleW,
         UI::WindowsAndMessaging::{
             CreateWindowExW, DefWindowProcW, DestroyWindow, KillTimer, RegisterClassExW,
-            SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE,
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, ShowWindow, SystemParametersInfoW,
-            ULW_ALPHA, UpdateLayeredWindow, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+            SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE,
+            SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetTimer, SetWindowPos, ShowWindow,
+            SystemParametersInfoW, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSEXW, WS_EX_LAYERED,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
         },
     },
     core::{BOOL, PCWSTR, w},
@@ -48,6 +48,8 @@ struct Surface {
     hwnd: HWND,
     dc: HDC,
     bitmap: Option<(HBITMAP, *mut u8, usize, usize)>,
+    trail: paint::Trail,
+    painted: Option<paint::Content>,
     old: HGDIOBJ,
     shown: bool,
     shown_rect: Option<Rect>,
@@ -86,6 +88,8 @@ impl Surface {
             hwnd,
             dc,
             bitmap: None,
+            trail: paint::Trail::default(),
+            painted: None,
             old: HGDIOBJ::default(),
             shown: false,
             shown_rect: None,
@@ -93,7 +97,11 @@ impl Surface {
         })
     }
 
-    fn ensure_buffer(&mut self, width: usize, height: usize) -> Option<&mut [u8]> {
+    fn ensure_buffer(
+        &mut self,
+        width: usize,
+        height: usize,
+    ) -> Option<(&mut [u8], &mut paint::Trail)> {
         let reuse = self
             .bitmap
             .is_some_and(|(_, _, bw, bh)| bw == width && bh == height);
@@ -132,10 +140,13 @@ impl Surface {
             self.bitmap = Some((bitmap, bits.cast::<u8>(), width, height));
         }
         let (_, ptr, bw, bh) = self.bitmap?;
-        Some(unsafe { std::slice::from_raw_parts_mut(ptr, bw * bh * 4) })
+        let buffer = unsafe { std::slice::from_raw_parts_mut(ptr, bw * bh * 4) };
+        Some((buffer, &mut self.trail))
     }
 
     fn release_bitmap(&mut self) {
+        self.trail = paint::Trail::default();
+        self.painted = None;
         if let Some((bitmap, _, _, _)) = self.bitmap.take() {
             if !self.old.is_invalid() {
                 unsafe {
@@ -156,7 +167,7 @@ impl Surface {
         }
     }
 
-    fn present(&mut self, x: i32, y: i32, width: usize, height: usize) {
+    fn present(&mut self, x: i32, y: i32, width: usize, height: usize) -> bool {
         let dst = POINT { x, y };
         let size = SIZE {
             cx: width as i32,
@@ -187,6 +198,24 @@ impl Surface {
             let _ = unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
             self.shown = true;
         }
+        ok
+    }
+
+    fn move_to(&mut self, x: i32, y: i32) {
+        let moved = unsafe {
+            SetWindowPos(
+                self.hwnd,
+                None,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+        };
+        if moved.is_err() {
+            self.painted = None;
+        }
     }
 
     fn draw_rect(
@@ -196,43 +225,26 @@ impl Surface {
         dark: bool,
         accent: Option<paint::Rgb>,
     ) {
-        let display_area = entry.area;
-        let css_scale = entry.css;
         let state = &entry.state;
-        let scale = if css_scale.is_finite() && css_scale > 0.0 {
-            1.0 / css_scale
-        } else {
-            1.0
-        };
-        let out = paint::offset(&state.settings);
-        let glow = paint::glow_margin(&state.settings);
-        let pad = out + glow + 2.0;
-        let disp_w = display_area.width * css_scale;
-        let disp_h = display_area.height * css_scale;
-        let box_x = (rect.x - pad).max(0.0);
-        let box_y = (rect.y - pad).max(0.0);
-        let box_r = (rect.x + rect.width + pad).min(disp_w);
-        let box_b = (rect.y + rect.height + pad).min(disp_h);
-        if box_r <= box_x || box_b <= box_y {
+        let Some(patch) = paint::patch(rect, entry.area, entry.css, &state.settings) else {
             self.hide();
             return;
-        }
-        let phys_x = (display_area.x + box_x * scale).floor() as i32;
-        let phys_y = (display_area.y + box_y * scale).floor() as i32;
-        let width = ((box_r - box_x) * scale).ceil().max(1.0) as usize;
-        let height = ((box_b - box_y) * scale).ceil().max(1.0) as usize;
-        let mut local = state.clone();
-        local.rect = Some(Rect {
-            x: rect.x - box_x,
-            y: rect.y - box_y,
-            width: rect.width,
-            height: rect.height,
-        });
-        let Some(buf) = self.ensure_buffer(width, height) else {
-            return;
         };
-        paint::rasterize_overlay(buf, width, height, &local, scale, dark, accent);
-        self.present(phys_x, phys_y, width, height);
+        let mut local = state.clone();
+        local.rect = Some(patch.local);
+        let content =
+            paint::Content::of(patch.width, patch.height, &local, patch.scale, dark, accent);
+        if self.shown && self.painted == Some(content) {
+            self.move_to(patch.x, patch.y);
+        } else {
+            let Some((buffer, trail)) = self.ensure_buffer(patch.width, patch.height) else {
+                return;
+            };
+            content.paint(buffer, trail);
+            self.painted = self
+                .present(patch.x, patch.y, patch.width, patch.height)
+                .then_some(content);
+        }
         self.shown_rect = Some(rect);
     }
 }

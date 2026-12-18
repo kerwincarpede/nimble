@@ -42,10 +42,13 @@ pub fn session_from(wayland_display: Option<&str>, session_type: Option<&str>) -
 }
 
 pub fn session() -> Session {
-    session_from(
-        std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
-        std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
-    )
+    static SESSION: std::sync::OnceLock<Session> = std::sync::OnceLock::new();
+    *SESSION.get_or_init(|| {
+        session_from(
+            std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
+            std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
+        )
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -794,6 +797,11 @@ impl InputGate {
         Pass.into()
     }
 
+    #[cfg(any(test, target_os = "macos"))]
+    fn reads_text(&self, down: bool, repeat: bool) -> bool {
+        down && !repeat && (self.pending.is_some() || self.holding.is_some())
+    }
+
     #[cfg(any(test, target_os = "macos", target_os = "windows"))]
     fn reconcile_down(&mut self, mut is_down: impl FnMut(u32) -> bool) {
         if self.pending.is_none() && !self.down.is_empty() {
@@ -972,9 +980,44 @@ impl HyperGate {
     }
 }
 
+#[cfg(all(unix, any(test, target_os = "linux")))]
+fn wait_readable(fd: std::os::fd::RawFd, limit: Duration) -> bool {
+    let mut waited = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let limit = i32::try_from(limit.as_millis()).unwrap_or(i32::MAX);
+    (unsafe { libc::poll(&raw mut waited, 1, limit) }) > 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_on_a_socket_ends_when_it_can_be_read_or_at_its_limit() {
+        use std::io::Write;
+        use std::os::fd::AsRawFd;
+
+        let (mut sender, receiver) = std::os::unix::net::UnixStream::pair().unwrap();
+        let limit = Duration::from_millis(40);
+        let started = Instant::now();
+        assert!(!wait_readable(receiver.as_raw_fd(), limit));
+        assert!(started.elapsed() >= limit);
+
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            sender.write_all(b"k").unwrap();
+            sender
+        });
+        let started = Instant::now();
+        assert!(wait_readable(receiver.as_raw_fd(), Duration::from_secs(5)));
+        assert!(started.elapsed() < Duration::from_secs(4));
+        drop(writer.join().unwrap());
+        assert!(wait_readable(receiver.as_raw_fd(), Duration::ZERO));
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
@@ -1040,6 +1083,70 @@ mod tests {
         assert_eq!(decide(&mut gate, key(0, true)), Defer);
         assert_eq!(decide(&mut gate, typing(8, true, 'c')), Replay);
         assert!(gate.chosen.is_none());
+    }
+
+    #[test]
+    fn a_key_s_text_only_matters_for_a_fresh_press_while_a_leader_key_waits_or_is_held() {
+        let now = Instant::now();
+        let tap = trigger(TriggerMode::Tap);
+        let menus: ChordMenus = [(tap.path.clone(), ["1".into(), "2".into()].into())].into();
+        let repeated = |event: KeyEvent| KeyEvent {
+            repeat: true,
+            ..event
+        };
+        let events = [
+            typing(18, true, '1'),
+            typing(18, false, '1'),
+            key(0, true),
+            repeated(key(0, true)),
+            repeated(typing(20, true, '2')),
+            typing(20, false, '2'),
+            typing(18, true, '1'),
+            typing(18, false, '1'),
+            repeated(typing(19, true, '2')),
+            typing(19, false, '2'),
+            typing(19, true, '2'),
+            typing(19, false, '2'),
+            typing(8, true, 'c'),
+            typing(8, false, 'c'),
+            key(0, false),
+            typing(19, true, '2'),
+            typing(19, false, '2'),
+            key(0, true),
+            typing(8, true, 'c'),
+        ];
+        let decided = |always_typed: bool| {
+            let mut gate = InputGate::default();
+            events
+                .iter()
+                .map(|&event| {
+                    let reads = gate.reads_text(event.down, event.repeat);
+                    let event = KeyEvent {
+                        text: event.text.filter(|_| reads || always_typed),
+                        ..event
+                    };
+                    let response = gate.decide_with(event, Some(&tap), &menus, now);
+                    (response, gate.chosen.take(), reads)
+                })
+                .collect::<Vec<_>>()
+        };
+        let gated = decided(false);
+        assert_eq!(gated, decided(true));
+        let chosen: Vec<_> = gated.iter().filter_map(|(_, key, _)| key.clone()).collect();
+        assert_eq!(
+            chosen,
+            [
+                (vec!["a".into()], "1".to_owned()),
+                (vec!["a".into()], "2".to_owned())
+            ]
+        );
+        assert_eq!(gated.last().unwrap().0, Decision::Replay.into());
+        let read: Vec<usize> = gated
+            .iter()
+            .enumerate()
+            .filter_map(|(at, (.., reads))| reads.then_some(at))
+            .collect();
+        assert_eq!(read, [6, 10, 12, 18]);
     }
 
     #[test]
@@ -1841,6 +1948,25 @@ mod tests {
             gate.decide_at(false, true, false, None, caps_cfg, start),
             HyperResponse::Pass
         );
+    }
+
+    #[test]
+    fn only_a_held_hyper_key_is_checked_against_the_keyboard() {
+        let start = Instant::now();
+        let mut gate = HyperGate::default();
+        gate.decide_at(true, true, false, None, default_hyper(), start);
+        assert!(gate.held);
+        gate.sync_cancel(1);
+        assert!(!gate.held && gate.stale);
+        for still_down in [false, true] {
+            gate.reconcile_held(still_down);
+            assert!(!gate.held && gate.stale);
+        }
+        gate.decide_at(true, true, false, None, default_hyper(), start);
+        gate.reconcile_held(true);
+        assert!(gate.held);
+        gate.reconcile_held(false);
+        assert!(!gate.held && !gate.stale);
     }
 
     #[test]

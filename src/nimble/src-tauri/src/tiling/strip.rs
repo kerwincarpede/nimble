@@ -631,41 +631,6 @@ impl Engine {
         strips.centred.retain(|key, _| self.areas.contains_key(key));
         strips.raised.retain(|key| self.areas.contains_key(key));
     }
-
-    #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
-    pub(super) fn strip_tiles(
-        &self,
-        desk: &str,
-        screen: &Screen,
-        config: &TilingConfig,
-    ) -> Vec<crate::bar::overview::Tile> {
-        let Some(tree) = self.trees.get(desk) else {
-            return Vec::new();
-        };
-        let area = config.tiling_area(&screen.id, &screen.name, screen.work_area);
-        let inner = config.inner_for(&screen.id, &screen.name);
-        let strip = self.strip(desk, screen, area, inner, config);
-        let focus = self
-            .tree_focus
-            .get(desk)
-            .copied()
-            .filter(|id| tree.holds(*id));
-        strip
-            .frames(tree, focus, &|_| (0, 0), &|_| (0, 0))
-            .into_iter()
-            .rev()
-            .filter(|place| !place.waiting)
-            .filter_map(|place| {
-                let app = &self.apps.get(&place.id)?.name;
-                crate::bar::overview::Tile::new(
-                    place.id,
-                    app.clone(),
-                    place.frame,
-                    screen.work_area,
-                )
-            })
-            .collect()
-    }
 }
 
 impl Tiler {
@@ -708,11 +673,10 @@ impl Tiler {
         screens: &[Screen],
         config: &TilingConfig,
     ) -> Option<Result<(), String>> {
-        let target = self
-            .engine
-            .edit_strip(action, key, id, screens, config)
-            .ok()
-            .flatten()?;
+        let target = match self.engine.edit_strip(action, key, id, screens, config) {
+            Ok(target) => target?,
+            Err(error) => return self.stopped_at_edge(id, error),
+        };
         if self.engine.parked.contains(&target)
             || self.desktop.stale().contains(&target)
             || !self.observed.iter().any(|window| window.id == target)

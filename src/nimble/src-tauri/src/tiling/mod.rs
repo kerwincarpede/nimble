@@ -1095,7 +1095,12 @@ impl Engine {
                     .is_some_and(|app| app.describes(window)),
                 Entry::Vacant(_) => false,
             };
-            let known = noted || self.seen.contains(&id);
+            let known = noted
+                || if self.button {
+                    self.seen.contains(&id)
+                } else {
+                    !self.seen.insert(id)
+                };
             let new = !known
                 && !self.desks.members.contains_key(&id)
                 && !self.parked.contains(&id)
@@ -1107,7 +1112,7 @@ impl Engine {
             let dropped_here = !self.born_held.is_empty() && self.born_held.remove(&id);
             let destination = opening_display.filter(|_| !dropped_here && new);
             let landing = destination.map_or(here, |screen| screen.id.as_str());
-            if !known {
+            if self.button && !known {
                 self.seen.insert(id);
             }
             let mut reused = !self.reused.is_empty() && self.reused.remove(&id);
@@ -1248,15 +1253,20 @@ impl Engine {
                     continue;
                 }
                 let key = intern(&mut names, self.desks.tree_key(member.as_deref(), landing));
-                let slot = self
-                    .float_slots
-                    .remove(&id)
-                    .filter(|slot| *slot.tree == *key)
-                    .or_else(|| self.minimised_slot(&key, id));
-                if slot.is_some() {
-                    self.flush_joins(screens, config, &mut joins, &mut dirty, false);
-                }
-                let tracked = self.windows.get_mut(&id).expect("tracked above");
+                let (slot, tracked) =
+                    if self.float_slots.is_empty() && self.minimised.slots.is_empty() {
+                        (None, tracked)
+                    } else {
+                        let slot = self
+                            .float_slots
+                            .remove(&id)
+                            .filter(|slot| *slot.tree == *key)
+                            .or_else(|| self.minimised_slot(&key, id));
+                        if slot.is_some() {
+                            self.flush_joins(screens, config, &mut joins, &mut dirty, false);
+                        }
+                        (slot, self.windows.get_mut(&id).expect("tracked above"))
+                    };
                 let beside = slot.is_some_and(|slot| {
                     self.trees
                         .get_mut(&*key)
@@ -1658,7 +1668,10 @@ impl Engine {
                 .iter()
                 .find(|m| m.id == window.id)
                 .map_or(window.frame, |m| m.frame);
-            self.focus_display = Some(screen_for(screens, frame).id.clone());
+            let display = &screen_for(screens, frame).id;
+            if self.focus_display.as_ref() != Some(display) {
+                self.focus_display = Some(display.clone());
+            }
         }
         self.trees.retain(|_, tree| !tree.children.is_empty());
         self.tree_layouts
@@ -1954,7 +1967,7 @@ impl Engine {
         self.trees
             .iter()
             .filter(|(key, _)| self.desks.shown(key))
-            .map(|(_, tree)| tree.windows().len())
+            .map(|(_, tree)| tree.window_count())
             .sum()
     }
 }
@@ -2433,6 +2446,7 @@ pub struct Tiler {
     parked_frames: BTreeMap<WindowId, (Rect, Rect)>,
     settled_until: Option<std::time::Instant>,
     returning: Option<Returning>,
+    tick_focus: Option<Option<WindowId>>,
 }
 
 #[derive(Clone, Copy)]
@@ -2465,7 +2479,13 @@ impl Tiler {
             parked_frames: BTreeMap::new(),
             settled_until: None,
             returning: None,
+            tick_focus: None,
         }
+    }
+
+    pub(crate) fn tick_focus(&self) -> Option<Option<WindowId>> {
+        self.tick_focus
+            .map(|focus| focus.filter(|id| !self.engine.parked.contains(id)))
     }
 
     pub(crate) fn away(&mut self) -> bool {
@@ -2672,62 +2692,6 @@ impl Tiler {
         Ok(())
     }
 
-    #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
-    pub(crate) fn overview_tiles(
-        &self,
-        desk: &str,
-        screen: &Screen,
-        config: &TilingConfig,
-    ) -> Vec<crate::bar::overview::Tile> {
-        let engine = &self.engine;
-        let Some(tree) = engine.trees.get(desk) else {
-            return Vec::new();
-        };
-        if tree.mode == tree::Mode::Scrolling {
-            return engine.strip_tiles(desk, screen, config);
-        }
-        let zones = (tree.mode == tree::Mode::Zones).then(|| {
-            engine.active_zones.get(desk).cloned().unwrap_or_else(|| {
-                engine.zone_layout_for(std::slice::from_ref(screen), config, desk)
-            })
-        });
-        let spacing = zones.as_ref().and_then(|layout| layout.spacing.as_ref());
-        let area = config.spaced_area(&screen.id, &screen.name, screen.work_area, spacing);
-        let inner = config.spaced_inner(&screen.id, &screen.name, spacing);
-        let focus = engine
-            .tree_focus
-            .get(desk)
-            .copied()
-            .filter(|id| tree.holds(*id));
-        let fullscreen = engine.fullscreen.get(desk);
-        let frames = if let Some(layout) = zones {
-            let mut assignments = engine
-                .zone_assignments
-                .get(desk)
-                .cloned()
-                .unwrap_or_default();
-            let orientation = Orientation::automatic(screen.work_area);
-            layout.frames(
-                &mut assignments,
-                &tree.windows(),
-                [focus, None],
-                area,
-                inner,
-                orientation,
-            )
-        } else {
-            tree.frames(area, inner, config.accordion_padding, focus)
-        };
-        frames
-            .into_iter()
-            .filter_map(|(id, frame)| {
-                let app = &engine.apps.get(&id)?.name;
-                let frame = if fullscreen == Some(&id) { area } else { frame };
-                crate::bar::overview::Tile::new(id, app.clone(), frame, screen.work_area)
-            })
-            .collect()
-    }
-
     pub(crate) fn identify(&mut self, pid: i32, window: &WindowHandle) -> Result<WindowId, String> {
         self.desktop.identify(pid, window)
     }
@@ -2761,20 +2725,17 @@ impl Tiler {
         }
         let stale = self.desktop.stale();
         let parks = self.desktop.hiding() == Hiding::Park;
-        let topology = self.desktop.isolation_topology().ok();
-        let hidden = |frame| {
-            topology
-                .as_ref()
-                .is_some_and(|topology| isolation::hidden(frame, topology))
-        };
+        let mut topology = None;
         for window in &mut windows {
             if let Some((logical, parked)) = self.parked_frames.get(&window.id) {
-                if parks
-                    && !stale.contains(&window.id)
-                    && window.frame != *parked
-                    && !hidden(window.frame)
-                {
-                    return Err("Could not confirm the parked windows' current frames.".into());
+                if parks && !stale.contains(&window.id) && window.frame != *parked {
+                    let hidden = topology
+                        .get_or_insert_with(|| self.desktop.isolation_topology().ok())
+                        .as_ref()
+                        .is_some_and(|topology| isolation::hidden(window.frame, topology));
+                    if !hidden {
+                        return Err("Could not confirm the parked windows' current frames.".into());
+                    }
                 }
                 window.frame = *logical;
             }
@@ -3914,18 +3875,18 @@ impl Tiler {
                             .flatten()
                     })
                     .collect::<Vec<_>>();
-                let target = front_of_zone(
-                    &frames,
-                    actions::neighbour(&frames, id, direction)?,
-                    &*self.desktop,
-                );
+                let Some(beside) = actions::neighbour(&frames, id, direction) else {
+                    return self.stopped_at_edge(id, actions::NOTHING_THERE.into());
+                };
+                let target = front_of_zone(&frames, beside, &*self.desktop);
                 (target, tree.has_accordion())
             }
             _ => {
                 let tree = self.engine.trees.get_mut(key)?;
-                tree.focus_target(action, id, area, gap, config.accordion_padding)
-                    .ok()
-                    .flatten()?
+                match tree.focus_target(action, id, area, gap, config.accordion_padding) {
+                    Ok(target) => target?,
+                    Err(error) => return self.stopped_at_edge(id, error),
+                }
             }
         };
         if self.engine.parked.contains(&target)
@@ -3952,6 +3913,15 @@ impl Tiler {
         )
     }
 
+    fn stopped_at_edge(&mut self, id: WindowId, error: String) -> Option<Result<(), String>> {
+        if !actions::at_edge(&error) {
+            return None;
+        }
+        self.settled_until = None;
+        self.engine.focus = Some(id);
+        Some(Err(error))
+    }
+
     fn finish_action(
         &mut self,
         screens: &[Screen],
@@ -3972,6 +3942,7 @@ impl Tiler {
         screens: &[Screen],
         config: &TilingConfig,
     ) -> Result<usize, String> {
+        self.tick_focus = None;
         match command {
             Command::Restore => {
                 if !self.engine.placed.is_empty() {
@@ -4073,6 +4044,7 @@ impl Tiler {
                     return Ok(self.engine.tiled());
                 }
                 self.engine.focus = self.desktop.focused().ok();
+                self.tick_focus = Some(self.engine.focus);
                 self.engine.button = self.desktop.button_down();
                 self.engine.gliding = self.desktop.gliding();
                 self.engine.covering = self.desktop.covering();
@@ -4967,6 +4939,75 @@ mod tests {
         assert_eq!(moved, [1]);
     }
 
+    struct Hidden {
+        hiding: Hiding,
+        windows: Arc<Mutex<Vec<Observed>>>,
+        topology_reads: Arc<Mutex<usize>>,
+    }
+
+    impl Desktop for Hidden {
+        fn hiding(&self) -> Hiding {
+            self.hiding
+        }
+        fn windows(&mut self) -> Result<Vec<Observed>, String> {
+            Ok(self.windows.lock().unwrap().clone())
+        }
+        fn isolation_topology(&self) -> Result<isolation::Topology, String> {
+            *self.topology_reads.lock().unwrap() += 1;
+            Ok(vec![(1, rect(0, 0, 1000, 500))])
+        }
+        fn apply(&mut self, moves: &[Move]) {
+            settle(&mut self.windows.lock().unwrap(), moves);
+        }
+    }
+
+    #[test]
+    fn a_tick_reads_the_displays_only_to_check_a_parked_window_that_moved() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let config = no_gaps();
+        let tick = Command::Tick { active: true };
+        let (logical, parked) = (rect(0, 0, 500, 500), rect(999, 499, 500, 500));
+        for hiding in [Hiding::Minimise, Hiding::Park] {
+            let windows = Arc::new(Mutex::new(vec![
+                window(1, "Editor", rect(5, 5, 50, 50)),
+                window(2, "Mail", parked),
+            ]));
+            let topology_reads = Arc::new(Mutex::new(0));
+            let mut tiler = Tiler::new(Box::new(Hidden {
+                hiding,
+                windows: windows.clone(),
+                topology_reads: topology_reads.clone(),
+            }));
+            tiler.engine.parked.insert(2);
+            tiler.parked_frames.insert(2, (logical, parked));
+
+            for _ in 0..3 {
+                tiler.run(tick, &screens, &config).unwrap();
+            }
+            assert_eq!(*topology_reads.lock().unwrap(), 0, "{hiding:?}");
+            let seen = |tiler: &Tiler| tiler.observed.iter().find(|w| w.id == 2).unwrap().frame;
+            assert_eq!(seen(&tiler), logical, "{hiding:?}");
+
+            windows.lock().unwrap()[1].frame = rect(100, 100, 500, 300);
+            tiler.settled_until = None;
+            let moved = tiler.run(tick, &screens, &config);
+            match hiding {
+                Hiding::Minimise => {
+                    assert!(moved.is_ok());
+                    assert_eq!(*topology_reads.lock().unwrap(), 0);
+                    assert_eq!(seen(&tiler), logical);
+                }
+                Hiding::Park => {
+                    assert_eq!(
+                        moved,
+                        Err("Could not confirm the parked windows' current frames.".into())
+                    );
+                    assert_eq!(*topology_reads.lock().unwrap(), 1);
+                }
+            }
+        }
+    }
+
     struct Clamping {
         windows: Vec<Observed>,
         clamp: Arc<Mutex<bool>>,
@@ -5154,7 +5195,31 @@ mod tests {
             tiler.action(Action::Focus(Direction::Left), &screens, &config),
             Err("No tiled window in that direction.".into())
         );
-        assert_eq!(state.lock().unwrap().scans, 1);
+        assert_eq!(state.lock().unwrap().scans, 0);
+    }
+
+    #[test]
+    fn a_focus_move_at_the_edge_of_any_layout_reads_no_windows() {
+        use actions::{Action, Direction};
+        for layout in ["tiles", "accordion", "zones", "scrolling"] {
+            let config: TilingConfig = serde_json::from_value(
+                serde_json::json!({"inner": 0, "outer": 0, "layout": layout}),
+            )
+            .unwrap();
+            let (state, mut tiler, screens) = navigation(&config);
+            let frames_before = state.lock().unwrap().windows.clone();
+            assert_eq!(
+                tiler.action(Action::Focus(Direction::Left), &screens, &config),
+                Err("No tiled window in that direction.".into()),
+                "{layout}"
+            );
+            let state = state.lock().unwrap();
+            assert_eq!(state.scans, 0, "{layout}");
+            assert!(state.focus_requests.is_empty(), "{layout}");
+            assert_eq!(state.focused, 1, "{layout}");
+            assert_eq!(state.windows, frames_before, "{layout}");
+            assert_eq!(tiler.engine_focus(), Some(1), "{layout}");
+        }
     }
 
     fn spread(
@@ -5264,7 +5329,7 @@ mod tests {
         let desktop = state.lock().unwrap();
         assert_eq!(desktop.focused, 2);
         assert_eq!(desktop.focus_requests, [2]);
-        assert_eq!(desktop.scans, 1);
+        assert_eq!(desktop.scans, 0);
         drop(desktop);
 
         let accordion: TilingConfig = serde_json::from_value(serde_json::json!({
@@ -5308,6 +5373,52 @@ mod tests {
         assert_ne!(desktop.focused, 1);
         assert_ne!(desktop.focused, 4);
         assert_ne!(spans(&desktop), before);
+    }
+
+    #[test]
+    fn focus_crosses_displays_from_any_layout_without_reading_every_window() {
+        use actions::{Action, Direction};
+        for layout in ["tiles", "zones", "scrolling"] {
+            let config: TilingConfig = serde_json::from_value(serde_json::json!({
+                "inner": 0, "outer": 0, "displays": [{"id": "A", "layout": layout}]
+            }))
+            .unwrap();
+            let screens = [
+                screen("A", "Primary", rect(0, 0, 900, 500), true),
+                screen("B", "Second", rect(900, 0, 900, 500), false),
+            ];
+            let (state, mut tiler) = spread(
+                &screens,
+                vec![
+                    window(1, "Editor", rect(10, 10, 300, 300)),
+                    window(2, "Editor", rect(20, 10, 300, 300)),
+                    window(3, "Mail", rect(910, 10, 300, 300)),
+                    window(4, "Mail", rect(920, 10, 300, 300)),
+                ],
+                None,
+                &config,
+            );
+            state.lock().unwrap().focused = 2;
+            settle_ticks(&mut tiler, &screens, &config);
+            let frames_before = frames_of(&state);
+            {
+                let mut desktop = state.lock().unwrap();
+                desktop.scans = 0;
+                desktop.focus_requests.clear();
+            }
+
+            tiler
+                .action(Action::Focus(Direction::Right), &screens, &config)
+                .unwrap_or_else(|error| panic!("{layout}: {error}"));
+
+            let desktop = state.lock().unwrap();
+            assert_eq!(desktop.focused, 3, "{layout}");
+            assert_eq!(desktop.focus_requests, [3], "{layout}");
+            assert_eq!(desktop.scans, 0, "{layout}");
+            drop(desktop);
+            assert_eq!(frames_of(&state), frames_before, "{layout}");
+            assert_eq!(tiler.engine_focus(), Some(3), "{layout}");
+        }
     }
 
     #[test]
@@ -6655,87 +6766,6 @@ mod tests {
         assert_eq!(tiler.capture_order(), [(3, "2".into(), 0)]);
         tiler.observed.clear();
         assert!(tiler.capture_order().is_empty());
-    }
-
-    #[test]
-    fn overview_projects_an_inactive_tree_without_observing_or_moving_windows() {
-        struct OverviewDesktop;
-        impl Desktop for OverviewDesktop {
-            fn windows(&mut self) -> Result<Vec<Observed>, String> {
-                panic!("the overview must use the existing tree")
-            }
-            fn apply(&mut self, _: &[Move]) {
-                panic!("the overview must not move windows")
-            }
-        }
-        let screens = [screen("A", "Built-in", rect(-1000, 0, 1000, 500), true)];
-        let mut tiler = Tiler::new(Box::new(OverviewDesktop));
-        tiler.engine.desks = desks(
-            &[(7, "Hidden")],
-            &[("Hidden", "A"), ("Shown", "A")],
-            &[("A", "Shown")],
-        );
-        let config = no_gaps();
-        let moves = tiler.engine.step(
-            &screens,
-            &[window(7, "Editor", rect(-990, 20, 100, 100))],
-            &config,
-        );
-        assert!(moves.is_empty());
-        let tiles = tiler.overview_tiles("Hidden", &screens[0], &config);
-        assert_eq!(tiles.len(), 1);
-        assert_eq!(tiles[0].id, 7);
-        assert_eq!(tiles[0].app, "Editor");
-        assert_eq!(
-            (tiles[0].x, tiles[0].y, tiles[0].width, tiles[0].height),
-            (0.0, 0.0, 1.0, 1.0)
-        );
-        assert!(
-            tiler
-                .overview_tiles("Shown", &screens[0], &config)
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn overview_draws_assigned_zone_frames_with_a_stack_and_an_empty_zone() {
-        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
-        let mut tiler = Tiler::new(Box::new(Fake {
-            windows: Arc::new(Mutex::new(Ok(Vec::new()))),
-            applied: Arc::new(Mutex::new(Vec::new())),
-        }));
-        tiler.engine.desks = desks(
-            &[(1, "Docs"), (2, "Docs"), (3, "Docs")],
-            &[("Docs", "A")],
-            &[("A", "Docs")],
-        );
-        tiler
-            .engine
-            .desks
-            .layouts
-            .insert("Docs".into(), tree::Mode::Zones);
-        let config = no_gaps();
-        let mut windows = vec![
-            window(1, "Notes", rect(10, 10, 100, 100)),
-            window(2, "Safari", rect(20, 20, 100, 100)),
-        ];
-        let initial = tiler.engine.step(&screens, &windows, &config);
-        settle(&mut windows, &initial);
-        tiler.engine.focus = Some(2);
-        windows.push(window(3, "Terminal", rect(30, 30, 100, 100)));
-        let stacked = tiler.engine.step(&screens, &windows, &config);
-        settle(&mut windows, &stacked);
-        windows.remove(0);
-        tiler.engine.step(&screens, &windows, &config);
-
-        let tiles = tiler.overview_tiles("Docs", &screens[0], &config);
-        assert_eq!(tiles.len(), 2);
-        for tile in tiles {
-            assert_eq!(
-                (tile.x, tile.y, tile.width, tile.height),
-                (0.5, 0.0, 0.5, 1.0)
-            );
-        }
     }
 
     #[test]
