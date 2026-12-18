@@ -1095,7 +1095,12 @@ impl Engine {
                     .is_some_and(|app| app.describes(window)),
                 Entry::Vacant(_) => false,
             };
-            let known = noted || self.seen.contains(&id);
+            let known = noted
+                || if self.button {
+                    self.seen.contains(&id)
+                } else {
+                    !self.seen.insert(id)
+                };
             let new = !known
                 && !self.desks.members.contains_key(&id)
                 && !self.parked.contains(&id)
@@ -1107,7 +1112,7 @@ impl Engine {
             let dropped_here = !self.born_held.is_empty() && self.born_held.remove(&id);
             let destination = opening_display.filter(|_| !dropped_here && new);
             let landing = destination.map_or(here, |screen| screen.id.as_str());
-            if !known {
+            if self.button && !known {
                 self.seen.insert(id);
             }
             let mut reused = !self.reused.is_empty() && self.reused.remove(&id);
@@ -1248,15 +1253,20 @@ impl Engine {
                     continue;
                 }
                 let key = intern(&mut names, self.desks.tree_key(member.as_deref(), landing));
-                let slot = self
-                    .float_slots
-                    .remove(&id)
-                    .filter(|slot| *slot.tree == *key)
-                    .or_else(|| self.minimised_slot(&key, id));
-                if slot.is_some() {
-                    self.flush_joins(screens, config, &mut joins, &mut dirty, false);
-                }
-                let tracked = self.windows.get_mut(&id).expect("tracked above");
+                let (slot, tracked) =
+                    if self.float_slots.is_empty() && self.minimised.slots.is_empty() {
+                        (None, tracked)
+                    } else {
+                        let slot = self
+                            .float_slots
+                            .remove(&id)
+                            .filter(|slot| *slot.tree == *key)
+                            .or_else(|| self.minimised_slot(&key, id));
+                        if slot.is_some() {
+                            self.flush_joins(screens, config, &mut joins, &mut dirty, false);
+                        }
+                        (slot, self.windows.get_mut(&id).expect("tracked above"))
+                    };
                 let beside = slot.is_some_and(|slot| {
                     self.trees
                         .get_mut(&*key)
