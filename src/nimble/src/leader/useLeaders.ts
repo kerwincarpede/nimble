@@ -1,6 +1,6 @@
-import { listen } from "@tauri-apps/api/event";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { CONFIG_CHANGED_EVENT, runtime } from "../runtime/api";
+import { runtime } from "../runtime/api";
+import { useConfigReload, useLatestReply, usePageEvent } from "../runtime/usePageEvent";
 import { leader, TRIGGER_STATUS_EVENT } from "./api";
 import type { LeaderConfig, LeaderStatus, LoadedConfig } from "./types";
 
@@ -38,7 +38,7 @@ export function useLeaderStore(): Leaders {
   const revision = useRef<string | null>(null);
   const savedRef = useRef<LeaderConfig | null>(null);
   const configRef = useRef<LeaderConfig | null>(null);
-  const saves = useRef(0);
+  const replies = useLatestReply();
   const dirty = !!config && config !== saved;
 
   const setSaved = useCallback((next: LeaderConfig | null) => {
@@ -64,10 +64,10 @@ export function useLeaderStore(): Leaders {
 
   const reload = useCallback(() => {
     const configBefore = configRef.current;
-    const savesBefore = saves.current;
+    const current = replies.ask();
     leader({ kind: "load" })
       .then((loaded) => {
-        if (saves.current !== savesBefore) return;
+        if (!current()) return;
         if (revision.current && hasEdits() && configRef.current !== configBefore) {
           keepEdits(loaded);
           return;
@@ -79,14 +79,15 @@ export function useLeaderStore(): Leaders {
         setChangedOutside(false);
         setError(null);
       })
-      .catch((reason: unknown) => setError(String(reason)));
-  }, [hasEdits, keepEdits, setConfig, setSaved]);
+      .catch((reason: unknown) => { if (current()) setError(String(reason)); });
+  }, [hasEdits, keepEdits, replies, setConfig, setSaved]);
 
   const follow = useCallback(() => {
+    const current = replies.ask();
     leader({ kind: "load" })
-      .then(keepEdits)
-      .catch(() => setChangedOutside(true));
-  }, [keepEdits]);
+      .then((loaded) => { if (current()) keepEdits(loaded); })
+      .catch(() => { if (current()) setChangedOutside(true); });
+  }, [keepEdits, replies]);
 
   const refreshStatus = useCallback(() => {
     leader({ kind: "status" }).then(setStatus).catch(() => {});
@@ -95,31 +96,22 @@ export function useLeaderStore(): Leaders {
   useEffect(() => {
     reload();
     refreshStatus();
-    const stops = [
-      listen(TRIGGER_STATUS_EVENT, refreshStatus),
-      listen<{ revision: string }>(CONFIG_CHANGED_EVENT, (event) => {
-        if (!revision.current || event.payload?.revision === revision.current) return;
-        if (hasEdits()) follow();
-        else reload();
-      }),
-    ];
-    const focus = () => {
-      refreshStatus();
-      if (!revision.current) return;
-      runtime({ kind: "revision" })
-        .then((now) => {
-          if (!revision.current || now === revision.current) return;
-          if (hasEdits()) follow();
-          else reload();
-        })
-        .catch(() => {});
-    };
-    window.addEventListener("focus", focus);
-    return () => {
-      window.removeEventListener("focus", focus);
-      for (const stop of stops) void stop.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, [reload, refreshStatus, follow, hasEdits]);
+  }, [reload, refreshStatus]);
+  usePageEvent(TRIGGER_STATUS_EVENT, refreshStatus);
+  const catchUp = useCallback((now: string | undefined) => {
+    if (!revision.current || now === revision.current) return;
+    if (hasEdits()) follow();
+    else reload();
+  }, [follow, hasEdits, reload]);
+  useConfigReload((change) => {
+    if (change) {
+      catchUp(change.revision);
+      return;
+    }
+    refreshStatus();
+    if (!revision.current) return;
+    runtime({ kind: "revision" }).then(catchUp).catch(() => {});
+  }, { focus: true });
 
   const save = useCallback(async (next?: LeaderConfig) => {
     const target = next ?? config;
@@ -128,7 +120,7 @@ export function useLeaderStore(): Leaders {
     try {
       const result = await leader({ kind: "saveConfig", config: target, basedOn: revision.current });
       revision.current = result.revision;
-      saves.current++;
+      replies.settle();
       setSaved(target);
       if (configRef.current === config) setConfig(target);
       setError(null);
@@ -142,7 +134,7 @@ export function useLeaderStore(): Leaders {
     } finally {
       setSaving(false);
     }
-  }, [config, setConfig, setSaved]);
+  }, [config, replies, setConfig, setSaved]);
 
   const edit = useCallback((next: LeaderConfig) => {
     setConfig(next);

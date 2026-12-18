@@ -1,6 +1,5 @@
-import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CONFIG_CHANGED_EVENT } from "../runtime/api";
+import { useConfigReload } from "../runtime/usePageEvent";
 import { liveWorkspaces, type WorkspaceSnapshot } from "./api";
 import { rememberWorkspaceIds } from "./keyBindings";
 
@@ -35,10 +34,6 @@ export function useWorkspaceSnapshot(enabled = true) {
     if (!enabled) return;
     const reload = () => void load();
     reload();
-    let gone = false;
-    let stop: (() => void) | undefined;
-    void listen(CONFIG_CHANGED_EVENT, reload).then((unlisten) => { if (gone) unlisten(); else stop = unlisten; }).catch(() => {});
-    window.addEventListener("focus", reload);
     const timer = window.setInterval(() => {
       const current = generation.current;
       void liveWorkspaces({ kind: "status" }).then((status) => {
@@ -46,12 +41,10 @@ export function useWorkspaceSnapshot(enabled = true) {
       }).catch(() => {});
     }, 1500);
     return () => {
-      gone = true;
       generation.current += 1;
-      stop?.();
-      window.removeEventListener("focus", reload);
       window.clearInterval(timer);
     };
   }, [enabled, load]);
+  useConfigReload(() => void load(), { focus: true, enabled });
   return { snapshot, loading, error, accept, reload: load };
 }

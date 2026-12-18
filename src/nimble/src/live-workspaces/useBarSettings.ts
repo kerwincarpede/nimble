@@ -1,8 +1,7 @@
-import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "../app/toast";
 import { barSettings, type BarDisplayRequest, type BarDisplayStatus, type BarPreview, type BarSettingsRequest, type BarSettingsStatus, type CapsuleId, type CapsuleZone } from "../bar/api";
-import { CONFIG_CHANGED_EVENT } from "../runtime/api";
+import { useConfigReload } from "../runtime/usePageEvent";
 
 export interface BarSettings {
   status: BarSettingsStatus | null;
@@ -68,15 +67,10 @@ export function useBarSettings(displays: string): BarSettings {
 
   useEffect(() => {
     load();
-    window.addEventListener("focus", load);
-    const stop = listen<{ file?: string }>(CONFIG_CHANGED_EVENT, ({ payload }) => {
-      if (!payload?.file || payload.file === "settings" || payload.file === "presets") load();
-    });
-    return () => {
-      window.removeEventListener("focus", load);
-      void stop.then((unlisten) => unlisten()).catch(() => {});
-    };
   }, [displays, load]);
+  useConfigReload((change) => {
+    if (!change?.file || change.file === "settings" || change.file === "presets") load();
+  }, { focus: true });
 
   const save = useCallback(async (change: BarSettingsRequest) => {
     request.current += 1;

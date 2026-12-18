@@ -1,5 +1,5 @@
-import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState } from "react";
+import { usePageEvent } from "../runtime/usePageEvent";
 import { ACTIVATION_EVENT, workspace, type Activation, type WorkspaceSnapshot } from "./api";
 
 export function useActivation() {
@@ -10,12 +10,7 @@ export function useActivation() {
   const [announced, setAnnounced] = useState(0);
   const running = activation?.state === "running" || activation?.state === "cancelling";
 
-  useEffect(() => {
-    const stop = listen(ACTIVATION_EVENT, () => setAnnounced((count) => count + 1));
-    return () => {
-      void stop.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, []);
+  usePageEvent(ACTIVATION_EVENT, () => setAnnounced((count) => count + 1));
 
   useEffect(() => {
     if (busy) return;

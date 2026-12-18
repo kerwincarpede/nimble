@@ -1,22 +1,22 @@
-import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePageEvent } from "../runtime/usePageEvent";
 import { ACTIVATION_EVENT, workspace } from "./api";
 
 export function useLanded(): number {
   const [landed, setLanded] = useState(0);
+  const open = useRef(true);
   useEffect(() => {
-    let current = true;
-    const stop = listen(ACTIVATION_EVENT, () => {
-      workspace({ kind: "activation" })
-        .then((run) => {
-          if (current && run?.state === "finished") setLanded((count) => count + 1);
-        })
-        .catch(() => {});
-    });
+    open.current = true;
     return () => {
-      current = false;
-      void stop.then((unlisten) => unlisten()).catch(() => {});
+      open.current = false;
     };
   }, []);
+  usePageEvent(ACTIVATION_EVENT, () => {
+    workspace({ kind: "activation" })
+      .then((run) => {
+        if (open.current && run?.state === "finished") setLanded((count) => count + 1);
+      })
+      .catch(() => {});
+  });
   return landed;
 }

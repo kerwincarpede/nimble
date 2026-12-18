@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CONFIG_CHANGED_EVENT } from "../runtime/api";
 import { mockCommands } from "../test/mockCommands";
+import { mockWorkspaceConfig } from "../test/mockWorkspaceConfig";
 import type { Profile, WorkspaceConfig, WorkspaceRequest, WorkspaceSnapshot } from "./api";
 import { useWorkspaceStore } from "./useWorkspaces";
 
@@ -296,5 +297,80 @@ describe("useWorkspaceStore", () => {
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(loads()).toBe(2);
     expect(saves()).toEqual([]);
+  });
+});
+
+describe("useWorkspaceStore with late replies", () => {
+  async function open() {
+    const config = mockWorkspaceConfig({ benches: { ...snapshot([profile("desk", "Desk")], "w1") } });
+    const calls = mockCommands({
+      workspace_request: config.benches(({ request }) => {
+        throw new Error(`Unexpected ${request.kind}`);
+      }),
+    });
+    const hook = renderHook(() => useWorkspaceStore());
+    await waitFor(() => expect(hook.result.current.snapshot).not.toBeNull());
+    const saves = () => calls
+      .filter(({ cmd }) => cmd === "workspace_request")
+      .map(({ payload }) => (payload as { request: WorkspaceRequest }).request)
+      .filter((request): request is SaveRequest => request.kind === "save");
+    return { ...hook, config, saves };
+  }
+
+  const focus = () => act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+
+  it("keeps a save when a load that started before it replies afterwards", async () => {
+    const { result, config, saves } = await open();
+    const held = config.holdBenchLoad();
+    focus();
+    const release = await held;
+
+    act(() => result.current.change(rename("Mine")));
+    await waitFor(() => expect(result.current.snapshot?.revision).toBe("w1:1"));
+    await act(async () => release());
+
+    expect(result.current.profiles[0].name).toBe("Mine");
+    expect(result.current.snapshot?.revision).toBe("w1:1");
+    act(() => result.current.change(rename("Next")));
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(saves()[1].basedOn).toBe("w1:1");
+    await waitFor(() => expect(result.current.save).toEqual({ state: "saved" }));
+    expect(result.current.snapshot?.revision).toBe("w1:2");
+  });
+
+  it("keeps the newer of two loads that reply in reverse order", async () => {
+    const { result, config, saves } = await open();
+    const held = config.holdBenchLoad();
+    focus();
+    const release = await held;
+    config.changeBenches({ revision: "w2", config: { profiles: [profile("desk", "Outside")] } });
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "w2" }));
+    await waitFor(() => expect(result.current.profiles[0].name).toBe("Outside"));
+
+    await act(async () => release());
+    expect(result.current.profiles[0].name).toBe("Outside");
+    expect(result.current.snapshot?.revision).toBe("w2");
+    act(() => result.current.change(rename("Mine")));
+    await waitFor(() => expect(result.current.save).toEqual({ state: "saved" }));
+    expect(saves()[0].basedOn).toBe("w2");
+  });
+
+  it("stays on a new folder when a load from the old one replies late", async () => {
+    const { result, config, saves } = await open();
+    const held = config.holdBenchLoad();
+    focus();
+    const release = await held;
+    config.changeBenches({ folder: "/synced", revision: "s1", config: { profiles: [profile("desk", "Synced")] } });
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "s1" }));
+    await waitFor(() => expect(result.current.snapshot?.folder).toBe("/synced"));
+
+    await act(async () => release());
+    expect(result.current.snapshot?.folder).toBe("/synced");
+    expect(result.current.profiles[0].name).toBe("Synced");
+    act(() => result.current.change(rename("Mine")));
+    await waitFor(() => expect(result.current.save).toEqual({ state: "saved" }));
+    expect(saves()[0]).toMatchObject({ folder: "/synced", basedOn: "s1" });
   });
 });
