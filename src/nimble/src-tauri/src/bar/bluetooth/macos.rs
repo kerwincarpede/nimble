@@ -32,6 +32,14 @@ pub(super) const IDLE_EVERY: Option<Duration> = Some(Duration::from_secs(60));
 pub(super) const READS_ON_TICK: bool = true;
 
 const READ_WITHIN: Duration = Duration::from_secs(5);
+const POWERS_WITHIN: Duration = Duration::from_secs(5);
+const POWER_CHECK_EVERY: Duration = Duration::from_millis(100);
+
+#[link(name = "IOBluetooth", kind = "framework")]
+unsafe extern "C" {
+    fn IOBluetoothPreferenceGetControllerPowerState() -> std::ffi::c_int;
+    fn IOBluetoothPreferenceSetControllerPowerState(state: std::ffi::c_int);
+}
 
 #[link(name = "CoreBluetooth", kind = "framework")]
 unsafe extern "C" {
@@ -202,6 +210,24 @@ impl Drop for Native {
                 drop(RADIOS.with_borrow_mut(|radios| radios.remove(&id)));
             });
         }
+    }
+}
+
+pub(super) fn set_on(on: bool) -> bool {
+    if !may_ask() {
+        return false;
+    }
+    let wanted = std::ffi::c_int::from(on);
+    unsafe { IOBluetoothPreferenceSetControllerPowerState(wanted) };
+    let started = std::time::Instant::now();
+    loop {
+        if unsafe { IOBluetoothPreferenceGetControllerPowerState() } == wanted {
+            return true;
+        }
+        if started.elapsed() >= POWERS_WITHIN {
+            return false;
+        }
+        std::thread::sleep(POWER_CHECK_EVERY);
     }
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { PanelHeader } from "../panels/PanelHeader";
-import { openNetworkSettings, showNetworkName, type NetworkConnection, type NetworkSpeed } from "./api";
+import { PowerSwitch } from "../panels/PowerSwitch";
+import { openNetworkSettings, setWifiOn, showNetworkName, type NetworkConnection, type NetworkSpeed } from "./api";
 import { useNetworkReading } from "../readings";
 import { kindName, signalWord, speedParts } from "./words";
 import "../device/device-panel.css";
@@ -59,7 +60,9 @@ export function NetworkPanel() {
   ].filter(({ value }) => value !== null) : [];
   return (
     <div className="bar-device-detail">
-      <PanelHeader title="Network" />
+      <PanelHeader title="Network">
+        {typeof reading?.wifiOn === "boolean" && <PowerSwitch label="Wi-Fi" shownLabel on={reading.wifiOn} onTurn={setWifiOn} onFailure={setFailure} />}
+      </PanelHeader>
       {connection ? <p className="bar-network-name">{title(connection)}</p> : <p className="bar-device-card-note">Network unavailable</p>}
       {facts.length > 0 && <dl className="bar-device-facts bar-network-facts">
         {facts.map(({ name, value }) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { PanelHeader } from "../panels/PanelHeader";
-import { openBluetoothSettings, setBluetoothConnected, type BluetoothDevice } from "./api";
+import { PowerSwitch } from "../panels/PowerSwitch";
+import { openBluetoothSettings, setBluetoothConnected, setBluetoothOn, type BluetoothDevice } from "./api";
 import { DeviceKindIcon } from "./BluetoothIcon";
 import { useBluetoothReading } from "../readings";
 import { deviceStatus, stateNote } from "./words";
@@ -52,9 +53,12 @@ export function BluetoothPanel() {
     openBluetoothSettings().catch((error: unknown) => setFailure(String(error)));
   };
   const note = bluetooth ? stateNote(bluetooth) : "Bluetooth unavailable";
+  const switchable = bluetooth && bluetooth.state !== "waiting" && bluetooth.state !== "refused";
   return (
     <div className="bar-device-detail">
-      <PanelHeader title="Bluetooth" />
+      <PanelHeader title="Bluetooth">
+        {switchable && <PowerSwitch label="Bluetooth" on={bluetooth.state !== "off"} onTurn={setBluetoothOn} onFailure={setFailure} />}
+      </PanelHeader>
       {bluetooth && bluetooth.devices.length > 0 && <ul className="bar-bluetooth-devices" aria-label="Paired devices">
         {bluetooth.devices.map((device) => <DeviceRow key={device.id} device={device} />)}
       </ul>}

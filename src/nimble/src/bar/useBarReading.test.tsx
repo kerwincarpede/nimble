@@ -71,6 +71,7 @@ describe("useBarReading", () => {
       const base: NetworkReading = {
         revision: 1,
         connection: { kind: "wifi", name: "Home", strength: 4, address: "192.168.1.20", nameAccess: null },
+        wifiOn: null,
         speed: null,
       };
       mockCommands({ network_reading: () => base });
@@ -93,6 +94,7 @@ describe("useBarReading", () => {
       await act(() => emit(networkReadingEvent("bar-local"), {
         revision: 4,
         connection: { kind: "wired", name: "Ethernet", strength: null, address: "192.168.1.20", nameAccess: null },
+        wifiOn: null,
         speed: null,
       }));
       expect(iconDraws).toHaveBeenCalledTimes(afterLoad + 1);

@@ -156,6 +156,21 @@ fn check_switch(reading: &Reading, id: &str) -> Result<(), String> {
     }
 }
 
+fn check_power(reading: &Reading) -> Result<(), String> {
+    match reading.as_ref().map(|bluetooth| bluetooth.state) {
+        Some(State::Off | State::On | State::Connected) => Ok(()),
+        _ => Err("Bluetooth is not available on this computer.".into()),
+    }
+}
+
+fn powered(done: bool, on: bool) -> Result<(), String> {
+    match (done, on) {
+        (true, _) => Ok(()),
+        (false, true) => Err("Could not turn Bluetooth on. Try Bluetooth settings.".into()),
+        (false, false) => Err("Could not turn Bluetooth off. Try Bluetooth settings.".into()),
+    }
+}
+
 fn switched(done: bool, connected: bool) -> Result<(), String> {
     match (done, connected) {
         (true, _) => Ok(()),
@@ -182,6 +197,16 @@ pub(crate) async fn set_bluetooth_connected(
         .await
         .map_err(|error| error.to_string())?;
     switched(done, connected)
+}
+
+#[tauri::command]
+pub(crate) async fn set_bluetooth_on(window: WebviewWindow, on: bool) -> Result<(), String> {
+    opt_in::require_panel(&window, PanelId::Bluetooth, "turn Bluetooth on or off")?;
+    check_power(&current(window.app_handle()).bluetooth)?;
+    let done = tauri::async_runtime::spawn_blocking(move || native::set_on(on))
+        .await
+        .map_err(|error| error.to_string())?;
+    powered(done, on)
 }
 
 #[tauri::command]
@@ -250,6 +275,29 @@ mod tests {
         assert!(check_switch(&reading, "id-Keyboard").is_err());
         assert!(check_switch(&reading, "/org/bluez").is_err());
         assert!(check_switch(&None, "id-Mouse").is_err());
+    }
+
+    #[test]
+    fn bluetooth_turns_on_or_off_only_where_the_system_has_it() {
+        assert!(check_power(&Some(Bluetooth::off(Vec::new()))).is_ok());
+        assert!(check_power(&Some(Bluetooth::on(vec![device("Mouse", true)]))).is_ok());
+        let refused = Bluetooth {
+            state: State::Refused,
+            devices: Vec::new(),
+        };
+        assert!(check_power(&Some(refused)).is_err());
+        assert!(check_power(&None).is_err());
+        assert_eq!(powered(true, false), Ok(()));
+        assert!(
+            powered(false, true)
+                .unwrap_err()
+                .contains("turn Bluetooth on")
+        );
+        assert!(
+            powered(false, false)
+                .unwrap_err()
+                .contains("turn Bluetooth off")
+        );
     }
 
     #[test]

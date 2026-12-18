@@ -16,9 +16,17 @@ impl Native {
         None
     }
 
+    pub fn wifi_on(&mut self) -> Option<bool> {
+        None
+    }
+
     pub fn counters(&mut self) -> Option<Counters> {
         None
     }
+}
+
+pub(super) fn set_wifi_on(_: bool) -> bool {
+    false
 }
 
 pub(super) fn open_settings(_: bool) -> Result<(), String> {

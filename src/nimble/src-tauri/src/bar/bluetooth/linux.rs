@@ -57,21 +57,25 @@ impl Native {
     }
 
     pub fn read(&mut self) -> Reading {
-        let target = Target {
-            name: SERVICE,
-            path: "/",
-            interface: "org.freedesktop.DBus.ObjectManager",
-        };
-        let reply = dbus::call(
-            self.bus.as_ref()?,
-            &target,
-            "GetManagedObjects",
-            None,
-            DBusCallFlags::NO_AUTO_START,
-        )
-        .ok()?;
-        bluetooth(&reply.try_child_value(0)?.get()?)
+        bluetooth(&objects(self.bus.as_ref()?)?)
     }
+}
+
+fn objects(bus: &DBusConnection) -> Option<Objects> {
+    let target = Target {
+        name: SERVICE,
+        path: "/",
+        interface: "org.freedesktop.DBus.ObjectManager",
+    };
+    let reply = dbus::call(
+        bus,
+        &target,
+        "GetManagedObjects",
+        None,
+        DBusCallFlags::NO_AUTO_START,
+    )
+    .ok()?;
+    reply.try_child_value(0)?.get()
 }
 
 impl Drop for Native {
@@ -217,6 +221,42 @@ pub(super) fn set_connected(id: &str, connected: bool) -> bool {
     done
 }
 
+pub(super) fn set_on(on: bool) -> bool {
+    let Ok(bus) = dbus::connect(BusType::System) else {
+        return false;
+    };
+    let adapters = objects(&bus)
+        .map(|objects| adapter_paths(&objects))
+        .unwrap_or_default();
+    let done = !adapters.is_empty()
+        && adapters.iter().all(|path| {
+            bus.call_sync(
+                Some(SERVICE),
+                path,
+                "org.freedesktop.DBus.Properties",
+                "Set",
+                Some(&(ADAPTER, "Powered", on.to_variant()).to_variant()),
+                None,
+                DBusCallFlags::NO_AUTO_START | DBusCallFlags::ALLOW_INTERACTIVE_AUTHORIZATION,
+                CONNECT_TIMEOUT_MS,
+                NO_CANCEL,
+            )
+            .is_ok()
+        });
+    let _ = bus.close_sync(NO_CANCEL);
+    done
+}
+
+fn adapter_paths(objects: &Objects) -> Vec<String> {
+    let mut paths: Vec<String> = objects
+        .iter()
+        .filter(|(_, interfaces)| interfaces.contains_key(ADAPTER))
+        .map(|(path, _)| path.as_str().to_owned())
+        .collect();
+    paths.sort();
+    paths
+}
+
 const GNOME: [&str; 2] = ["gnome-control-center", "bluetooth"];
 const KDE: [&str; 2] = ["systemsettings", "kcm_bluetooth"];
 const KDE_5: [&str; 2] = ["systemsettings5", "kcm_bluetooth"];
@@ -332,6 +372,13 @@ mod tests {
             ])),
             Some(State::Off)
         );
+    }
+
+    #[test]
+    fn turns_every_adapter_on_or_off_but_no_device() {
+        let objects = Objects::from([adapter(true), found("Headset", true, true, None)]);
+        assert_eq!(adapter_paths(&objects), [HCI]);
+        assert!(adapter_paths(&Objects::new()).is_empty());
     }
 
     #[test]

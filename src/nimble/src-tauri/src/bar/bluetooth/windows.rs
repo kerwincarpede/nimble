@@ -13,7 +13,7 @@ use ::windows::{
         Enumeration::{
             DeviceInformation, DeviceInformationKind, DeviceInformationUpdate, DeviceWatcher,
         },
-        Radios::{Radio, RadioState},
+        Radios::{Radio, RadioAccessStatus, RadioState},
     },
     Foundation::{IPropertyValue, TypedEventHandler},
     Win32::{
@@ -145,6 +145,20 @@ impl Drop for Power {
     fn drop(&mut self) {
         let _ = self.radio.RemoveStateChanged(self.token);
     }
+}
+
+pub(super) fn set_on(on: bool) -> bool {
+    join_com();
+    let set = || -> WinResult<bool> {
+        let adapter = BluetoothAdapter::GetDefaultAsync()?.join()?;
+        let radio = adapter.GetRadioAsync()?.join()?;
+        if Radio::RequestAccessAsync()?.join()? != RadioAccessStatus::Allowed {
+            return Ok(false);
+        }
+        let state = if on { RadioState::On } else { RadioState::Off };
+        Ok(radio.SetStateAsync(state)?.join()? == RadioAccessStatus::Allowed)
+    };
+    set().unwrap_or(false)
 }
 
 pub(super) struct Native {

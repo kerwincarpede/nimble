@@ -24,6 +24,8 @@ const ACCESS_POINTS: &str = "/org/freedesktop/NetworkManager/AccessPoint/";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
+const WIFI_DEVICE: u32 = 2;
+const SWITCH_TIMEOUT_MS: i32 = 30_000;
 const CHANGES: &str = "type='signal',sender='org.freedesktop.NetworkManager',interface='org.freedesktop.DBus.Properties',path_namespace='/org/freedesktop/NetworkManager'";
 
 trait Properties {
@@ -114,6 +116,45 @@ impl Manager {
             interface,
         })
     }
+}
+
+impl Manager {
+    pub fn wifi_on(&self) -> Option<bool> {
+        wifi_on(&self.bus)
+    }
+}
+
+pub(in super::super) fn set_wifi_on(on: bool) -> bool {
+    let Ok(bus) = dbus::connect(BusType::System) else {
+        return false;
+    };
+    let done = bus
+        .call_sync(
+            Some(SERVICE),
+            ROOT,
+            "org.freedesktop.DBus.Properties",
+            "Set",
+            Some(&(SERVICE, "WirelessEnabled", on.to_variant()).to_variant()),
+            None,
+            DBusCallFlags::NO_AUTO_START | DBusCallFlags::ALLOW_INTERACTIVE_AUTHORIZATION,
+            SWITCH_TIMEOUT_MS,
+            NO_CANCEL,
+        )
+        .is_ok();
+    let _ = bus.close_sync(NO_CANCEL);
+    done
+}
+
+fn wifi_on(bus: &impl Properties) -> Option<bool> {
+    let root = bus.all(ROOT, SERVICE)?;
+    let has_wifi = get::<Vec<ObjectPath>>(&root, "Devices")?
+        .iter()
+        .filter_map(|device| bus.all(device.as_str(), DEVICE))
+        .any(|device| get::<u32>(&device, "DeviceType") == Some(WIFI_DEVICE));
+    if !has_wifi {
+        return None;
+    }
+    get(&root, "WirelessEnabled")
 }
 
 impl Drop for Manager {
@@ -307,6 +348,25 @@ mod tests {
         assert!(!concerns(other, None));
         assert!(concerns(ROOT, None));
         assert!(!concerns("/org/freedesktop/UPower", None));
+    }
+
+    #[test]
+    fn reads_whether_wifi_is_on_only_with_a_wifi_device() {
+        let bus = |enabled: bool, device_type: u32| {
+            Fake::default()
+                .with(
+                    ROOT,
+                    &[
+                        ("Devices", vec![object("/device/2")].to_variant()),
+                        ("WirelessEnabled", enabled.to_variant()),
+                    ],
+                )
+                .with("/device/2", &[("DeviceType", device_type.to_variant())])
+        };
+        assert_eq!(wifi_on(&bus(true, WIFI_DEVICE)), Some(true));
+        assert_eq!(wifi_on(&bus(false, WIFI_DEVICE)), Some(false));
+        assert_eq!(wifi_on(&bus(true, 1)), None, "wired only");
+        assert_eq!(wifi_on(&Fake::default()), None);
     }
 
     #[test]

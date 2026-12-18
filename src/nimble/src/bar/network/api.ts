@@ -20,6 +20,7 @@ export interface NetworkSpeed {
 export interface NetworkReading {
   revision: number;
   connection: NetworkConnection | null;
+  wifiOn: boolean | null;
   speed: NetworkSpeed | null;
 }
 
@@ -33,6 +34,10 @@ export function networkReading(): Promise<NetworkReading> {
 
 export function openNetworkSettings(): Promise<void> {
   return invoke("open_network_settings");
+}
+
+export function setWifiOn(on: boolean): Promise<void> {
+  return invoke("set_wifi_on", { on });
 }
 
 export function showNetworkName(): Promise<void> {

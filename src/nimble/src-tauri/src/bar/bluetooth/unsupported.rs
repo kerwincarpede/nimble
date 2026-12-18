@@ -21,6 +21,10 @@ pub(super) fn set_connected(_: &str, _: bool) -> bool {
     false
 }
 
+pub(super) fn set_on(_: bool) -> bool {
+    false
+}
+
 pub(super) fn open_settings() -> Result<(), String> {
     Err("Could not open Bluetooth settings.".into())
 }
