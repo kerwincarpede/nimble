@@ -105,7 +105,7 @@ class WalkThrough extends HTMLElement {
 				if (!sign) this.caps.set(key, cap);
 			}
 			this.result = make('walk-result', stage);
-		}
+		} else if (frames.some((frame) => frame.result)) this.result = make('walk-toast', stage);
 		this.pointer = make('walk-pointer', stage);
 		this.pointer.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 3l14 9-6.5 1.2L9 19z"/></svg>';
 	}

@@ -4,6 +4,7 @@ description: Arrange a Workspace's windows as Tiles, an Accordion, a Scrolling s
 ---
 
 import LayoutDemo from '../../components/LayoutDemo.astro';
+import ScreenVideo from '../../components/ScreenVideo.astro';
 import Shot from '../../components/Shot.astro';
 import Walkthrough from '../../components/Walkthrough.astro';
 
@@ -47,7 +48,7 @@ In Tiles, a window you minimise gives its space to the others. Restore it and it
 
 In Scrolling, dropping a window on the top or bottom edge of another stacks the two, and they then scroll together.
 
-In Tiles, a new window joins the end of the row with an average share of the space. **Grow** and **Shrink** take their space from the next window, or from the one before if this is the last. They need at least two tiles. **Even out sizes** makes them all equal again.
+In Tiles, a new window joins the end of the row with an average share of the space. **Grow** and **Shrink** change the window by 50 points (pixels on Windows and Linux), taking the space from the next window, or from the one before if this is the last. They need at least two tiles. **Even out sizes** makes them all equal again.
 
 In an Accordion, click an edge that's showing to bring that window forward. **Previous window** and **Next window** in [Keys](/nimble/workspace-shortcuts/) also work when its windows fully overlap.
 
@@ -57,11 +58,19 @@ In an Accordion, click an edge that's showing to bring that window forward. **Pr
 
 Tiles starts as a single row. To stack two windows, focus one and use **Join left**, **Join right**, **Join up** or **Join down** to put it in a group with its neighbour on that side. The two share that neighbour's place, half each. In a row, the group is a column; inside a column, it's a row. Dropping a window on another's top or bottom edge does the same with the mouse.
 
-- **Tiles or Accordion** changes only the focused window's group, without changing a saved layout.
-- **Flatten the layout** undoes every group and puts all the windows back in one row.
+- **Tiles or Accordion** changes only the focused window's group. When the window isn't in a group, it switches the whole Workspace between Tiles and Accordion.
+- **Flatten the layout** undoes every group and puts all the windows back in one row, in Tiles.
 - A group left with one window goes away by itself.
 
-The key styles put Join and Flatten in [service mode](/nimble/workspace-shortcuts/#service-mode). On Wayland, or if you'd rather press one key, set them in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding). Groups belong to Tiles and Accordion; in Zones, change the layout in the [zone editor](/nimble/zones/) instead.
+The key styles put Join and Flatten in [service mode](/nimble/workspace-shortcuts/#service-mode). On Wayland, or if you'd rather press one key, set them in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding). In Scrolling, Join puts the window in its neighbour's [column](#work-in-columns). In Zones, change the layout in the [zone editor](/nimble/zones/) instead.
+
+## Float a window
+
+<Walkthrough scene="float" />
+
+For one window that needs to stay put, use the **Float or tile** key, or set an [App rule](/nimble/workspace-rules/#app-rules) to float an app every time. A floating window stays above the tiles, and hides and returns with its Workspace. Use the same key to put it back in its old place. To make one window fill the display for a while, inside the edge gaps, use **Fill the display**, and again to go back.
+
+To leave every window where you put it and place one at a time, turn window management off and use [Snap keys](/nimble/snap-windows/).
 
 ## Scroll through windows
 
@@ -79,24 +88,26 @@ Each place in the strip is a column, and a column can hold more than one window.
 
 | Action | Scrolling key | What it does |
 | --- | --- | --- |
-| **Take into column** | `⌥ [` | Adds the first window of the next column, or of the one before if this is the last |
+| **Take into column** | `⌥ [` | Adds the first window of the next column. In the last column, it takes from the one before, or from the first with **Wrap around**. |
 | **Take out of column** | `⌥ ]` | Gives the window you're using a column of its own |
 | **Cycle widths** | `⌥ R` | Goes through half the display, two-thirds and the width in your settings |
-| **Maximise column** | `⌥ F` | Fills the display, then goes back |
+| **Maximise column** | `⌥ F` | Fills the display. Press it again for the width in your settings. |
 | **Centre column** | `⌥ C` | Puts the column back in the middle |
 
 On Windows and Linux, hold `Alt`.
 
 ### Change how it looks
 
-Open **Workspaces → Layout and spacing** and choose **Configure…** on **Scrolling**. The preview at the top changes as you do, and **Next window** scrolls it.
+Open **Workspaces → Layout and spacing** and choose **Configure…** on **Scrolling**. The preview at the top changes as you do. **Next window** scrolls it, and **Another on the right** and **Only one window** show how the strip fits beside a second display or with one window.
+
+<ScreenVideo name="edit-scrolling" width={960} height={692} label="The Edit scrolling dialog, with a preview of the strip above its settings" caption="Next window scrolls the preview. Run off the edge and Fit the space change how the side windows sit, and Another on the right narrows the right window to stay on its own display." />
 
 | Setting | What it does |
 | --- | --- |
 | **Show on each side** | Sets how much of the display each side window gets, from 0 to 40%. It starts at 12%. Turn off **Same on both sides** to set each side by itself. |
 | **How they sit** | **Show their left side** is the default. **Run off the edge** lets the left window run off too, so you see its right side. **Fit the space** resizes the side windows so you see all of them. |
 | **With a display on the right** | Chooses what the right window does when it can't run off the edge. See [With a second display](#with-a-second-display). **Fit the space** doesn't need it. |
-| **Zones** | Splits the main area. See [Keep several windows in the centre](#keep-several-windows-in-the-centre). |
+| **Zones** | **One window** in the main area to begin with. The others split it; see [Keep several windows in the centre](#keep-several-windows-in-the-centre). |
 | **Only one window** | **Keep centred** leaves space at both sides of a window on its own. **Fill the display** gives it all the room. |
 | **First and last window** | **Leave space** leaves a side empty at each end of the strip. **Wrap around** joins the ends, so you can keep scrolling the same way. |
 
@@ -124,29 +135,27 @@ With a display on the left, the left window tucks behind the main one, even if y
 
 ### On a portrait display
 
-On a display that is taller than it is wide, the strip scrolls up and down, so use **Focus up** and **Focus down**. The window above always tucks behind the main one unless you chose **Fit the space**, and the window below runs off the bottom. A display below counts the way a display on the right does elsewhere. The settings follow: **Side windows** says **Above** and **Below**, and when your main display is portrait, **Edit scrolling** says **With a display below**.
+On a display that is taller than it is wide, the strip scrolls up and down, so use **Focus up** and **Focus down**. The window above always tucks behind the main one unless you chose **Fit the space**, and the window below runs off the bottom. A display below counts the way a display on the right does elsewhere. The settings follow: **Side windows** says **Above** and **Below**, and **Edit scrolling** says **With a display below** when the display it shows is portrait.
 
 ## Set the default
 
-Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. **Configure…** on **Accordion** sets how much of the windows behind peeks out.
+<Shot name="layouts" alt="Layout and spacing, with a choice of Tiles, Accordion, Scrolling or Zones and Tiles selected" />
+
+Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. Choosing **Zones** opens the [zone editor](/nimble/zones/). **Configure…** on **Accordion** sets the **Offset**, how much of the windows behind peeks out: 30 points to begin with, up to a quarter of the display.
 
 Under **Include when you cycle layouts**, turn a layout off to leave it out of **Cycle Workspace layout**. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Accordion, Scrolling, Zones. You can still choose a layout you left out anywhere else.
 
 To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, turn on **Own gaps** to give the display its own.
 
-**Spacing** sets the default gaps around the edge and between windows, in the same diagram a display's **Gaps** uses. Grey numbers are Nimble's defaults; clear a field to go back to one. The preview in **Configure…** on **Accordion** shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it.
-
-To leave every window where you put it and place one at a time, turn window management off and use [Snap keys](/nimble/snap-windows/). For one window that needs to stay put, use the **Float or tile** key or set an [App rule](/nimble/workspace-rules/#app-rules). A floating window stays above the tiles, and hides and returns with its Workspace. Use the same key to put it back in its old place. To make one window fill the display for a while, use **Fill the display**, and again to go back.
+**Spacing** sets the default gaps around the edge and between windows, in the same diagram a display's **Gaps** uses: 10 points at the edges and 8 between windows to begin with. Grey numbers are Nimble's defaults; clear a field to go back to one. The preview in **Configure…** on **Accordion** shows the space reserved by macOS and the bar. When the Dock is at the bottom and hides automatically, Nimble doesn’t reserve space for it.
 
 ### Animation
 
 <p class="only">macOS, Windows and Linux with X11</p>
 
-Choose **Configure…** on **Tiles** or **Accordion** and turn on **Animate retiling** to glide windows into place when a layout changes, and set its **Duration**. It applies to Tiles, Accordion and Zones. **Animate scrolling** is in **Configure…** on **Scrolling**. It's on to begin with and takes 220 ms; set it from 0 to 500 ms. Both use the same **Easing**. A window that can't keep up jumps straight to its place.
+Choose **Configure…** on **Tiles** or **Accordion** and turn on **Animate retiling** to glide windows into place when a layout changes. It's off to begin with. Its **Duration** starts at 180 ms and goes up to 500 ms. It applies to Tiles, Accordion and Zones. **Animate scrolling** is in **Configure…** on **Scrolling**. It's on to begin with and takes 220 ms; set it from 0 to 500 ms. Both use the same **Easing**: **Ease out**, **Ease in-out** or **Linear**. A window that can't keep up jumps straight to its place, and pressing a mouse button finishes every glide at once.
 
-Workspace switches don't animate, and nothing does when your system asks for less motion: **Reduce motion** on macOS, **Animation effects** off on Windows, or animations off in your Linux desktop's settings.
-
-<Shot name="layouts" alt="Layout and spacing, with a choice of Tiles, Accordion, Scrolling or Zones and Tiles selected" />
+Workspace switches don't animate, and nothing does when your system asks for less motion: **Reduce motion** on macOS, **Animation effects** off on Windows, or animations off in your Linux desktop's settings. On Wayland, the **Dragging and animation** card says that dragging tiled windows, dropping into zones and animation don't work there.
 
 Give one Workspace its own layout on its page, or under `[tiling.workspaces]`:
 
@@ -156,4 +165,4 @@ name = "Mail"
 layout = "scrolling"
 ```
 
-Use `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"`. This takes precedence over the display's default and the top-level layout. You can also set a layout for one Workspace on one display.
+Use `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"`. This takes precedence over the display's default and the top-level layout. You can also set a layout for one Workspace on one display, with `displayLayouts`; see [Workspaces](/nimble/config-reference/#workspaces) in the configuration reference.

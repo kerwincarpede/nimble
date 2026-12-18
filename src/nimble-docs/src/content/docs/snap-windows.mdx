@@ -15,7 +15,7 @@ import Walkthrough from '../../components/Walkthrough.astro';
 - **In setup:** choose **Set it up my way**, then **Leave my windows alone** and **Snap keys**.
 - **Later:** open **Workspaces → Keys**, choose **Change key style…** and pick **Snap keys**. This turns window management off and keeps your Workspaces for later.
 
-Snap works with window management off or paused. On a Mac it needs **Accessibility**, and on GNOME it needs [Nimble's extension](/nimble/gnome/).
+Snap works with window management off or paused. On a Mac it needs **Accessibility**, and on GNOME it needs [Nimble's extension](/nimble/gnome/). On Wayland, your desktop asks before Nimble can use the keys; on Sway, which has no shortcuts portal, bind [`nimble snap`](/nimble/commands/#snap-windows) commands in its configuration instead.
 
 ## The keys
 
@@ -29,9 +29,9 @@ Hold `⌃ ⌥` on a Mac, or `Ctrl+Alt` on Windows and Linux, and press:
 | `E` `T` | The left or right two-thirds |
 | `Enter` | The whole display |
 | `C` | The centre, at the size it is |
-| `-` `=` | A little smaller or larger. Hold the key to keep going. |
-| `Backspace` | Back to where it was before you snapped it |
-| `←` `→` with `⌘` on a Mac, or `Shift` on Windows and Linux | The previous or next display |
+| `-` `=` | 25 points smaller or larger on each side, down to 200 points. Hold the key to keep going. |
+| `Backspace` | Back to where it was before you first snapped it |
+| `←` `→` with `⌘` on a Mac, or `Shift` on Windows and Linux | The previous or next display, in the same place and at the same share of the display |
 
 Some systems need different keys:
 
@@ -43,6 +43,6 @@ Press your modifier with `?` to [see every key](/nimble/workspace-shortcuts/#see
 
 ## Use Snap alongside tiling
 
-You can give Snap actions keys in **Workspaces → Keys** and keep a tiling style. While Nimble manages windows, Snap works on [floating windows](/nimble/workspace-rules/#app-rules) only. On a tiled window it does nothing, because the layout decides where that goes. Float it first with **Float or tile**.
+You can give Snap actions keys in **Workspaces → Keys** and keep a tiling style. While Nimble manages windows, Snap works on [floating windows](/nimble/workspace-rules/#app-rules) only. A tiled window stays put, because the layout decides where it goes. Float it first with **Float or tile**.
 
 Snapped windows fill the space beside the [Workspace bar](/nimble/workspace-bar/), without the gaps that tiled windows have. To snap from a script, see [the commands](/nimble/commands/#snap-windows).
