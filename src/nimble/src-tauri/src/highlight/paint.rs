@@ -82,7 +82,7 @@ pub(crate) fn resolve_color(
     match settings.color.as_str() {
         "accent" => accent(dark),
         "system" => system_accent.unwrap_or_else(|| accent(dark)),
-        "desk" => desk_color
+        super::DESK_COLOUR => desk_color
             .and_then(|color| desk_token(color, dark).or_else(|| parse_hex(color)))
             .unwrap_or_else(|| accent(dark)),
         other => parse_hex(other).unwrap_or_else(|| accent(dark)),

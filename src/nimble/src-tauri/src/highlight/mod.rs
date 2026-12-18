@@ -89,6 +89,7 @@ mod platform {
 }
 
 pub const SETTING: &str = "highlight";
+pub(crate) const DESK_COLOUR: &str = "desk";
 pub const LABEL_PREFIX: &str = "highlight-";
 pub const MARK_LABEL: &str = "highlight-mark";
 const SEPARATE_MARK: bool = cfg!(target_os = "macos");
@@ -662,7 +663,9 @@ fn state_on(inner: &Inner, display: Display, mark: bool) -> HighlightState {
             ignore: Vec::new(),
             ..inner.settings.clone()
         },
-        desk_color: inner.context.desk_color.clone(),
+        desk_color: (inner.settings.color == DESK_COLOUR)
+            .then(|| inner.context.desk_color.clone())
+            .flatten(),
         signal,
         solid: solid(),
         moving: inner.moving,
@@ -988,10 +991,7 @@ fn take(
     match focused.as_ref() {
         Some(f) => match context(f.window) {
             Some(found) => inner.context = found,
-            None if changed => {
-                inner.context.desk_color = None;
-                inner.context.hidden = false;
-            }
+            None if changed => inner.context.hidden = false,
             None => {}
         },
         None => {
@@ -1996,8 +1996,6 @@ mod tests {
             ..window(0.0)
         };
         take(&mut inner, Some(other), busy);
-        assert_eq!(inner.context.desk_color, None);
-        assert!(refresh_context(&mut inner, desk));
         assert_eq!(inner.context.desk_color.as_deref(), Some("var(--c2)"));
         assert!(!refresh_context(&mut inner, desk));
         let paused = |_| {
@@ -2009,6 +2007,79 @@ mod tests {
         };
         assert!(refresh_context(&mut inner, paused));
         assert_eq!(state_for(&inner, screen(0.0, 1.0)).signal, Some("paused"));
+        take(&mut inner, None, busy);
+        assert_eq!(inner.context.desk_color, None);
+    }
+
+    #[test]
+    fn a_busy_manager_keeps_the_workspace_colour_and_paints_the_next_window_once() {
+        let mut inner = Inner {
+            settings: HighlightSettings {
+                color: "desk".into(),
+                ..on()
+            },
+            ..Inner::default()
+        };
+        let parked = |_| {
+            Some(Context {
+                paused: false,
+                desk_color: Some("var(--c4)".into()),
+                hidden: true,
+            })
+        };
+        let shown = |_| {
+            Some(Context {
+                paused: false,
+                desk_color: Some("var(--c4)".into()),
+                hidden: false,
+            })
+        };
+        let busy = |_| None;
+        take(&mut inner, Some(window(0.0)), parked);
+        assert!(!marked(&inner));
+        let other = Focused {
+            window: 8,
+            ..window(300.0)
+        };
+        assert!(take(&mut inner, Some(other), busy));
+        assert!(marked(&inner), "a parked window does not hide the next one");
+        let first = state_for(&inner, screen(0.0, 1.0));
+        assert_eq!(first.desk_color.as_deref(), Some("var(--c4)"));
+        assert!(!refresh_context(&mut inner, shown));
+        assert_eq!(state_for(&inner, screen(0.0, 1.0)), first);
+    }
+
+    #[test]
+    fn only_the_workspace_colour_setting_puts_the_workspace_colour_in_the_state() {
+        let state = |color: &str, desk: Option<&str>| {
+            let inner = Inner {
+                settings: HighlightSettings {
+                    color: color.into(),
+                    ..on()
+                },
+                focused: Some(window(100.0)),
+                context: Context {
+                    desk_color: desk.map(str::to_owned),
+                    ..Context::default()
+                },
+                ..Inner::default()
+            };
+            state_for(&inner, screen(0.0, 1.0))
+        };
+        for color in ["accent", "system", "#ff0000"] {
+            let plain = state(color, None);
+            assert_eq!(plain.desk_color, None, "{color}");
+            assert_eq!(state(color, Some("var(--c2)")), plain, "{color}");
+            assert_eq!(state(color, Some("var(--c5)")), plain, "{color}");
+        }
+        assert_eq!(
+            state("desk", Some("var(--c2)")).desk_color.as_deref(),
+            Some("var(--c2)")
+        );
+        assert_ne!(
+            state("desk", Some("var(--c2)")),
+            state("desk", Some("var(--c5)"))
+        );
     }
 
     #[test]
