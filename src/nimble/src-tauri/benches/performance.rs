@@ -146,7 +146,7 @@ fn tiling_step(criterion: &mut Criterion) {
                             black_box(&config),
                         )
                     },
-                    BatchSize::SmallInput,
+                    BatchSize::LargeInput,
                 );
             },
         );
