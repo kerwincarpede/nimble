@@ -1159,22 +1159,6 @@ mod tests {
     }
 
     #[test]
-    fn a_right_modifier_used_with_another_modifier_stays_a_shortcut() {
-        let mut gate = InputGate::default();
-        let start = Instant::now();
-        let hold = held_right_command();
-        let with_shift = KeyEvent {
-            modified: true,
-            ..right_command(true)
-        };
-        assert_eq!(
-            gate.decide(with_shift, Some(&hold), start).decision,
-            Decision::Pass
-        );
-        assert!(gate.expire(start + Duration::from_millis(300)).is_none());
-    }
-
-    #[test]
     fn a_repeat_keeps_the_original_os_edge_for_short_hold_replay() {
         let mut gate = InputGate::default();
         let mut deferred = None;

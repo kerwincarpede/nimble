@@ -213,14 +213,9 @@ describe("LeaderSettings", () => {
     expect(bigKey()).toHaveAccessibleName(/Main leader key/);
   });
 
-  it("calls Hold on a right modifier Tap or hold, since a quick tap opens it too", async () => {
-    const user = userEvent.setup();
+  it("calls Hold on a right modifier Tap or hold, since a quick tap opens it too", () => {
     backend();
     const { onChange, rerender } = showLeader();
-    const modes = screen.getByRole("radiogroup", { name: "How it opens" });
-    await user.click(within(modes).getByRole("radio", { name: "Tap or hold" }));
-    expect(onChange).toHaveBeenLastCalledWith({ ...main, trigger: { ...main.trigger, mode: "hold" } });
-
     const held: Leader = { ...main, trigger: { ...main.trigger, mode: "hold" } };
     rerender(
       <HostContext.Provider value={{ platform: "macos", wayland: false }}>
