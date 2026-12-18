@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { usePageEvent } from "../runtime/usePageEvent";
 import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
@@ -64,15 +64,10 @@ export default function WorkspacePage({ onShowLeader, initialStart = null, focus
     setHiddenRun(null);
     setCreating(null);
   }
-  useEffect(() => {
-    const stop = listen<string>(ACTIVITY_EVENT, ({ payload }) => {
-      if (!payload) return;
-      setActivityTicks((ticks) => ({ ...ticks, [payload]: (ticks[payload] ?? 0) + 1 }));
-    });
-    return () => {
-      void stop.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, []);
+  usePageEvent<string>(ACTIVITY_EVENT, ({ payload }) => {
+    if (!payload) return;
+    setActivityTicks((ticks) => ({ ...ticks, [payload]: (ticks[payload] ?? 0) + 1 }));
+  });
   const allItems = useMemo(() => profiles.flatMap((profile) => profile.items), [profiles]);
   const checks = useHealthChecks(allItems, platform);
   const health = useCallback((item: Profile["items"][number]) => healthOf(item, platform, checks.installed), [platform, checks]);

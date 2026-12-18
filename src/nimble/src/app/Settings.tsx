@@ -3,8 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import FileText from "./FileText";
 import CompositorRow from "./CompositorRow";
 import GnomeExtensionRow from "./GnomeExtensionRow";
-import { listen } from "@tauri-apps/api/event";
-import { CONFIG_CHANGED_EVENT, runtime, type KeyboardHelper } from "../runtime/api";
+import { runtime, type KeyboardHelper } from "../runtime/api";
+import { useConfigReload, useLatestReply, usePageEvent } from "../runtime/usePageEvent";
 import type { BackgroundStatus, PermissionName, Permissions } from "../runtime/types";
 import MenuSettingsSection from "../leader/MenuSettingsSection";
 import { useLeaders } from "../leader/useLeaders";
@@ -154,11 +154,15 @@ const THEMES: { value: Theme; label: string; icon: IconName; text: string }[] = 
 function ThemeRow() {
   const [theme, setChoice] = useState<Theme | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const replies = useLatestReply();
   useEffect(() => {
-    savedTheme().then(setChoice).catch(() => setChoice("system"));
-    const stop = listen<Theme>(THEME_EVENT, ({ payload }) => setChoice(payload));
-    return () => void stop.then((unlisten) => unlisten()).catch(() => {});
-  }, []);
+    const current = replies.ask();
+    savedTheme().then((saved) => { if (current()) setChoice(saved); }).catch(() => { if (current()) setChoice("system"); });
+  }, [replies]);
+  usePageEvent<Theme>(THEME_EVENT, ({ payload }) => {
+    replies.settle();
+    setChoice(payload);
+  });
   const choose = (next: Theme) => {
     if (next === theme) return;
     const before = theme;
@@ -500,19 +504,26 @@ function Configuration() {
   const [revision, setRevision] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const vscode = useVsCode();
-  const load = useCallback(() => runtime({ kind: "load" }).then((snapshot) => {
-    setFolder(snapshot.folder);
-    setRevision(snapshot.revision);
-    setMessage(snapshot.benchError ?? snapshot.recoveredFrom);
-  }), []);
+  const replies = useLatestReply();
+  const load = useCallback(() => {
+    const current = replies.ask();
+    return runtime({ kind: "load" }).then((snapshot) => {
+      if (!current()) return;
+      setFolder(snapshot.folder);
+      setRevision(snapshot.revision);
+      setMessage(snapshot.benchError ?? snapshot.recoveredFrom);
+    }, (reason: unknown) => {
+      if (current()) throw reason;
+    });
+  }, [replies]);
   useEffect(() => {
     load().catch((e: unknown) => setMessage(String(e)));
-    const stop = listen(CONFIG_CHANGED_EVENT, () => void load().catch((e: unknown) => setMessage(String(e))));
-    return () => void stop.then((unlisten) => unlisten()).catch(() => {});
   }, [load]);
+  useConfigReload(() => void load().catch((e: unknown) => setMessage(String(e))));
   const fail = (e: unknown) => setMessage(String(e));
   const replaced = (next: { folder: string; revision: string } | null, text: string) => {
     if (!next) return;
+    replies.settle();
     setFolder(next.folder);
     setRevision(next.revision);
     setMessage(null);

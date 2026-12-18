@@ -1,6 +1,5 @@
-import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CONFIG_CHANGED_EVENT } from "../runtime/api";
+import { useConfigReload } from "../runtime/usePageEvent";
 import { workspace, type AppRulesSnapshot, type RuleChange } from "../workspace/api";
 
 export type SaveQueue = <T>(task: () => Promise<T>) => Promise<T>;
@@ -39,17 +38,11 @@ export function useAppRules({ queue = now, revision, saved }: {
   useEffect(() => {
     const read = () => void reload();
     read();
-    let gone = false;
-    let stop: (() => void) | undefined;
-    void listen(CONFIG_CHANGED_EVENT, read).then((unlisten) => { if (gone) unlisten(); else stop = unlisten; }).catch(() => {});
-    window.addEventListener("focus", read);
     return () => {
-      gone = true;
       generation.current += 1;
-      stop?.();
-      window.removeEventListener("focus", read);
     };
   }, [reload]);
+  useConfigReload(() => void reload(), { focus: true });
   const send = useCallback((request: RuleRequest) => {
     if (!current.current) return Promise.resolve(false);
     setSaving(true);

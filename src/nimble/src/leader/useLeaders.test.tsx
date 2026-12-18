@@ -418,4 +418,27 @@ describe("useLeaderStore", () => {
     expect(loads()).toBe(1);
     expect(runtimeKinds()).toEqual([]);
   });
+
+  it("keeps the newer of two loads that reply in reverse order", async () => {
+    const held: Array<() => void> = [];
+    let next: LoadedConfig = { config: config("Main"), revision: "rev-1", recoveredFrom: null };
+    let holding = false;
+    const { result } = await loadedStore({
+      load: () => {
+        const read = next;
+        if (!holding) return read;
+        holding = false;
+        return new Promise((resolve) => held.push(() => resolve(read)));
+      },
+    });
+    holding = true;
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "rev-0" }));
+    next = { config: config("Outside"), revision: "rev-3", recoveredFrom: null };
+    await act(() => emit(CONFIG_CHANGED_EVENT, { revision: "rev-3" }));
+    await waitFor(() => expect(result.current.config).toEqual(config("Outside")));
+
+    await act(async () => held[0]());
+    expect(result.current.config).toEqual(config("Outside"));
+    expect(result.current.saved).toEqual(config("Outside"));
+  });
 });

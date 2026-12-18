@@ -34,14 +34,19 @@ export function mockWorkspaceConfig({
     : initialWorkspaces;
   let benchRevision = 0;
   let workspaceRevision = 0;
+  const held: Array<(release: () => void) => void> = [];
   return {
     benches: (fallback: BenchCommands): BenchCommands => (args) => {
       const { request } = args;
       switch (request.kind) {
         case "status":
           return { profiles: benches.config.profiles.length > 0 };
-        case "load":
-          return benches;
+        case "load": {
+          const read = benches;
+          const hold = held.shift();
+          if (!hold) return read;
+          return new Promise<BenchSnapshot>((resolve) => hold(() => resolve(read)));
+        }
         case "save":
           checkWrite(request, benches);
           benches = { ...benches, config: request.config, revision: `${initialBenches.revision}:${++benchRevision}` };
@@ -71,6 +76,10 @@ export function mockWorkspaceConfig({
           return null;
       }
     }) satisfies WorkspaceCommands,
+    /** Holds the next Bench load: it reads the file now and replies when released. */
+    holdBenchLoad: () => new Promise<() => void>((ready) => { held.push(ready); }),
+    /** Changes the Bench file outside the page, or points it at another folder. */
+    changeBenches: (next: Partial<BenchSnapshot>) => { benches = { ...benches, ...next }; },
     replaceWorkspaces: (rows: NamedWorkspace[]) => { workspaces = { ...workspaces, workspaces: rows }; },
   };
 }
