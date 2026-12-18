@@ -21,6 +21,25 @@ use super::uapi::{self, EV_KEY, EV_LED, EV_SYN, Keyboard, Virtual};
 
 const LINE_LIMIT: usize = 64 * 1024;
 const SEAT_EVERY: Duration = Duration::from_millis(250);
+const WATCHDOG_EVERY: Duration = Duration::from_millis(250);
+
+#[derive(Default)]
+struct Watchdog {
+    pinged: Option<Instant>,
+}
+
+impl Watchdog {
+    fn due(&mut self, now: Instant) -> bool {
+        if self
+            .pinged
+            .is_some_and(|at| now.saturating_duration_since(at) < WATCHDOG_EVERY)
+        {
+            return false;
+        }
+        self.pinged = Some(now);
+        true
+    }
+}
 
 struct Client {
     stream: UnixStream,
@@ -95,8 +114,11 @@ fn serve() -> std::io::Result<i32> {
     let clients = access::allowed_clients(std::env::var("NIMBLE_KEYD_CLIENTS").ok().as_deref());
     let mut server = Server::new(listener, clients, access::seat_active_uid, |_| true)?;
     notify("READY=1");
+    let mut watchdog = Watchdog::default();
     loop {
-        notify("WATCHDOG=1");
+        if watchdog.due(Instant::now()) {
+            notify("WATCHDOG=1");
+        }
         if let Some(code) = server.step() {
             return Ok(code);
         }
@@ -646,6 +668,24 @@ mod tests {
             release_reason(Some((1000, fresh)), Some(1000), false),
             Some("No keys to capture.")
         );
+    }
+
+    #[test]
+    fn systemd_hears_from_a_busy_loop_a_few_times_a_second() {
+        let start = Instant::now();
+        let turn =
+            |watchdog: &mut Watchdog, ms: u64| watchdog.due(start + Duration::from_millis(ms));
+
+        let mut typing = Watchdog::default();
+        let pings = (0..=1000).filter(|&ms| turn(&mut typing, ms)).count();
+        assert_eq!(pings, 5);
+
+        let mut idle = Watchdog::default();
+        let pinged: Vec<u64> = (0..=10)
+            .map(|step| step * 100)
+            .filter(|&ms| turn(&mut idle, ms))
+            .collect();
+        assert_eq!(pinged, [0, 300, 600, 900]);
     }
 
     use std::io::{BufRead, BufReader};
