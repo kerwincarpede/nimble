@@ -87,6 +87,8 @@ struct CachedGraph {
 
 static GRAPHS: Mutex<Vec<CachedGraph>> = Mutex::new(Vec::new());
 
+static LAST_GOOD_HOLDS: Mutex<BTreeMap<PathBuf, Arc<str>>> = Mutex::new(BTreeMap::new());
+
 #[cfg(test)]
 thread_local! {
     static GRAPH_BUILDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -656,26 +658,58 @@ impl ConfigStore {
         }
     }
 
+    pub(super) fn read_included_namespace(
+        &self,
+        namespace: &str,
+        trust_unchanged: bool,
+    ) -> Result<Option<Value>, ConfigError> {
+        let (graph, result) = self.included_shared();
+        match &*result {
+            Ok(parts) => {
+                self.refresh_last_good(graph, trust_unchanged)?;
+                Ok(parts.get(namespace).cloned())
+            }
+            Err(_) => Ok(self
+                .include_snapshot(true)?
+                .document
+                .namespaces
+                .remove(namespace)),
+        }
+    }
+
+    fn refresh_last_good(&self, graph: Graph, trust_unchanged: bool) -> Result<(), ConfigError> {
+        let text: Arc<str> = match graph.merged_text {
+            Some(text) => text,
+            None => {
+                let mut merged = Arc::unwrap_or_clone(graph.merged);
+                merged.insert("version".into(), toml::Value::Integer(VERSION));
+                toml::to_string(&merged)
+                    .map_err(|e| invalid(Path::new(ROOT), e))?
+                    .into()
+            }
+        };
+        let backup = self.last_good(LAST_GOOD);
+        let mut holds = LAST_GOOD_HOLDS.lock().unwrap_or_else(|p| p.into_inner());
+        if trust_unchanged && holds.get(&backup).is_some_and(|held| **held == *text) {
+            return Ok(());
+        }
+        if fs::read(&backup).ok().as_deref() == Some(text.as_bytes())
+            || write_atomic(&backup, text.as_bytes()).is_ok()
+        {
+            holds.insert(backup, text);
+        } else {
+            holds.remove(&backup);
+        }
+        Ok(())
+    }
+
     pub(super) fn include_snapshot(&self, refresh: bool) -> Result<ConfigSnapshot, ConfigError> {
         let (graph, result) = self.included();
         let revision = graph.revision(&result);
         let (namespaces, recovered_from) = match result {
             Ok(parts) => {
                 if refresh {
-                    let text = match graph.merged_text {
-                        Some(text) => text,
-                        None => {
-                            let mut merged = Arc::unwrap_or_clone(graph.merged);
-                            merged.insert("version".into(), toml::Value::Integer(VERSION));
-                            toml::to_string(&merged)
-                                .map_err(|e| invalid(Path::new(ROOT), e))?
-                                .into()
-                        }
-                    };
-                    let backup = self.last_good(LAST_GOOD);
-                    if fs::read(&backup).ok().as_deref() != Some(text.as_bytes()) {
-                        let _ = write_atomic(&backup, text.as_bytes());
-                    }
+                    self.refresh_last_good(graph, false)?;
                 }
                 (parts, None)
             }
@@ -1498,6 +1532,66 @@ wmClass = "Gimp"
         let broken = store.load().unwrap();
         assert!(broken.recovered_from.unwrap().contains("rules.toml"));
         assert_eq!(broken.document, first.document);
+    }
+
+    #[test]
+    fn reading_one_namespace_keeps_the_last_good_copy_current_and_falls_back_to_it() {
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [{ path = \"parts/rules.toml\", into = \"tiling\" }]\n",
+        );
+        write(&store, "parts/rules.toml", "inner = 8\n");
+        let inner = || store.read_namespace("tiling").unwrap().unwrap()["inner"].clone();
+        assert_eq!(inner(), 8);
+        let backup = store.last_good(LAST_GOOD);
+        let first = fs::read_to_string(&backup).unwrap();
+        assert!(first.contains("inner = 8"), "{first}");
+
+        write(&store, "parts/rules.toml", "inner = 9\n");
+        assert_eq!(inner(), 9);
+        let second = fs::read_to_string(&backup).unwrap();
+        assert!(second.contains("inner = 9"), "{second}");
+        assert_eq!(store.read_namespace("settings").unwrap(), None);
+
+        write(&store, "parts/rules.toml", "inner = [");
+        assert_eq!(inner(), 9);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), second);
+    }
+
+    #[test]
+    fn a_repeated_read_checks_the_last_good_copy_only_after_the_configuration_changed() {
+        let (_dir, store) = fixture();
+        write(
+            &store,
+            ROOT,
+            "version = 2\ninclude = [{ path = \"parts/rules.toml\", into = \"tiling\" }]\n",
+        );
+        write(&store, "parts/rules.toml", "inner = 8\n");
+        let inner = || store.reread_namespace("tiling").unwrap().unwrap()["inner"].clone();
+        assert_eq!(inner(), 8);
+        let backup = store.last_good(LAST_GOOD);
+        let first = fs::read_to_string(&backup).unwrap();
+        assert!(first.contains("inner = 8"), "{first}");
+
+        fs::write(&backup, "inner = 1\n").unwrap();
+        assert_eq!(inner(), 8);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "inner = 1\n");
+        assert_eq!(store.read_namespace("tiling").unwrap().unwrap()["inner"], 8);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), first);
+
+        write(&store, "parts/rules.toml", "inner = 9\n");
+        assert_eq!(inner(), 9);
+        let second = fs::read_to_string(&backup).unwrap();
+        assert!(second.contains("inner = 9"), "{second}");
+
+        write(&store, "parts/rules.toml", "inner = [");
+        assert_eq!(inner(), 9);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), second);
+        write(&store, "parts/rules.toml", "inner = 7\n");
+        assert_eq!(inner(), 7);
+        assert!(fs::read_to_string(&backup).unwrap().contains("inner = 7"));
     }
 
     #[test]

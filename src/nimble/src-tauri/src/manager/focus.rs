@@ -51,6 +51,10 @@ impl FocusTrail {
         (from.window != Some(window)).then_some(FocusChange { window, from, to })
     }
 
+    pub(super) fn rests_on(&self, owner: FocusOwner) -> bool {
+        self.last == Some(owner)
+    }
+
     fn record(&mut self, owner: Option<FocusOwner>) {
         let Some(mut owner) = owner else {
             return;
@@ -433,6 +437,25 @@ mod tests {
         assert!(trail.sample(owner(2, None), now).is_none());
         let change = trail.sample(owner(1, Some(10)), now);
         assert_eq!(change.map(|change| change.window), Some(10));
+    }
+
+    #[test]
+    fn the_trail_rests_on_the_last_owner_until_another_app_or_window_takes_focus() {
+        let now = Instant::now();
+        let at = |app, window| FocusOwner {
+            app,
+            window: Some(window),
+        };
+        let mut trail = FocusTrail::default();
+        assert!(!trail.rests_on(at(1, 10)));
+        trail.sample(owner(1, Some(10)), now);
+        assert!(trail.rests_on(at(1, 10)));
+        trail.sample(owner(1, None), now);
+        assert!(trail.rests_on(at(1, 10)));
+        assert!(!trail.rests_on(at(1, 11)));
+        trail.sample(owner(2, None), now);
+        assert!(!trail.rests_on(at(1, 10)));
+        assert!(trail.sample(owner(1, Some(10)), now).is_some());
     }
 
     #[test]

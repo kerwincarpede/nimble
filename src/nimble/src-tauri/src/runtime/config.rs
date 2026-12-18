@@ -1222,14 +1222,22 @@ impl ConfigStore {
     }
 
     pub fn read_namespace(&self, namespace: &str) -> Result<Option<Value>, ConfigError> {
+        self.namespace_or_last_good(namespace, false)
+    }
+
+    pub fn reread_namespace(&self, namespace: &str) -> Result<Option<Value>, ConfigError> {
+        self.namespace_or_last_good(namespace, true)
+    }
+
+    fn namespace_or_last_good(
+        &self,
+        namespace: &str,
+        trust_unchanged: bool,
+    ) -> Result<Option<Value>, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
         if self.uses_includes() {
-            return Ok(self
-                .include_snapshot(true)?
-                .document
-                .namespaces
-                .remove(namespace));
+            return self.read_included_namespace(namespace, trust_unchanged);
         }
         let file = self.namespace_file(namespace)?;
         Ok(self.load_file(file, false)?.0.remove(namespace))

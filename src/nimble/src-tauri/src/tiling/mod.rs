@@ -2446,6 +2446,7 @@ pub struct Tiler {
     parked_frames: BTreeMap<WindowId, (Rect, Rect)>,
     settled_until: Option<std::time::Instant>,
     returning: Option<Returning>,
+    tick_focus: Option<Option<WindowId>>,
 }
 
 #[derive(Clone, Copy)]
@@ -2478,7 +2479,13 @@ impl Tiler {
             parked_frames: BTreeMap::new(),
             settled_until: None,
             returning: None,
+            tick_focus: None,
         }
+    }
+
+    pub(crate) fn tick_focus(&self) -> Option<Option<WindowId>> {
+        self.tick_focus
+            .map(|focus| focus.filter(|id| !self.engine.parked.contains(id)))
     }
 
     pub(crate) fn away(&mut self) -> bool {
@@ -3991,6 +3998,7 @@ impl Tiler {
         screens: &[Screen],
         config: &TilingConfig,
     ) -> Result<usize, String> {
+        self.tick_focus = None;
         match command {
             Command::Restore => {
                 if !self.engine.placed.is_empty() {
@@ -4092,6 +4100,7 @@ impl Tiler {
                     return Ok(self.engine.tiled());
                 }
                 self.engine.focus = self.desktop.focused().ok();
+                self.tick_focus = Some(self.engine.focus);
                 self.engine.button = self.desktop.button_down();
                 self.engine.gliding = self.desktop.gliding();
                 self.engine.covering = self.desktop.covering();
