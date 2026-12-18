@@ -163,6 +163,58 @@ pub(crate) fn glow_margin(settings: &HighlightSettings) -> f64 {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn whole_pixels(length: f64) -> usize {
+    let grain = 1024.0;
+    ((length * grain).round() / grain).ceil().max(1.0) as usize
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Patch {
+    pub x: i32,
+    pub y: i32,
+    pub width: usize,
+    pub height: usize,
+    pub scale: f64,
+    pub local: Rect,
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn patch(
+    rect: Rect,
+    area: Rect,
+    css: f64,
+    settings: &HighlightSettings,
+) -> Option<Patch> {
+    let scale = if css.is_finite() && css > 0.0 {
+        1.0 / css
+    } else {
+        1.0
+    };
+    let pad = offset(settings) + glow_margin(settings) + 2.0;
+    let box_x = (rect.x - pad).max(0.0);
+    let box_y = (rect.y - pad).max(0.0);
+    let box_r = (rect.x + rect.width + pad).min(area.width * css);
+    let box_b = (rect.y + rect.height + pad).min(area.height * css);
+    if box_r <= box_x || box_b <= box_y {
+        return None;
+    }
+    Some(Patch {
+        x: (area.x + box_x * scale).floor() as i32,
+        y: (area.y + box_y * scale).floor() as i32,
+        width: whole_pixels((box_r - box_x) * scale),
+        height: whole_pixels((box_b - box_y) * scale),
+        scale,
+        local: Rect {
+            x: rect.x - box_x,
+            y: rect.y - box_y,
+            width: rect.width,
+            height: rect.height,
+        },
+    })
+}
+
 fn edge_sdf(qx: f64, qy: f64, r: f64) -> f64 {
     let ox = qx.max(0.0);
     let oy = qy.max(0.0);
@@ -212,9 +264,7 @@ fn premultiplied(rgb: Rgb, alpha: f64) -> [u8; 4] {
 }
 
 fn fill_pixels(pixels: &mut [u8], ink: [u8; 4]) {
-    for pixel in pixels.chunks_exact_mut(4) {
-        pixel.copy_from_slice(&ink);
-    }
+    pixels.as_chunks_mut::<4>().0.fill(ink);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -933,8 +983,10 @@ mod tests {
     }
 
     fn first_difference(got: &[u8], want: &[u8], width: usize) -> Option<String> {
-        got.chunks_exact(4)
-            .zip(want.chunks_exact(4))
+        got.as_chunks::<4>()
+            .0
+            .iter()
+            .zip(want.as_chunks::<4>().0)
             .enumerate()
             .find(|(_, (got, want))| got != want)
             .map(|(index, (got, want))| {
@@ -1158,5 +1210,231 @@ mod tests {
             ),
             None
         );
+    }
+
+    fn on_screen(
+        window: Rect,
+        area: Rect,
+        css: f64,
+        look: &HighlightState,
+        dark: bool,
+    ) -> (Patch, Content) {
+        let mark = rect(
+            (window.x - area.x) * css,
+            (window.y - area.y) * css,
+            window.width * css,
+            window.height * css,
+        );
+        let patch = patch(mark, area, css, &look.settings).expect("the mark is on the display");
+        let local = HighlightState {
+            rect: Some(patch.local),
+            ..look.clone()
+        };
+        let content = Content::of(patch.width, patch.height, &local, patch.scale, dark, None);
+        (patch, content)
+    }
+
+    fn glowing() -> HighlightState {
+        state(
+            HighlightSettings {
+                enabled: true,
+                width: 4,
+                blend: 50,
+                ..HighlightSettings::default()
+            },
+            None,
+        )
+    }
+
+    #[test]
+    fn a_patch_covers_the_ring_and_its_glow_in_device_pixels() {
+        let area = rect(1920.0, 0.0, 2560.0, 1440.0);
+        let look = glowing();
+        let (patch, _) = on_screen(rect(2020.0, 200.0, 800.0, 600.0), area, 0.5, &look, false);
+        assert_eq!((patch.x, patch.y), (1992, 172));
+        assert_eq!((patch.width, patch.height), (856, 656));
+        assert_eq!(patch.scale, 2.0);
+        assert_eq!(patch.local, rect(14.0, 14.0, 400.0, 300.0));
+        let gone = rect(-500.0, 0.0, 100.0, 100.0);
+        assert_eq!(super::patch(gone, area, 0.5, &look.settings), None);
+    }
+
+    #[test]
+    fn a_move_with_the_same_size_and_style_does_not_rasterise() {
+        let look = glowing();
+        for (scale, area) in [
+            (1.0, rect(0.0, 0.0, 1920.0, 1080.0)),
+            (1.25, rect(-2400.0, 120.0, 2400.0, 1350.0)),
+            (1.5, rect(1920.0, 0.0, 2880.0, 1620.0)),
+            (1.75, rect(0.0, -1890.0, 3360.0, 1890.0)),
+            (2.0, rect(0.0, 0.0, 3840.0, 2160.0)),
+        ] {
+            let css = 1.0 / scale;
+            let start = rect(area.x + 300.0, area.y + 200.0, 901.0, 603.0);
+            let (first_patch, first) = on_screen(start, area, css, &look, true);
+            for step in 1..500 {
+                let moved = rect(
+                    start.x + f64::from(step),
+                    start.y + f64::from(step * 2 % 7),
+                    start.width,
+                    start.height,
+                );
+                let (patch, content) = on_screen(moved, area, css, &look, true);
+                assert_eq!(content, first, "step {step} at scale {scale}");
+                assert_eq!(
+                    (patch.width, patch.height),
+                    (first_patch.width, first_patch.height)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_glide_between_windows_of_one_size_rasterises_once() {
+        let look = glowing();
+        let area = rect(0.0, 0.0, 2880.0, 1620.0);
+        let css = 1.0 / 1.5;
+        let from = rect(40.0, 60.0, 1380.0, 1500.0);
+        let to = rect(1460.0, 60.0, 1380.0, 1500.0);
+        let (_, first) = on_screen(from, area, css, &look, false);
+        for frame in 1..=9 {
+            let between = lerp_rect(from, to, f64::from(frame) / 9.0);
+            let (_, content) = on_screen(between, area, css, &look, false);
+            assert_eq!(content, first, "frame {frame}");
+        }
+    }
+
+    #[test]
+    fn a_change_of_size_scale_colour_or_style_rasterises_again() {
+        let look = glowing();
+        let area = rect(0.0, 0.0, 2560.0, 1440.0);
+        let window = rect(300.0, 200.0, 900.0, 600.0);
+        let (_, first) = on_screen(window, area, 1.0, &look, false);
+        let (_, again) = on_screen(window, area, 1.0, &look, false);
+        assert_eq!(again, first);
+
+        let wider = rect(300.0, 200.0, 901.0, 600.0);
+        assert_ne!(on_screen(wider, area, 1.0, &look, false).1, first);
+        let taller = rect(300.0, 200.0, 900.0, 599.0);
+        assert_ne!(on_screen(taller, area, 1.0, &look, false).1, first);
+        assert_ne!(on_screen(window, area, 0.5, &look, false).1, first);
+        assert_ne!(on_screen(window, area, 1.0, &look, true).1, first);
+        let at_the_edge = rect(4.0, 200.0, 900.0, 600.0);
+        assert_ne!(on_screen(at_the_edge, area, 1.0, &look, false).1, first);
+
+        let restyled = [
+            HighlightState {
+                desk_color: Some("var(--c3)".into()),
+                settings: HighlightSettings {
+                    color: crate::highlight::DESK_COLOUR.into(),
+                    ..look.settings.clone()
+                },
+                ..look.clone()
+            },
+            HighlightState {
+                signal: Some("leader"),
+                settings: HighlightSettings {
+                    signals: true,
+                    ..look.settings.clone()
+                },
+                ..look.clone()
+            },
+            HighlightState {
+                signal: Some("paused"),
+                settings: HighlightSettings {
+                    signals: true,
+                    ..look.settings.clone()
+                },
+                ..look.clone()
+            },
+            HighlightState {
+                solid: true,
+                ..look.clone()
+            },
+            HighlightState {
+                mark: false,
+                ..look.clone()
+            },
+            HighlightState {
+                visible: false,
+                ..look.clone()
+            },
+        ];
+        for other in &restyled {
+            let (_, content) = on_screen(window, area, 1.0, other, false);
+            assert_ne!(content, first, "{other:?}");
+        }
+        let settings = [
+            HighlightSettings {
+                width: 5,
+                ..look.settings.clone()
+            },
+            HighlightSettings {
+                blend: 51,
+                ..look.settings.clone()
+            },
+            HighlightSettings {
+                opacity: 80,
+                ..look.settings.clone()
+            },
+            HighlightSettings {
+                mark: Mark::Aura,
+                ..look.settings.clone()
+            },
+            HighlightSettings {
+                roundness: Roundness::Pixels(3),
+                ..look.settings.clone()
+            },
+            HighlightSettings {
+                placement: Placement::Inside,
+                ..look.settings.clone()
+            },
+            HighlightSettings {
+                color: "#00ff00".into(),
+                ..look.settings.clone()
+            },
+        ];
+        for changed in settings {
+            let other = state(changed, None);
+            let (_, content) = on_screen(window, area, 1.0, &other, false);
+            assert_ne!(content, first, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_change_that_leaves_the_pixels_alone_does_not_rasterise() {
+        let look = glowing();
+        let area = rect(0.0, 0.0, 2560.0, 1440.0);
+        let window = rect(300.0, 200.0, 900.0, 600.0);
+        let (_, first) = on_screen(window, area, 1.0, &look, false);
+        let other = HighlightState {
+            moving: true,
+            fill: Some(64.0),
+            label: "highlight-2".into(),
+            serial: 9,
+            settings: HighlightSettings {
+                motion: crate::highlight::Motion::Glide,
+                hide_while_moving: true,
+                ..look.settings.clone()
+            },
+            ..look
+        };
+        let (_, content) = on_screen(window, area, 1.0, &other, false);
+        assert_eq!(content, first);
+        let mut one = vec![0; 80 * 60 * 4];
+        let mut two = vec![0; 80 * 60 * 4];
+        let drawn = HighlightState {
+            rect: Some(rect(10.0, 10.0, 50.0, 30.0)),
+            ..other
+        };
+        let same = HighlightState {
+            moving: false,
+            serial: 1,
+            label: String::new(),
+            ..drawn.clone()
+        };
+        rasterize_overlay(&mut one, 80, 60, &drawn, 1.0, false, None);
+        rasterize_overlay(&mut two, 80, 60, &same, 1.0, false, None);
+        assert_eq!(one, two);
     }
 }
