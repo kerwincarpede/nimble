@@ -878,9 +878,10 @@ fn with_server_held<T>(x: &impl KeyRelease, work: impl FnOnce() -> Result<T>) ->
     result
 }
 
-/// Lets go of the grabbed keys and the Hyper key, takes the keyboard, runs
-/// `work`, then grabs the Hyper key and the grabbed keys back. A failure stops
-/// here, leaving the keys released for the caller to clean up.
+/// Lets go of the grabbed keys, then of the Hyper key when one is given, takes
+/// the keyboard and runs `work`. It then grabs the Hyper key, when given, and
+/// the grabbed keys back. A failure stops here, leaving the keys released for
+/// the caller to clean up.
 fn with_keys_released<T>(
     x: &impl KeyRelease,
     grabbed: &[u8],
@@ -902,6 +903,29 @@ fn with_keys_released<T>(
         x.retake_key(key)?;
     }
     Ok(value)
+}
+
+/// The Hyper replay's frame: holds the X server, lets go of the grabbed keys
+/// and the Hyper key while `work` replays, and hands its result to `done`
+/// once the keys are back. When any of it fails, `recover_hyper` lifts the
+/// Hyper key with the locks `locks` reads after `work`, before the server is
+/// freed.
+fn with_hyper_released<S, T>(
+    x: &impl KeyRelease,
+    grabbed: &[u8],
+    source: u8,
+    capture: &mut S,
+    locks: impl FnOnce(&S) -> XkbLockState,
+    work: impl FnOnce(&mut S) -> Result<T>,
+    done: impl FnOnce(T),
+) -> Result<()> {
+    with_server_held(x, || {
+        let result = with_keys_released(x, grabbed, Some(source), || work(capture)).map(done);
+        if result.is_err() {
+            recover_hyper(x, source, locks(capture));
+        }
+        result
+    })
 }
 
 /// After a failed Hyper replay, lets go of the Hyper key and lifts it, so
@@ -1091,8 +1115,13 @@ impl Keyboard {
     ) -> Result<()> {
         let conn = &self.connection;
         let source = capture.source;
-        with_server_held(self, || {
-            let result = with_keys_released(self, grabbed, Some(source), || {
+        with_hyper_released(
+            self,
+            grabbed,
+            source,
+            capture,
+            |capture| capture.locks,
+            |capture| {
                 let mut buffered = BufferedKeys::default();
                 if let Some(edge) = first {
                     buffered.record(edge);
@@ -1139,17 +1168,13 @@ impl Keyboard {
                     capture.gate.reconcile_held(false);
                 }
                 Ok(taps)
-            })
-            .map(|taps| {
+            },
+            |taps| {
                 for (path, generation) in taps {
                     driver.open(Some(path), generation);
                 }
-            });
-            if result.is_err() {
-                recover_hyper(self, source, capture.locks);
-            }
-            result
-        })
+            },
+        )
     }
 
     fn dispatch_hyper(
@@ -3244,16 +3269,24 @@ mod tests {
         }
     }
 
-    /// The shape of `Keyboard::replay_hyper` around its replay.
+    /// Runs the frame `Keyboard::replay_hyper` uses. The replay changes the
+    /// locks, as a held Hyper key does, so cleanup must read them afterwards.
     fn hyper_step(x: &FakeRelease, grabbed: &[u8], source: u8) -> Result<()> {
-        let locks = XkbLockState { mods: 2, group: 0 };
-        with_server_held(x, || {
-            let result = with_keys_released(x, grabbed, Some(source), || x.call("replay".into()));
-            if result.is_err() {
-                recover_hyper(x, source, locks);
-            }
-            result
-        })
+        let mut locks = XkbLockState { mods: 1, group: 0 };
+        with_hyper_released(
+            x,
+            grabbed,
+            source,
+            &mut locks,
+            |locks| *locks,
+            |locks| {
+                locks.mods = 2;
+                x.call("replay".into())
+            },
+            |()| {
+                let _ = x.call("open menu".into());
+            },
+        )
     }
 
     #[test]
@@ -3307,6 +3340,7 @@ mod tests {
                 "replay",
                 "retake hyper 66",
                 "retake 10",
+                "open menu",
                 "free server",
             ]
         );
