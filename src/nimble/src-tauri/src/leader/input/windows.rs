@@ -951,19 +951,20 @@ impl Hook {
         let text = (down && (self.gate.pending.is_some() || self.gate.holding.is_some()))
             .then(|| typed(event))
             .flatten();
+        let pressed = code(event.vkCode).filter(|code| match code {
+            Code::CapsLock => false,
+            Code::Insert => event.flags.contains(LLKHF_EXTENDED),
+            _ => true,
+        });
         let (response, generation) = self.driver.event(
             &mut self.gate,
             KeyEvent {
                 key,
-                code: code(event.vkCode).filter(|code| match code {
-                    Code::CapsLock => false,
-                    Code::Insert => event.flags.contains(LLKHF_EXTENDED),
-                    _ => true,
-                }),
+                code: pressed,
                 down,
                 repeat: false,
                 injected: false,
-                modified: modified(),
+                modified: down && pressed.is_some() && modified(),
                 text,
             },
         );

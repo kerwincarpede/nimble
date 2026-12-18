@@ -797,6 +797,11 @@ impl InputGate {
         Pass.into()
     }
 
+    #[cfg(any(test, target_os = "macos"))]
+    fn reads_text(&self, down: bool, repeat: bool) -> bool {
+        down && !repeat && (self.pending.is_some() || self.holding.is_some())
+    }
+
     #[cfg(any(test, target_os = "macos", target_os = "windows"))]
     fn reconcile_down(&mut self, mut is_down: impl FnMut(u32) -> bool) {
         if self.pending.is_none() && !self.down.is_empty() {
@@ -1043,6 +1048,70 @@ mod tests {
         assert_eq!(decide(&mut gate, key(0, true)), Defer);
         assert_eq!(decide(&mut gate, typing(8, true, 'c')), Replay);
         assert!(gate.chosen.is_none());
+    }
+
+    #[test]
+    fn a_key_s_text_only_matters_for_a_fresh_press_while_a_leader_key_waits_or_is_held() {
+        let now = Instant::now();
+        let tap = trigger(TriggerMode::Tap);
+        let menus: ChordMenus = [(tap.path.clone(), ["1".into(), "2".into()].into())].into();
+        let repeated = |event: KeyEvent| KeyEvent {
+            repeat: true,
+            ..event
+        };
+        let events = [
+            typing(18, true, '1'),
+            typing(18, false, '1'),
+            key(0, true),
+            repeated(key(0, true)),
+            repeated(typing(20, true, '2')),
+            typing(20, false, '2'),
+            typing(18, true, '1'),
+            typing(18, false, '1'),
+            repeated(typing(19, true, '2')),
+            typing(19, false, '2'),
+            typing(19, true, '2'),
+            typing(19, false, '2'),
+            typing(8, true, 'c'),
+            typing(8, false, 'c'),
+            key(0, false),
+            typing(19, true, '2'),
+            typing(19, false, '2'),
+            key(0, true),
+            typing(8, true, 'c'),
+        ];
+        let decided = |always_typed: bool| {
+            let mut gate = InputGate::default();
+            events
+                .iter()
+                .map(|&event| {
+                    let reads = gate.reads_text(event.down, event.repeat);
+                    let event = KeyEvent {
+                        text: event.text.filter(|_| reads || always_typed),
+                        ..event
+                    };
+                    let response = gate.decide_with(event, Some(&tap), &menus, now);
+                    (response, gate.chosen.take(), reads)
+                })
+                .collect::<Vec<_>>()
+        };
+        let gated = decided(false);
+        assert_eq!(gated, decided(true));
+        let chosen: Vec<_> = gated.iter().filter_map(|(_, key, _)| key.clone()).collect();
+        assert_eq!(
+            chosen,
+            [
+                (vec!["a".into()], "1".to_owned()),
+                (vec!["a".into()], "2".to_owned())
+            ]
+        );
+        assert_eq!(gated.last().unwrap().0, Decision::Replay.into());
+        let read: Vec<usize> = gated
+            .iter()
+            .enumerate()
+            .filter_map(|(at, (.., reads))| reads.then_some(at))
+            .collect();
+        assert_eq!(read, [6, 10, 12, 18]);
     }
 
     #[test]
@@ -1844,6 +1913,25 @@ mod tests {
             gate.decide_at(false, true, false, None, caps_cfg, start),
             HyperResponse::Pass
         );
+    }
+
+    #[test]
+    fn only_a_held_hyper_key_is_checked_against_the_keyboard() {
+        let start = Instant::now();
+        let mut gate = HyperGate::default();
+        gate.decide_at(true, true, false, None, default_hyper(), start);
+        assert!(gate.held);
+        gate.sync_cancel(1);
+        assert!(!gate.held && gate.stale);
+        for still_down in [false, true] {
+            gate.reconcile_held(still_down);
+            assert!(!gate.held && gate.stale);
+        }
+        gate.decide_at(true, true, false, None, default_hyper(), start);
+        gate.reconcile_held(true);
+        assert!(gate.held);
+        gate.reconcile_held(false);
+        assert!(!gate.held && !gate.stale);
     }
 
     #[test]

@@ -358,7 +358,8 @@ fn run(driver: &Driver) {
                     !is_flags && key == HYPER_KEY
                 };
                 if is_hyper_key || !is_flags {
-                    if !is_hyper_key && down && !repeat {
+                    let held = hyper.borrow().held;
+                    if held && !is_hyper_key && down && !repeat {
                         let still_down = if config.secure_input {
                             flags.bits() & RIGHT_CONTROL_FLAG != 0
                         } else {
@@ -401,6 +402,10 @@ fn run(driver: &Driver) {
                 gate.borrow_mut()
                     .reconcile_down(|held| held != current && key_is_down(held));
             }
+            let reads_text = gate
+                .borrow()
+                .reads_text(matches!(event_type, CGEventType::KeyDown), repeat);
+            let text = reads_text.then(|| typed(event)).flatten();
             let (response, generation) = driver.event(
                 &mut gate.borrow_mut(),
                 KeyEvent {
@@ -410,9 +415,7 @@ fn run(driver: &Driver) {
                     repeat,
                     injected: false,
                     modified: modified(key, flags),
-                    text: matches!(event_type, CGEventType::KeyDown)
-                        .then(|| typed(event))
-                        .flatten(),
+                    text,
                 },
             );
             driver.open(response.open, generation);
