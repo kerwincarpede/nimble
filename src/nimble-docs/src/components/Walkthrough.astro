@@ -66,6 +66,8 @@ const { label, steps, board } = scenes[name] as { label: string; steps: { text: 
 	.walk-board .kc { min-width: 46px; height: 46px; padding: 0 12px; border-radius: 10px; font-size: 14.5px; }
 	.walk-board .kc.lit { background: var(--signal); border-color: var(--signal-2); color: var(--signal-ink); transform: translateY(2px); box-shadow: none; }
 	.walk-sign { color: var(--ink-2); font-size: 20px; }
+	.walk-toast { position: absolute; z-index: 35; left: 50%; bottom: 6%; max-width: 90%; padding: 6px 12px; border-radius: 9px; background: color-mix(in srgb, var(--bg) 92%, transparent); box-shadow: 0 0 0 1px var(--line-2), 0 10px 30px -10px rgb(4 6 20 / 50%); color: var(--ink); font: 600 13px/1.3 var(--ui); white-space: nowrap; translate: -50% 0; transition: opacity .2s; }
+	.walk-toast:empty { opacity: 0; }
 	.walk-result { min-height: 24px; padding: 0 12px 16px; color: var(--ink); font-weight: 600; text-align: center; }
 
 	.walk-foot { display: flex; align-items: center; justify-content: center; min-height: 56px; padding: 8px 12px; position: relative; }

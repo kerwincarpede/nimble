@@ -64,7 +64,7 @@ On Windows and Linux, read `⌥` as `Alt`, `⇧` as `Shift` and `⌃` as `Ctrl`.
 | --- | --- | --- |
 | Go to a Workspace | `⌥ 1` to `⌥ 9` | `⌥ 1` to `⌥ 9` |
 | Send the window there and follow it | `⌥ ⇧ 1` to `⌥ ⇧ 9` | `⌥ ⌃ 1` to `⌥ ⌃ 9` (`Alt+Shift` on Windows) |
-| Previous and next Workspace | `⌥ ,` and `⌥ .` | `Alt+U` and `Alt+I`, or `⌥ Page Up` and `⌥ Page Down` on a Mac |
+| Previous and next Workspace | `⌥ ,` and `⌥ .` | `⌥ Page Up` and `⌥ Page Down` on a Mac with `⌥`; `U` and `I` with Hyper, `⌃⌥`, or on Windows and Linux |
 | Send to the previous or next one and follow | `⌥ ⇧ ,` and `⌥ ⇧ .` | `⌥ ⇧ ,` and `⌥ ⇧ .` |
 | Back to the last Workspace | `⌥ Tab`, or `` Alt+` `` on Windows and Linux | The same |
 | Go to another display | `⌥ O` for the next one | `⌥ ⇧ H` and `⌥ ⇧ L` for left and right |
@@ -115,9 +115,9 @@ Nimble never takes `Alt+Tab`, `Alt+F4` or `Alt+Space` on Windows and Linux, or W
 
 ## Add or change a binding
 
-Open **Workspaces → Keys** and find the action under **Edit keys**. Select its key, then press the new one. `Esc` cancels, and `Delete` or `Backspace` clears it. If something else already uses the key, Nimble says what before you save, and **Use it here** moves it.
+Open **Workspaces → Keys** and find the action under **Edit keys**. Select its key, then press the new one. `Esc` cancels, and `Delete` or `Backspace` clears it. If another action already uses the key, Nimble says which before you save: **Use it here** moves it, or keep the key you had. A key needs a modifier, and Nimble won't take one that opens a Leader Cut or that your system keeps, such as `⌘ Tab` or `Ctrl+Alt+Delete`.
 
-Open **Displays**, **Layouts**, **Scrolling columns** or **Snap** at the end of the **Windows** list for more actions. These are easy to miss:
+The **Workspaces** card has a **Switch to it** and a **Send window and follow** key for each Workspace, and **Step through Workspaces** for **Previous**, **Next**, **Back** and sending to the previous or next one. The **Windows** card starts with a grid for **Focus**, **Move** and **Join** in each direction. Open **Bar panels** (not on Windows), **Displays**, **Layouts**, **Scrolling columns** or **Snap** at the end of its list for more. These are easy to miss:
 
 | Action | What it does |
 | --- | --- |
@@ -127,13 +127,15 @@ Open **Displays**, **Layouts**, **Scrolling columns** or **Snap** at the end of 
 | **Choose Workspace layout** | Opens the layouts on the bar (macOS, Linux with X11 and GNOME). |
 | **Show or hide Nimble** | Brings Nimble's window to the front, or puts it away. It works even with window management off. |
 
+**Displays** has keys to focus the next, previous, left or right display, and to send the window there and follow it. **Bar panels** opens one of the [Workspace bar's panels](/nimble/workspace-bar/), such as **Show Clock**.
+
 Under **Step through Workspaces**, **At the ends** decides what **Next** does on the last Workspace: **Stop** there, or **Wrap around** to the first.
 
 If you've reordered your Workspaces, **Match digit keys to the order** gives the first one `1`, the second `2` and so on. **Clear Workspace keys…** removes them all.
 
 ### Suggested keys
 
-Already have keys you like? **Use the suggested keys…** fills only the gaps. It adds most of the Vim style's Workspace and window keys wherever they're free, but not its display, layout or service mode keys. **Use the suggested window keys…** adds only the window ones. Both show you the list first.
+Already have keys you like? **Use the suggested keys…** fills only the gaps: `⌥ 1` to `⌥ 9`, `⌥ ⇧ 1` to `⌥ ⇧ 9`, `⌥ ,`, `⌥ .` and `⌥ Tab` for your Workspaces, wherever they're free. **Use the suggested window keys…** adds the Vim style's window keys the same way, but not its display, layout or service mode keys. Both use `⌥` (`Alt`) whatever your key style, and show you the list first.
 
 On a Mac, `⌥ T` for the next layout and `` ⌥ ` `` for Nimble's window work from the start, unless you give the action another key or use the key for something else. On Windows and Linux, set **Cycle Workspace layout** and **Back** yourself, or choose a key style.
 
@@ -149,7 +151,7 @@ The map shows one set of keys at a time: the ones you press with the Workspace k
 
 Holding Shift does nothing while you type in a field, record a shortcut, have a dialog or a key's menu open, or look inside a menu on the map.
 
-A free key can add a Workspace or window action. Two of them are only here: **Send window**, which leaves you where you are, and **Move all windows**, which takes everything on this Workspace to another.
+A free key can add a Workspace or window action. Two of them are only here: **Send window**, which leaves you where you are, and **Move all windows**, which takes everything on this Workspace to another and goes with it.
 
 On macOS, a free key without Shift can also open an app, folder or website, run a command or a Bench, or open a menu. Those can still run while window management is paused. On Windows and Linux, use a [leader](/nimble/leader-cuts/) for these, or a [command key](/nimble/config-reference/#command-keys) in your configuration.
 

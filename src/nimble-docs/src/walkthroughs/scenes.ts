@@ -27,6 +27,7 @@ export interface Frame {
 	hot?: string | null;
 	/** Keys that are lit on the `board`. */
 	lit?: string[];
+	/** What the `board` shows, or a message over the desktop in other scenes. */
 	result?: string | null;
 }
 export interface Step {
@@ -73,6 +74,7 @@ const zones = [{ ...zone.main, label: '1' }, { ...zone.left, label: '2' }, { ...
 
 const shared = strip(area, 3, 1);
 const loose = { x: 90, y: 50, w: 380, h: 250, z: 2 };
+const floating = { x: 430, y: 110, w: 320, h: 230, z: 5 };
 
 const saved = {
 	editor: tiles(area, [58, 42])[0],
@@ -162,6 +164,30 @@ export const scenes = {
 			{ text: 'Workspaces 1 and 2 live on the left display, 3 and 4 on the right. [[Alt+2]] changes only the left one.', keys: ['Alt', '2'], frames: [{ at: 400, windows: { editor: null, terminal: null, browser: onFirst }, focus: 'browser', bar: [2, 3] }] },
 			{ text: '[[Alt+4]] changes only the right one.', keys: ['Alt', '4'], frames: [{ at: 400, windows: { chat: null, calendar: onSecond }, focus: 'calendar', bar: [2, 4] }] },
 			{ text: 'To take a window to the other display, send it to a Workspace that lives there. From the browser, [[Alt+Shift+4]] does it.', keys: ['Alt', 'Shift', '4'], frames: [{ focus: 'browser' }, { at: 800, windows: place(['calendar', 'browser'], tiles(onSecond, [1, 1])), focus: 'browser', bar: [2, 4] }] },
+			{ text: 'Or press [[Alt+Shift+O]] to take it to the next display, onto the Workspace showing there.', keys: ['Alt', 'Shift', 'O'], frames: [{ at: 400, windows: { browser: onFirst, calendar: onSecond }, focus: 'browser' }] },
+			{ text: 'At the edge of a display, the focus and move keys carry on to the next one. [[Alt+L]] from the browser focuses the calendar.', keys: ['Alt', 'L'], frames: [{ at: 300, focus: 'calendar' }] },
+		],
+	},
+	'workspace-actions': {
+		label: 'Actions that run when you switch Workspaces',
+		displays: bar,
+		start: { windows: row(['editor', 'terminal'], [1, 1], desk), focus: 'editor', bar: [1], result: null },
+		steps: [
+			{ text: 'Press [[Alt+2]]. Workspace 2’s **When you switch to** actions run in order. Here, two **Open an app** actions open the browser and your notes.', keys: ['Alt', '2'], frames: [
+				{ at: 400, windows: { editor: null, terminal: null }, focus: null, bar: [2] },
+				{ at: 1000, windows: { browser: desk }, focus: 'browser', result: 'Opened · Browser' },
+				{ at: 1800, windows: row(['browser', 'notes'], [1, 1], desk), focus: 'notes', result: 'Opened · Notes' },
+				{ at: 3000, result: null },
+			] },
+			{ text: 'Press [[Alt+1]]. Workspace 2’s **When you leave** actions run first, such as a command that saves your draft, then Workspace 1’s own.', keys: ['Alt', '1'], frames: [
+				{ at: 400, windows: { browser: null, notes: null, ...row(['editor', 'terminal'], [1, 1], desk) }, focus: 'editor', bar: [1] },
+				{ at: 1000, result: 'Ran · exit 0' },
+				{ at: 2600, result: null },
+			] },
+			{ text: 'Press [[Alt+3]] and then [[Alt+2]] straight away. You only passed through Workspace 3, so its actions don’t run.', keys: ['Alt', '3', 'then', 'Alt', '2'], frames: [
+				{ at: 300, windows: { editor: null, terminal: null, chat: desk }, focus: 'chat', bar: [3] },
+				{ at: 1150, windows: { chat: null, ...row(['browser', 'notes'], [1, 1], desk) }, focus: 'notes', bar: [2] },
+			] },
 		],
 	},
 	'window-keys': {
@@ -195,6 +221,15 @@ export const scenes = {
 				{ at: 900, pointer: { x: 265, y: 190, down: true }, windows: { chat: tiles(area, [1, 2])[0], browser: stacked(tiles(area, [1, 2])[1], 0, 2), editor: stacked(tiles(area, [1, 2])[1], 1, 2) } },
 				{ at: 1800, pointer: { x: 265, y: 190 } },
 			] },
+		],
+	},
+	float: {
+		label: 'Floating a window above the tiles and tiling it again',
+		start: { windows: row(['editor', 'browser', 'chat']), focus: 'chat' },
+		steps: [
+			{ text: '**Float or tile** takes the window out of the layout: [[Alt+X]] with the Nimble keys. It floats above, and the others share its space.', keys: ['Alt', 'X'], frames: [{ at: 300, windows: { ...row(['editor', 'browser']), chat: floating } }] },
+			{ text: 'Drag it wherever you like. It stays above the tiles, and hides and comes back with its Workspace.', frames: drag('chat', floating, { x: 300, y: 70 }, null, { windows: { chat: { ...held(floating, { x: 300, y: 70 }), z: 5 } } }) },
+			{ text: 'Press [[Alt+X]] again to tile it in its old place.', keys: ['Alt', 'X'], frames: [{ pointer: null }, { at: 300, windows: row(['editor', 'browser', 'chat']) }] },
 		],
 	},
 	scrolling: {

@@ -17,14 +17,14 @@ Start with **Main and sides**. Choose **Open a sample window** and watch it land
 
 ## Draw a layout
 
-1. Open **Workspaces → Layout and spacing** and choose **Configure…** on **Zones**.
+1. Open **Workspaces → Layout and spacing** and choose **Configure…** on **Zones**. **Edit zones…** on a display or a Workspace opens the editor there.
 2. Choose **Whole display**, **Halves**, **Thirds** or **Main and sides** under **Start from**. A display without its own zones starts from **Whole display**, one zone you can split. **Your layouts** lists saved designs you can reuse.
-3. Click inside a zone to slice it where the dashed line shows. The line snaps to the middle of the zone and to lines that are already there; hold `⌥` (`Alt` on Windows and Linux) to place it freely and `⇧` to slice the other way. Drag a shared line to resize neighbouring zones together. It snaps to common fractions, such as a third of the display. Click a zone's number to type its **Width** or **Height**, or choose **Side by side** or **Top and bottom** to split it.
+3. Click inside a zone to slice it where the dashed line shows. The line snaps to the middle of the zone and to lines that are already there; hold `⌥` (`Alt` on Windows and Linux) to place it freely and `⇧` to slice the other way. Drag a shared line to resize neighbouring zones together. It snaps to quarters, thirds and halves of the display; hold `⌥` (`Alt`) to drag it freely. Click a zone's number to type its **Width** or **Height**, or choose **Side by side** or **Top and bottom** to split it.
 4. Drag across zones to select them and choose **Merge** if they form a rectangle. You can also merge two neighbours under **Merge with**, or hold `⇧` while clicking zone numbers to select a group. **Remove** gives the removed zone's space to a neighbour when they can be joined.
 5. Use **Fill earlier** or **Fill later** to change the order. The zone numbers show where the next windows will go.
 6. Pick **Use zones** if you want this scope to use the Zones layout. Choose **Apply** to save. You can also save the geometry for later with **Use zones** off.
 
-In the editor, use the arrow keys to move between zones, `V` or `H` to split, and `Backspace` to remove a selected zone. Use **Undo** and **Redo** to try a few arrangements. A size warning means some apps may be too wide or too tall for that zone.
+In the editor, use the arrow keys to move between zones and add `⇧` to select more. Press `V` or `H` to split, `M` to merge and `Backspace` or `Delete` to remove. On a selected line, the arrow keys move it a point at a time, `⇧` and an arrow 10 points, and `⌥` (`Alt`) and an arrow to the next fraction. Use **Undo** and **Redo**, or `⌘ Z` and `⇧ ⌘ Z` (`Ctrl+Z` and `Ctrl+Shift+Z`), to try a few arrangements. **Some apps can't get this small** appears on a zone narrower or shorter than 560 points.
 
 ## Give a layout its own spacing
 
@@ -40,13 +40,13 @@ The zone editor also lists **Your layouts** beside the zones, with where each on
 
 Choose the Workspace and display at the top of the editor. You can set zones for all Workspaces and displays, one Workspace, one display, or one Workspace on one display. This lets you give Writing two equal areas on a laptop and a wide centre on an external monitor.
 
-For a Workspace on a display, Nimble looks for its combined override first, then its Workspace layout, the display layout and the default. The choice of layout mode and the zone geometry can inherit from different scopes. If the scope inherits a design, the editor tells you where it comes from. Use **Use … instead** to go back to the inherited design. If you edit a layout used elsewhere, Nimble asks whether to update the shared layout or keep the change local to that scope.
+For a Workspace on a display, Nimble looks for its combined override first, then its Workspace layout, the display layout and the default. With nothing set anywhere, the zones are **Halves**. The choice of layout and the zone geometry can inherit from different scopes. If the scope inherits a design, the editor tells you where it comes from, and **Use inherited layout** goes back to the inherited choice of layout. When a narrower scope has zones of its own, **Edit those** takes you there. If you edit a layout used elsewhere, Nimble asks whether to **Change all** of them or **Only** this scope.
 
 ## Edit on the display
 
-On macOS, Windows, X11, [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and GNOME with Nimble's extension, choose **Edit on** followed by the display name to use the whole display as a canvas. Adjust **Tint** to see more of the desktop through the overlay. Move the toolbar between the top and bottom if it covers the area you're editing. Choose **Done** to return your edits to the editor, then **Apply** to save.
+On macOS, Windows, X11, [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and GNOME with Nimble's extension, choose **Edit on** followed by the display name to use the whole display as a canvas. A display's **Layout** has the same button. Adjust **Tint** to see more of the desktop through the overlay. Move the toolbar between the top and bottom if it covers the area you're editing. Choose **Done** to return your edits to the editor, then **Apply** to save. **Cancel** or `Esc` drops the edits made on the display.
 
-**From my windows** drafts a layout from windows already on the display. You can also drag a divider near a window edge to snap it into alignment. This is handy when you've already found a layout you like and would rather keep it than draw it again.
+**From my windows** drafts a layout from windows already on the display. You can also drag a divider near a window edge to snap it into alignment, and the toolbar names the window it lined up with. This is handy when you've already found a layout you like and would rather keep it than draw it again.
 
 ## Put windows in zones
 
@@ -58,12 +58,12 @@ Choose **Zones** from the current Workspace in the [Workspace bar](/nimble/works
 
 <Walkthrough scene="zone-drag" />
 
-Hold `⌘` (`Ctrl` on Windows and Linux) while dragging to reveal the zones on the display under the pointer. Drop on the highlighted zone. Nimble switches that Workspace to Zones and keeps the layout until you change it. Drop on an occupied zone to stack windows, or drag a window out without the modifier to float it. A window floated this way joins the layout again when its Workspace switches to another layout. To put the window back instead, let go of the key before the mouse button. On Windows and Linux, `Esc` works too. With `Ctrl` held on Windows, `Esc` opens the Start menu as well.
+Hold `⌘` (`Ctrl` on Windows and Linux) on its own while dragging to reveal the zones on the display under the pointer. Drop on the highlighted zone. Nimble switches that Workspace to Zones and keeps the layout until you change it. Drop on an occupied zone to stack windows, or drag a window out without the modifier to float it. A window floated this way joins the layout again when its Workspace switches to another layout. To put the window back instead, let go of the key before the mouse button. On Windows and Linux, `Esc` works too. With `Ctrl` held on Windows, `Esc` opens the Start menu as well.
 
-Change the key or turn it off with **Hold while dragging** in the zone editor. Windows and Linux offer `Ctrl`, `Shift` and **Off**, and share one setting. Your Mac keeps its own.
+Change the key or turn it off with **Hold while dragging** in the zone editor. A Mac offers **Command**, **Shift**, **Control** and **Off**. Windows and Linux offer **Ctrl**, **Shift** and **Off**, and share one setting; your Mac keeps its own. The setting is hidden where Nimble can't follow a drag, such as on Wayland.
 
 ### Move with the keyboard
 
-Use **Move left**, **Move right**, **Move up** or **Move down** to move the focused window into an empty neighbour or swap it with the front window in an occupied one. When two zones share the same side, Nimble prefers the longer shared edge. See [Workspace shortcuts](/nimble/workspace-shortcuts/#suggested-keys) for the suggested bindings.
+Use **Move left**, **Move right**, **Move up** or **Move down** to move the focused window into an empty neighbour or swap it with the front window in an occupied one. When two zones share the same side, Nimble prefers the longer shared edge. With no zone that way, the window moves on to the next display. The focus keys, **Previous window**, **Next window**, **Float or tile** and **Fill the display** work as in other layouts. **Grow**, **Shrink**, **Even out sizes**, the Join keys and **Flatten the layout** don't: change sizes in the editor. See [Workspace shortcuts](/nimble/workspace-shortcuts/#the-keys-in-each-style) for the keys.
 
 Switch to another layout whenever you like. Windows keep their zone order, and switching back restores their assignments.

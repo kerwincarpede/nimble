@@ -1,0 +1,33 @@
+---
+// A short, muted recording of Nimble's own window that follows the page's theme. `name` is a pair of files in
+// public/videos, `<name>-light.mp4` and `<name>-dark.mp4`, each with a `.webp` poster. capture/record.mjs makes them.
+// The caption says what happens, so the video is never the only way to learn it.
+interface Props { name: string; label: string; caption: string; width: number; height: number }
+const { name, label, caption, width, height } = Astro.props;
+const at = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/videos/${name}`;
+---
+
+<figure class="screen-video not-content">
+	{(['light', 'dark'] as const).map((theme) => (
+		<video class={`only-${theme}`} src={`${at}-${theme}.mp4`} poster={`${at}-${theme}.webp`} width={width} height={height} aria-label={label} autoplay muted loop playsinline preload="metadata"></video>
+	))}
+	<figcaption>{caption}</figcaption>
+</figure>
+
+<script>
+	// With reduced motion, show the first frame and let the reader start it.
+	if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+		document.querySelectorAll<HTMLVideoElement>('.screen-video video').forEach((video) => {
+			video.autoplay = false;
+			video.controls = true;
+			video.pause();
+			video.load();
+		});
+	}
+</script>
+
+<style>
+	.screen-video { margin: 26px 0; }
+	.screen-video video { vertical-align: top; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2); background: var(--sl-color-gray-6); }
+	.screen-video figcaption { margin-top: 8px; color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); }
+</style>
