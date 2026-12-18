@@ -2012,6 +2012,18 @@ mod tests {
         let recreated = registry.update_for("bar-b").unwrap();
         assert_eq!(sent(&[("bar-b".to_owned(), recreated)])[0].1, with_icon);
 
+        let redrawn = registry.set_front_app(Some(zed(Some("data:image/png;base64,BBB"))));
+        assert_eq!(redrawn.len(), 3);
+        for (_, app) in sent(&redrawn) {
+            assert_eq!(app["pid"], 42);
+            assert_eq!(app["icon"], "data:image/png;base64,BBB");
+        }
+        assert!(
+            registry
+                .set_front_app(Some(zed(Some("data:image/png;base64,BBB"))))
+                .is_empty()
+        );
+
         let plain = registry.set_front_app(Some(zed(None)));
         assert_eq!(plain.len(), 3);
         for (_, app) in sent(&plain) {
