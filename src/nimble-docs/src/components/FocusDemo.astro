@@ -1,27 +1,40 @@
 ---
-// The app's own window focus looks and marks, drawn over sample windows.
+// The app's own window focus looks and marks, drawn over sample windows. Focus moves on its own until the reader
+// chooses something, and never under reduced motion.
 import { PRESETS } from '../../../nimble/src/focus/highlight';
+
+const MOTIONS = [['jump', 'Jump'], ['glide', 'Glide']];
+const SIGNALS = [['', 'No signal'], ['leader', 'Leader menu open'], ['paused', 'Paused']];
 ---
 
 <focus-demo class="demo not-content">
-	<div class="seg" role="group" aria-label="Look">{PRESETS.map((preset, i) => <button type="button" data-preset={preset.id} aria-pressed={String(i === 0)}>{preset.name}</button>)}</div>
+	<div class="controls">
+		<div class="seg" role="group" aria-label="Look">{PRESETS.map((preset, i) => <button type="button" data-preset={preset.id} aria-pressed={String(i === 0)}>{preset.name}</button>)}</div>
+		<div class="seg" role="group" aria-label="Motion">{MOTIONS.map(([id, name], i) => <button type="button" data-motion={id} aria-pressed={String(i === 0)}>{name}</button>)}</div>
+		<div class="seg" role="group" aria-label="Signal">{SIGNALS.map(([id, name], i) => <button type="button" data-signal={id} aria-pressed={String(i === 0)}>{name}</button>)}</div>
+	</div>
 	<div class="room" aria-hidden="true"></div>
 	<div class="foot"><p role="status">{PRESETS[0].hint}</p><button type="button" data-move>Move focus</button></div>
 </focus-demo>
 
 <script>
 	import '../../../nimble/src/focus/focus.css';
-	import { PRESETS, markColor, presetLook, radius, type Look, type PresetId } from '../../../nimble/src/focus/highlight';
+	import { PRESETS, markColor, markOffset, presetLook, radius, type Look, type PresetId } from '../../../nimble/src/focus/highlight';
 	import { appWindow } from '../landing/kit.js';
 	import { tiles } from '../walkthroughs/geometry';
 
 	const BASE: Look = { mark: "frame", color: "accent", blend: 0, width: 2, opacity: 100, roundness: 16, placement: "outside", motion: "jump" };
 	const ACCENT = { dark: "var(--accent)", light: "var(--accent)" };
+	const SIGNALS: Record<string, string> = {
+		"": "",
+		leader: "Amber while a leader menu is open, so you know your next key goes to the menu.",
+		paused: "Dashed while window management is paused.",
+	};
+	const STEP = 1800;
 
 	class FocusDemo extends HTMLElement {
 		connectedCallback() {
 			const room = this.querySelector<HTMLElement>(".room")!, hint = this.querySelector("p")!;
-			const buttons = [...this.querySelectorAll<HTMLButtonElement>("[data-preset]")];
 			const windows = ["editor", "browser", "chat"].map((id) => {
 				const el: HTMLElement = appWindow(id);
 				room.append(el);
@@ -29,31 +42,69 @@ import { PRESETS } from '../../../nimble/src/focus/highlight';
 			});
 			const overlay = document.createElement("div");
 			overlay.className = "marks";
+			const mark = document.createElement("div");
+			overlay.append(mark);
 			room.append(overlay);
-			let look = presetLook(PRESETS[0].id, BASE), focused = 1;
+			let preset: PresetId = PRESETS[0].id, motion: Look["motion"] = "jump", signal = "", focused = 1;
+			let timer = 0;
 
 			const draw = () => {
+				const look = { ...presetLook(preset, BASE), motion };
 				const rects = tiles({ x: 18, y: 22, w: room.clientWidth - 36, h: room.clientHeight - 40 }, [1, 1, 1], 18);
 				windows.forEach((el, i) => Object.assign(el.style, { left: `${rects[i].x}px`, top: `${rects[i].y}px`, width: `${rects[i].w}px`, height: `${rects[i].h}px` }));
-				const { x, y, w, h } = rects[focused], r = radius(look, "");
-				const mark = document.createElement("div");
+				const { x, y, w, h } = rects[focused], out = markOffset(look), r = radius(look, "");
 				mark.className = `hl-mark hl-${look.mark} hl-${look.motion}`;
-				Object.assign(mark.style, { left: `${x - look.width}px`, top: `${y - look.width}px`, width: `${w + look.width * 2}px`, height: `${h + look.width * 2}px` });
-				const values = { color: markColor(look.color, ACCENT), w: `${look.width}px`, r: `${r + look.width}px`, o: look.opacity / 100, blend: look.blend / 100 };
+				if (signal) mark.dataset.signal = signal;
+				else delete mark.dataset.signal;
+				Object.assign(mark.style, { left: `${x - out}px`, top: `${y - out}px`, width: `${w + out * 2}px`, height: `${h + out * 2}px` });
+				const color = signal === "leader" ? "var(--signal)" : markColor(look.color, ACCENT);
+				const values = { color, w: `${look.width}px`, r: `${r + out}px`, o: look.opacity / 100, blend: look.blend / 100 };
 				for (const [name, value] of Object.entries(values)) mark.style.setProperty(`--hl-${name}`, String(value));
-				overlay.replaceChildren(mark);
 			};
-			const focus = (i: number) => { focused = i; draw(); };
-
-			buttons.forEach((button) => button.addEventListener("click", () => {
-				look = presetLook(button.dataset.preset as PresetId, BASE);
-				buttons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
-				hint.textContent = PRESETS.find((preset) => preset.id === button.dataset.preset)!.hint;
+			const say = () => {
+				const text = SIGNALS[signal] || PRESETS.find((one) => one.id === preset)!.hint;
+				hint.textContent = motion === "glide" && !signal ? `${text} It glides to the next window.` : text;
+			};
+			const stop = () => {
+				window.clearInterval(timer);
+				timer = 0;
+			};
+			const focus = (i: number) => {
+				focused = i;
 				draw();
+			};
+			const pick = (attribute: string, apply: (value: string) => void) => {
+				const buttons = [...this.querySelectorAll<HTMLButtonElement>(`[${attribute}]`)];
+				buttons.forEach((button) => button.addEventListener("click", () => {
+					stop();
+					apply(button.getAttribute(attribute)!);
+					buttons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
+					say();
+					draw();
+				}));
+			};
+			pick("data-preset", (value) => { preset = value as PresetId; });
+			pick("data-motion", (value) => { motion = value as Look["motion"]; });
+			pick("data-signal", (value) => { signal = value; });
+			windows.forEach((el, i) => el.addEventListener("click", () => {
+				stop();
+				focus(i);
 			}));
-			windows.forEach((el, i) => el.addEventListener("click", () => focus(i)));
-			this.querySelector("[data-move]")!.addEventListener("click", () => focus((focused + 1) % windows.length));
+			this.querySelector("[data-move]")!.addEventListener("click", () => {
+				stop();
+				focus((focused + 1) % windows.length);
+			});
 			new ResizeObserver(draw).observe(room);
+
+			// Moves focus on its own while the demo is on screen, gliding, until the reader takes over.
+			if (!matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window) {
+				let started = false;
+				new IntersectionObserver(([entry]) => {
+					if (started || !entry.isIntersecting) return;
+					started = true;
+					timer = window.setInterval(() => focus((focused + 1) % windows.length), STEP);
+				}, { threshold: 0.6 }).observe(room);
+			}
 		}
 	}
 	customElements.define("focus-demo", FocusDemo);
@@ -61,10 +112,12 @@ import { PRESETS } from '../../../nimble/src/focus/highlight';
 
 <style>
 	focus-demo { display: block; }
-	.seg { width: auto; flex-wrap: wrap; justify-content: center; max-width: 100%; }
+	.controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 12px; }
+	.seg { width: auto; flex-wrap: wrap; justify-content: center; max-width: 100%; margin: 0; }
 	.room { height: clamp(260px, 30vw, 340px); border-radius: 0; }
 	focus-demo :global(.room .w) { border-radius: 16px; }
 	focus-demo :global(.marks) { position: absolute; inset: 0; pointer-events: none; }
+	focus-demo :global(.hl-mark[data-signal="paused"]) { border-style: dashed; }
 	.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 18px 14px; font: 500 15px/1.4 var(--ui); color: var(--ink); }
 	.foot button { flex: none; min-height: 36px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--ink); color: var(--bg); font: 600 14px/1 var(--ui); cursor: pointer; }
 	focus-demo button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
