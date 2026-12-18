@@ -1,0 +1,70 @@
+---
+title: Set up Nimble
+description: The first-run setup, with Quick start or each step your way, and what your system needs to allow.
+---
+
+import ScreenVideo from '../../components/ScreenVideo.astro';
+
+<p class="lead">The first time you open Nimble, **Set up Nimble** gets your windows, keys and leader ready in a minute. You can skip any part of it.</p>
+
+<ScreenVideo name="setup" width={1540} height={980} label="Set up Nimble on a Mac, from the Welcome page to You're set" caption="Set it up my way: Tile my windows, the Nimble key style, three Workspaces named Code, Design and Plan, then the Right ⌘ leader with Browser and Code. You're set sums it all up." />
+
+Setup opens when Nimble starts with no leaders and no Benches, unless you skipped it before. The **Welcome** page lists what **Quick start** sets, beside sample windows you can move with the keys it shows.
+
+- **Quick start** sets it all in one click, then shows anything your system needs to [allow](#permissions).
+- **Set it up my way** takes you through up to five short steps.
+- **Skip setup** leaves everything off and opens **Workspaces → Keys**.
+
+To run setup again, open **Workspaces → Keys** while you have no keys and choose **Set up Nimble…**, or **Turn on with Quick start**.
+
+## Quick start
+
+| Part | What Quick start sets |
+| --- | --- |
+| Windows | Window management on, with four Workspaces named 1 to 4 and the [Tiles layout](/nimble/layouts/). Workspaces you already have keep their names. |
+| Window keys | The Nimble [key style](/nimble/workspace-shortcuts/#key-styles): `⌥` on a Mac, or `⌃ ⌥` if your keyboard layout types characters with `⌥`, and `Alt` on Windows and Linux. |
+| Leader | Tap `Right ⌘` on a Mac. Hold `Space` on Windows and Linux with X11. A shortcut such as `Ctrl+Shift+Space` on Wayland. A leader you already have stays. |
+
+Where Nimble can't move windows, such as a Wayland desktop it doesn't support, setup covers only your leader and apps, in two steps.
+
+## Set it up my way
+
+Choose **Continue** or press `Enter` to go on, **Back** to return, or **Skip this step**. The note beside **Skip this step** says what skipping leaves. Select a finished step at the top to go back to it.
+
+| Step | What you choose | If you skip it |
+| --- | --- | --- |
+| **Windows** | **Tile my windows**, or **Leave my windows alone** to place them yourself | Your windows stay as they are |
+| **Key style** | Nimble, Vim or Scrolling, or [Snap keys](/nimble/snap-windows/) or **No keys** if you leave your windows alone. On a Mac, **Modifier** offers Option, Control + Option or [Hyper](/nimble/hyper-key/). Press the keys, or select them, to try them on sample windows, and **See all keys** lists every one. | Window keys stay unset |
+| **Workspaces** | One to nine Workspaces, with **−** and **+**. Keep the numbers or type names, each one different. Each row shows its switch key, or **Skipped** when another key already uses it. Only when you tile. | You get four, numbered |
+| **Leader and apps** | The leader that opens your Main menu, or **Shortcut…** to press your own, which needs a modifier such as `Ctrl` or `⌥`. Then tick apps to give each a letter. Nimble ticks up to three apps you have open; search for the rest. **Full** means no letter is free. | The leader and app keys stay unset |
+
+**Finish** saves your choices.
+
+## You're set
+
+The last page sums up your Workspaces, layout and keys, and how to open your apps.
+
+- **Try it** opens **Try your keys**: press the real keys, or select them, to move sample windows and open your Main menu.
+- The help key it shows, such as `⌥ ?`, lists every key any time. So does **My keys** in the toolbar.
+- **Save a Bench…** [saves the windows you have open](/nimble/benches/) as a Bench.
+- **See all keys** lists every key you now have.
+- **Go to Workspaces** closes setup. Where Nimble can't move windows, it's **Open Nimble**.
+
+If you restart Nimble or sign in again before you close setup, it opens again on this page.
+
+You can change all of this later: your keys with **Change key style…** in **Workspaces → Keys**, and your leader and apps in [Leader Cuts](/nimble/leader-cuts/).
+
+## Permissions
+
+**Allow Nimble to work** lists what your system needs for your choices, and updates as you allow each part. It shows **Allowed**, **Waiting…**, **Restart needed**, **Sign in again** or **Not available** beside each one.
+
+| System | What it asks for |
+| --- | --- |
+| macOS | **Accessibility**, to move windows and notice a Tap or Hold leader. **Input Monitoring** too, for a Tap or Hold leader or Hyper. **Open System Settings** goes to each one. |
+| GNOME on Wayland | **GNOME extension**, to move windows. **Install** it, then **Sign out…** and sign in again. See [GNOME](/nimble/gnome/). |
+| Any Wayland desktop | **Shortcuts**: approve Nimble's keys when your desktop asks. |
+| Windows and Linux with X11 | Nothing. |
+
+On a Mac, the dialog opens before your first choice and asks for **Accessibility**, or **Input Monitoring** if only that is missing. Nimble restarts by itself once you allow it, then setup starts. If you allowed it and nothing happened, choose **Restart Nimble**. macOS starts Input Monitoring only when Nimble restarts, so after your last choice the dialog may offer **Restart Nimble** again. Setup then carries on from its last page.
+
+Choose **Not now** to go on without them. **Review** on the last page or in **Workspaces → Keys** opens the list again, and **Settings → Permissions** shows the same. See [Settings and permissions](/nimble/settings/#permissions).

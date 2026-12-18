@@ -5,7 +5,6 @@ description: Install Nimble with one command on macOS or Linux, with Homebrew, o
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 import LatestRelease from '../../components/LatestRelease.astro';
-import Shot from '../../components/Shot.astro';
 
 ## macOS and Linux: one command
 
@@ -15,12 +14,12 @@ Paste this into Terminal:
 curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh
 ```
 
-It downloads the latest Nimble for your computer, installs it and opens it:
+It downloads the latest Stable Nimble for your computer, installs it and opens it. It needs `curl`, `tar`, and `jq` or `python3`.
 
 - **macOS:** Nimble goes into **Applications**, ready to open without the "Apple could not verify" prompt. Nimble runs on Macs with Apple silicon (M1 or later).
-- **Linux:** the `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) is installed with your package manager, which asks for your password. On other distributions, the AppImage goes into `~/.local/bin` and Nimble appears in your app menu.
+- **Linux:** the `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) is installed with your package manager, which asks for your password. On other distributions, or without `sudo`, the AppImage goes into `~/.local/bin` and Nimble appears in your app menu.
 
-It also sets up the [`nimble` command](/nimble/commands/); open a new terminal to use it. Run the same command again any time to reinstall the latest version. Prefer to read it first? [View install.sh](/nimble/install.sh).
+It also puts the [`nimble` command](/nimble/commands/) on your `PATH`; open a new terminal to use it. Run the same command again any time to reinstall the latest version: on a Mac it quits the running Nimble first. Prefer to read it first? [View install.sh](/nimble/install.sh).
 
 ## macOS: Homebrew
 
@@ -30,7 +29,7 @@ Already use [Homebrew](https://brew.sh)? Install Nimble with:
 brew install --cask kerwincarpede/tap/nimble
 ```
 
-It opens without the "Apple could not verify" prompt, like the one-command install, and needs a Mac with Apple silicon. Nimble keeps itself up to date, so `brew upgrade` leaves it alone; `brew uninstall --cask nimble` removes it.
+It installs the latest Stable Nimble and the `nimble` command, opens without the "Apple could not verify" prompt, and needs a Mac with Apple silicon. Nimble keeps itself up to date, so `brew upgrade` leaves it alone.
 
 ## Or download an installer
 
@@ -103,38 +102,19 @@ Closing the window keeps Nimble running in the system tray. On GNOME, the tray n
 </TabItem>
 </Tabs>
 
-## First launch
+## Next
 
-**Set up Nimble** opens the first time you start the app, if you have no leaders or Benches yet:
+Open Nimble and [set it up](/nimble/setup/). It keeps itself up to date: see [Updates](/nimble/updates/).
 
-<Shot name="setup" alt="The Welcome page, with Quick start, Set it up my way and Skip setup beside a sample desktop" />
+## Uninstall
 
-- **Quick start** turns on window management with four Workspaces named 1 to 4, the Tiles layout, the Nimble [key style](/nimble/workspace-shortcuts/#key-styles) and a leader key.
-- **Set it up my way** goes through each part below.
-- **Skip setup** leaves everything off and opens **Workspaces → Keys**, where you can start setup again.
+Quit Nimble first, from the menu bar or tray menu or with `nimble quit`. On GNOME, choose **Remove** for the extension in **Settings → Permissions** before you uninstall, so your windows go back where they were. If you added the `nimble` command with the one-command install, `nimble uninstall-cli` takes it off your `PATH`.
 
-| Step | What you choose | If you skip it |
-| --- | --- | --- |
-| **Windows** | **Tile my windows**, or **Leave my windows alone** to place them yourself | Your windows stay as they are |
-| **Key style** | [Nimble, Vim or Scrolling](/nimble/workspace-shortcuts/#key-styles), or [Snap keys](/nimble/snap-windows/) if you leave your windows alone. Try the keys on the sample windows. | Window keys stay unset |
-| **Workspaces** | One to nine Workspaces, with the names you like | You get four, numbered |
-| **Leader and apps** | The [leader key](/nimble/leader-cuts/) that opens your menu, and a letter for each app. Nimble selects up to three apps you have open. | The leader and app keys stay unset |
+- **Windows:** uninstall Nimble from **Settings → Apps**.
+- **macOS**, with the one command or the `.dmg`: drag **Nimble** from **Applications** to the Bin.
+- **Homebrew:** `brew uninstall --cask nimble`. Add `--zap` to remove its saved state too.
+- **`.deb`:** `sudo apt remove nimble`
+- **`.rpm`:** `sudo dnf remove nimble`, or `sudo zypper remove nimble`
+- **AppImage:** delete the AppImage, which the one command puts at `~/.local/bin/Nimble.AppImage`, and `~/.local/share/applications/nimble.desktop`.
 
-On the last page, **Try it** lets you practise on sample windows, and **Save a Bench…** saves the windows you have open.
-
-You can change all of this later. Use **Change key style…** in **Workspaces → Keys** for your keys, and **Leader Cuts** for your leader and apps. Where Nimble can't move windows, setup covers only your leader and apps.
-
-### Permissions
-
-One dialog lists what your system needs and updates as you allow each part. On macOS it opens before your first choice and asks for Accessibility. Nimble restarts by itself once you allow it, then setup starts. On Linux it opens after your last choice.
-
-| System | What you may need |
-| --- | --- |
-| macOS | **Accessibility**, to move windows and use a Tap or Hold leader, or Hyper. Some versions of macOS also ask for **Input Monitoring**. |
-| GNOME on Wayland | [Nimble's GNOME extension](/nimble/gnome/) to move windows, then sign out and in again. |
-| Other Wayland desktops | Approve Nimble's shortcuts when your desktop asks. |
-| Windows and Linux with X11 | Nothing. |
-
-Choose **Not now** to go on without them. **Review** on the last page, or in **Workspaces → Keys**, opens the list again. If you restart or sign in again after your last choice, setup carries on from the last page.
-
-See [Updates](/nimble/updates/) for how Nimble keeps itself up to date.
+Your configuration stays in its [folder](/nimble/config-files/) until you delete it.

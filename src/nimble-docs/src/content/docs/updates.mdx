@@ -1,15 +1,25 @@
 ---
 title: Updates
-description: How Nimble checks for updates, and how to choose between Stable and Edge.
+description: How Nimble checks for updates, installs one when you choose, and how to pick Stable or Edge.
 ---
+
+import ScreenVideo from '../../components/ScreenVideo.astro';
 
 <p class="lead">Nimble tells you when there's a new version, and asks before installing it.</p>
 
-Nimble checks for updates when it starts and every six hours. The version and channel appear beside **Settings** in the toolbar. Select them to open **Settings → Updates**.
+Nimble checks for updates when it starts and every six hours. Your version and channel sit at the end of the toolbar; select them to open **Settings → Updates**.
 
-When there is a newer version, the version becomes an **Update available** button. Select it to open the **Updates** dialog, which lists what's new. Choose **Install and restart** to download it, with its progress shown in the dialog and the toolbar, or **Later** to close the dialog. The **Update available** button stays until you install the update.
+<ScreenVideo name="update" width={1190} height={812} label="Installing an update from the toolbar" caption="Update available opens the Updates dialog with what's new. Install and restart downloads the update, with its progress in the dialog and the toolbar." />
 
-**Check now** in **Settings → Updates** checks right away and shows the result in the **Updates** dialog.
+When there's a newer version, the toolbar shows **Update available** instead. Select it to open the **Updates** dialog:
+
+1. It says which version is available, which one you have and when it was released, then lists **What's new**. Versions you skipped appear under **Also included**.
+2. Choose **Install and restart** to download it, or **Later** to close the dialog. **Update available** stays in the toolbar until you install.
+3. While it downloads, the dialog and the toolbar show its progress. Nimble restarts by itself when it's done. Your Workspaces, Benches and Leader Cuts stay as they are.
+
+If the download fails, **Couldn't update Nimble** keeps the version you have, and **Try again** starts over. **Install…** in **Settings → Updates** opens the same dialog.
+
+**Check now** in **Settings → Updates** checks right away and shows the result in the **Updates** dialog: **Nimble is up to date**, the new version, or **Couldn't check for updates** with **Try again**.
 
 ## Stable and Edge
 
@@ -19,3 +29,5 @@ Nimble updates from one of two channels. Pick one with **Update channel** in **S
 - **Edge**: get new features and fixes sooner. You may run into the occasional rough edge. It comes with the name.
 
 Switching channel forgets any update the old channel offered and checks the new one straight away. Nimble never installs an older version, so moving from Edge back to Stable keeps the version you have until Stable passes it. You can't switch channel while an update installs.
+
+Stable reads `latest.json` from the latest GitHub release, and Edge reads `edge.json` from the repository. Nothing else goes online for updates. See [Privacy](/nimble/privacy/).

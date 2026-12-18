@@ -1,33 +1,58 @@
 ---
 // A short, muted recording of Nimble's own window that follows the page's theme. `name` is a pair of files in
-// public/videos, `<name>-light.mp4` and `<name>-dark.mp4`, each with a `.webp` poster. capture/record.mjs makes them.
-// The caption says what happens, so the video is never the only way to learn it.
+// public/videos, `<name>-light.mp4` and `<name>-dark.mp4`, each with a `.webp` poster. capture/record.mjs and
+// capture/record-start.mjs make them. The caption says what happens, so the video is never the only way to learn it.
+// Only the copy for the page's theme plays, while it's on screen, and the corner button pauses it.
 interface Props { name: string; label: string; caption: string; width: number; height: number }
 const { name, label, caption, width, height } = Astro.props;
 const at = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/videos/${name}`;
 ---
 
 <figure class="screen-video not-content">
-	{(['light', 'dark'] as const).map((theme) => (
-		<video class={`only-${theme}`} src={`${at}-${theme}.mp4`} poster={`${at}-${theme}.webp`} width={width} height={height} aria-label={label} autoplay muted loop playsinline preload="metadata"></video>
-	))}
+	<div class="frame">
+		{(['light', 'dark'] as const).map((theme) => (
+			<video class={`only-${theme}`} src={`${at}-${theme}.mp4`} poster={`${at}-${theme}.webp`} width={width} height={height} aria-label={label} autoplay muted loop playsinline preload="metadata"></video>
+		))}
+		<button type="button" class="toggle" aria-label="Pause the video" hidden>
+			<svg class="pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3h2.5v10H4.5zM9 3h2.5v10H9z" /></svg>
+			<svg class="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.8v10.4L13 8z" /></svg>
+		</button>
+	</div>
 	<figcaption>{caption}</figcaption>
 </figure>
 
 <script>
 	// With reduced motion, show the first frame and let the reader start it.
-	if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-		document.querySelectorAll<HTMLVideoElement>('.screen-video video').forEach((video) => {
-			video.autoplay = false;
-			video.controls = true;
-			video.pause();
-			video.load();
-		});
-	}
+	const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	document.querySelectorAll<HTMLElement>('.screen-video').forEach((figure) => {
+		const videos = [...figure.querySelectorAll('video')], button = figure.querySelector('button')!;
+		let wanted = !still, seen = false;
+		if (still) videos.forEach((video) => { video.autoplay = false; video.pause(); });
+		const sync = () => {
+			for (const video of videos) {
+				if (wanted && seen && video.offsetParent !== null) void video.play().catch(() => {});
+				else video.pause();
+			}
+			button.hidden = false;
+			button.classList.toggle('paused', !wanted);
+			button.setAttribute('aria-label', wanted ? 'Pause the video' : 'Play the video');
+		};
+		button.addEventListener('click', () => { wanted = !wanted; sync(); });
+		new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; sync(); }, { threshold: 0.3 }).observe(figure);
+		new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+	});
 </script>
 
 <style>
 	.screen-video { margin: 26px 0; }
+	.frame { position: relative; }
 	.screen-video video { vertical-align: top; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2); background: var(--sl-color-gray-6); }
 	.screen-video figcaption { margin-top: 8px; color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); }
+	.toggle { position: absolute; right: 10px; bottom: 10px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: rgb(16 17 19 / 62%); color: #fff; cursor: pointer; opacity: .75; transition: opacity .12s; }
+	.toggle:hover, .toggle:focus-visible { opacity: 1; }
+	.toggle:focus-visible { outline: 2px solid var(--sl-color-accent); outline-offset: 2px; }
+	.toggle svg { width: 14px; height: 14px; fill: currentColor; }
+	.toggle .play, .toggle.paused .pause { display: none; }
+	.toggle.paused .play { display: block; }
+	@media (prefers-reduced-motion: reduce) { .toggle { transition: none; } }
 </style>

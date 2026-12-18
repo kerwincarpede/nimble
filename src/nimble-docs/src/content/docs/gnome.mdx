@@ -9,14 +9,16 @@ With the extension on, Nimble captures and arranges Bench windows, runs Workspac
 
 ## Supported versions
 
-The extension supports the two newest GNOME versions: **GNOME 50 and 51**. On another version, **Settings** says which version you have, and Nimble works without the extension. Check your version with `gnome-shell --version`.
+The extension supports the two newest GNOME versions: **GNOME 50 and 51**. On another version, the row shows **Not supported** and says which version you have, and Nimble works without the extension. Check your version with `gnome-shell --version`.
 
 ## Turn it on
 
 1. Open **Settings → Permissions** and find **GNOME extension**.
 2. Choose **Install**. Nimble copies the extension into `~/.local/share/gnome-shell/extensions/` for your account only and turns it on.
-3. Sign out and sign in again. GNOME loads a new extension only at sign-in.
+3. Sign out and sign in again. GNOME loads a new extension only at sign-in, so the row says **Sign in again** until you do.
 4. Turn on window management in Nimble. It stays off until you do.
+
+Once it's loaded, the row shows **On**. If you turn the extension off in GNOME's **Extensions** app, the row offers **Turn on**.
 
 An existing Bench [compositor command](/nimble/place-windows/#use-a-compositor-command) still runs instead of Nimble placing the windows.
 
