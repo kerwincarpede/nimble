@@ -35,6 +35,10 @@ export function setBluetoothConnected(id: string, connected: boolean): Promise<v
   return invoke("set_bluetooth_connected", { id, connected });
 }
 
+export function setBluetoothOn(on: boolean): Promise<void> {
+  return invoke("set_bluetooth_on", { on });
+}
+
 export function openBluetoothSettings(): Promise<void> {
   return invoke("open_bluetooth_settings");
 }

@@ -1,6 +1,8 @@
 use std::time::Duration;
 
 use ::windows::{
+    Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState},
+    Foundation::TypedEventHandler,
     Networking::{
         Connectivity::{
             ConnectionProfile, NetworkConnectivityLevel, NetworkInformation,
@@ -31,10 +33,59 @@ pub(super) const READS_ON_TICK: bool = true;
 pub(super) struct Native {
     token: Option<i64>,
     adapter: Option<GUID>,
+    wifi: Option<WifiRadio>,
+}
+
+struct WifiRadio {
+    radio: Radio,
+    token: i64,
+}
+
+impl WifiRadio {
+    fn follow(changed: Changed) -> Option<Self> {
+        let radio = wifi_radio()?;
+        let token = radio
+            .StateChanged(&TypedEventHandler::new(move |_, _| {
+                changed.notify();
+                Ok(())
+            }))
+            .ok()?;
+        Some(Self { radio, token })
+    }
+}
+
+impl Drop for WifiRadio {
+    fn drop(&mut self) {
+        let _ = self.radio.RemoveStateChanged(self.token);
+    }
+}
+
+fn wifi_radio() -> Option<Radio> {
+    Radio::GetRadiosAsync()
+        .ok()?
+        .join()
+        .ok()?
+        .into_iter()
+        .find(|radio| radio.Kind() == Ok(RadioKind::WiFi))
+}
+
+pub(super) fn set_wifi_on(on: bool) -> bool {
+    let set = || -> ::windows::core::Result<bool> {
+        let Some(radio) = wifi_radio() else {
+            return Ok(false);
+        };
+        if Radio::RequestAccessAsync()?.join()? != RadioAccessStatus::Allowed {
+            return Ok(false);
+        }
+        let state = if on { RadioState::On } else { RadioState::Off };
+        Ok(radio.SetStateAsync(state)?.join()? == RadioAccessStatus::Allowed)
+    };
+    set().unwrap_or(false)
 }
 
 impl Native {
     pub fn start(changed: Changed) -> Self {
+        let wifi = WifiRadio::follow(changed.clone());
         let handler = NetworkStatusChangedEventHandler::new(move |_| {
             changed.notify();
             Ok(())
@@ -42,6 +93,7 @@ impl Native {
         Self {
             token: NetworkInformation::NetworkStatusChanged(&handler).ok(),
             adapter: None,
+            wifi,
         }
     }
 
@@ -69,6 +121,15 @@ impl Native {
             address: self.adapter.and_then(address),
             name_access: None,
         })
+    }
+
+    pub fn wifi_on(&mut self) -> Option<bool> {
+        let state = self.wifi.as_ref()?.radio.State().ok()?;
+        match state {
+            RadioState::On => Some(true),
+            RadioState::Off => Some(false),
+            _ => None,
+        }
     }
 
     pub fn counters(&mut self) -> Option<Counters> {

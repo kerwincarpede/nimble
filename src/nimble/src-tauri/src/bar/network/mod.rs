@@ -76,6 +76,7 @@ impl Connection {
 #[serde(rename_all = "camelCase")]
 struct Reading {
     connection: Option<Connection>,
+    wifi_on: Option<bool>,
     speed: Option<Speed>,
 }
 
@@ -99,6 +100,7 @@ impl NetworkReading {
 struct Network {
     native: native::Native,
     connection: Option<Connection>,
+    wifi_on: Option<bool>,
     meter: Meter,
 }
 
@@ -111,6 +113,7 @@ impl Source for Network {
     fn read(&mut self, cause: Cause, detail: bool) -> Reading {
         if cause == Cause::Change || native::READS_ON_TICK {
             self.connection = self.native.connection();
+            self.wifi_on = self.native.wifi_on();
         }
         let speed = if detail {
             let counters = self.native.counters();
@@ -121,6 +124,7 @@ impl Source for Network {
         };
         Reading {
             connection: self.connection.clone(),
+            wifi_on: self.wifi_on,
             speed,
         }
     }
@@ -139,6 +143,7 @@ pub(super) fn follow(app: &AppHandle, wanted: Wanted) {
         |_, changed: Changed| Network {
             native: native::Native::start(changed),
             connection: None,
+            wifi_on: None,
             meter: Meter::default(),
         },
         publish,
@@ -158,12 +163,30 @@ fn current(app: &AppHandle) -> NetworkReading {
 
 fn publish(app: &AppHandle, before: Option<&Reading>) {
     let reading = current(app);
-    let summary = before.map(|before| &before.connection) != Some(&reading.reading.connection);
+    let summary = before.is_none_or(|before| !same_summary(before, &reading.reading));
     for (label, detail) in registry::widget_targets(app, WIDGET, PanelId::Network) {
         if detail || summary {
             let event = opt_in::reading_event(WIDGET, &label);
             let _ = app.emit_to(&label, &event, reading.clone().for_bar(detail));
         }
+    }
+}
+
+fn same_summary(before: &Reading, now: &Reading) -> bool {
+    before.connection == now.connection && before.wifi_on == now.wifi_on
+}
+
+fn check_wifi(wifi_on: Option<bool>) -> Result<(), String> {
+    wifi_on
+        .map(|_| ())
+        .ok_or_else(|| "This computer has no Wi-Fi Nimble can turn on or off.".into())
+}
+
+fn powered(done: bool, on: bool) -> Result<(), String> {
+    match (done, on) {
+        (true, _) => Ok(()),
+        (false, true) => Err("Could not turn Wi-Fi on. Try network settings.".into()),
+        (false, false) => Err("Could not turn Wi-Fi off. Try network settings.".into()),
     }
 }
 
@@ -185,6 +208,16 @@ pub(crate) async fn open_network_settings(window: WebviewWindow) -> Result<(), S
     tauri::async_runtime::spawn_blocking(move || native::open_settings(wifi))
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn set_wifi_on(window: WebviewWindow, on: bool) -> Result<(), String> {
+    opt_in::require_panel(&window, PanelId::Network, "turn Wi-Fi on or off")?;
+    check_wifi(current(window.app_handle()).reading.wifi_on)?;
+    let done = tauri::async_runtime::spawn_blocking(move || native::set_wifi_on(on))
+        .await
+        .map_err(|error| error.to_string())?;
+    powered(done, on)
 }
 
 #[tauri::command]
@@ -217,6 +250,7 @@ mod tests {
                     address: Some("192.168.1.20".into()),
                     name_access: Some(NameAccess::Ask),
                 }),
+                wifi_on: Some(true),
                 speed: Some(Speed {
                     download: 2_000,
                     upload: 300,
@@ -230,13 +264,48 @@ mod tests {
         assert_eq!(
             serde_json::to_value(reading.clone().for_bar(true)).unwrap(),
             serde_json::json!({
-                "revision": 4, "connection": connection,
+                "revision": 4, "connection": connection, "wifiOn": true,
                 "speed": { "download": 2000, "upload": 300 }
             })
         );
         assert_eq!(
             serde_json::to_value(reading.for_bar(false)).unwrap()["speed"],
             serde_json::Value::Null
+        );
+    }
+
+    #[test]
+    fn the_bar_hears_when_wifi_turns_on_or_off() {
+        let on = Reading {
+            connection: Some(Connection::offline()),
+            wifi_on: Some(true),
+            speed: None,
+        };
+        let off = Reading {
+            wifi_on: Some(false),
+            ..on.clone()
+        };
+        let faster = Reading {
+            speed: Some(Speed {
+                download: 1,
+                upload: 1,
+            }),
+            ..on.clone()
+        };
+        assert!(!same_summary(&on, &off));
+        assert!(same_summary(&on, &faster));
+    }
+
+    #[test]
+    fn wifi_turns_on_or_off_only_where_the_system_has_it() {
+        assert!(check_wifi(Some(false)).is_ok());
+        assert!(check_wifi(None).is_err());
+        assert_eq!(powered(true, true), Ok(()));
+        assert!(powered(false, true).unwrap_err().contains("turn Wi-Fi on"));
+        assert!(
+            powered(false, false)
+                .unwrap_err()
+                .contains("turn Wi-Fi off")
         );
     }
 
@@ -254,6 +323,7 @@ mod tests {
             |changed| Network {
                 native: native::Native::start(changed),
                 connection: None,
+                wifi_on: None,
                 meter: Meter::default(),
             },
             |_| {

@@ -17,7 +17,7 @@ const wired: NetworkConnection = { kind: "wired", name: null, strength: null, ad
 const offline: NetworkConnection = { kind: "offline", name: null, strength: null, address: null, nameAccess: null };
 
 function reading(connection: NetworkConnection | null, change: Partial<NetworkReading> = {}): NetworkReading {
-  return { revision: 1, connection, speed: null, ...change };
+  return { revision: 1, connection, wifiOn: null, speed: null, ...change };
 }
 
 function showWidget(connection: NetworkConnection | null, glyph = false, onOpen = () => {}) {
@@ -172,6 +172,34 @@ describe("Network panel", () => {
     await user.click(screen.getByRole("button", { name: "Open network settings" }));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(calls.filter(({ cmd }) => cmd === "open_network_settings")).toHaveLength(2);
+  });
+
+  it("turns Wi-Fi off and on from the panel", async () => {
+    const user = userEvent.setup();
+    const calls = mockCommands({ set_wifi_on: () => null });
+    const { rerender } = render(<NetworkReadings value={reading(wifi, { wifiOn: true })}><NetworkPanel /></NetworkReadings>);
+    const power = screen.getByRole("switch", { name: "Wi-Fi" });
+    expect(power).toBeChecked();
+    await user.click(power);
+    expect(calls).toEqual([{ cmd: "set_wifi_on", payload: { on: false } }]);
+    expect(power).not.toBeChecked();
+    rerender(<NetworkReadings value={reading(offline, { revision: 2, wifiOn: false })}><NetworkPanel /></NetworkReadings>);
+    expect(power).not.toHaveAttribute("aria-busy");
+    await user.click(power);
+    expect(calls[calls.length - 1]).toEqual({ cmd: "set_wifi_on", payload: { on: true } });
+  });
+
+  it("says why Wi-Fi did not turn off", async () => {
+    showPanel(reading(wifi, { wifiOn: true }), { set_wifi_on: () => { throw "Could not turn Wi-Fi off. Try network settings."; } });
+    const power = screen.getByRole("switch", { name: "Wi-Fi" });
+    await userEvent.setup().click(power);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not turn Wi-Fi off.");
+    expect(power).toBeChecked();
+  });
+
+  it("offers no Wi-Fi switch on a computer without Wi-Fi", () => {
+    showPanel(reading(wired));
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 
   it("asks for the network's name only once Show network name is chosen", async () => {

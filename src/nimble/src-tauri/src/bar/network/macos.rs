@@ -18,6 +18,7 @@ use crate::runtime::{
 };
 
 pub(super) use location::ask as ask_for_location;
+pub(super) use wifi::set_power as set_wifi_on;
 
 pub(super) const IDLE_EVERY: Option<Duration> = None;
 pub(super) const READS_ON_TICK: bool = true;
@@ -80,6 +81,10 @@ impl Native {
         };
         self.interface = Some(interface);
         Some(connection)
+    }
+
+    pub fn wifi_on(&mut self) -> Option<bool> {
+        autoreleasepool(|_| self.wifi.as_ref()?.power())
     }
 
     pub fn counters(&mut self) -> Option<Counters> {

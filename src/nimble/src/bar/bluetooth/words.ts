@@ -26,7 +26,7 @@ export function deviceStatus({ connected, battery }: BluetoothDevice): string {
 export function stateNote({ state, devices }: Bluetooth): string | null {
   if (state === "waiting") return "To see your devices, choose Allow when macOS asks whether Nimble may use Bluetooth.";
   if (state === "refused") return "To see your devices, allow Nimble under Privacy & Security → Bluetooth in System Settings.";
-  if (state === "off") return "Bluetooth is off. Turn it on in Bluetooth settings.";
+  if (state === "off") return "Bluetooth is off.";
   if (devices.length === 0) return "No paired devices. Pair one in Bluetooth settings.";
   return devices.every((device) => device.switchable) ? null : "Nimble can’t connect or disconnect some of these devices. Use Bluetooth settings for those.";
 }

@@ -50,10 +50,16 @@ impl Native {
         Some(found.connection)
     }
 
+    pub fn wifi_on(&mut self) -> Option<bool> {
+        self.manager.as_ref()?.wifi_on()
+    }
+
     pub fn counters(&mut self) -> Option<Counters> {
         kernel::counters(self.interface.as_deref()?)
     }
 }
+
+pub(super) use manager::set_wifi_on;
 
 const GNOME: [&str; 2] = ["gnome-control-center", "network"];
 const GNOME_WIFI: [&str; 2] = ["gnome-control-center", "wifi"];

@@ -103,6 +103,33 @@ impl Client {
     }
 }
 
+impl Client {
+    pub fn power(&self) -> Option<bool> {
+        let interface: Option<Retained<AnyObject>> = unsafe { msg_send![&*self.client, interface] };
+        let on: Bool = unsafe { msg_send![&*interface?, powerOn] };
+        Some(on.as_bool())
+    }
+}
+
+pub(in super::super) fn set_power(on: bool) -> bool {
+    objc2::rc::autoreleasepool(|_| {
+        let client: Retained<AnyObject> =
+            unsafe { msg_send![class!(CWWiFiClient), sharedWiFiClient] };
+        let interface: Option<Retained<AnyObject>> = unsafe { msg_send![&*client, interface] };
+        let Some(interface) = interface else {
+            return false;
+        };
+        let done: Bool = unsafe {
+            msg_send![
+                &*interface,
+                setPower: Bool::new(on),
+                error: null_mut::<*mut AnyObject>(),
+            ]
+        };
+        done.as_bool()
+    })
+}
+
 impl Drop for Client {
     fn drop(&mut self) {
         unsafe {

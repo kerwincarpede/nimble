@@ -66,6 +66,7 @@ const SAMPLE_AI: AiUsage = {
 const SAMPLE_NETWORK: NetworkReading = {
   revision: 1,
   connection: { kind: "wifi", name: "Home", strength: 4, address: "192.168.1.20", nameAccess: null },
+  wifiOn: true,
   speed: null,
 };
 
