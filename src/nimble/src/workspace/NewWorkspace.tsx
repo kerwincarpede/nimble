@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
+import { NameField } from "../app/forms";
 import { Icon } from "../app/icons";
 import { fileManager, useHost } from "../app/platform";
 import { moveRadio } from "../app/radioGroup";
@@ -205,27 +206,22 @@ export default function NewWorkspace({ profiles, displays, deskNames, start = "s
               <h3>Name your Bench</h3>
               <p className="sub">Use the name you'd say out loud. It shows in the list and in Leader Cuts.</p>
             </div>
-            <div className="field">
-              <label htmlFor={`${ids}-name`}>Name</label>
-              <input
-                id={`${ids}-name`}
-                type="text"
-                value={profile.name}
-                placeholder="Client work"
-                maxLength={60}
-                autoComplete="off"
-                autoFocus
-                data-autofocus
-                aria-invalid={touched && !!nameProblem}
-                aria-describedby={touched && nameProblem ? `${ids}-name-problem` : undefined}
-                onChange={(e) => {
-                  setTouched(true);
-                  setProfile({ ...profile, name: e.target.value });
-                }}
-                onKeyDown={(e) => e.key === "Enter" && setStep(1)}
-              />
-              {touched && nameProblem && <p className="msg bad" role="alert" id={`${ids}-name-problem`}><Icon name="warn" />{nameProblem}</p>}
-            </div>
+            <NameField
+              id={`${ids}-name`}
+              label="Name"
+              value={profile.name}
+              placeholder="Client work"
+              maxLength={60}
+              autoFocus
+              data-autofocus
+              problem={touched && nameProblem ? nameProblem : null}
+              announce
+              onChange={(e) => {
+                setTouched(true);
+                setProfile({ ...profile, name: e.target.value });
+              }}
+              onKeyDown={(e) => e.key === "Enter" && setStep(1)}
+            />
             <div className="field">
               <span className="label" id={`${ids}-colour`}>Colour</span>
               <div className="swatches" role="radiogroup" aria-labelledby={`${ids}-colour`} onKeyDown={moveRadio}>
