@@ -6,6 +6,7 @@ import {
   HINT_RANGE,
   HOLD_RANGE,
   MODE_HELP,
+  modeHelp,
   conflicts,
   countItems,
   leaderSummary,
@@ -72,6 +73,8 @@ describe("triggerPhrase and modeWord", () => {
     expect(triggerPhrase(trigger("MetaRight", "tap"), "macos")).toBe("Tap Right ⌘");
     expect(triggerPhrase(trigger("MetaRight", "tap"), "windows")).toBe("Tap Right Win");
     expect(triggerPhrase(trigger("Tab", "hold"), "linux")).toBe("Hold Tab");
+    expect(triggerPhrase(trigger("MetaRight", "hold"), "macos")).toBe("Tap or hold Right ⌘");
+    expect(triggerPhrase(trigger("AltRight", "hold"), "windows")).toBe("Tap or hold Right Alt");
     expect(triggerPhrase(trigger("Control+Alt+Space"), "macos")).toBe("⌃⌥Space");
     expect(triggerPhrase(trigger("Control+Alt+Space"), "windows")).toBe("Ctrl+Alt+Space");
   });
@@ -80,6 +83,7 @@ describe("triggerPhrase and modeWord", () => {
     expect(triggerHelp(trigger(""), "macos")).toBe("Give this leader a key to open its menu.");
     expect(triggerHelp(trigger("MetaRight", "tap"), "macos")).toBe("Tap Right ⌘ on its own to open this menu, then press a key below.");
     expect(triggerHelp(trigger("Tab", "hold", 300), "linux")).toBe("Hold Tab for 0.3 s to open this menu, then press a key below.");
+    expect(triggerHelp(trigger("MetaRight", "hold", 300), "macos")).toBe("Tap Right ⌘, or hold it for 0.3 s, to open this menu, then press a key below.");
     expect(triggerHelp(trigger("Control+Alt+Space"), "windows")).toBe("Press Ctrl+Alt+Space to open this menu, then press a key below.");
     const hyper = { ...trigger("", "tap"), mode: "hyper" as const };
     expect(triggerHelp(hyper, "macos")).toBe("Hold Hyper and press a key below to run its shortcut or open its menu.");
@@ -90,12 +94,16 @@ describe("triggerPhrase and modeWord", () => {
     expect(modeWord(trigger("Tab", "tap"))).toBe("Tap");
     expect(modeWord(trigger("Tab", "hold", 300))).toBe("Hold 0.3 s");
     expect(modeWord(trigger("Tab", "hold", 250))).toBe("Hold 0.25 s");
+    expect(modeWord(trigger("ControlRight", "hold", 300))).toBe("Tap or hold");
     expect(modeWord(trigger("KeyK"))).toBe("Shortcut");
   });
 
   it("explains each mode and sets the fader ranges", () => {
     expect(Object.keys(MODE_HELP).sort()).toEqual(["hold", "hyper", "shortcut", "tap"]);
     expect(HOLD_RANGE.min).toBeLessThan(HOLD_RANGE.max);
+    expect(modeHelp(trigger("Tab", "hold"))).toBe(MODE_HELP.hold);
+    expect(modeHelp(trigger("MetaRight", "tap"))).toBe(MODE_HELP.tap);
+    expect(modeHelp(trigger("MetaRight", "hold"))).toBe("Tap the key, or hold it, to open the menu. Press another key with it straight away and it works as normal.");
     expect(HINT_RANGE.min).toBeLessThan(HINT_RANGE.max);
   });
 });

@@ -20,6 +20,15 @@ const NATIVE_KEYS: Record<Platform, readonly string[]> = {
   linux: PC_NATIVE_KEYS,
 };
 const NATIVE_ONLY = new Set(["MetaRight", "AltRight", "ControlRight", "ContextMenu", CAPS_LOCK]);
+const RIGHT_MODIFIERS = new Set(["MetaRight", "AltRight", "ControlRight"]);
+
+export function tapOrHold(trigger: Pick<Trigger, "key" | "mode">): boolean {
+  return trigger.mode === "hold" && RIGHT_MODIFIERS.has(trigger.key);
+}
+
+export function holdLabel(key: string): string {
+  return tapOrHold({ key, mode: "hold" }) ? "Tap or hold" : "Hold";
+}
 
 export function nativeOnly(key: string): boolean {
   return NATIVE_ONLY.has(key);
@@ -61,7 +70,7 @@ export function triggerPhrase(trigger: Trigger, platform: Platform): string {
   if (!trigger.key) return "No key yet";
   const label = keyLabel(trigger.key, platform);
   if (trigger.mode === "tap") return `Tap ${label}`;
-  if (trigger.mode === "hold") return `Hold ${label}`;
+  if (trigger.mode === "hold") return `${holdLabel(trigger.key)} ${label}`;
   return label;
 }
 
@@ -71,6 +80,7 @@ export function triggerHelp(trigger: Trigger, platform: Platform, hyperKey?: str
   const label = keyLabel(trigger.key, platform);
   const then = "to open this menu, then press a key below.";
   if (trigger.mode === "tap") return `Tap ${label} on its own ${then}`;
+  if (tapOrHold(trigger)) return `Tap ${label}, or hold it for ${seconds(trigger.holdMs)}, ${then}`;
   if (trigger.mode === "hold") return `Hold ${label} for ${seconds(trigger.holdMs)} ${then}`;
   return `Press ${label} ${then}`;
 }
@@ -78,6 +88,7 @@ export function triggerHelp(trigger: Trigger, platform: Platform, hyperKey?: str
 export function modeWord(trigger: Trigger): string {
   if (trigger.mode === "hyper") return "Hold Hyper + key";
   if (trigger.mode === "tap") return "Tap";
+  if (tapOrHold(trigger)) return "Tap or hold";
   if (trigger.mode === "hold") return `Hold ${seconds(trigger.holdMs)}`;
   return "Shortcut";
 }
@@ -88,6 +99,11 @@ export const MODE_HELP: Record<TriggerMode, string> = {
   shortcut: "A key combination. Works on every desktop, including Wayland.",
   hyper: "Hold Hyper and press an assigned key to run its action or open its menu.",
 };
+
+export function modeHelp(trigger: Trigger): string {
+  if (tapOrHold(trigger)) return "Tap the key, or hold it, to open the menu. Press another key with it straight away and it works as normal.";
+  return MODE_HELP[trigger.mode];
+}
 
 export function countItems(items: MenuItem[]): number {
   return items.reduce((total, item) => total + 1 + (item.type === "submenu" ? countItems(item.items) : 0), 0);

@@ -20,6 +20,7 @@ use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 use super::super::hyper::HyperKey;
+use super::super::model::RIGHT_MODIFIERS;
 use super::desktop::{Capture, Menu, MenuInput};
 use super::{
     Decision, Driver, HyperGate, HyperResponse, HyperTap, InputGate, KeyEvent, NativeInput,
@@ -255,14 +256,15 @@ fn is_down(keys: &[u8; 32], key: u8) -> bool {
     keys[usize::from(key / 8)] & (1 << (key % 8)) != 0
 }
 
-fn has_other_key_down(keys: &[u8; 32], key: u8) -> bool {
-    keys.iter().enumerate().any(|(byte, &bits)| {
-        let mask = if byte == usize::from(key / 8) {
-            bits & !(1 << (key % 8))
-        } else {
-            bits
-        };
-        mask != 0
+fn holds_a_modifier(modifier_masks: &BTreeMap<u8, u16>, lock_mask: u8, key: u8) -> bool {
+    modifier_masks
+        .get(&key)
+        .is_some_and(|mask| mask & !u16::from(lock_mask) != 0)
+}
+
+fn has_other_key_down(keys: &[u8; 32], key: u8, counts: impl Fn(u8) -> bool) -> bool {
+    (0..=u8::MAX).any(|other| {
+        other != key && keys[usize::from(other / 8)] & (1 << (other % 8)) != 0 && counts(other)
     })
 }
 
@@ -634,7 +636,13 @@ impl Keyboard {
 
     fn other_keys_down(&self, key: u8) -> Result<bool> {
         let keys = self.connection.query_keymap()?.reply()?.keys;
-        Ok(has_other_key_down(&keys, key))
+        let right_modifier = self
+            .keys
+            .get(&key)
+            .is_some_and(|code| RIGHT_MODIFIERS.contains(code));
+        Ok(has_other_key_down(&keys, key, |other| {
+            !right_modifier || holds_a_modifier(&self.modifier_masks, self.lock_mask, other)
+        }))
     }
 
     fn take_keyboard(&self, time: u32) -> Result<()> {
@@ -2295,11 +2303,28 @@ mod tests {
     #[test]
     fn other_keys_down_bitmask_ignores_only_the_trigger_key() {
         let mut keys = [0_u8; 32];
-        assert!(!has_other_key_down(&keys, 65));
+        let any = |_| true;
+        assert!(!has_other_key_down(&keys, 65, any));
         keys[65 / 8] |= 1 << (65 % 8);
-        assert!(!has_other_key_down(&keys, 65));
+        assert!(!has_other_key_down(&keys, 65, any));
         keys[26 / 8] |= 1 << (26 % 8);
-        assert!(has_other_key_down(&keys, 65));
+        assert!(has_other_key_down(&keys, 65, any));
+        keys[255 / 8] |= 1 << (255 % 8);
+        assert!(has_other_key_down(&keys, 65, |key| key == 255));
+    }
+
+    #[test]
+    fn a_right_modifier_counts_only_held_modifiers_not_typed_keys() {
+        let mut keys = [0_u8; 32];
+        let (letter, shift, caps) = (40_u8, 50_u8, 66_u8);
+        let modifiers: BTreeMap<u8, u16> = [(shift, 1), (caps, 2)].into();
+        let modifier = |key| holds_a_modifier(&modifiers, 2, key);
+        for key in [letter, caps] {
+            keys[usize::from(key / 8)] |= 1 << (key % 8);
+        }
+        assert!(!has_other_key_down(&keys, 134, modifier));
+        keys[usize::from(shift / 8)] |= 1 << (shift % 8);
+        assert!(has_other_key_down(&keys, 134, modifier));
     }
 
     #[test]

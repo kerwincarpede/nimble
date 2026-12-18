@@ -3,8 +3,10 @@
 //! Every key Nimble did not ask for is replayed unchanged. A leader key pressed
 //! on its own waits: released (Tap) or held long enough (Hold), it tells Nimble
 //! which leader was used; pressed with another key, it is replayed first so the
-//! chord still works. Keys typed while Nimble's menu opens are held, replayed
-//! once it is open, or dropped after a second.
+//! chord still works. A right modifier leader also opens on a quick tap, and
+//! waits even while a typed key is still on its way up. Keys typed while
+//! Nimble's menu opens are held, replayed once it is open, or dropped after a
+//! second.
 
 use std::collections::{BTreeSet, HashSet};
 use std::time::{Duration, Instant};
@@ -18,6 +20,20 @@ pub const KEY_RIGHTSHIFT: u16 = 54;
 pub const KEY_LEFTALT: u16 = 56;
 pub const KEY_CAPSLOCK: u16 = 58;
 pub const KEY_LEFTMETA: u16 = 125;
+pub const KEY_RIGHTCTRL: u16 = 97;
+pub const KEY_RIGHTALT: u16 = 100;
+pub const KEY_RIGHTMETA: u16 = 126;
+const RIGHT_MODIFIERS: [u16; 3] = [KEY_RIGHTCTRL, KEY_RIGHTALT, KEY_RIGHTMETA];
+const MODIFIERS: [u16; 8] = [
+    KEY_LEFTCTRL,
+    KEY_RIGHTCTRL,
+    KEY_LEFTSHIFT,
+    KEY_RIGHTSHIFT,
+    KEY_LEFTALT,
+    KEY_RIGHTALT,
+    KEY_LEFTMETA,
+    KEY_RIGHTMETA,
+];
 
 /// A quick press of the Hyper key is at most this long.
 const QUICK_PRESS: Duration = Duration::from_millis(300);
@@ -156,7 +172,10 @@ impl Router {
                         return out;
                     };
                     let held = Duration::from_millis(pending.leader.hold_ms);
-                    if pending.leader.mode == Mode::Tap || now >= pending.at + held {
+                    if pending.leader.mode == Mode::Tap
+                        || RIGHT_MODIFIERS.contains(&code)
+                        || now >= pending.at + held
+                    {
                         self.fire(pending.leader.id, now, &mut out);
                     } else {
                         self.emit(code, PRESSED, &mut out);
@@ -172,7 +191,7 @@ impl Router {
             }
         } else if value == PRESSED
             && !self.config.menu_open
-            && self.down.len() == 1
+            && self.alone(code)
             && self.hyper.at.is_none()
             && let Some(leader) = self.leader(code)
         {
@@ -243,6 +262,17 @@ impl Router {
         self.pending = None;
         self.menu = None;
         self.hyper = HyperHeld::default();
+    }
+
+    fn alone(&self, code: u16) -> bool {
+        if RIGHT_MODIFIERS.contains(&code) {
+            !self
+                .down
+                .iter()
+                .any(|other| *other != code && MODIFIERS.contains(other))
+        } else {
+            self.down.len() == 1
+        }
     }
 
     fn leader(&self, code: u16) -> Option<LeaderKey> {
@@ -350,7 +380,6 @@ mod tests {
     const A: u16 = 30;
     const B: u16 = 48;
     const F1: u16 = 59;
-    const KEY_RIGHTCTRL: u16 = 97;
 
     fn emit(code: u16, value: i32) -> Output {
         Output::Emit { code, value }
@@ -441,6 +470,52 @@ mod tests {
         );
         assert!(router.key(TAB, 2, start).is_empty());
         assert!(router.key(TAB, 0, start).is_empty());
+    }
+
+    #[test]
+    fn a_quick_tap_of_a_held_right_modifier_opens_its_leader() {
+        let mut router = router(vec![hold(4, KEY_RIGHTMETA, 300)], None);
+        let start = Instant::now();
+        assert!(router.key(KEY_RIGHTMETA, 1, start).is_empty());
+        assert_eq!(
+            router.key(KEY_RIGHTMETA, 0, start + Duration::from_millis(120)),
+            [Output::Leader(4)]
+        );
+        assert!(router.tick(start + Duration::from_millis(300)).is_empty());
+    }
+
+    #[test]
+    fn a_right_modifier_pressed_before_the_last_typed_key_lifts_still_opens() {
+        let start = Instant::now();
+        for leader in [tap(5, KEY_RIGHTMETA), hold(5, KEY_RIGHTMETA, 300)] {
+            let mut router = router(vec![leader.clone()], None);
+            assert_eq!(router.key(A, 1, start), [emit(A, 1)]);
+            assert!(router.key(KEY_RIGHTMETA, 1, start).is_empty());
+            assert_eq!(router.key(A, 0, start), [emit(A, 0)]);
+            let opened = if leader.mode == Mode::Hold {
+                router.tick(start + Duration::from_millis(300))
+            } else {
+                router.key(KEY_RIGHTMETA, 0, start)
+            };
+            assert_eq!(opened, [Output::Leader(5)], "{:?}", leader.mode);
+        }
+    }
+
+    #[test]
+    fn a_typing_key_still_down_keeps_tab_typing() {
+        let mut router = router(vec![hold(3, TAB, 300)], None);
+        let now = Instant::now();
+        router.key(A, 1, now);
+        assert_eq!(router.key(TAB, 1, now), [emit(TAB, 1)]);
+    }
+
+    #[test]
+    fn a_right_modifier_used_with_another_modifier_stays_a_shortcut() {
+        let mut router = router(vec![hold(4, KEY_RIGHTMETA, 300)], None);
+        let now = Instant::now();
+        router.key(KEY_LEFTSHIFT, 1, now);
+        assert_eq!(router.key(KEY_RIGHTMETA, 1, now), [emit(KEY_RIGHTMETA, 1)]);
+        assert!(router.tick(now + Duration::from_millis(300)).is_empty());
     }
 
     #[test]

@@ -641,6 +641,7 @@ pub(super) type ChordMenus = HashMap<Vec<String>, HashSet<String>>;
 struct Pending {
     key: u32,
     deadline: Option<Instant>,
+    opens_on_tap: bool,
     path: Vec<String>,
 }
 
@@ -745,7 +746,9 @@ impl InputGate {
                 let Some(pending) = self.pending.take() else {
                     return Pass.into();
                 };
-                return if pending.deadline.is_none_or(|deadline| now >= deadline) {
+                return if pending.opens_on_tap
+                    || pending.deadline.is_none_or(|deadline| now >= deadline)
+                {
                     Response {
                         decision: Consume,
                         open: Some(pending.path),
@@ -773,15 +776,17 @@ impl InputGate {
                 return Replay.into();
             }
         }
-        if !event.down || repeat || !alone || event.modified {
+        if !event.down || repeat || event.modified {
             return Pass.into();
         }
-        if let Some(binding) = binding {
+        let modifier = binding.is_some_and(LeaderTrigger::on_right_modifier);
+        if let Some(binding) = binding.filter(|_| alone || modifier) {
             let deadline = (binding.mode == TriggerMode::Hold)
                 .then(|| now + Duration::from_millis(binding.hold_ms));
             self.pending = Some(Pending {
                 key: event.key,
                 deadline,
+                opens_on_tap: modifier,
                 path: binding.path.clone(),
             });
             return Defer.into();
@@ -1068,6 +1073,103 @@ mod tests {
             )
             .decision,
             Decision::Replay
+        );
+        assert!(gate.expire(start + Duration::from_millis(300)).is_none());
+    }
+
+    fn right_command(down: bool) -> KeyEvent {
+        KeyEvent {
+            code: Some(Code::MetaRight),
+            ..key(54, down)
+        }
+    }
+
+    fn held_right_command() -> LeaderTrigger {
+        LeaderTrigger {
+            key: "MetaRight".into(),
+            ..trigger(TriggerMode::Hold)
+        }
+    }
+
+    #[test]
+    fn a_quick_tap_of_a_held_right_modifier_opens_its_leader() {
+        let mut gate = InputGate::default();
+        let start = Instant::now();
+        let hold = held_right_command();
+        assert_eq!(
+            gate.decide(right_command(true), Some(&hold), start)
+                .decision,
+            Decision::Defer
+        );
+        assert_eq!(
+            gate.decide(
+                right_command(false),
+                Some(&hold),
+                start + Duration::from_millis(120)
+            ),
+            Response {
+                decision: Decision::Consume,
+                open: Some(hold.path.clone()),
+            }
+        );
+        assert!(gate.expire(start + Duration::from_millis(300)).is_none());
+    }
+
+    #[test]
+    fn a_right_modifier_pressed_before_the_last_typed_key_lifts_still_opens() {
+        let start = Instant::now();
+        for mode in [TriggerMode::Tap, TriggerMode::Hold] {
+            let leader = LeaderTrigger {
+                mode,
+                ..held_right_command()
+            };
+            let mut gate = InputGate::default();
+            assert_eq!(
+                gate.decide(typing(2, true, 'd'), None, start).decision,
+                Decision::Pass
+            );
+            assert_eq!(
+                gate.decide(right_command(true), Some(&leader), start)
+                    .decision,
+                Decision::Defer
+            );
+            assert_eq!(
+                gate.decide(typing(2, false, 'd'), None, start).decision,
+                Decision::Pass
+            );
+            let opened = if mode == TriggerMode::Hold {
+                gate.expire(start + Duration::from_millis(300))
+            } else {
+                gate.decide(right_command(false), Some(&leader), start).open
+            };
+            assert_eq!(opened, Some(leader.path.clone()), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_typing_key_still_down_keeps_space_and_tab_typing() {
+        let mut gate = InputGate::default();
+        let start = Instant::now();
+        let hold = trigger(TriggerMode::Hold);
+        gate.decide(typing(2, true, 'd'), None, start);
+        assert_eq!(
+            gate.decide(key(0, true), Some(&hold), start).decision,
+            Decision::Pass
+        );
+    }
+
+    #[test]
+    fn a_right_modifier_used_with_another_modifier_stays_a_shortcut() {
+        let mut gate = InputGate::default();
+        let start = Instant::now();
+        let hold = held_right_command();
+        let with_shift = KeyEvent {
+            modified: true,
+            ..right_command(true)
+        };
+        assert_eq!(
+            gate.decide(with_shift, Some(&hold), start).decision,
+            Decision::Pass
         );
         assert!(gate.expire(start + Duration::from_millis(300)).is_none());
     }
