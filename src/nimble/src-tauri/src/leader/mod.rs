@@ -1456,14 +1456,6 @@ async fn pressed_item(
     live.find_item(leader_id, keys, revision)
 }
 
-const fn saved_mode(mode: model::WorkspaceMode) -> crate::workspace::SavedMode {
-    match mode {
-        model::WorkspaceMode::Activate => crate::workspace::SavedMode::Activate,
-        model::WorkspaceMode::Switch => crate::workspace::SavedMode::Switch,
-        model::WorkspaceMode::Restore => crate::workspace::SavedMode::Restore,
-    }
-}
-
 const fn bench_action(run: model::BenchRun) -> crate::workspace::BenchAction {
     match run {
         model::BenchRun::Back => crate::workspace::BenchAction::Back,
@@ -1475,10 +1467,7 @@ fn pressed_bench(item: &MenuItem) -> Option<crate::workspace::Pressed> {
     match item {
         MenuItem::Workspace {
             profile_id, mode, ..
-        } => Some(crate::workspace::Pressed::Saved(
-            profile_id.clone(),
-            saved_mode(*mode),
-        )),
+        } => Some(crate::workspace::Pressed::Saved(profile_id.clone(), *mode)),
         MenuItem::Bench(item) => Some(crate::workspace::Pressed::Action(bench_action(item.run))),
         MenuItem::Action { .. } | MenuItem::Submenu { .. } => None,
     }
@@ -1492,7 +1481,6 @@ async fn run_workspace(
 ) -> Result<Value, String> {
     let overlay = app.clone();
     let report = app.clone();
-    let mode = saved_mode(mode);
     let claim = BenchClaim::default();
     let result = crate::workspace::run_saved(
         app,

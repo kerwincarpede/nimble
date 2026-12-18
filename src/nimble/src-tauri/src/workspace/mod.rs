@@ -23,6 +23,7 @@ pub(crate) use layout::{Rect as DisplayWorkArea, same_display_areas};
 #[cfg(target_os = "macos")]
 pub(crate) use layout::{display_uuid, screen_number};
 mod profiles;
+mod run;
 
 use std::{cell::RefCell, sync::LazyLock, time::Duration};
 
@@ -38,14 +39,15 @@ use crate::runtime::{
     executor::SystemLauncher,
 };
 
+use crate::leader::model::WorkspaceMode;
 use activation::{
-    ActivationMode, Activations, ItemResult, LayoutPlan, check_restore, execute_action,
-    execute_switch_action, finalize_layout, plan_layout, restore_existing_item, restore_items,
-    switch_item_placements,
+    Activations, ItemResult, LayoutPlan, check_restore, execute_action, execute_switch_action,
+    plan_layout, restore_existing_item, restore_items, switch_item_placements,
 };
 use late::LatePlacements;
 use layout::{BenchDesktop, Desktop, WindowAccess};
 use profiles::{Profile, WorkspaceConfig, WorkspaceSnapshot};
+use run::{Run, Settled};
 
 #[cfg(target_os = "macos")]
 pub(crate) use apps::macos::bundle_path;
@@ -59,13 +61,6 @@ const REMOVED: &str =
     "The Bench this item opens was removed. Choose another Bench for it in the leader menu.";
 const REMOVED_PREVIOUS: &str = "The previous Bench in this session was removed.";
 const REMOVED_CURRENT: &str = "The current Bench in this session was removed.";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SavedMode {
-    Activate,
-    Switch,
-    Restore,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BenchAction {
@@ -554,18 +549,30 @@ fn finish_run(
     finished(ended.shortfall());
 }
 
-fn check_active_folder(
+fn open_plan<'a>(
     app: &AppHandle,
-    folder: &str,
-    run_id: u32,
-    generation: u64,
-) -> Result<(), String> {
-    if !ACTIVATIONS.is_current_run(run_id, generation)
-        || ACTIVATIONS.cancelling_run(run_id, generation)
-    {
-        return Err(CANCELLED.into());
+    profile: &'a Profile,
+    platform: Platform,
+    wayland: bool,
+) -> LayoutPlan<'a, BenchDesktop<Desktop>> {
+    let tiling = read_tiling_config(&app.state::<RuntimeState>().store());
+    let plan = plan_layout(profile, platform, wayland, tiling, || {
+        let desktop = Desktop::open(app)?;
+        desktop.check_access()?;
+        let displays = desktop.displays()?;
+        Ok((desktop, displays))
+    });
+    wrap_bench_plan(plan, false)
+}
+
+fn hold_recipe<D>(
+    plan: &LayoutPlan<'_, BenchDesktop<D>>,
+    routing: bool,
+) -> Option<crate::manager::Recipe> {
+    if let LayoutPlan::Selected { desktop, .. } = plan {
+        desktop.routing.set(routing);
     }
-    ensure_folder(&app.state::<RuntimeState>().store(), folder)
+    (!routing).then(crate::manager::reserve_recipe)
 }
 
 fn begin_activate(
@@ -582,35 +589,30 @@ fn begin_activate(
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
-        let tiling = read_tiling_config(&app.state::<RuntimeState>().store());
-        let plan = plan_layout(&profile, platform, wayland, tiling, || {
-            let desktop = Desktop::open(&app)?;
-            desktop.check_access()?;
-            let displays = desktop.displays()?;
-            Ok((desktop, displays))
-        });
-        let plan = wrap_bench_plan(plan, false);
-        let joins = joins_desks(&profile, &plan);
-        if let LayoutPlan::Selected { desktop, .. } = &plan {
-            desktop.routing.set(joins);
-        }
-        let reserved = RefCell::new((!joins).then(crate::manager::reserve_recipe));
+        let plan = open_plan(&app, &profile, platform, wayland);
+        let run = Run {
+            activations: &ACTIVATIONS,
+            profile: &profile,
+            mode: WorkspaceMode::Activate,
+            id: run_id,
+            generation,
+        };
+        let routing = run::routes(run.mode, false, || joins_desks(&profile, &plan));
+        let reserved = hold_recipe(&plan, routing);
         let mut requested_apps = Vec::new();
-        let check = || check_active_folder(&app, &folder, run_id, generation);
+        let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
+        let check = || run.check(folder_ok);
         let report = |item: &str, placements: &[layout::PlacementResult]| {
             ACTIVATIONS.report_placements(run_id, generation, item, placements);
             announce_blocking(&app);
         };
         let late = RefCell::new(LatePlacements::new(&plan, platform, layout::POLL));
-        let done = ACTIVATIONS.execute_run_with_progress(
-            run_id,
-            generation,
+        let done = run.execute(
+            &plan,
             &profile.items,
+            reserved,
+            folder_ok,
             |item| {
-                let state = app.state::<RuntimeState>();
-                if let Err(reason) = ensure_folder(&state.store(), &folder) {
-                    return (ItemResult::Failed { reason }, Vec::new());
-                }
                 let target = item.targets.for_platform(platform);
                 let result = execute_action(
                     item,
@@ -640,34 +642,10 @@ fn begin_activate(
                 if !cancelled {
                     late.finish(check, report);
                 }
-                let cancelled = cancelled || check().is_err();
-                drop(reserved.take());
-                let layout_note =
-                    apply_desk_layout(&ACTIVATIONS, &profile, &plan, run_id, generation, cancelled);
-                let landing_note = focus_switch_target(
-                    &ACTIVATIONS,
-                    &plan,
-                    run_id,
-                    generation,
-                    cancelled,
-                    None,
-                    profile.landing_desk.as_deref(),
-                );
-                keep_focus_visible(&ACTIVATIONS, &plan, run_id, generation);
-                let state = app.state::<RuntimeState>();
-                let outcome = finalize_layout(
-                    &plan,
-                    &late.results(),
-                    cancelled,
-                    ActivationMode::Activate,
-                    None,
-                    || ensure_folder(&state.store(), &folder),
-                );
-                activation::with_layout_note(outcome, notes(layout_note, landing_note))
+                Settled::placed(late.results())
             },
             || announce_blocking(&app),
         );
-        drop(reserved);
         finish_run(&app, &profile.id, done, hooks.finished);
     }));
     Ok(progress)
@@ -784,37 +762,33 @@ fn begin_switch(
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
-        let tiling = read_tiling_config(&app.state::<RuntimeState>().store());
-        let plan = plan_layout(&profile, platform, wayland, tiling, || {
-            let desktop = Desktop::open(&app)?;
-            desktop.check_access()?;
-            let displays = desktop.displays()?;
-            Ok((desktop, displays))
-        });
-        let mut requested_apps = Vec::new();
-        let focus_target = std::cell::RefCell::new(None);
-        let plan = wrap_bench_plan(plan, true);
-        let check = || check_active_folder(&app, &folder, run_id, generation);
-        let placement_check = || {
-            check_switch_placement(&ACTIVATIONS, run_id, generation, || {
-                ensure_folder(&app.state::<RuntimeState>().store(), &folder)
-            })
+        let plan = open_plan(&app, &profile, platform, wayland);
+        let run = Run {
+            activations: &ACTIVATIONS,
+            profile: &profile,
+            mode: WorkspaceMode::Switch,
+            id: run_id,
+            generation,
         };
+        let reserved = hold_recipe(&plan, run::routes(run.mode, false, || true));
+        let mut requested_apps = Vec::new();
+        let focus_target = RefCell::new(None);
+        let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
+        let check = || run.check(folder_ok);
+        let placement_check =
+            || check_switch_placement(&ACTIVATIONS, run_id, generation, folder_ok);
         let report = |item: &str, placements: &[layout::PlacementResult]| {
             ACTIVATIONS.report_placements(run_id, generation, item, placements);
             announce_blocking(&app);
         };
         let late = RefCell::new(LatePlacements::new(&plan, platform, layout::POLL));
         let kept = RefCell::new(Vec::new());
-        let done = ACTIVATIONS.execute_run_with_progress(
-            run_id,
-            generation,
+        let done = run.execute(
+            &plan,
             &profile.items,
+            reserved,
+            folder_ok,
             |item| {
-                let state = app.state::<RuntimeState>();
-                if let Err(reason) = ensure_folder(&state.store(), &folder) {
-                    return (ItemResult::Failed { reason }, Vec::new());
-                }
                 let target = item.targets.for_platform(platform);
                 let result = execute_switch_action(
                     item,
@@ -855,34 +829,12 @@ fn begin_switch(
                 if !cancelled {
                     late.finish(check, report);
                 }
-                let cancelled = cancelled || check().is_err();
-                if focus_target.borrow().is_none() {
-                    *focus_target.borrow_mut() = late.focus.take();
+                let mut placements = kept.take();
+                placements.extend(late.results());
+                Settled {
+                    placements,
+                    focus: focus_target.take().or_else(|| late.focus.take()),
                 }
-                let mut collected = kept.take();
-                collected.extend(late.results());
-                let layout_note =
-                    apply_desk_layout(&ACTIVATIONS, &profile, &plan, run_id, generation, cancelled);
-                let landing_note = focus_switch_target(
-                    &ACTIVATIONS,
-                    &plan,
-                    run_id,
-                    generation,
-                    cancelled,
-                    focus_target.borrow().as_ref(),
-                    profile.landing_desk.as_deref(),
-                );
-                keep_focus_visible(&ACTIVATIONS, &plan, run_id, generation);
-                let state = app.state::<RuntimeState>();
-                let outcome = finalize_layout(
-                    &plan,
-                    &collected,
-                    cancelled,
-                    ActivationMode::Switch,
-                    None,
-                    || ensure_folder(&state.store(), &folder),
-                );
-                activation::with_layout_note(outcome, notes(layout_note, landing_note))
             },
             || announce_blocking(&app),
         );
@@ -1022,14 +974,7 @@ async fn begin_restore(
     check_restore(&profile, platform, wayland)?;
     let (reserved, mut started) = tauri::async_runtime::channel(1);
     drop(tauri::async_runtime::spawn_blocking(move || {
-        let tiling = read_tiling_config(&app.state::<RuntimeState>().store());
-        let plan = plan_layout(&profile, platform, wayland, tiling, || {
-            let desktop = Desktop::open(&app)?;
-            desktop.check_access()?;
-            let displays = desktop.displays()?;
-            Ok((desktop, displays))
-        });
-        let plan = wrap_bench_plan(plan, reapply);
+        let plan = open_plan(&app, &profile, platform, wayland);
         let items = restore_items(&profile, platform, &plan);
         let started_run = ACTIVATIONS.start_restore_run(&profile, &items);
         let (progress, generation) = match started_run {
@@ -1042,47 +987,28 @@ async fn begin_restore(
                 return;
             }
         };
-        let run_id = progress.id;
-        let joins = reapply || joins_desks(&profile, &plan);
-        if let LayoutPlan::Selected { desktop, .. } = &plan {
-            desktop.routing.set(joins);
-        }
-        let reserved = RefCell::new((!joins).then(crate::manager::reserve_recipe));
+        let run = Run {
+            activations: &ACTIVATIONS,
+            profile: &profile,
+            mode: WorkspaceMode::Restore,
+            id: progress.id,
+            generation,
+        };
+        let routing = run::routes(run.mode, reapply, || joins_desks(&profile, &plan));
+        let reserved = hold_recipe(&plan, routing);
         announce_blocking(&app);
         (hooks.started)();
-        let check = || check_active_folder(&app, &folder, run_id, generation);
-        let done = ACTIVATIONS.execute_run_with_progress(
-            run_id,
-            generation,
+        let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
+        let check = || run.check(folder_ok);
+        let done = run.execute(
+            &plan,
             &items,
-            |item| {
-                let state = app.state::<RuntimeState>();
-                if let Err(reason) = ensure_folder(&state.store(), &folder) {
-                    return (ItemResult::Failed { reason }, Vec::new());
-                }
-                restore_existing_item(&plan, item, platform, check)
-            },
-            |cancelled, collected| {
-                let cancelled = cancelled || check().is_err();
-                drop(reserved.take());
-                let layout_note =
-                    apply_desk_layout(&ACTIVATIONS, &profile, &plan, run_id, generation, cancelled);
-                // Reapply and Restore never land on the Landing Workspace.
-                keep_focus_visible(&ACTIVATIONS, &plan, run_id, generation);
-                let state = app.state::<RuntimeState>();
-                let outcome = finalize_layout(
-                    &plan,
-                    collected,
-                    cancelled,
-                    ActivationMode::Restore,
-                    None,
-                    || ensure_folder(&state.store(), &folder),
-                );
-                activation::with_layout_note(outcome, layout_note)
-            },
+            reserved,
+            folder_ok,
+            |item| restore_existing_item(&plan, item, platform, check),
+            |_, collected| Settled::placed(collected.to_vec()),
             || announce_blocking(&app),
         );
-        drop(reserved);
         finish_run(&app, &profile.id, done, hooks.finished);
     }));
     started
@@ -1093,7 +1019,7 @@ async fn begin_restore(
 
 /// A Bench that a Leader key names.
 pub enum Pressed {
-    Saved(String, SavedMode),
+    Saved(String, WorkspaceMode),
     Action(BenchAction),
 }
 
@@ -1104,13 +1030,9 @@ pub(crate) async fn caught(
     at: f64,
 ) -> Option<crate::bar::bench::CaughtBench> {
     let mode = match pressed {
-        Pressed::Saved(_, SavedMode::Activate) => ActivationMode::Activate,
-        Pressed::Saved(_, SavedMode::Switch) | Pressed::Action(BenchAction::Back) => {
-            ActivationMode::Switch
-        }
-        Pressed::Saved(_, SavedMode::Restore) | Pressed::Action(BenchAction::Reapply) => {
-            ActivationMode::Restore
-        }
+        Pressed::Saved(_, mode) => mode,
+        Pressed::Action(BenchAction::Back) => WorkspaceMode::Switch,
+        Pressed::Action(BenchAction::Reapply) => WorkspaceMode::Restore,
     };
     if ACTIVATIONS.is_busy_for(mode) {
         return None;
@@ -1137,7 +1059,7 @@ pub(crate) async fn caught(
 pub async fn run_saved(
     app: &AppHandle,
     profile_id: &str,
-    mode: SavedMode,
+    mode: WorkspaceMode,
     claim: impl Future<Output = Result<(), String>>,
     started: impl FnOnce() + Send + 'static,
     finished: impl FnOnce(Option<String>) + Send + 'static,
@@ -1157,9 +1079,9 @@ pub async fn run_saved(
         finished: Box::new(finished),
     };
     let progress = match mode {
-        SavedMode::Activate => begin_activate(app.clone(), profile, folder, hooks)?,
-        SavedMode::Switch => begin_switch(app.clone(), profile, folder, hooks)?,
-        SavedMode::Restore => begin_restore(app.clone(), profile, folder, hooks, false).await?,
+        WorkspaceMode::Activate => begin_activate(app.clone(), profile, folder, hooks)?,
+        WorkspaceMode::Switch => begin_switch(app.clone(), profile, folder, hooks)?,
+        WorkspaceMode::Restore => begin_restore(app.clone(), profile, folder, hooks, false).await?,
     };
     Ok(json!(progress))
 }

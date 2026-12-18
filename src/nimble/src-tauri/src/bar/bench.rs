@@ -4,14 +4,6 @@ use crate::runtime::action::{AppId, Target};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum BenchMode {
-    Activate,
-    Switch,
-    Restore,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub(crate) enum BenchState {
     Running,
     Cancelling,
@@ -59,7 +51,7 @@ pub(crate) struct BenchProgress {
     pub color: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub glyph: Option<String>,
-    pub mode: BenchMode,
+    pub mode: crate::leader::model::WorkspaceMode,
     pub state: BenchState,
     pub settled: usize,
     pub total: usize,

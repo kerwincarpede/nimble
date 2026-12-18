@@ -216,7 +216,7 @@ fn unavailable_desks_fall_back_per_monitor_and_report_the_reason() {
                 &plan,
                 &results,
                 false,
-                ActivationMode::Restore,
+                WorkspaceMode::Restore,
                 None,
                 || Ok(())
             ),
@@ -655,7 +655,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
                     &mac_plan,
                     collected,
                     cancelled,
-                    ActivationMode::Activate,
+                    WorkspaceMode::Activate,
                     None,
                     || Ok(()),
                 )

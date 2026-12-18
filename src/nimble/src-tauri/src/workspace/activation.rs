@@ -4,9 +4,10 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-use crate::bar::bench::{BenchItemKind, BenchMode, BenchProgress, BenchState, target_app};
+use crate::bar::bench::{BenchItemKind, BenchProgress, BenchState, target_app};
+use crate::leader::model::WorkspaceMode;
 use crate::runtime::{
     action::{Action, AppId, CommandSpec, Platform, PlatformTargets, Target},
     executor::{Launcher, RunOutcome, SystemLauncher, run, run_background},
@@ -23,21 +24,13 @@ use super::{
     profiles::Profile,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum ActivationMode {
-    Activate,
-    Switch,
-    Restore,
-}
-
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Activation {
     pub(super) id: u32,
     profile_id: String,
     profile_name: String,
-    mode: ActivationMode,
+    mode: WorkspaceMode,
     state: ActivationState,
     items: Vec<ItemProgress>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -98,13 +91,13 @@ impl Activation {
             .filter(|item| item.result == ItemResult::Unavailable)
             .collect();
         match self.mode {
-            ActivationMode::Activate | ActivationMode::Switch if !unavailable.is_empty() => parts
+            WorkspaceMode::Activate | WorkspaceMode::Switch if !unavailable.is_empty() => parts
                 .push(format!(
                     "{} {} unavailable on this platform.",
                     of_items(unavailable.len(), total),
                     is_are(unavailable.len())
                 )),
-            ActivationMode::Restore => {
+            WorkspaceMode::Restore => {
                 for item in unavailable {
                     let reason = item
                         .placements
@@ -119,21 +112,21 @@ impl Activation {
                     });
                 }
             }
-            ActivationMode::Activate | ActivationMode::Switch => {}
+            WorkspaceMode::Activate | WorkspaceMode::Switch => {}
         }
         for item in &self.items {
             let mut seen = Vec::new();
             for placement in &item.placements {
                 let message = match placement {
                     PlacementResult::Unjoined { message, .. }
-                        if self.mode != ActivationMode::Activate =>
+                        if self.mode != WorkspaceMode::Activate =>
                     {
                         Some(message)
                     }
                     PlacementResult::Skipped { message }
-                        if self.mode != ActivationMode::Restore
+                        if self.mode != WorkspaceMode::Restore
                             || (message == EXCLUDED_PLACEMENT
-                                && !(self.mode == ActivationMode::Restore
+                                && !(self.mode == WorkspaceMode::Restore
                                     && item.result == ItemResult::Unavailable)) =>
                     {
                         Some(message)
@@ -173,9 +166,9 @@ impl Activation {
             Some(LayoutOutcome::Restored { .. }) | None => {}
         }
         let verb = match self.mode {
-            ActivationMode::Activate => "launch",
-            ActivationMode::Switch => "switch",
-            ActivationMode::Restore => "rearrange",
+            WorkspaceMode::Activate => "launch",
+            WorkspaceMode::Switch => "switch",
+            WorkspaceMode::Restore => "rearrange",
         };
         (!parts.is_empty()).then(|| {
             let sentences: Vec<String> = parts.iter().map(|part| sentence(part)).collect();
@@ -232,7 +225,7 @@ impl Activation {
     }
 
     fn reused(&self) -> Option<String> {
-        if self.mode != ActivationMode::Activate {
+        if self.mode != WorkspaceMode::Activate {
             return None;
         }
         let labels: Vec<&str> = self
@@ -313,11 +306,7 @@ fn build_bench_progress(
     sequence: u64,
     duration_ms: u64,
 ) -> (BenchProgress, Option<AppId>) {
-    let mode = match activation.mode {
-        ActivationMode::Activate => BenchMode::Activate,
-        ActivationMode::Switch => BenchMode::Switch,
-        ActivationMode::Restore => BenchMode::Restore,
-    };
+    let mode = activation.mode;
     let state = match activation.state {
         ActivationState::Running => BenchState::Running,
         ActivationState::Cancelling => BenchState::Cancelling,
@@ -503,8 +492,8 @@ impl Activations {
 
     /// Whether a new run would have to wait for the one in progress. Only a
     /// Switch takes over from another Switch.
-    pub(super) fn is_busy_for(&self, mode: ActivationMode) -> bool {
-        self.update(|state| Self::refuses(state, mode == ActivationMode::Switch))
+    pub(super) fn is_busy_for(&self, mode: WorkspaceMode) -> bool {
+        self.update(|state| Self::refuses(state, mode == WorkspaceMode::Switch))
     }
 
     fn refuses(state: &SessionState, supersede_switch: bool) -> bool {
@@ -512,7 +501,7 @@ impl Activations {
             matches!(
                 plan.state,
                 ActivationState::Running | ActivationState::Cancelling
-            ) && !(supersede_switch && plan.mode == ActivationMode::Switch)
+            ) && !(supersede_switch && plan.mode == WorkspaceMode::Switch)
         })
     }
 
@@ -558,14 +547,14 @@ impl Activations {
         if profile.items.is_empty() {
             return Err("Add an item before running this Bench.".into());
         }
-        self.reserve_run(profile, ActivationMode::Activate, &profile.items, false)
+        self.reserve_run(profile, WorkspaceMode::Activate, &profile.items, false)
     }
 
     pub(super) fn start_switch_run(&self, profile: &Profile) -> Result<(Activation, u64), String> {
         if profile.items.is_empty() {
             return Err("Add an item before switching to this Bench.".into());
         }
-        self.reserve_run(profile, ActivationMode::Switch, &profile.items, true)
+        self.reserve_run(profile, WorkspaceMode::Switch, &profile.items, true)
     }
 
     #[cfg(test)]
@@ -582,7 +571,7 @@ impl Activations {
         profile: &Profile,
         items: &[Action],
     ) -> Result<(Activation, u64), String> {
-        self.reserve_run(profile, ActivationMode::Restore, items, false)
+        self.reserve_run(profile, WorkspaceMode::Restore, items, false)
     }
 
     fn record_bench(state: &mut SessionState, profile_id: &str) {
@@ -596,7 +585,7 @@ impl Activations {
     fn reserve_run(
         &self,
         profile: &Profile,
-        mode: ActivationMode,
+        mode: WorkspaceMode,
         items: &[Action],
         supersede_switch: bool,
     ) -> Result<(Activation, u64), String> {
@@ -815,7 +804,7 @@ impl Activations {
             let Some(run) = state.active.as_mut().filter(|run| run.id == run_id) else {
                 return;
             };
-            let restoring = run.mode == ActivationMode::Restore;
+            let restoring = run.mode == WorkspaceMode::Restore;
             for item in run.items.iter_mut().filter(|item| item.id == item_id) {
                 item.placements = placements.to_vec();
                 if restoring
@@ -1147,6 +1136,56 @@ pub(super) fn with_unambiguous<H>(
     (all, focus)
 }
 
+fn skip_each(matching: &[&Placement], message: &str) -> Vec<PlacementResult> {
+    matching
+        .iter()
+        .map(|_| PlacementResult::skipped(message))
+        .collect()
+}
+
+fn skip_excluded<D: WindowAccess>(
+    desktop: &D,
+    tiling: &crate::tiling::TilingConfig,
+    platform: Platform,
+    app: &AppId,
+    matching: &[&Placement],
+) -> Option<Vec<PlacementResult>> {
+    is_app_excluded(tiling, platform, app, &desktop.app_identity(app))
+        .then(|| skip_each(matching, EXCLUDED_PLACEMENT))
+}
+
+const NOT_STARTED: &str = "Skipped because the application did not start.";
+
+#[allow(clippy::too_many_arguments)]
+fn place_app<D: WindowAccess>(
+    plan: &LayoutPlan<'_, D>,
+    app: &AppId,
+    folder: Option<&str>,
+    matching: &[&Placement],
+    waiting: bool,
+    platform: Platform,
+    check: impl Fn() -> Result<(), String>,
+) -> (Vec<PlacementResult>, Option<D::Handle>) {
+    let LayoutPlan::Selected {
+        desktop,
+        displays,
+        ambiguous,
+        tiling,
+        ..
+    } = plan
+    else {
+        return (Vec::new(), None);
+    };
+    if let Some(skipped) = skip_excluded(desktop, tiling, platform, app, matching) {
+        return (skipped, None);
+    }
+    with_unambiguous(matching, ambiguous, |safe| {
+        restore_on_with_focus(
+            desktop, displays, app, folder, safe, waiting, platform, tiling, check,
+        )
+    })
+}
+
 pub(super) fn restore_item_placements<D: WindowAccess>(
     plan: &LayoutPlan<'_, D>,
     item: &Action,
@@ -1155,15 +1194,7 @@ pub(super) fn restore_item_placements<D: WindowAccess>(
     waiting: bool,
     check: impl Fn() -> Result<(), String>,
 ) -> Vec<PlacementResult> {
-    let LayoutPlan::Selected {
-        desktop,
-        displays,
-        placements,
-        ambiguous,
-        tiling,
-        ..
-    } = plan
-    else {
+    let LayoutPlan::Selected { placements, .. } = plan else {
         return Vec::new();
     };
     let matching: Vec<&Placement> = placements
@@ -1174,54 +1205,23 @@ pub(super) fn restore_item_placements<D: WindowAccess>(
         return Vec::new();
     }
     match (item.targets.for_platform(platform), item_result) {
-        (Target::App { app, folder, .. }, ItemResult::Reused) => {
-            if is_app_excluded(tiling, platform, app, &desktop.app_identity(app)) {
-                return matching
-                    .iter()
-                    .map(|_| PlacementResult::skipped(EXCLUDED_PLACEMENT))
-                    .collect();
-            }
-            with_unambiguous(&matching, ambiguous, |safe| {
-                restore_on_with_focus(
-                    desktop,
-                    displays,
-                    app,
-                    folder.as_deref(),
-                    safe,
-                    false,
-                    platform,
-                    tiling,
-                    check,
-                )
-            })
+        (
+            Target::App { app, folder, .. },
+            ItemResult::Reused | ItemResult::HandedOff | ItemResult::AlreadyRequested,
+        ) => {
+            let waiting = waiting && *item_result != ItemResult::Reused;
+            place_app(
+                plan,
+                app,
+                folder.as_deref(),
+                &matching,
+                waiting,
+                platform,
+                check,
+            )
             .0
         }
-        (Target::App { app, folder, .. }, ItemResult::HandedOff | ItemResult::AlreadyRequested) => {
-            if is_app_excluded(tiling, platform, app, &desktop.app_identity(app)) {
-                return matching
-                    .iter()
-                    .map(|_| PlacementResult::skipped(EXCLUDED_PLACEMENT))
-                    .collect();
-            }
-            with_unambiguous(&matching, ambiguous, |safe| {
-                restore_on_with_focus(
-                    desktop,
-                    displays,
-                    app,
-                    folder.as_deref(),
-                    safe,
-                    waiting,
-                    platform,
-                    tiling,
-                    check,
-                )
-            })
-            .0
-        }
-        _ => matching
-            .iter()
-            .map(|_| PlacementResult::skipped("Skipped because the application did not start."))
-            .collect(),
+        _ => skip_each(&matching, NOT_STARTED),
     }
 }
 
@@ -1235,7 +1235,6 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
 ) -> (Vec<PlacementResult>, Option<(AppId, D::Handle)>) {
     let LayoutPlan::Selected {
         desktop,
-        displays,
         placements,
         ambiguous,
         tiling,
@@ -1272,18 +1271,12 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
             .flatten();
         return (Vec::new(), handle.map(|h| (app.clone(), h)));
     }
-    match item_result {
+    let (results, focus) = match item_result {
         ItemResult::Reused => {
-            if is_app_excluded(tiling, platform, app, &desktop.app_identity(app)) {
-                return (
-                    matching
-                        .iter()
-                        .map(|_| PlacementResult::skipped(EXCLUDED_PLACEMENT))
-                        .collect(),
-                    None,
-                );
+            if let Some(skipped) = skip_excluded(desktop, tiling, platform, app, &matching) {
+                return (skipped, None);
             }
-            let (results, focus) = with_unambiguous(&matching, ambiguous, |safe| {
+            with_unambiguous(&matching, ambiguous, |safe| {
                 inspect_existing_on(
                     desktop,
                     app,
@@ -1293,42 +1286,20 @@ pub(super) fn switch_item_placements<D: WindowAccess>(
                     tiling,
                     check,
                 )
-            });
-            (results, focus.map(|h| (app.clone(), h)))
+            })
         }
-        ItemResult::HandedOff | ItemResult::AlreadyRequested => {
-            if is_app_excluded(tiling, platform, app, &desktop.app_identity(app)) {
-                return (
-                    matching
-                        .iter()
-                        .map(|_| PlacementResult::skipped(EXCLUDED_PLACEMENT))
-                        .collect(),
-                    None,
-                );
-            }
-            let (results, focus) = with_unambiguous(&matching, ambiguous, |safe| {
-                restore_on_with_focus(
-                    desktop,
-                    displays,
-                    app,
-                    folder.as_deref(),
-                    safe,
-                    waiting,
-                    platform,
-                    tiling,
-                    check,
-                )
-            });
-            (results, focus.map(|h| (app.clone(), h)))
-        }
-        _ => (
-            matching
-                .iter()
-                .map(|_| PlacementResult::skipped("Skipped because the application did not start."))
-                .collect(),
-            None,
+        ItemResult::HandedOff | ItemResult::AlreadyRequested => place_app(
+            plan,
+            app,
+            folder.as_deref(),
+            &matching,
+            waiting,
+            platform,
+            check,
         ),
-    }
+        _ => return (skip_each(&matching, NOT_STARTED), None),
+    };
+    (results, focus.map(|h| (app.clone(), h)))
 }
 
 pub(super) fn restore_existing_item<D: WindowAccess>(
@@ -1371,7 +1342,7 @@ pub(super) fn finalize_layout<D: WindowAccess>(
     plan: &LayoutPlan<'_, D>,
     collected: &[PlacementResult],
     cancelled: bool,
-    mode: ActivationMode,
+    mode: WorkspaceMode,
     landing_desk: Option<&str>,
     before_launch: impl FnOnce() -> Result<(), String>,
 ) -> Option<LayoutOutcome> {
@@ -1397,10 +1368,10 @@ pub(super) fn finalize_layout<D: WindowAccess>(
             has_linux_layouts: true,
         } => Some(LayoutOutcome::Unavailable {
             message: match mode {
-                ActivationMode::Activate | ActivationMode::Switch => {
+                WorkspaceMode::Activate | WorkspaceMode::Switch => {
                     format!("Applications were opened without placing windows. {WAYLAND_GUIDANCE}")
                 }
-                ActivationMode::Restore => WAYLAND_GUIDANCE.into(),
+                WorkspaceMode::Restore => WAYLAND_GUIDANCE.into(),
             },
         }),
         LayoutPlan::Wayland {
@@ -1410,7 +1381,7 @@ pub(super) fn finalize_layout<D: WindowAccess>(
         LayoutPlan::Selected { exact_topology, .. } => {
             match summarize_placements(collected, *exact_topology) {
                 Some(outcome) => Some(outcome),
-                None if mode == ActivationMode::Restore => Some(LayoutOutcome::Unavailable {
+                None if mode == WorkspaceMode::Restore => Some(LayoutOutcome::Unavailable {
                     message: "This display setup has no window placements configured.".into(),
                 }),
                 None => None,
@@ -1792,7 +1763,7 @@ mod tests {
         activations.execute(profile.clone(), |_| results.next().unwrap());
         let entry = activations.current().unwrap().activity(42).unwrap();
         assert_eq!(entry.at, 42);
-        assert_eq!(entry.mode, ActivationMode::Activate);
+        assert_eq!(entry.mode, WorkspaceMode::Activate);
         assert_eq!(entry.state, ActivityState::Finished);
         assert_eq!((entry.done, entry.total), (5, 5));
         assert_eq!(
@@ -1833,7 +1804,7 @@ mod tests {
             reused.reused().as_deref(),
             Some("Slack was already running.")
         );
-        reused.mode = ActivationMode::Restore;
+        reused.mode = WorkspaceMode::Restore;
         assert_eq!(reused.reused(), None);
 
         activations.start(&profile).unwrap();
@@ -2104,7 +2075,7 @@ mod tests {
         assert_eq!(check_restore(&laid_out, Platform::Linux, false), Ok(()));
         let items = restore_items(&laid_out, Platform::Linux, &plan);
         let started = activations.start_restore(&laid_out, &items).unwrap();
-        assert_eq!(started.mode, ActivationMode::Restore);
+        assert_eq!(started.mode, WorkspaceMode::Restore);
         assert_eq!(started.items.len(), 1);
         activations.execute_with_layout(
             &items,
@@ -2114,7 +2085,7 @@ mod tests {
                     &plan,
                     collected,
                     cancelled,
-                    ActivationMode::Restore,
+                    WorkspaceMode::Restore,
                     None,
                     || Ok(()),
                 )
@@ -2148,9 +2119,14 @@ mod tests {
         assert!(denied_placements.is_empty());
         assert_eq!(restore_items(&laid_out, Platform::Linux, &denied).len(), 1);
         assert_eq!(
-            finalize_layout(&denied, &[], false, ActivationMode::Activate, None, || Ok(
-                ()
-            ),),
+            finalize_layout(
+                &denied,
+                &[],
+                false,
+                WorkspaceMode::Activate,
+                None,
+                || Ok(()),
+            ),
             Some(LayoutOutcome::Unavailable {
                 message: "Permission denied.".into()
             })
@@ -2178,7 +2154,7 @@ mod tests {
                 &empty_selected,
                 &[],
                 false,
-                ActivationMode::Restore,
+                WorkspaceMode::Restore,
                 None,
                 || Ok(()),
             ),
@@ -2197,7 +2173,7 @@ mod tests {
                 &wayland_only,
                 &[],
                 false,
-                ActivationMode::Activate,
+                WorkspaceMode::Activate,
                 None,
                 || Ok(()),
             ),
@@ -2294,7 +2270,7 @@ mod tests {
                     &plan,
                     collected,
                     cancelled,
-                    ActivationMode::Restore,
+                    WorkspaceMode::Restore,
                     None,
                     || Ok(()),
                 )
@@ -2469,7 +2445,7 @@ mod tests {
             has_linux_layouts: true,
         };
         let launched = Cell::new(false);
-        let outcome = finalize_layout(&plan, &[], true, ActivationMode::Activate, None, || {
+        let outcome = finalize_layout(&plan, &[], true, WorkspaceMode::Activate, None, || {
             launched.set(true);
             Ok(())
         });
@@ -2533,7 +2509,7 @@ mod tests {
         let (launch_run, launch_gen) = activations.start_activate_run(&bench_a).unwrap();
         assert!(activations.is_current_run(launch_run.id, launch_gen));
         assert!(activations.start_switch_run(&bench_b).is_err());
-        assert!(activations.is_busy_for(ActivationMode::Switch));
+        assert!(activations.is_busy_for(WorkspaceMode::Switch));
         assert_eq!(activations.current_bench().as_deref(), Some("a"));
         assert_eq!(activations.previous_bench(), None);
         activations.execute_run_with_layout(
@@ -2547,8 +2523,8 @@ mod tests {
         let (switch_b, gen_b) = activations.start_switch_run(&bench_b).unwrap();
         assert_eq!(activations.current_bench().as_deref(), Some("b"));
         assert_eq!(activations.previous_bench().as_deref(), Some("a"));
-        assert!(!activations.is_busy_for(ActivationMode::Switch));
-        assert!(activations.is_busy_for(ActivationMode::Activate));
+        assert!(!activations.is_busy_for(WorkspaceMode::Switch));
+        assert!(activations.is_busy_for(WorkspaceMode::Activate));
         let (switch_c, gen_c) = activations.start_switch_run(&bench_c).unwrap();
         assert!(!activations.is_current_run(switch_b.id, gen_b));
         assert!(activations.is_current_run(switch_c.id, gen_c));
@@ -2678,7 +2654,7 @@ mod tests {
             &plan,
             &results,
             false,
-            ActivationMode::Switch,
+            WorkspaceMode::Switch,
             Some("code"),
             || Ok(()),
         );
@@ -2737,7 +2713,7 @@ mod tests {
         );
         let active = activations.current().unwrap();
         assert_eq!(active.profile_name, "Bench B");
-        assert_eq!(active.mode, ActivationMode::Switch);
+        assert_eq!(active.mode, WorkspaceMode::Switch);
         assert_eq!(active.state, ActivationState::Running);
         assert_eq!(active.items.len(), 1);
         assert_eq!(active.items[0].id, "Other");
@@ -2883,7 +2859,7 @@ mod tests {
         assert!(!activations.is_current_sequence(early.sequence));
         assert!(activations.is_current_sequence(snap.sequence));
         assert!(snap.sequence > early.sequence);
-        assert_eq!(snap.mode, BenchMode::Switch);
+        assert_eq!(snap.mode, WorkspaceMode::Switch);
         assert_eq!(snap.state, BenchState::Finished);
         assert_eq!(snap.settled, 3);
         assert_eq!(snap.total, 3);
@@ -2976,7 +2952,7 @@ mod tests {
             || {},
         );
         let (snap, _) = activations.bench_snapshot().unwrap();
-        assert_eq!(snap.mode, BenchMode::Restore);
+        assert_eq!(snap.mode, WorkspaceMode::Restore);
         assert_eq!(snap.state, BenchState::Finished);
         assert_eq!(snap.unavailable, 0);
         assert_eq!(snap.unplaced, 2);
