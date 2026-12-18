@@ -1,28 +1,55 @@
 ---
 title: Privacy
-description: What Nimble contacts, and when.
+description: Everything Nimble contacts, and when.
 ---
 
-<p class="lead">No account, no analytics and no telemetry. Your settings stay on your computer.</p>
+<p class="lead">No account, no analytics, no telemetry and no background discovery. Your settings stay on your computer.</p>
+
+Nimble goes online only for the checks on this page, and when something you set up runs. Each one is listed here with what it contacts and when.
 
 ## Updates
 
-Nimble checks GitHub for updates when it starts and every six hours. **Stable** reads `latest.json` from the latest release. **Edge** reads `edge.json` from Nimble's repository, through `raw.githubusercontent.com`.
+Nimble checks for updates when it starts and every six hours, on the channel you chose in [Updates](/nimble/updates/):
+
+| Channel | What it reads |
+| --- | --- |
+| **Stable** | `latest.json` from the latest release, at `github.com/kerwincarpede/nimble/releases` |
+| **Edge** | `edge.json` from the repository's `updates` branch, at `raw.githubusercontent.com` |
+
+Nimble downloads an update from GitHub only when you choose to install it.
 
 ## AI usage
 
-Nimble checks only the accounts you add. It does so at the interval you choose while a bar shows the reading, when you open the panel and a check is due, when you choose **Refresh**, or once for an account right after you reconnect it, unless that account is still waiting after an HTTP 429.
+Nimble checks only the accounts you add to the [AI usage widget](/nimble/workspace-bar/#set-up-ai-usage), and never a paused one. It checks an account:
+
+- at the interval you choose, while a visible bar shows the widget
+- when you open its panel, only if a check is due
+- when you choose **Refresh**
+- once right after you reconnect it and its new sign-in is saved, unless it's still waiting after a limit
+
+On its own, Nimble checks Claude at most every 10 minutes, and **Refresh** can check it again after two. If a provider replies that you've hit its limit (HTTP 429), Nimble waits 10 to 30 minutes before checking that account again. The last good readings are saved on your computer, so restarting Nimble doesn't check again until a check is due.
 
 | Provider | What's contacted | By |
 | --- | --- | --- |
-| Claude | `api.anthropic.com` | Nimble |
-| Copilot | `api.github.com` | Nimble |
-| Codex | `chatgpt.com`, and `auth.openai.com` to refresh your sign-in | Codex on your computer |
-| Antigravity | `cloudcode-pa.googleapis.com`, and `oauth2.googleapis.com` to refresh your sign-in | The Antigravity CLI on your computer |
+| Claude | `api.anthropic.com/api/oauth/usage` | Nimble |
+| Copilot | `api.github.com/copilot_internal/user` | Nimble |
+| Codex | `chatgpt.com/backend-api/wham/usage`, and `auth.openai.com/oauth/token` to refresh your sign-in | Codex's app-server on your computer |
+| Antigravity | `cloudcode-pa.googleapis.com`, and `oauth2.googleapis.com/token` to refresh your sign-in | The Antigravity CLI's `/usage` on your computer |
 
-When you choose **Sign in with browser** for a Codex account, Nimble opens ChatGPT's sign-in page at `auth.openai.com` in your browser, and Codex on your computer exchanges the sign-in with `auth.openai.com`. Nimble only does this when you choose it, and keeps that sign-in in its own profile folder.
+Each check uses a sign-in already on your computer. For Claude, that's Claude Code's, from `~/.claude/.credentials.json` or the macOS keychain. For Copilot, it's the GitHub CLI's, from `gh auth token`. Codex uses the profile folder you chose, and Antigravity its own CLI's.
 
-On its own, Nimble checks Claude at most every 10 minutes. **Refresh** can check it again after two. If a provider replies with HTTP 429, Nimble waits 10 to 30 minutes before checking again. The last readings are saved on your computer.
+When you choose **Sign in with browser** for a Codex account, Nimble opens ChatGPT's sign-in page at `auth.openai.com` in your browser. Codex on your computer then exchanges the sign-in with `auth.openai.com`, and keeps it in that account's own profile folder. Nimble only does this when you choose it.
+
+## GitHub widget
+
+The **GitHub** widget checks only the repositories you add in **Configure…**. Each check is one request to `api.github.com/graphql` for all of them:
+
+- at the interval you choose, while a visible bar shows the widget
+- when you open its panel, only if a check is due
+- when you choose **Refresh**
+- once when you add a repository
+
+After GitHub limits checks, it waits 10 to 30 minutes. It reads your GitHub CLI sign-in with `gh auth token` for each check and never saves the token. Links in its panel open github.com in your browser only when you choose them.
 
 ## Network widget
 
@@ -32,22 +59,24 @@ The **Network** widget reads your connection, its name, IP address and speeds fr
 
 The **Bluetooth** widget reads your paired devices, their connections and batteries from your computer. It contacts nothing online, never scans for other devices, and reads only while a bar shows it. It connects or disconnects a device, or turns Bluetooth on or off, only when you choose to. On macOS, Nimble asks to use Bluetooth when the widget is first shown.
 
-## GitHub widget
-
-The **GitHub** widget checks only the repositories you add in **Configure…**, and only while a visible bar shows it. Each check is one request to `https://api.github.com/graphql` for all of them: at the interval you choose, when you open its panel and a check is due, when you choose **Refresh**, and once when you add a repository. After GitHub limits checks, it waits 10 to 30 minutes. It reads your GitHub CLI sign-in with `gh auth token` for each check and never saves the token. Links in its panel open github.com in your browser only when you choose them.
-
 ## Teams widget
 
 The **Teams** widget asks your computer whether Microsoft Teams is running, whether it's using the microphone, and what its badge or window title says about unread items. It contacts nothing, needs no Microsoft sign-in, and reads only while a bar shows it. It never opens the microphone, and it keeps only the number from a window title. **Open Teams** opens the app, which then connects as usual.
 
 ## Things you set up
 
-Websites, commands and hooks you add can reach the network when they run. That includes a Workspace's enter and leave actions and the commands you set under **Events**, on any computer where Nimble manages windows.
+Beyond the checks above, only something you set up and then run can reach the network:
 
-## This website
+- a website a Leader Cut or Bench opens in your browser or another app
+- a command, including a [command key](/nimble/config-reference/#command-keys), an [event](/nimble/workspace-rules/#events) command, or a Leader Cut or Bench command
+- a Workspace's `enter` or `leave` action, whether a command, Bench, app or website, when you switch Workspaces
 
-The site has no analytics. To link straight to the latest installers, the home page's install section and the Install page ask GitHub's API (`api.github.com`) for the latest release.
+That includes anything in `settings.toml` or a file it includes, on every computer where Nimble manages windows. Check a configuration before you import it, because it can run commands.
 
 ## Wayland keyboard helper
 
 The optional [keyboard helper](/nimble/wayland-keyboard-helper/) reads every key typed on the computer while it runs. It has no network access, keeps and logs no keys, and tells Nimble only which leader you used.
+
+## This website
+
+The site has no analytics. To link straight to the latest installers, the home page's install section and the Install page ask GitHub's API (`api.github.com`) for the latest release.

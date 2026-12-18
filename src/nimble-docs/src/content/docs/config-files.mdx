@@ -7,13 +7,19 @@ description: The files Nimble keeps in your config folder, and the settings you 
 
 ## Find or move your configuration
 
-Open **Settings → Configuration** and choose **Open in editor**, or **Open in VS Code** when you have it. The active folder defaults to `~/.config/nimble` (under your home folder on Windows too). Use **Change…** to select another folder, or **Open folder in VS Code** to open the whole folder. You can also link the folder or any configuration file to your dotfiles.
+Open **Settings → Configuration**. The **Folder** row shows the folder Nimble reads, which starts as `~/.config/nimble` (under your home folder on Windows too).
 
-[Config reference](/nimble/config-reference/) lists every setting you can write by hand. A `#:schema` line at the top of the file gives editors that support it, such as VS Code with a TOML extension, suggestions as you type.
+- **Open in editor**, or **Open in VS Code** when you have it, opens `settings.toml`.
+- **Show in Finder** (**File Explorer** on Windows, **Files** on Linux) opens the folder, and **Open folder in VS Code** opens all of it.
+- **Change…** picks another folder. If it holds no configuration, Nimble copies your current setup into it. If it already holds one, Nimble uses that.
+
+You can also link the folder, or any file in it, to your dotfiles. While a Leader Cut or Workspace change isn't saved yet, **Change…**, **Open in editor** and both imports wait until you save or discard it.
+
+[Config reference](/nimble/config-reference/) lists every setting you can write by hand.
 
 ## Use more than one file
 
-Start `settings.toml` with a format version. Put each section directly in this file or in an included file:
+`settings.toml` starts with `version = 2`. Put each section directly in it, or in a file it includes:
 
 ```toml
 version = 2
@@ -30,24 +36,32 @@ A file included by name uses the same section names as `settings.toml`. For exam
 "Alt+1" = "workspace-switch mail"
 ```
 
-Use `[settings]` for app preferences, `[tiling]` for layouts and rules, `[tiling.workspaces]` for Workspaces, `[benches]` for Bench recipes, and `[leaders]` for Leader Cuts.
+Use `[settings]` for app preferences, `[tiling]` for layouts, rules and keys, `[tiling.workspaces]` for Workspaces, `[benches]` for Bench recipes, and `[leaders]` for Leader Cuts.
 
-An included file can have its own `include` list. A relative path starts from the folder of the file that declares it. If that file is linked, paths start from the linked file's folder. Absolute local paths work too. You can define different keys in the same table across several files. Give each value, including lists such as Bench profiles, one source.
+Use `{ path = "file.toml", into = "section" }` to put a file's contents under a section, such as `{ path = "tiling.toml", into = "tiling" }`. `into` can name a deeper table with dots, such as `"tiling.workspaces"`.
 
-Use `{ path = "file.toml", into = "section" }` to put a file's contents under a section. For example, `{ path = "tiling.toml", into = "tiling" }` puts legacy top-level tiling keys under `[tiling]`.
+- An included file can have its own `include` list. A relative path starts from the folder of the file that declares it, or, for a linked file, the folder of the file it links to. Absolute paths work too. Each one must be a file on your computer, not a link to a website.
+- Several files can add different keys to the same table. Each value, including a list such as Bench profiles, comes from one file. Nimble names both files when two define the same value.
+- A file can be included only once, and can't include itself through another file. Nimble reads up to 128 files, 32 levels deep, and 8 MB in all.
 
-Nimble upgrades existing configurations by adding explicit includes for their current tiling, Leader Cut and Bench files. Files named `workspaces.toml` in older setups still hold Bench recipes. An existing setup keeps its Workspace IDs and the references to them.
+When you change something in the app, Nimble writes it to the file that defines it, and keeps that file's comments and links. A new value goes into the file that holds its table, or into `settings.toml` when several do.
+
+### From an earlier version
+
+Nimble used to keep separate `tiling.toml`, `leaders.toml` and `benches.toml` files beside `settings.toml`. It now adds them to `settings.toml`'s `include` list when it starts, so nothing moves, and keeps a copy of the earlier `settings.toml` in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things). A `workspaces.toml` from an older setup still holds Bench recipes. Keep only one of `benches.toml` and `workspaces.toml` in the folder.
 
 ## Edit or back up your setup
 
-Nimble reloads changed files. When you edit a value in the app, Nimble writes it to the file that defines it and keeps its comments and file links.
+Nimble watches `settings.toml` and every file it includes, and reloads them when they change.
 
-If you save a mistake, Nimble keeps running with the last version that worked, says what's wrong and won't write to that file until you fix it. See [Troubleshooting](/nimble/troubleshooting/#configuration).
+If you save a mistake, Nimble keeps running with the last version that worked and says what's wrong. It won't save any change from the app until you fix the file. See [Troubleshooting](/nimble/troubleshooting/#configuration).
 
-**Export…** saves `settings.toml` and its included files as a portable ZIP. **Import…** takes a ZIP, and **Import folder…** takes a directory.
+**Export…** saves `settings.toml` and its included files as one ZIP. Inside it, the included files sit in a `parts` folder, and `settings.toml` points at them there. **Import…** takes a ZIP, and **Import folder…** takes a folder. Either one can hold this layout or the separate files of an earlier version.
+
+An import writes the included files to a new `includes-…` folder beside `settings.toml`, then replaces `settings.toml`. The files you included before stay where they are, but Nimble stops reading them. If something changed the files since you opened the page, Nimble refuses the import and asks you to reload.
 
 :::caution
-Either import replaces your whole configuration straight away, including its commands, without asking or keeping a copy. Choose **Export…** first. Only import files you trust, because a configuration can run commands.
+Either import replaces your whole configuration straight away, including its commands, without asking first. Choose **Export…** first. Only import files you trust, because a configuration can run commands.
 :::
 
 ## Move to another computer
@@ -57,7 +71,7 @@ Either import replaces your whole configuration straight away, including its com
 3. Open **Leader Cuts** and **Benches**. Anything marked **Not set up here** was saved on a different system, so pick what it opens on this one. What you pick is added beside the original, so one configuration can serve them all.
 4. In each Bench, choose **Arrange windows…** and **Use connected displays** to save places for the new displays.
 
-To keep several computers in step instead, put the folder in your dotfiles or a synced folder, then use **Change…** on each one. If the folder you choose is empty, Nimble copies your current setup into it. If it already holds a configuration, Nimble uses that.
+To keep several computers in step instead, put the folder in your dotfiles or a synced folder, then use **Change…** on each one.
 
 ## Preferred displays
 
@@ -171,15 +185,6 @@ off = ["launchers", "installers.inno-setup"]
 | `fixed-size-windows` | None |
 
 An entry's full ID is its group followed by the ending above, such as `launchers.raycast`. Nimble keeps IDs it doesn't know and ignores them.
-
-## Layout commands
-
-Use these in key bindings under `[tiling.shortcuts]`:
-
-- `bar-panel` opens a widget's panel on macOS, X11 and GNOME. Follow it with `ai`, `cpu`, `memory`, `network`, `bluetooth`, `teams`, `github`, `battery`, `volume`, `clock` or `overview`.
-- `choose-layout` opens the layout picker on macOS, Linux with X11 and GNOME. On Windows, Sway, KDE Plasma and Hyprland it reports that the bar can't take the keyboard.
-- `toggle-layout` switches the focused group between Tiles and Accordion. It leaves Scrolling and Zones alone.
-- `cycle-layout` moves the current Workspace to the next layout in `cycleLayouts`.
 
 ## Layout changes in the bar
 
