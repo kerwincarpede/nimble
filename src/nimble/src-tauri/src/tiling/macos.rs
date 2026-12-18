@@ -210,21 +210,21 @@ fn sibling_number(read: Result<Option<u32>, IdentityError>) -> Result<Option<u32
     }
 }
 
+type Session = core_foundation::dictionary::CFDictionary<CFString, CFType>;
+
+fn session_flag(session: &Session, name: &str) -> Option<bool> {
+    let value = session.find(CFString::new(name))?;
+    value.downcast::<CFBoolean>().map(bool::from).or_else(|| {
+        let number = value.downcast::<core_foundation::number::CFNumber>()?;
+        number.to_i64().map(|number| number != 0)
+    })
+}
+
 fn session_away() -> bool {
-    use core_foundation::dictionary::CFDictionary;
-    let flag = |name: &str| {
-        let session = unsafe { CGSessionCopyCurrentDictionary() };
-        if session.is_null() {
-            return None;
-        }
-        let session: CFDictionary<CFString, CFType> =
-            unsafe { CFDictionary::wrap_under_create_rule(session) };
-        let value = session.find(CFString::new(name))?;
-        value.downcast::<CFBoolean>().map(bool::from).or_else(|| {
-            let number = value.downcast::<core_foundation::number::CFNumber>()?;
-            number.to_i64().map(|number| number != 0)
-        })
-    };
+    let session = unsafe { CGSessionCopyCurrentDictionary() };
+    let session: Option<Session> =
+        (!session.is_null()).then(|| unsafe { Session::wrap_under_create_rule(session) });
+    let flag = |name: &str| session_flag(session.as_ref()?, name);
     away(
         flag("CGSSessionScreenIsLocked"),
         flag("kCGSSessionOnConsoleKey"),
@@ -2974,6 +2974,30 @@ mod tests {
         let minimised = vec![(7, 0, false, Some(frame)), (9, 0, false, None)];
         assert!(!unchanged(Some(&scan), &minimised, now));
         assert!(!unchanged(Some(&scan), &windows[..1], now));
+    }
+
+    #[test]
+    fn a_session_flag_is_a_boolean_or_a_number_and_unknown_when_missing() {
+        use core_foundation::number::CFNumber;
+        let session = Session::from_CFType_pairs(&[
+            (
+                CFString::new("CGSSessionScreenIsLocked"),
+                CFBoolean::true_value().as_CFType(),
+            ),
+            (
+                CFString::new("kCGSSessionOnConsoleKey"),
+                CFNumber::from(0i64).as_CFType(),
+            ),
+        ]);
+        assert_eq!(
+            session_flag(&session, "CGSSessionScreenIsLocked"),
+            Some(true)
+        );
+        assert_eq!(
+            session_flag(&session, "kCGSSessionOnConsoleKey"),
+            Some(false)
+        );
+        assert_eq!(session_flag(&session, "kCGSSessionLoginDoneKey"), None);
     }
 
     #[test]
