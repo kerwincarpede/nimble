@@ -612,16 +612,12 @@ impl Keyboard {
         if self.replayed.borrow().is_empty() || self.replayed_up()?.is_empty() {
             return Ok(());
         }
-        let conn = &self.connection;
-        conn.grab_server()?.check()?;
-        let result = (|| {
+        with_server_held(self, || {
             for key in self.replayed_up()? {
                 self.fake(key, false)?;
             }
             Ok(())
-        })();
-        conn.ungrab_server()?.check()?;
-        result
+        })
     }
 
     fn replayed_up(&self) -> Result<Vec<u8>> {
@@ -726,13 +722,7 @@ impl Keyboard {
         shortcut: Edge,
         queue: &mut EventQueue,
     ) -> Result<()> {
-        let conn = &self.connection;
-        conn.grab_server()?.check()?;
-        let result = (|| {
-            for &key in grabbed {
-                self.ungrab(key)?;
-            }
-            self.take_keyboard(CURRENT_TIME)?;
+        self.with_leader_keys_released(grabbed, || {
             for &key in muted {
                 self.fake(key, false)?;
             }
@@ -743,13 +733,8 @@ impl Keyboard {
             for edge in self.shortcut_edges(shortcut, edges) {
                 self.fake(edge.key, edge.down)?;
             }
-            for &key in grabbed {
-                self.grab(key)?;
-            }
             Ok(())
-        })();
-        conn.ungrab_server()?.check()?;
-        result
+        })
     }
 
     fn finish_hold(
@@ -760,13 +745,7 @@ impl Keyboard {
         unrelated: Vec<Edge>,
         queue: &mut EventQueue,
     ) -> Result<()> {
-        let conn = &self.connection;
-        conn.grab_server()?.check()?;
-        let result = (|| {
-            for &key in grabbed {
-                self.ungrab(key)?;
-            }
-            self.take_keyboard(CURRENT_TIME)?;
+        self.with_leader_keys_released(grabbed, || {
             for &key in muted {
                 self.fake(key, false)?;
             }
@@ -774,14 +753,8 @@ impl Keyboard {
             for edge in unrelated {
                 buffered.record(edge);
             }
-            self.drain_and_replay(muted, initial_state, buffered, queue)?;
-            for &key in grabbed {
-                self.grab(key)?;
-            }
-            Ok(())
-        })();
-        conn.ungrab_server()?.check()?;
-        result
+            self.drain_and_replay(muted, initial_state, buffered, queue)
+        })
     }
 
     fn collect_grabbed(
@@ -812,13 +785,7 @@ impl Keyboard {
         after: Vec<Edge>,
         queue: &mut EventQueue,
     ) -> Result<()> {
-        let conn = &self.connection;
-        conn.grab_server()?.check()?;
-        let result = (|| {
-            for &key in grabbed {
-                self.ungrab(key)?;
-            }
-            self.take_keyboard(CURRENT_TIME)?;
+        self.with_leader_keys_released(grabbed, || {
             let mut buffered = BufferedKeys::default();
             buffered.record(Edge {
                 key: original,
@@ -827,15 +794,125 @@ impl Keyboard {
             for edge in after {
                 buffered.record(edge);
             }
-            self.drain_and_replay(&[], initial_state, buffered, queue)?;
-            for &key in grabbed {
-                self.grab(key)?;
-            }
-            Ok(())
-        })();
-        conn.ungrab_server()?.check()?;
-        result
+            self.drain_and_replay(&[], initial_state, buffered, queue)
+        })
     }
+
+    /// Holds the X server and lets go of the Leader keys while `work` replays
+    /// keys, then takes them back.
+    fn with_leader_keys_released<T>(
+        &self,
+        grabbed: &[u8],
+        work: impl FnOnce() -> Result<T>,
+    ) -> Result<T> {
+        with_server_held(self, || with_keys_released(self, grabbed, None, work))
+    }
+}
+
+/// The X calls around a step that lets go of the grabbed keys, so the order can
+/// be checked without an X server.
+trait KeyRelease {
+    fn hold_server(&self) -> Result<()>;
+    fn free_server(&self) -> Result<()>;
+    fn release_key(&self, key: u8) -> Result<()>;
+    fn retake_key(&self, key: u8) -> Result<()>;
+    fn release_hyper(&self, key: u8) -> Result<()>;
+    fn retake_hyper(&self, key: u8) -> Result<()>;
+    fn take_keyboard_now(&self) -> Result<()>;
+    fn lift_key(&self, key: u8) -> Result<()>;
+    fn restore_locks(&self, state: XkbLockState) -> Result<()>;
+    fn drop_keyboard(&self) -> Result<()>;
+}
+
+impl KeyRelease for Keyboard {
+    fn hold_server(&self) -> Result<()> {
+        self.connection.grab_server()?.check()?;
+        Ok(())
+    }
+
+    fn free_server(&self) -> Result<()> {
+        self.connection.ungrab_server()?.check()?;
+        Ok(())
+    }
+
+    fn release_key(&self, key: u8) -> Result<()> {
+        self.ungrab(key)
+    }
+
+    fn retake_key(&self, key: u8) -> Result<()> {
+        self.grab(key)
+    }
+
+    fn release_hyper(&self, key: u8) -> Result<()> {
+        self.ungrab_hyper(key)
+    }
+
+    fn retake_hyper(&self, key: u8) -> Result<()> {
+        self.grab_hyper(key)
+    }
+
+    fn take_keyboard_now(&self) -> Result<()> {
+        self.take_keyboard(CURRENT_TIME)
+    }
+
+    fn lift_key(&self, key: u8) -> Result<()> {
+        self.fake(key, false).map(|_| ())
+    }
+
+    fn restore_locks(&self, state: XkbLockState) -> Result<()> {
+        self.restore_xkb_state(state)
+    }
+
+    fn drop_keyboard(&self) -> Result<()> {
+        self.connection.ungrab_keyboard(CURRENT_TIME)?.check()?;
+        Ok(())
+    }
+}
+
+/// Runs `work` with the X server held, and lets the server go even when it
+/// fails.
+fn with_server_held<T>(x: &impl KeyRelease, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    x.hold_server()?;
+    let result = work();
+    x.free_server()?;
+    result
+}
+
+/// Lets go of the grabbed keys and the Hyper key, takes the keyboard, runs
+/// `work`, then grabs the Hyper key and the grabbed keys back. A failure stops
+/// here, leaving the keys released for the caller to clean up.
+fn with_keys_released<T>(
+    x: &impl KeyRelease,
+    grabbed: &[u8],
+    hyper: Option<u8>,
+    work: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    for &key in grabbed {
+        x.release_key(key)?;
+    }
+    if let Some(key) = hyper {
+        x.release_hyper(key)?;
+    }
+    x.take_keyboard_now()?;
+    let value = work()?;
+    if let Some(key) = hyper {
+        x.retake_hyper(key)?;
+    }
+    for &key in grabbed {
+        x.retake_key(key)?;
+    }
+    Ok(value)
+}
+
+/// After a failed Hyper replay, lets go of the Hyper key and lifts it, so
+/// neither it nor the modifiers it stands for stay down.
+fn recover_hyper(x: &impl KeyRelease, source: u8, locks: XkbLockState) {
+    let _ = x.release_hyper(source);
+    if x.take_keyboard_now().is_ok() {
+        let _ = x.lift_key(source);
+        let _ = x.restore_locks(locks);
+    }
+    let _ = x.drop_keyboard();
 }
 
 const SUPER: [u32; 2] = [0xffeb, 0xffec];
@@ -1013,75 +1090,66 @@ impl Keyboard {
         queue: &mut EventQueue,
     ) -> Result<()> {
         let conn = &self.connection;
-        conn.grab_server()?.check()?;
-        let result = (|| {
-            for &key in grabbed {
-                self.ungrab(key)?;
-            }
-            self.ungrab_hyper(capture.source)?;
-            self.take_keyboard(CURRENT_TIME)?;
-            let mut buffered = BufferedKeys::default();
-            if let Some(edge) = first {
-                buffered.record(edge);
-            }
-            let modifier_source = self.modifier_masks.contains_key(&capture.source);
-            if modifier_source || first.is_none() {
-                let reset = Edge {
-                    key: capture.source,
-                    down: false,
-                };
-                queue
-                    .resets
-                    .push((self.fake(reset.key, reset.down)?, reset));
-            }
-            let edges = self.drain_grabbed(&[], Some(capture.source), &mut buffered, queue)?;
-            self.restore_xkb_state(capture.locks)?;
-            let mut taps = Vec::new();
-            for edge in edges {
-                if let Some(path) = self.dispatch_hyper(driver, capture, edge, first.is_none())? {
-                    taps.push(path);
+        let source = capture.source;
+        with_server_held(self, || {
+            let result = with_keys_released(self, grabbed, Some(source), || {
+                let mut buffered = BufferedKeys::default();
+                if let Some(edge) = first {
+                    buffered.record(edge);
                 }
-            }
-            if first.is_some() && capture.gate.held {
-                let state = conn.xkb_get_state(u16::from(ID::USE_CORE_KBD))?.reply()?;
-                capture.locks = XkbLockState {
-                    mods: u16::from(state.locked_mods) as u8,
-                    group: u8::from(state.locked_group),
-                };
-                if modifier_source {
-                    self.take_keyboard(CURRENT_TIME)?;
+                let modifier_source = self.modifier_masks.contains_key(&capture.source);
+                if modifier_source || first.is_none() {
                     let reset = Edge {
                         key: capture.source,
-                        down: true,
+                        down: false,
                     };
                     queue
                         .resets
                         .push((self.fake(reset.key, reset.down)?, reset));
-                    self.restore_xkb_state(capture.locks)?;
                 }
-                self.arm_hyper(CURRENT_TIME)?;
-            } else {
-                capture.gate.reconcile_held(false);
+                let edges = self.drain_grabbed(&[], Some(capture.source), &mut buffered, queue)?;
+                self.restore_xkb_state(capture.locks)?;
+                let mut taps = Vec::new();
+                for edge in edges {
+                    if let Some(path) =
+                        self.dispatch_hyper(driver, capture, edge, first.is_none())?
+                    {
+                        taps.push(path);
+                    }
+                }
+                if first.is_some() && capture.gate.held {
+                    let state = conn.xkb_get_state(u16::from(ID::USE_CORE_KBD))?.reply()?;
+                    capture.locks = XkbLockState {
+                        mods: u16::from(state.locked_mods) as u8,
+                        group: u8::from(state.locked_group),
+                    };
+                    if modifier_source {
+                        self.take_keyboard(CURRENT_TIME)?;
+                        let reset = Edge {
+                            key: capture.source,
+                            down: true,
+                        };
+                        queue
+                            .resets
+                            .push((self.fake(reset.key, reset.down)?, reset));
+                        self.restore_xkb_state(capture.locks)?;
+                    }
+                    self.arm_hyper(CURRENT_TIME)?;
+                } else {
+                    capture.gate.reconcile_held(false);
+                }
+                Ok(taps)
+            })
+            .map(|taps| {
+                for (path, generation) in taps {
+                    driver.open(Some(path), generation);
+                }
+            });
+            if result.is_err() {
+                recover_hyper(self, source, capture.locks);
             }
-            self.grab_hyper(capture.source)?;
-            for &key in grabbed {
-                self.grab(key)?;
-            }
-            for (path, generation) in taps {
-                driver.open(Some(path), generation);
-            }
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = self.ungrab_hyper(capture.source);
-            if self.take_keyboard(CURRENT_TIME).is_ok() {
-                let _ = self.fake(capture.source, false);
-                let _ = self.restore_xkb_state(capture.locks);
-            }
-            let _ = conn.ungrab_keyboard(CURRENT_TIME);
-        }
-        conn.ungrab_server()?.check()?;
-        result
+            result
+        })
     }
 
     fn dispatch_hyper(
@@ -1429,8 +1497,7 @@ impl MenuGrab {
             return result;
         }
         let conn = &keyboard.connection;
-        conn.grab_server()?.check()?;
-        let result = (|| {
+        with_server_held(keyboard, || {
             let mut buffered = BufferedKeys::default();
             keyboard.collect_grabbed(&[], queue, &mut buffered)?;
             for edge in buffered.edges {
@@ -1449,9 +1516,7 @@ impl MenuGrab {
             keyboard.restore_xkb_state(self.locks)?;
             conn.ungrab_keyboard(CURRENT_TIME)?.check()?;
             Ok(())
-        })();
-        conn.ungrab_server()?.check()?;
-        result
+        })
     }
 }
 
@@ -3115,5 +3180,179 @@ mod tests {
         keyboard
             .restore_xkb_state(XkbLockState { mods: 0, group: 0 })
             .unwrap();
+    }
+
+    /// Records each X call, and fails the named one.
+    #[derive(Default)]
+    struct FakeRelease {
+        calls: RefCell<Vec<String>>,
+        fail: Option<&'static str>,
+    }
+
+    impl FakeRelease {
+        fn failing(call: &'static str) -> Self {
+            Self {
+                fail: Some(call),
+                ..Self::default()
+            }
+        }
+
+        fn call(&self, call: String) -> Result<()> {
+            let failed = self.fail == Some(call.as_str());
+            self.calls.borrow_mut().push(call);
+            if failed {
+                return Err("failed".into());
+            }
+            Ok(())
+        }
+
+        fn calls(&self) -> Vec<String> {
+            self.calls.borrow().clone()
+        }
+    }
+
+    impl KeyRelease for FakeRelease {
+        fn hold_server(&self) -> Result<()> {
+            self.call("hold server".into())
+        }
+        fn free_server(&self) -> Result<()> {
+            self.call("free server".into())
+        }
+        fn release_key(&self, key: u8) -> Result<()> {
+            self.call(format!("release {key}"))
+        }
+        fn retake_key(&self, key: u8) -> Result<()> {
+            self.call(format!("retake {key}"))
+        }
+        fn release_hyper(&self, key: u8) -> Result<()> {
+            self.call(format!("release hyper {key}"))
+        }
+        fn retake_hyper(&self, key: u8) -> Result<()> {
+            self.call(format!("retake hyper {key}"))
+        }
+        fn take_keyboard_now(&self) -> Result<()> {
+            self.call("take keyboard".into())
+        }
+        fn lift_key(&self, key: u8) -> Result<()> {
+            self.call(format!("lift {key}"))
+        }
+        fn restore_locks(&self, state: XkbLockState) -> Result<()> {
+            self.call(format!("restore locks {}", state.mods))
+        }
+        fn drop_keyboard(&self) -> Result<()> {
+            self.call("drop keyboard".into())
+        }
+    }
+
+    /// The shape of `Keyboard::replay_hyper` around its replay.
+    fn hyper_step(x: &FakeRelease, grabbed: &[u8], source: u8) -> Result<()> {
+        let locks = XkbLockState { mods: 2, group: 0 };
+        with_server_held(x, || {
+            let result = with_keys_released(x, grabbed, Some(source), || x.call("replay".into()));
+            if result.is_err() {
+                recover_hyper(x, source, locks);
+            }
+            result
+        })
+    }
+
+    #[test]
+    fn leader_keys_are_released_and_taken_back_around_a_replay_in_order() {
+        let x = FakeRelease::default();
+        with_server_held(&x, || {
+            with_keys_released(&x, &[10, 11], None, || x.call("replay".into()))
+        })
+        .unwrap();
+        assert_eq!(
+            x.calls(),
+            [
+                "hold server",
+                "release 10",
+                "release 11",
+                "take keyboard",
+                "replay",
+                "retake 10",
+                "retake 11",
+                "free server",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_replay_frees_the_server_and_leaves_the_keys_released() {
+        for failing in ["release 11", "take keyboard", "replay", "retake 10"] {
+            let x = FakeRelease::failing(failing);
+            let result = with_server_held(&x, || {
+                with_keys_released(&x, &[10, 11], None, || x.call("replay".into()))
+            });
+            assert!(result.is_err(), "{failing}");
+            let calls = x.calls();
+            assert_eq!(calls.last().unwrap(), "free server", "{failing}");
+            let failed = calls.iter().position(|call| call == failing).unwrap();
+            assert_eq!(calls.len(), failed + 2, "{failing} stops the step");
+        }
+    }
+
+    #[test]
+    fn a_hyper_replay_releases_hyper_after_the_leader_keys_and_takes_it_back_first() {
+        let x = FakeRelease::default();
+        hyper_step(&x, &[10], 66).unwrap();
+        assert_eq!(
+            x.calls(),
+            [
+                "hold server",
+                "release 10",
+                "release hyper 66",
+                "take keyboard",
+                "replay",
+                "retake hyper 66",
+                "retake 10",
+                "free server",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_hyper_replay_lifts_the_hyper_key_before_freeing_the_server() {
+        let x = FakeRelease::failing("replay");
+        assert!(hyper_step(&x, &[10], 66).is_err());
+        assert_eq!(
+            x.calls(),
+            [
+                "hold server",
+                "release 10",
+                "release hyper 66",
+                "take keyboard",
+                "replay",
+                "release hyper 66",
+                "take keyboard",
+                "lift 66",
+                "restore locks 2",
+                "drop keyboard",
+                "free server",
+            ]
+        );
+
+        let x = FakeRelease::failing("retake 10");
+        assert!(hyper_step(&x, &[10], 66).is_err());
+        assert!(x.calls().ends_with(&[
+            "retake 10".to_string(),
+            "release hyper 66".into(),
+            "take keyboard".into(),
+            "lift 66".into(),
+            "restore locks 2".into(),
+            "drop keyboard".into(),
+            "free server".into(),
+        ]));
+    }
+
+    #[test]
+    fn a_failed_hyper_cleanup_still_drops_the_keyboard() {
+        let x = FakeRelease::failing("take keyboard");
+        recover_hyper(&x, 66, XkbLockState { mods: 0, group: 0 });
+        assert_eq!(
+            x.calls(),
+            ["release hyper 66", "take keyboard", "drop keyboard"]
+        );
     }
 }
