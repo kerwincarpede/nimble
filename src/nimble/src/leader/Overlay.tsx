@@ -1,13 +1,18 @@
 import { listen } from "@tauri-apps/api/event";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type CSSProperties } from "react";
-import { keyLabel } from "../app/keys";
 import type { Platform } from "../runtime/types";
 import { ACTIVATE_EVENT, ERROR_EVENT, leader as request } from "./api";
-import { menuKeyOf, keyText } from "./menuKeys";
-import { DEFAULT_MENU_SETTINGS, effectiveMotion, type MenuSettings } from "./menuSettings";
+import { keyCap, menuKeyOf } from "./menuKeys";
+import { boundsOf, changeMenu, closeMenu, leaveMs, leavingFor, openMenu, resizing, revealHelp, shake, stopResize, themeCurve, type Bounds, type Leaving } from "./menuMotion";
+import { placePanel } from "./menuPlace";
+import { DEFAULT_MENU_SETTINGS, effectiveMotion, menuDress, type MenuLook, type MenuSettings } from "./menuSettings";
 import { breadcrumbs, isModifierKey, itemsAt, step } from "./navigation";
-import MenuBody, { type MenuView } from "./OverlayStyles";
+import PairsPanel from "./PairsPanel";
 import { leaderName, type Activation, type Leader, type NativeMenuError, type NativeMenuInput } from "./types";
+import { useMenuGlass } from "./useMenuGlass";
+import "../bar/themes/themed.css";
 import "./overlay.css";
 
 interface Props {
@@ -16,35 +21,57 @@ interface Props {
   revision?: string;
   initialPath?: string[];
   settings?: MenuSettings;
+  look?: MenuLook | null;
   capture?: number;
   initialError?: string;
   nativeInput?: NativeMenuInput;
   consume?: (input: NativeMenuInput) => void;
+  /** Whether macOS draws glass behind the menu. */
+  nativeGlass?: boolean;
 }
 
-const FLASH_MS = 140;
+const MISS_MS = 1600;
+const FAILED_MS = 4200;
 
-export default function Overlay({ leader, platform, revision, initialPath, settings = DEFAULT_MENU_SETTINGS, capture, initialError, nativeInput, consume }: Props) {
+export default function Overlay({ leader, platform, revision, initialPath, settings = DEFAULT_MENU_SETTINGS, look = null, capture, initialError, nativeInput, consume, nativeGlass = false }: Props) {
   const motion = effectiveMotion(settings.motion);
   const [path, setPath] = useState<string[]>(() => initialPath ?? []);
   const [helpShown, setHelpShown] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(initialError ?? null);
   const [typed, setTyped] = useState(0);
   const [firing, setFiring] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<Leaving | null>(null);
+  const [opened, setOpened] = useState(0);
   const [reporting, setReporting] = useState(initialError !== undefined);
   const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const before = useRef<{ opened: number; depth: number; waiting: boolean; bounds: Bounds } | null>(null);
+  const rootScroll = useRef(0);
+  const leaveTimer = useRef<number | undefined>(undefined);
+  /** Sends a pressed key's action when something else takes the menu's place first. */
+  const pending = useRef<(() => void) | null>(null);
   const pressedChoice = useRef<{ button: HTMLButtonElement; path: string[] } | null>(null);
   const focus = useCallback(() => {
     if (capture === undefined) root.current?.focus();
   }, [capture]);
 
+  const interrupt = useCallback(() => {
+    window.clearTimeout(leaveTimer.current);
+    const send = pending.current;
+    pending.current = null;
+    send?.();
+  }, []);
+
   const reset = useCallback((nextPath: string[] = []) => {
+    interrupt();
     setPath(nextPath);
     setFeedback(null);
     setHelpShown(false);
     setReporting(false);
     setFiring(null);
-  }, []);
+    setLeaving(null);
+    setOpened((count) => count + 1);
+  }, [interrupt]);
 
   useLayoutEffect(focus, [focus]);
 
@@ -58,6 +85,7 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
       }),
       listen<string | NativeMenuError>(ERROR_EVENT, (event) => {
         if (typeof event.payload !== "string") return;
+        reset();
         setFeedback(event.payload);
         setReporting(true);
         focus();
@@ -68,44 +96,66 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     };
   }, [reset, focus]);
 
+  useEffect(() => interrupt, [interrupt]);
+
   useEffect(() => {
     if (leader.helpMode !== "delayed" || helpShown) return;
     const timer = setTimeout(() => setHelpShown(true), leader.helpDelayMs);
     return () => clearTimeout(timer);
   }, [leader.helpMode, leader.helpDelayMs, helpShown, typed]);
 
-  const run = (keys: string[], label: string) => {
-    setFiring(keys[keys.length - 1]);
-    setFeedback(`Opening ${label}`);
-    const send = () => {
-      reset();
-      request({
-        kind: "run", leaderId: leader.id, keys,
-        ...(revision ? { revision } : {}),
-        ...(capture === undefined ? {} : { capture }),
-      }).catch((error: unknown) => {
+  const { theme, tokens, alpha, roundness } = menuDress(look, settings);
+  const skin = theme.id;
+  const place = look?.place ?? settings.place;
+  const anchor = look?.anchor ?? null;
+
+  /** Plays the menu's exit, then sends what closes it. */
+  const leave = (kind: Leaving, send: () => Promise<unknown>) => {
+    setLeaving(kind);
+    if (panel.current) closeMenu(panel.current, skin, motion, kind);
+    const finish = () => {
+      pending.current = null;
+      send().catch((error: unknown) => {
+        reset();
+        if (kind === "close") return;
         setFeedback(String(error));
         if (capture !== undefined) setReporting(true);
       });
     };
-    if (motion !== "lively") send();
-    else setTimeout(send, FLASH_MS);
+    const wait = leaveMs(skin, motion, kind);
+    if (wait) leaveTimer.current = window.setTimeout(finish, wait);
+    else finish();
+  };
+
+  const dismiss = () => leave("close", () => request(capture === undefined ? { kind: "dismiss" } : { kind: "dismiss", capture }));
+
+  const run = (keys: string[]) => {
+    const key = keys[keys.length - 1];
+    setFiring(key);
+    setFeedback(null);
+    const item = itemsAt(leader.items, path)?.find((item) => item.key === key);
+    const named = { leaderId: leader.id, keys, ...(revision ? { revision } : {}) };
+    // A Bench's plate drops from the bar as its key goes down. The run keeps behind it.
+    const caught = item?.type === "workspace" || item?.type === "bench"
+      ? request({ kind: "handOff", ...named, at: Date.now() }).catch(() => {})
+      : null;
+    pending.current = () => void request({ kind: "run", ...named, late: true }).catch(() => {});
+    const send = () => request({ kind: "run", ...named, ...(capture === undefined ? {} : { capture }) });
+    leave(leavingFor(item), () => caught ? caught.then(send) : send());
   };
 
   const press = (key: string) => {
+    if (leaving) return;
     if (reporting) {
-      if (key === "Escape" || key === "Backspace") {
-        reset();
-        void request(capture === undefined ? { kind: "dismiss" } : { kind: "dismiss", capture }).catch(() => {});
-      }
+      if (key === "Escape" || key === "Backspace") dismiss();
       return;
     }
-    if (firing) return;
     setTyped((n) => n + 1);
     const next = step(leader.items, path, key);
     switch (next.kind) {
       case "enter":
       case "up":
+        if (!path.length) rootScroll.current = panel.current?.querySelector(".ov-keys")?.scrollTop ?? 0;
         setPath(next.path);
         setFeedback(null);
         break;
@@ -113,20 +163,13 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
         setHelpShown(true);
         break;
       case "unknown":
-        setFeedback(`Nothing on ${keyText(next.key, platform)}`);
-        if (motion === "lively" && typeof root.current?.animate === "function") {
-          root.current.animate(
-            [{ transform: "none" }, { transform: "translateX(-5px)" }, { transform: "translateX(4px)" }, { transform: "translateX(-2px)" }, { transform: "none" }],
-            { duration: 280, easing: "cubic-bezier(.3,.7,.1,1)" },
-          );
-        }
+        setFeedback(`No key for ${keyCap(next.key, platform)}`);
         break;
       case "cancel":
-        reset();
-        void request(capture === undefined ? { kind: "dismiss" } : { kind: "dismiss", capture }).catch(() => {});
+        dismiss();
         break;
       case "run":
-        run(next.keys, next.label);
+        run(next.keys);
         break;
     }
   };
@@ -134,8 +177,10 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
   const applyNativeInput = useEffectEvent((input: NativeMenuInput) => {
     if (input.kind === "key") press(input.key);
     else {
-      const button = document.elementFromPoint(input.x * window.innerWidth, input.y * window.innerHeight)?.closest("button");
-      if (input.down) {
+      const hit = document.elementFromPoint(input.x * window.innerWidth, input.y * window.innerHeight);
+      const button = hit?.closest("button");
+      if (input.down && hit && hit === root.current) press("Escape");
+      else if (input.down) {
         pressedChoice.current = button && root.current?.contains(button) ? { button, path } : null;
       } else {
         const pressed = pressedChoice.current;
@@ -164,34 +209,82 @@ export default function Overlay({ leader, platform, revision, initialPath, setti
     if (key) press(key);
   };
 
+  const items = itemsAt(leader.items, path) ?? [];
   const showing = !reporting && (leader.helpMode === "always" || (leader.helpMode !== "never" && helpShown));
-  const answering = reporting || (feedback !== null && firing === null);
+  const waiting = !reporting && !showing && items.length > 0;
+  const answering = reporting || feedback !== null;
   const seen = showing || answering;
   useEffect(() => {
     if (seen) void request({ kind: "reveal" }).catch(() => {});
   }, [seen]);
-  const items = itemsAt(leader.items, path) ?? [];
-  const crumbs = [leaderName(leader), ...breadcrumbs(leader.items, path)];
-  const trigger = leader.trigger.key
-    ? `${leader.trigger.mode === "tap" ? "Tap " : leader.trigger.mode === "hold" ? "Hold " : ""}${keyLabel(leader.trigger.key, platform)}`
-    : "";
 
-  const view: MenuView = { items, crumbs, trigger, feedback, showing, reporting, firing, platform, press };
-  const style = settings.style;
+  // Each pressed key restarts the miss, so the same answer shakes again.
+  useEffect(() => {
+    if (feedback === null || reporting) return;
+    const missed = feedback.startsWith("No key for ");
+    if (missed) shake(panel.current?.querySelector(".ov-feedback") ?? null, motion);
+    const timer = setTimeout(() => setFeedback(null), missed ? MISS_MS : FAILED_MS);
+    return () => clearTimeout(timer);
+  }, [feedback, reporting, motion, typed]);
+
+  useLayoutEffect(() => {
+    const canvas = root.current;
+    const surface = panel.current;
+    if (!canvas || !surface) return;
+    const settle = () => placePanel(canvas, surface, place, anchor);
+    // A resize in progress already ends in the right place, and its size is not the panel's own.
+    if (before.current?.depth !== path.length) stopResize(surface);
+    if (!resizing(surface)) settle();
+    window.addEventListener("resize", settle);
+    return () => window.removeEventListener("resize", settle);
+  });
+
+  useLayoutEffect(() => {
+    const surface = panel.current;
+    if (!surface || leaving) return;
+    const last = before.current;
+    const now = { opened, depth: path.length, waiting, bounds: boundsOf(surface) };
+    before.current = now;
+    if (!last || last.opened !== opened) {
+      openMenu(surface, skin, motion, place, anchor?.[0], waiting, showing);
+    } else if (last.depth !== path.length) {
+      changeMenu(surface, skin, motion, last.bounds, path.length > last.depth);
+      const keys = surface.querySelector(".ov-keys");
+      if (keys) keys.scrollTop = path.length ? 0 : rootScroll.current;
+    } else if (last.waiting && !waiting) {
+      revealHelp(surface, skin, motion);
+    }
+  }, [opened, path, waiting, showing, leaving, skin, motion, place, anchor]);
+
+  useMenuGlass(root, nativeGlass && alpha < 1);
 
   return (
     <div
       ref={root}
-      className={`ov glass s-${style} m-${motion}`}
-      style={{ "--ov-radius": `${settings.roundness}px`, "--ov-alpha": `${(100 - settings.seeThrough) / 100}` } as CSSProperties}
+      className={`ov themed sk-${skin} m-${motion}`}
+      style={{ ...tokens, "--alpha": String(alpha), "--round": `${roundness}px`, "--curve": themeCurve(skin) } as CSSProperties}
       data-motion={motion}
-      data-style={style}
+      data-leaving={leaving ?? undefined}
       role="dialog"
       aria-label={`${leaderName(leader)} leader menu`}
       tabIndex={-1}
       onKeyDown={onKey}
+      // The window is wider than the panel, so a press beside it closes the menu.
+      onPointerDown={(event) => { if (capture === undefined && event.target === event.currentTarget) press("Escape"); }}
     >
-      <MenuBody style={style} view={view} />
+      <PairsPanel
+        panel={panel}
+        items={items}
+        crumbs={[leaderName(leader), ...breadcrumbs(leader.items, path)]}
+        feedback={feedback}
+        waiting={waiting}
+        helpMode={leader.helpMode}
+        reporting={reporting}
+        firing={firing}
+        skin={skin}
+        platform={platform}
+        press={press}
+      />
     </div>
   );
 }

@@ -1091,6 +1091,49 @@ async fn begin_restore(
         .ok_or("Rearrange stopped before it started.")?
 }
 
+/// A Bench that a Leader key names.
+pub enum Pressed {
+    Saved(String, SavedMode),
+    Action(BenchAction),
+}
+
+/// The plate of the Bench a pressed key is about to run, or None when it can't start.
+pub(crate) async fn caught(
+    app: &AppHandle,
+    pressed: Pressed,
+    at: f64,
+) -> Option<crate::bar::bench::CaughtBench> {
+    let mode = match pressed {
+        Pressed::Saved(_, SavedMode::Activate) => ActivationMode::Activate,
+        Pressed::Saved(_, SavedMode::Switch) | Pressed::Action(BenchAction::Back) => {
+            ActivationMode::Switch
+        }
+        Pressed::Saved(_, SavedMode::Restore) | Pressed::Action(BenchAction::Reapply) => {
+            ActivationMode::Restore
+        }
+    };
+    if ACTIVATIONS.is_busy_for(mode) {
+        return None;
+    }
+    let handle = app.clone();
+    let profile = blocking(move || {
+        let snapshot = profiles::load(&handle.state::<RuntimeState>().store())?;
+        match pressed {
+            Pressed::Saved(id, _) => resolve(snapshot, &id, REMOVED),
+            Pressed::Action(action) => resolve_bench_action(&ACTIVATIONS, snapshot, action),
+        }?
+        .enabled()
+    })
+    .await
+    .ok()?;
+    (!profile.items.is_empty()).then_some(crate::bar::bench::CaughtBench {
+        profile_id: profile.id,
+        color: profile.color,
+        glyph: profile.glyph,
+        at,
+    })
+}
+
 pub async fn run_saved(
     app: &AppHandle,
     profile_id: &str,

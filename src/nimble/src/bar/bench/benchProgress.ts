@@ -6,12 +6,17 @@ export const SUCCESS_DWELL_MS = 1550;
 export const ERROR_DWELL_MS = 4200;
 export const REDUCED_SUCCESS_DWELL_MS = 1000;
 export const REDUCED_ERROR_DWELL_MS = 3200;
-export const FOLD_OUT_MS = 360;
+/** The text leaves first, then the card folds back for 260 ms. */
+export const FOLD_OUT_MS = 308;
+const HARD_FOLD_OUT_MS = 220;
+const REDUCED_FOLD_OUT_MS = 90;
+/** How long the Bench's tab stays behind the card that unfolds from it. */
+export const TAB_LEAVES_MS = 148;
 export const FAST_FLASH_MS = 560;
 export const HOVER_LEAVE_CLOSE_MS = 360;
 
-export function foldOutMs(motionSpeed = 1.5): number {
-  return Math.max(48, Math.ceil(240 * motionSpeed));
+export function foldOutMs(skin: string, reduced: boolean): number {
+  return reduced ? REDUCED_FOLD_OUT_MS : skin === "overdrive" ? HARD_FOLD_OUT_MS : FOLD_OUT_MS;
 }
 
 export type BenchTone = "running" | "switch" | "ok" | "warn" | "bad";

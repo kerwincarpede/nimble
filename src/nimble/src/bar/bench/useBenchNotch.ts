@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
 import { reducedMotion } from "../../app/motion";
-import { barBenchExpand, barPointerPosition, type BenchProgress } from "../api";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { BAR_BENCH_CAUGHT_EVENT, barBenchExpand, barPointerPosition, type BenchProgress, type CaughtBench } from "../api";
 import {
   dwellMs,
   FAST_FLASH_MS,
@@ -9,11 +10,14 @@ import {
   HOVER_LEAVE_CLOSE_MS,
   isFastCleanRun,
   isTerminal,
+  TAB_LEAVES_MS,
 } from "./benchProgress";
 
 export interface BenchNotchState {
   shown: BenchProgress | null;
   open: boolean;
+  /** The Bench whose tab hangs under the notch, from its key press until its card has unfolded. */
+  caught: CaughtTab | null;
   fastFlash: number;
   nodeRef: RefObject<HTMLDivElement | null>;
   onPointerEnter: () => void;
@@ -23,14 +27,74 @@ export interface BenchNotchState {
   closeNow: () => void;
 }
 
+export interface CaughtTab {
+  bench: Pick<BenchProgress, "profileId" | "color" | "glyph">;
+  /** The same for a press and the run it started, so the tab goes on without a break. */
+  key: string;
+  /** How long ago the key was pressed when the bar heard of it. */
+  since: number;
+}
+
+interface Press {
+  bench: CaughtBench;
+  token: number;
+  since: number;
+  opensAt: number;
+  /** The run the bar already had. */
+  before: number | undefined;
+  /** The run this press started. */
+  run?: number;
+}
+
+/** A run that has not begun by now will not, or brings its own tab. */
+const PRESS_LIMIT_MS = 3000;
+
+/** Follows the Bench keys the Leader menu reports, each from the moment it is pressed. */
+function usePress(bench: BenchProgress | null | undefined): Press | null {
+  const [press, setPress] = useState<Press | null>(null);
+  const latest = useRef(bench);
+  useEffect(() => { latest.current = bench; }, [bench]);
+
+  useEffect(() => {
+    let token = 0;
+    const heard = getCurrentWindow().listen<CaughtBench | null>(BAR_BENCH_CAUGHT_EVENT, ({ payload }) => {
+      if (!payload) {
+        setPress((current) => current?.run === undefined ? null : current);
+        return;
+      }
+      const since = Math.min(FAST_RUN_MS, Math.max(0, Date.now() - payload.at));
+      token += 1;
+      setPress({ bench: payload, token, since, opensAt: performance.now() + FAST_RUN_MS - since, before: latest.current?.id });
+    });
+    return () => void heard.then((unlisten) => unlisten()).catch(() => {});
+  }, []);
+
+  const waiting = press?.run === undefined ? press?.token : undefined;
+  useEffect(() => {
+    if (waiting === undefined) return;
+    const timer = window.setTimeout(() => setPress((current) => current?.token === waiting && current.run === undefined ? null : current), PRESS_LIMIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+
+  if (press && press.run === undefined && bench && bench.id !== press.before && bench.profileId === press.bench.profileId) {
+    const started = { ...press, run: bench.id };
+    setPress(started);
+    return started;
+  }
+  return press;
+}
+
 type ClosePhase = { id: number; status: "folding" | "closed" } | null;
 
 export function useBenchNotch(
   bench: BenchProgress | null | undefined,
   enabled: boolean,
   panelOpen: boolean,
-  motionSpeed = 1.5,
+  skin = "monolith",
 ): BenchNotchState {
+  const press = usePress(bench);
+  const pressed = press?.run === undefined ? press : null;
+  const mine = press !== null && press.run !== undefined && press.run === bench?.id ? press : null;
   const [initialStaleId, setInitialStaleId] = useState<number | null | undefined>(() =>
     bench === undefined ? undefined : bench && isTerminal(bench) ? bench.id : null,
   );
@@ -38,6 +102,7 @@ export function useBenchNotch(
     bench && !isTerminal(bench) && bench.durationMs >= FAST_RUN_MS ? bench.id : null,
   );
   const [phase, setPhase] = useState<ClosePhase>(null);
+  const [tabGoneId, setTabGoneId] = useState<number | null>(null);
   const [flashDoneId, setFlashDoneId] = useState<number | null>(null);
 
   if (bench !== undefined && initialStaleId === undefined) {
@@ -51,6 +116,12 @@ export function useBenchNotch(
   ) {
     setExpandedId(bench.id);
     if (phase?.id === bench.id) setPhase(null);
+  }
+
+  // A press takes the last run's place, and that run does not come back.
+  if (pressed && bench && isTerminal(bench) && bench.id === pressed.before) {
+    if (phase?.id !== bench.id || phase.status !== "closed") setPhase({ id: bench.id, status: "closed" });
+    if (flashDoneId !== bench.id) setFlashDoneId(bench.id);
   }
 
   const nodeRef = useRef<HTMLDivElement | null>(null);
@@ -73,13 +144,18 @@ export function useBenchNotch(
   const stale = Boolean(bench) && bench?.id === initialStaleId && expandedId !== bench?.id;
   const wasExpanded = Boolean(bench) && expandedId === bench?.id;
   const waitingForThreshold = Boolean(bench) && !isTerminal(bench!) && !wasExpanded;
-  const fast = Boolean(bench) && enabled && !panelOpen && !stale && isFastCleanRun(bench!, wasExpanded);
+  const fast = Boolean(bench) && !pressed && enabled && !panelOpen && !stale && isFastCleanRun(bench!, wasExpanded);
   const closed = Boolean(bench) && phase?.id === bench?.id && phase?.status === "closed";
   const folding = Boolean(bench) && phase?.id === bench?.id && phase?.status === "folding";
-  const active = Boolean(bench) && enabled && !panelOpen && !stale && !waitingForThreshold && !fast && !closed;
+  const active = Boolean(bench) && !pressed && enabled && !panelOpen && !stale && !waitingForThreshold && !fast && !closed;
   const shown = active ? bench ?? null : null;
   const open = active && !folding;
-  const fastFlash = fast && !reducedMotion() && bench && flashDoneId !== bench.id ? bench.id : 0;
+  const catching = Boolean(bench) && !pressed && enabled && !panelOpen && !stale && (waitingForThreshold || (open && tabGoneId !== bench?.id));
+  const catchingPress = pressed !== null && enabled && !panelOpen;
+  const caught: CaughtTab | null = catchingPress ? { bench: pressed.bench, key: `press-${pressed.token}`, since: pressed.since }
+    : catching && bench ? { bench, key: mine ? `press-${mine.token}` : `run-${bench.id}`, since: mine?.since ?? 0 }
+    : null;
+  const fastFlash = fast && bench && flashDoneId !== bench.id ? bench.id : 0;
 
   const isFocused = () => {
     if (!focused.current) return false;
@@ -102,16 +178,12 @@ export function useBenchNotch(
     focused.current = false;
     clearTimer(dwellTimer);
     clearTimer(foldTimer);
-    if (reducedMotion()) {
-      setPhase({ id, status: "closed" });
-      return;
-    }
     setPhase({ id, status: "folding" });
     foldTimer.current = window.setTimeout(() => {
       foldTimer.current = null;
       setPhase({ id, status: "closed" });
-    }, foldOutMs(motionSpeed));
-  }, [motionSpeed]);
+    }, foldOutMs(skin, reducedMotion()));
+  }, [skin]);
 
   const foldAfter = useCallback((id: number, wait: number) => {
     const check = () => {
@@ -130,17 +202,19 @@ export function useBenchNotch(
     dwellTimer.current = window.setTimeout(check, wait);
   }, [beginFold]);
 
+  const opensAt = mine?.opensAt;
   useEffect(() => {
     clearTimer(delayTimer);
     if (!enabled || panelOpen || !bench || isTerminal(bench) || expandedId === bench.id) return;
     const id = bench.id;
-    const remaining = Math.max(0, FAST_RUN_MS - bench.durationMs);
+    // A pressed key's card opens 300 ms after the press, however late its run began.
+    const remaining = Math.max(0, Math.min(FAST_RUN_MS - bench.durationMs, opensAt === undefined ? Infinity : opensAt - performance.now()));
     delayTimer.current = window.setTimeout(() => {
       delayTimer.current = null;
       setExpandedId(id);
     }, remaining);
     return () => clearTimer(delayTimer);
-  }, [bench, enabled, panelOpen, expandedId]);
+  }, [bench, enabled, panelOpen, expandedId, opensAt]);
 
   useEffect(() => {
     if (!active) {
@@ -150,10 +224,18 @@ export function useBenchNotch(
   }, [active]);
 
   useEffect(() => {
-    if (nativeExpanded.current === active) return;
-    nativeExpanded.current = active;
-    void barBenchExpand(active).catch(() => {});
-  }, [active]);
+    const needed = active || catching || catchingPress;
+    if (nativeExpanded.current === needed) return;
+    nativeExpanded.current = needed;
+    void barBenchExpand(needed).catch(() => {});
+  }, [active, catching, catchingPress]);
+
+  const openId = open ? bench?.id : undefined;
+  useEffect(() => {
+    if (openId === undefined) return;
+    const timer = window.setTimeout(() => setTabGoneId(openId), TAB_LEAVES_MS);
+    return () => window.clearTimeout(timer);
+  }, [openId]);
 
   useEffect(() => {
     clearTimer(dwellTimer);
@@ -222,6 +304,7 @@ export function useBenchNotch(
   return {
     shown,
     open,
+    caught,
     fastFlash,
     nodeRef,
     onPointerEnter,

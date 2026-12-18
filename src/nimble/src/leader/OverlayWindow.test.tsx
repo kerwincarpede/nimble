@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Platform } from "../runtime/types";
 import { mockCommands, type CommandHandlers } from "../test/mockCommands";
-import { ACTIVATE_EVENT, ERROR_EVENT, MENU_SETTINGS_EVENT, NATIVE_INPUT_EVENT } from "./api";
+import { ACTIVATE_EVENT, ERROR_EVENT, MENU_LOOK_EVENT, MENU_SETTINGS_EVENT, NATIVE_INPUT_EVENT } from "./api";
 import type { MenuSettings } from "./menuSettings";
 import OverlayWindow from "./OverlayWindow";
 import type { Leader, LoadedConfig } from "./types";
@@ -37,7 +37,7 @@ function start(load: () => LoadedConfig, platform: () => Platform = () => "macos
   });
   render(<OverlayWindow />);
   const allRequests = () => calls.filter(({ cmd }) => cmd === "leader_request").map(({ payload }) => (payload as { request: { kind: string } }).request);
-  const leaderRequests = () => allRequests().filter((request) => request.kind !== "menuSettings" && request.kind !== "reveal");
+  const leaderRequests = () => allRequests().filter((request) => !["menuSettings", "menuLook", "reveal", "handOff"].includes(request.kind));
   return { leaderRequests, allRequests };
 }
 
@@ -45,7 +45,6 @@ describe("OverlayWindow", () => {
   it("opens on the first saved leader, on this platform", async () => {
     const { leaderRequests } = start(() => loaded([leader("main", "Main"), leader("code", "Code")]), () => "windows");
     expect(await screen.findByRole("dialog", { name: "Main leader menu" })).toBeInTheDocument();
-    expect(await screen.findByText("Tap Right Win")).toBeInTheDocument();
     expect(leaderRequests()).toEqual([{ kind: "load" }]);
   });
 
@@ -72,7 +71,7 @@ describe("OverlayWindow", () => {
     await screen.findByRole("dialog", { name: "Main leader menu" });
     await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-9", path: ["m"] }));
     expect(screen.getByRole("dialog", { name: "Code leader menu" })).toHaveFocus();
-    expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Code › Tools");
+    expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Code›Tools");
 
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
@@ -92,7 +91,7 @@ describe("OverlayWindow", () => {
     const dialog = screen.getByRole("dialog", { name: "Code leader menu" });
     expect(dialog).not.toHaveFocus();
     await user.keyboard("m");
-    expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent(/^Code$/);
+    expect(screen.queryByRole("navigation", { name: "Menu path" })).not.toBeInTheDocument();
 
     await act(async () => {
       await emit(NATIVE_INPUT_EVENT, { capture: 7, input: { kind: "key", key: "Escape" } });
@@ -122,14 +121,14 @@ describe("OverlayWindow", () => {
     const activation = { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 8 };
     const key = (seq: number, name: string) => ({ capture: 8, seq, input: { kind: "key" as const, key: name } });
     const { leaderRequests } = start(() => ({ ...loaded([leader("main", "Main")]), activation, keys: [key(1, "m")] }));
-    const path = () => screen.getByRole("navigation", { name: "Menu path" });
-    await waitFor(() => expect(path()).toHaveTextContent("Code › Tools"));
+    const path = () => screen.queryByRole("navigation", { name: "Menu path" });
+    await waitFor(() => expect(path()).toHaveTextContent("Code›Tools"));
     await act(async () => {
       await emit(ACTIVATE_EVENT, activation);
       await emit(NATIVE_INPUT_EVENT, key(1, "m"));
     });
-    expect(path()).toHaveTextContent("Code › Tools");
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(path()).toHaveTextContent("Code›Tools");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
     await act(() => emit(NATIVE_INPUT_EVENT, key(2, "t")));
     await waitFor(() => expect(leaderRequests().filter(({ kind }) => kind === "run")).toEqual([
       { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 },
@@ -147,11 +146,11 @@ describe("OverlayWindow", () => {
       hit.mockReturnValueOnce(null);
       await act(() => pointer(true));
       await act(() => pointer(false));
-      expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent(/^Code$/);
+      expect(screen.queryByRole("navigation", { name: "Menu path" })).not.toBeInTheDocument();
       await act(() => pointer(true));
       await act(() => pointer(false));
       expect(hit).toHaveBeenCalledWith(window.innerWidth / 2, window.innerHeight / 4);
-      expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Code › Tools");
+      expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent("Code›Tools");
     } finally {
       Reflect.deleteProperty(document, "elementFromPoint");
     }
@@ -160,7 +159,7 @@ describe("OverlayWindow", () => {
     await act(() => emit(NATIVE_INPUT_EVENT, { capture: 10, input: { kind: "key", key: "t" } }));
     expect(screen.getByRole("status")).toHaveTextContent("The action could not start.");
     await act(() => emit(NATIVE_INPUT_EVENT, { capture: 10, input: { kind: "key", key: "Backspace" } }));
-    expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss", capture: 10 }]);
+    await waitFor(() => expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss", capture: 10 }]));
   });
 
   it("restores focused keys when a captured cut reports an error without capture", async () => {
@@ -173,7 +172,7 @@ describe("OverlayWindow", () => {
     expect(screen.getByRole("dialog", { name: "Code leader menu" })).toHaveFocus();
     expect(screen.getByRole("status")).toHaveTextContent("Could not open the app.");
     await user.keyboard("{Escape}");
-    expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss" }]);
+    await waitFor(() => expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "dismiss" }]));
   });
 
   it("opens an activation at the root when it names no path", async () => {
@@ -181,7 +180,7 @@ describe("OverlayWindow", () => {
     await screen.findByRole("dialog", { name: "Main leader menu" });
     const partial = { leader: leader("code", "Code"), revision: "rev-2" };
     await act(() => emit(ACTIVATE_EVENT, partial));
-    expect(screen.getByRole("navigation", { name: "Menu path" })).toHaveTextContent(/^Code$/);
+    expect(screen.queryByRole("navigation", { name: "Menu path" })).not.toBeInTheDocument();
   });
 
   it("reloads the first leader on an activation without one, and on focus", async () => {
@@ -199,6 +198,15 @@ describe("OverlayWindow", () => {
     expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "load" }, { kind: "load" }]);
   });
 
+  it("runs a pressed key when the next leader key replaces its menu", async () => {
+    const { leaderRequests } = start(() => loaded([leader("main", "Main")]));
+    await screen.findByRole("dialog", { name: "Main leader menu" });
+    await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-8", path: ["m"], capture: 8 }));
+    await act(() => emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "t" } }));
+    await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 9 }));
+    expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", late: true }]);
+  });
+
   it("drops a load that a newer activation overtook", async () => {
     let finish: (value: LoadedConfig) => void = () => {};
     start(() => loaded([leader("main", "Main")]), undefined, {
@@ -214,21 +222,19 @@ describe("OverlayWindow", () => {
   });
 
   it("dresses the menu in this computer's settings and follows changes", async () => {
-    const saved: MenuSettings = { style: "dock", place: "topRight", screen: "main", seeThrough: 50, roundness: 8, motion: "off" };
+    const saved: MenuSettings = { place: "topRight", screen: "main", seeThrough: 50, roundness: 8, motion: "off" };
     const { allRequests } = start(() => loaded([leader("main", "Main")]), () => "macos", {
       leader_request: ({ request }) => (request.kind === "load" ? loaded([leader("main", "Main")]) : request.kind === "menuSettings" ? saved : null),
     });
     const menu = await screen.findByRole("dialog", { name: "Main leader menu" });
     expect(document.documentElement).toHaveClass("overlay-window");
-    await waitFor(() => expect(menu.style.getPropertyValue("--ov-radius")).toBe("8px"));
-    expect(menu.style.getPropertyValue("--ov-alpha")).toBe("0.5");
+    await waitFor(() => expect(menu.style.getPropertyValue("--round")).toBe("8px"));
+    expect(menu.style.getPropertyValue("--alpha")).toBe("0.5");
     expect(menu).toHaveAttribute("data-motion", "off");
-    expect(menu).toHaveAttribute("data-style", "dock");
     expect(allRequests()).toContainEqual({ kind: "menuSettings" });
-    await act(() => emit(MENU_SETTINGS_EVENT, { ...saved, style: "ring", roundness: 24, motion: "calm" }));
-    await waitFor(() => expect(screen.getByRole("dialog", { name: "Main leader menu" }).style.getPropertyValue("--ov-radius")).toBe("24px"));
+    await act(() => emit(MENU_SETTINGS_EVENT, { ...saved, roundness: 24, motion: "calm" }));
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Main leader menu" }).style.getPropertyValue("--round")).toBe("24px"));
     expect(screen.getByRole("dialog", { name: "Main leader menu" })).toHaveAttribute("data-motion", "calm");
-    expect(screen.getByRole("dialog", { name: "Main leader menu" })).toHaveAttribute("data-style", "ring");
   });
 
   it("keeps the default look when the settings cannot be read", async () => {
@@ -239,8 +245,21 @@ describe("OverlayWindow", () => {
       },
     });
     const menu = await screen.findByRole("dialog", { name: "Main leader menu" });
-    expect(menu.style.getPropertyValue("--ov-radius")).toBe("16px");
+    expect(menu.style.getPropertyValue("--round")).toBe("10px");
     expect(menu).toHaveAttribute("data-motion", "lively");
-    expect(menu).toHaveAttribute("data-style", "glassList");
+    expect(menu).toHaveClass("sk-monolith");
+  });
+
+  it("takes the bar theme of the display it opens on, and follows it to the next one", async () => {
+    start(() => loaded([leader("main", "Main")]), () => "macos", {
+      leader_request: ({ request }) => {
+        if (request.kind === "menuLook") return { theme: { skin: "ember" }, place: "center" };
+        return request.kind === "load" ? loaded([leader("main", "Main")]) : null;
+      },
+    });
+    const menu = await screen.findByRole("dialog", { name: "Main leader menu" });
+    await waitFor(() => expect(menu).toHaveClass("sk-ember"));
+    await act(() => emit(MENU_LOOK_EVENT, { theme: { skin: "orchid" }, place: "center" }));
+    expect(screen.getByRole("dialog", { name: "Main leader menu" })).toHaveClass("sk-orchid");
   });
 });

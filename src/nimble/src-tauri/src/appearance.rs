@@ -262,7 +262,6 @@ pub fn reapply<R: Runtime>(app: &AppHandle<R>) {
     for window in windows(app) {
         ease_to(app, window, zoom);
     }
-    crate::leader::menu::reglaze(app);
 }
 
 fn apply<R: Runtime>(app: &AppHandle<R>, scale: u8) -> Result<u8, String> {
@@ -277,7 +276,6 @@ fn apply<R: Runtime>(app: &AppHandle<R>, scale: u8) -> Result<u8, String> {
     for window in windows(app) {
         ease_to(app, window, zoom);
     }
-    crate::leader::menu::reglaze(app);
     Ok(scale)
 }
 

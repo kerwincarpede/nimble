@@ -68,7 +68,6 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 notify-debouncer-mini = "0.8"
-window-vibrancy = "0.8"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"

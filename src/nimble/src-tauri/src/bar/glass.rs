@@ -54,6 +54,22 @@ fn sanitised(rects: Vec<GlassRect>) -> Vec<GlassRect> {
         .collect()
 }
 
+/// The menu follows the text size, so its page's points are not the window's.
+fn zoomed(rects: Vec<GlassRect>, zoom: f64) -> Vec<GlassRect> {
+    rects
+        .into_iter()
+        .map(|rect| GlassRect {
+            x: rect.x * zoom,
+            y: rect.y * zoom,
+            width: rect.width * zoom,
+            height: rect.height * zoom,
+            radius: rect.radius * zoom,
+            top_radius: rect.top_radius * zoom,
+            alpha: rect.alpha,
+        })
+        .collect()
+}
+
 fn origin(rect: &GlassRect, parent_height: f64, flipped: bool) -> (f64, f64) {
     let y = if flipped {
         rect.y
@@ -79,10 +95,19 @@ pub(crate) fn bar_glass_update(
 }
 
 #[cfg(target_os = "macos")]
+use tauri::Manager;
+
+#[cfg(target_os = "macos")]
 fn update(window: tauri::WebviewWindow, rects: Vec<GlassRect>) -> Result<(), String> {
-    if !window.label().starts_with("bar-") {
-        return Err("This window has no Workspace bar.".into());
+    let menu = window.label() == crate::leader::OVERLAY;
+    if !menu && !window.label().starts_with("bar-") {
+        return Err("This window has no glass.".into());
     }
+    let rects = if menu {
+        zoomed(rects, crate::appearance::zoom(window.app_handle()))
+    } else {
+        rects
+    };
     let target = window.clone();
     window
         .run_on_main_thread(move || native::apply(&target, rects))
@@ -308,7 +333,7 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use super::{GlassRect, LIMIT, origin, sanitised};
+    use super::{GlassRect, LIMIT, origin, sanitised, zoomed};
 
     fn rect(x: f64, y: f64, width: f64, height: f64, radius: f64) -> GlassRect {
         GlassRect {
@@ -359,5 +384,12 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!((tab[0].radius, tab[0].top_radius), (12.0, 0.0));
+    }
+
+    #[test]
+    fn the_menu_s_glass_follows_the_text_size() {
+        let grown = zoomed(vec![rect(10.0, 20.0, 100.0, 40.0, 8.0)], 1.5);
+        assert_eq!(grown, [rect(15.0, 30.0, 150.0, 60.0, 12.0)]);
+        assert_eq!(grown[0].alpha, 1.0);
     }
 }

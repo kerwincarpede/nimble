@@ -24,7 +24,6 @@ Under `[settings]`:
 
 ```toml
 [settings.menu]
-style = "glassList"
 place = "center"
 screen = "pointer"
 seeThrough = 30
@@ -35,13 +34,14 @@ toggleApps = true
 
 | Key | Values |
 | --- | --- |
-| `style` | `"glassList"`, `"keyGrid"`, `"dock"` or `"ring"` |
 | `place` | `"center"`, `"top"`, `"bottom"`, `"left"`, `"right"`, `"topLeft"`, `"topRight"`, `"bottomLeft"`, `"bottomRight"` or `"pointer"` |
 | `screen` | `"pointer"` or `"main"` |
-| `seeThrough` | 0 to 80 |
-| `roundness` | 0 to 28 |
+| `seeThrough` | 0 to 80. `30` follows the bar theme. |
+| `roundness` | 0 to 28. `16` follows the bar theme. |
 | `motion` | `"lively"`, `"calm"` or `"off"` |
 | `toggleApps` | **Hide apps already in front** |
+
+Nimble ignores a `style` left by an earlier version. The menu now takes its look from the Workspace bar's theme.
 
 ### Hyper key
 

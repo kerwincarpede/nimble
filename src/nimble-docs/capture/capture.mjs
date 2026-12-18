@@ -46,11 +46,11 @@ await shot('focus', { view: 'live-workspaces' }, app, '', (p) => p.getByRole('bu
 const onward = (name) => (p) => p.getByRole('button', { name }).first().click().then(() => p.waitForTimeout(700));
 await shot('setup', { view: 'live-workspaces', fresh: true }, app);
 await shot('setup-keys', { view: 'live-workspaces', fresh: true }, app, '', (p) => onward(/^Set it up my way/)(p).then(() => onward(/^Continue/)(p)));
-// Each menu at the size Nimble gives its window (Style::size in menu.rs), and where its keys are.
+// The menu in each bar theme, and where its keys are.
 const keys = {};
-for (const [style, width, height] of [['glassList', 520, 360], ['keyGrid', 626, 346], ['dock', 760, 84], ['ring', 340, 340]]) {
-  await shot('menu-' + style, { overlay: true, menu: { style } }, { width, height }, '?window=overlay', async (p) => {
-    keys[style] = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('button')].filter((b) => /^[abcfmstw]/.test(b.textContent) && b.offsetWidth).map((b) => { const r = (b.querySelector('kbd') ?? b).getBoundingClientRect(), t = b.getBoundingClientRect(), n = (v) => Math.round(v * 10) / 10; return [b.textContent[0], { key: [r.x, r.y, r.width, r.height].map(n), hit: [t.x, t.y, t.width, t.height].map(n) }]; })));
+for (const skin of ['monolith', 'ember', 'halo', 'capsule', 'overdrive', 'orchid']) {
+  await shot('menu-' + skin, { overlay: true, look: { theme: { skin } } }, { width: 424, height: 248 }, '?window=overlay', async (p) => {
+    keys[skin] = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.ov-tile')].map((b) => { const r = b.querySelector('kbd').getBoundingClientRect(), t = b.getBoundingClientRect(), n = (v) => Math.round(v * 10) / 10; return [b.textContent[0].toLowerCase(), [r.x, r.y, r.width, r.height, t.x, t.y, t.width, t.height].map(n)]; })));
   });
 }
 if (Object.keys(keys).length) writeFileSync(`${out}/menu-keys.json`, JSON.stringify(keys));

@@ -579,41 +579,9 @@
   color: var(--p-bad);
 }
 
-/* Bench progress and the layout notice wear the crystal too. Under the
-   camera they hang from it in the camera's black; floating, they are a
+/* The layout notice wears the crystal too. Under the
+   camera it hangs from it in the camera's black; floating, it is a
    crystal card with the double rim. */
-.bar-preset[data-skin="capsule"] { --bench-card-r: 20px; }
-.bar-preset[data-skin="capsule"] .bar-bench-floating .bar-bench-surface {
-  -webkit-backdrop-filter: blur(var(--theme-panel-blur));
-  backdrop-filter: blur(var(--theme-panel-blur));
-  border-radius: var(--bench-card-r);
-  box-shadow: inset 0 1px 0 var(--capsule-rim), inset 0 0 0 1px var(--capsule-edge);
-}
-.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] {
-  --bench-under: calc(var(--preset-margin, 0px) + var(--preset-thickness, 0px) + 5px);
-}
-.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating {
-  --notch-height: 0px;
-  --bar-camera-width: 0px;
-  --bench-notch-h: min(80px, calc(124px - var(--bench-under) - 4px));
-  top: var(--bench-under);
-}
-.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench { grid-template-rows: 30px 1fr; }
-.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-shell {
-  border-radius: var(--bench-card-r);
-  outline: 0;
-}
-.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-surface {
-  inset: 0;
-  padding-inline: 0;
-  clip-path: inset(0 0 100% 0 round var(--bench-card-r));
-  animation-name: bar-bench-unroll;
-}
-.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-shell[data-open] > .bar-bench-surface { clip-path: inset(0 round var(--bench-card-r)); }
-.bar-preset[data-skin="capsule"]:not([data-notch])[data-side="top"] .bar-bench-floating .bar-bench-surface::after { inset: 0; border-radius: inherit; }
-.bar-preset[data-skin="capsule"] .bar-bench-plate { border-radius: 50%; }
-.bar-preset[data-skin="capsule"] .bar-bench-ring-arc { stroke: var(--bar-accent); }
-.bar-preset[data-skin="capsule"] .bar-bench-details { border-radius: 999px; }
 
 .bar-preset[data-skin="capsule"] .bar-notice {
   --notice-bg: var(--theme-dark-panel);
@@ -657,12 +625,11 @@
 }
 .bar-preset[data-skin="capsule"]:not([data-notch])[data-side="bottom"] .bar-notice[data-style="bar"] .bar-notice-body { top: calc(100% - var(--preset-margin) - (var(--preset-thickness) + 26px) / 2); }
 .bar-preset[data-skin="capsule"]:not([data-notch]):has(.bar-notice[data-style="bar"][data-open]) .bar-preset-workspaces > * { opacity: 0; }
-/* At the camera, Bench progress and the in-the-bar notice spread along the
+/* At the camera, the in-the-bar notice spreads along the
    ears from the camera: the two groups nearest it on each side step aside
-   while they show, so nothing shows half covered, and the outer readings
+   while it shows, so nothing shows half covered, and the outer readings
    and the clock stay. A notice that drops below the bar covers nothing. */
 .workspace-bar.bar-preset[data-skin="capsule"][data-notch] .bar-preset-zone > .bar-cap { transition: opacity 150ms; }
-.workspace-bar.bar-preset[data-skin="capsule"][data-notch]:has(.bar-bench-shell[data-open]) :is(.bar-preset-start > .bar-cap:nth-last-child(-n + 2), .bar-preset-end > .bar-cap:nth-child(-n + 2)) { opacity: 0; }
 /* The in-the-bar notice takes the Workspaces' place, and the first group
    after them on the right, where fewer Workspaces sit; the camera's own
    black stands in for the core while it shows. */

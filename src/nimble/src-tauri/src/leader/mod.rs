@@ -749,6 +749,7 @@ fn show_menu<R: Runtime>(overlay: &WebviewWindow<R>, activation: Activation) {
         activation: activation.clone(),
         keys: Vec::new(),
     });
+    menu::announce(app);
     let _ = overlay.emit(ACTIVATE_EVENT, activation);
     panel::reveal(overlay, false);
     present(overlay, non_activating);
@@ -1287,6 +1288,7 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
                         return;
                     }
                     *lock(&state.reported) = Some(Instant::now());
+                    menu::announce(menu.app_handle());
                     let _ = menu.emit(
                         ERROR_EVENT,
                         json!({ "message": message, "capture": capture }),
@@ -1298,6 +1300,7 @@ fn show_error<R: Runtime>(app: &AppHandle<R>, message: &str) {
             return;
         }
         *lock(&app.state::<LeaderState>().reported) = Some(Instant::now());
+        menu::announce(&app);
         let _ = overlay.emit(ERROR_EVENT, &message);
         panel::reveal(&overlay, true);
         present(&overlay, false);
@@ -1354,6 +1357,7 @@ pub enum LeaderRequest {
         config: hyper::HyperConfig,
     },
     MenuSettings,
+    MenuLook,
     SetMenuSettings {
         settings: menu::MenuSettings,
     },
@@ -1362,6 +1366,16 @@ pub enum LeaderRequest {
         keys: Vec<String>,
         revision: Option<String>,
         capture: Option<u64>,
+        /// The menu this key was pressed in has closed or been replaced.
+        #[serde(default)]
+        late: bool,
+    },
+    /// The key of a Bench was pressed, and its run follows once the menu has left.
+    HandOff {
+        leader_id: String,
+        keys: Vec<String>,
+        revision: Option<String>,
+        at: f64,
     },
     Dismiss {
         capture: Option<u64>,
@@ -1425,6 +1439,51 @@ fn command_failure(outcome: &RunOutcome) -> Option<String> {
     }
 }
 
+async fn pressed_item(
+    app: &AppHandle,
+    leader_id: &str,
+    keys: &[String],
+    revision: Option<&str>,
+) -> Result<MenuItem, String> {
+    let live = if leader_id == workspace_layer::ID {
+        let handle = app.clone();
+        tauri::async_runtime::spawn_blocking(move || load_workspace_shortcuts(&handle, None))
+            .await
+            .map_err(|error| error.to_string())??
+    } else {
+        fresh(app).await?
+    };
+    live.find_item(leader_id, keys, revision)
+}
+
+const fn saved_mode(mode: model::WorkspaceMode) -> crate::workspace::SavedMode {
+    match mode {
+        model::WorkspaceMode::Activate => crate::workspace::SavedMode::Activate,
+        model::WorkspaceMode::Switch => crate::workspace::SavedMode::Switch,
+        model::WorkspaceMode::Restore => crate::workspace::SavedMode::Restore,
+    }
+}
+
+const fn bench_action(run: model::BenchRun) -> crate::workspace::BenchAction {
+    match run {
+        model::BenchRun::Back => crate::workspace::BenchAction::Back,
+        model::BenchRun::Reapply => crate::workspace::BenchAction::Reapply,
+    }
+}
+
+fn pressed_bench(item: &MenuItem) -> Option<crate::workspace::Pressed> {
+    match item {
+        MenuItem::Workspace {
+            profile_id, mode, ..
+        } => Some(crate::workspace::Pressed::Saved(
+            profile_id.clone(),
+            saved_mode(*mode),
+        )),
+        MenuItem::Bench(item) => Some(crate::workspace::Pressed::Action(bench_action(item.run))),
+        MenuItem::Action { .. } | MenuItem::Submenu { .. } => None,
+    }
+}
+
 async fn run_workspace(
     app: &AppHandle,
     profile_id: &str,
@@ -1433,11 +1492,7 @@ async fn run_workspace(
 ) -> Result<Value, String> {
     let overlay = app.clone();
     let report = app.clone();
-    let mode = match mode {
-        model::WorkspaceMode::Activate => crate::workspace::SavedMode::Activate,
-        model::WorkspaceMode::Switch => crate::workspace::SavedMode::Switch,
-        model::WorkspaceMode::Restore => crate::workspace::SavedMode::Restore,
-    };
+    let mode = saved_mode(mode);
     let claim = BenchClaim::default();
     let result = crate::workspace::run_saved(
         app,
@@ -1462,10 +1517,7 @@ async fn run_workspace(
 async fn run_bench(app: &AppHandle, run: model::BenchRun, menu: CutMenu) -> Result<Value, String> {
     let overlay = app.clone();
     let report = app.clone();
-    let action = match run {
-        model::BenchRun::Back => crate::workspace::BenchAction::Back,
-        model::BenchRun::Reapply => crate::workspace::BenchAction::Reapply,
-    };
+    let action = bench_action(run);
     let claim = BenchClaim::default();
     let result = crate::workspace::run_bench(
         app,
@@ -1521,6 +1573,9 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
         LeaderRequest::MenuSettings => {
             serde_json::to_value(menu::settings(&app)).map_err(|e| e.to_string())
         }
+        LeaderRequest::MenuLook => {
+            serde_json::to_value(menu::look(&app)).map_err(|e| e.to_string())
+        }
         LeaderRequest::SetMenuSettings { settings } => {
             let handle = app.clone();
             let saved = tauri::async_runtime::spawn_blocking(move || menu::set(&handle, settings))
@@ -1540,24 +1595,38 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
             keys,
             revision,
             capture,
+            late,
         } => {
-            let live = if leader_id == workspace_layer::ID {
-                let handle = app.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    load_workspace_shortcuts(&handle, None)
-                })
-                .await
-                .map_err(|error| error.to_string())??
+            let menu = if late {
+                CutMenu::Closed
             } else {
-                fresh(&app).await?
+                capture.map_or(CutMenu::Focused, CutMenu::Captured)
             };
-            let item = live.find_item(&leader_id, &keys, revision.as_deref())?;
-            run_item(
-                &app,
-                item,
-                capture.map_or(CutMenu::Focused, CutMenu::Captured),
-            )
-            .await
+            let result = match pressed_item(&app, &leader_id, &keys, revision.as_deref()).await {
+                Ok(item) => run_item(&app, item, menu).await,
+                Err(error) => Err(error),
+            };
+            result.inspect_err(|error| {
+                crate::bar::catch_bench(&app, None);
+                // The menu that would have shown this has gone.
+                if late {
+                    show_error(&app, error);
+                }
+            })
+        }
+        LeaderRequest::HandOff {
+            leader_id,
+            keys,
+            revision,
+            at,
+        } => {
+            let item = pressed_item(&app, &leader_id, &keys, revision.as_deref()).await?;
+            if let Some(pressed) = pressed_bench(&item)
+                && let Some(caught) = crate::workspace::caught(&app, pressed, at).await
+            {
+                crate::bar::catch_bench(&app, Some(&caught));
+            }
+            Ok(Value::Null)
         }
         LeaderRequest::Dismiss { capture } => {
             if let Some(id) = capture {
@@ -1935,6 +2004,16 @@ mod tests {
         let open: LeaderRequest =
             serde_json::from_value(json!({ "kind": "open", "leaderId": "leader-1" })).unwrap();
         assert!(matches!(open, LeaderRequest::Open { leader_id } if leader_id == "leader-1"));
+        let late = serde_json::from_value(
+            json!({ "kind": "run", "leaderId": "a", "keys": ["o"], "late": true }),
+        )
+        .unwrap();
+        assert!(matches!(late, LeaderRequest::Run { late: true, .. }));
+        let pressed = serde_json::from_value(
+            json!({ "kind": "handOff", "leaderId": "a", "keys": ["o"], "at": 1_700_000_000_123.0 }),
+        )
+        .unwrap();
+        assert!(matches!(pressed, LeaderRequest::HandOff { at, .. } if at == 1_700_000_000_123.0));
         assert!(serde_json::from_value::<LeaderRequest>(json!({ "kind": "open" })).is_err());
         let save: LeaderRequest = serde_json::from_value(json!({
             "kind": "saveConfig",

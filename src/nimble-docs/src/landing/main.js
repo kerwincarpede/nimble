@@ -93,7 +93,7 @@ function go(n) {
 const SHOW = {
   async 1(step, t, dir) {
     const open = ['browser', 'browser', 'editor', 'design', 'browser', 'calendar'][step], key = [null, 'C', 'T'][step];
-    menuEl.dataset.style = ['list', 'list', 'list', 'grid', 'dock', 'ring'][step];
+    menuEl.dataset.theme = ['monolith', 'monolith', 'monolith', 'ember', 'halo', 'orchid'][step];
     scenes[1].ids = ['leader', open]; focus = 1; place(dir);
     if (step === 0 && !reduced) { await wait(260); if (t !== token) return; keys(['Right ⌘']); await wait(620); if (t !== token) return; }
     menu(true);
@@ -149,11 +149,10 @@ $('[data-mess]').onclick = () => { if (messy) tidy(); else { scatter(); } };
 // Leader Cuts
 const ITEMS = { B: 'browser', C: 'editor', M: 'music', F: 'design', A: 'calendar', T: 'terminal', S: 'run', W: 'run' };
 const menuEl = $('.menu');
-const STYLE = { list: 'glassList', grid: 'keyGrid', dock: 'dock', ring: 'ring' };
 function menu(on) {
   if (on) {
-    const style = STYLE[menuEl.dataset.style], [w, h] = MENU_SIZE[style], r = rects(scenes[1])[1], phone = narrow();
-    menuEl.replaceChildren(leaderMenu(style, (k) => fire(k, true)));
+    const [w, h] = MENU_SIZE, r = rects(scenes[1])[1], phone = narrow();
+    menuEl.replaceChildren(leaderMenu(menuEl.dataset.theme, (k) => fire(k, true)));
     const zoom = Math.min(1, (phone ? innerWidth - 24 : r.w - 40) / w, phone ? innerHeight * .36 / h : 1);
     menuEl.style.zoom = zoom;
     menuEl.style.left = `${(r.x + r.w / 2) / zoom}px`;

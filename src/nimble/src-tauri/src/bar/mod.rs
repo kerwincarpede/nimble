@@ -26,6 +26,7 @@ mod layout;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub(crate) mod menu_theme;
 pub(crate) mod migrate;
 pub(crate) mod network;
 pub(crate) mod notice;
@@ -367,6 +368,14 @@ pub(crate) use platform::{
 
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 pub(crate) use registry::{has_visible_panels, open_sessions};
+
+/// Shows a Bench's plate on the bars that will show its run, or takes it back
+/// when the run could not start.
+pub(crate) fn catch_bench(app: &AppHandle, caught: Option<&bench::CaughtBench>) {
+    if showing_bench_progress(app) {
+        registry::catch_bench(app, caught);
+    }
+}
 
 pub(crate) fn connected_displays(app: &AppHandle) -> Vec<(String, String, bool)> {
     platform::connected(app)

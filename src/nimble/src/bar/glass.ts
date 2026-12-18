@@ -82,7 +82,7 @@ function measureGlassElement(element: HTMLElement): GlassRect | null {
   };
 }
 
-function measureGlassTargets(targets: Iterable<HTMLElement>): GlassRect[] {
+export function measureGlassTargets(targets: Iterable<HTMLElement>): GlassRect[] {
   const rects: GlassRect[] = [];
   for (const element of targets) {
     if (!element.isConnected) continue;

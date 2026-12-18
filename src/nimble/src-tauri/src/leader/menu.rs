@@ -5,11 +5,16 @@ use tauri::{
 };
 
 use super::{LeaderState, lock};
+use crate::bar::menu_theme::{MenuTheme, Spot, menu_theme};
+
 pub const SETTINGS_EVENT: &str = "leader://menu-settings";
+pub const LOOK_EVENT: &str = "leader://menu-look";
 
 pub const MAX_SEE_THROUGH: u8 = 80;
 pub const MAX_ROUNDNESS: u8 = 28;
-const MARGIN: f64 = 24.0;
+/// The window is a clear canvas: the widest panel with 24 points either side,
+/// and the tallest with room for a message above or below it.
+const CANVAS: (f64, f64) = (424.0, 480.0);
 
 #[derive(
     Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
@@ -27,36 +32,6 @@ pub enum Place {
     Bottom,
     BottomRight,
     Pointer,
-}
-
-#[derive(
-    Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "camelCase")]
-pub enum Style {
-    #[default]
-    GlassList,
-    KeyGrid,
-    Dock,
-    Ring,
-}
-
-impl Style {
-    pub const fn size(self) -> (f64, f64) {
-        match self {
-            Self::GlassList => (520.0, 360.0),
-            Self::KeyGrid => (626.0, 346.0),
-            Self::Dock => (760.0, 84.0),
-            Self::Ring => (340.0, 340.0),
-        }
-    }
-
-    pub const fn corner(self, roundness: u8) -> u8 {
-        match self {
-            Self::Ring => 170,
-            _ => roundness,
-        }
-    }
 }
 
 #[derive(
@@ -83,10 +58,11 @@ pub enum Motion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct MenuSettings {
-    pub style: Style,
     pub place: Place,
     pub screen: Screen,
+    /// How see-through the menu is, 0 to 80. 30 follows the bar theme.
     pub see_through: u8,
+    /// The corner radius, 0 to 28. 16 follows the bar theme.
     pub roundness: u8,
     pub motion: Motion,
     pub toggle_apps: bool,
@@ -95,7 +71,6 @@ pub struct MenuSettings {
 impl Default for MenuSettings {
     fn default() -> Self {
         Self {
-            style: Style::GlassList,
             place: Place::Center,
             screen: Screen::Pointer,
             see_through: 30,
@@ -119,6 +94,17 @@ impl MenuSettings {
 #[derive(Default)]
 pub struct MenuState {
     settings: MenuSettings,
+    look: Option<Look>,
+}
+
+/// What the page needs to know about the display a menu opens on.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Look {
+    theme: MenuTheme,
+    /// Where the panel sits in its window.
+    place: Place,
+    /// The pointer as fractions of the window.
+    anchor: Option<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -227,8 +213,8 @@ pub fn window_size(space: Space, outer: (f64, f64), current: f64, target: f64) -
     }
 }
 
-pub fn overlay_size(style: Style, zoom: f64) -> (f64, f64) {
-    let (width, height) = style.size();
+pub fn overlay_size(zoom: f64) -> (f64, f64) {
+    let (width, height) = CANVAS;
     let zoom = if zoom.is_finite() && zoom > 0.0 {
         zoom
     } else {
@@ -237,8 +223,8 @@ pub fn overlay_size(style: Style, zoom: f64) -> (f64, f64) {
     (width * zoom, height * zoom)
 }
 
-pub fn style_size(space: Space, style: Style, zoom: f64, target: f64, screen: Area) -> (f64, f64) {
-    let (width, height) = window_size(space, overlay_size(style, zoom), 1.0, target);
+pub fn fitted_size(space: Space, zoom: f64, target: f64, screen: Area) -> (f64, f64) {
+    let (width, height) = window_size(space, overlay_size(zoom), 1.0, target);
     (
         width.min(screen.width).round(),
         height.min(screen.height).round(),
@@ -256,16 +242,14 @@ pub fn position(
     screen: Area,
     size: (f64, f64),
     pointer: Option<(f64, f64)>,
-    scale: f64,
 ) -> (f64, f64) {
     let (width, height) = size;
-    let margin = MARGIN * scale;
-    let left = screen.x + margin;
+    let left = screen.x;
     let centre_x = screen.x + (screen.width - width) / 2.0;
-    let right = screen.x + screen.width - width - margin;
-    let top = screen.y + margin;
+    let right = screen.x + screen.width - width;
+    let top = screen.y;
     let centre_y = screen.y + (screen.height - height) / 2.0;
-    let bottom = screen.y + screen.height - height - margin;
+    let bottom = screen.y + screen.height - height;
     let (x, y) = match place {
         Place::TopLeft => (left, top),
         Place::Top => (centre_x, top),
@@ -312,8 +296,6 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         let mut menu = lock(&state.menu);
         menu.settings = settings;
     }
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || glaze(&handle));
 }
 
 pub const SETTING: &str = "menu";
@@ -347,91 +329,67 @@ pub fn set<R: Runtime>(app: &AppHandle<R>, next: MenuSettings) -> Result<MenuSet
         let value = serde_json::to_value(next).map_err(|e| e.to_string())?;
         runtime.set_setting(SETTING, value)?;
     }
-    let previous = std::mem::replace(&mut menu.settings, next);
-    if previous.style.corner(previous.roundness) != next.style.corner(next.roundness) {
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || glaze(&handle));
-    }
+    menu.settings = next;
     let _ = app.emit(SETTINGS_EVENT, next);
     Ok(next)
 }
 
-pub fn reglaze<R: Runtime>(app: &AppHandle<R>) {
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || glaze(&handle));
+pub fn look<R: Runtime>(app: &AppHandle<R>) -> Option<Look> {
+    lock(&app.state::<LeaderState>().menu).look.clone()
 }
 
-fn glaze<R: Runtime>(app: &AppHandle<R>) {
-    let Some(overlay) = app.get_webview_window(super::OVERLAY) else {
-        return;
+/// Tells the page what the next menu wears and where its panel sits, if that changed.
+fn wear<R: Runtime>(app: &AppHandle<R>, look: Look) {
+    let state = app.state::<LeaderState>();
+    let mut menu = lock(&state.menu);
+    if menu.look.as_ref() != Some(&look) {
+        let _ = app.emit(LOOK_EVENT, &look);
+        menu.look = Some(look);
+    }
+}
+
+/// Where the menu goes, worked out before it shows.
+struct Placement {
+    /// The window's size in points, and its corner unless the compositor places it.
+    points: (f64, f64),
+    at: Option<(f64, f64)>,
+    look: Look,
+}
+
+/// Wherever the desktop places the window, its panel goes in the middle.
+fn unplaced<R: Runtime>(app: &AppHandle<R>) -> Placement {
+    Placement {
+        points: overlay_size(crate::appearance::zoom(app)),
+        at: None,
+        look: Look {
+            theme: menu_theme(app, &Spot::InUse),
+            place: Place::Center,
+            anchor: None,
+        },
+    }
+}
+
+/// The pointer within the window, as fractions of its size.
+fn anchor(pointer: (f64, f64), at: (f64, f64), size: (f64, f64)) -> (f64, f64) {
+    let fraction = |value: f64, from: f64, length: f64| {
+        (((value - from) / length.max(1.0)).clamp(0.0, 1.0) * 1000.0).round() / 1000.0
     };
-    let stored = settings(app);
-    let roundness = stored.style.corner(stored.roundness);
-    let zoom = crate::appearance::zoom(app);
-    #[cfg(target_os = "macos")]
-    {
-        use window_vibrancy::{
-            NSVisualEffectMaterial, NSVisualEffectState, apply_vibrancy, clear_vibrancy,
-        };
-        let _ = clear_vibrancy(&overlay);
-        let _ = apply_vibrancy(
-            &overlay,
-            NSVisualEffectMaterial::HudWindow,
-            Some(NSVisualEffectState::Active),
-            Some(f64::from(roundness) * zoom),
-        );
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = window_vibrancy::apply_acrylic(&overlay, Some((18, 18, 18, 0)));
-        clip(&overlay, roundness, zoom);
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let _ = (overlay, roundness, zoom);
+    (
+        fraction(pointer.0, at.0, size.0),
+        fraction(pointer.1, at.1, size.1),
+    )
 }
 
-pub fn corner_diameter(roundness: u8, scale: f64) -> i32 {
-    (f64::from(roundness) * 2.0 * scale).round() as i32
-}
-
-#[cfg(target_os = "windows")]
-fn clip<R: Runtime>(overlay: &WebviewWindow<R>, roundness: u8, zoom: f64) {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
-    let (Ok(handle), Ok(size), Ok(scale)) =
-        (overlay.hwnd(), overlay.outer_size(), overlay.scale_factor())
-    else {
-        return;
-    };
-    let hwnd = HWND(handle.0);
-    let diameter = corner_diameter(roundness, scale * zoom);
-    let width = i32::try_from(size.width).unwrap_or(i32::MAX);
-    let height = i32::try_from(size.height).unwrap_or(i32::MAX);
-    unsafe {
-        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
-        if !region.0.is_null() {
-            let _ = SetWindowRgn(hwnd, Some(region), true);
-        }
-    }
-}
-
-pub fn place<R: Runtime>(app: &AppHandle<R>, overlay: &WebviewWindow<R>) {
-    let settings = settings(app);
-    let zoom = crate::appearance::zoom(app);
-    let (width, height) = overlay_size(settings.style, zoom);
+fn plan<R: Runtime>(app: &AppHandle<R>) -> Placement {
     #[cfg(target_os = "linux")]
     let placed_by_gnome = crate::gnome::ready();
     #[cfg(not(target_os = "linux"))]
     let placed_by_gnome = false;
     if wayland() && !placed_by_gnome {
-        let _ = overlay.set_size(LogicalSize::new(width, height));
-        // A layer surface with no anchors is centred on the active display by
-        // the compositor; an ordinary window is centred as best GTK can.
-        if !super::panel::is_layer() {
-            let _ = overlay.center();
-        }
-        return;
+        return unplaced(app);
     }
+    let settings = settings(app);
+    let zoom = crate::appearance::zoom(app);
     let main = app.primary_monitor().ok().flatten();
     let displays: Vec<Display> = app
         .available_monitors()
@@ -466,24 +424,58 @@ pub fn place<R: Runtime>(app: &AppHandle<R>, overlay: &WebviewWindow<R>) {
     let chosen = pick_screen(settings.screen, layout.under_pointer, layout.main)
         .or((!layout.screens.is_empty()).then_some(0));
     let Some(index) = chosen else {
-        let _ = overlay.set_size(LogicalSize::new(width, height));
-        let _ = overlay.center();
-        return;
+        return unplaced(app);
     };
-    let (screen, margin_scale) = layout.screens[index];
-    let size = style_size(space, settings.style, zoom, margin_scale, screen);
+    let (screen, scale) = layout.screens[index];
+    let size = fitted_size(space, zoom, scale, screen);
     let points = match space {
-        Space::Physical => (size.0 / margin_scale, size.1 / margin_scale),
+        Space::Physical => (size.0 / scale, size.1 / scale),
         Space::Logical => size,
     };
+    let pointer = layout.pointer_on(index);
+    let at = position(settings.place, screen, size, pointer);
+    let bounds = |area: Area| [area.x, area.y, area.width, area.height];
+    let points_of = |display: &Display| bounds(display.bounds.scaled(1.0 / display.scale));
+    let here = &displays[index];
+    let main = &displays[layout.main.unwrap_or(index)];
+    Placement {
+        points,
+        at: Some(at),
+        look: Look {
+            theme: menu_theme(
+                app,
+                &Spot::Display(vec![
+                    (bounds(here.bounds), bounds(main.bounds)),
+                    (points_of(here), points_of(main)),
+                ]),
+            ),
+            place: settings.place,
+            anchor: (settings.place == Place::Pointer)
+                .then(|| pointer.map(|pointer| anchor(pointer, at, size)))
+                .flatten(),
+        },
+    }
+}
+
+/// Sends the page the look of the menu about to open, so its first frame wears it.
+pub fn announce<R: Runtime>(app: &AppHandle<R>) {
+    let placement = plan(app);
+    wear(app, placement.look);
+}
+
+pub fn place<R: Runtime>(app: &AppHandle<R>, overlay: &WebviewWindow<R>) {
+    let Placement { points, at, look } = plan(app);
+    wear(app, look);
     let _ = overlay.set_size(LogicalSize::new(points.0, points.1));
-    let (x, y) = position(
-        settings.place,
-        screen,
-        size,
-        layout.pointer_on(index),
-        margin_scale,
-    );
+    let Some((x, y)) = at else {
+        // A layer surface with no anchors is centred on the active display by
+        // the compositor; an ordinary window is centred as best GTK can.
+        if !super::panel::is_layer() {
+            let _ = overlay.center();
+        }
+        return;
+    };
+    let space = space();
     let _ = match space {
         Space::Physical => overlay.set_position(PhysicalPosition::new(x as i32, y as i32)),
         Space::Logical => overlay.set_position(LogicalPosition::new(x, y)),
@@ -506,8 +498,6 @@ pub fn place<R: Runtime>(app: &AppHandle<R>, overlay: &WebviewWindow<R>) {
             true,
         );
     }
-    #[cfg(target_os = "windows")]
-    clip(overlay, settings.style.corner(settings.roundness), zoom);
 }
 
 #[cfg(test)]
@@ -520,12 +510,11 @@ mod tests {
         width: 1920.0,
         height: 1080.0,
     };
-    const MENU: (f64, f64) = (520.0, 360.0);
+    const MENU: (f64, f64) = CANVAS;
 
     #[test]
     fn the_menu_opens_centred_on_the_pointer_s_screen_by_default() {
         let settings = MenuSettings::default();
-        assert_eq!(settings.style, Style::GlassList);
         assert_eq!(settings.place, Place::Center);
         assert_eq!(settings.screen, Screen::Pointer);
         assert_eq!(settings.motion, Motion::Lively);
@@ -539,7 +528,6 @@ mod tests {
         .unwrap()
         .clamped();
         assert_eq!(loaded.place, Place::Bottom);
-        assert_eq!(loaded.style, Style::GlassList);
         assert_eq!(loaded.screen, Screen::Pointer);
         assert_eq!(loaded.see_through, MAX_SEE_THROUGH);
         assert_eq!(loaded.roundness, MAX_ROUNDNESS);
@@ -549,165 +537,18 @@ mod tests {
     #[test]
     fn settings_cross_the_bridge_in_camel_case() {
         let value = serde_json::to_value(MenuSettings {
-            style: Style::KeyGrid,
             place: Place::BottomLeft,
             ..MenuSettings::default()
         })
         .unwrap();
         assert_eq!(
             value,
-            serde_json::json!({ "style": "keyGrid", "place": "bottomLeft", "screen": "pointer", "seeThrough": 30, "roundness": 16, "motion": "lively", "toggleApps": true })
+            serde_json::json!({ "place": "bottomLeft", "screen": "pointer", "seeThrough": 30, "roundness": 16, "motion": "lively", "toggleApps": true })
         );
-        for (style, name) in [
-            (Style::GlassList, "glassList"),
-            (Style::Dock, "dock"),
-            (Style::Ring, "ring"),
-        ] {
-            assert_eq!(
-                serde_json::to_value(style).unwrap(),
-                serde_json::json!(name)
-            );
-        }
         assert!(
             serde_json::from_value::<MenuSettings>(serde_json::json!({ "place": "nowhere" }))
                 .is_err()
         );
-    }
-
-    #[test]
-    fn the_nine_spots_sit_a_margin_from_the_edges() {
-        let at = |place| position(place, SCREEN, MENU, None, 1.0);
-        assert_eq!(at(Place::TopLeft), (24.0, 24.0));
-        assert_eq!(at(Place::Top), (700.0, 24.0));
-        assert_eq!(at(Place::TopRight), (1376.0, 24.0));
-        assert_eq!(at(Place::Left), (24.0, 360.0));
-        assert_eq!(at(Place::Center), (700.0, 360.0));
-        assert_eq!(at(Place::Right), (1376.0, 360.0));
-        assert_eq!(at(Place::BottomLeft), (24.0, 696.0));
-        assert_eq!(at(Place::Bottom), (700.0, 696.0));
-        assert_eq!(at(Place::BottomRight), (1376.0, 696.0));
-    }
-
-    #[test]
-    fn the_margin_follows_the_screen_scale_and_offset() {
-        let second = Area {
-            x: 1920.0,
-            y: -200.0,
-            width: 2880.0,
-            height: 1800.0,
-        };
-        assert_eq!(
-            position(Place::TopRight, second, MENU, None, 2.0),
-            (1920.0 + 2880.0 - 520.0 - 48.0, -200.0 + 48.0)
-        );
-    }
-
-    #[test]
-    fn the_pointer_spot_centres_on_the_pointer_and_stays_on_screen() {
-        assert_eq!(
-            position(Place::Pointer, SCREEN, MENU, Some((1000.0, 500.0)), 1.0),
-            (740.0, 320.0)
-        );
-        assert_eq!(
-            position(Place::Pointer, SCREEN, MENU, Some((1910.0, 5.0)), 1.0),
-            (1400.0, 0.0)
-        );
-        assert_eq!(
-            position(Place::Pointer, SCREEN, MENU, None, 1.0),
-            (700.0, 360.0)
-        );
-    }
-
-    #[test]
-    fn a_menu_larger_than_the_screen_keeps_its_corner_on_it() {
-        let tiny = Area {
-            x: 10.0,
-            y: 10.0,
-            width: 300.0,
-            height: 200.0,
-        };
-        assert_eq!(
-            position(Place::BottomRight, tiny, MENU, None, 1.0),
-            (10.0, 10.0)
-        );
-    }
-
-    #[test]
-    fn each_style_has_its_own_window_size() {
-        let at = |style| style_size(Space::Logical, style, 1.0, 2.0, SCREEN);
-        assert_eq!(at(Style::GlassList), (520.0, 360.0));
-        assert_eq!(at(Style::KeyGrid), (626.0, 346.0));
-        assert_eq!(at(Style::Dock), (760.0, 84.0));
-        assert_eq!(at(Style::Ring), (340.0, 340.0));
-        assert_eq!(
-            style_size(Space::Physical, Style::Ring, 1.0, 1.5, SCREEN),
-            (510.0, 510.0)
-        );
-    }
-
-    #[test]
-    fn the_text_size_grows_the_window_before_it_is_fitted_to_the_screen() {
-        assert_eq!(overlay_size(Style::Ring, 2.0), (680.0, 680.0));
-        assert_eq!(overlay_size(Style::Dock, 0.0), Style::Dock.size());
-        assert_eq!(
-            style_size(Space::Logical, Style::GlassList, 1.1, 2.0, SCREEN),
-            (572.0, 396.0)
-        );
-        assert_eq!(
-            style_size(Space::Physical, Style::Ring, 1.3, 1.5, SCREEN),
-            (663.0, 663.0)
-        );
-        let narrow = Area {
-            x: 0.0,
-            y: 0.0,
-            width: 900.0,
-            height: 300.0,
-        };
-        assert_eq!(
-            style_size(Space::Logical, Style::Dock, 1.3, 1.0, narrow),
-            (900.0, 109.0)
-        );
-    }
-
-    #[test]
-    fn a_style_wider_than_the_screen_shrinks_to_fit_it() {
-        let narrow = Area {
-            x: 0.0,
-            y: 0.0,
-            width: 600.0,
-            height: 300.0,
-        };
-        let size = style_size(Space::Logical, Style::Dock, 1.0, 1.0, narrow);
-        assert_eq!(size, (600.0, 84.0));
-        assert_eq!(
-            position(Place::BottomRight, narrow, size, None, 1.0),
-            (0.0, 192.0)
-        );
-        assert_eq!(
-            style_size(Space::Logical, Style::KeyGrid, 1.0, 1.0, narrow),
-            (600.0, 300.0)
-        );
-    }
-
-    #[test]
-    fn a_style_s_window_keeps_to_its_spot() {
-        let dock = style_size(Space::Logical, Style::Dock, 1.0, 1.0, SCREEN);
-        assert_eq!(
-            position(Place::Bottom, SCREEN, dock, None, 1.0),
-            (580.0, 972.0)
-        );
-        let ring = style_size(Space::Logical, Style::Ring, 1.0, 1.0, SCREEN);
-        assert_eq!(
-            position(Place::Pointer, SCREEN, ring, Some((10.0, 10.0)), 1.0),
-            (0.0, 0.0)
-        );
-    }
-
-    #[test]
-    fn the_ring_s_glass_is_a_circle() {
-        assert_eq!(f64::from(Style::Ring.corner(8)), Style::Ring.size().0 / 2.0);
-        assert_eq!(Style::GlassList.corner(8), 8);
-        assert_eq!(Style::Dock.corner(0), 0);
     }
 
     #[test]
@@ -740,6 +581,74 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_style_is_ignored_and_dropped_while_the_rest_is_kept() {
+        for style in ["glassList", "keyGrid", "dock", "ring"] {
+            let loaded: MenuSettings = serde_json::from_value(serde_json::json!({
+                "style": style, "place": "topLeft", "screen": "main", "seeThrough": 55, "roundness": 4, "motion": "calm", "toggleApps": false
+            }))
+            .unwrap();
+            assert_eq!(
+                serde_json::to_value(loaded).unwrap(),
+                serde_json::json!({ "place": "topLeft", "screen": "main", "seeThrough": 55, "roundness": 4, "motion": "calm", "toggleApps": false })
+            );
+        }
+    }
+
+    #[test]
+    fn the_nine_spots_reach_the_edges_because_the_panel_keeps_its_own_margin() {
+        let at = |place| position(place, SCREEN, MENU, None);
+        assert_eq!(at(Place::TopLeft), (0.0, 0.0));
+        assert_eq!(at(Place::Top), (748.0, 0.0));
+        assert_eq!(at(Place::TopRight), (1496.0, 0.0));
+        assert_eq!(at(Place::Left), (0.0, 300.0));
+        assert_eq!(at(Place::Center), (748.0, 300.0));
+        assert_eq!(at(Place::Right), (1496.0, 300.0));
+        assert_eq!(at(Place::BottomLeft), (0.0, 600.0));
+        assert_eq!(at(Place::Bottom), (748.0, 600.0));
+        assert_eq!(at(Place::BottomRight), (1496.0, 600.0));
+    }
+
+    #[test]
+    fn the_pointer_spot_stays_on_screen_and_says_where_the_pointer_is() {
+        let at = |pointer| position(Place::Pointer, SCREEN, MENU, Some(pointer));
+        assert_eq!(at((1000.0, 500.0)), (788.0, 260.0));
+        assert_eq!(
+            anchor((1000.0, 500.0), at((1000.0, 500.0)), MENU),
+            (0.5, 0.5)
+        );
+        assert_eq!(at((1910.0, 5.0)), (1496.0, 0.0));
+        assert_eq!(
+            anchor((1910.0, 5.0), at((1910.0, 5.0)), MENU),
+            (0.976, 0.01)
+        );
+        assert_eq!(position(Place::Pointer, SCREEN, MENU, None), (748.0, 300.0));
+    }
+
+    #[test]
+    fn the_window_follows_the_text_size_and_scale_and_fits_the_screen() {
+        assert_eq!(overlay_size(2.0), (848.0, 960.0));
+        assert_eq!(overlay_size(0.0), CANVAS);
+        assert_eq!(
+            fitted_size(Space::Logical, 1.1, 2.0, SCREEN),
+            (466.0, 528.0)
+        );
+        assert_eq!(
+            fitted_size(Space::Physical, 1.0, 1.5, SCREEN),
+            (636.0, 720.0)
+        );
+        let tiny = Area {
+            x: 10.0,
+            y: 10.0,
+            width: 300.0,
+            height: 200.0,
+        };
+        let size = fitted_size(Space::Logical, 1.0, 1.0, tiny);
+        assert_eq!(size, (300.0, 200.0));
+        assert_eq!(position(Place::BottomRight, tiny, size, None), (10.0, 10.0));
+        assert_eq!(position(Place::BottomRight, tiny, MENU, None), (10.0, 10.0));
+    }
+
+    #[test]
     fn a_pointer_over_the_menu_bar_or_dock_opens_the_menu_beside_it() {
         let mac = Display {
             area: Area {
@@ -757,24 +666,15 @@ mod tests {
             scale: 2.0,
             main: true,
         };
-        let menu_bar = layout(Space::Logical, Some((2000.0, 60.0)), &[mac]);
-        assert_eq!(menu_bar.under_pointer, Some(0));
-        let (area, scale) = menu_bar.screens[0];
-        assert_eq!(
-            position(Place::Pointer, area, MENU, menu_bar.pointer_on(0), scale),
-            (740.0, 38.0)
-        );
-        let corner = layout(Space::Logical, Some((20.0, 20.0)), &[mac]);
-        assert_eq!(
-            position(Place::Pointer, area, MENU, corner.pointer_on(0), scale),
-            (0.0, 38.0)
-        );
-        let dock = layout(Space::Logical, Some((2000.0, 2620.0)), &[mac]);
-        assert_eq!(dock.under_pointer, Some(0));
-        assert_eq!(
-            position(Place::Pointer, area, MENU, dock.pointer_on(0), scale),
-            (740.0, 38.0 + 1231.0 - 360.0)
-        );
+        let at = |pointer| {
+            let placed = layout(Space::Logical, Some(pointer), &[mac]);
+            assert_eq!(placed.under_pointer, Some(0));
+            let (area, _) = placed.screens[0];
+            position(Place::Pointer, area, MENU, placed.pointer_on(0))
+        };
+        assert_eq!(at((2000.0, 60.0)), (788.0, 38.0));
+        assert_eq!(at((20.0, 20.0)), (0.0, 38.0));
+        assert_eq!(at((2000.0, 2620.0)), (788.0, 38.0 + 1231.0 - 480.0));
         let nowhere = layout(Space::Logical, Some((-500.0, 0.0)), &[mac]);
         assert_eq!(nowhere.pointer_on(0), None);
     }
@@ -789,74 +689,36 @@ mod tests {
         assert_eq!(on_laptop.pointer, Some((1000.0, 500.0)));
         assert_eq!(on_laptop.under_pointer, Some(0));
         assert_eq!(on_laptop.main, Some(0));
-        assert_eq!(
-            on_laptop.screens[0].0,
-            Area {
-                x: 0.0,
-                y: 0.0,
-                width: 1512.0,
-                height: 982.0
-            }
-        );
+        let (area, _) = on_laptop.screens[0];
+        assert_eq!((area.width, area.height), (1512.0, 982.0));
+        assert_eq!(position(Place::TopRight, area, MENU, None), (1088.0, 0.0));
         let on_external = layout(Space::Logical, Some((4000.0, 400.0)), &displays);
         assert_eq!(on_external.under_pointer, Some(1));
-        let (area, scale) = on_external.screens[1];
+        let (area, _) = on_external.screens[1];
         assert_eq!(
-            position(Place::Pointer, area, MENU, on_external.pointer_on(1), scale),
-            (1740.0, 20.0)
-        );
-        let (area, scale) = on_laptop.screens[0];
-        assert_eq!(
-            position(Place::TopRight, area, MENU, None, scale),
-            (968.0, 24.0)
+            position(Place::Pointer, area, MENU, on_external.pointer_on(1)),
+            (1788.0, 0.0)
         );
     }
 
     #[test]
-    fn windows_screens_stay_in_physical_pixels() {
-        let displays = [
-            display(0.0, 0.0, 3840.0, 2100.0, 1.5, true),
-            display(3840.0, 0.0, 1920.0, 1040.0, 1.0, false),
-        ];
-        let placed = layout(Space::Physical, Some((4000.0, 500.0)), &displays);
-        assert_eq!(placed.pointer, Some((4000.0, 500.0)));
-        assert_eq!(placed.under_pointer, Some(1));
-        assert_eq!(placed.screens[0].1, 1.5);
-        assert_eq!(
-            position(Place::TopLeft, placed.screens[0].0, MENU, None, 1.5),
-            (36.0, 36.0)
-        );
-        let lost = layout(Space::Physical, Some((-50.0, -50.0)), &displays);
-        assert_eq!(lost.under_pointer, None);
-        assert_eq!(layout(Space::Logical, None, &[]).main, None);
-    }
-
-    #[test]
-    fn a_windows_menu_is_sized_for_the_screen_it_moves_to() {
+    fn a_windows_menu_is_sized_in_the_pixels_of_the_screen_it_opens_on() {
         let displays = [
             display(0.0, 0.0, 1920.0, 1040.0, 1.0, true),
             display(1920.0, 0.0, 3840.0, 2080.0, 2.0, false),
         ];
         let placed = layout(Space::Physical, Some((3000.0, 500.0)), &displays);
+        assert_eq!(placed.pointer, Some((3000.0, 500.0)));
         assert_eq!(placed.under_pointer, Some(1));
         let (area, scale) = placed.screens[1];
-        let size = window_size(Space::Physical, MENU, 1.0, scale);
-        assert_eq!(size, (1040.0, 720.0));
+        let size = fitted_size(Space::Physical, 1.0, scale, area);
+        assert_eq!(size, (848.0, 960.0));
         assert_eq!(
-            position(Place::BottomRight, area, size, None, scale),
-            (1920.0 + 3840.0 - 1040.0 - 48.0, 2080.0 - 720.0 - 48.0)
+            position(Place::BottomRight, area, size, None),
+            (1920.0 + 3840.0 - 848.0, 2080.0 - 960.0)
         );
-        assert_eq!(
-            window_size(Space::Physical, (1040.0, 720.0), 2.0, 1.0),
-            MENU
-        );
-        assert_eq!(window_size(Space::Logical, (1040.0, 720.0), 2.0, 1.0), MENU);
-    }
-
-    #[test]
-    fn corners_scale_with_the_screen() {
-        assert_eq!(corner_diameter(16, 1.0), 32);
-        assert_eq!(corner_diameter(16, 1.5), 48);
-        assert_eq!(corner_diameter(0, 2.0), 0);
+        let lost = layout(Space::Physical, Some((-50.0, -50.0)), &displays);
+        assert_eq!(lost.under_pointer, None);
+        assert_eq!(layout(Space::Logical, None, &[]).main, None);
     }
 }

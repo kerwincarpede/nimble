@@ -174,8 +174,8 @@ describe("benchProgress", () => {
     expect(dwellMs(clean, true)).toBe(REDUCED_SUCCESS_DWELL_MS);
     expect(dwellMs(bad, false)).toBe(ERROR_DWELL_MS);
     expect(dwellMs(bad, true)).toBe(REDUCED_ERROR_DWELL_MS);
-    expect(foldOutMs(1.5)).toBe(360);
-    expect(foldOutMs(2)).toBe(480);
-    expect(foldOutMs(0.2)).toBe(48);
+    expect(foldOutMs("monolith", false)).toBe(308);
+    expect(foldOutMs("overdrive", false)).toBe(220);
+    expect(foldOutMs("overdrive", true)).toBe(90);
   });
 });

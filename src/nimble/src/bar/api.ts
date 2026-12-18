@@ -205,6 +205,14 @@ export function barPanelPin(): Promise<void> {
 
 export const BAR_STATE_EVENT = "bar://state-changed";
 
+/** A Bench whose key was just pressed, or null when its run could not start. */
+export interface CaughtBench extends Pick<BenchProgress, "profileId" | "color" | "glyph"> {
+  /** When the key was pressed, as `Date.now()`. */
+  at: number;
+}
+
+export const BAR_BENCH_CAUGHT_EVENT = "bar://bench-caught";
+
 export function barBenchExpand(expanded: boolean): Promise<void> {
   return invoke("bar_bench_expand", { expanded });
 }
