@@ -13,7 +13,7 @@ function state(layout: BarLayout = "capsules"): BarState {
     frontApp: null,
     panel: null,
     display: { id: "local", notchWidth: 180, notchHeight: 32, notchOffset: 0, layout, shape: barShape(layout), narrow: false, widgets: [] },
-    workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", focused: true, showing: true, windows: 3 }] },
+    workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", showing: true, windows: 3 }] },
   };
 }
 

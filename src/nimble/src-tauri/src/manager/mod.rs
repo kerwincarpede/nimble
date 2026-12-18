@@ -938,9 +938,6 @@ impl Manager {
                     .then(|| tiler.workspace_zone_name(screens, config, &row.name)),
                 layout_override: tiler.has_workspace_mode(&row.name),
                 chord: keys.get(&row.name).map(|chord| (*chord).clone()),
-                tiles: screen.map_or_else(Vec::new, |screen| {
-                    tiler.overview_tiles(&row.name, screen, config)
-                }),
                 name: row.name,
                 showing: row.showing,
                 windows: row.windows,
@@ -5468,16 +5465,10 @@ mod tests {
         assert_eq!(code.chord.as_deref(), Some("Alt+2"));
         assert!(code.showing);
         assert_eq!(code.windows, 1);
-        assert_eq!(code.tiles.len(), 1);
-        assert_eq!(
-            (code.tiles[0].id, code.tiles[0].app.as_str()),
-            (1, "Editor")
-        );
         assert_eq!(empty.name, "Empty");
         assert!(!empty.showing);
         assert!(empty.chord.is_none());
         assert_eq!(empty.windows, 0);
-        assert!(empty.tiles.is_empty());
         assert_eq!(internal.workspaces[0].name, "Mail");
 
         manager.update(|state| {
@@ -5491,12 +5482,7 @@ mod tests {
         assert!(unassigned.id.is_none());
         assert_eq!(unassigned.name, "Unassigned");
         assert_eq!(unassigned.workspaces.len(), 3);
-        assert!(
-            unassigned
-                .workspaces
-                .iter()
-                .all(|row| row.tiles.is_empty() && !row.showing)
-        );
+        assert!(unassigned.workspaces.iter().all(|row| !row.showing));
     }
 
     #[test]

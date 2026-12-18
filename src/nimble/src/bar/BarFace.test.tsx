@@ -36,7 +36,7 @@ function ownerState(): BarState {
     workspaces: {
       managing: true,
       rows: ["Code", "Design", "Plan", "Chat"].map((name, index) => ({
-        name, displayId: "local", focused: index === 0, showing: index === 0, windows: 2,
+        name, displayId: "local", showing: index === 0, windows: 2,
       })),
     },
   };

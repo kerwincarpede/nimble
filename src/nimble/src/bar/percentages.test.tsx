@@ -42,7 +42,7 @@ function barState(look: Partial<StoredPreset>, side: BarShape["side"], narrow: b
       widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
       preset: { ...storedPreset(DEFAULT_PRESET), ...look },
     },
-    workspaces: { managing: true, rows: [{ name: "1", displayId: "local", focused: true, showing: true, windows: 1 }] },
+    workspaces: { managing: true, rows: [{ name: "1", displayId: "local", showing: true, windows: 1 }] },
   };
 }
 

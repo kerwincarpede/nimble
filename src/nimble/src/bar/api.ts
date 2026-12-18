@@ -54,7 +54,6 @@ export interface BarWindowSides {
 export interface BarWorkspace {
   name: string;
   displayId: string | null;
-  focused: boolean;
   showing: boolean;
   windows: number;
   position?: number;
@@ -69,7 +68,7 @@ export interface BarFrontApp {
   pid: number;
   name: string;
   bundleId: string | null;
-  icon: string | null;
+  icon?: string | null;
 }
 
 export type BenchState = "running" | "cancelling" | "finished" | "cancelled";
@@ -139,19 +138,9 @@ export interface BarOverviewWorkspace {
   showing: boolean;
   windows: number;
   chord: string | null;
-  tiles: BarOverviewTile[];
   layout?: WorkspaceLayout;
   zoneLayoutName?: string | null;
   layoutOverride?: boolean;
-}
-
-export interface BarOverviewTile {
-  id: number;
-  app: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 }
 
 export function barSetWorkspaceLayout(workspace: string, layout: WorkspaceLayout | null): Promise<void> {

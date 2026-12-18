@@ -22,7 +22,7 @@ const state = (layout: BarLayout, narrow = false): BarState => ({
   frontApp: null,
   panel: null,
   revision: 1,
-  workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", focused: true, showing: true, windows: 1 }] },
+  workspaces: { managing: true, rows: [{ name: "Code", displayId: "local", showing: true, windows: 1 }] },
 });
 
 const audioSample = (revision: number, changes: Partial<DeviceAudio>): DeviceReading => ({
@@ -446,7 +446,7 @@ it("keeps Device entry points in the compact group with a crowded notched bar", 
   const initial = state("capsules", true);
   initial.display.preset = { ...storedPreset(DEFAULT_PRESET), skin: "monolith" };
   mockCommands({
-    bar_state: () => ({ ...initial, workspaces: { managing: true, rows: Array.from({ length: 12 }, (_, i) => ({ name: `Workspace with a long name ${i}`, displayId: "local", showing: i === 11, focused: i === 11, windows: 1 })) } }),
+    bar_state: () => ({ ...initial, workspaces: { managing: true, rows: Array.from({ length: 12 }, (_, i) => ({ name: `Workspace with a long name ${i}`, displayId: "local", showing: i === 11, windows: 1 })) } }),
     device_reading: () => ({ ...reading, clock: { ...reading.clock, time: "10:42 AM" }, displayAwake: { sinceMs: minuteMs, stopChord: null } }),
   });
   render(<BarWindow />);

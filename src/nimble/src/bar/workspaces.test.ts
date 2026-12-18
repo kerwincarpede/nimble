@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { sameSlot, workspaceSlots } from "./workspaces";
 
 const row = (name: string, displayId: string, position: number) =>
-  ({ name, displayId, focused: false, showing: false, windows: 1, position });
+  ({ name, displayId, showing: false, windows: 1, position });
 
 it("labels named Workspaces by their configured position across displays", () => {
   const external = [row("Web", "external", 3), row("Chat", "external", 4)];

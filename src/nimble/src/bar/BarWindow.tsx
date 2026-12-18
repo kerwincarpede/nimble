@@ -4,7 +4,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { HostContext, type Host } from "../app/platform";
 import { BarFace, type BarFaceActions } from "./BarFace";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarPanelId, type BarState } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarFrontApp, type BarPanelId, type BarState } from "./api";
 import { useBenchNotch } from "./bench/useBenchNotch";
 import { useLayoutNotice } from "./notice/useLayoutNotice";
 import { stopDisplayAwake } from "./device/api";
@@ -107,14 +107,30 @@ const BarReadings = memo(function BarReadings({ platform, device, system, ai, ne
   );
 });
 
+function sameApp(one: BarFrontApp, other: BarFrontApp) {
+  return one.pid === other.pid && one.name === other.name && one.bundleId === other.bundleId;
+}
+
+function withKnownIcon(known: BarFrontApp | null, app: BarFrontApp | null): BarFrontApp | null {
+  if (!app || app.icon !== undefined || !known || known.icon === undefined || !sameApp(known, app)) return app;
+  return { ...app, icon: known.icon };
+}
+
 function settled(current: BarState | null, snapshot: BarState): BarState {
   if (!current) return snapshot;
   return {
     ...snapshot,
     display: keepUnchanged(current.display, snapshot.display),
     workspaces: keepUnchanged(current.workspaces, snapshot.workspaces),
-    frontApp: keepUnchanged(current.frontApp, snapshot.frontApp),
+    frontApp: keepUnchanged(current.frontApp, withKnownIcon(current.frontApp, snapshot.frontApp)),
   };
+}
+
+function advanced(current: BarState | null, snapshot: BarState): BarState {
+  if (!current || snapshot.revision > current.revision) return settled(current, snapshot);
+  if (snapshot.revision < current.revision) return current;
+  const frontApp = withKnownIcon(snapshot.frontApp, current.frontApp);
+  return frontApp === current.frontApp ? current : { ...current, frontApp };
 }
 
 interface BarActions {
@@ -477,7 +493,7 @@ function Bar() {
     const update = (snapshot: BarState) => {
       if (!disposed) {
         setParked(false);
-        setState((current) => !current || snapshot.revision > current.revision ? settled(current, snapshot) : current);
+        setState((current) => advanced(current, snapshot));
       }
     };
     const subscription = getCurrentWindow().listen<BarState>(BAR_STATE_EVENT, ({ payload }) => update(payload));
@@ -525,7 +541,18 @@ function Bar() {
     };
   }, []);
 
-  useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null, state?.display.preset?.skin);
+  const iconOwedAt = !parked && state?.frontApp && state.frontApp.icon === undefined ? state.revision : null;
+  useEffect(() => {
+    if (iconOwedAt === null) return;
+    let disposed = false;
+    void barState().then((snapshot) => {
+      if (!disposed) setState((current) => current && advanced(current, snapshot));
+    }).catch(() => {});
+    return () => { disposed = true; };
+  }, [iconOwedAt]);
+
+  useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null, state?.display.preset?.skin,
+    (state?.platform ?? "macos") === "macos");
   useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep, glideAxis, active.effects,
     themeOf(state?.display.preset?.skin)?.workspaceMarker ?? null);
   const partsShape = state && !parked ? partsKey(state.display.shape) : null;

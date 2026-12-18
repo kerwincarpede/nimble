@@ -132,10 +132,10 @@ export function animating(root: HTMLElement, selector?: string): boolean {
     });
 }
 
-export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sleeve: string, layoutKey: unknown, skin?: string) {
+export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sleeve: string, layoutKey: unknown, skin?: string, enabled = true) {
   useEffect(() => {
     const element = root.current;
-    if (!element) return;
+    if (!enabled || !element) return;
     if (theme !== "glass" && sleeve === "black") return;
     const selector = glassSelector(theme, sleeve, skin);
     let last: GlassRect[] = [];
@@ -205,5 +205,5 @@ export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sle
       window.removeEventListener("resize", schedule);
       if (last.length > 0) void barGlassUpdate([]).catch(() => {});
     };
-  }, [root, theme, sleeve, layoutKey, skin]);
+  }, [root, theme, sleeve, layoutKey, skin, enabled]);
 }

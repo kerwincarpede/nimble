@@ -292,6 +292,7 @@ fn shows_workspaces(widgets: &[settings::WidgetSetting]) -> bool {
 pub(crate) struct Workspace {
     pub name: String,
     pub display_id: Option<String>,
+    #[serde(skip)]
     pub focused: bool,
     pub showing: bool,
     pub windows: usize,
@@ -332,6 +333,38 @@ pub(crate) fn rows_for_display(
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn drawn_rows<'a>(
+    rows: &'a [Workspace],
+    id: &'a str,
+    primary: bool,
+) -> impl Iterator<Item = (usize, &'a str, Option<&'a str>, bool, usize)> {
+    rows.iter()
+        .enumerate()
+        .filter(move |(_, row)| row.belongs_to(id, primary))
+        .map(|(index, row)| {
+            let Workspace {
+                name,
+                display_id,
+                focused: _,
+                showing,
+                windows,
+            } = row;
+            (
+                index,
+                name.as_str(),
+                display_id.as_deref(),
+                *showing,
+                *windows,
+            )
+        })
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn draws_the_same_rows(before: &[Workspace], after: &[Workspace], id: &str, primary: bool) -> bool {
+    drawn_rows(before, id, primary).eq(drawn_rows(after, id, primary))
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DisplayWorkspaces {
@@ -355,7 +388,7 @@ pub(crate) struct Snapshot {
     platform: crate::runtime::action::Platform,
     display: Display,
     workspaces: DisplayWorkspaces,
-    front_app: Option<front_app::FrontApp>,
+    front_app: Option<front_app::ShownFrontApp>,
     panel: Option<panels::OpenPanel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bench: Option<bench::BenchProgress>,
@@ -722,5 +755,57 @@ mod tests {
         let json = serde_json::to_value(&rows_for_display(&rows, "external", false)[0]).unwrap();
         assert_eq!(json["name"], "Web");
         assert_eq!(json["position"], 3);
+    }
+
+    #[test]
+    fn the_page_is_not_told_which_workspace_has_the_keyboard() {
+        let mut rows = vec![row("Mail", Some("built-in")), row("Web", Some("external"))];
+        rows[0].focused = true;
+        let json = serde_json::to_value(rows_for_display(&rows, "built-in", true)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!([{
+                "name": "Mail",
+                "displayId": "built-in",
+                "showing": false,
+                "windows": 0,
+                "position": 1,
+            }])
+        );
+    }
+
+    #[test]
+    fn a_display_s_rows_draw_the_same_until_something_the_bar_shows_changes() {
+        use super::draws_the_same_rows;
+        let before = vec![row("Mail", Some("built-in")), row("Web", Some("external"))];
+        let same = |after: &[Workspace], id: &str| draws_the_same_rows(&before, after, id, false);
+
+        let mut focused = before.clone();
+        focused[0].focused = true;
+        assert!(same(&focused, "built-in"));
+        assert!(same(&focused, "external"));
+
+        let mut showing = before.clone();
+        showing[0].showing = true;
+        assert!(!same(&showing, "built-in"));
+        assert!(same(&showing, "external"));
+
+        let mut filled = before.clone();
+        filled[1].windows = 2;
+        assert!(same(&filled, "built-in"));
+        assert!(!same(&filled, "external"));
+
+        let mut renamed = before.clone();
+        renamed[1].name = "Browser".into();
+        assert!(!same(&renamed, "external"));
+
+        let mut moved = before.clone();
+        moved[0].display_id = Some("external".into());
+        assert!(!same(&moved, "built-in"));
+        assert!(!same(&moved, "external"));
+
+        let mut shifted = before.clone();
+        shifted.insert(0, row("Chat", Some("built-in")));
+        assert!(!same(&shifted, "external"));
     }
 }

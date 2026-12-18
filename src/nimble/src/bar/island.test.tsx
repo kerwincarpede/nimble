@@ -41,11 +41,11 @@ function halo(side: BarShape["side"] = "top", notch = 0, length: BarShape["lengt
       widgets: ["frontApp", "workspaces", ...end].map((id) => ({ id, enabled: true })),
       preset: { ...storedPreset({ ...DEFAULT_PRESET, cur: "pill", curFill: "accent", effects: "morph" }), skin: "halo" },
     },
-    workspaces: { managing: true, rows: [{ name: "1", displayId: "local", focused: true, showing: true, windows: 2 }, { name: "2", displayId: "local", focused: false, showing: false, windows: 0 }] },
+    workspaces: { managing: true, rows: [{ name: "1", displayId: "local", showing: true, windows: 2 }, { name: "2", displayId: "local", showing: false, windows: 0 }] },
   };
 }
 
-const overview = { displays: [{ id: "local", name: "This display", workspaces: [{ name: "1", showing: true, windows: 2, chord: null, tiles: [] }, { name: "2", showing: false, windows: 0, chord: null, tiles: [] }] }] };
+const overview = { displays: [{ id: "local", name: "This display", workspaces: [{ name: "1", showing: true, windows: 2, chord: null }, { name: "2", showing: false, windows: 0, chord: null }] }] };
 const panel = (id: BarPanelId, session = 2): BarPanel => ({ id, session, width: 380, height: 540, inset: 24, lastStart: 1100, overview: id === "overview" ? overview : null });
 
 function mockHalo(state: BarState) {

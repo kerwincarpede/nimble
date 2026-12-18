@@ -12,7 +12,7 @@ export function sampleBarState(display: BarDisplay): BarState {
     workspaces: {
       managing: true,
       rows: NAMES.map((name, index) => ({
-        name, displayId: display.id, focused: index === 0, showing: index === 0, windows: index < 3 ? 2 : 0,
+        name, displayId: display.id, showing: index === 0, windows: index < 3 ? 2 : 0,
       })),
     },
   };

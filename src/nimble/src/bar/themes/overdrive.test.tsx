@@ -40,7 +40,7 @@ function overdrive({ side = "top", notch = 0, percentages = true }: { side?: Bar
     workspaces: {
       managing: true,
       rows: Array.from({ length: 5 }, (_, index) => ({
-        name: String(index + 1), displayId: "local", focused: index === 1, showing: index === 1, windows: index < 3 ? 2 : 0,
+        name: String(index + 1), displayId: "local", showing: index === 1, windows: index < 3 ? 2 : 0,
       })),
     },
   };
