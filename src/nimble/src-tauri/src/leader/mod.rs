@@ -523,6 +523,29 @@ impl Exit {
         self.decide(!self.shown(app))
     }
 
+    async fn left<R: Runtime>(&self, app: &AppHandle<R>) {
+        let remaining = self.remaining();
+        if remaining.is_zero() {
+            return;
+        }
+        let (exit, app) = (self.clone(), app.clone());
+        let _ = runtime::blocking(move || {
+            std::thread::sleep(remaining);
+            let overlay = app.get_webview_window(OVERLAY);
+            wait_for(
+                || {
+                    !exit.shown(&app)
+                        || !overlay
+                            .as_ref()
+                            .is_some_and(|overlay| overlay.is_visible().unwrap_or(false))
+                },
+                CLOSE_LIMIT,
+                Duration::from_millis(5),
+            );
+        })
+        .await;
+    }
+
     fn hide_when_played<R: Runtime>(self, app: &AppHandle<R>) {
         let app = app.clone();
         std::thread::spawn(move || {
@@ -1705,6 +1728,7 @@ pub async fn leader_request(app: AppHandle, request: LeaderRequest) -> Result<Va
                 if exit.replaced(&app).await {
                     show_error(&app, error);
                 }
+                exit.left(&app).await;
             }
             result
         }
@@ -2254,6 +2278,14 @@ mod tests {
         assert!(!claimed.decide(false));
         shows_another();
         assert!(!tauri::async_runtime::block_on(claimed.replaced(app)));
+
+        let closing = Exit::starting(app, 60);
+        let started = Instant::now();
+        tauri::async_runtime::block_on(closing.left(app));
+        assert!(started.elapsed() >= Duration::from_millis(60));
+        let started = Instant::now();
+        tauri::async_runtime::block_on(closing.left(app));
+        assert!(started.elapsed() < Duration::from_millis(60));
     }
 
     #[test]
