@@ -72,6 +72,12 @@ jobs:
           CARGO_PROFILE_BENCH_LTO: 'false'
           CARGO_PROFILE_BENCH_CODEGEN_UNITS: '16'
         run: |
+          # Nimble's own crate builds as one unit, as a release does. Split
+          # into 16, a change anywhere in the crate moves the units' borders
+          # and the inlining with them: "Tile 200 windows" read 20% slower
+          # after commits that never touched tiling (#438).
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.bench.package.nimble]\ncodegen-units = 1\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
           python3 .github/scripts/compare_benchmarks.py \
             --base "$RUNNER_TEMP/stable" --head "$GITHUB_WORKSPACE" \
             --output "$RUNNER_TEMP/performance"
