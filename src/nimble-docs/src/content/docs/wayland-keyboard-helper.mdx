@@ -1,49 +1,51 @@
 ---
 title: Wayland keyboard helper
-description: Use Tap, Hold and Hyper leaders on Wayland, what the helper can read, and how to remove it.
+description: Use Tap and Hold leaders and the Hyper key on Wayland, what the helper can read, and how to remove it.
 ---
 
-<p class="lead">Wayland doesn't let apps watch keys they don't own. The keyboard helper is an optional system service that makes Tap, Hold, single-key leaders and Hyper work on Wayland.</p>
+<p class="lead">Wayland doesn't let apps watch keys they don't own. The keyboard helper is an optional system service that makes Tap and Hold leaders and the Hyper key work on Wayland.</p>
 
-Shortcut leaders keep working through your desktop's shortcuts portal whether the helper is on or off.
+With it, you can tap or hold the same keys as on X11, and `Caps Lock` when it's your [Hyper key](/nimble/hyper-key/). Shortcut leaders and the Hyper key's own shortcuts still go through your desktop's shortcuts portal, whether the helper is on or off.
 
 ## What it can read
 
 The helper reads **every key you type on every keyboard** connected to the computer. Keyboards belong to the whole computer, so while it runs this includes the lock screen, other people's sessions and text consoles.
 
 - It tells Nimble only which leader you used. It never sends Nimble the keys you type.
+- Every key it doesn't need goes on to your desktop through a virtual copy of your keyboard, with the same name and IDs, so your layout, key repeat and lock lights keep working. Keys you type just after a leader go to the menu, or are dropped after a second.
 - It keeps no keys, writes no files besides its socket and logs no keys.
 - It has no network access.
-- It answers only Nimble, run by the person using the screen.
-- It gives the keyboard back within a second when Nimble quits or stops responding, when someone else's session becomes active, or when the helper itself stops.
+- It answers only `/usr/bin/nimble`, run by the person using the screen.
 
-Every key it doesn't need passes through a virtual copy of your keyboard with the same name and IDs, so your layout, key repeat and lock lights keep working.
+It takes the keyboard only while Nimble is connected and has a Tap or Hold leader or a Hyper key, and waits until no key is down. It gives the keyboard back within a second when Nimble quits or stops responding, when someone else's session becomes active, when the screen locks, while you record a key in Nimble, or when the helper itself stops.
 
 ## Turn it on
 
 1. Install Nimble from the deb or rpm package. Both include the helper, but leave it off.
-2. Open **Settings → Permissions** and choose **Turn on…** next to **Keyboard helper**.
+2. Open **Settings → Permissions** and choose **Turn on…** next to **Keyboard helper**. The row shows only in a Wayland session.
 3. Enter your password when your system asks.
 
-The helper needs systemd. On a system without it, Nimble says the helper isn't available.
+The row then says **On**. The helper needs systemd: without it, or without the package, the row says **Not available** and why. Until the helper is on, Leader Cuts offers only **Shortcut** on Wayland.
+
+The helper and Nimble must be the same version. After you update Nimble, quit it and open it again if it says the helper is from another version.
 
 ## Turn it off
 
 - **Remove** in **Settings → Permissions** turns the service off and stops it from starting again.
-- Hold **both Shift keys and Escape** at any time to give the keyboard back at once. The helper stays off until you turn it on again or restart the computer.
+- While the helper has the keyboard, hold **both Shift keys and Escape** to give it back at once. The helper stays off until you turn it on again or restart the computer.
 - From a terminal: `sudo systemctl disable --now nimble-keyd.service`
 
 Uninstalling the Nimble package removes the helper.
 
 ## Tips
 
-Choosing a cut while a Tap leader is still held isn't supported. Release the leader first, or use a Hold leader.
+Skipping the menu by holding the leader and pressing a cut's key isn't available on Wayland. With a Tap leader, another key pressed while you hold it types as usual. With a Hold leader, keys you press once the menu opens go to the menu.
 
 ## AppImage
 
 The AppImage doesn't install the helper. To use it with the AppImage:
 
-1. Extract the AppImage to a fixed place: `./Nimble.AppImage --appimage-extract`, then `sudo mv squashfs-root /opt/nimble`.
+1. Extract the AppImage to a fixed place, not a link: `./Nimble.AppImage --appimage-extract`, then `sudo mv squashfs-root /opt/nimble`.
 2. Install the helper: `sudo install -m 755 /opt/nimble/usr/bin/nimble-keyd /usr/bin/nimble-keyd`.
 3. Get `nimble-keyd.service` and `com.kerwincarpede.nimble.keyd.policy` from the `src/nimble/src-tauri/linux/` folder of the release's source, then copy them to `/usr/lib/systemd/system/` and `/usr/share/polkit-1/actions/`.
 4. Let the extracted Nimble connect: run `sudo systemctl edit nimble-keyd.service` and add:
@@ -54,5 +56,7 @@ The AppImage doesn't install the helper. To use it with the AppImage:
    ```
 
 5. Start Nimble from `/opt/nimble/AppRun` and turn the helper on in **Settings → Permissions**.
+
+Each time you update the AppImage, extract it again and repeat step 2, so the helper matches Nimble.
 
 To remove it, run `sudo systemctl disable --now nimble-keyd.service`, then delete the files you copied.

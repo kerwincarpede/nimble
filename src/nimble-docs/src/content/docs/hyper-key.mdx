@@ -13,9 +13,10 @@ import Walkthrough from '../../components/Walkthrough.astro';
 ## Set it up
 
 1. Open **Leader Cuts** and choose **Configure Hyper key**.
-2. Choose `Caps Lock` or one of the offered left or right modifiers. Select **Done**, then open **Hyper Key** in the Leaders list to assign a Nimble action to a key. You can also use Hyper with shortcuts in other apps.
+2. Under **Hyper Key**, choose `Caps Lock` or one of the left or right modifier keys, then **Done**.
+3. Choose **Hyper Key** in the list of leaders, then a dashed key on the map to give it a cut.
 
-Hold it with another key to send all four modifiers:
+Hold it with another key to send all four modifiers, in any app:
 
 | Computer | What Hyper sends |
 | --- | --- |
@@ -23,18 +24,28 @@ Hold it with another key to send all four modifiers:
 | Windows | `Ctrl+Alt+Shift+Win` |
 | Linux (X11, or Wayland with the keyboard helper) | `Ctrl+Alt+Shift+Super` |
 
-Turn off **Include Shift** to leave Shift out. Hyper is off until you set it up, and **Include Shift** starts on.
+Turn off **Include Shift** to leave Shift out. Hyper is off until you set it up, and **Include Shift** starts on. To turn it off, choose **Disabled**.
+
+On a Mac, Nimble remaps the key on every keyboard, including ones you plug in later, and puts it back when you quit. A remapped `Caps Lock` keeps its light off.
 
 ## Use it
 
-In the **Hyper Key** menu, each key you assign works with Hyper held down. There's no menu to wait for: Hyper and `E` can open your editor straight away. For shortcuts in another app, open that app's shortcut settings, then press Hyper and a key where it asks for one.
+Each key you give the **Hyper Key** leader works with Hyper held down, with no menu to wait for: Hyper and `E` can open your editor straight away. A key that opens a menu shows the leader menu there, for the next key. Hyper keys are letters, numbers, punctuation you type without Shift, or named keys such as `F5`. `k` and `K` are the same key here.
+
+For shortcuts in another app, open that app's shortcut settings, then press Hyper and a key where it asks for one.
+
+A Hyper key can clash with a **Shortcut** leader that uses the same keys, with or without Shift. Nimble warns you, so you can change one of them. On Wayland, Hyper keys are desktop shortcuts too: approve them when your desktop asks.
 
 ## When you only tap it
 
-**Quick Press** sets what a tap does: **Does Nothing**, **Escape** or **Caps Lock**. It starts as **Does Nothing**. Let go within 300 milliseconds for it to count as a tap. To use Caps Lock as a Tap leader as well, set Hyper to `Caps Lock` and choose **Does Nothing**. Holding it still sends the Hyper modifiers.
+**Quick Press** sets what a tap does: **Does Nothing**, **Escape** or **Caps Lock**. It starts as **Does Nothing**. A tap is a press on its own that you let go within 300 milliseconds.
+
+To use `Caps Lock` as a Tap leader as well, set Hyper to `Caps Lock` and **Quick Press** to **Does Nothing**, then give a leader `Caps Lock` with **Tap**. Holding it still sends the Hyper modifiers.
 
 ## If something doesn't work
 
 - **Use one Hyper app.** Turn off Hyper in other apps, so only Nimble controls the key.
+- **Nothing happens on a Mac.** Hyper needs **Accessibility** and **Input Monitoring**. Until Nimble has them, the key works as it did before. Allow them in **Settings → Permissions**.
+- **The key is taken.** The key you choose for Hyper can't also open a Tap or Hold leader, except `Caps Lock` with **Tap**. Choose another key for one of them.
 - **Windows opens Office.** Windows keeps some four-modifier shortcuts for Office: `W`, `T`, `O`, `P`, `D`, `L`, `X`, `Y` and `N`. Choose another key, or turn off **Include Shift**.
-- **Password fields on a Mac.** Turn on **Secure Input Compatibility** to keep Nimble's Hyper shortcuts working there. It reserves the right Control key, and other apps' Hyper shortcuts still won't work there.
+- **Password fields on a Mac.** Turn on **Secure Input Compatibility** to keep Nimble's Hyper shortcuts working there. It reserves the right Control key for Hyper, and other apps' Hyper shortcuts still won't work there.
