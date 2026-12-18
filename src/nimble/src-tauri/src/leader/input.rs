@@ -980,9 +980,44 @@ impl HyperGate {
     }
 }
 
+#[cfg(all(unix, any(test, target_os = "linux")))]
+fn wait_readable(fd: std::os::fd::RawFd, limit: Duration) -> bool {
+    let mut waited = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let limit = i32::try_from(limit.as_millis()).unwrap_or(i32::MAX);
+    (unsafe { libc::poll(&raw mut waited, 1, limit) }) > 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wait_on_a_socket_ends_when_it_can_be_read_or_at_its_limit() {
+        use std::io::Write;
+        use std::os::fd::AsRawFd;
+
+        let (mut sender, receiver) = std::os::unix::net::UnixStream::pair().unwrap();
+        let limit = Duration::from_millis(40);
+        let started = Instant::now();
+        assert!(!wait_readable(receiver.as_raw_fd(), limit));
+        assert!(started.elapsed() >= limit);
+
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            sender.write_all(b"k").unwrap();
+            sender
+        });
+        let started = Instant::now();
+        assert!(wait_readable(receiver.as_raw_fd(), Duration::from_secs(5)));
+        assert!(started.elapsed() < Duration::from_secs(4));
+        drop(writer.join().unwrap());
+        assert!(wait_readable(receiver.as_raw_fd(), Duration::ZERO));
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
