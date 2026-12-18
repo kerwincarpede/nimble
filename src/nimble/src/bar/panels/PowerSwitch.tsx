@@ -10,19 +10,21 @@ export function PowerSwitch({ label, on, shownLabel = false, onTurn, onFailure }
   onFailure: (failure: string | null) => void;
 }) {
   const [pending, setPending] = useState<boolean | null>(null);
+  const [answered, setAnswered] = useState(false);
   if (pending !== null && pending === on) setPending(null);
   useEffect(() => {
-    if (pending === null) return;
+    if (pending === null || !answered) return;
     const timer = setTimeout(() => setPending(null), SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [pending]);
+  }, [pending, answered]);
   const checked = pending ?? on;
   const turn = () => {
     if (pending !== null) return;
     const next = !checked;
     setPending(next);
+    setAnswered(false);
     onFailure(null);
-    onTurn(next).catch((error: unknown) => {
+    onTurn(next).then(() => setAnswered(true), (error: unknown) => {
       setPending(null);
       onFailure(String(error));
     });
