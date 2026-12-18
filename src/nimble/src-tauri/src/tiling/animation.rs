@@ -202,6 +202,12 @@ impl Animator {
 
     pub fn tick(&mut self, now: Instant, pressed: bool) -> Vec<Step> {
         let mut steps = Vec::new();
+        self.tick_into(now, pressed, &mut steps);
+        steps
+    }
+
+    pub(super) fn tick_into(&mut self, now: Instant, pressed: bool, steps: &mut Vec<Step>) {
+        steps.reserve(self.tweens.len());
         for (id, tween) in &mut self.tweens {
             if tween.finishing {
                 continue;
@@ -219,7 +225,6 @@ impl Animator {
                 },
             });
         }
-        steps
     }
 }
 

@@ -1668,7 +1668,10 @@ impl Engine {
                 .iter()
                 .find(|m| m.id == window.id)
                 .map_or(window.frame, |m| m.frame);
-            self.focus_display = Some(screen_for(screens, frame).id.clone());
+            let display = &screen_for(screens, frame).id;
+            if self.focus_display.as_ref() != Some(display) {
+                self.focus_display = Some(display.clone());
+            }
         }
         self.trees.retain(|_, tree| !tree.children.is_empty());
         self.tree_layouts
@@ -1964,7 +1967,7 @@ impl Engine {
         self.trees
             .iter()
             .filter(|(key, _)| self.desks.shown(key))
-            .map(|(_, tree)| tree.windows().len())
+            .map(|(_, tree)| tree.window_count())
             .sum()
     }
 }

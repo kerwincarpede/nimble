@@ -130,6 +130,16 @@ impl Container {
         out
     }
 
+    pub fn window_count(&self) -> usize {
+        self.children
+            .iter()
+            .map(|child| match &child.node {
+                Node::Window(_) => 1,
+                Node::Container(inner) => inner.window_count(),
+            })
+            .sum()
+    }
+
     pub(super) fn reorder_windows<K: Ord>(&mut self, rank: impl Fn(WindowId) -> Option<K>) {
         let mut ordered: Vec<_> = self
             .windows()
@@ -917,6 +927,27 @@ mod tests {
             .zip(before.into_iter().map(|(_, frame)| frame))
             .collect();
         assert_eq!(frames(&tree), expected);
+    }
+
+    #[test]
+    fn windows_inside_nested_splits_are_all_counted() {
+        let tree = Container {
+            children: vec![
+                window(1, 2.0),
+                Child {
+                    node: Node::Container(Container {
+                        children: vec![window(2, 1.0), window(3, 2.0)],
+                        ..Container::default()
+                    }),
+                    weight: 1.0,
+                },
+                window(5, 1.0),
+            ],
+            ..Container::default()
+        };
+        assert_eq!(tree.window_count(), 4);
+        assert_eq!(tree.window_count(), tree.windows().len());
+        assert_eq!(Container::default().window_count(), 0);
     }
 
     #[test]

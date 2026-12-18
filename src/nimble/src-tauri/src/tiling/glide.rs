@@ -215,7 +215,7 @@ impl<G: Glider> Shared<G> {
                 return false;
             };
             let mut steps = std::mem::take(&mut state.landing);
-            steps.extend(state.machine.tick(now, pressed));
+            state.machine.tick_into(now, pressed, &mut steps);
             if steps.is_empty() && state.machine.is_empty() {
                 state.running = false;
                 state.hold = None;
