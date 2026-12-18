@@ -80,7 +80,7 @@ describe("OverlayWindow", () => {
     expect(leaderRequests()).toEqual([{ kind: "load" }]);
 
     await user.click(screen.getByRole("button", { name: /Desk/ }));
-    await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-9" }));
+    await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-9", leaveMs: 180 }));
   });
 
   it("queues native submenu keys for the current menu without taking DOM focus", async () => {
@@ -100,7 +100,7 @@ describe("OverlayWindow", () => {
     });
     await waitFor(() => expect(leaderRequests()).toEqual([
       { kind: "load" },
-      { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 },
+      { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8, leaveMs: 180 },
     ]));
   });
 
@@ -114,7 +114,7 @@ describe("OverlayWindow", () => {
       await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "m" } });
       await emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "t" } });
     });
-    await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 }));
+    await waitFor(() => expect(leaderRequests()).toContainEqual({ kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8, leaveMs: 180 }));
   });
 
   it("runs keys pressed while it was starting once, and keeps its place when the same menu arrives twice", async () => {
@@ -131,7 +131,7 @@ describe("OverlayWindow", () => {
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     await act(() => emit(NATIVE_INPUT_EVENT, key(2, "t")));
     await waitFor(() => expect(leaderRequests().filter(({ kind }) => kind === "run")).toEqual([
-      { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8 },
+      { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8, leaveMs: 180 },
     ]));
   });
 
@@ -198,13 +198,14 @@ describe("OverlayWindow", () => {
     expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "load" }, { kind: "load" }]);
   });
 
-  it("runs a pressed key when the next leader key replaces its menu", async () => {
+  it("runs a pressed key once when the next leader key replaces its menu", async () => {
     const { leaderRequests } = start(() => loaded([leader("main", "Main")]));
     await screen.findByRole("dialog", { name: "Main leader menu" });
     await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-8", path: ["m"], capture: 8 }));
     await act(() => emit(NATIVE_INPUT_EVENT, { capture: 8, input: { kind: "key", key: "t" } }));
     await act(() => emit(ACTIVATE_EVENT, { leader: leader("code", "Code"), revision: "rev-8", path: [], capture: 9 }));
-    expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", late: true }]);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 250)));
+    expect(leaderRequests()).toEqual([{ kind: "load" }, { kind: "run", leaderId: "code", keys: ["m", "t"], revision: "rev-8", capture: 8, leaveMs: 180 }]);
   });
 
   it("drops a load that a newer activation overtook", async () => {

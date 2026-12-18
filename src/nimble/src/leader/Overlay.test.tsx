@@ -195,8 +195,7 @@ describe("Overlay", () => {
   ] as const)("runs the %s overlay item for %s with Shift %s and Caps Lock on", (platform, key, shiftKey, expected) => {
     const { menu, requests } = open(leaderWith("always", { items: [slack, { ...slack, key: "S" }] }), { platform });
     fireEvent.keyDown(menu, { key, code: "KeyS", shiftKey, modifierCapsLock: true });
-    act(() => vi.advanceTimersByTime(180));
-    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: [expected] }]);
+    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: [expected], leaveMs: 180 }]);
   });
 
   it("runs items on named keys, telling numpad digits from the top row", async () => {
@@ -224,27 +223,44 @@ describe("Overlay", () => {
     expect(requests()).toHaveLength(6);
   });
 
-  it("presses the chosen key, then runs it once the menu has left", async () => {
-    const { menu, press, requests } = open(leaderWith("always"), { initialPath: ["m"] });
+  it("runs a key as it goes down, and still plays the menu's exit", async () => {
+    const animate = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true, writable: true });
+    try {
+      const { menu, press, requests } = open(leaderWith("always"));
+      animate.mockClear();
+      press("s");
+      const run = [{ kind: "run", leaderId: "main", keys: ["s"], leaveMs: 180 }];
+      expect(requests()).toEqual(run);
+      expect(screen.getByRole("button", { name: /Slack/ })).toHaveClass("pressed");
+      expect(menu).toHaveAttribute("data-leaving", "fire");
+      expect(animate).toHaveBeenCalledWith(
+        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-9px) scale(.97)" }],
+        expect.objectContaining({ duration: 122, delay: 58, fill: "both" }),
+      );
+      press("Escape");
+      await after(400);
+      expect(requests()).toEqual(run);
+      expect(menu).toHaveAttribute("data-leaving", "fire");
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    }
+  });
+
+  it("shows a Bench's plate as its key goes down, then runs it while the menu leaves", async () => {
+    const at = Date.now();
+    const { menu, press, handOffs, requests } = open(leaderWith("always"), { initialPath: ["m"], revision: "rev-3" });
     press("t");
     expect(screen.getByRole("button", { name: /Desk/ })).toHaveClass("pressed");
     expect(menu).toHaveAttribute("data-leaving", "handoff");
-    press("Escape");
-    await after(60);
-    expect(requests()).toEqual([]);
-    await after(120);
-    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["m", "t"] }]);
-  });
-
-  it("shows a Bench's plate as its key goes down, and runs it once the menu has left", async () => {
-    const at = Date.now();
-    const { press, handOffs, requests } = open(leaderWith("always"), { initialPath: ["m"], revision: "rev-3" });
-    press("t");
     expect(requests()).toEqual([]);
     expect(handOffs()).toEqual([{ kind: "handOff", leaderId: "main", keys: ["m", "t"], revision: "rev-3", at: expect.any(Number) as number }]);
     expect((handOffs()[0] as { at: number }).at).toBeGreaterThanOrEqual(at);
+    await settle();
+    const run = [{ kind: "run", leaderId: "main", keys: ["m", "t"], revision: "rev-3", leaveMs: 180 }];
+    expect(requests()).toEqual(run);
     await after(180);
-    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["m", "t"], revision: "rev-3" }]);
+    expect(requests()).toEqual(run);
   });
 
   it("shows no plate for a key that starts no Bench", () => {
@@ -261,29 +277,30 @@ describe("Overlay", () => {
       },
     });
     press("t");
-    await after(180);
-    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["m", "t"] }]);
+    await settle();
+    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["m", "t"], leaveMs: 180 }]);
   });
 
   it.each([
     ["another leader key", () => emit(ACTIVATE_EVENT, null)],
     ["an error report", () => emit(ERROR_EVENT, "Slack could not open.")],
-  ])("runs a pressed key at once when %s takes the menu's place", async (_, interrupt) => {
+  ])("runs a pressed key once when %s takes the menu's place", async (_, interrupt) => {
     const { press, requests } = open(leaderWith("always"));
     await settle();
     press("s");
+    const run = [{ kind: "run", leaderId: "main", keys: ["s"], leaveMs: 180 }];
+    expect(requests()).toEqual(run);
     await act(interrupt);
-    const late = [{ kind: "run", leaderId: "main", keys: ["s"], late: true }];
-    expect(requests()).toEqual(late);
+    expect(requests()).toEqual(run);
     await after(400);
-    expect(requests()).toEqual(late);
+    expect(requests()).toEqual(run);
   });
 
   it("runs a pressed key when the menu is replaced, but never closes the new menu", async () => {
     const first = open(leaderWith("always"));
     first.press("s");
     first.unmount();
-    expect(first.requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], late: true }]);
+    expect(first.requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], leaveMs: 180 }]);
     const second = open(leaderWith("always"));
     second.press("Escape");
     second.unmount();
@@ -295,8 +312,7 @@ describe("Overlay", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const { requests } = open(leaderWith("always"), { revision: "rev-7" });
     await user.click(screen.getByRole("button", { name: /Slack/ }));
-    await act(async () => vi.advanceTimersByTime(180));
-    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], revision: "rev-7" }]);
+    expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], revision: "rev-7", leaveMs: 180 }]);
   });
 
   it("only fades, for 90 ms, when the user asked for less motion", async () => {
@@ -314,22 +330,25 @@ describe("Overlay", () => {
       expect(animate).not.toHaveBeenCalled();
       Reflect.deleteProperty(HTMLElement.prototype, "animate");
       press("s");
-      await after(90);
-      expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"] }]);
+      expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], leaveMs: 90 }]);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("shows why the backend refused to run", async () => {
-    const { press } = open(leaderWith("delayed"), {}, {
+  it("shows why the backend refused to run, once the menu's exit has played", async () => {
+    const { menu, press } = open(leaderWith("delayed"), {}, {
       leader_request: () => {
         throw "This action isn’t set up on Linux.";
       },
     });
     press("s");
-    await act(async () => vi.advanceTimersByTime(180));
+    await after(170);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(menu).toHaveAttribute("data-leaving", "fire");
+    await after(10);
     expect(screen.getByRole("status")).toHaveTextContent("This action isn’t set up on Linux.");
+    expect(menu).not.toHaveAttribute("data-leaving");
   });
 
   it.each(["Escape", "Backspace"])("dismisses with %s at the top, after the menu has faded", async (key) => {
@@ -422,8 +441,7 @@ describe("Overlay", () => {
         press("x");
         expect(animate).not.toHaveBeenCalled();
         press("s");
-        await act(async () => {});
-        expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"] }]);
+        expect(requests()).toEqual([{ kind: "run", leaderId: "main", keys: ["s"], leaveMs: 0 }]);
       } finally {
         Reflect.deleteProperty(HTMLElement.prototype, "animate");
       }
