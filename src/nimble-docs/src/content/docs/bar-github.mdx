@@ -1,0 +1,55 @@
+---
+title: GitHub widget
+description: See the builds, pull requests and issues of the repositories you choose on the Workspace bar.
+---
+
+import BarClip from '../../components/BarClip.astro';
+
+<p class="lead">Know when a build breaks or a pull request needs you, without opening a browser.</p>
+
+The **GitHub** widget on the [Workspace bar](/nimble/workspace-bar/) checks the repositories you add, using your [GitHub CLI](https://cli.github.com/) sign-in. Install it and run `gh auth login` first. Nimble never saves your token.
+
+<BarClip name="bar-github" width={720} height={540} caption="The GitHub mark, red for a broken build with 3 pull requests that need you. Its panel shows each repository's last ten builds, its pull requests and its issues." />
+
+## Add repositories
+
+1. Open **Workspaces → Themes**, pick a display and choose **Arrange…** beside **Widgets**.
+2. Choose **GitHub** under **Not shown** to show it, then **Configure…** beside it. While it's hidden, the gear beside it does the same.
+3. Choose **Add repository**, enter `owner/name` or paste a github.com link, and choose **Add repository**. Nimble checks that the repository exists and that you can see it, and says so if it can't.
+
+**Configure…** shows which GitHub account Nimble uses. Use the arrows to change the order of your repositories, and **Remove** to stop checking one; **Undo** brings it back. **Check every** sets how often Nimble checks: 1, 2, 5, 10, 15 or 30 minutes, starting at 5.
+
+The repositories and the interval apply on every display. Each display keeps its own widgets, so show **GitHub** on each display you want it on.
+
+## Read the mark
+
+- The mark turns red when the newest commit on a repository's default branch fails its checks, and amber while one runs.
+- The number counts the pull requests that need you: those that ask you for a review directly, and your own whose checks fail, drafts included.
+- A small badge says when something's off: a plus when you have no repositories, a terminal when the GitHub CLI is missing or signed out, a clock when it shows saved results, and an alert when a repository is unavailable or some pull requests are missing.
+
+Hover over the mark for a line on each repository: its build, the reviews it asks of you and your failing pull requests. Click it to keep the panel open.
+
+## The panel
+
+The header says when Nimble last checked and how many pull requests need you, and **Refresh** checks now. Each repository then shows:
+
+- When it was last pushed, and its default branch.
+- Its last ten default branch commits, oldest first, each coloured by its checks, and whether the newest **Passed**, is **Running** or **Failed**. A broken build says how long it has been broken, such as **Broken for 2 h**, and links to the workflow that failed.
+- Its open **Pull requests** and **Drafts**, and its open **Issues** and those **Assigned to you**.
+- The pull requests under **Review requested** and **Yours**, each with its checks.
+
+Choose any commit, number or pull request to open its page on github.com in your browser.
+
+| The panel says | What to do |
+| --- | --- |
+| **Install GitHub CLI** | Choose **Get GitHub CLI**, install it, then run `gh auth login`. |
+| **Sign in to GitHub** | Run `gh auth login`. |
+| **No repositories yet** | Choose **Configure…** and add one. |
+| A repository can't be found | It may be private, renamed, or you may have lost access. Choose **Configure…** to remove it. |
+| **GitHub paused checks** | GitHub is limiting checks. The panel keeps your last results and Nimble tries again in 10 to 30 minutes. |
+| **Couldn’t reach GitHub** | The panel keeps your last results, and Nimble tries again at the next check. |
+| **Some pull requests are missing** | A repository has more than 100 open pull requests, or one has more than 20 reviewers, so the count is left out. |
+
+## When Nimble checks
+
+Nimble checks only the repositories you add, and only while a visible bar shows **GitHub**: at the interval you choose, when you open the panel and a check is due, when you choose **Refresh**, and when you add a repository. Each check is one request to GitHub for all your repositories. See [Privacy](/nimble/privacy/#github-widget).
