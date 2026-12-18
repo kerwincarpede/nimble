@@ -431,11 +431,11 @@ fn a_missing_workspace_uses_the_saved_frame_and_says_so_without_blaming_the_disp
         || Ok(()),
     );
     assert_eq!(log(&plan), ["place 1"]);
-    let Some(layout::LayoutOutcome::Partial { message }) = finalize_layout(
+    let Some(layout::LayoutOutcome::Partial { message }) = activation::finalize_layout(
         &plan,
         &late.results(),
         false,
-        ActivationMode::Activate,
+        WorkspaceMode::Activate,
         None,
         || Ok(()),
     ) else {

@@ -1,4 +1,5 @@
-import type { BenchItemKind, BenchMode, BenchProgress } from "../api";
+import type { WorkspaceMode } from "../../leader/types";
+import type { BenchItemKind, BenchProgress } from "../api";
 import type { GlyphShape } from "../../workspace/api";
 
 export const FAST_RUN_MS = 300;
@@ -91,7 +92,7 @@ export function dwellMs(bench: BenchProgress, reduced: boolean): number {
   return reduced ? REDUCED_SUCCESS_DWELL_MS : SUCCESS_DWELL_MS;
 }
 
-function activeVerb(kind: BenchItemKind | null | undefined, mode: BenchMode): string {
+function activeVerb(kind: BenchItemKind | null | undefined, mode: WorkspaceMode): string {
   if (mode === "restore") return "Placing window…";
   switch (kind) {
     case "app":

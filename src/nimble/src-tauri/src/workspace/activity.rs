@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::runtime::config::write_atomic;
 
-use super::activation::ActivationMode;
+use crate::leader::model::WorkspaceMode;
 
 pub const ACTIVITY_FILE: &str = "activity.json";
 
@@ -28,7 +28,7 @@ pub(super) enum ActivityState {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub(super) struct ActivityEntry {
     pub(super) at: u64,
-    pub(super) mode: ActivationMode,
+    pub(super) mode: WorkspaceMode,
     pub(super) state: ActivityState,
     pub(super) total: usize,
     pub(super) done: usize,
@@ -89,7 +89,7 @@ mod tests {
     fn entry(at: u64) -> ActivityEntry {
         ActivityEntry {
             at,
-            mode: ActivationMode::Activate,
+            mode: WorkspaceMode::Activate,
             state: ActivityState::Finished,
             total: 3,
             done: 3,
@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn entries_use_the_page_s_shape() {
         let mut cancelled = entry(1_700_000_000_000);
-        cancelled.mode = ActivationMode::Restore;
+        cancelled.mode = WorkspaceMode::Restore;
         cancelled.state = ActivityState::Cancelled;
         cancelled.done = 1;
         cancelled.note = Some("Work was not fully restored.".into());

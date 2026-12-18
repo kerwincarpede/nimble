@@ -1,6 +1,7 @@
 import type { WorkspaceLayout } from "../live-workspaces/api";
 import { invoke } from "@tauri-apps/api/core";
 import type { StoredPreset } from "./preset";
+import type { WorkspaceMode } from "../leader/types";
 import type { Platform } from "../runtime/types";
 
 export type BarLayout = "capsules" | "full" | "rail-left" | "rail-right" | "notch-tab" | "bottom";
@@ -71,8 +72,6 @@ export interface BarFrontApp {
   icon: string | null;
 }
 
-export type BenchMode = "activate" | "switch" | "restore";
-
 export type BenchState = "running" | "cancelling" | "finished" | "cancelled";
 
 export type BenchItemKind = "app" | "command" | "url" | "folder" | "other";
@@ -84,7 +83,7 @@ export interface BenchProgress {
   profileName: string;
   color?: number | null;
   glyph?: string | null;
-  mode: BenchMode;
+  mode: WorkspaceMode;
   state: BenchState;
   settled: number;
   total: number;

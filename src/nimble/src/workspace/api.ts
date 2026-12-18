@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { CompositorSupport } from "../app/platform";
 import type { WorkspaceLayout } from "../live-workspaces/api";
+import type { WorkspaceMode } from "../leader/types";
 import type { Action, AppId, CommandSpec, Platform } from "../runtime/types";
 
 export interface RelativeRect {
@@ -162,7 +163,7 @@ export interface OpenWindows {
 
 export interface ActivityEntry {
   at: number;
-  mode: ActivationMode;
+  mode: WorkspaceMode;
   state: "finished" | "cancelled";
   total: number;
   done: number;
@@ -181,8 +182,6 @@ export interface WorkspaceSnapshot {
   config: WorkspaceConfig;
   profileErrors: Record<string, string>;
 }
-
-export type ActivationMode = "activate" | "switch" | "restore";
 
 export type ActivationState = "running" | "cancelling" | "finished" | "cancelled";
 
@@ -214,7 +213,7 @@ export interface Activation {
   id: number;
   profileId: string;
   profileName: string;
-  mode?: ActivationMode;
+  mode?: WorkspaceMode;
   state: ActivationState;
   items: ItemProgress[];
   layout?: LayoutOutcome | null;
