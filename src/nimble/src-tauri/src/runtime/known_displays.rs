@@ -378,6 +378,18 @@ mod tests {
             settings.workspace_displays,
             Some(json!({"Code": "HISENSE"}))
         );
+
+        let file = dir.path().join("settings.toml");
+        let by_hand = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("HISENSE", "Lounge");
+        std::fs::write(&file, by_hand).unwrap();
+
+        let edited = DisplaySettings::read(&store);
+
+        assert_eq!(edited.known, Noted::list(&store));
+        assert!(edited.known.iter().any(|display| display.name == "Lounge"));
+        assert_eq!(edited.workspace_displays, Some(json!({"Code": "Lounge"})));
     }
 
     #[test]

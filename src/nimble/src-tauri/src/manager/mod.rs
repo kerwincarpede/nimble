@@ -12074,6 +12074,37 @@ mod tests {
     }
 
     #[test]
+    fn a_tick_that_reads_no_focus_does_not_reuse_the_focus_of_an_earlier_tick() {
+        let (manager, focused, _) = focus_counting_manager(true);
+        let mut config = crate::tiling::TilingConfig::default();
+        let mut tick = || {
+            manager.tick(true, &mut config, || {
+                Ok(crate::tiling::TilingConfig::default())
+            })
+        };
+        tick();
+        assert_eq!(focus_seen_by(&manager), [Some(1); 3]);
+        *focused.lock().unwrap() = Some(2);
+        manager.update(|state| {
+            state.requested = false;
+            true
+        });
+
+        tick();
+
+        assert_eq!(
+            manager
+                .state
+                .lock()
+                .unwrap()
+                .focused_window_app
+                .as_ref()
+                .and_then(|app| app.window),
+            Some(2)
+        );
+    }
+
+    #[test]
     fn a_workspace_switch_reuses_the_confirmed_focus_without_extra_focus_reads() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
