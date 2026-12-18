@@ -31,7 +31,7 @@ Once you know a cut, you don't need the menu. On macOS, Windows and X11, keep ho
 - On a Mac you can walk into a menu inside the menu the same way, such as the leader with `W` and then `N`. On Windows and X11 only the first menu works like this: a key that opens a menu opens the leader menu there, for you to finish with the next key.
 - While you hold the leader, a key that isn't a cut in its first menu works as normal. So with right `⌘` as the leader, right `⌘` and `C` copies, unless `C` is a cut. Then it runs the cut. Your left `⌘` still copies.
 
-Shortcut leaders, the Hyper key and Wayland always show the menu.
+Shortcut leaders and Wayland always show the menu. The [Hyper key](/nimble/hyper-key/#use-it) runs its cuts straight away; only a key that opens a menu shows one.
 
 ## Add a cut
 
@@ -142,7 +142,7 @@ Choose **Add leader** for another key with its own menu. A warning beside a lead
 
 ### Wayland shortcuts
 
-Choose **Shortcut** and approve it when your desktop asks. **Settings → Permissions** shows whether your desktop's shortcuts portal registered your leaders. If your desktop has no working portal, such as Sway, bind a desktop shortcut that runs `nimble --leader`. It opens your first leader's menu, on any system.
+Choose **Shortcut** and approve it when your desktop asks. **Settings → Permissions** shows whether your desktop's shortcuts portal registered your leaders. If your desktop has no working portal, such as Sway, or leaves the keys unbound, as Hyprland does, bind a desktop shortcut that runs `nimble --leader`. It opens your first leader's menu, on any system.
 
 ## Open or hide an app
 
@@ -154,7 +154,7 @@ On [Sway, KDE Plasma 6 and Hyprland](/nimble/compositors/), and on GNOME with [N
 
 While Nimble manages windows, an app cut can choose where its app opens. Under **Opens on**, keep **Focused Workspace** or choose a Workspace. When the app isn't running, the cut switches to that Workspace and opens the app there. When it is, the cut shows it where it is.
 
-In `leaders.toml`, the choice is saved as the Workspace's [ID](/nimble/workspaces/#workspace-ids), so renaming the Workspace keeps it:
+In your configuration, under `[leaders.<id>.keys]`, the choice is saved as the Workspace's [ID](/nimble/workspaces/#workspace-ids), so renaming the Workspace keeps it:
 
 ```toml
 [leaders.main.keys]
