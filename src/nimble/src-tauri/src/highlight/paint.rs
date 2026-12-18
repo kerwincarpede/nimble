@@ -153,7 +153,7 @@ pub(crate) fn lerp_rect(from: Rect, to: Rect, t: f64) -> Rect {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 pub(crate) fn glow_margin(settings: &HighlightSettings) -> f64 {
     let w = f64::from(settings.width);
     match settings.mark {
@@ -213,6 +213,135 @@ pub(crate) fn patch(
             height: rect.height,
         },
     })
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn same_look(before: &HighlightState, after: &HighlightState) -> bool {
+    fn look(
+        state: &HighlightState,
+    ) -> (
+        bool,
+        &HighlightSettings,
+        Option<&str>,
+        Option<&'static str>,
+        bool,
+        bool,
+    ) {
+        let HighlightState {
+            visible,
+            rect: _,
+            settings,
+            desk_color,
+            signal,
+            solid,
+            moving: _,
+            mark,
+            fill: _,
+            label: _,
+            serial: _,
+        } = state;
+        (
+            *visible,
+            settings,
+            desk_color.as_deref(),
+            *signal,
+            *solid,
+            *mark,
+        )
+    }
+    look(before) == look(after)
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Drawn {
+    pub rect: Option<Rect>,
+    pub dark: bool,
+    pub scale: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Damage {
+    Everything,
+    Areas(Vec<Area>),
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn mark_areas(rect: Rect, settings: &HighlightSettings) -> Option<Vec<Area>> {
+    let out = offset(settings);
+    let reach = out + f64::from(settings.width) + glow_margin(settings) + 4.0;
+    let depth = reach + out + radius(settings);
+    let left = (rect.x - reach).floor();
+    let top = (rect.y - reach).floor();
+    let right = (rect.x + rect.width + reach).ceil();
+    let bottom = (rect.y + rect.height + reach).ceil();
+    if ![left, top, right, bottom]
+        .iter()
+        .all(|edge| edge.abs() < 1e9)
+    {
+        return None;
+    }
+    if right <= left || bottom <= top {
+        return Some(Vec::new());
+    }
+    let hole_left = (rect.x + depth).ceil().min(right);
+    let hole_top = (rect.y + depth).ceil().min(bottom);
+    let hole_right = (rect.x + rect.width - depth).floor().max(left);
+    let hole_bottom = (rect.y + rect.height - depth).floor().max(top);
+    let area = |left: f64, top: f64, right: f64, bottom: f64| Area {
+        x: left as i32,
+        y: top as i32,
+        width: (right - left) as i32,
+        height: (bottom - top) as i32,
+    };
+    if hole_left >= hole_right || hole_top >= hole_bottom {
+        return Some(vec![area(left, top, right, bottom)]);
+    }
+    Some(vec![
+        area(left, top, right, hole_top),
+        area(left, hole_bottom, right, bottom),
+        area(left, hole_top, hole_left, hole_bottom),
+        area(hole_right, hole_top, right, hole_bottom),
+    ])
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn damage(before: Option<Drawn>, after: Drawn, settings: &HighlightSettings) -> Damage {
+    let Some(before) = before else {
+        return Damage::Everything;
+    };
+    if (Drawn {
+        rect: None,
+        ..before
+    }) != (Drawn {
+        rect: None,
+        ..after
+    }) {
+        return Damage::Everything;
+    }
+    if before.rect == after.rect {
+        return Damage::Areas(Vec::new());
+    }
+    let mut areas = Vec::new();
+    for rect in [before.rect, after.rect].into_iter().flatten() {
+        let Some(mark) = mark_areas(rect, settings) else {
+            return Damage::Everything;
+        };
+        areas.extend(mark);
+    }
+    Damage::Areas(areas)
 }
 
 fn edge_sdf(qx: f64, qy: f64, r: f64) -> f64 {
@@ -1436,5 +1565,255 @@ mod tests {
         rasterize_overlay(&mut one, 80, 60, &drawn, 1.0, false, None);
         rasterize_overlay(&mut two, 80, 60, &same, 1.0, false, None);
         assert_eq!(one, two);
+    }
+
+    fn canvas(mark: Option<Rect>) -> Drawn {
+        Drawn {
+            rect: mark,
+            dark: false,
+            scale: 1,
+            width: 640,
+            height: 480,
+        }
+    }
+
+    fn areas(damage: Damage) -> Vec<Area> {
+        match damage {
+            Damage::Areas(areas) => areas,
+            Damage::Everything => panic!("expected areas, not a full redraw"),
+        }
+    }
+
+    fn covered(areas: &[Area], x: i32, y: i32) -> bool {
+        areas.iter().any(|area| {
+            x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height
+        })
+    }
+
+    fn uncovered_ink(areas: &[Area], mark: Rect, settings: &HighlightSettings) -> Option<String> {
+        let out = offset(settings);
+        let frame = framed(mark, out, Some((640.0, 480.0)));
+        let stroke = f64::from(settings.width);
+        let glow = if settings.mark == Mark::Aura {
+            stroke * 3.0
+        } else {
+            stroke * (f64::from(settings.blend) / 100.0) * 4.0
+        };
+        let (outside, inside) = (glow / 2.0 + 2.0, stroke + glow / 2.0 + 2.0);
+        for y in -40..520 {
+            for x in -40..680 {
+                let d = reference_sdf(
+                    f64::from(x) + 0.5,
+                    f64::from(y) + 0.5,
+                    frame.x + frame.width / 2.0,
+                    frame.y + frame.height / 2.0,
+                    frame.width / 2.0,
+                    frame.height / 2.0,
+                    radius(settings) + out,
+                );
+                if d <= outside && d >= -inside && !covered(areas, x, y) {
+                    return Some(format!("{x},{y} of {mark:?} with {settings:?}"));
+                }
+            }
+        }
+        None
+    }
+
+    fn looks() -> Vec<HighlightSettings> {
+        let base = HighlightSettings {
+            enabled: true,
+            ..HighlightSettings::default()
+        };
+        let mut looks = Vec::new();
+        for width in [1, 4, 12] {
+            for placement in [Placement::Outside, Placement::Center, Placement::Inside] {
+                for (mark, blend, roundness) in [
+                    (Mark::Frame, 0, Roundness::default()),
+                    (Mark::Frame, 100, Roundness::Pixels(24)),
+                    (Mark::Aura, 0, Roundness::Pixels(0)),
+                    (Mark::Aura, 40, Roundness::Pixels(24)),
+                ] {
+                    looks.push(HighlightSettings {
+                        width,
+                        placement,
+                        mark,
+                        blend,
+                        roundness,
+                        ..base.clone()
+                    });
+                }
+            }
+        }
+        looks
+    }
+
+    #[test]
+    fn a_moved_mark_damages_the_old_and_the_new_ring_with_their_glow() {
+        let moves = [
+            (
+                rect(60.0, 50.0, 300.0, 220.0),
+                rect(250.5, 180.25, 330.0, 240.0),
+            ),
+            (rect(0.0, 0.0, 640.0, 480.0), rect(320.0, 0.0, 320.0, 480.0)),
+            (
+                rect(-30.0, 400.0, 200.0, 150.0),
+                rect(100.0, 100.0, 20.0, 12.0),
+            ),
+        ];
+        for settings in looks() {
+            for (from, to) in moves {
+                let damaged = areas(damage(
+                    Some(canvas(Some(from))),
+                    canvas(Some(to)),
+                    &settings,
+                ));
+                assert_eq!(uncovered_ink(&damaged, from, &settings), None);
+                assert_eq!(uncovered_ink(&damaged, to, &settings), None);
+                assert!(damaged.iter().all(|area| area.width > 0 && area.height > 0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_moved_mark_leaves_the_inside_of_a_large_window_alone() {
+        let settings = HighlightSettings {
+            enabled: true,
+            width: 2,
+            ..HighlightSettings::default()
+        };
+        let from = rect(20.0, 20.0, 600.0, 440.0);
+        let to = rect(24.0, 22.0, 600.0, 440.0);
+        let damaged = areas(damage(
+            Some(canvas(Some(from))),
+            canvas(Some(to)),
+            &settings,
+        ));
+        assert_eq!(damaged.len(), 8);
+        assert!(!covered(&damaged, 320, 240));
+        let pixels: i64 = damaged
+            .iter()
+            .map(|area| i64::from(area.width) * i64::from(area.height))
+            .sum();
+        assert!(pixels < 640 * 480 / 2, "{pixels} pixels damaged");
+    }
+
+    #[test]
+    fn a_mark_that_did_not_move_damages_nothing() {
+        let settings = HighlightSettings::default();
+        let mark = Some(rect(20.0, 20.0, 600.0, 440.0));
+        assert_eq!(
+            damage(Some(canvas(mark)), canvas(mark), &settings),
+            Damage::Areas(Vec::new())
+        );
+        assert_eq!(
+            damage(Some(canvas(None)), canvas(None), &settings),
+            Damage::Areas(Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_mark_that_appears_or_goes_damages_only_itself() {
+        let settings = HighlightSettings {
+            enabled: true,
+            ..HighlightSettings::default()
+        };
+        let mark = rect(100.0, 100.0, 12.0, 9.0);
+        let shown = areas(damage(Some(canvas(None)), canvas(Some(mark)), &settings));
+        let gone = areas(damage(Some(canvas(Some(mark))), canvas(None), &settings));
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown, gone);
+        assert_eq!(uncovered_ink(&shown, mark, &settings), None);
+        assert!(!covered(&shown, 400, 300));
+    }
+
+    #[test]
+    fn a_first_draw_or_a_changed_canvas_redraws_everything() {
+        let settings = HighlightSettings::default();
+        let from = canvas(Some(rect(20.0, 20.0, 300.0, 200.0)));
+        let to = canvas(Some(rect(40.0, 20.0, 300.0, 200.0)));
+        assert_eq!(damage(None, to, &settings), Damage::Everything);
+        for changed in [
+            Drawn { dark: true, ..to },
+            Drawn { scale: 2, ..to },
+            Drawn { width: 800, ..to },
+            Drawn { height: 600, ..to },
+            Drawn { dark: true, ..from },
+        ] {
+            assert_eq!(
+                damage(Some(from), changed, &settings),
+                Damage::Everything,
+                "{changed:?}"
+            );
+        }
+        for broken in [
+            rect(f64::NAN, 20.0, 300.0, 200.0),
+            rect(20.0, 20.0, f64::INFINITY, 200.0),
+            rect(20.0, 4e9, 300.0, 200.0),
+        ] {
+            assert_eq!(
+                damage(Some(from), canvas(Some(broken)), &settings),
+                Damage::Everything
+            );
+            assert_eq!(
+                damage(Some(canvas(Some(broken))), to, &settings),
+                Damage::Everything
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_change_that_shows_makes_a_different_look() {
+        let look = HighlightState {
+            desk_color: Some("var(--c2)".into()),
+            ..glowing()
+        };
+        let moved = HighlightState {
+            rect: Some(rect(1.0, 2.0, 3.0, 4.0)),
+            moving: true,
+            fill: Some(64.0),
+            label: "highlight-1".into(),
+            serial: 7,
+            ..look.clone()
+        };
+        assert!(same_look(&look, &moved));
+        let changed = [
+            HighlightState {
+                visible: false,
+                ..look.clone()
+            },
+            HighlightState {
+                desk_color: Some("var(--c3)".into()),
+                ..look.clone()
+            },
+            HighlightState {
+                signal: Some("leader"),
+                ..look.clone()
+            },
+            HighlightState {
+                solid: true,
+                ..look.clone()
+            },
+            HighlightState {
+                mark: false,
+                ..look.clone()
+            },
+            HighlightState {
+                settings: HighlightSettings {
+                    width: 5,
+                    ..look.settings.clone()
+                },
+                ..look.clone()
+            },
+            HighlightState {
+                settings: HighlightSettings {
+                    color: "#123456".into(),
+                    ..look.settings.clone()
+                },
+                ..look.clone()
+            },
+        ];
+        for other in &changed {
+            assert!(!same_look(&look, other), "{other:?}");
+        }
     }
 }

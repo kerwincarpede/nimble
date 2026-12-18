@@ -34,6 +34,7 @@ struct RenderState {
     glide_to: Option<Rect>,
     glide_started: Option<Instant>,
     glide_gen: u64,
+    drawn: Option<paint::Drawn>,
 }
 
 thread_local! {
@@ -84,6 +85,27 @@ fn system_accent(widget: &gtk::Window) -> Option<paint::Rgb> {
 
 fn animations_enabled() -> bool {
     gtk::Settings::default().is_none_or(|settings| settings.is_gtk_enable_animations())
+}
+
+fn drawn(window: &gtk::Window, rect: Option<Rect>, dark: bool) -> paint::Drawn {
+    paint::Drawn {
+        rect,
+        dark,
+        scale: window.scale_factor(),
+        width: window.allocated_width(),
+        height: window.allocated_height(),
+    }
+}
+
+fn redraw(window: &gtk::Window, damage: paint::Damage) {
+    match damage {
+        paint::Damage::Everything => window.queue_draw(),
+        paint::Damage::Areas(areas) => {
+            for area in areas {
+                window.queue_draw_area(area.x, area.y, area.width, area.height);
+            }
+        }
+    }
 }
 
 fn draw_surface(widget: &gtk::Window, cr: &gtk::cairo::Context, render: &RenderState, dark: bool) {
@@ -337,8 +359,9 @@ pub(super) fn render(states: Vec<(String, HighlightState)>, dark: bool) {
                     x11::cut_xid(xid, None);
                 }
             }
-            let glide_gen = {
-                let mut render = surface.state.borrow_mut();
+            let (glide_gen, damage) = {
+                let mut guard = surface.state.borrow_mut();
+                let render = &mut *guard;
                 render.glide_gen += 1;
                 let previous = render.shown_rect;
                 let next = state.rect.filter(|_| state.visible);
@@ -359,16 +382,26 @@ pub(super) fn render(states: Vec<(String, HighlightState)>, dark: bool) {
                     render.glide_started = None;
                     render.shown_rect = next;
                 }
+                let same_look = render
+                    .state
+                    .as_ref()
+                    .is_some_and(|before| paint::same_look(before, &state));
+                let after = drawn(&surface.window, render.shown_rect.or(state.rect), dark);
+                let damage =
+                    paint::damage(render.drawn.filter(|_| same_look), after, &state.settings);
+                render.drawn = Some(after);
                 render.state = Some(state);
-                glide.then_some(render.glide_gen)
+                (glide.then_some(render.glide_gen), damage)
             };
-            surface.window.queue_draw();
+            redraw(&surface.window, damage);
             if let Some(expected_gen) = glide_gen {
                 let window = surface.window.clone();
                 let state_cell = Rc::clone(&surface.state);
+                let dark_cell = Rc::clone(&surface.dark);
                 gtk::glib::timeout_add_local(GLIDE_FRAME, move || {
-                    let done = {
-                        let mut render = state_cell.borrow_mut();
+                    let (done, damage) = {
+                        let mut guard = state_cell.borrow_mut();
+                        let render = &mut *guard;
                         if render.glide_gen != expected_gen {
                             return gtk::glib::ControlFlow::Break;
                         }
@@ -378,18 +411,27 @@ pub(super) fn render(states: Vec<(String, HighlightState)>, dark: bool) {
                             return gtk::glib::ControlFlow::Break;
                         };
                         let t = started.elapsed().as_secs_f64() / GLIDE_DURATION.as_secs_f64();
-                        if t >= 1.0 {
+                        let done = t >= 1.0;
+                        if done {
                             render.shown_rect = Some(to);
                             render.glide_from = None;
                             render.glide_to = None;
                             render.glide_started = None;
-                            true
                         } else {
                             render.shown_rect = Some(paint::lerp_rect(from, to, t));
-                            false
                         }
+                        let damage = match render.state.as_ref() {
+                            Some(state) => {
+                                let after = drawn(&window, render.shown_rect, *dark_cell.borrow());
+                                let damage = paint::damage(render.drawn, after, &state.settings);
+                                render.drawn = Some(after);
+                                damage
+                            }
+                            None => paint::Damage::Everything,
+                        };
+                        (done, damage)
                     };
-                    window.queue_draw();
+                    redraw(&window, damage);
                     if done {
                         gtk::glib::ControlFlow::Break
                     } else {
