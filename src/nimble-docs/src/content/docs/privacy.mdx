@@ -20,7 +20,7 @@ Nimble downloads an update from GitHub only when you choose to install it.
 
 ## AI usage
 
-Nimble checks only the accounts you add to the [AI usage widget](/nimble/workspace-bar/#set-up-ai-usage), and never a paused one. It checks an account:
+Nimble checks only the accounts you add to the [AI usage widget](/nimble/bar-ai-usage/), and never a paused one. It checks an account:
 
 - at the interval you choose, while a visible bar shows the widget
 - when you open its panel, only if a check is due
@@ -47,7 +47,7 @@ The **GitHub** widget checks only the repositories you add in **Configure…**. 
 - at the interval you choose, while a visible bar shows the widget
 - when you open its panel, only if a check is due
 - when you choose **Refresh**
-- once when you add a repository
+- when you add a repository: one request to check that it exists, then one check of all of them
 
 After GitHub limits checks, it waits 10 to 30 minutes. It reads your GitHub CLI sign-in with `gh auth token` for each check and never saves the token. Links in its panel open github.com in your browser only when you choose them.
 

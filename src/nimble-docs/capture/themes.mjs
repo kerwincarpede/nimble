@@ -2,8 +2,8 @@
 // 1. In src/nimble: npx vite build --outDir <dist folder>
 // 2. node themes.mjs <dist folder> <chrome path> <out folder> [page|bars]
 // 3. Make the files the docs use:
-//    ffmpeg -ss 1.7 -i themes-page-<light|dark>.webm -vf "crop=1120:484:285:186,fps=30" -c:v libx264 -crf 23 -preset slow -pix_fmt yuv420p -movflags +faststart -an ../public/clips/themes-page-<light|dark>.mp4
-//    then a frame after Ember is chosen as its poster, ../public/clips/themes-page-<light|dark>.webp,
+//    ffmpeg -ss 1.7 -i themes-page-<light|dark>.webm -vf "crop=1120:484:285:186,fps=30" -c:v libx264 -crf 23 -preset slow -pix_fmt yuv420p -movflags +faststart -an ../public/videos/themes-page-<light|dark>.mp4
+//    then a frame after Ember is chosen as its poster, ../public/videos/themes-page-<light|dark>.webp,
 //    and cwebp -q 85 bar-<theme>-<light|dark>.png -o ../src/shots/bar-<theme>-<light|dark>.webp
 // Needs playwright-core, which this package doesn't install. The page is served on an https origin, as crypto.randomUUID needs one.
 import { chromium } from 'playwright-core';

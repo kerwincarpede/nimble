@@ -4,7 +4,7 @@ description: Turn on the Workspace bar, switch and rearrange Workspaces from it,
 ---
 
 import WorkspaceBarDemo from '../../components/WorkspaceBarDemo.astro';
-import BarClip from '../../components/BarClip.astro';
+import ScreenVideo from '../../components/ScreenVideo.astro';
 
 <p class="lead">Switch projects, rearrange your windows and find out which app is keeping your computer busy, all from the edge of the screen.</p>
 <p class="only">macOS, Windows, and Linux with X11, GNOME, or a Wayland desktop with layer-shell such as Sway, KDE or Hyprland</p>
@@ -78,7 +78,7 @@ The bar needs GNOME 50 or 51 on Wayland and [Nimble's GNOME extension](/nimble/g
 - Click the current number or **+N**, or rest the pointer on them, to open **Workspaces overview**. It shows a card for each Workspace, grouped by display with yours first. Each card draws the Workspace's layout with its windows, and gives the layout, the window count and its key. **Current** and **Showing** mark the Workspaces on screen. Select a card to switch.
 - At the top of the overview, choose **Tiles**, **Accordion**, **Scrolling** or **Zones** for the current Workspace. Nimble remembers the choice for that Workspace; choose **Use default layout** to go back to the default. See how each behaves in [Layouts](/nimble/layouts/).
 
-<BarClip name="bar-overview" width={760} height={390} caption="Choosing the current Workspace opens the overview. Choosing Scrolling rearranges its windows, and choosing the Design card switches to it." />
+<ScreenVideo name="bar-overview" single width={760} height={390} caption="Choosing the current Workspace opens the overview. Choosing Scrolling rearranges its windows, and choosing the Design card switches to it." />
 
 A click beside the bar's widgets, such as between Monolith's capsules or Orchid's islands, reaches the window underneath.
 

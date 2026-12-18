@@ -1,17 +1,20 @@
 ---
-// A short, muted recording of Nimble's own window that follows the page's theme. `name` is a pair of files in
-// public/videos, `<name>-light.mp4` and `<name>-dark.mp4`, each with a `.webp` poster. capture/record.mjs and
-// capture/record-start.mjs make them. The caption says what happens, so the video is never the only way to learn it.
-// Only the copy for the page's theme plays, while it's on screen, and the corner button pauses it.
-interface Props { name: string; label: string; caption: string; width: number; height: number }
-const { name, label, caption, width, height } = Astro.props;
+// The one way the docs show a recording of the real app: short, muted and looping. `name` is a pair of files in
+// public/videos, `<name>-light.mp4` and `<name>-dark.mp4`, each with a `.webp` poster, or with `single` one
+// `<name>.mp4` and `<name>.webp` for both themes. The capture/record*.mjs scripts and capture/themes.mjs make them.
+// The caption says what happens, so the video is never the only way to learn it; `label` defaults to it.
+// Only the copy for the page's theme plays, while it's on screen, and the corner button pauses it. It is never
+// wider than `width`, so a small recording isn't blown up.
+interface Props { name: string; label?: string; caption: string; width: number; height: number; single?: boolean }
+const { name, caption, label = caption, width, height, single = false } = Astro.props;
 const at = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/videos/${name}`;
+const copies = single ? [['', '']] : [['light', '-light'], ['dark', '-dark']];
 ---
 
-<figure class="screen-video not-content">
+<figure class="screen-video not-content" style={`--w:${width}px`}>
 	<div class="frame">
-		{(['light', 'dark'] as const).map((theme) => (
-			<video class={`only-${theme}`} src={`${at}-${theme}.mp4`} poster={`${at}-${theme}.webp`} width={width} height={height} aria-label={label} autoplay muted loop playsinline preload="metadata"></video>
+		{copies.map(([theme, suffix]) => (
+			<video class={theme && `only-${theme}`} src={`${at}${suffix}.mp4`} poster={`${at}${suffix}.webp`} width={width} height={height} aria-label={label} autoplay muted loop playsinline preload="metadata"></video>
 		))}
 		<button type="button" class="toggle" aria-label="Pause the video" hidden>
 			<svg class="pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3h2.5v10H4.5zM9 3h2.5v10H9z" /></svg>
@@ -44,7 +47,7 @@ const at = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/videos/${name}`;
 </script>
 
 <style>
-	.screen-video { margin: 26px 0; }
+	.screen-video { margin: 26px 0; max-width: min(100%, var(--w)); }
 	.frame { position: relative; }
 	.screen-video video { vertical-align: top; width: 100%; height: auto; border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2); background: var(--sl-color-gray-6); }
 	.screen-video figcaption { margin-top: 8px; color: var(--sl-color-gray-2); font-size: var(--sl-text-sm); }

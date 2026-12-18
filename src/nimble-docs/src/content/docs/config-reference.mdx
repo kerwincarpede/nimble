@@ -323,7 +323,7 @@ Each action in `enter` or `leave` has one of these:
 | --- | --- |
 | `command` | Runs a shell command, with [these variables](/nimble/workspace-rules/#events) |
 | `bench` | Switches to a Bench |
-| `app` | Opens an app, with an optional `label`. It's skipped on a computer that doesn't have it. |
+| `app` | Opens an app, with an optional `label`. On Windows and Linux it's skipped on a computer that doesn't have it; on macOS a missing app fails with "… isn't installed." |
 | `url` | Opens an `http://`, `https://` or `mailto:` link |
 
 ## Events
@@ -425,9 +425,9 @@ Each leader is a table under `[leaders]`, named by its ID, in the order they're 
 | `description` | A note about it | None |
 | `trigger.key` | The key that opens it, as a key code: `"Space"`, `"Tab"` or `"AltRight"`, or a shortcut such as `"Control+Alt+Space"` | None |
 | `trigger.mode` | `"shortcut"`, `"tap"`, `"hold"` or `"hyper"`. On a right modifier key, `"hold"` opens on a quick tap too. | `"shortcut"` |
-| `trigger.holdMs` | How long a hold takes: 1 to 5000 milliseconds | `300` |
+| `trigger.holdMs` | How long a hold takes: 1 to 5000 milliseconds. The app offers 100 to 1000. | `300` |
 | `helpMode` | When the choices show: `"delayed"`, `"always"` or `"never"` | `"delayed"` |
-| `helpDelayMs` | How long `"delayed"` waits, in milliseconds | `2000` |
+| `helpDelayMs` | How long `"delayed"` waits, in milliseconds. The app offers 500 to 5000. | `2000` |
 
 `Esc` and `Backspace` can't open a leader, and Caps Lock opens one only with `"tap"`.
 
@@ -435,7 +435,7 @@ A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name a menu 
 
 | Entry | What it does |
 | --- | --- |
-| `{ app = "…" }` | Opens an app: a bundle ID on macOS, an executable on Windows or a desktop ID on Linux, so it's right for one system |
+| `{ app = "…" }` | Opens an app. The same text is read as a bundle ID on macOS, an executable on Windows and a desktop ID on Linux, so it usually fits one system. |
 | `{ url = "…" }` | Opens a link on every system |
 | `{ folder = "…" }` | Opens a folder on every system |
 | `{ run = "…" }` | Runs a shell command on every system, with `sh -c`, or `cmd /C` on Windows. It stops after 60 seconds. |
@@ -443,7 +443,7 @@ A key with a space is a key in a menu, so `"w n"` is `W`, then `N`. Name a menu 
 | `{ type = "bench", run = "back" }` | **Previous Bench**, or `run = "reapply"` to rearrange the current one |
 | `{ type = "submenu" }` | A menu with nothing in it yet |
 
-Each takes a `label`, which the `type = …` entries need. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system.
+Each takes a `label`, which the `type = …` entries need. Without one, the menu shows the key. For a different target on each system, a different working folder or more time for a command, set the cut up in the app. It writes a `{ type = "action", action = { … } }` entry with a target for each system. On macOS, an app entry of this kind can add `opensOn`, a Workspace ID, to open the app on that Workspace instead of the focused one.
 
 ## Benches
 

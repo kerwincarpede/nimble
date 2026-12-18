@@ -1,4 +1,4 @@
-// Records the Workspace bar clips in ../public/clips from Nimble's production build, with sample data.
+// Records the Workspace bar clips in ../public/videos from Nimble's production build, with sample data.
 // 1. In src/nimble, run `npx vite build --outDir <dist>`.
 // 2. node record-bar.mjs <dist folder> <chrome path> <out folder> [only clips starting with this]
 // Needs playwright-core, which this package doesn't install, ffmpeg with libx264 and cwebp.
