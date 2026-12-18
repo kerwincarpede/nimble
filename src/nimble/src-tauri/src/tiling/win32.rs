@@ -822,6 +822,31 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_is_not_shown_and_that_nimble_did_not_hide_is_never_recoverable() {
+        for bits in 0u32..1 << 10 {
+            let set = |bit: u32| bits & (1 << bit) != 0;
+            for cloaked in [0, 1, SHELL_CLOAK, 4] {
+                let unseen = Candidate {
+                    visible: false,
+                    iconic: set(0),
+                    cloaked,
+                    on_current_desktop: set(1),
+                    owned: set(2),
+                    tool_window: set(3),
+                    no_activate: set(4),
+                    app_window: set(5),
+                    child: set(6),
+                    titled: set(7),
+                    class: "Notepad".into(),
+                    own_process: set(8),
+                    elevated: set(9),
+                };
+                assert!(!unseen.recoverable(false), "{unseen:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_window_nimble_hid_stays_listed_when_its_app_hides_it() {
         let tray = Candidate {
             visible: false,

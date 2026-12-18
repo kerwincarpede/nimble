@@ -241,8 +241,11 @@ impl Win32Desktop {
                 continue;
             }
             let id = id_of(window);
-            let mut candidate = Self::candidate(Some(&desktops), window, pid);
             let mut hidden = self.hidden.contains(&id);
+            if !hidden && !unsafe { IsWindowVisible(window) }.as_bool() {
+                continue;
+            }
+            let mut candidate = Self::candidate(Some(&desktops), window, pid);
             if !candidate.recoverable(hidden) {
                 continue;
             }
