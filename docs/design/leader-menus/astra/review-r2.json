@@ -1,0 +1,121 @@
+{
+  "round": 2,
+  "designer": "astra",
+  "themes": [
+    {
+      "id": "astra-monolith",
+      "name": "Monolith",
+      "scores": { "visualAppeal": 9, "polish": 9, "cohesiveness": 9, "cleanliness": 9.5, "usability": 9, "easeOfUse": 9.5, "motion": 9 },
+      "min": 9,
+      "verdict": "Calm, legible and now well behaved: submenus keep their corner and resize without a ghost, but the macOS legends are blobs and the Bench card floats 10 px under the notch on dark slate.",
+      "missing": [],
+      "fixes": [
+        "Polish: the macOS ↩ and ⇞ legends render as 6 px blobs, because `.panel .tile:is([data-key=Enter],[data-key=PageUp]) kbd` sets 12 px Geist Mono, which has no such glyphs. On macOS set those two legends to `font:500 15px/1 system-ui`. Give `esc` the same 34 px cap as the others: today it is wider and pushes 'Close' 15 px right of 'Review' and 'Up'.",
+        "Visual appeal: on the dark slate wallpaper the panel's sides and bottom dissolve. Only the 22% top hairline marks the edge. Add `0 0 0 1px rgb(from var(--ink) r g b / .08)` to `--shadow` so the frosted slab has the same quiet outline as the bar islands.",
+        "Cohesiveness: in the Bench run the notch connector (`.landing .bench:before`) is painted `--solid`, #141619, which disappears on the slate wallpaper, so the silver header looks detached 10 px below the notch. For Monolith, paint the connector in `--accent` (the inverted header colour) or start the header at the notch's bottom edge.",
+        "Usability: at 34 keys the only sign of more rows is a 2 px marker at 52% opacity. Fade the last visible row with `mask-image: linear-gradient(#000 calc(100% - 28px), transparent)` on `.long .keys` (drop it at the end of the scroll) so it is obvious the list continues.",
+        "Motion: when a key launches a Bench, the menu closes where it is (−9 px, scale .97) while the plate drops 200 px away under the notch, so the eye jumps. For launch and switch actions only, move the closing panel toward the bar: `translateY(-min(40px, distance to notch))` and `scale(.94)` over the same 122 ms."
+      ]
+    },
+    {
+      "id": "astra-ember",
+      "name": "Ember",
+      "scores": { "visualAppeal": 9, "polish": 8.5, "cohesiveness": 9, "cleanliness": 9, "usability": 9, "easeOfUse": 9, "motion": 9 },
+      "min": 8.5,
+      "verdict": "Now clearly Ember: a warm 1 px edge and a −14° segment behind the active row. The mono Back mark is too small to see, and ten orange legends are louder than they need to be.",
+      "missing": [],
+      "fixes": [
+        "Polish: the Back control in the path (`.path button`, ⌫ at 16 px) falls back from Geist Mono to a glyph that renders about 8 px high, half the size Halo shows (see review-r2-details.jpg). Use a 16 px inline SVG back icon for every theme, or set `font-family: system-ui` on `.path button`. Fix the macOS ↩ and ⇞ legends as in Monolith.",
+        "Ease of use: the same tiny ⌫ is the only visible way back out of Dev and Repos for pointer users. With the SVG icon, give the button a 32 × 28 px hit area with `--segment` behind it on hover.",
+        "Cleanliness: every resting legend is accent orange (`color: var(--lit)`), so ten orange letters compete with the hovered key. Set resting legends to `rgb(from var(--ink) r g b / .8)` and keep the accent for the hovered or pressed key only, which gives one quiet accent.",
+        "Cohesiveness: the feedback pill ('No key for Q') is a plain rounded box. Make it a −14° skewed `--segment` slab with upright text, like the bar's clock segment.",
+        "Visual appeal: in Light, the cream caps (`--segment`) sit on a cream panel with low contrast. Use `--segmentHigh`, or a 1 px `--line` inside the cap, in the light scheme.",
+        "Usability: add the overflow fade (see Monolith) so 34 keys signal that they scroll.",
+        "Motion: send the closing menu toward the notch on launch and switch (see Monolith). The rise-only entry for centred places is now right."
+      ]
+    },
+    {
+      "id": "astra-halo",
+      "name": "Halo",
+      "scores": { "visualAppeal": 9, "polish": 9, "cohesiveness": 8.5, "cleanliness": 9, "usability": 9, "easeOfUse": 9.5, "motion": 9 },
+      "min": 8.5,
+      "verdict": "The lit gradient rim and bright pill finally make the menu Halo's. The report, empty menu, delayed prompt and feedback pill have no rim, though, so those states still read as Monolith.",
+      "missing": [
+        "The rim is missing from the report ('Build failed'), 'Nothing in this menu yet.', the delayed-help prompt and the feedback pill: `menu()` returns those panels before the `.rim` element is added."
+      ],
+      "fixes": [
+        "Cohesiveness: add the `.rim` element (gradient border at 60% plus the 24 px glow) to `.panel.notice`, `.prompt` and `.feedback:not(:empty)`, so every Leader state carries Halo's light.",
+        "Cleanliness: the pressed key now has a gradient pill, a 12 px glow at 55%, and sits inside a rim with its own 24 px glow: three light effects at once. Keep the gradient pill and the rim, and drop the pill's `box-shadow` on hover. Show the glow only in the 104 ms fire flash.",
+        "Visual appeal: the resting caps are accent at 14% (`--tint`) with accent legends, ten dim teal blobs. Use ink legends on a `--fill` cap so the gradient pill is the only bright thing in the menu.",
+        "Polish: the macOS legends (see Monolith). The Bench connector under the notch is also invisible on this dark wallpaper: paint it with the card's 1 px rim line.",
+        "Usability: add the overflow fade (see Monolith).",
+        "Motion: send the closing menu toward the notch on launch and switch (see Monolith). The 160 ms rim light 40 ms after entry works and is worth keeping."
+      ]
+    },
+    {
+      "id": "astra-capsule",
+      "name": "Dynamic Capsule",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9, "usability": 9, "easeOfUse": 9.5, "motion": 9 },
+      "min": 9,
+      "verdict": "Still the strongest idea: crystal wells, a path in its own pill well and a spring that stretches the wells on Submenu and Back. Only the nested chrome and the shared flaws remain.",
+      "missing": [],
+      "fixes": [
+        "Cleanliness: the panel has a white top line, a 2 px `--line` ring and two wells, and each key sits in a circle inside a well: three nested outlines. With wells present, drop the 2 px inset ring (`inset 0 0 0 2px var(--line)`), because the wells already draw the shape.",
+        "Polish: the macOS legends (see Monolith). In the Bench, the 'Cancelled' result still shows '40%' in the warning tone next to '2 of 5 settled'; once a run has finished, show only the ratio.",
+        "Usability: add the overflow fade (see Monolith). With the wells it can sit inside `.wells i` as a gradient to `--segment`.",
+        "Motion: send the closing menu toward the notch on launch and switch (see Monolith). The spring on the size change is right; keep its overshoot under 2%."
+      ]
+    },
+    {
+      "id": "astra-overdrive",
+      "name": "Overdrive",
+      "scores": { "visualAppeal": 9, "polish": 8.5, "cohesiveness": 9, "cleanliness": 8.5, "usability": 9, "easeOfUse": 9, "motion": 9 },
+      "min": 8.5,
+      "verdict": "The hard 120 ms cut and the solid accent bottom edge set it apart from Ember. The wedge now sits inside each cap, but ten orange stripes still read as '/D', '/B' down every column.",
+      "missing": [],
+      "fixes": [
+        "Cleanliness: the 10 px accent wedge (`linear-gradient(107deg, var(--accent) 0 10px, …)`) is on every resting cap, with accent legends and a 2 px accent bottom edge as well: three accents repeated per row. The profile says 'Press a key to fill it', so do that. Resting caps are `--segmentHigh` with ink legends, and the wedge and accent fill appear only on hover and press.",
+        "Visual appeal: with the wedges gone from resting caps, the plate's accent bottom edge and the hovered key carry the theme, which matches the bar (one solid accent block at the clock).",
+        "Polish: the Back ⌫ in the path renders about 8 px high in mono (see Ember); use the SVG icon. Fix the macOS legends (see Monolith). In the 'Launch Studio' strip's third frame, the solid ratio block '0 / 5' is clipped by the 5% side inset; use `inset(0 0 13%)` so the block stays whole.",
+        "Cohesiveness: make the feedback pill a slanted accent-edged block, `clip-path: polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%)` like the bar's Workspace marker, instead of a plain box with an underline.",
+        "Usability and ease of use: the same tiny Back mark, plus the overflow fade (see Monolith).",
+        "Motion: send the closing menu toward the notch on launch and switch (see Monolith). Overdrive could close with the same hard cut it opens with: opacity 1 → 0 over 80 ms."
+      ]
+    },
+    {
+      "id": "astra-orchid",
+      "name": "Orchid",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9, "usability": 9, "easeOfUse": 9.5, "motion": 9 },
+      "min": 9,
+      "verdict": "Lovely, and fixed where it mattered: the islands resize as one surface with no ghost, the feedback pill has an edge and digits use the bar's figure face. Only the hand-off unfold and the third island remain.",
+      "missing": [],
+      "fixes": [
+        "Motion: halfway through the Bench unfold (about 360 ms) the card's single clip-path cuts the header island and the step island into square-cornered strips. Unfold the header island from the seam first, then drop the step island 40 ms later with its own rounded clip.",
+        "Cleanliness: in a submenu the path is its own island above the keys island, and a miss adds a third pill. Drop the path island's drop shadow and tuck it 4 px into the keys island so the two read as one stack.",
+        "Polish: the macOS legends (see Monolith).",
+        "Usability: add the overflow fade (see Monolith).",
+        "Motion: send the closing menu toward the notch on launch and switch (see Monolith)."
+      ]
+    }
+  ],
+  "bench": {
+    "scores": { "visualAppeal": 9, "polish": 9, "cohesiveness": 9, "motion": 9 },
+    "fixes": [
+      "Polish: on dark Monolith and Halo the 10 px notch connector (`section:not(.flat) .landing .bench:before`, painted `--solid`) is invisible, so the card looks detached from the notch. Paint the connector in the header's own fill (Monolith accent, Overdrive segment, Orchid header island) or add the card's 1 px `--line` to it.",
+      "Polish: after a run ends, Cancelled still shows '40%' in the step row. Show the result and the ratio only, as the issue states do with 'Details ›'.",
+      "Motion: the 78 → 146 px seam (180–300 ms) is `--solid` on a dark wallpaper, so on Monolith, Halo and Capsule it barely registers. Give the tab a 1 px `--line` ring, or the plate colour at 30% as its bottom edge, so the widening that bridges menu and card is visible.",
+      "Visual appeal: Orchid's mid-unfold clips both islands into square strips (see Orchid). Unfold the header first and the step island 40 ms later."
+    ]
+  },
+  "page": {
+    "scores": { "visualAppeal": 9, "polish": 9, "cleanliness": 9, "usability": 9 },
+    "fixes": [
+      "Polish: on Fire the simulated toast ('Notes opened') appears at the desktop's centre on the first frame, over the still-closing menu and across its right column (review-r2-motion-open-fire.jpg). Delay the toast until the close ends (180 ms) or put it under the bar.",
+      "Usability: at 390 px the 'Launch Studio' strip shrinks to three 120 px frames where the menu text cannot be read. Below 740 px, stack the frames in one column, or show two per row at 50% scale with the card frame full width.",
+      "Visual appeal: in the hand-off strip the notch is a floating black block with no bar, so the 'drops out of the notch' story is harder to read. Draw a 34 px slice of the theme's bar behind the notch in each frame.",
+      "Cleanliness: the Specification is collapsed by default, which is right, but its tables run 24 rows. Group them under Leader, Hand-off and Bench subheadings so an engineer finds the overlay rows first."
+    ]
+  },
+  "overall": 9,
+  "summary": "Round 2 lands almost every round 1 fix, verified on the page: submenus keep their corner in all nine places, the size change is one anchored 140 ms resize with no ghost, See-through 80 is really 20% opaque, the Bench's plate glyph and colour carry from notch tab to card, and every theme's menu and Bench card now have their own material and structure. The menu stays minimal; nothing old came back. What keeps it at 9: illegible macOS ↩/⇞ legends and a tiny mono Back mark, Halo's notices without the rim, Overdrive's repeated wedges, and a hand-off where the menu still closes far from the notch and, on dark themes, the card's join to the notch cannot be seen."
+}

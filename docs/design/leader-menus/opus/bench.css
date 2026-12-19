@@ -1,0 +1,255 @@
+/* Bench run, refreshed: the card that drops out of the notch (or unrolls
+   under the bar on a notchless display) while a Bench runs. Structure and
+   states follow NotchBenchProgress.tsx; each theme restyles the plate, the
+   progress mark, the type and the motion. Under a notch the card stays the
+   camera's colour, as shipped; floating, it takes the theme's material. */
+.bn {
+  --bn-w: max(368px, calc(var(--bn-cam) + 256px));
+  --bn-h: 88px;
+  --bn-top: 32px;
+  --bn-r: 22px;
+  --bn-cam: var(--cam, 180px);
+  --bn-bg: #000;
+  --bn-ink: #f4f5f7;
+  --bn-ink2: rgb(236 237 239 / 56%);
+  --bn-line: rgb(255 255 255 / 12%);
+  --bn-grow: 360ms;
+  --bn-morph: cubic-bezier(.4,0,.1,1);
+  --bn-ease: cubic-bezier(.3,.7,.1,1);
+  --bn-snap: cubic-bezier(.34,1.4,.64,1);
+  --tone: var(--p-accent);
+  --switch: #57c4b8;
+  position: absolute; top: 0; left: 50%; z-index: 6;
+  width: min(var(--bn-w), calc(100% - 16px)); height: var(--bn-h);
+  transform: translateX(-50%);
+  font-family: var(--lm-font); color: var(--bn-ink);
+  -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.bn[data-open] { pointer-events: auto; }
+.bn *, .bn *::before, .bn *::after { box-sizing: border-box; }
+.bn[data-tone="switch"] { --tone: var(--switch); }
+.bn[data-tone="ok"] { --tone: var(--p-ok); }
+.bn[data-tone="warn"] { --tone: var(--p-warn); }
+.bn[data-tone="bad"] { --tone: var(--p-bad); }
+
+/* The shape: from the notch to the card, as one piece. */
+.bn-surface {
+  position: absolute; inset: 0;
+  background: var(--bn-bg);
+  border-radius: 0 0 var(--bn-r) var(--bn-r);
+  clip-path: inset(0 calc(50% - var(--bn-cam) / 2) calc(100% - var(--bn-top)) calc(50% - var(--bn-cam) / 2) round 0 0 10px 10px);
+  transition: clip-path var(--bn-grow) var(--bn-morph);
+}
+.bn[data-open] .bn-surface { clip-path: inset(0 0 0 0 round 0 0 var(--bn-r) var(--bn-r)); }
+.bn-surface::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 .5px rgb(255 255 255 / 10%); }
+.bn-content { position: absolute; inset: 0; display: grid; grid-template-rows: var(--bn-top) 1fr; opacity: 0; transform: translateY(-6px); transition: opacity calc(var(--bn-grow) * .35) linear, transform var(--bn-grow) var(--bn-morph); }
+.bn[data-open] .bn-content { opacity: 1; transform: none; transition: opacity calc(var(--bn-grow) * .7) var(--bn-ease) calc(var(--bn-grow) * .3), transform calc(var(--bn-grow) * .7) var(--bn-ease) calc(var(--bn-grow) * .3); }
+
+.bn-ears { display: grid; grid-template-columns: minmax(0, 2fr) calc(var(--bn-cam) - 24px) minmax(0, 1fr); align-items: center; padding: 0 14px; }
+.bn[data-display="float"] .bn-ears { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.bn[data-display="float"] .bn-cam { display: none; }
+.bn-ear-l { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.bn-ear-r { display: flex; justify-content: flex-end; }
+.bn-plate { width: 19px; height: 19px; border-radius: 5.5px; flex: none; display: grid; place-items: center; color: #f7fafa; }
+.bn-plate svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linejoin: round; stroke-linecap: round; }
+.c1 { background: #3d6882; } .c2 { background: #2c7a68; } .c3 { background: #5f7337; } .c4 { background: #a9761a; } .c5 { background: #a24537; } .c6 { background: #685887; }
+.bn-name { flex: 0 1 auto; font-size: 13.5px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 4.5ch; }
+.bn-mode { flex: none; overflow: hidden; font-size: 11px; font-weight: 500; color: var(--bn-ink2); white-space: nowrap; }
+.bn-mode.is-switch { color: var(--switch); font-weight: 550; min-width: 6ch; }
+.bn-name { flex: 0 1 auto; min-width: 5ch; }
+/* The ratio rides the theme's current-Workspace marker: the one mark that
+   tells the cards apart under a black notch. */
+.bn { --chip-ink: #0b0c10; }
+.bn-ratio { display: inline-grid; place-items: center; height: 19px; padding: 0 8px; border-radius: 5px; background: var(--tone); color: var(--p-on); font: 650 11.5px/1 var(--lm-mono); white-space: nowrap; transition: background-color 220ms var(--bn-ease); }
+.bn-ratio b { font-weight: inherit; }
+.bn:is([data-tone="ok"], [data-tone="warn"], [data-tone="bad"], [data-tone="switch"]) .bn-ratio { color: var(--chip-ink); }
+.bn[data-scheme="light"][data-display="float"] { --chip-ink: #fff; }
+.bn-chin { display: flex; align-items: center; gap: 11px; padding: 2px 15px 10px; min-width: 0; }
+.bn-slot { position: relative; width: 30px; height: 30px; flex: none; border-radius: 8.5px; border: 1.25px dashed rgb(255 255 255 / 22%); display: grid; place-items: center; transition: border-color 200ms var(--bn-ease); }
+.bn-slot[data-pose="settled"], .bn-slot[data-pose="error"] { border-color: transparent; }
+.bn-tile { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; }
+.bn-tile svg { width: 28px; height: 28px; display: block; }
+.bn-slot[data-pose="active"] .bn-tile { transform: translate(1px, -2px) rotate(-9deg); box-shadow: 0 6px 14px -4px rgb(0 0 0 / 80%); }
+.bn-tile.swap-in { animation: bn-swap 260ms var(--bn-snap) both; }
+@keyframes bn-swap { 0% { transform: translate(6px, -8px) rotate(-18deg) scale(.76); opacity: .2; } 60% { transform: translateY(1px) scale(1.05, .95); opacity: 1; } 100% { transform: translate(1px, -2px) rotate(-9deg); } }
+.bn-slot[data-pose="settled"] .bn-tile { animation: bn-home 300ms var(--bn-snap); }
+@keyframes bn-home { 0% { transform: translate(1px, -4px) rotate(-10deg); } 55% { transform: translateY(1px) scale(1.05, .94); } 100% { transform: none; } }
+.bn-copy { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.bn-title { font-size: 14.5px; font-weight: 650; letter-spacing: -.022em; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn[data-tone="ok"] .bn-title, .bn[data-tone="warn"] .bn-title, .bn[data-tone="bad"] .bn-title { color: var(--tone); }
+.bn-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; line-height: 1.2; color: #9ba3b2; }
+.bn-sub span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bn-dot { width: 5.5px; height: 5.5px; border-radius: 50%; flex: none; background: var(--dot, var(--p-accent)); }
+.bn-right { flex: none; display: flex; align-items: center; }
+.bn-ring { position: relative; width: 36px; height: 36px; display: grid; place-items: center; }
+.bn-ring svg { width: 36px; height: 36px; transform: rotate(-90deg); overflow: visible; }
+.bn-ring .tr { fill: none; stroke: rgb(255 255 255 / 14%); stroke-width: 2.75; }
+.bn-ring .arc { fill: none; stroke: var(--tone); stroke-width: 2.75; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc(100 - var(--pct)); transition: stroke-dashoffset 280ms var(--bn-ease), stroke 220ms var(--bn-ease); }
+.bn-ring b { position: absolute; inset: 0; display: grid; place-items: center; font: 650 9.5px/1 var(--lm-mono); letter-spacing: -.03em; }
+.bn-ring b svg { width: 13px; height: 13px; transform: none; fill: none; stroke: var(--p-ok); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.bn-details { pointer-events: auto; height: 28px; padding: 0 12px; border: 1px solid rgb(255 255 255 / 18%); border-radius: 8px; background: rgb(255 255 255 / 6%); color: inherit; font: 600 12px/1 var(--lm-font); cursor: pointer; white-space: nowrap; }
+.bn-details:hover { background: rgb(255 255 255 / 12%); }
+.bn-meter { display: none; }
+
+/* Fast clean run: no card, the notch's rim flashes once. */
+.bn-flash { position: absolute; top: 0; left: 50%; width: calc(var(--bn-cam) + 48px); height: calc(var(--bn-top) + 2px); transform: translateX(-50%); border-radius: 0 0 12px 12px; pointer-events: none; z-index: 7; box-shadow: inset 0 -2.5px 0 var(--p-ok), 0 4px 12px -4px color-mix(in oklab, var(--p-ok) 65%, transparent); animation: bn-flash var(--bn-flash, 560ms) var(--bn-ease) forwards; }
+.bn-flash[data-display="float"] { top: calc(var(--bar-h) - 2px); height: 6px; width: 120px; border-radius: 3px; box-shadow: 0 0 0 0 transparent; background: var(--p-ok); }
+@keyframes bn-flash { 0% { opacity: 0; } 24% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Kicks: a switch nudges toward its new Workspace; a problem nudges once. */
+.bn[data-open][data-kick="switch"] .bn-content { animation: bn-kick 210ms var(--bn-ease); }
+.bn[data-open][data-kick="problem"] .bn-content { animation: bn-nudge 210ms cubic-bezier(.36,.07,.19,.97); }
+@keyframes bn-kick { 35% { transform: translateX(4.5px); } }
+@keyframes bn-nudge { 25% { transform: translateX(-3.5px); } 58% { transform: translateX(3px); } 82% { transform: translateX(-1px); } }
+
+/* Floating under the bar: a block that unrolls downwards in the theme's
+   material, in a thin frame, so the bar stays in view above it. */
+.bn[data-display="float"] { --bn-h: 80px; --bn-top: 30px; top: calc(var(--bar-h) + 6px); }
+.bn[data-display="float"] .bn-surface { background: rgb(var(--p-panel-rgb) / .97); border-radius: var(--bn-card-r, 14px); clip-path: inset(0 0 100% 0 round var(--bn-card-r, 14px)); -webkit-backdrop-filter: blur(var(--lm-blur)); backdrop-filter: blur(var(--lm-blur)); }
+.bn[data-display="float"][data-open] .bn-surface { clip-path: inset(0 round var(--bn-card-r, 14px)); }
+.bn[data-display="float"] .bn-surface::after { box-shadow: inset 0 0 0 1px var(--p-line); }
+.bn[data-display="float"] { --bn-ink: var(--p-ink); --bn-ink2: color-mix(in oklab, var(--p-ink) 60%, transparent); }
+
+.bn[data-display="float"] .bn-sub { color: color-mix(in oklab, var(--p-ink) 62%, transparent); }
+.bn[data-display="float"] .bn-slot { border-color: color-mix(in oklab, var(--p-ink) 24%, transparent); }
+.bn[data-display="float"] .bn-ring .tr { stroke: color-mix(in oklab, var(--p-ink) 14%, transparent); }
+.bn[data-display="float"] .bn-details { border-color: color-mix(in oklab, var(--p-ink) 22%, transparent); background: color-mix(in oklab, var(--p-ink) 7%, transparent); }
+
+/* ---------- Monolith: ink on black, the arc in ink, the plate square-cut. */
+.bn[data-theme="monolith"] { --bn-card-r: 14px; }
+.bn[data-theme="monolith"] .bn-plate { border-radius: 4px; }
+.bn[data-theme="monolith"]:not([data-display="float"]) { --p-accent: #ecedef; }
+.bn[data-theme="monolith"][data-tone="running"] .arc { stroke: var(--p-accent); }
+.bn[data-theme="monolith"] .bn-details { border-radius: 6px; }
+.bn[data-theme="monolith"][data-display="float"] .bn-surface { background: linear-gradient(180deg, rgb(var(--p-panel-rgb) / .92), color-mix(in oklab, rgb(var(--p-panel-rgb) / .92) 92%, #000)); }
+.bn[data-theme="monolith"][data-display="float"] .bn-surface::before { content: ""; position: absolute; inset: 0 0 auto; height: 30px; background: linear-gradient(180deg, #000, #06070a); }
+.bn[data-theme="monolith"][data-display="float"] .bn-ears { color: #ecedef; --bn-ink2: rgb(236 237 239 / 56%); }
+
+.bn[data-theme="monolith"][data-display="float"] .bn-mode:not(.is-switch) { color: rgb(236 237 239 / 52%); }
+
+/* ---------- Ember: warm black, slanted plate, a hatched fuse that burns. */
+.bn[data-theme="ember"] { --bn-bg: #15100d; --bn-card-r: 6px; --bn-ink: #f3e6d8; --bn-ink2: rgb(243 230 216 / 60%); font-family: var(--lm-mono); }
+.bn[data-theme="ember"] .bn-plate { border-radius: 3px; transform: skewX(-14deg); }
+.bn[data-theme="ember"] .bn-plate svg { transform: skewX(14deg); }
+.bn[data-theme="ember"] .bn-name { text-transform: uppercase; letter-spacing: .02em; font-size: 11px; }
+.bn[data-theme="ember"] .bn-title { font-size: 13.5px; letter-spacing: -.01em; }
+.bn[data-theme="ember"] .bn-ring { display: none; }
+.bn[data-theme="ember"] .bn-pct { font: 700 15px/1 var(--lm-mono); color: var(--tone); min-width: 44px; text-align: right; }
+.bn[data-theme="ember"] .bn-meter { display: block; position: absolute; left: 15px; right: 15px; bottom: 6px; height: 4px; background: repeating-linear-gradient(-76deg, color-mix(in oklab, var(--p-accent) 18%, transparent) 0 2px, transparent 2px 5px); }
+.bn[data-theme="ember"] .bn-meter i { position: absolute; inset: 0; width: calc(var(--pct) * 1%); background: repeating-linear-gradient(-76deg, var(--tone) 0 2px, transparent 2px 5px); filter: drop-shadow(0 0 3px color-mix(in oklab, var(--tone) 70%, transparent)); transition: width 280ms var(--bn-ease); }
+.bn[data-theme="ember"] .bn-chin { padding-bottom: 14px; }
+.bn[data-theme="ember"] .bn-slot { border-radius: 3px; transform: skewX(-8deg); }
+.bn[data-theme="ember"] .bn-tile svg rect:first-child { rx: 3; }
+.bn[data-theme="ember"] .bn-details { border-radius: 3px; border-color: color-mix(in oklab, var(--p-accent) 40%, transparent); font-family: var(--lm-mono); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+.bn[data-theme="ember"][data-display="float"] .bn-surface { background: rgb(var(--p-panel-rgb)); }
+.bn[data-theme="ember"][data-display="float"] .bn-surface::after { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--p-accent) 16%, transparent), inset 0 -1px 0 color-mix(in oklab, var(--p-accent) 30%, transparent); }
+.bn[data-theme="ember"][data-display="float"] .bn-surface::before { content: ""; position: absolute; inset: 0 0 auto; height: 30px; background: linear-gradient(90deg, color-mix(in oklab, var(--p-accent) 17%, transparent), transparent 72%); }
+
+/* ---------- Halo: the card's rim is the progress, traced in the two accents. */
+.bn[data-theme="halo"] { --bn-card-r: 17px; }
+.bn-rim { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; opacity: 0; transition: opacity 200ms linear; }
+.bn[data-theme="halo"][data-open] .bn-rim { opacity: 1; transition-delay: calc(var(--bn-grow) * .5); }
+.bn-rim path { fill: none; stroke: var(--grad); stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 100 100; stroke-dashoffset: calc(100 - var(--pct)); transition: stroke-dashoffset 280ms var(--bn-ease); }
+.bn-rim path.tr { stroke: rgb(255 255 255 / 8%); stroke-dasharray: none; }
+.bn[data-theme="halo"][data-tone="ok"] .bn-rim path:not(.tr), .bn[data-theme="halo"][data-tone="warn"] .bn-rim path:not(.tr), .bn[data-theme="halo"][data-tone="bad"] .bn-rim path:not(.tr) { stroke: var(--tone); }
+.bn[data-theme="halo"] .bn-plate { border-radius: 50%; }
+.bn[data-theme="halo"] .bn-ring .arc { stroke: var(--grad); }
+.bn[data-theme="halo"][data-tone="ok"] .bn-ring .arc, .bn[data-theme="halo"][data-tone="warn"] .bn-ring .arc, .bn[data-theme="halo"][data-tone="bad"] .bn-ring .arc { stroke: var(--tone); }
+.bn[data-theme="halo"] .bn-details { border-radius: 999px; }
+.bn[data-theme="halo"] .bn-slot { border-radius: 50%; }
+.bn[data-theme="halo"] .bn-tile { border-radius: 50%; overflow: hidden; }
+
+/* ---------- Dynamic Capsule: crystal, a glowing disc rides a well. */
+.bn[data-theme="capsule"] { --bn-card-r: 20px; }
+.bn[data-theme="capsule"] .bn-plate { border-radius: 50%; }
+.bn[data-theme="capsule"] .bn-ring { display: none; }
+.bn[data-theme="capsule"] .bn-well { position: relative; width: 70px; height: 16px; border-radius: 999px; background: rgb(255 255 255 / 8%); box-shadow: inset 0 1px 3px rgb(0 0 0 / 40%); }
+.bn[data-theme="capsule"] .bn-well i { position: absolute; top: 2px; left: calc(2px + (100% - 16px) * var(--pct) / 100); width: 12px; height: 12px; border-radius: 50%; background: linear-gradient(180deg, var(--tone), color-mix(in oklab, var(--tone) 80%, #000)); box-shadow: 0 0 10px color-mix(in oklab, var(--tone) 60%, transparent); transition: left 340ms var(--bn-snap); }
+.bn[data-theme="capsule"] .bn-well::before { content: ""; position: absolute; left: 2px; top: 2px; bottom: 2px; width: calc((100% - 16px) * var(--pct) / 100 + 12px); border-radius: 999px; background: color-mix(in oklab, var(--tone) 24%, transparent); transition: width 340ms var(--bn-snap); }
+.bn[data-theme="capsule"] .bn-pct { font: 650 10.5px/1 var(--lm-mono); color: var(--bn-ink2); margin-right: 8px; }
+.bn[data-theme="capsule"] .bn-details { border-radius: 999px; }
+.bn[data-theme="capsule"] .bn-slot { border-radius: 50%; }
+.bn[data-theme="capsule"] .bn-tile { border-radius: 50%; overflow: hidden; }
+.bn[data-theme="capsule"] { --bn-morph: cubic-bezier(.34,1.25,.64,1); }
+.bn[data-theme="capsule"][data-display="float"] .bn-surface { background: linear-gradient(180deg, rgb(var(--p-panel-rgb) / .95), color-mix(in oklab, rgb(var(--p-panel-rgb) / .95) 92%, var(--p-accent))); clip-path: inset(0 36% 100% 36% round 999px); }
+.bn[data-theme="capsule"][data-display="float"][data-open] .bn-surface { clip-path: inset(0 round var(--bn-card-r)); }
+.bn[data-theme="capsule"][data-display="float"] .bn-surface::after { box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), inset 0 -1px 0 color-mix(in oklab, var(--p-accent2) 24%, transparent), inset 0 0 0 1px color-mix(in oklab, var(--p-accent) 24%, transparent); }
+.bn[data-theme="capsule"][data-display="float"] .bn-well { background: color-mix(in oklab, var(--p-ink) 8%, transparent); box-shadow: inset 0 1px 2px rgb(0 0 0 / 18%); }
+
+/* ---------- Overdrive: the band unrolls flat, a wedge plate, eight cells. */
+.bn[data-theme="overdrive"] { --bn-bg: #1d1919; --bn-r: 0px; --bn-card-r: 0px; --bn-ink: #fff1da; --bn-ink2: #c9b9a3; font-family: var(--lm-mono); --bn-morph: cubic-bezier(.5,0,.1,1); }
+.bn[data-theme="overdrive"] .bn-surface { clip-path: inset(0 0 100% 0); }
+.bn[data-theme="overdrive"][data-open] .bn-surface { clip-path: inset(0); }
+.bn[data-theme="overdrive"] .bn-surface::after { box-shadow: inset 0 0 0 1px #473c35, inset 0 2px 0 var(--p-accent); }
+.bn[data-theme="overdrive"] .bn-content { transform: none; transition-property: opacity; }
+.bn[data-theme="overdrive"][data-open] .bn-content { transition: opacity 1ms linear calc(var(--bn-grow) * .5); }
+.bn[data-theme="overdrive"] .bn-ears { padding-left: 0; }
+.bn[data-theme="overdrive"] .bn-plate { align-self: stretch; width: 30px; height: auto; border-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%); padding-right: 6px; }
+.bn[data-theme="overdrive"] .bn-name { text-transform: uppercase; letter-spacing: .02em; font-size: 11px; font-weight: 700; }
+.bn[data-theme="overdrive"] .bn-title { font-size: 13.5px; letter-spacing: 0; }
+.bn[data-theme="overdrive"] .bn-ring { display: none; }
+.bn[data-theme="overdrive"] .bn-cells { display: flex; gap: 2px; align-items: center; }
+.bn[data-theme="overdrive"] .bn-cells i { width: 7px; height: 16px; background: #40362f; transform: skewX(-17deg); transition: background-color 120ms linear; }
+.bn[data-theme="overdrive"] .bn-cells i.on { background: var(--tone); }
+.bn[data-theme="overdrive"] .bn-pct { font: 700 12px/1 var(--lm-mono); margin-left: 8px; min-width: 34px; text-align: right; color: var(--tone); }
+.bn[data-theme="overdrive"] .bn-slot { border-radius: 0; clip-path: none; }
+.bn[data-theme="overdrive"] .bn-details { border: 0; border-radius: 0; background: var(--p-accent); color: var(--p-on); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); padding: 0 16px; font: 700 11.5px/1 var(--lm-mono); text-transform: uppercase; }
+.bn[data-theme="overdrive"][data-display="float"] .bn-surface { background: rgb(var(--p-panel-rgb)); }
+.bn[data-theme="overdrive"][data-display="float"] .bn-surface::after { box-shadow: inset 0 0 0 1px var(--p-line), inset 0 2px 0 var(--p-accent); }
+.bn[data-theme="overdrive"][data-display="float"] .bn-cells i:not(.on) { background: var(--p-track); }
+
+/* ---------- Orchid: a pastel island, round plate, a three-colour ring. */
+.bn[data-theme="orchid"] { --bn-card-r: 18px; --switch: var(--p-accent2); }
+.bn[data-theme="orchid"] .bn-plate { border-radius: 50%; }
+.bn[data-theme="orchid"] .bn-name, .bn[data-theme="orchid"] .bn-title { font-family: "Space Grotesk", var(--lm-font); font-weight: 600; letter-spacing: -.01em; }
+.bn[data-theme="orchid"] .bn-ratio, .bn[data-theme="orchid"] .bn-ring b { font-family: "Space Grotesk", var(--lm-mono); }
+.bn[data-theme="orchid"] .bn-slot { border-radius: 50%; }
+.bn[data-theme="orchid"] .bn-tile { border-radius: 10px; outline: 1px solid rgb(255 255 255 / 18%); outline-offset: -1px; overflow: hidden; }
+.bn[data-theme="orchid"][data-tone="running"] .bn-ring .arc { stroke: var(--grad); }
+.bn[data-theme="orchid"] .bn-details { border-radius: 999px; }
+.bn[data-theme="orchid"][data-display="float"] .bn-surface { background: rgb(var(--p-panel-rgb)); }
+.bn[data-theme="orchid"][data-display="float"] .bn-surface::after { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%), inset 0 1px 0 rgb(255 255 255 / 7%); }
+.bn[data-theme="orchid"][data-scheme="light"][data-display="float"] .bn-surface::after { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 85%), 0 0 0 .5px color-mix(in oklab, var(--p-ink) 16%, transparent); }
+.bn[data-theme="orchid"] { --bn-morph: cubic-bezier(.3,1.2,.5,1); }
+
+/* Leader hand-off: the Bench's plate flies from the key to the notch. */
+.bn-token { position: absolute; z-index: 9; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 6px; display: grid; place-items: center; color: #f7fafa; pointer-events: none; box-shadow: 0 6px 16px -4px rgb(0 0 0 / 60%); }
+.bn-token svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linejoin: round; }
+.bn-token[data-theme="ember"] { border-radius: 3px; transform: skewX(-14deg); }
+.bn-token:is([data-theme="halo"], [data-theme="capsule"], [data-theme="orchid"]) { border-radius: 50%; }
+.bn-token[data-theme="overdrive"] { border-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%); width: 28px; }
+.bn[data-hand] .bn-plate { opacity: 0; transition: opacity 80ms linear; }
+.bn[data-hand="landed"] .bn-plate { opacity: 1; }
+
+/* Motion modes */
+.bn[data-motion="calm"] .bn-surface, .bn[data-motion="calm"][data-display="float"] .bn-surface { clip-path: none !important; transition: opacity calc(var(--bn-grow) * .5) linear; opacity: 0; }
+.bn[data-motion="calm"][data-open] .bn-surface { opacity: 1; }
+.bn[data-motion="calm"] .bn-content { transform: none; }
+.bn[data-motion="calm"] .bn-tile, .bn[data-motion="calm"] .bn-content { animation: none !important; }
+.bn[data-motion="calm"] .bn-slot[data-pose="active"] .bn-tile { transform: none; }
+.bn[data-motion="off"], .bn[data-motion="off"] * { transition: none !important; animation: none !important; }
+.bn[data-motion="off"] .bn-slot[data-pose="active"] .bn-tile { transform: none; }
+
+/* Theme marks on the ratio chip. */
+.bn[data-theme="monolith"] .bn-ratio { border-radius: 4px; box-shadow: 0 1.5px 0 rgb(0 0 0 / 60%); }
+.bn[data-theme="ember"] .bn-ratio { border-radius: 3px; transform: skewX(-14deg); box-shadow: 0 0 10px color-mix(in oklab, var(--tone) 50%, transparent); }
+.bn[data-theme="ember"] .bn-ratio b { display: inline-block; transform: skewX(14deg); }
+.bn[data-theme="halo"] .bn-ratio { border-radius: 999px; }
+.bn[data-theme="halo"][data-tone="running"] .bn-ratio { background: linear-gradient(90deg, var(--p-accent), var(--p-accent2)); }
+.bn[data-theme="halo"] .bn-rim path { stroke-width: 2; }
+.bn[data-theme="capsule"] .bn-ratio { border-radius: 999px; background: radial-gradient(120% 100% at 50% 15%, color-mix(in oklab, var(--tone) 70%, #fff), var(--tone) 60%); box-shadow: 0 0 10px color-mix(in oklab, var(--tone) 55%, transparent); }
+.bn[data-theme="capsule"]:not([data-display="float"]) .bn-surface { box-shadow: 0 10px 30px -10px color-mix(in oklab, var(--p-accent) 55%, transparent); }
+.bn[data-theme="overdrive"] .bn-ratio { border-radius: 0; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); padding: 0 12px; font-weight: 700; }
+.bn[data-theme="orchid"] .bn-ratio { border-radius: 999px; font-family: "Space Grotesk", var(--lm-mono); }
+.bn[data-theme="orchid"]:not([data-display="float"]) .bn-surface::after { box-shadow: inset 0 0 0 .5px rgb(255 255 255 / 10%), inset 0 -2px 0 color-mix(in oklab, var(--p-accent) 50%, transparent); }
+
+/* Hand-off: the card's text waits until the menu has gone (it leaves by
+   about 245 ms), and the mode word waits for the plate to land. */
+.bn[data-hand][data-open] .bn-content { transition-delay: calc(var(--bn-grow) * .36); }
+.bn[data-hand="flying"] .bn-mode { opacity: 0; }
+.bn[data-hand="landed"] .bn-mode { opacity: 1; transition: opacity 160ms linear; }
+.bn-ears { grid-template-columns: minmax(9ch, 2fr) calc(var(--bn-cam) - 24px) minmax(0, 1fr); }
+/* Monolith's obsidian band and Orchid's lilac foot carry under the notch. */
+.bn[data-theme="monolith"]:not([data-display="float"]) .bn-surface::before { content: ""; position: absolute; inset: 0 0 auto; height: var(--bn-top); background: linear-gradient(180deg, #1a1b1f, #000); border-bottom: 1px solid rgb(255 255 255 / 8%); }
+.bn[data-theme="orchid"]:not([data-display="float"]) .bn-surface::after { box-shadow: inset 0 0 0 .5px rgb(255 255 255 / 10%), inset 0 -3px 0 color-mix(in oklab, var(--p-accent) 75%, transparent); }

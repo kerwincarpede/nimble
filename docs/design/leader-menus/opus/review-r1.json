@@ -1,0 +1,131 @@
+{
+  "round": 1,
+  "designer": "opus",
+  "themes": [
+    {
+      "id": "opus-monolith",
+      "name": "Monolith",
+      "scores": { "visualAppeal": 8.5, "polish": 7, "cohesiveness": 8.5, "cleanliness": 9, "usability": 8.5, "easeOfUse": 8.5, "motion": 8.5 },
+      "min": 7,
+      "verdict": "A calm, legible smoked-glass list with black keycaps that reads as Monolith, held back by the shared Strip flaws and a generic look next to Halo and the Capsule.",
+      "missing": [
+        "State sheet draws submenu, firing, no key and report only in List; the Strip versions exist only on the live desktop.",
+        "Screen setting is a select that changes nothing on the page."
+      ],
+      "fixes": [
+        "Strip no key: the note 'Nothing on Q' is cut to 'Nothing o…' in the 70 px path column. Give the note its own line under the path, or let the path column grow to max-content for the note (min 13 ch).",
+        "Strip waiting state: the surface keeps the 680 px width of the largest level, so the waiting line sits in a mostly empty slab. Size the waiting surface to its content and let help unroll to the right with clip-path inset (right edge) over --m-reveal, keeping the left edge and path fixed.",
+        "Strip wrap: 10 keys wrap 5 + 4 + 1, leaving 'Dev ›' alone on a third row. Balance rows (per-row = ceil(n / ceil(n / maxPerRow))) or lay the Strip out as an auto-fit grid of equal columns so rows end together.",
+        "Visual identity: the dark List is close to Halo's and the Capsule's. Make Monolith's own signature visible: square 4 px caps at 22 px, the 30 px obsidian head band from the Bench card (linear-gradient(#000, #06070a)) behind the path, and no rounded row hover (square 4 px).",
+        "Submenu in: both levels overprint at the same x for the first ~80 ms ('GhRepos'). Run lm-level-out over 0.5 × --m-level and start lm-level-in at 0.35 × --m-level, and clip the old level to the body box."
+      ]
+    },
+    {
+      "id": "opus-ember",
+      "name": "Ember",
+      "scores": { "visualAppeal": 9, "polish": 7, "cohesiveness": 9, "cleanliness": 8.5, "usability": 8, "easeOfUse": 8, "motion": 8.5 },
+      "min": 7,
+      "verdict": "The -14° forged keycaps, amber tab and mono type sit exactly like the bar's slanted segments; its own layout, the Strip, is where the page's worst layout bugs live.",
+      "missing": [
+        "State sheet draws submenu, firing, no key and report only in Strip; the List versions exist only on the live desktop."
+      ],
+      "fixes": [
+        "Strip no key (Ember's own layout): 'Nothing on Q' is clipped to 'Nothing o…' beside LEADER. Put the note on the path row after the tab (the tab is short) or on its own row; never ellipsize the key name.",
+        "Strip wrap leaves 'Dev ›' orphaned on a third row and a ragged right edge. Balance rows or use an equal-column grid so 10 keys read as two even rows of five.",
+        "At 390 px the 720 pt Strip is zoomed to about 50% and the labels drop to ~6 px. At narrow widths (< 560 px) fall back to List, or cap the Strip at 3 keys per row.",
+        "Hand-off: with Place at Top, the Bench card grows under the still-fading menu from 120 ms (card text shows through the Strip). Start the card at 140 ms, when the close begins, and close the Strip upward 4 pt in 100 ms so the two never overlap.",
+        "Bench in the notch: the name shows as 'WRIT…' because the ear is too narrow for uppercase mono. Drop letter-spacing to .02em and font-size to 11px for the ear, or show the plate and name only and move 'Launch' to the chin."
+      ]
+    },
+    {
+      "id": "opus-halo",
+      "name": "Halo",
+      "scores": { "visualAppeal": 8.5, "polish": 7, "cohesiveness": 8.5, "cleanliness": 9, "usability": 8.5, "easeOfUse": 8.5, "motion": 8.5 },
+      "min": 7,
+      "verdict": "The conic rim and outlined round keys make a clean, legible island, but in light mode and at a glance the rim is the only thing separating it from Monolith and the Capsule.",
+      "missing": [
+        "State sheet draws submenu, firing, no key and report only in List; the Strip versions exist only on the live desktop."
+      ],
+      "fixes": [
+        "Light appearance: the rim almost disappears (only a green tail at the lower right). Raise the light rim to 1.5 px and mix the two accents at 70% so the island reads as Halo on Frost.",
+        "Rim light swing (320 ms) is barely visible at 1×. Either make it the visible signature (a 24° bright arc that travels and settles at the top-left) or drop it and cut the open to 220 ms; as it stands it spends the longest duration on the page without being seen.",
+        "Submenu in: old and new levels overprint for ~80 ms ('GhRepos', 'Buildcheck1420'). Shorten the exit (0.5 × --m-level) and delay the entry (0.35 × --m-level).",
+        "Strip no key: 'Nothing o…' is clipped. Same fix as the other themes: the note gets its own line or the path column grows to fit it.",
+        "Keys: the thin outlined circles with small mono letters are the faintest keys on the page and read after the label. Give them a filled 8% ink disc and a semibold letter so the key reads first."
+      ]
+    },
+    {
+      "id": "opus-capsule",
+      "name": "Dynamic Capsule",
+      "scores": { "visualAppeal": 8, "polish": 7, "cohesiveness": 7.5, "cleanliness": 8.5, "usability": 8, "easeOfUse": 8, "motion": 8.5 },
+      "min": 7,
+      "verdict": "The Bench well with its glowing disc is lovely, but the menu itself is a rounded navy rectangle that could pass for Halo or Monolith; the crystal, specular rim and glow of the bar barely show.",
+      "missing": [
+        "State sheet draws submenu, firing, no key and report only in Strip; the List versions exist only on the live desktop."
+      ],
+      "fixes": [
+        "Belonging: make the Strip an actual pill that grows out of the bar's pill. One row should be fully rounded (radius = height / 2); for two or more rows use the bar's 18 px radius with its white specular top line at 16% and the second-colour hairline at 24% clearly visible, plus a 24 px accent halo under the surface.",
+        "Keys: the dark recessed discs match the bar, but nothing glows until you fire. Give the active-row key (hover or the last-used key) the bar's glowing Workspace disc, so the theme's one accent is visible on open.",
+        "Strip waiting: an empty 680 px capsule holds one line. Size the waiting capsule to its content and grow it sideways on help (scaleX from the left edge on the bar's spring), which is also the most Capsule-like reveal.",
+        "Strip no key: 'Nothing o…' is clipped. Give the note room.",
+        "Spring overshoot on a 3-row Strip (cubic-bezier(.34,1.4,.64,1) on scale .94/.6) makes the whole slab wobble vertically. Keep the spring for one-row pills and use the reveal ease (.3,1.2,.5,1) on the height for taller ones."
+      ]
+    },
+    {
+      "id": "opus-overdrive",
+      "name": "Overdrive",
+      "scores": { "visualAppeal": 9, "polish": 7, "cohesiveness": 9, "cleanliness": 8.5, "usability": 8.5, "easeOfUse": 8.5, "motion": 9 },
+      "min": 7,
+      "verdict": "The strongest identity on the page: the LEADER wedge, slanted chips, filled fire wedge and the slanted wipe close look and move like the pit-board bar.",
+      "missing": [
+        "State sheet draws submenu, firing, no key and report only in List; the Strip versions exist only on the live desktop."
+      ],
+      "fixes": [
+        "Strip no key breaks: the LEADER wedge collapses from a full-height tab to a 20 px band and 'Nothing on Q' sits under it flush against the panel edge with no padding. Keep the wedge full height and put the note to the right of it on the path row.",
+        "A stale 'Nothing on Q' stays on the head while you fire a valid key afterwards. Clear st.feedback in press() before fire() and go().",
+        "Bench in the notch: the name shows as 'WRI…' and the bar's amber clock ':42' shows at the card's right edge in every MacBook frame. Widen the frame (or hide the bar's right group behind the card) and give the name at least 7 ch.",
+        "Overdrive's sub crumbs put ⌫ at the far right of the head while every other theme puts it at the left. Keep one position (left, after the wedge) so Back is always in the same place.",
+        "Cleanliness: the 34-key List shows 34 slanted chips plus a hairline grid; drop the chip fill on unfocused keys (keep the slant as a 1 px outline at 20%) so only the wedge carries colour."
+      ]
+    },
+    {
+      "id": "opus-orchid",
+      "name": "Orchid",
+      "scores": { "visualAppeal": 8.5, "polish": 7, "cohesiveness": 9, "cleanliness": 7.5, "usability": 7.5, "easeOfUse": 8, "motion": 8.5 },
+      "min": 7,
+      "verdict": "The row of pastel islands is unmistakably Orchid, but eleven to thirty-five bordered islands floating with nothing behind them get busy and hard to read over real windows.",
+      "missing": [
+        "State sheet draws submenu, firing, no key and report only in Strip; the List versions exist only on the live desktop."
+      ],
+      "fixes": [
+        "Legibility: with no slab, window title bars, traffic lights and text lines show between and through the islands (34 keys over a window is the worst case). Add a soft 40%-opacity scrim of the panel colour, blur 12 px, behind the whole island group, or switch to the one-island List past 12 keys.",
+        "Cleanliness: each island has a rim and a shade. Drop the rim on key islands (keep it on the path island) and space islands 6 px apart in rows of equal width, so the row reads as one calm shape.",
+        "Strip no key: 'Nothing…' is clipped inside the Leader island. Let the path island grow to fit the note, or show the note as its own island after the path.",
+        "The Leader path island is so faint (ink-muted on a dim island) it reads as disabled. Use full ink at 600 weight for the current crumb.",
+        "Bench switch: the mode label '→ Switch' is clipped to '·' in the notch ear. Give .bn-mode a min-width of 6 ch or drop the name to 'Focus' + arrow only."
+      ]
+    }
+  ],
+  "bench": {
+    "scores": { "visualAppeal": 8.5, "polish": 7.5, "cohesiveness": 8, "motion": 8.5 },
+    "fixes": [
+      "Every MacBook card truncates the Bench name ('Writi…', 'WRIT…', 'WRI…') and hides the 'Launch' mode label. The ear is (card − camera) / 2 ≈ 94 px; allow the left ear to take the width the ratio does not need (grid-template-columns: minmax(0, 2fr) cam minmax(0, 1fr)) and drop the mode label before the name.",
+      "Under a notch, Monolith, Halo, Orchid and the Capsule cards are nearly identical black cards with a ring. Carry one theme mark into the notch card: Monolith's square plate and ink arc, Halo's rim trace (already there), Orchid's three-colour ring and Space Grotesk numerals at a size you can see, the Capsule's well (already there).",
+      "State-strip frames clip the bar so the clock shows as '42' / ':42' beside the card. Widen the frame to 480 px or hide the bar's right group in the frozen strip.",
+      "Hand-off: the plate token lands partly over the name ('◆RITIN…') because the target is measured while the card is still growing. Measure the plate rect after the card's grow (or animate to the final layout rect computed from the open state).",
+      "Hand-off overlap: with Place at Top, the card grows under the closing menu from 120 ms. Start the grow at 140 ms and close the menu toward the bar in 100 ms when the menu sits under the notch."
+    ]
+  },
+  "page": {
+    "scores": { "visualAppeal": 9, "polish": 7.5, "cleanliness": 8.5, "usability": 7.5 },
+    "fixes": [
+      "390 px: the document scrolls sideways (scrollWidth 1152 px; window.scrollTo(600, 0) moves it). The spec .tbl-wrap grows to 1128 px instead of scrolling inside 358 px, so the Dark and Light columns are clipped off. Give the spec grid children min-width: 0 and .tbl-wrap max-width: 100%.",
+      "390 px: Strip menus on the live desktops and in the state sheets are zoomed to about 50% and unreadable. Below 560 px show the Strip at full size in a horizontally scrolling desk, or swap to List with a note.",
+      "The Bench run stage is a 640 px empty desktop until you press a button. Start it on a looping clean run, or shrink it to 220 px tall since the card only uses the top 120 px.",
+      "Controls panel: a 50 px empty band sits between Replay and Style because the Place grid sets the row height. Put Place on its own row or align the row to the end.",
+      "Calm still translates the crumb (lm-crumb-in, 6 px) and the no-key note (lm-say-in, 4 px). Map both to lm-fade under .m-calm so Calm is fades only, as the spec says."
+    ]
+  },
+  "overall": 8,
+  "summary": "A thoughtful, minimal answer to the owner: two layouts, a key and a label, one accent, and motion that is fast and directional, with Overdrive and Ember the clear standouts. Polish is capped by one flaw that recurs in every theme (the Strip clips the no-key note, and breaks Overdrive's wedge), and the Strip itself needs work: ragged wraps, an empty waiting slab, overlap with the Bench card on hand-off and an unreadable 50% zoom on a phone. Monolith, Halo and the Capsule need a stronger signature each so their menus cannot be swapped."
+}

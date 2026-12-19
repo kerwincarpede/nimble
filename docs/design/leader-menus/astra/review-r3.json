@@ -1,0 +1,95 @@
+{
+  "round": 3,
+  "designer": "astra",
+  "themes": [
+    {
+      "id": "astra-monolith",
+      "name": "Monolith",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5, "motion": 9 },
+      "min": 9,
+      "verdict": "Obsidian caps with a silver lip on frosted slate: quiet, legible and clearly key caps, now with a visible outline and a Bench header that joins the notch in silver.",
+      "missing": [],
+      "fixes": [
+        "Polish: the lip vanishes on the first frame of a press. `.pressed` sets `kbd:before{bottom:0}` at once while the WAAPI translateY(0 → 2px) on `kbd` starts from 0, so for that frame the cap is 2 px short and its bottom edge jumps up before the face comes down. Drive both with one CSS transition (`.panel kbd{transition:transform 58ms var(--ease)}`, `.panel kbd:before{transition:bottom 58ms var(--ease)}`) and drop the WAAPI press, so the bottom edge stays put on every frame and only the face travels.",
+        "Motion: the Bench fold-back is a 60 ms fade, not a fold. `finish()` fades `.inside`, which carries the card's whole surface, to 13% by 40 ms, so the 260 ms clip fold that starts at 48 ms collapses an invisible plate and only the 10 px connector visibly folds (review-r3-fold.jpg). Fade the content only (`.inside > *`, or `.ears > *, .progress > *`) and leave the `.inside` surface opaque until the clip has closed."
+      ]
+    },
+    {
+      "id": "astra-ember",
+      "name": "Ember",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5, "motion": 9 },
+      "min": 9,
+      "verdict": "Slanted caps with upright legends and one warm slab under the active row: the clearest Ember yet, with ink legends at rest and a slanted feedback slab.",
+      "missing": [],
+      "fixes": [
+        "Polish: the same first-frame lip snap as Monolith; on the slanted cap the bottom strip disappearing reads as the cap shrinking. Use the shared CSS transition on `transform` and `:before` bottom.",
+        "Motion: the Bench fold-back fades the card before the clip folds it (see Monolith). Fade `.inside > *`, not `.inside`."
+      ]
+    },
+    {
+      "id": "astra-halo",
+      "name": "Halo",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9, "usability": 9.5, "easeOfUse": 9.5, "motion": 9 },
+      "min": 9,
+      "verdict": "The rim now lights every state, resting caps are quiet glass in ink, and the gradient pill is the one bright thing.",
+      "missing": [],
+      "fixes": [
+        "Cleanliness: with a miss or failure showing, the menu's rim glow and the feedback pill's own 24 px glow (`.halo .panel .feedback:not(:empty){box-shadow:0 0 24px …}`) make two glowing objects 7 px apart. Keep the 60% gradient line on `.prompt` and `.feedback`, and drop their box-shadow so only the menu glows.",
+        "Polish: the first-frame lip snap (see Monolith).",
+        "Motion: the Bench fold-back fades the card before the clip folds it (see Monolith)."
+      ]
+    },
+    {
+      "id": "astra-capsule",
+      "name": "Dynamic Capsule",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9, "usability": 9.5, "easeOfUse": 9.5, "motion": 9 },
+      "min": 9,
+      "verdict": "Crystal circular caps in recessed wells, a path well and a spring under 1% overshoot; the outer ring is gone and it reads cleanly.",
+      "missing": [],
+      "fixes": [
+        "Cleanliness: on hover or press the key sits in four nested rounded shapes: panel, well, the row's `--fill` pill (`.capsule .tile`, 22 px radius) and the circular cap. The accent cap already marks the key, so drop the row fill in Capsule (`.capsule .panel .tile:is(:hover,:focus-visible,.pressed){background:none}`).",
+        "Polish: the first-frame lip snap (see Monolith).",
+        "Motion: the Bench fold-back fades the card before the clip folds it (see Monolith). The 140 ms spring resize is right: its curve peaks at 0.75% overshoot."
+      ]
+    },
+    {
+      "id": "astra-overdrive",
+      "name": "Overdrive",
+      "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "cleanliness": 9.5, "usability": 9.5, "easeOfUse": 9.5, "motion": 9 },
+      "min": 9,
+      "verdict": "Cut-corner caps in segmentHigh with ink legends; the accent wedge now appears only under your finger, and the plate's accent edge carries the theme.",
+      "missing": [],
+      "fixes": [
+        "Polish: the first-frame lip snap (see Monolith). On the cut cap the bevelled lip disappearing is especially visible against the 2 px accent edge.",
+        "Motion: the Bench fold-back fades the card before the clip folds it (see Monolith). Overdrive should fold as hard as it opens: content off in 60 ms, then the plate clips to the tab over 160 ms on `cut`."
+      ]
+    },
+    {
+      "id": "astra-orchid",
+      "name": "Orchid",
+      "scores": { "visualAppeal": 9.5, "polish": 8.5, "cohesiveness": 9.5, "cleanliness": 9, "usability": 9, "easeOfUse": 9.5, "motion": 9 },
+      "min": 8.5,
+      "verdict": "Lovely paired islands and a two-island Bench unfold, but its digit font makes 0 and O the same cap in a long menu, and every resting legend is lilac.",
+      "missing": [],
+      "fixes": [
+        "Polish and usability: `.orchid kbd.digit{font-family:\"Space Grotesk\"}` swaps Geist Mono's slashed zero for an open 0, so in the 34-key menu '0 Map' and 'O Inbox' are indistinguishable caps (review-r3-orchid-digits.jpg). Remove that rule so digits stay in Geist Mono, or set `font-feature-settings:\"zero\"` only if the face has it; the bar's Space Grotesk digits can stay in the bar.",
+        "Cleanliness: resting legends are `color:var(--lit)` (accent mixed with 25% ink), so all 34 caps carry the accent and the hovered key is only a brighter lilac. Set `.orchid .panel kbd{color:var(--ink)}` and keep the lilac face and 28% accent lip, like the other five themes.",
+        "Motion: the fold-back is most visible here: both islands sit inside `.inside`, so they vanish in about 40 ms and nothing folds. Fade `.ears > *, .progress > *` and clip the islands themselves, reversing the 40 ms stagger of the unfold.",
+        "Polish: the first-frame lip snap (see Monolith)."
+      ]
+    }
+  ],
+  "bench": {
+    "scores": { "visualAppeal": 9.5, "polish": 9, "cohesiveness": 9.5, "motion": 8.5 },
+    "fixes": [
+      "Motion: the success fold-back does not fold. In `finish()` the 110 ms opacity on `.inside` removes the card's surface (opacity 0.13 at 40 ms, 0 at 110 ms) before the 260 ms clip-path, delayed 48 ms, has moved, so the card fades and only the 10 px connector shrinks into the notch. Fade the content (`.inside > *`), keep the surface, and let the clip carry the plate into the 78 × 10 px seam.",
+      "Polish: Halo's fast-run flash is `inset 0 -4px var(--ok)`, and Halo's `--ok` is its ink, so the flash is a pale grey hairline under the notch. Use the accent gradient for Halo's flash (`.halo .flash .notch{box-shadow:inset 0 -4px var(--accent)}`)."
+    ]
+  },
+  "page": {
+    "scores": { "visualAppeal": 9.5, "polish": 9.5, "cleanliness": 9.5, "usability": 9.5 },
+    "fixes": []
+  },
+  "overall": 9,
+  "summary": "Round 3 lands every round 2 fix, and the new key caps are the right answer to the owner: a 24 px face over a 2 px lip in each theme's material, with ink legends at rest and the accent only under your finger, and no clutter came back. Two shared faults keep it at 9: the lip disappears on the first frame of a press instead of the face travelling into it, and the Bench fold-back is a 60 ms fade because the fade removes the card's surface before the fold moves. Orchid alone drops to 8.5 because its digit font makes 0 and O the same cap."
+}

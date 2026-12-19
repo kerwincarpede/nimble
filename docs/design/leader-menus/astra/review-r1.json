@@ -1,0 +1,193 @@
+{
+  "round": 1,
+  "designer": "astra",
+  "themes": [
+    {
+      "id": "astra-monolith",
+      "name": "Monolith",
+      "scores": {
+        "visualAppeal": 9,
+        "polish": 8.5,
+        "cohesiveness": 9,
+        "cleanliness": 9.5,
+        "usability": 8.5,
+        "easeOfUse": 9,
+        "motion": 8
+      },
+      "min": 8,
+      "verdict": "The calmest, most legible of the six: square silver caps on frosted slate sit right next to the grouped bar, but the shared motion and placement faults hold it back.",
+      "missing": [
+        "Submenu ignores Place: with Place set to Bottom right or Right, Dev and Repos pin to the root panel's top-left corner and float away from the corner. The README says a path change 'keeps the opening corner'; the code pins the top left (studio.js position(), lab.origin).",
+        "The 'Launch Studio' study is a static three-key menu. It does not show the hand-off it is named after.",
+        "See-through 80 is never really 80: the 64% 'text backing' (--bed) makes the panel about 71% opaque, so the 0 and 80 studies look almost the same on this blurred material."
+      ],
+      "fixes": [
+        "Polish: pin the corner the panel opened from, not always the top left. In position(), store the anchor edge from Place (x 0/0.5/1, y 0/0.5/1) and keep `left + width*x` and `top + height*y` fixed between depths, so a bottom-right menu stays tucked into the corner as it shrinks.",
+        "Motion: animate the panel's size change on Submenu and Back instead of snapping from 376×224 to 254×173 behind a crossfade. Animate width and height (or a clip-path inset) over 140 ms on the same ease and drop the 90 ms departing copy, which shows the old Docs and Reapply rows beside the new panel for the first frames.",
+        "Usability: let See-through mean what it says. Scale the backing with the setting, for example `--bed: alpha(panel, max(0, .5 - seeThrough/160))`, so 80 lands near 45% opaque rather than 71%, and keep legibility with a 1 px text shadow or a stronger blur instead.",
+        "Visual appeal: one silver hairline on the panel's top edge (inset 0 1px var(--line) is there but reads as nothing at 14%). Raise it to about 22% so the panel catches light the way the bar islands do."
+      ]
+    },
+    {
+      "id": "astra-ember",
+      "name": "Ember",
+      "scores": {
+        "visualAppeal": 8.5,
+        "polish": 8.5,
+        "cohesiveness": 8.5,
+        "cleanliness": 9,
+        "usability": 8.5,
+        "easeOfUse": 9,
+        "motion": 8
+      },
+      "min": 8,
+      "verdict": "Slanted mono keycaps and the warm panel belong to the Ember bar, but the panel itself is a plain dark box and sits uncomfortably close to Overdrive.",
+      "missing": [
+        "Submenu ignores Place (pins top left), as in Monolith.",
+        "The 'Launch Studio' study does not show the hand-off.",
+        "No separate See-through 80 / Roundness 0 study: the sheet combines 80% with 28 px and 0% with 0 px, so you cannot see 80% on a square Ember panel."
+      ],
+      "fixes": [
+        "Cohesiveness: carry the bar's segment material into the panel, not only the caps. Give each row a `--segment` background skewed −14° on hover (the bar's segments are skewed slabs) and set the panel's own radius from Ember's 6 px, so the menu reads as Ember and not as Overdrive in warm brown.",
+        "Visual appeal: the panel is #1d1612 on a dusk wallpaper with no edge; add a 1 px `--line` (rgb(244 162 89 / 12%)) border so it separates from the dark dunes it usually sits on.",
+        "Polish: the report text 'Could not find the project folder.' wraps in mono at 13.5 px inside a 254 px card. Widen the notice to 288 px for mono themes or drop to 12.5 px for the detail line.",
+        "Motion: the open is translateX(−9px) + opacity from .75 over 158 ms; on a centred menu that sideways slide reads as a misalignment. Use the lateral entry only for Left/Right places and a 4 px rise elsewhere.",
+        "Usability: split the endpoint studies into four (0 / 80 × 0 / 28) or add a 'See-through 80 · 6 px' study."
+      ]
+    },
+    {
+      "id": "astra-halo",
+      "name": "Halo",
+      "scores": {
+        "visualAppeal": 8.5,
+        "polish": 8.5,
+        "cohesiveness": 8,
+        "cleanliness": 9.5,
+        "usability": 8.5,
+        "easeOfUse": 9,
+        "motion": 8
+      },
+      "min": 8,
+      "verdict": "Clean and readable, but the promised edge light is invisible, so it reads as Monolith with cyan pills.",
+      "missing": [
+        "Submenu ignores Place (pins top left).",
+        "The 'Launch Studio' study does not show the hand-off.",
+        "The edge light the profile promises ('One soft glow around the menu') does not show: `0 0 28px` at 20% accent is lost on the Rimlight wallpaper."
+      ],
+      "fixes": [
+        "Cohesiveness: give the panel Halo's lit rim, the thing that makes the bar Halo. Use a 1 px gradient border from `--accent` to `--accent2` at 60% (border-image or a masked ::before) plus `0 0 24px rgb(from var(--accent) r g b / .35)`, so it matches the bar's glow and cannot be mistaken for Monolith.",
+        "Visual appeal: the pressed and hovered pill is the only bright thing. Let the hovered row's pill use the bar's active-workspace gradient (linear-gradient(120deg, accent, accent2)) so the menu echoes the bar's marker.",
+        "Motion: `scale(.97)` over 194 ms is almost imperceptible; Halo's story is light, so bring the rim in: opacity 0 → 1 on the ::before rim over 160 ms, 40 ms after the panel. Keeps keys usable on frame one.",
+        "Polish: the pressed pill's glow is `0 0 12px var(--tint)`, and --tint is the accent at 14%, so the glow cannot be seen. Use the accent at about 55% for the pressed glow so the fire flash reads as Halo's light."
+      ]
+    },
+    {
+      "id": "astra-capsule",
+      "name": "Dynamic Capsule",
+      "scores": {
+        "visualAppeal": 9,
+        "polish": 8.5,
+        "cohesiveness": 9,
+        "cleanliness": 9,
+        "usability": 8.5,
+        "easeOfUse": 9,
+        "motion": 8.5
+      },
+      "min": 8.5,
+      "verdict": "The strongest idea on the page: the bar's recessed strip becomes two crystal wells, and the slight spring suits it.",
+      "missing": [
+        "Submenu ignores Place (pins top left); most visible here at Bottom right.",
+        "The 'Launch Studio' study does not show the hand-off."
+      ],
+      "fixes": [
+        "Polish: the breadcrumb row sits on the outer lip while the keys sit in a well, so the submenu has two surfaces of different depth stacked. Put the path inside the well's top edge, or give it its own 26 px pill well, so the submenu is as tidy as the root.",
+        "Cleanliness: three inset shadows on the panel (white top line, 2 px line ring, accent bottom line) plus the outer drop shadow is one too many at small sizes; drop the accent bottom line from the menu and keep it for the bar.",
+        "Motion: the spring `cubic-bezier(.24,1.16,.4,1)` overshoots scale(.95) by about 1%; keep it, but use the same spring on the submenu's size change (see Monolith) so the wells stretch rather than snap.",
+        "Usability: anchor to the opened corner (see Monolith)."
+      ]
+    },
+    {
+      "id": "astra-overdrive",
+      "name": "Overdrive",
+      "scores": {
+        "visualAppeal": 8.5,
+        "polish": 8,
+        "cohesiveness": 8.5,
+        "cleanliness": 8.5,
+        "usability": 8.5,
+        "easeOfUse": 9,
+        "motion": 8
+      },
+      "min": 8,
+      "verdict": "Square plate and hard wedge caps fit the bar, but the detached accent wedge reads as a typed '/' before every key, and long legends break the column.",
+      "missing": [
+        "Submenu ignores Place (pins top left).",
+        "The 'Launch Studio' study does not show the hand-off."
+      ],
+      "fixes": [
+        "Cleanliness: the 5 px accent wedge (`kbd:before`, skewX(−17deg) translateX(2px)) sits apart from the cap, so every key reads '/D', '/B'. Join it to the cap: translateX(0) and clip it inside the cap's polygon, or replace it with a 3 px accent left edge on the cap itself.",
+        "Polish: on Windows/Linux the 'Enter' and 'PgUp' caps grow wider than the column's caps and push 'Review' and 'Up' out of line. Give caps a fixed 44 px min-width in Overdrive and Ember (mono) or size legends of 4+ characters to 10 px with 0 letter-spacing, so labels share one left edge.",
+        "Cohesiveness: Overdrive and Ember now share mono type, warm panel, slanted caps and orange accent. Lean on what only Overdrive has: the bar's hatched meter and the solid accent clock block. A 2 px solid accent bottom edge on the plate (as the Bench card already has) would separate it.",
+        "Motion: a hard theme deserves a hard cut: open with a 6 px translateX and no opacity ramp (opacity 1 from frame one), 120 ms on `cubic-bezier(.2,0,0,1)`."
+      ]
+    },
+    {
+      "id": "astra-orchid",
+      "name": "Orchid",
+      "scores": {
+        "visualAppeal": 9,
+        "polish": 8.5,
+        "cohesiveness": 9,
+        "cleanliness": 9,
+        "usability": 8.5,
+        "easeOfUse": 9,
+        "motion": 8
+      },
+      "min": 8,
+      "verdict": "Two lilac islands with wallpaper between them are unmistakably Orchid and lovely in light, but the islands make the submenu crossfade's ghosting obvious.",
+      "missing": [
+        "Submenu ignores Place (pins top left).",
+        "The 'Launch Studio' study does not show the hand-off.",
+        "Orchid's figure font (Orchid Figures in themes.ts) is used in the bar sample but not on the menu's key legends."
+      ],
+      "fixes": [
+        "Motion: during Submenu and Back the departing islands stay visible behind and beside the new, smaller islands for 90 ms (four islands at once at 0.25×). Clip the old islands to the new bounds or fade them out in 60 ms before the new ones arrive, and let the islands' width animate.",
+        "Polish: in the 'Two levels deep' study the lower island's bottom corners are cut by the study frame; give `.study.Repos .paper` 24 px more height.",
+        "Polish: the feedback pill is #211b32 on the #241a35 dark hill, so 'No key for Q' looks like loose text. Put feedback on `--segmentHigh` or add a 1 px `--line` border.",
+        "Cohesiveness: set key legends in the theme's figure font (Space Grotesk / Orchid Figures) for digits, matching the bar's workspace numbers."
+      ]
+    }
+  ],
+  "bench": {
+    "scores": {
+      "visualAppeal": 8.5,
+      "polish": 8.5,
+      "cohesiveness": 8,
+      "motion": 8
+    },
+    "fixes": [
+      "Cohesiveness: the card is now opaque (`--solid`), so the bar no longer shows through, which fixes the earlier draft's complaint. But the anatomy is still identical in every theme (◈ name · kind · ratio, icon + title + subline + percentage, meter, results table), and themes differ only in the meter and ratio chip. Give each theme one structural move: Halo drops the meter for its ring (done), Overdrive puts the ratio in the bar's solid accent block, Orchid splits ears and step into two islands, Monolith inverts the whole header, Capsule puts the meter inside the well (done), Ember skews the whole step row.",
+      "Missing: the Bench's own plate colour and glyph (`plateColour`, `plateGlyph` in benchProgress.ts) never appear. Every run shows a generic ◈ in the theme accent. Show the Bench's glyph in its colour in the notch tab and the card header.",
+      "Motion: the hand-off has a dead gap. The menu has gone by 180 ms, the card starts at 300 ms, and in between the only link is a 34×22 tab under the notch that is barely visible. Start the card's seam at 180 ms, or move the closing menu's last 60 ms toward the notch (translateY toward the bar, scale .96), so the eye follows the key to the notch.",
+      "Motion: the card unfolds 13 px below the bar, with the bar between it and the notch, so it does not 'drop out of the notch'. On notch displays start the clip at the notch's bottom edge (top: 30px) and let the card's top two corners join the notch with an 11 px radius, keeping the widgets on either side visible.",
+      "Polish: 'Details ↗' uses an outward arrow but opens in place; use 'Details' with a chevron (› or ⌄).",
+      "Polish: in Ember and Overdrive the failure detail wraps to two mono lines and the card grows taller than the others; widen the card to 384 px for mono themes or shorten the copy."
+    ]
+  },
+  "page": {
+    "scores": {
+      "visualAppeal": 9,
+      "polish": 9,
+      "cleanliness": 9,
+      "usability": 8.5
+    },
+    "fixes": [
+      "Usability: the state sheet's 'Launch Studio' study shows a plain menu. Draw the hand-off as a three-frame strip (key pressed, menu leaving with the notch tab, card unfolding).",
+      "Usability: the Specification is collapsed by default and its motion numbers are prose. Add a table per theme (event, property, from → to, duration, delay, curve) so an engineer can copy it into overlay.css.",
+      "Usability: Platform key text is only a control. Add one study each for macOS and Windows/Linux legends (↩ vs Enter, ⇞ vs PgUp, esc vs Esc) so the difference is visible without changing settings.",
+      "Polish: at 390 px the sticky nav and transport take two rows (about 92 px) over every live desktop; fold Motion, 0.25× and Replay into one compact row beside the theme links, or hide the transport labels below 420 px."
+    ]
+  },
+  "overall": 8.5,
+  "summary": "Pairs answers the owner's direction well: one layout, a key and a short label, a single submenu chevron, no icons or type colours. It is calm, fast and readable at 390 and 1440 px, with every Leader and Bench state present. What keeps it at 8.5 is behaviour more than looks: submenus drift away from bottom and right placements, the submenu snaps size behind a ghosting crossfade, See-through 80 is about 71% opaque, the Bench card still shares one anatomy across themes and never shows the Bench's own glyph, and the hand-off leaves a visible gap between the menu and the notch. Halo, Ember and Overdrive also need more of their own material."
+}
