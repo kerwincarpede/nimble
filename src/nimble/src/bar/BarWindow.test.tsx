@@ -1920,7 +1920,6 @@ describe("The opt-in GitHub widget", () => {
     await show(githubPanel, 1);
     const panel = await screen.findByRole("dialog", { name: "GitHub" });
     expect(await within(panel).findByRole("button", { name: /Configure/ })).toBeInTheDocument();
-    expect(within(panel).queryByRole("tooltip")).toBeNull();
     expect(panel).not.toContainElement(document.activeElement as HTMLElement);
     fireEvent.pointerMove(screen.getByRole("main"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

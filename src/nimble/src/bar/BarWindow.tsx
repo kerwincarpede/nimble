@@ -319,7 +319,6 @@ function Bar() {
     // would, without taking focus, and it closes once the pointer leaves.
     if (pointer && id === "github" && !(panel?.id === id && !openedByHover.current)) {
       if (opening.current?.hover && opening.current.id === id) return;
-      if (panel?.id === id) return;
       cancelHover();
       openOnHover(id, trigger);
       return;
