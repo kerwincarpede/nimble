@@ -465,6 +465,10 @@ pub(crate) trait Runner {
     fn run(&self, run: &Run) -> bool;
     /// Runs a swipe's binding. A `bar-panel` command comes with the one
     /// way it may go, so it only opens or only closes its panel.
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
     fn swipe(&self, run: &Run, panel: Option<PanelWay>) -> bool {
         let _ = panel;
         self.run(run)
@@ -492,6 +496,10 @@ impl Runner for Live {
 
 /// Swipes for one touch source, read only while `[tiling.pointer] swipes`
 /// is on. A frame asks for the bindings only when a swipe takes a step.
+#[cfg_attr(
+    not(any(test, target_os = "macos", target_os = "linux")),
+    allow(dead_code)
+)]
 #[derive(Default)]
 pub(crate) struct Swipes {
     steps: SwipeSteps,
@@ -505,6 +513,10 @@ pub(crate) struct Swipes {
 impl Swipes {
     /// One touch frame: how many fingers touch, where their middle is in
     /// steps with y growing downward, and whether a button is down.
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
     pub(crate) fn frame(
         &mut self,
         runner: &impl Runner,
@@ -570,10 +582,7 @@ pub(crate) fn set_swipes_unavailable(reason: Option<&'static str>) {
 }
 
 /// Whether swipes are on, while Nimble arranges windows.
-#[cfg_attr(
-    not(any(target_os = "macos", windows, target_os = "linux")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn swipes_on() -> bool {
     crate::manager::tiling_config().is_some_and(|config| config.pointer.swipes)
 }
