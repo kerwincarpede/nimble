@@ -3767,6 +3767,27 @@ impl Tiler {
                 .get(&*key)
                 .map(|(_, area, gap)| (*area, *gap))
                 .ok_or("Focus a tiled window first.")?;
+            if let actions::Action::Focus(direction) = action
+                && let Some(tree) = self
+                    .engine
+                    .trees
+                    .get(&*key)
+                    .filter(|tree| tree.mode == tree::Mode::Zones)
+            {
+                // The slow path reads the windows first, so only parked
+                // windows are left out here.
+                let frames = self
+                    .engine
+                    .shown_targets(tree, Shown::Unparked)
+                    .collect::<Vec<_>>();
+                let target = actions::neighbour(&frames, id, direction)
+                    .map(|target| front_of_zone(&frames, target, &*self.desktop))
+                    .ok_or(actions::NOTHING_THERE)?;
+                self.desktop.focus(target)?;
+                self.engine.focus = Some(target);
+                self.engine.tree_focus.insert(key.to_string(), target);
+                return Ok(());
+            }
             let tree = self
                 .engine
                 .trees
@@ -3777,30 +3798,6 @@ impl Tiler {
                     if self.engine.fullscreen.remove(&*key) != Some(id) {
                         self.engine.fullscreen.insert(key.to_string(), id);
                     }
-                }
-                actions::Action::Focus(direction) if tree.mode == tree::Mode::Zones => {
-                    let frames = tree
-                        .windows()
-                        .into_iter()
-                        .filter_map(|window| {
-                            (!self.engine.parked.contains(&window))
-                                .then(|| {
-                                    self.engine
-                                        .windows
-                                        .get(&window)?
-                                        .target
-                                        .map(|frame| (window, frame))
-                                })
-                                .flatten()
-                        })
-                        .collect::<Vec<_>>();
-                    let target = actions::neighbour(&frames, id, direction)
-                        .map(|target| front_of_zone(&frames, target, &*self.desktop))
-                        .ok_or(actions::NOTHING_THERE)?;
-                    self.desktop.focus(target)?;
-                    self.engine.focus = Some(target);
-                    self.engine.tree_focus.insert(key.to_string(), target);
-                    return Ok(());
                 }
                 _ => {
                     if let Some(target) =
@@ -5689,6 +5686,86 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn slow_zones_focus_skips_a_parked_neighbour() {
+        use actions::{Action, Direction};
+        let config: TilingConfig =
+            serde_json::from_value(serde_json::json!({"inner": 0, "outer": 0, "layout": "zones"}))
+                .unwrap();
+        let (state, mut tiler, screens) = navigation(&config);
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &config)
+            .unwrap();
+        let neighbour = state.lock().unwrap().focused;
+
+        let (state, mut tiler, screens) = navigation(&config);
+        tiler.engine.windows.get_mut(&1).unwrap().settled = false;
+        tiler.engine.parked.insert(neighbour);
+        let _ = tiler.action(Action::Focus(Direction::Right), &screens, &config);
+        let after = state.lock().unwrap();
+        assert!(after.scans > 0, "an unsettled window takes the slow path");
+        assert!(
+            !after.focus_requests.contains(&neighbour),
+            "{:?}",
+            after.focus_requests
+        );
+    }
+
+    #[test]
+    fn focus_across_displays_skips_parked_and_stale_windows_on_the_other_display() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 900, 500), true),
+            screen("B", "Second", rect(900, 0, 900, 500), false),
+        ];
+        let across = |hide: &dyn Fn(&mut Tiler, &mut Navigation)| {
+            let state = Arc::new(Mutex::new(Navigation {
+                windows: vec![
+                    window(1, "Editor", rect(10, 10, 300, 300)),
+                    window(2, "Mail", rect(910, 10, 300, 300)),
+                    window(3, "Notes", rect(920, 10, 300, 300)),
+                ],
+                focused: 1,
+                ..Navigation::default()
+            }));
+            let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
+            settle_ticks(&mut tiler, &screens, &config);
+            hide(&mut tiler, &mut state.lock().unwrap());
+            tiler
+                .action(Action::Focus(Direction::Right), &screens, &config)
+                .map(|()| state.lock().unwrap().focused)
+        };
+        assert_eq!(across(&|_, _| {}), Ok(2));
+        assert_eq!(
+            across(&|tiler, _| {
+                tiler.engine.parked.insert(2);
+            }),
+            Ok(3)
+        );
+        assert_eq!(
+            across(&|_, desktop| {
+                desktop.stale.insert(2);
+            }),
+            Ok(3)
+        );
+    }
+
+    #[test]
+    fn the_ticks_focus_read_hides_a_parked_window_but_not_a_stale_one() {
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        let tick = Command::Tick { active: true };
+        tiler.run(tick, &screens, &config).unwrap();
+        assert_eq!(tiler.tick_focus(), Some(Some(1)));
+        tiler.engine.parked.insert(1);
+        assert_eq!(tiler.tick_focus(), Some(None));
+        tiler.engine.parked.remove(&1);
+        state.lock().unwrap().stale.insert(1);
+        tiler.run(tick, &screens, &config).unwrap();
+        assert_eq!(tiler.tick_focus(), Some(Some(1)));
     }
 
     #[test]

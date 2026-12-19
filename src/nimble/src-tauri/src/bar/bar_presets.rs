@@ -275,22 +275,38 @@ pub fn load(config_folder: &Path) -> Catalogue {
     catalogue
 }
 
-static CURRENT: std::sync::Mutex<Option<std::sync::Arc<Catalogue>>> = std::sync::Mutex::new(None);
+type Slot = Option<std::sync::Arc<Catalogue>>;
+
+#[cfg(not(test))]
+static CURRENT: std::sync::Mutex<Slot> = std::sync::Mutex::new(None);
+
+#[cfg(not(test))]
+fn with_current<T>(use_slot: impl FnOnce(&mut Slot) -> T) -> T {
+    use_slot(&mut CURRENT.lock().unwrap_or_else(|p| p.into_inner()))
+}
+
+// Each test runs on its own thread, so a catalogue one test reloads cannot
+// show its presets to a test running beside it.
+#[cfg(test)]
+thread_local! {
+    static CURRENT: std::cell::RefCell<Slot> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn with_current<T>(use_slot: impl FnOnce(&mut Slot) -> T) -> T {
+    CURRENT.with(|slot| use_slot(&mut slot.borrow_mut()))
+}
 
 /// Reads the presets folder again; the bar reads the result with `current`.
 pub fn reload(config_folder: &Path) -> std::sync::Arc<Catalogue> {
     let catalogue = std::sync::Arc::new(load(config_folder));
-    *CURRENT.lock().unwrap_or_else(|p| p.into_inner()) = Some(catalogue.clone());
+    with_current(|slot| *slot = Some(catalogue.clone()));
     catalogue
 }
 
 /// The preset files last read, or none before the folder has been read.
 pub fn current() -> std::sync::Arc<Catalogue> {
-    CURRENT
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get_or_insert_with(Default::default)
-        .clone()
+    with_current(|slot| slot.get_or_insert_with(Default::default).clone())
 }
 
 /// Whether a change under the config folder touched a preset file, so the
@@ -409,6 +425,19 @@ pub fn is_ultrawide(width: f64, height: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_catalogue_reloaded_by_another_test_stays_out_of_this_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let presets = folder(dir.path());
+        std::fs::create_dir_all(&presets).unwrap();
+        std::fs::write(presets.join("watched.toml"), "type = \"bar\"\n").unwrap();
+        let path = dir.path().to_owned();
+        std::thread::spawn(move || assert!(reload(&path).get("watched").is_some()))
+            .join()
+            .unwrap();
+        assert!(current().get("watched").is_none());
+    }
 
     fn write(folder: &Path, name: &str, text: &str) {
         let presets = super::folder(folder);
