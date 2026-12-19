@@ -178,6 +178,8 @@ export default class NimbleExtension extends Extension {
         this._pending = new Map();
         // The window that gets the keyboard back from a bar.
         this._returnTo = 0;
+        // The check that the pointer MovePointer moved got there.
+        this._pointerSource = 0;
         this._clickWatch = 0;
         this._changeSource = 0;
         this._signals = [];
@@ -243,6 +245,9 @@ export default class NimbleExtension extends Extension {
         this._dbus = null;
         this._highlight.destroy();
         this._highlight = null;
+        if (this._pointerSource)
+            GLib.source_remove(this._pointerSource);
+        this._pointerSource = 0;
         this._original = null;
         this._minimisedByNimble = null;
         this._surfaces = null;
@@ -568,8 +573,22 @@ export default class NimbleExtension extends Extension {
     }
 
     MovePointerAsync([x, y], invocation) {
-        this._run(invocation, () => {
-            Clutter.get_default_backend().get_default_seat().warp_pointer(x, y);
+        this._run(invocation, () => this._movePointer(x, y, 2));
+    }
+
+    _movePointer(x, y, tries) {
+        if (this._pointerSource)
+            GLib.source_remove(this._pointerSource);
+        global.stage.context.get_backend().get_default_seat().warp_pointer(x, y);
+        // The move lands a moment later. A pressure barrier, such as the hot
+        // corner's, holds a pointer that starts on it to the barrier's line;
+        // a second move from there goes through.
+        this._pointerSource = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+            this._pointerSource = 0;
+            const [atX, atY] = global.get_pointer();
+            if ((atX !== x || atY !== y) && tries > 1)
+                this._movePointer(x, y, tries - 1);
+            return GLib.SOURCE_REMOVE;
         });
     }
 
