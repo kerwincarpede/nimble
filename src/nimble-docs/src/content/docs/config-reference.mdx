@@ -407,6 +407,7 @@ windows = "first"
 | --- | --- |
 | `workspace` | Sends the windows the rule matches to the Workspace with this ID, on whichever display shows it |
 | `windows` | `"every"` new window, the default, or only the app's `"first"` window while none of its other windows is open |
+| `width`, `height` | The size a new floating window opens at, centred, from 10 to 100 percent of its display. Tiled windows ignore it |
 | `minWidth`, `minHeight` | The smallest size the window tiles at, in points on macOS and pixels elsewhere. Its neighbours give up room down to their own minimum; Zones ignore it |
 
 When a sent window takes focus as it opens, Nimble shows its Workspace. Each setting comes from the most specific rule that sets it, the first one listed among equal rules. A Bench or an **Opens on** Workspace places its windows before rules do. A `workspace` that names no Workspace shows as a problem on the **App rules** page, and Nimble places those windows as if the rule had none.

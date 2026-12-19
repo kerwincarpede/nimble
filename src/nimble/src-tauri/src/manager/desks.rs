@@ -85,16 +85,20 @@ pub(super) struct Desks {
     sent: BTreeMap<WindowId, (String, crate::tiling::NewWindows)>,
     places: bool,
     fresh: BTreeMap<WindowId, Fresh>,
+    away: Vec<(WindowId, String)>,
 }
 
 /// A window that joined a Workspace in the last
-/// [`SETTLE`](crate::tiling::title_latch::SETTLE): its title then, and
-/// whether a rule sent it there.
+/// [`SETTLE`](crate::tiling::title_latch::SETTLE): its title then,
+/// whether a rule sent it there, and the Workspace it joined. A title change
+/// re-runs the rules only while the window is still on that Workspace, so a
+/// Bench, Opens on or the user moving it afterwards wins.
 #[derive(Clone)]
 struct Fresh {
     at: std::time::Instant,
     title: String,
     sent: bool,
+    desk: Option<String>,
 }
 
 const REHOME_ATTEMPTS: u8 = 3;
@@ -333,6 +337,7 @@ impl Desks {
             return;
         }
         let previous_excluded = std::mem::take(&mut self.excluded_frames);
+        let mut sent_now = Vec::new();
         let mut focus_moved = false;
         let now = std::time::Instant::now();
         self.fresh.retain(|_, fresh| {
@@ -347,40 +352,50 @@ impl Desks {
             if !self.members.contains_key(&w.id) && !held.contains(&w.id) {
                 let screen = screen_for(screens, w.frame);
                 let sent = self.sent_to(w, windows);
+                let was_sent = sent.is_some();
+                let desk = sent
+                    .or_else(|| self.active_on(&screen.id, screens).map(str::to_owned))
+                    .or_else(|| {
+                        self.config
+                            .index(self.current())
+                            .map(|_| self.current().to_owned())
+                    });
                 if self.places {
                     self.fresh.insert(
                         w.id,
                         Fresh {
                             at: now,
                             title: w.traits.title.clone(),
-                            sent: sent.is_some(),
+                            sent: was_sent,
+                            desk: desk.clone(),
                         },
                     );
                 }
-                if let Some(desk) = sent
-                    .or_else(|| self.active_on(&screen.id, screens).map(str::to_owned))
-                    .or_else(|| {
-                        self.config
-                            .index(self.current())
-                            .map(|_| self.current().to_owned())
-                    })
-                {
+                if let Some(desk) = desk {
+                    if was_sent {
+                        sent_now.push((w.id, desk.clone()));
+                    }
                     self.members.insert(w.id, desk);
                 }
             } else if !held.contains(&w.id)
-                && self
-                    .fresh
-                    .get(&w.id)
-                    .is_some_and(|fresh| fresh.title != w.traits.title)
+                && self.fresh.get(&w.id).is_some_and(|fresh| {
+                    fresh.title != w.traits.title && fresh.desk.as_ref() == self.members.get(&w.id)
+                })
             {
                 let sent = self.sent_to(w, windows);
                 if let Some(fresh) = self.fresh.get_mut(&w.id) {
                     fresh.title.clone_from(&w.traits.title);
                     fresh.sent |= sent.is_some();
+                    if sent.is_some() {
+                        fresh.desk.clone_from(&sent);
+                    }
                 }
                 if let Some(desk) = sent {
+                    sent_now.push((w.id, desk.clone()));
                     self.members.insert(w.id, desk);
                 }
+            } else if let Some(fresh) = self.fresh.get_mut(&w.id) {
+                fresh.title.clone_from(&w.traits.title);
             }
             if excluded {
                 let previous = previous_excluded.get(&w.id).copied();
@@ -402,6 +417,19 @@ impl Desks {
                 self.remember(&desk, id);
             }
         }
+        for (id, desk) in sent_now {
+            if focused != Some(id) && !self.is_selected(&desk, screens) {
+                self.away.retain(|(other, _)| *other != id);
+                self.away.push((id, desk));
+            }
+        }
+    }
+
+    /// The windows a rule sent to a Workspace that isn't showing, each with
+    /// that Workspace, since the last call: what the bar's notice names.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn take_sent_away(&mut self) -> Vec<(WindowId, String)> {
+        std::mem::take(&mut self.away)
     }
 
     fn observe_excluded_position(
@@ -1267,6 +1295,78 @@ mod tests {
         desks.update_placements(&windows, &config);
         desks.observe_with_mode(&windows, None, &screens, false, &BTreeSet::from([2]));
         assert!(!desks.view(&screens).members.contains_key(&2));
+    }
+
+    #[test]
+    fn a_window_sent_to_a_hidden_workspace_is_listed_for_the_bar_once() {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.observe(&[], None, &screens);
+        let config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
+            "rules": [
+                {"appName": "Slack", "manage": "tile", "workspace": "3"},
+                {"appName": "Notes", "manage": "tile", "workspace": "1"}
+            ]
+        })))
+        .unwrap();
+        let windows = [
+            window(1, "Editor", 10),
+            window(2, "Slack", 20),
+            window(4, "Notes", 40),
+        ];
+        desks.update_placements(&windows, &config);
+        desks.observe_with_mode(&windows, Some(1), &screens, true, &BTreeSet::new());
+        assert_eq!(desks.take_sent_away(), [(2, "3".to_owned())]);
+        assert!(desks.take_sent_away().is_empty());
+
+        let windows = [
+            window(1, "Editor", 10),
+            window(2, "Slack", 20),
+            window(4, "Notes", 40),
+            window(5, "Slack", 50),
+        ];
+        desks.update_placements(&windows, &config);
+        desks.observe_with_mode(&windows, Some(5), &screens, true, &BTreeSet::new());
+        assert!(desks.take_sent_away().is_empty());
+    }
+
+    #[test]
+    fn a_window_a_bench_moves_after_it_opens_stays_when_its_title_changes() {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.observe(&[], None, &screens);
+        let config = crate::tiling::TilingConfig::from_namespace(Some(&json!({
+            "rules": [{"title": "general", "manage": "tile", "workspace": "3"}]
+        })))
+        .unwrap();
+        let mut slack = window(2, "Slack", 20);
+        slack.traits.title = "Slack".into();
+        desks.update_placements(std::slice::from_ref(&slack), &config);
+        desks.observe(std::slice::from_ref(&slack), None, &screens);
+        assert_eq!(desks.view(&screens).members[&2], "1");
+
+        desks
+            .switch(
+                "desk-send",
+                Some("5"),
+                false,
+                std::slice::from_ref(&slack),
+                Some(2),
+                &screens,
+            )
+            .unwrap();
+        assert_eq!(desks.view(&screens).members[&2], "5");
+
+        slack.traits.title = "Slack | general".into();
+        desks.update_placements(std::slice::from_ref(&slack), &config);
+        desks.observe(std::slice::from_ref(&slack), None, &screens);
+        assert_eq!(desks.view(&screens).members[&2], "5");
     }
 
     #[test]
