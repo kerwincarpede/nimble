@@ -319,6 +319,7 @@ pub struct Engine {
     parked: BTreeSet<WindowId>,
     minimums: BTreeMap<WindowId, (i32, i32)>,
     rule_minimums: BTreeMap<WindowId, (i32, i32)>,
+    rule_titles: BTreeMap<WindowId, String>,
     held_move: Option<WindowId>,
     dropped: Option<Drop>,
     button: bool,
@@ -425,13 +426,6 @@ fn record(shared: &mut Vec<Arc<TrackedApp>>, window: &Observed) -> Arc<TrackedAp
 
 /// The smallest size a rule's `minWidth` and `minHeight` give a new window.
 fn rule_minimum(config: &TilingConfig, app: AppRef<'_>) -> Option<(i32, i32)> {
-    if !config
-        .rules
-        .iter()
-        .any(|rule| rule.min_width.is_some() || rule.min_height.is_some())
-    {
-        return None;
-    }
     let placement = config.placement_for(app, &[]);
     let side =
         |value: Option<u32>| value.map_or(0, |value| i32::try_from(value).unwrap_or(i32::MAX));
@@ -543,6 +537,7 @@ impl Engine {
         self.fullscreen.retain(|_, window| *window != id);
         self.minimums.remove(&id);
         self.rule_minimums.remove(&id);
+        self.rule_titles.remove(&id);
         self.float_slots.remove(&id);
         self.minimised.slots.remove(&id);
     }
@@ -1185,6 +1180,14 @@ impl Engine {
         let mut moves = Vec::new();
         let mut shared: Vec<Arc<TrackedApp>> = Vec::new();
         let float_layout = self.float_layout_in_use(config);
+        let sets_minimums = config
+            .rules
+            .iter()
+            .any(|rule| rule.min_width.is_some() || rule.min_height.is_some());
+        if !sets_minimums && !self.rule_titles.is_empty() {
+            self.rule_titles.clear();
+            self.rule_minimums.clear();
+        }
         for window in ordered {
             let id = window.id;
             let app = window.app();
@@ -1255,10 +1258,20 @@ impl Engine {
                     .get(&id)
                     .copied()
                     .unwrap_or_else(|| config.floats_by_rule(app));
-            if matches!(slot, Entry::Vacant(_))
-                && let Some(least) = rule_minimum(config, app)
+            let mut minimum_changed = false;
+            if sets_minimums
+                && self
+                    .rule_titles
+                    .get(&id)
+                    .is_none_or(|title| *title != window.traits.title)
             {
-                self.rule_minimums.insert(id, least);
+                self.rule_titles.insert(id, window.traits.title.clone());
+                let least = rule_minimum(config, app);
+                minimum_changed = self.rule_minimums.get(&id).copied() != least;
+                match least {
+                    Some(least) => self.rule_minimums.insert(id, least),
+                    None => self.rule_minimums.remove(&id),
+                };
             }
             let tracked = match slot {
                 Entry::Occupied(held) => held.into_mut(),
@@ -1282,6 +1295,9 @@ impl Engine {
             }
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
             let current = tracked.tree.clone();
+            if minimum_changed && let Some(key) = &current {
+                dirty.insert(key.clone());
+            }
             if floating {
                 self.flush_joins(screens, config, &mut joins, &mut dirty, false);
                 if self.zone_floats.contains_key(&id)
@@ -8656,6 +8672,28 @@ mod tests {
         scenario.windows[0].frame = rect(0, 0, 400, 300);
         let frames = settle_with_minimums(&mut scenario, &[]);
         assert_eq!(frames[&2], rect(0, 0, 400, 300));
+    }
+
+    #[test]
+    fn a_title_that_changes_as_the_window_opens_brings_in_its_rule_minimum() {
+        let area = rect(0, 0, 1000, 500);
+        let mut browser = window(2, "Browser", rect(20, 10, 300, 300));
+        browser.traits.title = "Untitled".into();
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", area, true)],
+            vec![window(1, "Editor", rect(10, 10, 300, 300)), browser],
+            TilingConfig::from_namespace(Some(&serde_json::json!({
+                "inner": 0,
+                "outer": 0,
+                "rules": [{"title": "Slack", "manage": "tile", "minWidth": 700}]
+            })))
+            .unwrap(),
+        );
+        let frames = settle_with_minimums(&mut scenario, &[]);
+        assert_eq!(frames[&2].width, 500);
+        scenario.windows[1].traits.title = "Slack | general".into();
+        let frames = settle_with_minimums(&mut scenario, &[]);
+        assert_eq!(frames[&2], rect(300, 0, 700, 500));
     }
 
     #[test]

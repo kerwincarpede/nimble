@@ -225,6 +225,8 @@ impl RuleChange {
                 let Some(fields) = entry.as_object() else {
                     return true;
                 };
+                let places =
+                    table == "rules" && PLACEMENT_KEYS.iter().any(|key| fields.contains_key(*key));
                 let manage = if table == "rules" {
                     if ["title", "titleRegex", "kind"]
                         .iter()
@@ -243,12 +245,27 @@ impl RuleChange {
                 let Ok(rule) = serde_json::from_value::<AppRule>(entry.clone()) else {
                     return true;
                 };
+                let keep_placing = |entry: &mut Value, manage: Option<&str>| {
+                    if let Some(entry) = entry.as_object_mut() {
+                        entry.insert("manage".into(), json!(manage.unwrap_or("tile")));
+                    }
+                    true
+                };
                 if remove.iter().any(|gone| same_identity(gone, &rule)) {
-                    return false;
+                    return places && keep_placing(entry, None);
                 }
                 let Some(index) = apps.iter().position(|app| same_identity(app, &rule)) else {
                     return true;
                 };
+                if places {
+                    if !kept[index] && target.is_some() {
+                        kept[index] = true;
+                        if let (Some(label), Some(entry)) = (&label, entry.as_object_mut()) {
+                            entry.insert("label".into(), json!(label));
+                        }
+                    }
+                    return keep_placing(entry, target);
+                }
                 if table != "rules" {
                     if manage == target && moved[index].is_none() {
                         moved[index] = Some(entry.clone());
@@ -301,6 +318,17 @@ impl RuleChange {
     }
 }
 
+/// The `[[rules]]` keys that place a window, which the page keeps when it
+/// changes the rule's `manage`.
+const PLACEMENT_KEYS: [&str; 6] = [
+    "workspace",
+    "windows",
+    "width",
+    "height",
+    "minWidth",
+    "minHeight",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +354,39 @@ mod tests {
     }
 
     use AppPlacementRule::{ExcludeFromManagement, FloatOnWorkspace, UseWorkspaceLayout};
+
+    #[test]
+    fn changing_an_apps_rule_keeps_where_it_sends_and_sizes_windows() {
+        let namespace = json!({"rules": [
+            {"appName": "Slack", "manage": "tile", "workspace": "chat", "minWidth": 600}
+        ]});
+        let slack = AppRule {
+            app_name: Some("Slack".into()),
+            ..AppRule::default()
+        };
+        let floated = change("Slack", vec![slack.clone()], FloatOnWorkspace)
+            .apply(Some(namespace))
+            .unwrap();
+        assert_eq!(
+            floated,
+            json!({"rules": [{
+                "appName": "Slack",
+                "label": "Slack",
+                "manage": "float",
+                "workspace": "chat",
+                "minWidth": 600,
+            }]})
+        );
+        let tiled = change("Slack", vec![slack.clone()], UseWorkspaceLayout)
+            .apply(Some(floated))
+            .unwrap();
+        assert_eq!(tiled["rules"][0]["manage"], "tile");
+        assert_eq!(tiled["rules"][0]["workspace"], "chat");
+        let mut removing = change("Other", Vec::new(), UseWorkspaceLayout);
+        removing.remove = vec![slack];
+        let removed = removing.apply(Some(tiled)).unwrap_or_default();
+        assert_eq!(removed["rules"][0]["workspace"], "chat");
+    }
 
     #[test]
     fn a_title_and_kind_rule_is_added_beside_the_app_s_other_rules() {
