@@ -23,7 +23,7 @@ export interface PanelHostProps {
   /** The display's theme, when it has one; the six original themes pass nothing. */
   theme?: ThemeId | null;
   island?: boolean;
-  /** The panel opened on hover and shows its short summary, where it has one. */
+  /** The panel opened on hover, so it leaves focus where it was. */
   peek?: boolean;
 }
 
@@ -259,12 +259,10 @@ const TeamsDetailPanel = lazy(() => import("../teams/TeamsPanel").then(({ TeamsP
   ),
 })));
 
-const GITHUB_SUMMARY_WIDTH = 320;
-
-const GithubDetailPanel = lazy(() => import("../github/GithubPanel").then(({ GithubPanel, GithubSummary }) => ({
+const GithubDetailPanel = lazy(() => import("../github/GithubPanel").then(({ GithubPanel }) => ({
   default: ({ panel, layout, trigger, island, peek }: PanelHostProps) => (
-    <PanelFrame panel={peek ? { ...panel, width: Math.min(panel.width, GITHUB_SUMMARY_WIDTH) } : panel} layout={layout} trigger={trigger} island={island} keepFocus={peek} title={panelTitle(panel.id)}>
-      {peek ? <GithubSummary /> : <GithubPanel />}
+    <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} keepFocus={peek} title={panelTitle(panel.id)}>
+      <GithubPanel />
     </PanelFrame>
   ),
 })));

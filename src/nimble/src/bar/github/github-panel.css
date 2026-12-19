@@ -20,7 +20,7 @@
 :where(.bar-github-panel a), .bar-github-btn { color: inherit; text-decoration: none; font: inherit; }
 .bar-github-panel a:hover, .bar-github-btn:enabled:hover, a.bar-github-btn:hover { background: color-mix(in srgb, var(--gh-ink) 9%, transparent); }
 .bar-github-panel a:focus-visible, .bar-github-btn:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }
-.bar-github-heading, .bar-github-repo, .bar-github-build, .bar-github-group, .bar-github-result, .bar-github-branch, .bar-github-workflow, .bar-github-stats a, .bar-github-ticket, .bar-github-problem strong, .bar-github-notice, .bar-github-summary strong, .bar-github-btn, .bar-github-signal { display: flex; align-items: center; gap: 6px; }
+.bar-github-heading, .bar-github-repo, .bar-github-build, .bar-github-group, .bar-github-result, .bar-github-branch, .bar-github-workflow, .bar-github-stats a, .bar-github-ticket, .bar-github-problem strong, .bar-github-notice, .bar-github-btn, .bar-github-signal { display: flex; align-items: center; gap: 6px; }
 .bar-github-heading { justify-content: space-between; margin: 0 0 13px; }
 .bar-github-heading h2 { margin: 0; font-size: 15px; line-height: inherit; font-weight: 620; letter-spacing: -.02em; }
 .bar-github-heading small, .bar-github-repo small { font-size: 11.5px; color: var(--gh-muted); }
@@ -58,9 +58,9 @@
 .bar-preset[data-skin="halo"] .bar-github-pip.p i { background: var(--p-accent-2); }
 .bar-github-result { white-space: nowrap; justify-self: end; font-weight: 580; gap: 4px; }
 .bar-github-workflow { width: fit-content; margin: -4px 0 7px auto; font-size: 11.5px; gap: 3px; }
-.bar-github-panel .f, .bar-github-summary .f { color: var(--gh-bad); }
-.bar-github-panel .p, .bar-github-summary .p { color: var(--gh-ok); }
-.bar-github-panel .r, .bar-github-summary .r { color: var(--gh-warn); }
+.bar-github-panel .f { color: var(--gh-bad); }
+.bar-github-panel .p { color: var(--gh-ok); }
+.bar-github-panel .r { color: var(--gh-warn); }
 .bar-github-signal.u { color: var(--gh-muted); }
 .bar-github-signal.alert { color: var(--gh-warn); }
 .bar-github-stats { display: grid; grid-template-columns: 1fr 1fr; padding-top: 7px; border-top: 1px solid var(--gh-line); row-gap: 3px; }
@@ -83,18 +83,3 @@
 .bar-github-problem { margin-bottom: 10px; }
 .bar-github-notice { background: color-mix(in srgb, var(--gh-warn) 12%, transparent); border-radius: var(--gh-radius); padding: 10px; margin-bottom: 12px !important; gap: 9px; color: var(--gh-ink) !important; }
 .bar-github-notice svg, .bar-github-problem strong svg { color: var(--gh-warn); }
-.bar-github-summary { --gh-ink: var(--p-ink); --gh-muted: var(--p-ink-2); --gh-ok: var(--p-good); --gh-bad: var(--p-bad); --gh-warn: var(--p-warn); font: 12px/1.4 var(--bar-ui); color: var(--gh-ink); font-variant-numeric: tabular-nums; }
-/* Astra's card has 13 px of padding inside a 320 px card. The shared panel
-   frame keeps its own padding (16 px, 13 px under Monolith's accent rule,
-   12/16/16 for an attached Halo body), so the card's margins take up the
-   difference without changing the frame. */
-.bar-github-summary { margin: -3px; }
-.bar-preset[data-skin="monolith"] .bar-github-summary { margin: 0 -3px -3px; }
-.workspace-bar.bar-preset[data-skin="halo"][data-island] .bar-github-summary { margin: 2px -2px -2px; }
-.bar-preset[data-skin="ember"] .bar-github-summary { font-family: var(--bar-mono); }
-.bar-github-summary strong { justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
-.bar-github-summary div { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; align-items: center; margin-top: 5px; }
-.bar-github-summary div > span:last-child { grid-column: 2; font-size: 11.5px; color: var(--gh-muted); text-wrap: balance; }
-.bar-github-summary b { font-weight: 560; }
-.bar-github-summary p { margin: 7px 0 0; color: var(--gh-muted); }
-.bar-github-summary svg { display: block; }

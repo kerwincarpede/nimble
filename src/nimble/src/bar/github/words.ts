@@ -87,14 +87,6 @@ export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-export function cardSummary(card: GithubCard, now: number): string {
-  const head = headCheck(card);
-  const build = head === "failed" ? brokenText(card, now) : head === "running" ? "Building" : checkName(head);
-  const reviews = card.reviews.length ? plural(card.reviews.length, "review") : "";
-  const failing = failingYours(card).length ? plural(failingYours(card).length, "failing PR") : "";
-  return [build, reviews, failing].filter(Boolean).join(" · ");
-}
-
 export function capsuleLabel(reading: GithubReading | null, now: number): string {
   const status = reading?.status ?? "empty";
   if (status === "empty") return "GitHub: No repositories yet";
