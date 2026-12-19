@@ -286,6 +286,15 @@ pub fn places_bars(running: Option<(u32, u32)>) -> bool {
     running.is_some_and(|(protocol, version)| protocol == PROTOCOL && version >= BAR_VERSION)
 }
 
+#[cfg(any(target_os = "linux", test))]
+pub const POINTER_VERSION: u32 = 5;
+
+#[cfg(any(target_os = "linux", test))]
+pub fn moves_pointer(running: (u32, u32)) -> bool {
+    let (protocol, version) = running;
+    protocol == PROTOCOL && version >= POINTER_VERSION
+}
+
 /// Reads the session and the disk, then says what Settings should show.
 #[cfg(target_os = "linux")]
 pub fn current_state() -> ExtensionState {
@@ -581,12 +590,16 @@ mod tests {
     }
 
     #[test]
-    fn only_a_running_extension_new_enough_places_bars() {
+    fn only_a_running_extension_new_enough_places_bars_and_moves_the_pointer() {
         assert!(!places_bars(None));
         assert!(!places_bars(Some((PROTOCOL, BAR_VERSION - 1))));
         assert!(!places_bars(Some((PROTOCOL + 1, BAR_VERSION))));
         assert!(places_bars(Some((PROTOCOL, BAR_VERSION))));
         assert!(places_bars(Some((PROTOCOL, bundled_version()))));
+        assert!(!moves_pointer((PROTOCOL, POINTER_VERSION - 1)));
+        assert!(!moves_pointer((PROTOCOL + 1, POINTER_VERSION)));
+        assert!(moves_pointer((PROTOCOL, POINTER_VERSION)));
+        assert!(moves_pointer((PROTOCOL, bundled_version())));
     }
 
     #[test]

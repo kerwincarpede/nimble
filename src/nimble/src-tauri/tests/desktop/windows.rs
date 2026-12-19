@@ -26,7 +26,7 @@ use windows::{
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
                 AllowSetForegroundWindow, FindWindowW, GUI_INMOVESIZE, GUITHREADINFO,
-                GetClassNameW, GetClientRect, GetForegroundWindow, GetGUIThreadInfo,
+                GetClassNameW, GetClientRect, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
                 GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
                 IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SM_CXSCREEN, SM_CYSCREEN,
                 SPI_GETCLIENTAREAANIMATION, SPI_GETDRAGFULLWINDOWS, SPI_SETCLIENTAREAANIMATION,
@@ -564,6 +564,12 @@ impl System {
             *saved = Some(before.as_bool());
         }
         drag_contents(on)
+    }
+
+    pub fn pointer(&self) -> Result<(i32, i32), String> {
+        let mut point = POINT::default();
+        unsafe { GetCursorPos(&raw mut point) }.map_err(text)?;
+        Ok((point.x, point.y))
     }
 
     /// Moves the pointer without clicking, as a person resting on a widget.

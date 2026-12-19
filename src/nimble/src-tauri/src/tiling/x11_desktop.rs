@@ -438,6 +438,28 @@ impl Connected {
         ))
     }
 
+    pub(super) fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        let coordinate = |value: i32| {
+            i16::try_from(value).map_err(|_| "The pointer can't go there.".to_string())
+        };
+        let error = |error: x11rb::errors::ConnectionError| {
+            format!("The X server didn't move the pointer. {error}")
+        };
+        self.conn
+            .warp_pointer(
+                x11rb::NONE,
+                self.root,
+                0,
+                0,
+                0,
+                0,
+                coordinate(x)?,
+                coordinate(y)?,
+            )
+            .map_err(error)?;
+        self.conn.flush().map_err(error)
+    }
+
     /// Listens for `Escape` while a window is dragged. Raw key presses
     /// arrive even while the window manager holds the keyboard.
     pub(super) fn watch_escape(&self, watch: bool) {
@@ -886,6 +908,20 @@ impl Desktop for X11Desktop {
 
     fn pointer(&self) -> Option<(i32, i32)> {
         self.x.as_ref()?.pointer().map(|(position, _)| position)
+    }
+
+    fn pointer_moves(&self) -> Result<(), String> {
+        self.x
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(|| super::pointer::STUCK.into())
+    }
+
+    fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
+        self.x
+            .as_ref()
+            .ok_or(super::pointer::STUCK)?
+            .move_pointer(at)
     }
 
     /// While a button is held the user may be dragging a window, so it is

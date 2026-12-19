@@ -518,6 +518,16 @@ impl System {
         self.lift(point)
     }
 
+    pub fn pointer(&self) -> Result<(i32, i32), String> {
+        let at = self
+            .conn
+            .query_pointer(self.root)
+            .map_err(text)?
+            .reply()
+            .map_err(text)?;
+        Ok((i32::from(at.root_x), i32::from(at.root_y)))
+    }
+
     pub fn point_at(&self, (x, y): (i32, i32)) -> Result<(), String> {
         self.conn
             .xtest_fake_input(

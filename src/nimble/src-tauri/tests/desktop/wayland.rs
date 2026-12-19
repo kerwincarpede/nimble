@@ -64,6 +64,10 @@ pub trait Shell {
         Err("This desktop does not tile windows.".into())
     }
 
+    fn pointer(&self) -> Result<(i32, i32), String> {
+        Err("This desktop does not report the pointer.".into())
+    }
+
     fn floats(&self, _title: &str) -> Result<bool, String> {
         Ok(true)
     }
@@ -251,6 +255,34 @@ pub fn tiled(shell: &dyn Shell, nimble: &Nimble, count: usize) -> Result<Vec<Fra
         "the windows share the display",
         apart,
     )
+}
+
+pub fn pointer_follows_focus(shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_tiling("pointer = { followsFocus = \"window\" }\n", false)?;
+    let _windows = nimble.open_shell_windows(shell, 2)?;
+    let tiles = tiled(shell, &nimble, 2)?;
+    let pointer_in = |what: &str, frame: Frame| {
+        wait_until(what, || {
+            let (x, y) = shell.pointer()?;
+            if (frame.x..frame.x + frame.width).contains(&x)
+                && (frame.y..frame.y + frame.height).contains(&y)
+            {
+                Ok(true)
+            } else {
+                Err(format!("The pointer is at {x}, {y}, outside {frame:?}."))
+            }
+        })
+    };
+    let names = numbers(2);
+    shell.focus(&names[0])?;
+    pointer_in("the pointer comes to window 1", tiles[0])?;
+    let towards = if tiles[0].x < tiles[1].x {
+        "right"
+    } else {
+        "left"
+    };
+    nimble.cli(&["focus", towards])?;
+    pointer_in("the pointer follows the focus to window 2", tiles[1])
 }
 
 pub fn layouts(shell: &dyn Shell) -> Result<(), String> {

@@ -559,6 +559,14 @@ impl Compositor for Sway {
         Err("Sway does not report the pointer.".into())
     }
 
+    fn pointer_moves(&self) -> Result<bool, String> {
+        Ok(true)
+    }
+
+    fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        self.run(&[format!("seat - cursor set {x} {y}")])
+    }
+
     fn move_windows(&self, moves: &[Move]) -> Result<(), String> {
         let tree = self.tree()?;
         let mut commands = Vec::new();

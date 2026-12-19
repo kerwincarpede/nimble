@@ -320,6 +320,11 @@ def main() -> int:
         mouse.press(False)
         print("ok: Nimble knows when a mouse button is held")
 
+        spot = (area["x"] + area["width"] // 3, area["y"] + area["height"] // 3)
+        nimble.call("MovePointer", "(ii)", *spot)
+        wait("the pointer Nimble moved", lambda: nimble.call("Pointer") == spot)
+        print("ok: Nimble moves the pointer")
+
         # Highlight: Nimble sends #rrggbbaa. The extension fails the call when
         # St's theme node reads the border as transparent, so success means
         # the border is drawn.

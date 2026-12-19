@@ -2097,6 +2097,12 @@ impl Desktop for AxDesktop {
     fn button_down(&self) -> bool {
         super::watch::button_down()
     }
+    fn pointer_moves(&self) -> Result<(), String> {
+        Ok(())
+    }
+    fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
+        move_pointer(at)
+    }
     fn reports_release(&self) -> bool {
         true
     }
@@ -2537,6 +2543,14 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
         })
         .take(128)
         .collect()
+}
+
+pub(crate) fn move_pointer((x, y): (i32, i32)) -> Result<(), String> {
+    core_graphics::display::CGDisplay::warp_mouse_cursor_position(CGPoint::new(
+        f64::from(x),
+        f64::from(y),
+    ))
+    .map_err(|code| format!("macOS refused to move the pointer ({code})."))
 }
 
 pub(crate) fn pointer_position() -> Option<(i32, i32)> {

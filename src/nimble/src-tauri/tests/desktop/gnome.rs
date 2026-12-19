@@ -12,6 +12,10 @@ type Case = fn() -> Result<(), String>;
 pub const CASES: &[(&str, Case)] = &[
     ("GNOME: Workspace layouts", || on_gnome(wayland::layouts)),
     (
+        "GNOME: the pointer follows a window focused by a key",
+        || on_gnome(wayland::pointer_follows_focus),
+    ),
+    (
         "GNOME: only a fixed-size window with a title bar is left untiled",
         || on_gnome(wayland::fixed_size),
     ),
@@ -81,7 +85,24 @@ pub const OLDER_EXTENSION_CASES: &[(&str, Case)] = &[
         "GNOME with an older extension: the bar asks for an update and takes no space",
         || on_gnome(bar_asks_for_an_update),
     ),
+    (
+        "GNOME with an older extension: Nimble says it can't move the pointer",
+        || on_gnome(pointer_needs_an_update),
+    ),
 ];
+
+fn pointer_needs_an_update(_shell: &dyn Shell) -> Result<(), String> {
+    let nimble = Nimble::start_managed()?;
+    wait_until("Nimble says the extension can't move the pointer", || {
+        let status = nimble.cli(&["status"])?;
+        let reason = status["pointerUnavailable"].as_str().unwrap_or_default();
+        if status["capabilities"]["pointer"] == false && reason.contains("GNOME extension") {
+            Ok(true)
+        } else {
+            Err(format!("{status}"))
+        }
+    })
+}
 
 const SHELL: &str = "org.gnome.Shell";
 const FIRST_BAR: &str = "Workspace bar monitor-0";
@@ -182,6 +203,17 @@ fn frame_of(value: &Value) -> Frame {
 }
 
 impl Shell for Gnome {
+    fn pointer(&self) -> Result<(i32, i32), String> {
+        let at = run("const [x, y] = global.get_pointer();\nreturn [x, y];")?;
+        let read = |index: usize| {
+            at[index]
+                .as_i64()
+                .and_then(|value| i32::try_from(value).ok())
+                .ok_or_else(|| format!("GNOME sent no pointer: {at}"))
+        };
+        Ok((read(0)?, read(1)?))
+    }
+
     fn windows(&self) -> Result<Vec<Seen>, String> {
         let Value::Array(windows) = run(
             "return all.map(window => ({ title: window.get_title() ?? '', minimised: window.minimized,\

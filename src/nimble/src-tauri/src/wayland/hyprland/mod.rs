@@ -545,6 +545,16 @@ impl Compositor for Hyprland {
         Ok((at.x.round() as i32, at.y.round() as i32))
     }
 
+    fn pointer_moves(&self) -> Result<bool, String> {
+        Ok(true)
+    }
+
+    fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        self.eval(&[format!(
+            "hl.dispatch(hl.dsp.cursor.move({{ x = {x}, y = {y} }}))"
+        )])
+    }
+
     fn move_windows(&self, moves: &[Move]) -> Result<(), String> {
         let desk = self.desk()?;
         let mut steps = Vec::new();

@@ -103,6 +103,14 @@ pub(crate) trait Compositor: Send + Sync {
         Ok(false)
     }
 
+    fn pointer_moves(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    fn move_pointer(&self, _at: (i32, i32)) -> Result<(), String> {
+        Err(crate::tiling::pointer::STUCK.into())
+    }
+
     fn locked(&self) -> Result<bool, String> {
         Ok(false)
     }

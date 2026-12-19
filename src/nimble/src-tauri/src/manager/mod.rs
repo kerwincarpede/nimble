@@ -363,6 +363,7 @@ struct State {
     key_registration: command_log::Code,
     key_action_error: Option<String>,
     keys_held_until: Option<std::time::Instant>,
+    pointer_moves: Result<(), String>,
     recipes: usize,
     #[cfg(test)]
     recipe_starts: usize,
@@ -467,7 +468,9 @@ impl State {
         let mut snapshot = json!({"version":1,"revision":self.revision,"host":"running",
             "capabilities":{"management":env.supported,"tiling":env.supported,"desks":env.supported,"workspaces":env.supported,
                 "layout":env.supported && support.layout,"drag":env.supported && support.drag,
-                "animation":env.supported && support.animation,"automation":env.supported && support.automation},
+                "animation":env.supported && support.animation,"automation":env.supported && support.automation,
+                "pointer":env.supported && self.pointer_moves.is_ok()},
+            "pointerUnavailable":self.pointer_moves.as_ref().err(),
             "permission":if env.supported {Some(env.permission)} else {None},"access":Access::current().code(),
             "enabled":self.requested,"ownership":self.ownership(),"conflict":self.conflict,
             "shortcutError":self.shortcut_error,"keyActionError":self.key_action_error,"paused":self.paused,"tiledWindows":self.tiled,"tilingError":self.tiling_error,
@@ -618,6 +621,7 @@ impl Manager {
                 #[cfg(test)]
                 recipe_starts: 0,
                 keys_held_until: None,
+                pointer_moves: Err(crate::tiling::pointer::STUCK.into()),
                 revision: 0,
             }),
             changed: Condvar::new(),
@@ -1384,6 +1388,7 @@ impl Manager {
         if self.away() {
             return;
         }
+        self.follow_pointer_after_command();
         let next = (self.observe.lock().unwrap())();
         if next.displays != self.state.lock().unwrap().observation.displays {
             self.refresh();
@@ -2872,18 +2877,25 @@ impl Manager {
             }
         }
         state.tiling_error = error;
+        let pointer_moves = tiler.desktop().pointer_moves();
+        let pointer_changed = pointer_moves != state.pointer_moves;
+        state.pointer_moves = pointer_moves;
+        if let Some(focused) = tick_focus {
+            Self::follow_pointer(state, tiler, focused, false);
+        }
         #[cfg(any(target_os = "macos", test))]
         Self::note_focus(state, tiler, topology.is_some(), tick_focus.flatten());
-        let changed = before
-            != (
-                state.tiled,
-                state.tiling_error.clone(),
-                state.desks.summary(&screens),
-                state.isolation.needs_recovery(),
-                state.isolation_reason.clone(),
-                state.isolation_recovery_error.clone(),
-                state.pending_exclusion_releases.clone(),
-            );
+        let changed = pointer_changed
+            || before
+                != (
+                    state.tiled,
+                    state.tiling_error.clone(),
+                    state.desks.summary(&screens),
+                    state.isolation.needs_recovery(),
+                    state.isolation_reason.clone(),
+                    state.isolation_recovery_error.clone(),
+                    state.pending_exclusion_releases.clone(),
+                );
         let current_desk = state.desks.focus().0.to_owned();
         let tiling = state.tiling();
         state.actions.observe(
@@ -2897,6 +2909,54 @@ impl Manager {
             changed,
             layout_change,
         )
+    }
+
+    fn pointer_focus(
+        state: &State,
+        focused: Option<crate::tiling::WindowId>,
+        after_command: bool,
+    ) -> Option<crate::tiling::pointer::Focus> {
+        use crate::tiling::pointer::Focus;
+        if let Some(id) = focused {
+            return Some(Focus::Window(id));
+        }
+        if !after_command {
+            return None;
+        }
+        let screens = state.screens();
+        let current = state.desks.focus().0;
+        screens
+            .iter()
+            .find(|screen| state.desks.active_on(&screen.id, screens) == Some(current))
+            .map(|screen| Focus::Display(screen.id.clone()))
+    }
+
+    fn follow_pointer(
+        state: &State,
+        tiler: &mut Tiler,
+        focused: Option<crate::tiling::WindowId>,
+        after_command: bool,
+    ) {
+        if !state.tiling() {
+            return;
+        }
+        let focus = Self::pointer_focus(state, focused, after_command);
+        let mode = state.tiling_config.pointer.follows_focus;
+        tiler.follow_pointer(mode, focus, state.screens());
+    }
+
+    fn follow_pointer_after_command(&self) {
+        let state = self.state.lock().unwrap();
+        if !state.tiling() {
+            return;
+        }
+        let mut tiler = self.tiler.lock().unwrap();
+        let focused = tiler.focused();
+        Self::follow_pointer(&state, &mut tiler, focused, true);
+    }
+
+    fn pointer_caused(&self) {
+        self.tiler.lock().unwrap().pointer_caused();
     }
 
     fn next_check(&self) -> std::time::Duration {
@@ -3658,6 +3718,7 @@ impl Manager {
         result: Result<(), String>,
         response: Option<std::sync::mpsc::Sender<Result<(), String>>>,
     ) {
+        self.follow_pointer_after_command();
         if let Some(response) = response {
             let _ = response.send(result);
             return;

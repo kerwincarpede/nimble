@@ -48,6 +48,10 @@ const XML = `<node>
       <arg type="i" name="height" direction="in"/>
     </method>
     <method name="ButtonHeld"><arg type="b" name="held" direction="out"/></method>
+    <method name="MovePointer">
+      <arg type="i" name="x" direction="in"/>
+      <arg type="i" name="y" direction="in"/>
+    </method>
     <method name="Focus"><arg type="t" name="id" direction="in"/></method>
     <method name="Raise"><arg type="t" name="id" direction="in"/></method>
     <method name="SetMinimised">
@@ -560,6 +564,12 @@ export default class NimbleExtension extends Extension {
         this._run(invocation, () => {
             const [, , held] = global.get_pointer();
             return new GLib.Variant('(b)', [(held & BUTTONS) !== 0]);
+        });
+    }
+
+    MovePointerAsync([x, y], invocation) {
+        this._run(invocation, () => {
+            Clutter.get_default_backend().get_default_seat().warp_pointer(x, y);
         });
     }
 
