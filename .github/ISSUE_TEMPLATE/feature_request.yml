@@ -2,22 +2,82 @@ name: Suggest an idea
 description: Something Nimble could do, or do better.
 labels: ["enhancement"]
 body:
-  - type: textarea
-    id: description
+  - type: markdown
     attributes:
-      label: What's your idea?
-      description: What you'd like Nimble to do, and what it would help you with.
+      value: |
+        Thanks for the idea. Put one idea in each issue, so each can be discussed and closed on its own.
+
+        Nimble runs on macOS, Windows and Linux, never reaches the network unless you choose it, and keeps its scope narrow. Ideas that fit those are the most likely to be built.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the [open and closed issues](https://github.com/kerwincarpede/nimble/issues?q=is%3Aissue) and this isn't there yet.
+          required: true
+        - label: I checked the [docs](https://kerwincarpede.github.io/nimble/get-started/), and Nimble can't do this today.
+          required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Nimble?
+      options:
+        - Workspaces and layouts
+        - Workspace bar
+        - Leader Cuts
+        - Benches
+        - Snap
+        - Window focus
+        - Themes
+        - Settings and configuration files
+        - The nimble command
+        - Installing or updating
+        - Something new
     validations:
       required: true
-  - type: input
-    id: version
+  - type: textarea
+    id: problem
     attributes:
-      label: Nimble version
-      description: Shown at the bottom of the Nimble window.
-      placeholder: "0.1.0"
-  - type: input
-    id: os
+      label: What are you trying to do?
+      description: The job or moment where Nimble falls short. Start with the problem, not the setting you'd add.
+      placeholder: When I plug in my second monitor at work, I have to move my chat and mail windows over by hand every morning.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
     attributes:
-      label: System
-      description: Your operating system and, on Linux, X11 or Wayland.
-      placeholder: "Linux x86_64 (Wayland)"
+      label: What would you like Nimble to do?
+      description: How it would work for you. Sketches and mock-ups help.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you manage today?
+      description: A workaround, or how another app does it, such as AeroSpace, yabai, komorebi, Hyprland or niri.
+  - type: dropdown
+    id: systems
+    attributes:
+      label: Systems you'd use it on
+      multiple: true
+      options:
+        - macOS
+        - Windows
+        - Linux with X11
+        - GNOME on Wayland
+        - KDE Plasma on Wayland
+        - Sway
+        - Hyprland
+        - niri
+        - Another Wayland desktop
+    validations:
+      required: true
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you like to build it?
+      description: Wait for a reply on this issue before you start, so your work fits what gets merged.
+      options:
+        - "No"
+        - Yes, with some help
+        - Yes, I can build it myself

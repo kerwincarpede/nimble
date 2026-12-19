@@ -5,7 +5,7 @@ Thanks for helping. Nimble is a small project with a few firm rules, so read thi
 ## Report a problem or ask for a feature
 
 - **Problems:** open an issue with **Report a problem**. Give your Nimble version, your system and, on Linux, X11 or Wayland and your desktop. Check [Troubleshooting](https://kerwincarpede.github.io/nimble/troubleshooting/) first.
-- **Ideas:** open an issue with **Suggest a feature**. Say what you're trying to do, not only the setting you'd like.
+- **Ideas:** open an issue with **Suggest an idea**. Say what you're trying to do, not only the setting you'd like.
 - **Security problems:** don't open an issue. Follow [SECURITY.md](SECURITY.md).
 
 ## Before you write code
