@@ -402,19 +402,19 @@ impl State {
         self.observation.displays = displays;
     }
 
-    fn ownership(&self) -> &'static str {
+    fn ownership(&self) -> Ownership {
         if !self.observation.supported {
-            "unsupported"
+            Ownership::Unsupported
         } else if !self.requested || self.quitting {
-            "disabled"
+            Ownership::Disabled
         } else if self.conflict.is_some() {
-            "conflict"
+            Ownership::Conflict
         } else if !self.observation.permission {
-            "permissionRequired"
+            Ownership::PermissionRequired
         } else if self.recipes > 0 {
-            "workspaceRecipe"
+            Ownership::WorkspaceRecipe
         } else {
-            "manager"
+            Ownership::Manager
         }
     }
 
@@ -423,7 +423,7 @@ impl State {
     }
 
     fn tiling(&self) -> bool {
-        self.ownership() == "manager"
+        self.ownership() == Ownership::Manager
             && !self.paused
             && !self.workspace_edit_pending
             && !self.tiling_unread
@@ -473,7 +473,7 @@ impl State {
             "focusedApp":env.focused,"deskError":self.desk_error,"workspaceError":self.desk_error,
             "desks":workspaces,"workspaces":workspaces,"displays":env.displays});
         let app = self.focused_window_app.as_ref().filter(|app| {
-            self.ownership() != "manager"
+            self.ownership() != Ownership::Manager
                 || !app.window.is_some_and(|id| {
                     self.desks.belongs_to_other_desk(id)
                         || self.isolation.parked_frame(id).is_some()
@@ -879,7 +879,7 @@ impl Manager {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     fn bar_workspaces(&self) -> crate::bar::Workspaces {
         let state = self.state.lock().unwrap();
-        if state.ownership() != "manager" {
+        if state.ownership() != Ownership::Manager {
             return crate::bar::Workspaces::default();
         }
         crate::bar::Workspaces {
@@ -894,7 +894,7 @@ impl Manager {
         use crate::tiling::{actions::DeskCommand, rules::ShortcutValue};
         let known = self.known_displays();
         let state = self.state.lock().unwrap();
-        if state.ownership() != "manager" {
+        if state.ownership() != Ownership::Manager {
             return Overview::default();
         }
         let screens = state.screens();
@@ -957,7 +957,8 @@ impl Manager {
     ) -> Result<(), String> {
         let known = self.known_displays();
         let mut state = self.state.lock().unwrap();
-        if state.workspace_edit_pending && state.ownership() == "manager" && !state.paused {
+        if state.workspace_edit_pending && state.ownership() == Ownership::Manager && !state.paused
+        {
             return Err(EDIT_PENDING.into());
         }
         if !state.tiling() {
@@ -994,8 +995,8 @@ impl Manager {
         mode: crate::tiling::tree::Mode,
     ) -> Result<(), String> {
         let mut state = self.state.lock().unwrap();
-        if state.ownership() != "manager" {
-            return Err(state.ownership().into());
+        if state.ownership() != Ownership::Manager {
+            return Err(state.ownership().code().into());
         }
         if !state.tiling() || state.workspace_edit_pending {
             return Err(if state.paused {
@@ -1257,7 +1258,8 @@ impl Manager {
         tiler: &mut Tiler,
         screens: &[Screen],
     ) -> Option<Topology> {
-        let active = state.ownership() == "manager" && !state.paused && state.desk_error.is_none();
+        let active =
+            state.ownership() == Ownership::Manager && !state.paused && state.desk_error.is_none();
         let topology = active.then(|| tiler.desktop().isolation_topology());
         state
             .isolation
@@ -1340,7 +1342,7 @@ impl Manager {
 
     fn away(&self) -> bool {
         let state = self.state.lock().unwrap();
-        state.ownership() == "manager" && self.tiler.lock().unwrap().away()
+        state.ownership() == Ownership::Manager && self.tiler.lock().unwrap().away()
     }
 
     fn refresh(&self) {
@@ -1349,7 +1351,7 @@ impl Manager {
         }
         let read_desks = || (self.read_desks)();
         self.refresh_with(None, read_desks, true, |state, tiler| {
-            if state.ownership() != "manager" {
+            if state.ownership() != Ownership::Manager {
                 return Self::sample_window_app(state, tiler);
             }
             false
@@ -1362,7 +1364,7 @@ impl Manager {
     fn recheck_access(&self) {
         let waiting = {
             let state = self.state.lock().unwrap();
-            state.ownership() == "disabled" && !state.observation.permission
+            state.ownership() == Ownership::Disabled && !state.observation.permission
         };
         if waiting {
             self.refresh();
@@ -1381,7 +1383,7 @@ impl Manager {
         self.update(|state| {
             let changed = next != state.observation;
             state.set_observation(next);
-            let sampled = state.ownership() != "manager"
+            let sampled = state.ownership() != Ownership::Manager
                 && Self::sample_window_app(state, &mut self.tiler.lock().unwrap());
             changed || sampled
         });
@@ -1451,7 +1453,7 @@ impl Manager {
             let mut changed = next != state.observation;
             let displays_changed = state.set_observation(next);
             state.observed_topology = observed_topology;
-            if (run_isolation || state.ownership() != "manager")
+            if (run_isolation || state.ownership() != Ownership::Manager)
                 && let Some(tiling) = tiling_update
                 && (tiling != state.tiling_config || state.tiling_unread)
             {
@@ -1632,7 +1634,7 @@ impl Manager {
 
     fn opens_on_name(&self, reference: &str) -> Option<String> {
         let state = self.state.lock().unwrap();
-        if state.ownership() != "manager" {
+        if state.ownership() != Ownership::Manager {
             return None;
         }
         desk_config::opens_on_target(&state.desks.config, Some(reference))
@@ -1771,7 +1773,7 @@ impl Manager {
             } => (verb, target, no_wrap, bench),
             DeskRequest::Reselect(desk) => ("desk-switch", Some(desk), false, false),
             DeskRequest::Restored(_) => ("desk-switch", None, false, false),
-            DeskRequest::App(_) if state.ownership() != "manager" || state.paused => {
+            DeskRequest::App(_) if state.ownership() != Ownership::Manager || state.paused => {
                 return Ok(DeskOutcome::OpenApp);
             }
             #[cfg(any(target_os = "macos", test))]
@@ -1792,8 +1794,8 @@ impl Manager {
                 None
             }
         };
-        if state.ownership() != "manager" {
-            return Err(state.ownership().into());
+        if state.ownership() != Ownership::Manager {
+            return Err(state.ownership().code().into());
         }
         if state.workspace_edit_pending {
             return request.unavailable(EDIT_PENDING);
@@ -2206,8 +2208,8 @@ impl Manager {
         focused: Option<Option<crate::tiling::WindowId>>,
     ) -> hooks::Sample {
         match state.ownership() {
-            "manager" => {}
-            "unsupported" | "disabled" => return hooks::Sample::Off,
+            Ownership::Manager => {}
+            Ownership::Unsupported | Ownership::Disabled => return hooks::Sample::Off,
             _ => return hooks::Sample::Yielded,
         }
         let (desk, window) = state.desks.focus();
@@ -2334,7 +2336,10 @@ impl Manager {
         identify: impl FnOnce(&mut crate::tiling::Tiler) -> Result<crate::tiling::WindowId, String>,
     ) -> Option<HiddenWindow> {
         let mut state = self.state.lock().unwrap();
-        if state.ownership() != "manager" || state.paused || !self.reread_tiling(&mut state) {
+        if state.ownership() != Ownership::Manager
+            || state.paused
+            || !self.reread_tiling(&mut state)
+        {
             return None;
         }
         let screens = state.screens().to_vec();
@@ -2403,7 +2408,7 @@ impl Manager {
     /// window `desk-send` would have focused. Never switches Workspaces.
     fn focus_visible_after_bench(&self) {
         let mut state = self.state.lock().unwrap();
-        if state.ownership() != "manager" || state.paused || state.recovery_pending() {
+        if state.ownership() != Ownership::Manager || state.paused || state.recovery_pending() {
             return;
         }
         let screens = state.screens().to_vec();
@@ -2604,7 +2609,7 @@ impl Manager {
             let tile = |state: &mut State, tiler: &mut Tiler| {
                 // `refresh_with` skips its own tiling update here, so report a
                 // newly read tiling config as a change, as it would have.
-                let tiling_changed = state.ownership() == "manager"
+                let tiling_changed = state.ownership() == Ownership::Manager
                     && prefetched.as_ref().is_some_and(|read| {
                         read.as_ref().is_ok_and(|tiling| {
                             *tiling != state.tiling_config || state.tiling_unread
@@ -2730,7 +2735,7 @@ impl Manager {
         if state.known_displays.as_deref() != Some(known) {
             state.known_displays = Some(known.to_vec());
         }
-        if state.ownership() == "manager" {
+        if state.ownership() == Ownership::Manager {
             let mut apply = |state: &mut State, next: crate::tiling::TilingConfig| {
                 if next != *config {
                     let mut layout = config.clone();
@@ -2809,7 +2814,10 @@ impl Manager {
         let mut tick_focus = None;
         let result = tiler.run(command, &screens, &config).and_then(|tiled| {
             tick_focus = tiler.tick_focus();
-            if state.ownership() == "manager" && !state.recovery_pending() && !state.tiling_unread {
+            if state.ownership() == Ownership::Manager
+                && !state.recovery_pending()
+                && !state.tiling_unread
+            {
                 if state.paused {
                     let _ = tiler.sample()?;
                 }
@@ -3236,6 +3244,26 @@ static MANAGER: std::sync::OnceLock<std::sync::Arc<Manager>> = std::sync::OnceLo
 
 static EARLY_RECIPES: Mutex<usize> = Mutex::new(0);
 
+#[derive(Clone, Copy)]
+enum TilingRead {
+    Peek,
+    LastGood,
+}
+
+fn tiling_settings(
+    app: &tauri::AppHandle,
+    read: TilingRead,
+) -> Result<crate::tiling::TilingConfig, String> {
+    use tauri::Manager as _;
+    let store = app.state::<crate::runtime::RuntimeState>().store();
+    let tiling = match read {
+        TilingRead::Peek => store.peek_namespace("tiling"),
+        TilingRead::LastGood => store.read_namespace("tiling"),
+    }
+    .map_err(|error| error.to_string())?;
+    crate::tiling::TilingConfig::from_namespace(tiling.as_ref())
+}
+
 pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
     let marked_for_login = crate::background::has_login_item_marker(args);
     std::thread::spawn(install::set_up_at_startup);
@@ -3247,14 +3275,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         let support = crate::tiling::system_support();
         let config_app = app.clone();
         let settings_app = app.clone();
-        let settings = move || {
-            use tauri::Manager as _;
-            let store = settings_app.state::<crate::runtime::RuntimeState>().store();
-            let tiling = store
-                .peek_namespace("tiling")
-                .map_err(|error| error.to_string())?;
-            crate::tiling::TilingConfig::from_namespace(tiling.as_ref())
-        };
+        let settings = move || tiling_settings(&settings_app, TilingRead::Peek);
         let read_desks = move || {
             use tauri::Manager as _;
             let runtime = config_app.state::<crate::runtime::RuntimeState>();
@@ -3276,27 +3297,9 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
             }
         };
         let read_tiling_app = app.clone();
-        let read_tiling = move || {
-            use tauri::Manager as _;
-            let store = read_tiling_app
-                .state::<crate::runtime::RuntimeState>()
-                .store();
-            let tiling = store
-                .peek_namespace("tiling")
-                .map_err(|error| error.to_string())?;
-            crate::tiling::TilingConfig::from_namespace(tiling.as_ref())
-        };
+        let read_tiling = move || tiling_settings(&read_tiling_app, TilingRead::Peek);
         let last_good_app = app.clone();
-        let last_good_tiling = move || {
-            use tauri::Manager as _;
-            let store = last_good_app
-                .state::<crate::runtime::RuntimeState>()
-                .store();
-            let tiling = store
-                .read_namespace("tiling")
-                .map_err(|error| error.to_string())?;
-            crate::tiling::TilingConfig::from_namespace(tiling.as_ref())
-        };
+        let last_good_tiling = move || tiling_settings(&last_good_app, TilingRead::LastGood);
         let observe_app = app.clone();
         let observe = move || {
             use tauri::Manager as _;
@@ -3945,7 +3948,7 @@ fn run_loop(
                     };
                 let sample = manager.tick(refresh, &mut config, &settings);
                 let automation = manager.state.lock().unwrap().support.automation;
-                if automation && manager.state.lock().unwrap().ownership() != "manager" {
+                if automation && manager.state.lock().unwrap().ownership() != Ownership::Manager {
                     if refresh {
                         config.shortcuts = manager
                             .state
@@ -4323,7 +4326,7 @@ impl Manager {
         let logical = captured_frame(element, tiler.window_handles(), |id| {
             state.isolation.parked_frame(id)
         });
-        let assignment = if state.ownership() != "manager" || state.paused {
+        let assignment = if state.ownership() != Ownership::Manager || state.paused {
             Err("Turn on and resume window management to capture each window's Workspace and order.".into())
         } else if state.recovery_pending() {
             Err(
@@ -4443,15 +4446,63 @@ fn local_app_of(
     Some((name, id))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ownership {
+    Unsupported,
+    Disabled,
+    Conflict,
+    PermissionRequired,
+    WorkspaceRecipe,
+    Manager,
+}
+
+impl Ownership {
+    const ALL: [Self; 6] = [
+        Self::Unsupported,
+        Self::Disabled,
+        Self::Conflict,
+        Self::PermissionRequired,
+        Self::WorkspaceRecipe,
+        Self::Manager,
+    ];
+
+    const fn code(self) -> &'static str {
+        match self {
+            Self::Unsupported => "unsupported",
+            Self::Disabled => "disabled",
+            Self::Conflict => "conflict",
+            Self::PermissionRequired => "permissionRequired",
+            Self::WorkspaceRecipe => "workspaceRecipe",
+            Self::Manager => "manager",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|ownership| ownership.code() == code)
+    }
+
+    const fn reason(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Disabled => "window management is off",
+            Self::Conflict => "another window manager is running",
+            Self::PermissionRequired => "window management needs Accessibility permission",
+            Self::Unsupported => "window management is not supported here",
+            Self::WorkspaceRecipe => "another Bench is running",
+            Self::Manager => return None,
+        })
+    }
+}
+
+impl serde::Serialize for Ownership {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.code())
+    }
+}
+
 pub(crate) fn ownership_reason(code: &str) -> Option<&'static str> {
-    Some(match code {
-        "disabled" => "window management is off",
-        "conflict" => "another window manager is running",
-        "permissionRequired" => "window management needs Accessibility permission",
-        "unsupported" => "window management is not supported here",
-        "workspaceRecipe" => "another Bench is running",
-        _ => return None,
-    })
+    Ownership::from_code(code)?.reason()
 }
 
 pub(crate) fn desks_unavailable() -> Option<&'static str> {
@@ -4460,9 +4511,11 @@ pub(crate) fn desks_unavailable() -> Option<&'static str> {
     };
     let state = manager.state.lock().unwrap();
     match state.ownership() {
-        "manager" | "workspaceRecipe" if state.paused => Some("window management is paused"),
-        "manager" | "workspaceRecipe" => None,
-        code => ownership_reason(code),
+        Ownership::Manager | Ownership::WorkspaceRecipe if state.paused => {
+            Some("window management is paused")
+        }
+        Ownership::Manager | Ownership::WorkspaceRecipe => None,
+        ownership => ownership.reason(),
     }
 }
 
@@ -4691,7 +4744,10 @@ mod tests {
             true
         });
         manager.refresh();
-        assert_eq!(manager.state.lock().unwrap().ownership(), "manager");
+        assert_eq!(
+            manager.state.lock().unwrap().ownership(),
+            Ownership::Manager
+        );
         let (assignment, _) = manager.capture_window(&crate::tiling::WindowHandle::new(
             CFString::new("window").as_CFType(),
         ));
@@ -5023,7 +5079,7 @@ mod tests {
         });
         manager.refresh();
         let state = manager.state.lock().unwrap();
-        assert_eq!(state.ownership(), "manager");
+        assert_eq!(state.ownership(), Ownership::Manager);
         assert!(!state.tiling());
         assert_eq!(state.snapshot()["deskMode"], "recoveryPending");
         assert!(
@@ -5042,6 +5098,32 @@ mod tests {
                 .unwrap_err()
                 .contains("pending Workspace windows")
         );
+    }
+
+    #[test]
+    fn ownership_words_and_reasons_keep_their_spelling() {
+        let words: Vec<_> = Ownership::ALL
+            .into_iter()
+            .map(|ownership| (json!(ownership), ownership_reason(ownership.code())))
+            .collect();
+        assert_eq!(
+            words,
+            [
+                (
+                    json!("unsupported"),
+                    Some("window management is not supported here")
+                ),
+                (json!("disabled"), Some("window management is off")),
+                (json!("conflict"), Some("another window manager is running")),
+                (
+                    json!("permissionRequired"),
+                    Some("window management needs Accessibility permission")
+                ),
+                (json!("workspaceRecipe"), Some("another Bench is running")),
+                (json!("manager"), None),
+            ]
+        );
+        assert_eq!(ownership_reason("Window management is unavailable."), None);
     }
 
     #[test]
@@ -6072,7 +6154,7 @@ mod tests {
                 })
                 .unwrap();
             assert!(!timeout.timed_out());
-            assert_eq!(state.ownership(), "workspaceRecipe");
+            assert_eq!(state.ownership(), Ownership::WorkspaceRecipe);
             assert_eq!(state.revision, revision + 1);
         });
         waiting.recv_timeout(Duration::from_secs(2)).unwrap();
