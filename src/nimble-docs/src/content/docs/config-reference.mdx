@@ -349,17 +349,47 @@ An entry's full ID is its group followed by the ending above, such as `launchers
 ## App rules
 
 ```toml
-[[tiling.float]]
+[[tiling.rules]]
 platform = "macos"
 bundleId = "com.apple.calculator"
 label = "Calculator"
+manage = "float"
 
-[[tiling.exclude]]
+[[tiling.rules]]
 platform = "windows"
 exe = "obs64.exe"
+manage = "exclude"
 ```
 
-`[[tiling.float]]` is **Float on its Workspace** and `[[tiling.exclude]]` is **Exclude from management**. `platform` is `"macos"`, `"windows"` or `"linux"`, and `label` is the name the page shows. Use identifiers for one system in each rule: `bundleId` or `appName` on macOS, `exe` or `aumid` on Windows, and `desktopId` or `wmClass` on Linux. See [how each one matches](/nimble/workspace-rules/#app-rules).
+`manage` is `"float"` for **Float on its Workspace**, `"exclude"` for **Exclude from management**, or `"tile"` to keep matching windows in the layout. `platform` is `"macos"`, `"windows"` or `"linux"`, and `label` is the name the page shows. Use identifiers for one system in each rule: `bundleId` or `appName` on macOS, `exe` or `aumid` on Windows, and `desktopId` or `wmClass` on Linux. See [how each one matches](/nimble/workspace-rules/#app-rules).
+
+Nimble still reads older `[[tiling.float]]` and `[[tiling.exclude]]` rules. When you change one of those apps on the **App rules** page, Nimble moves its rule to `[[tiling.rules]]`.
+
+### Title and kind rules
+
+```toml
+[[tiling.rules]]
+bundleId = "com.jetbrains.rider"
+title = "Settings"
+manage = "float"
+
+[[tiling.rules]]
+titleRegex = "^Picture-in-Picture$"
+manage = "exclude"
+
+[[tiling.rules]]
+platform = "linux"
+kind = "fixed-size"
+manage = "tile"
+```
+
+| Key | Matches |
+| --- | --- |
+| `title` | Windows whose title contains this text, in any case |
+| `titleRegex` | Windows whose title matches this [Rust regular expression](https://docs.rs/regex/latest/regex/#syntax) |
+| `kind` | `"normal"` or `"fixed-size"` windows |
+
+A rule matches a window only when everything it names matches. Without an app, it matches every app's windows on its `platform`, or on every system when it has none. A rule with a title beats one with a kind, which beats one that names only the app; among equal rules, `"exclude"` wins, and otherwise the first one listed. A rule with a pattern that doesn't compile, an unknown `kind`, or nothing to match shows as a problem on the **App rules** page, and Nimble skips it.
 
 ## Workspaces
 

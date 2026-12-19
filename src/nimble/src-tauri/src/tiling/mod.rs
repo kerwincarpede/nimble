@@ -49,7 +49,9 @@ use crate::runtime::action::AppId;
 
 pub use backend::{Hiding, Support, WindowHandle};
 pub use built_in::WindowTraits;
-pub use rules::{AppRef, AppRule, PendingExclusionRelease, TilingConfig};
+pub use rules::{
+    AppRef, AppRule, Manage, PendingExclusionRelease, TilingConfig, WindowKind, WindowRule,
+};
 use tree::{Container, InnerGaps, Orientation};
 pub use tree::{Rect, WindowId};
 
@@ -1197,7 +1199,7 @@ impl Engine {
                     .float_overrides
                     .get(&id)
                     .copied()
-                    .unwrap_or_else(|| config.float.iter().any(|rule| rule.matches(app)));
+                    .unwrap_or_else(|| config.floats_by_rule(app));
             let tracked = match slot {
                 Entry::Occupied(held) => held.into_mut(),
                 Entry::Vacant(free) => free.insert(Tracked::new(window.frame)),

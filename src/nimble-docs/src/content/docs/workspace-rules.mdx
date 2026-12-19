@@ -33,6 +33,12 @@ If a rule doesn't catch an app, check the identifier:
 
 If a window is hidden when you exclude it, Nimble brings it back first, and the rule shows **Releasing** meanwhile. If it shows **Not released yet**, use **Try again** or **Bring all windows back**. **An app rule matches nothing** at the top means a rule in your configuration names no app; choose **Open configuration** to fix it.
 
+### Rules for some of an app's windows
+
+A rule in your configuration can also match a window's title or kind, with or without an app, so you can float an app's settings window and tile the rest. See [title and kind rules](/nimble/config-reference/#title-and-kind-rules).
+
+When several rules match a window, a rule with a title wins over one with a kind, which wins over one that names only the app. Among equal rules, **Exclude from management** wins, and otherwise the first one listed.
+
 Set an **Overlay app** in **App rules** with **Choose app** if you want its window to follow focus between Workspaces and displays without taking keyboard focus. Pick it from your installed apps, or enter its name or bundle ID on macOS, its executable or AUMID on Windows, or its desktop ID on Linux.
 
 ### Excluded by default

@@ -124,8 +124,11 @@ impl RuleChange {
             AppPlacementRule::FloatOnWorkspace => Some("float"),
             AppPlacementRule::ExcludeFromManagement => Some("exclude"),
         };
+        // Old `[[float]]` and `[[exclude]]` entries for these apps move into
+        // `[[rules]]`; rules that match a title or kind are left alone.
         let mut kept = vec![false; apps.len()];
-        for table in ["float", "exclude"] {
+        let mut moved: Vec<Option<Value>> = vec![None; apps.len()];
+        for table in ["float", "exclude", "rules"] {
             let Some(list) = fields.get_mut(table) else {
                 continue;
             };
@@ -133,6 +136,20 @@ impl RuleChange {
                 .as_array_mut()
                 .ok_or_else(|| format!("[[{table}]] is not a list of rules."))?;
             list.retain_mut(|entry| {
+                let Some(fields) = entry.as_object() else {
+                    return true;
+                };
+                let manage = if table == "rules" {
+                    if ["title", "titleRegex", "kind"]
+                        .iter()
+                        .any(|key| fields.contains_key(*key))
+                    {
+                        return true;
+                    }
+                    fields.get("manage").and_then(Value::as_str)
+                } else {
+                    Some(table)
+                };
                 let Ok(rule) = serde_json::from_value::<AppRule>(entry.clone()) else {
                     return true;
                 };
@@ -142,7 +159,13 @@ impl RuleChange {
                 let Some(index) = apps.iter().position(|app| same_identity(app, &rule)) else {
                     return true;
                 };
-                if Some(table) != target || kept[index] {
+                if table != "rules" {
+                    if manage == target && moved[index].is_none() {
+                        moved[index] = Some(entry.clone());
+                    }
+                    return false;
+                }
+                if manage != target || kept[index] {
                     return false;
                 }
                 kept[index] = true;
@@ -155,21 +178,26 @@ impl RuleChange {
                 fields.remove(table);
             }
         }
-        if let Some(table) = target {
+        if let Some(manage) = target {
             let added: Vec<Value> = apps
                 .iter()
                 .zip(&kept)
-                .filter(|(_, kept)| !**kept)
-                .map(|(app, _)| {
-                    json!(AppRule {
-                        label: label.clone(),
-                        ..app.clone()
-                    })
+                .zip(moved)
+                .filter(|((_, kept), _)| !**kept)
+                .map(|((app, _), moved)| {
+                    let mut rule = moved.unwrap_or_else(|| json!(app));
+                    if let Some(rule) = rule.as_object_mut() {
+                        if let Some(label) = &label {
+                            rule.insert("label".into(), json!(label));
+                        }
+                        rule.insert("manage".into(), json!(manage));
+                    }
+                    rule
                 })
                 .collect();
             if !added.is_empty() {
                 fields
-                    .entry(table)
+                    .entry("rules")
                     .or_insert_with(|| json!([]))
                     .as_array_mut()
                     .expect("the table was checked or just made")
@@ -216,9 +244,9 @@ mod tests {
         let saved = grabit.apply(None).unwrap();
         assert_eq!(
             saved,
-            json!({"exclude": [
-                {"bundleId": "com.grabit.app", "label": "Grab-it"},
-                {"bundleId": "com.grabit.helper", "label": "Grab-it"},
+            json!({"rules": [
+                {"bundleId": "com.grabit.app", "label": "Grab-it", "manage": "exclude"},
+                {"bundleId": "com.grabit.helper", "label": "Grab-it", "manage": "exclude"},
             ]})
         );
         let config = TilingConfig::from_namespace(Some(&saved)).unwrap();
@@ -227,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn moving_a_float_to_exclude_keeps_other_rules_and_fields_in_place() {
+    fn moving_a_float_to_exclude_moves_it_to_rules_and_keeps_the_others_in_place() {
         let before = json!({
             "inner": 6,
             "float": [
@@ -252,9 +280,9 @@ mod tests {
                     {"bundleId": "com.apple.systempreferences"},
                     {"appName": "Calculator"},
                 ],
-                "exclude": [
-                    {"bundleId": "com.bentobox.app"},
-                    {"bundleId": "com.jetbrains.rider", "label": "Rider"},
+                "exclude": [{"bundleId": "com.bentobox.app"}],
+                "rules": [
+                    {"bundleId": "com.jetbrains.rider", "label": "Rider", "manage": "exclude"},
                 ],
             })
         );
@@ -288,7 +316,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             saved,
-            json!({"float": [{"bundleId": "com.jetbrains.rider", "platform": "macos", "label": "Rider"}]})
+            json!({"rules": [{"bundleId": "com.jetbrains.rider", "platform": "macos", "label": "Rider", "manage": "float"}]})
         );
     }
 
@@ -309,10 +337,10 @@ mod tests {
         .unwrap();
         assert_eq!(
             saved,
-            json!({"exclude": [
-                {"bundleId": "com.grabit.app", "label": "Grab-it"},
-                {"exe": "grabit.exe", "label": "Grab-it"},
-            ]})
+            json!({
+                "exclude": [{"exe": "grabit.exe", "label": "Grab-it"}],
+                "rules": [{"bundleId": "com.grabit.app", "label": "Grab-it", "manage": "exclude"}],
+            })
         );
     }
 
@@ -412,6 +440,51 @@ mod tests {
         }
         .apply(None)
         .unwrap();
-        assert_eq!(saved, json!({"float": [{"bundleId": "a"}]}));
+        assert_eq!(
+            saved,
+            json!({"rules": [{"bundleId": "a", "manage": "float"}]})
+        );
+    }
+    #[test]
+    fn a_saved_rule_in_rules_is_kept_and_title_rules_are_left_alone() {
+        let before = json!({"rules": [
+            {"bundleId": "com.jetbrains.rider", "title": "Settings", "manage": "float"},
+            {"bundleId": "com.jetbrains.rider", "manage": "float"},
+        ]});
+        let saved = change(
+            "Rider",
+            vec![bundle("com.jetbrains.rider")],
+            ExcludeFromManagement,
+        )
+        .apply(Some(before))
+        .unwrap();
+        assert_eq!(
+            saved,
+            json!({"rules": [
+                {"bundleId": "com.jetbrains.rider", "title": "Settings", "manage": "float"},
+                {"bundleId": "com.jetbrains.rider", "label": "Rider", "manage": "exclude"},
+            ]})
+        );
+        let saved = change(
+            "Rider",
+            vec![bundle("com.jetbrains.rider")],
+            ExcludeFromManagement,
+        )
+        .apply(Some(saved.clone()))
+        .unwrap();
+        assert_eq!(saved["rules"].as_array().unwrap().len(), 2);
+        let saved = change(
+            "Rider",
+            vec![bundle("com.jetbrains.rider")],
+            UseWorkspaceLayout,
+        )
+        .apply(Some(saved))
+        .unwrap();
+        assert_eq!(
+            saved,
+            json!({"rules": [
+                {"bundleId": "com.jetbrains.rider", "title": "Settings", "manage": "float"},
+            ]})
+        );
     }
 }

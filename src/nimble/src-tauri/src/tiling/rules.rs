@@ -430,6 +430,164 @@ impl AppRule {
     }
 }
 
+/// The kind of window a `[[tiling.rules]]` entry can name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowKind {
+    Normal,
+    Dialog,
+    FixedSize,
+}
+
+/// What a `[[tiling.rules]]` entry does with the windows it matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Manage {
+    Float,
+    Tile,
+    Exclude,
+}
+
+/// A compiled `titleRegex`. Two are equal when their patterns are.
+#[derive(Clone, Debug)]
+pub struct TitlePattern(regex::Regex);
+
+impl PartialEq for TitlePattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_str() == other.0.as_str()
+    }
+}
+
+impl Eq for TitlePattern {}
+
+/// A `[[tiling.rules]]` entry: an optional app, title, title pattern and
+/// kind, and what to do with the windows that match all of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowRule {
+    #[serde(flatten)]
+    pub app: AppRule,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_regex: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<WindowKind>,
+    pub manage: Manage,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pattern: Option<TitlePattern>,
+}
+
+impl WindowRule {
+    pub fn new(app: AppRule, manage: Manage) -> Self {
+        Self {
+            app,
+            title: None,
+            title_regex: None,
+            kind: None,
+            manage,
+            pattern: None,
+        }
+    }
+
+    fn names_app(&self) -> bool {
+        self.app.identities().next().is_some()
+    }
+
+    fn names_title(&self) -> bool {
+        self.title.is_some() || self.title_regex.is_some()
+    }
+
+    /// Checks the rule and compiles its title pattern.
+    pub fn prepare(mut self) -> Result<Self, String> {
+        if self.names_app() {
+            self.app.validate()?;
+        }
+        if let Some(title) = &self.title
+            && title.trim().is_empty()
+        {
+            return Err("`title` cannot be empty.".into());
+        }
+        if let Some(pattern) = &self.title_regex {
+            if pattern.is_empty() {
+                return Err("`titleRegex` cannot be empty.".into());
+            }
+            let compiled = regex::Regex::new(pattern)
+                .map_err(|error| format!("`titleRegex` is not a valid pattern: {error}"))?;
+            self.pattern = Some(TitlePattern(compiled));
+        }
+        if !self.names_app() && !self.names_title() && self.kind.is_none() {
+            return Err("Each rule needs an app, `title`, `titleRegex` or `kind` to match.".into());
+        }
+        Ok(self)
+    }
+
+    /// A title rule beats a kind rule, which beats an app-only rule.
+    fn specificity(&self) -> u8 {
+        if self.names_title() {
+            2
+        } else if self.kind.is_some() {
+            1
+        } else {
+            0
+        }
+    }
+
+    fn matches_platform(&self) -> bool {
+        self.app
+            .platform
+            .is_none_or(|platform| platform == Platform::current())
+    }
+
+    fn matches_window(&self, traits: &WindowTraits) -> bool {
+        let title = traits.title.as_str();
+        self.title
+            .as_deref()
+            .is_none_or(|wanted| title.to_lowercase().contains(&wanted.trim().to_lowercase()))
+            && (self.title_regex.is_none()
+                || self
+                    .pattern
+                    .as_ref()
+                    .is_some_and(|pattern| pattern.0.is_match(title)))
+            && self.kind.is_none_or(|kind| match kind {
+                WindowKind::Normal => !traits.fixed_size,
+                // No system reports dialogs to the engine yet.
+                WindowKind::Dialog => false,
+                WindowKind::FixedSize => traits.fixed_size,
+            })
+    }
+
+    pub fn matches(&self, app: AppRef<'_>) -> bool {
+        (if self.names_app() {
+            self.app.matches(app)
+        } else {
+            self.matches_platform()
+        }) && self.matches_window(app.traits)
+    }
+
+    /// Whether this app-only rule matches, for checks that know only the app.
+    fn matches_app_only(&self, matches: impl Fn(&AppRule) -> bool) -> bool {
+        self.specificity() == 0 && self.names_app() && matches(&self.app)
+    }
+}
+
+/// Picks what the most specific matching rule says. Among equally specific
+/// rules, exclude beats the others, and otherwise the first listed wins.
+fn decide(matching: impl Iterator<Item = (u8, Manage)>) -> Option<Manage> {
+    let mut best: Option<(u8, Manage)> = None;
+    for (rank, manage) in matching {
+        best = match best {
+            Some((held, _)) if rank > held => Some((rank, manage)),
+            Some((held, Manage::Exclude)) if rank == held => best,
+            Some((held, _)) if rank == held && manage == Manage::Exclude => Some((rank, manage)),
+            Some(_) => best,
+            None => Some((rank, manage)),
+        };
+    }
+    best.map(|(_, manage)| manage)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum ShortcutValue {
@@ -532,6 +690,7 @@ pub struct TilingConfig {
     pub displays: Vec<DisplayRule>,
     pub float: Vec<AppRule>,
     pub exclude: Vec<AppRule>,
+    pub rules: Vec<WindowRule>,
     pub built_in_exclusions: BuiltInExclusions,
     pub shortcuts: ShortcutConfig,
     pub hooks: HookConfig,
@@ -557,6 +716,7 @@ impl Default for TilingConfig {
             displays: Vec::new(),
             float: Vec::new(),
             exclude: Vec::new(),
+            rules: Vec::new(),
             built_in_exclusions: BuiltInExclusions::default(),
             shortcuts: ShortcutConfig::default(),
             hooks: HookConfig::default(),
@@ -618,6 +778,26 @@ impl TilingConfig {
             }
             tables.push(rules);
         }
+        let mut window_rules = Vec::new();
+        match value
+            .as_object_mut()
+            .and_then(|object| object.remove("rules"))
+        {
+            None => {}
+            Some(serde_json::Value::Array(entries)) => {
+                for (index, entry) in entries.into_iter().enumerate() {
+                    let number = index + 1;
+                    match serde_json::from_value::<WindowRule>(entry)
+                        .map_err(|error| error.to_string())
+                        .and_then(WindowRule::prepare)
+                    {
+                        Ok(rule) => window_rules.push(rule),
+                        Err(error) => problems.push(format!("[[rules]] rule {number}: {error}")),
+                    }
+                }
+            }
+            Some(_) => problems.push("`rules` must be a list of [[rules]] rules.".into()),
+        }
         let mut config: Self = serde_json::from_value(value)
             .map_err(|error| format!("The tiling settings are not valid: {error}"))?;
         ZoneLayout::validate_all(&config.zone_layouts)?;
@@ -626,6 +806,7 @@ impl TilingConfig {
         }
         config.exclude = tables.pop().unwrap_or_default();
         config.float = tables.pop().unwrap_or_default();
+        config.rules = window_rules;
         config.problems = problems;
         config.shortcuts.validate_workspace_layer()?;
         Ok(config)
@@ -639,12 +820,79 @@ impl TilingConfig {
         self.excludes_by_rule(app) || self.excludes_by_default(app)
     }
 
+    /// What the most specific rule matching this window says: the
+    /// `[[rules]]` entries first, then the old `[[float]]` and `[[exclude]]`
+    /// tables as app-only rules.
+    pub fn rule_for(&self, app: AppRef<'_>) -> Option<Manage> {
+        decide(
+            self.rules
+                .iter()
+                .filter(|rule| rule.matches(app))
+                .map(|rule| (rule.specificity(), rule.manage))
+                .chain(
+                    self.float
+                        .iter()
+                        .filter(|rule| rule.matches(app))
+                        .map(|_| (0, Manage::Float)),
+                )
+                .chain(
+                    self.exclude
+                        .iter()
+                        .filter(|rule| rule.matches(app))
+                        .map(|_| (0, Manage::Exclude)),
+                ),
+        )
+    }
+
+    /// What the app-only rules say about an app known only by its IDs.
+    fn app_rule_for(&self, matches: impl Fn(&AppRule) -> bool) -> Option<Manage> {
+        decide(
+            self.rules
+                .iter()
+                .filter(|rule| rule.matches_app_only(&matches))
+                .map(|rule| (0, rule.manage))
+                .chain(
+                    self.float
+                        .iter()
+                        .filter(|rule| matches(rule))
+                        .map(|_| (0, Manage::Float)),
+                )
+                .chain(
+                    self.exclude
+                        .iter()
+                        .filter(|rule| matches(rule))
+                        .map(|_| (0, Manage::Exclude)),
+                ),
+        )
+    }
+
+    /// The app-only rules that float or exclude, old tables first, for the
+    /// App rules page.
+    pub fn app_rules(&self, manage: Manage) -> Vec<AppRule> {
+        let old = match manage {
+            Manage::Float => &self.float,
+            Manage::Exclude => &self.exclude,
+            Manage::Tile => return Vec::new(),
+        };
+        old.iter()
+            .cloned()
+            .chain(
+                self.rules
+                    .iter()
+                    .filter(|rule| rule.manage == manage && rule.specificity() == 0)
+                    .filter(|rule| rule.names_app())
+                    .map(|rule| rule.app.clone()),
+            )
+            .collect()
+    }
+
     pub fn excludes_by_rule(&self, app: AppRef<'_>) -> bool {
-        self.exclude.iter().any(|rule| rule.matches(app))
+        self.rule_for(app) == Some(Manage::Exclude)
     }
 
     fn excludes_by_default(&self, app: AppRef<'_>) -> bool {
-        self.built_in_exclusions.matches(app) && !self.float.iter().any(|rule| rule.matches(app))
+        self.built_in_exclusions.matches(app)
+            && !matches!(self.rule_for(app), Some(Manage::Float | Manage::Tile))
     }
 
     pub fn excludes_beside_overlay(&self, app: AppRef<'_>, overlay: &str) -> bool {
@@ -653,29 +901,30 @@ impl TilingConfig {
     }
 
     pub fn same_exclusions(&self, other: &Self) -> bool {
-        self.exclude == other.exclude && self.built_in_exclusions == other.built_in_exclusions
+        self.exclude == other.exclude
+            && self.rules == other.rules
+            && self.built_in_exclusions == other.built_in_exclusions
     }
 
     pub fn floats_app(&self, app: AppRef<'_>) -> bool {
-        !self.excludes(app) && self.float.iter().any(|rule| rule.matches(app))
+        !self.excludes(app) && self.floats_by_rule(app)
+    }
+
+    /// Whether the most specific matching rule floats the window.
+    pub fn floats_by_rule(&self, app: AppRef<'_>) -> bool {
+        self.rule_for(app) == Some(Manage::Float)
     }
 
     pub fn excludes_macos(&self, bundle_id: Option<&str>, app_name: &str) -> bool {
-        self.exclude
-            .iter()
-            .any(|rule| rule.matches_macos(bundle_id, app_name))
+        self.app_rule_for(|rule| rule.matches_macos(bundle_id, app_name)) == Some(Manage::Exclude)
     }
 
     pub fn excludes_windows(&self, exe: Option<&str>, aumid: Option<&str>) -> bool {
-        self.exclude
-            .iter()
-            .any(|rule| rule.matches_windows(exe, aumid))
+        self.app_rule_for(|rule| rule.matches_windows(exe, aumid)) == Some(Manage::Exclude)
     }
 
     pub fn excludes_linux(&self, desktop_id: Option<&str>, wm_class: Option<&str>) -> bool {
-        self.exclude
-            .iter()
-            .any(|rule| rule.matches_linux(desktop_id, wm_class))
+        self.app_rule_for(|rule| rule.matches_linux(desktop_id, wm_class)) == Some(Manage::Exclude)
     }
 
     pub fn excludes_app(
@@ -685,17 +934,12 @@ impl TilingConfig {
         app_name: Option<&str>,
         wm_class: Option<&str>,
     ) -> bool {
-        self.exclude
-            .iter()
-            .any(|rule| rule.matches_app(platform, app, app_name, wm_class))
+        self.app_rule_for(|rule| rule.matches_app(platform, app, app_name, wm_class))
+            == Some(Manage::Exclude)
     }
 
     pub fn floats(&self, bundle_id: Option<&str>, app_name: &str) -> bool {
-        !self.excludes_macos(bundle_id, app_name)
-            && self
-                .float
-                .iter()
-                .any(|rule| rule.matches_macos(bundle_id, app_name))
+        self.app_rule_for(|rule| rule.matches_macos(bundle_id, app_name)) == Some(Manage::Float)
     }
 
     pub fn placement_rule_macos(
@@ -1617,5 +1861,195 @@ mod tests {
             error
         );
         assert_eq!(TilingConfig::from_namespace(Some(&wide)).unwrap(), second);
+    }
+    fn window_rules(rules: serde_json::Value) -> TilingConfig {
+        TilingConfig::from_namespace(Some(&serde_json::json!({ "rules": rules }))).unwrap()
+    }
+
+    fn rider_window(title: &str, fixed_size: bool) -> (Vec<AppId>, WindowTraits) {
+        (
+            vec![AppId::BundleId {
+                id: "com.jetbrains.rider".into(),
+            }],
+            WindowTraits {
+                class: String::new(),
+                title: title.into(),
+                fixed_size,
+            },
+        )
+    }
+
+    fn rule_for(config: &TilingConfig, title: &str, fixed_size: bool) -> Option<Manage> {
+        let (ids, traits) = rider_window(title, fixed_size);
+        config.rule_for(AppRef {
+            bundle_id: Some("com.jetbrains.rider"),
+            app_ids: &ids,
+            name: "Rider",
+            traits: &traits,
+        })
+    }
+
+    #[test]
+    fn a_title_rule_matches_text_anywhere_in_any_case_or_a_pattern() {
+        let config = window_rules(serde_json::json!([
+            {"bundleId": "com.jetbrains.rider", "title": "settings", "manage": "float"},
+            {"titleRegex": "^Picture-in-Picture$", "manage": "exclude"},
+        ]));
+        assert!(
+            config.rule_problems().is_empty(),
+            "{:?}",
+            config.rule_problems()
+        );
+        assert_eq!(
+            rule_for(&config, "Rider Settings", false),
+            Some(Manage::Float)
+        );
+        assert_eq!(rule_for(&config, "main.rs", false), None);
+        assert_eq!(
+            rule_for(&config, "Picture-in-Picture", false),
+            Some(Manage::Exclude)
+        );
+        assert_eq!(rule_for(&config, "Picture-in-Picture 2", false), None);
+        let other = AppRef {
+            bundle_id: Some("com.other"),
+            app_ids: &[],
+            name: "Other",
+            traits: &WindowTraits {
+                class: String::new(),
+                title: "Settings".into(),
+                fixed_size: false,
+            },
+        };
+        assert_eq!(config.rule_for(other), None, "the app must match too");
+    }
+
+    #[test]
+    fn a_kind_rule_matches_fixed_size_or_normal_windows() {
+        let config = window_rules(serde_json::json!([
+            {"kind": "fixed-size", "manage": "float"},
+            {"bundleId": "com.jetbrains.rider", "kind": "normal", "manage": "exclude"},
+        ]));
+        assert_eq!(rule_for(&config, "About", true), Some(Manage::Float));
+        assert_eq!(rule_for(&config, "main.rs", false), Some(Manage::Exclude));
+    }
+
+    #[test]
+    fn the_most_specific_rule_wins_then_exclude_then_the_first_listed() {
+        let config = window_rules(serde_json::json!([
+            {"bundleId": "com.jetbrains.rider", "manage": "exclude"},
+            {"bundleId": "com.jetbrains.rider", "kind": "fixed-size", "manage": "float"},
+            {"bundleId": "com.jetbrains.rider", "title": "Commit", "manage": "tile"},
+        ]));
+        assert_eq!(rule_for(&config, "main.rs", false), Some(Manage::Exclude));
+        assert_eq!(rule_for(&config, "About", true), Some(Manage::Float));
+        assert_eq!(rule_for(&config, "Commit", true), Some(Manage::Tile));
+
+        let equals = window_rules(serde_json::json!([
+            {"title": "Commit", "manage": "tile"},
+            {"title": "commit", "manage": "float"},
+            {"titleRegex": "Settings", "manage": "float"},
+            {"title": "Settings", "manage": "exclude"},
+        ]));
+        assert_eq!(rule_for(&equals, "Commit", false), Some(Manage::Tile));
+        assert_eq!(rule_for(&equals, "Settings", false), Some(Manage::Exclude));
+    }
+
+    #[test]
+    fn a_tile_rule_keeps_a_matching_window_in_the_layout() {
+        let config = TilingConfig::from_namespace(Some(&serde_json::json!({
+            "float": [{"bundleId": "com.jetbrains.rider"}],
+            "rules": [{"bundleId": "com.jetbrains.rider", "title": "main", "manage": "tile"}],
+        })))
+        .unwrap();
+        let (ids, traits) = rider_window("main.rs", false);
+        let main = AppRef {
+            bundle_id: Some("com.jetbrains.rider"),
+            app_ids: &ids,
+            name: "Rider",
+            traits: &traits,
+        };
+        assert!(!config.floats_app(main));
+        assert!(!config.excludes(main));
+        let (ids, traits) = rider_window("Settings", false);
+        let settings = AppRef {
+            bundle_id: Some("com.jetbrains.rider"),
+            app_ids: &ids,
+            name: "Rider",
+            traits: &traits,
+        };
+        assert!(
+            config.floats_app(settings),
+            "the old [[float]] rule still applies"
+        );
+    }
+
+    #[test]
+    fn app_only_rules_in_rules_work_like_the_old_tables() {
+        let config = window_rules(serde_json::json!([
+            {"bundleId": "com.grabit.app", "manage": "exclude"},
+            {"appName": "Calculator", "label": "Calculator", "manage": "float"},
+            {"appName": "Calculator", "title": "Help", "manage": "exclude"},
+        ]));
+        assert!(config.excludes_macos(Some("com.grabit.app"), "Grab-it"));
+        assert!(config.floats(None, "calculator"));
+        assert!(!config.excludes_macos(None, "Calculator"));
+        assert_eq!(
+            config.app_rules(Manage::Float),
+            [AppRule {
+                app_name: Some("Calculator".into()),
+                label: Some("Calculator".into()),
+                ..AppRule::default()
+            }]
+        );
+        assert_eq!(config.app_rules(Manage::Exclude).len(), 1);
+    }
+
+    #[test]
+    fn a_bad_pattern_unknown_kind_or_empty_match_is_a_problem_and_skipped() {
+        let config = window_rules(serde_json::json!([
+            {"titleRegex": "([", "manage": "float"},
+            {"kind": "popup", "manage": "float"},
+            {"manage": "float"},
+            {"title": " ", "manage": "float"},
+            {"title": "Settings"},
+            {"bundleId": "a", "exe": "a.exe", "title": "x", "manage": "float"},
+            {"title": "Settings", "manage": "exclude"},
+        ]));
+        let problems = config.rule_problems();
+        assert_eq!(problems.len(), 6, "{problems:?}");
+        assert!(
+            problems[0].starts_with("[[rules]] rule 1: `titleRegex`"),
+            "{problems:?}"
+        );
+        assert!(
+            problems[1].starts_with("[[rules]] rule 2: "),
+            "{problems:?}"
+        );
+        assert!(problems[1].contains("popup"), "{problems:?}");
+        assert!(problems[2].contains("needs an app"), "{problems:?}");
+        assert!(
+            problems[5].starts_with("[[rules]] rule 6: "),
+            "{problems:?}"
+        );
+        assert_eq!(config.rules.len(), 1);
+        assert_eq!(rule_for(&config, "Settings", false), Some(Manage::Exclude));
+
+        let not_a_list =
+            TilingConfig::from_namespace(Some(&serde_json::json!({"rules": {"title": "x"}})))
+                .unwrap();
+        assert_eq!(not_a_list.rule_problems().len(), 1);
+    }
+
+    #[test]
+    fn a_rule_for_another_platform_matches_nothing_here() {
+        let elsewhere = if Platform::current() == Platform::Windows {
+            "linux"
+        } else {
+            "windows"
+        };
+        let config = window_rules(serde_json::json!([
+            {"platform": elsewhere, "title": "Settings", "manage": "float"},
+        ]));
+        assert_eq!(rule_for(&config, "Settings", false), None);
     }
 }
