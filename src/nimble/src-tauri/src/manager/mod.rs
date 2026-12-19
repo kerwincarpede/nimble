@@ -2980,8 +2980,9 @@ impl Manager {
         Self::hovering_with(&state, &self.tiler.lock().unwrap())
     }
 
-    /// One light pointer check between full ticks.
-    fn hover_check(&self) {
+    /// One light pointer check between full ticks. `nimble` is whether one
+    /// of Nimble's own windows has focus.
+    fn hover_check(&self, nimble: bool) {
         let state = self.state.lock().unwrap();
         let mut tiler = self.tiler.lock().unwrap();
         if !Self::hovering_with(&state, &tiler) {
@@ -2990,7 +2991,10 @@ impl Manager {
         let config = state.tiling_config.pointer.clone();
         tiler.hover(
             &config,
-            crate::tiling::pointer::Holds::default(),
+            crate::tiling::pointer::Holds {
+                surface: nimble,
+                ..Default::default()
+            },
             std::time::Instant::now(),
         );
     }
@@ -4059,7 +4063,7 @@ fn run_loop(
                 continue;
             }
             LoopStep::Tick if !woken && Instant::now() < full_tick_at && manager.hovering() => {
-                manager.hover_check();
+                manager.hover_check(crate::main_window::focused(app));
                 queue.tick_at = Instant::now() + HOVER_CHECK;
                 continue;
             }

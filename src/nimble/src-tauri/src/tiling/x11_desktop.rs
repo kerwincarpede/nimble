@@ -438,6 +438,31 @@ impl Connected {
         ))
     }
 
+    /// A key is down, or the top-level window under the pointer is a menu
+    /// or popup: those are override-redirect, as are Nimble's own panels.
+    pub(super) fn pointer_holds(&self) -> super::pointer::Holds {
+        let key = self
+            .conn
+            .query_keymap()
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|keymap| keymap.keys.iter().any(|byte| *byte != 0));
+        let surface = self
+            .conn
+            .query_pointer(self.root)
+            .ok()
+            .and_then(|cookie| cookie.reply().ok())
+            .filter(|pointer| pointer.child != x11rb::NONE)
+            .and_then(|pointer| self.conn.get_window_attributes(pointer.child).ok())
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|attributes| attributes.override_redirect);
+        super::pointer::Holds {
+            key,
+            surface,
+            ..Default::default()
+        }
+    }
+
     pub(super) fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
         let coordinate = |value: i32| {
             i16::try_from(value).map_err(|_| "The pointer can't go there.".to_string())
@@ -919,6 +944,13 @@ impl Desktop for X11Desktop {
 
     fn focus_follows_pointer(&self) -> bool {
         self.x.is_some()
+    }
+
+    fn pointer_holds(&self, _at: (i32, i32)) -> super::pointer::Holds {
+        self.x
+            .as_ref()
+            .map(Connected::pointer_holds)
+            .unwrap_or_default()
     }
 
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {

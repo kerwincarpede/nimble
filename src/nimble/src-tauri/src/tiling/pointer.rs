@@ -360,6 +360,10 @@ impl Hover {
         };
     }
 
+    pub fn at(&self) -> Option<(i32, i32)> {
+        self.last
+    }
+
     pub fn waiting(&self) -> bool {
         self.pending.is_some()
     }

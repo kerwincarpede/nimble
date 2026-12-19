@@ -518,6 +518,14 @@ impl Desktop for Win32Desktop {
         true
     }
 
+    fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
+        super::pointer::Holds {
+            key: key_down(),
+            surface: menu_open() || over_nimble(at),
+            ..Default::default()
+        }
+    }
+
     fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
         unsafe { SetCursorPos(x, y) }
             .map_err(|error| format!("Windows refused to move the pointer. {error}"))
@@ -1065,6 +1073,43 @@ unsafe extern "system" fn collect_monitor(
     let monitors = unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) };
     monitors.push(monitor);
     true.into()
+}
+
+/// Any keyboard key is down. Mouse buttons are left to `button_down`.
+fn key_down() -> bool {
+    (0x08..=0xFE_u8)
+        .filter(|key| !matches!(key, 0x01 | 0x02 | 0x04 | 0x05 | 0x06))
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key)) } < 0)
+}
+
+/// The foreground app has a menu or popup menu open.
+fn menu_open() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO, GetGUIThreadInfo,
+    };
+    let thread = unsafe { GetWindowThreadProcessId(GetForegroundWindow(), None) };
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe { GetGUIThreadInfo(thread, &raw mut info) }.is_ok()
+        && (info.flags.0 & (GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0 | GUI_SYSTEMMENUMODE.0)) != 0
+}
+
+/// The window under the pointer is one of Nimble's own.
+fn over_nimble((x, y): (i32, i32)) -> bool {
+    use windows::Win32::{
+        Foundation::POINT,
+        UI::WindowsAndMessaging::{GA_ROOT, WindowFromPoint},
+    };
+    let window = unsafe { WindowFromPoint(POINT { x, y }) };
+    if window.is_invalid() {
+        return false;
+    }
+    let root = unsafe { GetAncestor(window, GA_ROOT) };
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(root, Some(&raw mut pid)) };
+    pid == std::process::id()
 }
 
 #[cfg(test)]

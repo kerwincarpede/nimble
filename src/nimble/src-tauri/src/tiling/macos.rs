@@ -83,6 +83,57 @@ unsafe extern "C" {
     fn CFNullGetTypeID() -> CFTypeID;
 }
 
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+}
+
+/// A key or modifier went down in the last half second; held keys repeat,
+/// so they count too.
+fn key_pressed_lately() -> bool {
+    const HID_SYSTEM_STATE: i32 = 1;
+    const KEY_DOWN: u32 = 10;
+    const FLAGS_CHANGED: u32 = 12;
+    [KEY_DOWN, FLAGS_CHANGED].into_iter().any(|kind| {
+        let since = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, kind) };
+        since < 0.5
+    })
+}
+
+/// The front window under the pointer is a menu, a popup or one of Nimble's
+/// own: anything above the normal window layer, or Nimble's process.
+fn over_menu_or_nimble((x, y): (i32, i32)) -> bool {
+    use core_foundation::number::CFNumber;
+    use core_graphics::window::{
+        kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
+        kCGWindowListOptionOnScreenOnly, kCGWindowOwnerPID,
+    };
+    let Some(list) = crate::macos_windows::WindowList::copy(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID,
+    ) else {
+        return false;
+    };
+    let (layer, owner, bounds) = unsafe {
+        (
+            CFString::wrap_under_get_rule(kCGWindowLayer),
+            CFString::wrap_under_get_rule(kCGWindowOwnerPID),
+            CFString::wrap_under_get_rule(kCGWindowBounds),
+        )
+    };
+    let nimble = i64::from(std::process::id());
+    list.entries()
+        .find(|info| cg_window_frame(info, &bounds).is_some_and(|frame| frame.contains(x, y)))
+        .is_some_and(|info| {
+            let int = |key: &CFString| {
+                info.find(key)
+                    .and_then(|value| value.downcast::<CFNumber>())
+                    .and_then(|value| value.to_i64())
+            };
+            int(&layer).is_some_and(|layer| layer != 0) || int(&owner) == Some(nimble)
+        })
+}
+
 #[repr(C)]
 #[derive(Default)]
 struct Psn {
@@ -2102,6 +2153,13 @@ impl Desktop for AxDesktop {
     }
     fn focus_follows_pointer(&self) -> bool {
         true
+    }
+    fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
+        super::pointer::Holds {
+            key: key_pressed_lately(),
+            surface: over_menu_or_nimble(at),
+            ..Default::default()
+        }
     }
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
         move_pointer(at)

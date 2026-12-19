@@ -2333,6 +2333,12 @@ pub trait Desktop: Send {
     fn focus_follows_pointer(&self) -> bool {
         false
     }
+    /// What the desktop says holds focus with the pointer at `at`: a key
+    /// down or pressed in the last half second, or an app menu, popup or
+    /// Nimble window under the pointer. Read only while a crossing waits.
+    fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
+        pointer::Holds::default()
+    }
     fn reports_release(&self) -> bool {
         false
     }
@@ -3188,9 +3194,18 @@ impl Tiler {
         if !self.hover.waiting() {
             return None;
         }
+        let seen = self
+            .hover
+            .at()
+            .map(|at| self.desktop.pointer_holds(at))
+            .unwrap_or_default();
+        if seen.key {
+            self.hover.key_pressed(now);
+        }
         let holds = pointer::Holds {
             button: holds.button || self.desktop.button_down(),
-            ..holds
+            key: holds.key || seen.key,
+            surface: holds.surface || seen.surface,
         };
         let id = self.hover.due(config.wait(), holds, focused, now)?;
         self.pointer.pointer_caused(now);
@@ -10460,6 +10475,13 @@ mod tests {
             self.moved.lock().unwrap().push(at);
             Ok(())
         }
+        fn focus(&self, id: WindowId) -> Result<(), String> {
+            *self.focused.lock().unwrap() = id;
+            Ok(())
+        }
+        fn focus_follows_pointer(&self) -> bool {
+            true
+        }
     }
 
     type Moved = Arc<Mutex<Vec<(i32, i32)>>>;
@@ -10519,5 +10541,72 @@ mod tests {
         *focused.lock().unwrap() = 2;
         tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
         assert!(moved.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_window_the_pointer_crosses_into_takes_focus_after_the_wait() {
+        let (mut tiler, focused, _) = pointing(true);
+        let pointer = Arc::new(Mutex::new((10, 10)));
+        tiler.desktop = Box::new(Pointing {
+            windows: vec![
+                window(1, "Editor", rect(0, 0, 100, 100)),
+                window(2, "Browser", rect(100, 0, 100, 100)),
+            ],
+            focused: focused.clone(),
+            pointer: pointer.clone(),
+            moved: Arc::default(),
+            moves: true,
+        });
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let config = pointer::PointerConfig {
+            focus_follows: true,
+            ..pointer::PointerConfig::default()
+        };
+        let start = std::time::Instant::now();
+        let hover = |tiler: &mut Tiler, after: u64| {
+            tiler.hover(
+                &config,
+                pointer::Holds::default(),
+                start + std::time::Duration::from_millis(after),
+            )
+        };
+        let tile = |tiler: &mut Tiler| {
+            tick_and_follow(tiler, pointer::FollowsFocus::Off);
+            tiler.refresh_hover(&screens);
+        };
+        tile(&mut tiler);
+        tile(&mut tiler);
+        assert_eq!(
+            tiler
+                .observed
+                .iter()
+                .map(|window| window.frame)
+                .collect::<Vec<_>>(),
+            [rect(0, 0, 500, 500), rect(500, 0, 500, 500)]
+        );
+        let (first, second) = (rect(0, 0, 500, 500), rect(500, 0, 500, 500));
+        assert_eq!(hover(&mut tiler, 0), None);
+        *pointer.lock().unwrap() = second.centre();
+        assert_eq!(hover(&mut tiler, 10), None);
+        assert_eq!(hover(&mut tiler, 100), None);
+        assert_eq!(hover(&mut tiler, 170), Some(2));
+        assert_eq!(*focused.lock().unwrap(), 2);
+        assert!(
+            tiler
+                .pointer
+                .caused_by_pointer(start + std::time::Duration::from_millis(170))
+        );
+        tile(&mut tiler);
+
+        *focused.lock().unwrap() = 1;
+        tile(&mut tiler);
+        *pointer.lock().unwrap() = (second.centre().0 + 5, second.centre().1);
+        assert_eq!(hover(&mut tiler, 400), None);
+        assert_eq!(hover(&mut tiler, 600), None);
+        *pointer.lock().unwrap() = first.centre();
+        assert_eq!(hover(&mut tiler, 700), None);
+        *pointer.lock().unwrap() = second.centre();
+        assert_eq!(hover(&mut tiler, 710), None);
+        assert_eq!(hover(&mut tiler, 900), Some(2));
     }
 }
