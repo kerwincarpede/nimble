@@ -405,16 +405,7 @@ fn wayland_reason() -> String {
 }
 
 pub(super) fn session_wayland() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland")
-            || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty())
-            || std::env::var_os("WAYLAND_SOCKET").is_some()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+    crate::wayland::wayland_session()
 }
 
 pub(super) fn inspect(app: &AppHandle) -> Displays {

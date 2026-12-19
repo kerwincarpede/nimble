@@ -170,14 +170,35 @@ pub(crate) trait Compositor: Send + Sync {
     }
 }
 
-pub(crate) fn choose(variable: impl Fn(&str) -> Option<String>) -> Option<Session> {
+/// Whether the user's session is Wayland: the session type is `wayland` in
+/// any case, or `WAYLAND_DISPLAY` or `WAYLAND_SOCKET` is not empty. Every
+/// "are we on Wayland" question in Nimble goes through this one rule.
+pub(crate) fn wayland_session_from(variable: impl Fn(&str) -> Option<String>) -> bool {
     let set = |name: &str| variable(name).is_some_and(|value| !value.is_empty());
-    let wayland = variable("XDG_SESSION_TYPE").is_some_and(|kind| kind == "wayland")
+    variable("XDG_SESSION_TYPE").is_some_and(|kind| kind.eq_ignore_ascii_case("wayland"))
         || set("WAYLAND_DISPLAY")
-        || set("WAYLAND_SOCKET");
-    if !wayland {
+        || set("WAYLAND_SOCKET")
+}
+
+/// [`wayland_session_from`] for this process's environment. Always false
+/// off Linux.
+#[cfg_attr(not(target_os = "linux"), allow(clippy::missing_const_for_fn))]
+pub(crate) fn wayland_session() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        wayland_session_from(|name| std::env::var(name).ok())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+pub(crate) fn choose(variable: impl Fn(&str) -> Option<String>) -> Option<Session> {
+    if !wayland_session_from(&variable) {
         return None;
     }
+    let set = |name: &str| variable(name).is_some_and(|value| !value.is_empty());
     let desktops = variable("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let named = desktops.split(':').find_map(|desktop| {
         Some(match desktop.to_ascii_lowercase().as_str() {
@@ -268,6 +289,71 @@ mod tests {
         );
         assert_eq!(chosen(&[wayland, ("SWAYSOCK", "")]), None);
         assert_eq!(chosen(&[wayland]), None);
+    }
+
+    #[test]
+    fn one_rule_says_whether_the_session_is_wayland() {
+        let wayland = |variables: &[(&str, &str)]| {
+            wayland_session_from(|name| {
+                variables
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_owned())
+            })
+        };
+        let cases: &[(&[(&str, &str)], bool)] = &[
+            (&[], false),
+            (&[("XDG_SESSION_TYPE", "wayland")], true),
+            (&[("XDG_SESSION_TYPE", "Wayland")], true),
+            (&[("XDG_SESSION_TYPE", "WAYLAND")], true),
+            (&[("XDG_SESSION_TYPE", "x11")], false),
+            (&[("XDG_SESSION_TYPE", "tty")], false),
+            (&[("WAYLAND_DISPLAY", "wayland-0")], true),
+            (&[("WAYLAND_DISPLAY", "")], false),
+            (&[("WAYLAND_SOCKET", "0")], true),
+            (&[("WAYLAND_SOCKET", "")], false),
+            (
+                &[
+                    ("XDG_SESSION_TYPE", "x11"),
+                    ("WAYLAND_DISPLAY", "wayland-1"),
+                ],
+                true,
+            ),
+            (
+                &[("XDG_SESSION_TYPE", "x11"), ("WAYLAND_SOCKET", "3")],
+                true,
+            ),
+            (
+                &[
+                    ("XDG_SESSION_TYPE", ""),
+                    ("WAYLAND_DISPLAY", ""),
+                    ("WAYLAND_SOCKET", ""),
+                ],
+                false,
+            ),
+        ];
+        for (variables, expected) in cases {
+            assert_eq!(wayland(variables), *expected, "{variables:?}");
+        }
+    }
+
+    #[test]
+    fn a_socket_only_or_mixed_case_session_still_picks_the_compositor() {
+        assert_eq!(
+            chosen(&[("WAYLAND_SOCKET", "0"), ("XDG_CURRENT_DESKTOP", "sway")]),
+            Some(Session::Sway)
+        );
+        assert_eq!(
+            chosen(&[
+                ("XDG_SESSION_TYPE", "Wayland"),
+                ("XDG_CURRENT_DESKTOP", "KDE")
+            ]),
+            Some(Session::Kde)
+        );
+        assert_eq!(
+            chosen(&[("WAYLAND_SOCKET", ""), ("XDG_CURRENT_DESKTOP", "sway")]),
+            None
+        );
     }
 
     #[test]

@@ -29,12 +29,12 @@ pub enum Session {
     Wayland,
 }
 
-pub fn session_from(wayland_display: Option<&str>, session_type: Option<&str>) -> Session {
+pub fn session_from(wayland: bool) -> Session {
     if cfg!(target_os = "macos") {
         Session::Macos
     } else if cfg!(target_os = "windows") {
         Session::Windows
-    } else if wayland_display.is_some_and(|v| !v.is_empty()) || session_type == Some("wayland") {
+    } else if wayland {
         Session::Wayland
     } else {
         Session::X11
@@ -43,12 +43,7 @@ pub fn session_from(wayland_display: Option<&str>, session_type: Option<&str>) -
 
 pub fn session() -> Session {
     static SESSION: std::sync::OnceLock<Session> = std::sync::OnceLock::new();
-    *SESSION.get_or_init(|| {
-        session_from(
-            std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
-            std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
-        )
-    })
+    *SESSION.get_or_init(|| session_from(crate::wayland::wayland_session()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1022,10 +1017,26 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn wayland_is_told_apart_from_x11() {
-        assert_eq!(session_from(Some("wayland-0"), None), Session::Wayland);
-        assert_eq!(session_from(None, Some("wayland")), Session::Wayland);
-        assert_eq!(session_from(None, Some("x11")), Session::X11);
-        assert_eq!(session_from(Some(""), None), Session::X11);
+        let session = |variables: &[(&str, &str)]| {
+            session_from(crate::wayland::wayland_session_from(|name| {
+                variables
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_owned())
+            }))
+        };
+        assert_eq!(
+            session(&[("WAYLAND_DISPLAY", "wayland-0")]),
+            Session::Wayland
+        );
+        assert_eq!(
+            session(&[("XDG_SESSION_TYPE", "wayland")]),
+            Session::Wayland
+        );
+        assert_eq!(session(&[("WAYLAND_SOCKET", "0")]), Session::Wayland);
+        assert_eq!(session(&[("XDG_SESSION_TYPE", "x11")]), Session::X11);
+        assert_eq!(session(&[("WAYLAND_DISPLAY", "")]), Session::X11);
+        assert_eq!(session(&[("WAYLAND_SOCKET", "")]), Session::X11);
     }
 
     fn key(key: u32, down: bool) -> KeyEvent {

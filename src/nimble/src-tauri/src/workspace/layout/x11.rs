@@ -8,7 +8,6 @@ use gio::glib::{KeyFile, KeyFileFlags};
 use tauri::AppHandle;
 use x11rb::{
     CURRENT_TIME,
-    connection::Connection,
     protocol::{
         randr::ConnectionExt as _,
         xproto::{
@@ -28,34 +27,7 @@ use super::{
     real_display_name,
 };
 
-x11rb::atom_manager! {
-    Atoms: AtomCookies {
-        _NET_SUPPORTED,
-        _NET_CLIENT_LIST,
-        _NET_CLIENT_LIST_STACKING,
-        _NET_CURRENT_DESKTOP,
-        _NET_WORKAREA,
-        _NET_WM_DESKTOP,
-        _NET_WM_PID,
-        _NET_WM_NAME,
-        _NET_WM_WINDOW_TYPE,
-        _NET_WM_WINDOW_TYPE_NORMAL,
-        _NET_WM_WINDOW_TYPE_DIALOG,
-        _NET_WM_STATE,
-        _NET_WM_STATE_HIDDEN,
-        _NET_WM_STATE_SKIP_TASKBAR,
-        _NET_WM_STATE_FULLSCREEN,
-        _NET_WM_STATE_MAXIMIZED_HORZ,
-        _NET_WM_STATE_MAXIMIZED_VERT,
-        _NET_FRAME_EXTENTS,
-        _NET_MOVERESIZE_WINDOW,
-        _NET_ACTIVE_WINDOW,
-        _GTK_APPLICATION_ID,
-        UTF8_STRING,
-        EDID,
-        WM_CHANGE_STATE,
-    }
-}
+use crate::x11_client::Atoms;
 
 const ICONIC_STATE: u32 = 3;
 const FOCUS_WAIT: Duration = Duration::from_millis(160);
@@ -104,8 +76,7 @@ impl Desktop {
         if super::wayland() || !display.starts_with(':') {
             return Err("Native placement needs a local X11 display.".into());
         }
-        let (conn, screen) = RustConnection::connect(Some(&display)).map_err(error)?;
-        let root = conn.setup().roots[screen].root;
+        let (conn, root) = crate::x11_client::connect(Some(&display)).map_err(error)?;
         let atoms = Atoms::new(&conn).map_err(error)?;
         let display_atoms = crate::x11_displays::Atoms::new(&conn).map_err(error)?;
         let atoms = atoms.reply().map_err(error)?;
@@ -159,21 +130,11 @@ impl Desktop {
     }
 
     fn values(&self, window: u32, property: Atom, kind: AtomEnum) -> Result<Vec<u32>, String> {
-        let reply = self
-            .conn
-            .get_property(false, window, property, kind, 0, 65_536)
-            .map_err(error)?
-            .reply()
-            .map_err(error)?;
-        Ok(reply.value32().into_iter().flatten().collect())
+        crate::x11_client::values(&self.conn, window, property, kind).map_err(error)
     }
 
     fn text(&self, window: u32, property: u32, kind: Atom) -> Vec<u8> {
-        self.conn
-            .get_property(false, window, property, kind, 0, 1024)
-            .ok()
-            .and_then(|cookie| cookie.reply().ok())
-            .map_or_else(Vec::new, |reply| reply.value)
+        crate::x11_client::bytes(&self.conn, window, property, kind)
     }
 
     fn desktop_index(&self) -> Result<Option<u32>, String> {

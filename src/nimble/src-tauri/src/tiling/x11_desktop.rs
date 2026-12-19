@@ -39,36 +39,7 @@ use crate::{
     runtime::action::AppId,
 };
 
-x11rb::atom_manager! {
-    pub(crate) Atoms: AtomCookies {
-        _NET_SUPPORTED,
-        _NET_SUPPORTING_WM_CHECK,
-        _NET_CLIENT_LIST,
-        _NET_CLIENT_LIST_STACKING,
-        _NET_CURRENT_DESKTOP,
-        _NET_WM_DESKTOP,
-        _NET_WM_PID,
-        _NET_WM_NAME,
-        _NET_WM_WINDOW_TYPE,
-        _NET_WM_WINDOW_TYPE_NORMAL,
-        _NET_WM_STATE,
-        _NET_WM_STATE_HIDDEN,
-        _NET_WM_STATE_SKIP_TASKBAR,
-        _NET_WM_STATE_FULLSCREEN,
-        _NET_WM_STATE_MAXIMIZED_HORZ,
-        _NET_WM_STATE_MAXIMIZED_VERT,
-        _NET_FRAME_EXTENTS,
-        _GTK_FRAME_EXTENTS,
-        _MOTIF_WM_HINTS,
-        _NET_MOVERESIZE_WINDOW,
-        _NET_WM_MOVERESIZE,
-        _NET_ACTIVE_WINDOW,
-        _NET_CLOSE_WINDOW,
-        _NET_RESTACK_WINDOW,
-        UTF8_STRING,
-        WM_CHANGE_STATE,
-    }
-}
+pub(crate) use crate::x11_client::Atoms;
 
 const ICONIC_STATE: u32 = 3;
 const STATE_REMOVE: u32 = 0;
@@ -144,38 +115,26 @@ const SETTLE_HOLD: Duration = Duration::from_millis(60);
 /// Whether this session is X11 with a local display, and not Wayland even
 /// with XWayland running.
 pub(crate) fn x11_session() -> bool {
-    let wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland")
-        || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty())
-        || std::env::var_os("WAYLAND_SOCKET").is_some();
-    !wayland && std::env::var("DISPLAY").is_ok_and(|display| display.starts_with(':'))
+    crate::x11_client::local_display().is_some()
 }
 
+/// Connects quietly: tiling shows nothing when X11 cannot be reached.
 pub(crate) fn connect() -> Option<(RustConnection, u32, Atoms)> {
     if !x11_session() {
         return None;
     }
-    let (conn, screen) = RustConnection::connect(None).ok()?;
-    let root = conn.setup().roots.get(screen)?.root;
+    let (conn, root) = crate::x11_client::connect(None).ok()?;
     let atoms = Atoms::new(&conn).ok()?.reply().ok()?;
     Some((conn, root, atoms))
 }
 
 impl Connected {
     fn values(&self, window: u32, property: Atom, kind: AtomEnum) -> Vec<u32> {
-        self.conn
-            .get_property(false, window, property, kind, 0, 65_536)
-            .ok()
-            .and_then(|cookie| cookie.reply().ok())
-            .map(|reply| reply.value32().into_iter().flatten().collect())
-            .unwrap_or_default()
+        crate::x11_client::values(&self.conn, window, property, kind).unwrap_or_default()
     }
 
     fn bytes(&self, window: u32, property: Atom, kind: Atom) -> Vec<u8> {
-        self.conn
-            .get_property(false, window, property, kind, 0, 1024)
-            .ok()
-            .and_then(|cookie| cookie.reply().ok())
-            .map_or_else(Vec::new, |reply| reply.value)
+        crate::x11_client::bytes(&self.conn, window, property, kind)
     }
 
     fn first(&self, window: u32, property: Atom, kind: AtomEnum) -> Option<u32> {

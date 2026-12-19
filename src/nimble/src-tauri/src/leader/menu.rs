@@ -277,16 +277,7 @@ fn clamp(value: f64, low: f64, high: f64) -> f64 {
 
 #[cfg_attr(not(target_os = "linux"), allow(clippy::missing_const_for_fn))]
 pub fn wayland() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland")
-            || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty())
-            || std::env::var_os("WAYLAND_SOCKET").is_some()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+    crate::wayland::wayland_session()
 }
 
 pub fn start<R: Runtime>(app: &AppHandle<R>) {

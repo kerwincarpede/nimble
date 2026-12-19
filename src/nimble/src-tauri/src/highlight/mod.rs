@@ -1400,9 +1400,7 @@ fn compositor_from(set: impl Fn(&str) -> bool, desktop: Option<String>) -> Optio
 }
 
 fn wayland() -> bool {
-    cfg!(target_os = "linux")
-        && (std::env::var_os("WAYLAND_DISPLAY").is_some()
-            || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland"))
+    crate::wayland::wayland_session()
 }
 
 #[derive(Debug, Deserialize)]
