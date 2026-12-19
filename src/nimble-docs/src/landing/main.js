@@ -1,4 +1,4 @@
-import { $, $$, APPS, appWindow, showRun, showPanel, PANELS, leaderMenu, MENU_SIZE, tiles, accordion, scrolling, Spring, loop, reduced, wait, clamp } from './kit.js';
+import { $, $$, APPS, appWindow, showRun, showPanel, PANELS, THEMES, showTheme, leaderMenu, MENU_SIZE, tiles, accordion, scrolling, Spring, loop, reduced, wait, clamp } from './kit.js';
 import { play } from './intro.js';
 import { linkFiles, RELEASE_PAGE } from './release.js';
 
@@ -12,10 +12,11 @@ Object.keys(APPS).forEach((id) => { const el = appWindow(id); desk.append(el); a
 const BENCH = { shop: ['browser', 'editor', 'terminal'], photo: ['design', 'notes', 'music'], week: ['calendar', 'notes', 'music'] };
 const scenes = [
   { ids: ['home', 'benches', 'clock', 'leaders'], split: .48, layout: 'tiles' },
-  { ids: ['leader', 'browser'], split: .4, layout: 'tiles', steps: 6 },
+  { ids: ['leader', 'browser'], split: .4, layout: 'tiles', steps: 4 },
   { ids: ['bench', 'run', ...BENCH.shop], split: .38, layout: 'tiles', steps: 3 },
   { ids: ['spaces', 'workspaces', 'editor', 'chat'], split: .36, layout: 'tiles', steps: 5 },
-  { ids: ['bar', 'panels'], split: .4, layout: 'tiles', steps: 6 },
+  { ids: ['bar', 'panels'], split: .4, layout: 'tiles', steps: 7 },
+  { ids: ['looks', 'themes'], split: .36, layout: 'tiles', steps: 7 },
   { ids: ['glow', 'focus', 'editor', 'notes'], split: .4, layout: 'tiles', steps: 2 },
   { ids: ['get', 'leaders', 'calendar'], split: .6, layout: 'tiles' },
 ];
@@ -29,7 +30,7 @@ const area = () => ({ x: 12, y: 54, w: innerWidth - 24, h: innerHeight - 54 - (n
 function rects(sc) {
   const a = area(), n = sc.ids.length, centre = focus ? focus - 1 : Math.min(1, n - 2);
   if (narrow()) {
-    const top = Math.round(a.h * (ws === 0 ? .66 : ws === 4 ? .5 : ws === 6 ? .74 : .56)), rest = { x: a.x, y: a.y + top + 10, w: a.w, h: a.h - top - 10 };
+    const top = Math.round(a.h * (ws === 0 ? .66 : ws === 4 || ws === 5 ? .5 : ws === 7 ? .74 : .56)), rest = { x: a.x, y: a.y + top + 10, w: a.w, h: a.h - top - 10 };
     const low = ws === 3 && sc.layout === 'tiles' ? tiles(rest, n - 1, 8, .56) : sc.layout === 'zones' ? tiles(rest, Math.min(2, n - 1), 8, .5) : sc.layout === 'scrolling' ? scrolling(rest, n - 1, centre, 8) : accordion(rest, n - 1, Math.max(0, focus - 1), 22);
     return [{ ...a, h: top, z: 9 }, ...Array.from({ length: n - 1 }, (_, i) => low[i] ?? { ...low[low.length - 1], z: 0 })];
   }
@@ -92,8 +93,8 @@ function go(n) {
 }
 const SHOW = {
   async 1(step, t, dir) {
-    const open = ['browser', 'browser', 'editor', 'design', 'browser', 'calendar'][step], key = [null, 'C', 'T'][step];
-    menuEl.dataset.theme = ['monolith', 'monolith', 'monolith', 'ember', 'halo', 'orchid'][step];
+    const open = ['browser', 'browser', 'editor', 'design'][step], key = [null, 'C', 'T'][step];
+    menuEl.dataset.theme = ['monolith', 'monolith', 'monolith', 'ember'][step];
     scenes[1].ids = ['leader', open]; focus = 1; place(dir);
     if (step === 0 && !reduced) { await wait(260); if (t !== token) return; keys(['Right ⌘']); await wait(620); if (t !== token) return; }
     menu(true);
@@ -106,7 +107,8 @@ const SHOW = {
     notice(step < 4 ? m[0].toUpperCase() + m.slice(1) : 'Workspace 2', m);
   },
   4(step, t, dir) { showPanel(wins.panels.el, PANELS[step]); focus = 1; place(dir); },
-  5(step, t, dir) {
+  5(step, t, dir) { showTheme(wins.themes.el, THEMES[step] ?? 'all'); focus = 1; place(dir); },
+  6(step, t, dir) {
     focus = [1, 2][step]; place(dir); $('.focus').dataset.mark = ['frame', 'aura'][step];
   },
 };
@@ -223,7 +225,7 @@ addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea')) return;
   const k = e.key.toUpperCase(), n = scenes[ws].ids.length;
   if (!landed) return;
-  if (k >= '1' && k <= '7') jump(k - 1);
+  if (k >= '1' && k <= String(scenes.length)) jump(k - 1);
   else if (ws === 1 && menuEl.classList.contains('on') && ITEMS[k]) fire(k, true);
   else if (ws === 2 && 'SPW'.includes(k) && k.length === 1) jump(2, 'SPW'.indexOf(k));
   else if (ws === 0 && messy && k === 'S') tidy();

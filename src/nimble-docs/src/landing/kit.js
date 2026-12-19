@@ -48,9 +48,16 @@ Object.assign(APPS, {
   run: { title: 'Nimble', hue: '#16181c', body: frames }, clock: { title: 'Nimble', cap: true, body: panel('clock-small') },
 });
 // The bar's panels in one window, so only the panel changes.
-export const PANELS = ['cpu', 'memory', 'battery', 'sound', 'clock', 'ai'];
+export const PANELS = ['cpu', 'memory', 'battery', 'sound', 'clock', 'ai', 'github'];
 APPS.panels = { title: 'Nimble', cap: true, body: PANELS.map((n) => panel(n, `pn-${n}`)).join('') };
 export const showPanel = (el, name) => $$('.shot', el).forEach((s) => s.classList.toggle('on', s.classList.contains(`pn-${name}`)));
+// Every shipped theme's bar above its leader menu, in one window, so only the theme changes. `all` stacks every bar.
+export const THEMES = ['monolith', 'ember', 'halo', 'capsule', 'overdrive', 'orchid'];
+APPS.themes = { title: 'Nimble', cap: true, body: `<div class="ap th">${THEMES.map((t, i) => `<div class="th-bar" data-t="${t}" style="--i:${i}">${pic(`bar-${t}`)}</div>`).join('')}${THEMES.map((t) => `<div class="th-menu" data-t="${t}">${pic(`menu-${t}`)}</div>`).join('')}</div>` };
+export const showTheme = (el, theme) => {
+  $('.th', el).classList.toggle('all', theme === 'all');
+  $$('[data-t]', el).forEach((t) => t.classList.toggle('on', t.dataset.t === theme || (theme === 'all' && t.classList.contains('th-bar'))));
+};
 // Show one frame of a Bench run in the `run` window.
 export const showRun = (el, bench, step) => $$('.run', el).forEach((r) => r.classList.toggle('on', r.classList.contains(`r${bench}${step}`)));
 

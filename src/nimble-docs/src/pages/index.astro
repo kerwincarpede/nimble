@@ -57,7 +57,7 @@ const url = new URL(base, Astro.site).href;
     <div class="caps"><a class="cap logo" href="#home" aria-label="Nimble"><Logo /></a><span class="cap front" aria-hidden="true"><em></em><b>Nimble</b></span></div>
     <nav class="notch" aria-label="Workspaces">
       <span class="pill" aria-hidden="true"></span>
-      <a href="#home" title="Home">1</a><a href="#leader-cuts" title="Leader Cuts">2</a><a href="#benches" title="Benches">3</a><a href="#workspaces" title="Workspaces">4</a><a href="#bar" title="Workspace bar">5</a><a href="#focus" title="Window focus">6</a><a href="#install" title="Install">7</a>
+      <a href="#home" title="Home">1</a><a href="#leader-cuts" title="Leader Cuts">2</a><a href="#benches" title="Benches">3</a><a href="#workspaces" title="Workspaces">4</a><a href="#bar" title="Workspace bar">5</a><a href="#themes" title="Themes">6</a><a href="#focus" title="Window focus">7</a><a href="#install" title="Install">8</a>
       <div class="drop" aria-live="polite"><div class="mini" aria-hidden="true"><i></i><i></i><i></i></div><span></span></div>
     </nav>
     <div class="caps end"><span class="cap links"><a href={docs}>Docs</a><a href="https://github.com/kerwincarpede/nimble">GitHub</a><ThemeButton /></span><a class="cap get" href="#install">Install</a></div>
@@ -77,7 +77,7 @@ const url = new URL(base, Astro.site).href;
 
     <section class="w copy" data-id="leader" aria-labelledby="t2">
       <div class="w-bar"><i></i><i></i><i></i><span>Leader Cuts</span></div>
-      <div class="w-body"><h2 id="t2">Tap one key. Then one more.</h2><ol class="steps"><li><button type="button">Tap your leader key</button><p><kbd class="kc">Right ⌘</kbd> opens your menu. The app you’re in keeps focus while you choose.</p></li><li><button type="button">Press a key</button><p><kbd class="kc">C</kbd> opens Code. Nothing to memorise: the menu shows you.</p></li><li><button type="button">Open more than apps</button><p>Folders, websites and whole Benches get keys too. <kbd class="kc">T</kbd> runs a command and starts your server.</p></li><li><button type="button">It matches your bar</button><p>The menu wears your Workspace bar’s theme. This one is Ember.</p></li><li><button type="button">Every theme has its own keys</button><p>Halo rounds them and lights the menu’s edge.</p></li><li><button type="button">Change one, change both</button><p>Pick another bar theme and the menu follows. Here’s Orchid, in two islands.</p></li></ol></div>
+      <div class="w-body"><h2 id="t2">Tap one key. Then one more.</h2><ol class="steps"><li><button type="button">Tap your leader key</button><p><kbd class="kc">Right ⌘</kbd> opens your menu. The app you’re in keeps focus while you choose.</p></li><li><button type="button">Press a key</button><p><kbd class="kc">C</kbd> opens Code. Nothing to memorise: the menu shows you.</p></li><li><button type="button">Open more than apps</button><p>Folders, websites and whole Benches get keys too. <kbd class="kc">T</kbd> runs a command and starts your server.</p></li><li><button type="button">It wears your theme</button><p>The menu matches your Workspace bar. This one is Ember.</p></li></ol></div>
     </section>
 
     <section class="w copy" data-id="bench" aria-labelledby="t3">
@@ -92,18 +92,23 @@ const url = new URL(base, Astro.site).href;
 
     <section class="w copy" data-id="bar" aria-labelledby="t5">
       <div class="w-bar"><i></i><i></i><i></i><span>Workspace bar</span></div>
-      <div class="w-body"><h2 id="t5">Your computer at a glance.</h2><ol class="steps"><li><button type="button">CPU</button><p>Every core, and the apps keeping them busy.</p></li><li><button type="button">Memory</button><p>What’s using it, and how much is left.</p></li><li><button type="button">Battery</button><p>Time left, the last 12 hours and battery health.</p></li><li><button type="button">Sound</button><p>Change the volume or work out which speakers are getting the encore.</p></li><li><button type="button">Clock</button><p>The date, week numbers and a calendar.</p></li><li><button type="button">AI usage</button><p>How much Claude, Codex, Copilot and Antigravity you have left.</p></li></ol><a href={`${base}workspace-bar/#try-it-here`}>Try the Workspace bar</a></div>
+      <div class="w-body"><h2 id="t5">Your computer at a glance.</h2><ol class="steps"><li><button type="button">CPU</button><p>Every core, and the apps keeping them busy.</p></li><li><button type="button">Memory</button><p>What’s using it, and how much is left.</p></li><li><button type="button">Battery</button><p>Time left, the last 12 hours and battery health.</p></li><li><button type="button">Sound</button><p>Change the volume or work out which speakers are getting the encore.</p></li><li><button type="button">Clock</button><p>The date, week numbers and a calendar.</p></li><li><button type="button">AI usage</button><p>How much Claude, Codex, Copilot and Antigravity you have left.</p></li><li><button type="button">GitHub</button><p>Builds, pull requests and issues for the repositories you add. Network, Bluetooth and Teams widgets are there too.</p></li></ol><a href={`${base}workspace-bar/#try-it-here`}>Try the Workspace bar</a></div>
     </section>
 
-    <section class="w copy" data-id="glow" aria-labelledby="t6">
+    <section class="w copy" data-id="looks" aria-labelledby="t6">
+      <div class="w-bar"><i></i><i></i><i></i><span>Themes</span></div>
+      <div class="w-body"><h2 id="t6">Six themes. Pick one, and it all follows.</h2><ol class="steps"><li><button type="button">Monolith</button><p>Smoked glass capsules, with your Workspaces in a tab that hangs from the top.</p></li><li><button type="button">Ember</button><p>A warm strip of slanted segments. The Workspace you’re on glows amber.</p></li><li><button type="button">Halo</button><p>A centred island of icons whose shape shows their state. At a notch, it becomes the camera housing.</p></li><li><button type="button">Dynamic Capsule</button><p>One crystal pill in the middle, with a glowing disc that springs to each Workspace.</p></li><li><button type="button">Overdrive</button><p>A full-width band of slanted meters, for watching load at a glance.</p></li><li><button type="button">Orchid</button><p>Plump pastel islands, with the clock in the middle.</p></li><li><button type="button">Make it yours</button><p>Each theme has its own palettes and sits on any edge. The leader menu, panels and focused window wear it too.</p></li></ol><a href={`${base}themes/`}>See every theme</a></div>
+    </section>
+
+    <section class="w copy" data-id="glow" aria-labelledby="t7">
       <div class="w-bar"><i></i><i></i><i></i><span>Window focus</span></div>
-      <div class="w-body"><h2 id="t6">Always know where you’re typing.</h2><ol class="steps"><li><button type="button">Frame</button><p>A thin line around the focused window. It follows you on Windows, macOS and Linux.</p></li><li><button type="button">Aura</button><p>A soft glow, easy to spot on a big screen.</p></li></ol></div>
+      <div class="w-body"><h2 id="t7">Always know where you’re typing.</h2><ol class="steps"><li><button type="button">Frame</button><p>A thin line around the focused window, in your theme’s accent. It follows you on Windows, macOS and Linux.</p></li><li><button type="button">Aura</button><p>A soft glow, easy to spot on a big screen.</p></li></ol></div>
     </section>
 
-    <section class="w copy" data-id="get" aria-labelledby="t7">
+    <section class="w copy" data-id="get" aria-labelledby="t8">
       <div class="w-bar"><i></i><i></i><i></i><span>Install</span></div>
       <div class="w-body">
-        <h2 id="t7">Now do it for real.</h2>
+        <h2 id="t8">Now do it for real.</h2>
         <div class="foot">
           <p>One command on macOS and Linux. It installs the latest Nimble and opens it.</p>
           <div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button">Copy</button></div>
@@ -155,7 +160,7 @@ const url = new URL(base, Astro.site).href;
   </div>
   <button class="skip" type="button">Skip</button>
 </section>
-<div class="track" aria-hidden="true"><span id="home" style="--n:1"></span><span id="leader-cuts" style="--n:6"></span><span id="benches" style="--n:3"></span><span id="workspaces" style="--n:5"></span><span id="bar" style="--n:6"></span><span id="focus" style="--n:4"></span><span id="install"></span></div>
+<div class="track" aria-hidden="true"><span id="home" style="--n:1"></span><span id="leader-cuts" style="--n:4"></span><span id="benches" style="--n:3"></span><span id="workspaces" style="--n:5"></span><span id="bar" style="--n:7"></span><span id="themes" style="--n:7"></span><span id="focus" style="--n:4"></span><span id="install"></span></div>
 <script>import '../landing/main.js';</script>
 </body>
 </html>

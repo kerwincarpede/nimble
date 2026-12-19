@@ -117,6 +117,16 @@ a:hover > .mark .mt, .logo:hover .mt { transform: translate(2px, -2px) rotate(-5
 .lm button.fire i { background: rgb(242 163 15 / 42%); box-shadow: 0 0 0 2.5px var(--signal), 0 0 24px var(--signal); }
 .shot.end { background-position: right top; }
 [class*="pn-"] { opacity: 0; transition: opacity .28s; } [class*="pn-"].on { opacity: 1; z-index: 1; }
-.cap-w .pn-ai { background-position: left top; }
+.cap-w :is(.pn-ai, .pn-github) { background-position: left top; }
+/* The Themes window: one desktop, its bar along the top and the leader menu in the middle */
+.th { background: light-dark(linear-gradient(165deg, #cfd6f3, #e8dbe9 70%, #f1e2d8), linear-gradient(165deg, #18225a, #3f4cb8 62%, #a07fb2)); }
+.th > div { position: absolute; opacity: 0; transition: opacity .3s, translate .45s var(--snap), top .5s var(--ease); }
+.th > .on { opacity: 1; }
+.th .shot { background-size: contain; background-position: center top; }
+.th-bar { inset: 8px 8px auto; aspect-ratio: 20 / 1; translate: 0 -10px; }
+.th-bar.on { translate: 0 0; }
+.th-menu { left: 50%; top: 54%; width: min(424px, 86%); aspect-ratio: 424 / 248; translate: -50% calc(-50% + 14px); }
+.th-menu.on { translate: -50% -50%; }
+.th.all .th-bar { top: calc(9% + var(--i) * 15%); }
 [data-theme-button] { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; }
 [data-theme-button]:hover { background: rgb(128 132 145 / 22%); }
