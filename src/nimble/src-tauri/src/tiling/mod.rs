@@ -2333,9 +2333,15 @@ pub trait Desktop: Send {
     fn focus_follows_pointer(&self) -> bool {
         false
     }
-    /// What the desktop says holds focus with the pointer at `at`: a key
-    /// down or pressed in the last half second, or an app menu, popup or
-    /// Nimble window under the pointer. Read only while a crossing waits.
+    /// A keyboard key is down now, or on macOS went down in the last half
+    /// second. Read on every pointer check, so the hold after typing in any
+    /// app runs from the last time a key was seen down.
+    fn key_down(&self) -> bool {
+        false
+    }
+    /// What the desktop says holds focus with the pointer at `at`: an app
+    /// menu, popup or Nimble window under the pointer. Read only while a
+    /// crossing waits.
     fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
         pointer::Holds::default()
     }
@@ -3175,8 +3181,19 @@ impl Tiler {
         self.desktop.focus_follows_pointer()
     }
 
+    /// Only windows on a shown Workspace can take focus or cover another:
+    /// on Windows and X11 a hidden Workspace's windows stay listed, minimised
+    /// where they were.
     pub(crate) fn refresh_hover(&mut self, screens: &[Screen]) {
-        self.hover.refresh(screens, &self.observed);
+        let engine = &self.engine;
+        self.hover.refresh_shown(screens, &self.observed, |window| {
+            !engine.parked.contains(&window.id)
+                && engine
+                    .desks
+                    .members
+                    .get(&window.id)
+                    .is_none_or(|desk| engine.desks.shown(desk))
+        });
     }
 
     /// Reads the pointer once and focuses the window it crossed into once it
@@ -3188,6 +3205,7 @@ impl Tiler {
         now: std::time::Instant,
     ) -> Option<WindowId> {
         let focused = self.engine.focus;
+        self.hover.keys_seen(self.desktop.key_down(), now);
         if let Some(at) = self.desktop.pointer() {
             self.hover.moved(at, false, focused, now);
         }
@@ -3199,9 +3217,6 @@ impl Tiler {
             .at()
             .map(|at| self.desktop.pointer_holds(at))
             .unwrap_or_default();
-        if seen.key {
-            self.hover.key_pressed(now);
-        }
         let holds = pointer::Holds {
             button: holds.button || self.desktop.button_down(),
             key: holds.key || seen.key,
@@ -10608,5 +10623,60 @@ mod tests {
         *pointer.lock().unwrap() = second.centre();
         assert_eq!(hover(&mut tiler, 710), None);
         assert_eq!(hover(&mut tiler, 900), Some(2));
+    }
+
+    #[test]
+    fn a_hidden_workspaces_windows_neither_cover_nor_take_focus() {
+        let (mut tiler, focused, _) = pointing(true);
+        let pointer = Arc::new(Mutex::new((10, 10)));
+        tiler.desktop = Box::new(Pointing {
+            windows: vec![
+                window(1, "Editor", rect(0, 0, 100, 100)),
+                window(2, "Browser", rect(100, 0, 100, 100)),
+                window(3, "Mail", rect(300, 100, 400, 300)),
+            ],
+            focused: focused.clone(),
+            pointer: pointer.clone(),
+            moved: Arc::default(),
+            moves: true,
+        });
+        tiler.set_desks(desks(
+            &[(1, "Code"), (2, "Code"), (3, "Mail")],
+            &[("Code", "A"), ("Mail", "A")],
+            &[("A", "Code")],
+        ));
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let config = pointer::PointerConfig {
+            focus_follows: true,
+            ..pointer::PointerConfig::default()
+        };
+        let start = std::time::Instant::now();
+        let hover = |tiler: &mut Tiler, after: u64| {
+            tiler.hover(
+                &config,
+                pointer::Holds::default(),
+                start + std::time::Duration::from_millis(after),
+            )
+        };
+        for _ in 0..2 {
+            tick_and_follow(&mut tiler, pointer::FollowsFocus::Off);
+            tiler.refresh_hover(&screens);
+        }
+        let frame = |id: WindowId| {
+            tiler
+                .observed
+                .iter()
+                .find(|window| window.id == id)
+                .map(|window| window.frame)
+                .unwrap()
+        };
+        let (first, second, hidden) = (frame(1), frame(2), frame(3));
+        assert!(hidden.overlap(first) > 0 && hidden.overlap(second) > 0);
+        *pointer.lock().unwrap() = first.centre();
+        assert_eq!(hover(&mut tiler, 0), None);
+        *pointer.lock().unwrap() = second.centre();
+        assert_eq!(hover(&mut tiler, 10), None);
+        assert_eq!(hover(&mut tiler, 170), Some(2));
+        assert_eq!(*focused.lock().unwrap(), 2);
     }
 }

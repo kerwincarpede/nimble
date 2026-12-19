@@ -286,7 +286,7 @@ pub struct Hover {
 /// display and no other window overlaps it, so Accordion's back windows,
 /// Scrolling's side windows and anything under a floating window are left
 /// to a click.
-fn takes_focus(window: &Observed, screens: &[Screen], windows: &[Observed]) -> bool {
+fn takes_focus(window: &Observed, screens: &[Screen], windows: &[&Observed]) -> bool {
     let frame = window.frame;
     frame.width > 0
         && frame.height > 0
@@ -302,12 +302,24 @@ impl Hover {
     /// Takes the windows as they are now. A window that moved or switched
     /// under a still pointer becomes the one it is over without taking focus.
     pub fn refresh(&mut self, screens: &[Screen], windows: &[Observed]) {
-        self.targets = windows
+        self.refresh_shown(screens, windows, |_| true);
+    }
+
+    /// Like `refresh`, taking only the windows `shown` keeps: a window on a
+    /// hidden Workspace neither takes focus nor covers another.
+    pub fn refresh_shown(
+        &mut self,
+        screens: &[Screen],
+        windows: &[Observed],
+        shown: impl Fn(&Observed) -> bool,
+    ) {
+        let shown: Vec<&Observed> = windows.iter().filter(|window| shown(window)).collect();
+        self.targets = shown
             .iter()
             .map(|window| Target {
                 id: window.id,
                 frame: window.frame,
-                takes_focus: takes_focus(window, screens, windows),
+                takes_focus: takes_focus(window, screens, &shown),
             })
             .collect();
         self.settle(self.last);
@@ -332,6 +344,14 @@ impl Hover {
 
     pub fn key_pressed(&mut self, now: Instant) {
         self.key_until = Some(now + KEY_HOLD);
+    }
+
+    /// One look at the keyboard on a pointer check. A key seen down holds
+    /// focus for half a second after the last check that saw it.
+    pub fn keys_seen(&mut self, down: bool, now: Instant) {
+        if down {
+            self.key_pressed(now);
+        }
     }
 
     /// Real pointer motion to `at`. Injected events don't count.
@@ -937,6 +957,24 @@ mod tests {
         desk.hover.key_pressed(desk.now);
         desk.point((600, 100));
         assert_eq!(desk.wait(WAIT), None);
+        desk.now += KEY_HOLD;
+        desk.point((100, 100));
+        desk.point((600, 100));
+        assert_eq!(desk.wait(WAIT), Some(2));
+    }
+
+    #[test]
+    fn focus_holds_for_half_a_second_after_a_key_last_seen_down_in_any_app() {
+        let mut desk = Pointing::tiles();
+        desk.point((100, 100));
+        desk.hover.keys_seen(true, desk.now);
+        desk.now += Duration::from_millis(25);
+        desk.hover.keys_seen(false, desk.now);
+        desk.now += Duration::from_millis(200);
+        desk.hover.keys_seen(false, desk.now);
+        desk.point((600, 100));
+        assert_eq!(desk.wait(WAIT), None);
+        desk.hover.keys_seen(false, desk.now);
         desk.now += KEY_HOLD;
         desk.point((100, 100));
         desk.point((600, 100));

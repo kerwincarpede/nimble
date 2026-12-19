@@ -2154,9 +2154,11 @@ impl Desktop for AxDesktop {
     fn focus_follows_pointer(&self) -> bool {
         true
     }
+    fn key_down(&self) -> bool {
+        key_pressed_lately()
+    }
     fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
         super::pointer::Holds {
-            key: key_pressed_lately(),
             surface: over_menu_or_nimble(at),
             ..Default::default()
         }

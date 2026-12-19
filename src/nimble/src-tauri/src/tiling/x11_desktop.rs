@@ -438,15 +438,18 @@ impl Connected {
         ))
     }
 
-    /// A key is down, or the top-level window under the pointer is a menu
-    /// or popup: those are override-redirect, as are Nimble's own panels.
-    pub(super) fn pointer_holds(&self) -> super::pointer::Holds {
-        let key = self
-            .conn
+    /// A keyboard key is down.
+    pub(super) fn key_down(&self) -> bool {
+        self.conn
             .query_keymap()
             .ok()
             .and_then(|cookie| cookie.reply().ok())
-            .is_some_and(|keymap| keymap.keys.iter().any(|byte| *byte != 0));
+            .is_some_and(|keymap| keymap.keys.iter().any(|byte| *byte != 0))
+    }
+
+    /// The top-level window under the pointer is a menu or popup: those are
+    /// override-redirect, as are Nimble's own panels.
+    pub(super) fn pointer_holds(&self) -> super::pointer::Holds {
         let surface = self
             .conn
             .query_pointer(self.root)
@@ -457,7 +460,6 @@ impl Connected {
             .and_then(|cookie| cookie.reply().ok())
             .is_some_and(|attributes| attributes.override_redirect);
         super::pointer::Holds {
-            key,
             surface,
             ..Default::default()
         }
@@ -944,6 +946,10 @@ impl Desktop for X11Desktop {
 
     fn focus_follows_pointer(&self) -> bool {
         self.x.is_some()
+    }
+
+    fn key_down(&self) -> bool {
+        self.x.as_ref().is_some_and(Connected::key_down)
     }
 
     fn pointer_holds(&self, _at: (i32, i32)) -> super::pointer::Holds {

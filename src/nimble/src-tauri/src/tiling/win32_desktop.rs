@@ -518,9 +518,12 @@ impl Desktop for Win32Desktop {
         true
     }
 
+    fn key_down(&self) -> bool {
+        key_down()
+    }
+
     fn pointer_holds(&self, at: (i32, i32)) -> super::pointer::Holds {
         super::pointer::Holds {
-            key: key_down(),
             surface: menu_open() || over_nimble(at),
             ..Default::default()
         }
