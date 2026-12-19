@@ -156,6 +156,26 @@ button.key-cell.skip { --group: var(--line-2); border-style: dashed; box-shadow:
 .quick-letters > small { width: 100%; color: var(--ink-2); }
 .quick-letters .kc { width: 20px; min-width: 0; padding: 0; }
 .quick-apps small, .quick-said, .quick-assign .key-row small { color: var(--ink-2); font-size: 12.5px; }
+.dlg.app-shortcuts { width: min(860px, 94vw); height: min(680px, 88vh); }
+.as-grid { flex: 1; min-height: 120px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.as-grid table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.as-grid th, .as-grid td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.as-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--chrome); font-weight: 600; white-space: nowrap; }
+.as-grid thead th .leader-caps { display: block; margin-top: 3px; font-weight: 400; color: var(--ink-2); }
+.as-grid tbody th { font-weight: 500; }
+.as-grid > p { margin: 0; padding: 12px; color: var(--ink-2); }
+.as-head { display: inline-flex; align-items: center; gap: 5px; }
+.as-app { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+.as-app .tile { width: 26px; height: 26px; font-size: 11.5px; flex: none; }
+.as-cell { display: flex; align-items: center; gap: 2px; }
+.as-key { display: inline-flex; align-items: center; gap: 6px; min-width: 64px; height: 30px; padding: 0 8px; border: 1px dashed var(--line-2); border-radius: 7px; background: transparent; color: var(--ink-2); font-size: 13px; }
+.as-key.set { border-style: solid; border-color: transparent; }
+.as-key:hover { background: var(--fill); }
+.as-key.warn { border: 1px solid var(--warn); background: var(--warn-soft); color: var(--ink); }
+td.listening .as-key { border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent); }
+.as-clear { width: 24px; height: 24px; opacity: .6; }
+.as-clear:hover, .as-clear:focus-visible { opacity: 1; }
+.as-nested { display: block; margin-top: 2px; color: var(--ink-2); font-size: 12.5px; }
 .ob-app-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-height: 730px) and (min-width: 761px) {
   .style-card { padding: 9px 12px; gap: 3px; }
