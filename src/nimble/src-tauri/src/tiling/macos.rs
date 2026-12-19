@@ -2100,6 +2100,9 @@ impl Desktop for AxDesktop {
     fn pointer_moves(&self) -> Result<(), String> {
         Ok(())
     }
+    fn focus_follows_pointer(&self) -> bool {
+        true
+    }
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
         move_pointer(at)
     }

@@ -917,6 +917,10 @@ impl Desktop for X11Desktop {
             .ok_or_else(|| super::pointer::STUCK.into())
     }
 
+    fn focus_follows_pointer(&self) -> bool {
+        self.x.is_some()
+    }
+
     fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
         self.x
             .as_ref()

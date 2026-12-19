@@ -1,9 +1,9 @@
 ---
 title: Mouse and trackpad
-description: Bring the pointer along when the focus moves to another window or display.
+description: Bring the pointer along when the focus moves, and let the window under the pointer take focus.
 ---
 
-<p class="lead">When a key moves the focus, the pointer can come along, so it's never left behind on another display.</p>
+<p class="lead">When a key moves the focus, the pointer can come along, so it's never left behind on another display. And the window you point at can take focus without a click.</p>
 <p class="only">macOS, Windows, and Linux with X11, Sway, Hyprland or GNOME</p>
 
 ## Move the pointer with focus
@@ -30,3 +30,29 @@ The same choice is `followsFocus` in [`[tiling.pointer]`](/nimble/config-referen
 Sway doesn't tell Nimble where the pointer is, so there the pointer moves only after focus changes Nimble makes itself: keys, commands and Benches. A click, Sway's own focus following the mouse, or a window that opens or closes leaves it where it is. **To another display** follows the display of the window that had focus.
 
 On Sway, when a set of displays you've used before comes back, the pointer moves there only if it happens right after a Nimble command.
+
+## Focus follows the pointer
+
+<p class="only">macOS, Windows and Linux with X11</p>
+
+Turn on **Focus follows the pointer** on the **Pointer** card. When the pointer crosses into another window and stays there for **Wait before focusing**, 150 milliseconds to start with, that window takes focus. Set the wait from 0 to 1000 milliseconds. Both are off until you turn them on, and stay as you left them after a restart.
+
+Focus stays where it is:
+
+- over the desktop, a gap between windows, or the Workspace bar
+- while a mouse button or a key is down, and for half a second after you press a key
+- over a window another window partly covers or that runs off its display, such as Accordion's back windows, Scrolling's side windows, or a tiled window under a floating one; click those instead
+- when a window moves or switches under a still pointer, or Nimble moves the pointer itself
+
+Only the pointer moving into a window counts, so after a key moves the focus, the window under the pointer takes it back only when you leave that window and come back.
+
+Use `nimble toggle-pointer-focus` with `on` or `off`, or the **Focus follows the pointer** action in [Keys](/nimble/workspace-shortcuts/#add-or-change-a-binding), to switch it from the keyboard. The change is saved. In the configuration, it's `focusFollows` and `delay` in [`[tiling.pointer]`](/nimble/config-reference/#pointer).
+
+On Wayland, your desktop decides which window the pointer focuses, so the card shows its own setting with **Copy**:
+
+| Desktop | Setting |
+| --- | --- |
+| Sway | `focus_follows_mouse yes` in your Sway config |
+| Hyprland | `input:follow_mouse = 1` in your Hyprland config |
+| KDE Plasma | **Focus follows mouse** in **Window Behaviour** |
+| GNOME | `gsettings set org.gnome.desktop.wm.preferences focus-mode 'sloppy'` |

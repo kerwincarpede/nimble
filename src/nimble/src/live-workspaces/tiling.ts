@@ -44,7 +44,7 @@ export interface TilingSettings extends ZoneSettings {
   cycleLayouts?: WorkspaceLayout[];
   scrolling?: ScrollingSettings;
   animation?: { retile?: boolean; duration?: number; easing?: Easing; [field: string]: unknown };
-  pointer?: { followsFocus?: FollowsFocus; [field: string]: unknown };
+  pointer?: { followsFocus?: FollowsFocus; focusFollows?: boolean; delay?: number; [field: string]: unknown };
   displays?: DisplayRule[];
   float?: unknown[];
   shortcuts?: { direct?: Record<string, ShortcutValue>; service?: Record<string, string>; workspaceLayer?: Partial<WorkspaceLayer>; [field: string]: unknown };

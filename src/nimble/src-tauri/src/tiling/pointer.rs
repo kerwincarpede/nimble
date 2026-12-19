@@ -8,6 +8,8 @@ use serde::Deserialize;
 use super::{Observed, Screen, tree::Rect, tree::WindowId};
 
 pub(crate) const STUCK: &str = "This desktop doesn't let Nimble move the pointer.";
+pub(crate) const DESKTOP_DECIDES: &str =
+    "Your desktop decides whether focus follows the pointer. Set it in the desktop's own settings.";
 
 const POINTER_CAUSED: Duration = Duration::from_secs(1);
 const REMEMBERED_SETS: usize = 8;
@@ -21,10 +23,33 @@ pub enum FollowsFocus {
     Window,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+pub const DEFAULT_DELAY_MS: u32 = 150;
+pub const MAX_DELAY_MS: u32 = 1000;
+const KEY_HOLD: Duration = Duration::from_millis(500);
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct PointerConfig {
     pub follows_focus: FollowsFocus,
+    pub focus_follows: bool,
+    #[schemars(range(min = 0, max = 1000))]
+    pub delay: u32,
+}
+
+impl Default for PointerConfig {
+    fn default() -> Self {
+        Self {
+            follows_focus: FollowsFocus::Off,
+            focus_follows: false,
+            delay: DEFAULT_DELAY_MS,
+        }
+    }
+}
+
+impl PointerConfig {
+    pub fn wait(&self) -> Duration {
+        Duration::from_millis(u64::from(self.delay.min(MAX_DELAY_MS)))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,6 +234,156 @@ impl Follow {
             }
         }
         Some(self.spot(&focus, frame))
+    }
+}
+
+/// The tiling table with `[tiling.pointer] focusFollows` set, keeping
+/// everything else.
+pub fn with_focus_follows(tiling: Option<serde_json::Value>, on: bool) -> serde_json::Value {
+    let mut tiling = match tiling {
+        Some(serde_json::Value::Object(fields)) => fields,
+        _ => serde_json::Map::new(),
+    };
+    let pointer = tiling
+        .entry("pointer")
+        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+    if !pointer.is_object() {
+        *pointer = serde_json::Value::Object(serde_json::Map::new());
+    }
+    if let Some(pointer) = pointer.as_object_mut() {
+        pointer.insert("focusFollows".into(), serde_json::Value::Bool(on));
+    }
+    serde_json::Value::Object(tiling)
+}
+
+/// What keeps focus where it is while the pointer moves.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Holds {
+    pub button: bool,
+    pub key: bool,
+    pub surface: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Target {
+    id: WindowId,
+    frame: Rect,
+    takes_focus: bool,
+}
+
+/// Focus that follows the pointer. The window list is read only when the
+/// windows change, so each pointer motion is one walk over cached frames.
+#[derive(Debug, Default)]
+pub struct Hover {
+    targets: Vec<Target>,
+    last: Option<(i32, i32)>,
+    over: Option<WindowId>,
+    pending: Option<(WindowId, Instant)>,
+    key_until: Option<Instant>,
+}
+
+/// A window takes focus from the pointer only when it sits wholly on one
+/// display and no other window overlaps it, so Accordion's back windows,
+/// Scrolling's side windows and anything under a floating window are left
+/// to a click.
+fn takes_focus(window: &Observed, screens: &[Screen], windows: &[Observed]) -> bool {
+    let frame = window.frame;
+    frame.width > 0
+        && frame.height > 0
+        && screens
+            .iter()
+            .any(|screen| whole_display(screen).shared(frame) == frame)
+        && !windows
+            .iter()
+            .any(|other| other.id != window.id && other.frame.overlap(frame) > 0)
+}
+
+impl Hover {
+    /// Takes the windows as they are now. A window that moved or switched
+    /// under a still pointer becomes the one it is over without taking focus.
+    pub fn refresh(&mut self, screens: &[Screen], windows: &[Observed]) {
+        self.targets = windows
+            .iter()
+            .map(|window| Target {
+                id: window.id,
+                frame: window.frame,
+                takes_focus: takes_focus(window, screens, windows),
+            })
+            .collect();
+        self.settle(self.last);
+    }
+
+    /// The pointer is at `at` without the user moving it, such as after
+    /// Nimble moved it.
+    pub fn settle(&mut self, at: Option<(i32, i32)>) {
+        self.last = at;
+        self.over = at.and_then(|at| self.under(at)).map(|target| target.id);
+        if self.pending.is_some_and(|(id, _)| self.over != Some(id)) {
+            self.pending = None;
+        }
+    }
+
+    fn under(&self, (x, y): (i32, i32)) -> Option<Target> {
+        self.targets
+            .iter()
+            .find(|target| target.frame.contains(x, y))
+            .copied()
+    }
+
+    pub fn key_pressed(&mut self, now: Instant) {
+        self.key_until = Some(now + KEY_HOLD);
+    }
+
+    /// Real pointer motion to `at`. Injected events don't count.
+    pub fn moved(
+        &mut self,
+        at: (i32, i32),
+        injected: bool,
+        focused: Option<WindowId>,
+        now: Instant,
+    ) {
+        if injected || self.last == Some(at) {
+            return;
+        }
+        self.last = Some(at);
+        let under = self.under(at);
+        let id = under.map(|target| target.id);
+        if id == self.over {
+            return;
+        }
+        self.over = id;
+        self.pending = match under {
+            Some(target) if target.takes_focus && Some(target.id) != focused => {
+                Some((target.id, now))
+            }
+            _ => None,
+        };
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// The window to focus once the pointer has stayed in it for `wait`.
+    /// Anything holding focus drops the crossing.
+    pub fn due(
+        &mut self,
+        wait: Duration,
+        holds: Holds,
+        focused: Option<WindowId>,
+        now: Instant,
+    ) -> Option<WindowId> {
+        let (id, since) = self.pending?;
+        let typing = self.key_until.is_some_and(|until| now < until);
+        if Some(id) == focused || holds.button || holds.key || holds.surface || typing {
+            self.pending = None;
+            return None;
+        }
+        if now.duration_since(since) < wait {
+            return None;
+        }
+        self.pending = None;
+        Some(id)
     }
 }
 
@@ -554,5 +729,239 @@ mod tests {
             desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
             Some((1500, 400))
         );
+    }
+
+    struct Pointing {
+        hover: Hover,
+        screens: Vec<Screen>,
+        windows: Vec<Observed>,
+        focused: Option<WindowId>,
+        now: Instant,
+        holds: Holds,
+    }
+
+    const WAIT: Duration = Duration::from_millis(150);
+
+    impl Pointing {
+        fn new(windows: Vec<Observed>) -> Self {
+            let mut pointing = Self {
+                hover: Hover::default(),
+                screens: vec![screen("A", "Left", rect(0, 0, 1000, 800), true)],
+                windows,
+                focused: Some(1),
+                now: Instant::now(),
+                holds: Holds::default(),
+            };
+            pointing.refresh();
+            pointing
+        }
+
+        fn tiles() -> Self {
+            Self::new(vec![
+                window(1, "Editor", rect(0, 0, 500, 800)),
+                window(2, "Browser", rect(500, 0, 500, 800)),
+            ])
+        }
+
+        fn refresh(&mut self) {
+            self.hover.refresh(&self.screens, &self.windows);
+        }
+
+        fn point(&mut self, at: (i32, i32)) {
+            self.hover.moved(at, false, self.focused, self.now);
+        }
+
+        fn wait(&mut self, by: Duration) -> Option<WindowId> {
+            self.now += by;
+            let focus = self.hover.due(WAIT, self.holds, self.focused, self.now);
+            if focus.is_some() {
+                self.focused = focus;
+            }
+            focus
+        }
+    }
+
+    #[test]
+    fn the_pointer_table_reads_focus_following_and_its_wait() {
+        let read = |value: serde_json::Value| {
+            crate::tiling::TilingConfig::from_namespace(Some(&value)).map(|config| config.pointer)
+        };
+        let start = read(serde_json::json!({})).unwrap();
+        assert!(!start.focus_follows);
+        assert_eq!(start.wait(), Duration::from_millis(150));
+        let set = read(serde_json::json!({"pointer": {"focusFollows": true, "delay": 0}})).unwrap();
+        assert!(set.focus_follows);
+        assert_eq!(set.wait(), Duration::ZERO);
+        let long = read(serde_json::json!({"pointer": {"delay": 5000}})).unwrap();
+        assert_eq!(long.wait(), Duration::from_millis(1000));
+        assert!(read(serde_json::json!({"pointer": {"delay": -1}})).is_err());
+    }
+
+    #[test]
+    fn the_toggle_command_saves_focus_following_and_keeps_the_rest() {
+        use crate::tiling::actions::Action;
+        assert_eq!(
+            Action::parse("toggle-pointer-focus"),
+            Some(Action::TogglePointerFocus(None))
+        );
+        assert_eq!(
+            Action::parse("toggle-pointer-focus on"),
+            Some(Action::TogglePointerFocus(Some(true)))
+        );
+        assert_eq!(
+            Action::parse("toggle-pointer-focus off"),
+            Some(Action::TogglePointerFocus(Some(false)))
+        );
+        assert_eq!(Action::parse("toggle-pointer-focus maybe"), None);
+        let saved = with_focus_follows(
+            Some(serde_json::json!({"layout": "tiles", "pointer": {"delay": 300}})),
+            true,
+        );
+        assert_eq!(
+            saved,
+            serde_json::json!({"layout": "tiles", "pointer": {"delay": 300, "focusFollows": true}})
+        );
+        assert_eq!(
+            with_focus_follows(None, false),
+            serde_json::json!({"pointer": {"focusFollows": false}})
+        );
+    }
+
+    #[test]
+    fn crossing_into_another_window_focuses_it_after_the_wait() {
+        let mut desk = Pointing::tiles();
+        desk.point((100, 100));
+        desk.point((600, 100));
+        assert_eq!(desk.wait(Duration::from_millis(100)), None);
+        assert_eq!(desk.wait(Duration::from_millis(50)), Some(2));
+        desk.point((700, 300));
+        assert_eq!(desk.wait(WAIT), None);
+    }
+
+    #[test]
+    fn leaving_before_the_wait_ends_keeps_focus() {
+        let mut desk = Pointing::tiles();
+        desk.point((100, 100));
+        desk.point((600, 100));
+        desk.wait(Duration::from_millis(100));
+        desk.point((100, 100));
+        assert_eq!(desk.wait(WAIT), None);
+        assert_eq!(desk.focused, Some(1));
+    }
+
+    #[test]
+    fn the_desktop_or_a_gap_keeps_focus() {
+        let mut desk = Pointing::new(vec![
+            window(1, "Editor", rect(0, 0, 480, 800)),
+            window(2, "Browser", rect(520, 0, 480, 800)),
+        ]);
+        desk.focused = Some(2);
+        desk.point((600, 100));
+        desk.point((500, 100));
+        assert_eq!(desk.wait(WAIT), None);
+        assert_eq!(desk.focused, Some(2));
+    }
+
+    #[test]
+    fn crossing_back_after_a_key_moved_focus_focuses_the_window_again() {
+        let mut desk = Pointing::tiles();
+        desk.point((100, 100));
+        desk.focused = Some(2);
+        desk.point((120, 140));
+        assert_eq!(desk.wait(WAIT), None);
+        desk.point((600, 140));
+        desk.point((100, 140));
+        assert_eq!(desk.wait(WAIT), Some(1));
+    }
+
+    #[test]
+    fn a_window_switching_under_a_still_pointer_keeps_focus() {
+        let mut desk = Pointing::tiles();
+        desk.point((100, 100));
+        desk.windows[0].frame = rect(500, 0, 500, 800);
+        desk.windows[1].frame = rect(0, 0, 500, 800);
+        desk.refresh();
+        assert_eq!(desk.wait(WAIT), None);
+        desk.point((110, 100));
+        assert_eq!(desk.wait(WAIT), None);
+        assert_eq!(desk.focused, Some(1));
+    }
+
+    #[test]
+    fn nimble_moving_the_pointer_and_injected_events_keep_focus() {
+        let mut desk = Pointing::tiles();
+        desk.point((100, 100));
+        desk.hover.settle(Some((750, 400)));
+        assert_eq!(desk.wait(WAIT), None);
+        desk.hover.moved((100, 100), true, desk.focused, desk.now);
+        desk.hover.moved((760, 400), true, desk.focused, desk.now);
+        assert_eq!(desk.wait(WAIT), None);
+        assert_eq!(desk.focused, Some(1));
+    }
+
+    #[test]
+    fn a_held_button_a_key_or_a_nimble_surface_keeps_focus() {
+        for hold in [
+            Holds {
+                button: true,
+                ..Holds::default()
+            },
+            Holds {
+                key: true,
+                ..Holds::default()
+            },
+            Holds {
+                surface: true,
+                ..Holds::default()
+            },
+        ] {
+            let mut desk = Pointing::tiles();
+            desk.point((100, 100));
+            desk.point((600, 100));
+            desk.holds = hold;
+            assert_eq!(desk.wait(WAIT), None, "{hold:?}");
+            desk.holds = Holds::default();
+            desk.point((610, 100));
+            assert_eq!(desk.wait(WAIT), None, "{hold:?}");
+        }
+    }
+
+    #[test]
+    fn focus_holds_for_half_a_second_after_a_key_press() {
+        let mut desk = Pointing::tiles();
+        desk.point((100, 100));
+        desk.hover.key_pressed(desk.now);
+        desk.point((600, 100));
+        assert_eq!(desk.wait(WAIT), None);
+        desk.now += KEY_HOLD;
+        desk.point((100, 100));
+        desk.point((600, 100));
+        assert_eq!(desk.wait(WAIT), Some(2));
+    }
+
+    #[test]
+    fn covered_and_partly_off_display_windows_wait_for_a_click() {
+        let mut desk = Pointing::new(vec![
+            window(1, "Editor", rect(0, 0, 500, 800)),
+            window(2, "Back", rect(500, 0, 500, 800)),
+            window(3, "Front", rect(530, 30, 440, 740)),
+            window(4, "Side", rect(-200, 0, 150, 800)),
+        ]);
+        desk.screens = vec![
+            screen("A", "Left", rect(0, 0, 1000, 800), true),
+            screen("B", "Right", rect(-1000, 0, 1000, 800), false),
+        ];
+        desk.windows[3].frame = rect(-100, 0, 300, 800);
+        desk.windows[0].frame = rect(200, 0, 300, 800);
+        desk.refresh();
+        desk.point((300, 100));
+        desk.point((510, 10));
+        assert_eq!(desk.wait(WAIT), None);
+        desk.point((600, 100));
+        assert_eq!(desk.wait(WAIT), None);
+        desk.point((300, 100));
+        desk.point((-50, 100));
+        assert_eq!(desk.wait(WAIT), None);
+        assert_eq!(desk.focused, Some(1));
     }
 }

@@ -514,6 +514,10 @@ impl Desktop for Win32Desktop {
         Ok(())
     }
 
+    fn focus_follows_pointer(&self) -> bool {
+        true
+    }
+
     fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
         unsafe { SetCursorPos(x, y) }
             .map_err(|error| format!("Windows refused to move the pointer. {error}"))

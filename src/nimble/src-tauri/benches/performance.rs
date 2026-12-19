@@ -439,6 +439,43 @@ fn glide_frame(criterion: &mut Criterion) {
     group.finish();
 }
 
+/// Focus following the pointer reads cached frames on every pointer motion.
+fn pointer_hover(criterion: &mut Criterion) {
+    use nimble_lib::tiling::pointer::{Holds, Hover};
+    let tiles: Vec<Observed> = windows(1..=50)
+        .into_iter()
+        .enumerate()
+        .map(|(index, window)| Observed {
+            frame: Rect {
+                x: (index % 10) as i32 * 384,
+                y: (index / 10) as i32 * 432,
+                width: 384,
+                height: 432,
+            },
+            ..window
+        })
+        .collect();
+    let screens = [screen()];
+    let mut group = criterion.benchmark_group("pointer-hover");
+    group.bench_function("motion", |b| {
+        let mut hover = Hover::default();
+        hover.refresh(&screens, &tiles);
+        let now = Instant::now();
+        let spots = [(3700, 2000), (3300, 2000)];
+        let mut turn = 0;
+        b.iter(|| {
+            turn ^= 1;
+            hover.moved(black_box(spots[turn]), false, Some(1), now);
+            black_box(hover.due(Duration::from_millis(150), Holds::default(), Some(1), now))
+        });
+    });
+    group.bench_function("refresh-50", |b| {
+        let mut hover = Hover::default();
+        b.iter(|| hover.refresh(black_box(&screens), black_box(&tiles)));
+    });
+    group.finish();
+}
+
 fn bar_rows(criterion: &mut Criterion) {
     let names = ["Code", "Review", "Mail", "Chat", "Web", "Notes"];
     let mut group = criterion.benchmark_group("bar-rows");
@@ -652,6 +689,7 @@ criterion_group!(
     workspace_switch,
     drag_preview,
     glide_frame,
+    pointer_hover,
     bar_rows,
     preset_resolution,
     key_matching,

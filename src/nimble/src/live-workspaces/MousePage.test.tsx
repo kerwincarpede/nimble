@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
 import type { Platform } from "../runtime/types";
 import { mockCommands } from "../test/mockCommands";
@@ -35,8 +35,9 @@ function backend({ tiling = null, status = {}, problem = null }: { tiling?: Tili
   return { saves };
 }
 
-function page(platform: Platform = "macos", wayland = false) {
-  return render(<HostContext.Provider value={{ platform, wayland }}><WorkspacesPage /></HostContext.Provider>);
+function page(platform: Platform = "macos", wayland = false, compositor?: "sway" | "kde" | "hyprland") {
+  const host = { platform, wayland, compositor: compositor && { code: compositor, name: compositor, ready: true, reason: null } };
+  return render(<HostContext.Provider value={host}><WorkspacesPage /></HostContext.Provider>);
 }
 
 const menu = async () => within(await screen.findByRole("navigation", { name: "Workspaces page" }));
@@ -110,5 +111,50 @@ describe("Mouse and trackpad", () => {
     page();
     await openMouse(user);
     expect(screen.getByRole("radio", { name: "Always" })).toHaveAccessibleDescription("Fix the configuration first.");
+  });
+
+  it("turns on focus following the pointer, then saves the wait before focusing", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { pointer: { followsFocus: "window" } } });
+    page("windows");
+    await openMouse(user);
+    const pointer = within(screen.getByRole("region", { name: "Pointer" }));
+    const follows = pointer.getByRole("switch", { name: "Focus follows the pointer" });
+    expect(follows).not.toBeChecked();
+    expect(pointer.queryByRole("spinbutton", { name: "Wait before focusing" })).not.toBeInTheDocument();
+
+    await user.click(follows);
+    await waitFor(() => expect(saves).toEqual([{ pointer: { followsFocus: "window", focusFollows: true } }]));
+    const wait = await pointer.findByRole("spinbutton", { name: "Wait before focusing" });
+    expect(wait).toHaveValue(150);
+
+    await user.clear(wait);
+    await user.type(wait, "300");
+    await user.tab();
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1]).toEqual({ pointer: { followsFocus: "window", focusFollows: true, delay: 300 } });
+  });
+
+  it("on Wayland shows the desktop's own focus setting with a line to copy", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    backend();
+    page("linux", true, "sway");
+    await openMouse(user);
+    const pointer = within(screen.getByRole("region", { name: "Pointer" }));
+    expect(pointer.queryByRole("switch", { name: "Focus follows the pointer" })).not.toBeInTheDocument();
+    expect(pointer.getByText(/Your desktop decides which window the pointer focuses/)).toBeVisible();
+    expect(pointer.getByText("focus_follows_mouse yes")).toBeVisible();
+    await user.click(pointer.getByRole("button", { name: "Copy the desktop’s focus setting" }));
+    expect(writeText).toHaveBeenCalledWith("focus_follows_mouse yes");
+  });
+
+  it("on GNOME shows the focus mode to set", async () => {
+    const user = userEvent.setup();
+    backend();
+    page("linux", true);
+    await openMouse(user);
+    expect(screen.getByText("gsettings set org.gnome.desktop.wm.preferences focus-mode 'sloppy'")).toBeVisible();
   });
 });

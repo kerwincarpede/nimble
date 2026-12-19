@@ -230,3 +230,6 @@
   .wp-flash { animation: none; box-shadow: 0 0 0 1px var(--accent); }
   .nv { transition: none; }
 }
+
+.wp-copy-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wp-copy-line code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }

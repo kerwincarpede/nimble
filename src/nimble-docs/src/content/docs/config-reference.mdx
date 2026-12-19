@@ -299,11 +299,15 @@ duration = 220
 ```toml
 [tiling.pointer]
 followsFocus = "off"
+focusFollows = false
+delay = 150
 ```
 
 | Key | Values | Starts as |
 | --- | --- | --- |
 | `followsFocus` | When the pointer follows a focus change it didn't cause: `"off"`, `"display"` when focus lands on another display, or `"window"` after every one. It's **Move the pointer with focus** on [**Mouse and trackpad**](/nimble/mouse-and-trackpad/). | `"off"` |
+| `focusFollows` | Whether the window the pointer moves into takes focus, on macOS, Windows and Linux with X11. It's **Focus follows the pointer**. | `false` |
+| `delay` | How long the pointer stays in a window before it takes focus, from 0 to 1000 milliseconds. It's **Wait before focusing**. | `150` |
 
 ### One display
 

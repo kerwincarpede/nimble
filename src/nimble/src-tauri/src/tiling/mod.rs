@@ -2328,6 +2328,11 @@ pub trait Desktop: Send {
     fn move_pointer(&self, _: (i32, i32)) -> Result<(), String> {
         Err(pointer::STUCK.into())
     }
+    /// Whether Nimble moves focus with the pointer here. Wayland desktops
+    /// decide that themselves.
+    fn focus_follows_pointer(&self) -> bool {
+        false
+    }
     fn reports_release(&self) -> bool {
         false
     }
@@ -2534,6 +2539,7 @@ pub struct Tiler {
     returning: Option<Returning>,
     tick_focus: Option<Option<WindowId>>,
     pointer: pointer::Follow,
+    hover: pointer::Hover,
 }
 
 #[derive(Clone, Copy)]
@@ -2568,6 +2574,7 @@ impl Tiler {
             returning: None,
             tick_focus: None,
             pointer: pointer::Follow::default(),
+            hover: pointer::Hover::default(),
         }
     }
 
@@ -3154,7 +3161,48 @@ impl Tiler {
             eprintln!("Nimble could not move the pointer. {error}");
             return None;
         }
+        self.hover.settle(Some(target));
         Some(target)
+    }
+
+    pub(crate) fn hovers(&self) -> bool {
+        self.desktop.focus_follows_pointer()
+    }
+
+    pub(crate) fn refresh_hover(&mut self, screens: &[Screen]) {
+        self.hover.refresh(screens, &self.observed);
+    }
+
+    /// Reads the pointer once and focuses the window it crossed into once it
+    /// has stayed there for the wait.
+    pub(crate) fn hover(
+        &mut self,
+        config: &pointer::PointerConfig,
+        holds: pointer::Holds,
+        now: std::time::Instant,
+    ) -> Option<WindowId> {
+        let focused = self.engine.focus;
+        if let Some(at) = self.desktop.pointer() {
+            self.hover.moved(at, false, focused, now);
+        }
+        if !self.hover.waiting() {
+            return None;
+        }
+        let holds = pointer::Holds {
+            button: holds.button || self.desktop.button_down(),
+            ..holds
+        };
+        let id = self.hover.due(config.wait(), holds, focused, now)?;
+        self.pointer.pointer_caused(now);
+        if let Err(error) = self.desktop.focus(id) {
+            eprintln!("Nimble could not focus the window under the pointer. {error}");
+            return None;
+        }
+        Some(id)
+    }
+
+    pub(crate) fn key_pressed(&mut self) {
+        self.hover.key_pressed(std::time::Instant::now());
     }
 
     pub(crate) fn pointer_caused(&mut self) {

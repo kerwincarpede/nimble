@@ -80,6 +80,7 @@ pub enum Action {
     Column(Column),
     Snap(Snap),
     ShowKeys,
+    TogglePointerFocus(Option<bool>),
 }
 
 pub const WINDOW_VERBS: [&str; 10] = [
@@ -128,6 +129,7 @@ impl Action {
             "toggle-display-awake" => ToggleDisplayAwake,
             "toggle-nimble" => ToggleNimble,
             "show-keys" => ShowKeys,
+            "toggle-pointer-focus" => TogglePointerFocus(None),
             "layout tiles" => SetLayout(Mode::Tiles),
             "layout accordion" => SetLayout(Mode::Accordion),
             "layout scrolling" => SetLayout(Mode::Scrolling),
@@ -141,6 +143,13 @@ impl Action {
                     "send-to-display" => return Toward::parse(dir).map(SendToDisplay),
                     "column" => return self::Column::parse(dir).map(Column),
                     "snap" => return self::Snap::parse(dir).map(Snap),
+                    "toggle-pointer-focus" => {
+                        return match dir {
+                            "on" => Some(TogglePointerFocus(Some(true))),
+                            "off" => Some(TogglePointerFocus(Some(false))),
+                            _ => None,
+                        };
+                    }
                     _ => {}
                 }
                 let dir = match dir {

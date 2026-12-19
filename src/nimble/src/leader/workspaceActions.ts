@@ -52,7 +52,7 @@ export function workspaceActions({ named, actions, run, platform }: { named: boo
     ]) },
     { name: "Snap", icon: "capture", rows: windowOptions(WINDOW_COMMANDS.filter((command) => command.startsWith("snap "))) },
     ...(platform === "windows" ? [] : [{ name: "Bar panels", icon: "display" as const, rows: windowOptions(PANEL_COMMANDS) }]),
-    { name: "Nimble", icon: "gear", rows: windowOptions(["toggle-nimble", "show-keys", "service", "bar-focus", "toggle-display-awake"]) },
+    { name: "Nimble", icon: "gear", rows: windowOptions(["toggle-nimble", "show-keys", "service", "bar-focus", "toggle-display-awake", "toggle-pointer-focus", "toggle-pointer-focus on", "toggle-pointer-focus off"]) },
     ...(actions || run ? [{ name: "Open or run", icon: "app" as const, rows: [...(actions ? (["app", "folder", "url", "cmd", "menu"] as const).map(kindOption) : []), ...(run ? [RUN] : [])] }] : []),
     ...(actions ? [{ name: "Benches", icon: "bench" as const, rows: (["launch", "switch", "rearrange", "back", "reapply"] as const).map(kindOption) }] : []),
   ];

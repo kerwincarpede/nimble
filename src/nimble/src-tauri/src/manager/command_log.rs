@@ -48,6 +48,7 @@ pub(super) enum Verb {
     Column,
     Snap,
     ShowKeys,
+    TogglePointerFocus,
     WorkspaceSwitch,
     WorkspaceNext,
     WorkspacePrevious,
@@ -95,6 +96,7 @@ impl From<Action> for Verb {
             Action::Column(_) => Self::Column,
             Action::Snap(_) => Self::Snap,
             Action::ShowKeys => Self::ShowKeys,
+            Action::TogglePointerFocus(_) => Self::TogglePointerFocus,
         }
     }
 }
