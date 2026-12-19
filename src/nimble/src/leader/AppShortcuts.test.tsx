@@ -111,6 +111,22 @@ describe("AppShortcuts", () => {
     expect(keys("Main")).toEqual({ f: "Files" });
   });
 
+  it("listens in another cell pressed while a taken-key warning shows", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("main", "Main", [appItem("w", FILES, "linux")]), leader("hyper", "Hyper Key", [appItem("b", FIREFOX, "linux")], "hyper")]);
+    await user.click(await screen.findByRole("button", { name: /^Firefox, Main:/ }));
+    await user.keyboard("w");
+    expect(message()).toBe("W already opens Files in Main. Press W again to replace it.");
+    // Leaving the warned cell can move the grid, so the button may come up elsewhere: the press alone must start listening.
+    await user.pointer({ keys: "[MouseLeft>]", target: cell("Terminal", "Hyper Key") });
+    expect(cell("Terminal", "Hyper Key")).toHaveAccessibleName(/^Terminal, Hyper Key\. Listening\./);
+    expect(cell("Terminal", "Hyper Key")).toHaveFocus();
+    await user.pointer({ keys: "[/MouseLeft]", target: screen.getByRole("status") });
+    await user.keyboard("b");
+    expect(message()).toBe("B already opens Firefox in Hyper Key. Press B again to replace it.");
+    expect(keys("Main")).toEqual({ w: "Files" });
+  });
+
   it("moves an app's own key instead of adding a second one", async () => {
     const user = userEvent.setup();
     const { keys } = show([leader("main", "Main", [namedItem(appItem("t", TERMINAL, "linux"), "Shell", false)])]);

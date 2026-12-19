@@ -96,6 +96,11 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
     setPending(null);
     setProblem(null);
   };
+  const listen = (cell: Cell) => {
+    setPending(null);
+    setProblem(null);
+    setRecording(cell);
+  };
   const commit = (next: Leader[], text: ReactNode) => {
     setSaid({ text, before: leaders });
     onLeaders(next);
@@ -187,11 +192,13 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
         <span className="as-cell">
           <button type="button" className={`as-key${key ? " set" : ""}${warned ? " warn" : ""}`}
             aria-label={listening ? `${where}. Listening. Press a key, Esc to stop, Backspace to clear.` : `${where}: ${key ? keySpoken(key, platform) : "no key"}. Click, then press a key.`}
-            onClick={() => {
-              setPending(null);
-              setProblem(null);
-              setRecording(cell);
-            }} onKeyDown={record(cell)} onBlur={() => {
+            onMouseDown={(event) => {
+              // Listen from the press, not the release: leaving the previous cell clears its warning,
+              // which can move this cell before the button comes up, so the click never lands.
+              if (event.button !== 0) return;
+              event.currentTarget.focus();
+              listen(cell);
+            }} onClick={() => listen(cell)} onKeyDown={record(cell)} onBlur={() => {
               if (same(recording, cell)) stop();
             }}>
             {warned && pending ? <><kbd className="kc xs signal">{keyCap(pending.key, platform)}</kbd><small>{labelOf(warned)}</small></>
