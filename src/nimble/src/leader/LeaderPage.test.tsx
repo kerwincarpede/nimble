@@ -1060,3 +1060,35 @@ it.each<Host["platform"]>(["windows", "linux"])("offers Opens on for an app cut 
   await screen.findAllByText("Terminal");
   expect(within(inspector()).queryByRole("combobox", { name: "Opens on" })).not.toBeInTheDocument();
 });
+
+describe("App shortcuts", () => {
+  const columns = (dialog: HTMLElement) => within(dialog).getAllByRole("columnheader").map((header) => header.firstElementChild?.textContent ?? header.textContent);
+  const hyperStatus: LeaderStatus = { ...status, hyper: { supported: true, enabled: true, active: true, error: null } };
+
+  it("opens from beside Quick assign with a column per leader", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "App shortcuts" }));
+    expect(columns(screen.getByRole("dialog", { name: "App shortcuts" }))).toEqual(["App", "Main", "Code"]);
+  });
+
+  it("creates a Main leader first when there is none", async () => {
+    const user = userEvent.setup();
+    const { latest } = show({ config: { leaders: [] } });
+    await user.click(screen.getByRole("button", { name: "App shortcuts" }));
+    expect(latest().map(({ name }) => name)).toEqual(["Main"]);
+    expect(columns(screen.getByRole("dialog", { name: "App shortcuts" }))).toEqual(["App", "Main"]);
+  });
+
+  it("shows the Hyper Key column only when this computer supports Hyper and it is set up", async () => {
+    const user = userEvent.setup();
+    const host: Host = { platform: "macos", wayland: false };
+    show({ host, leaderStatus: hyperStatus });
+    await user.click(screen.getByRole("button", { name: "App shortcuts" }));
+    expect(columns(screen.getByRole("dialog", { name: "App shortcuts" }))).toEqual(["App", "Hyper Key", "Main", "Code"]);
+    cleanup();
+    show({ host, leaderStatus: { ...status, hyper: { supported: true, enabled: false, active: false, error: null } } });
+    await user.click(screen.getByRole("button", { name: "App shortcuts" }));
+    expect(columns(screen.getByRole("dialog", { name: "App shortcuts" }))).toEqual(["App", "Main", "Code"]);
+  });
+});
