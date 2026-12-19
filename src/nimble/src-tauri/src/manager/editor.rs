@@ -1059,14 +1059,16 @@ fn snapshot(app: &AppHandle, runtime: &RuntimeState) -> Result<Value, String> {
         .flatten()
         .filter_map(|bench| bench["name"].as_str().map(str::to_owned))
         .collect();
+    let seeded = migration(data).seeded.contains(&folder_key(&store));
+    let (upgraded, upgrade_error) = seed_notice(&store, seed_error, pending, seeded);
     Ok(json!({
         "folder": snapshot.folder,
         "revision": snapshot.revision,
         "problem": store.problem_with(&EDITED).map_err(|error| error.to_string())?,
         "notice": workspace_edit_notice(),
-        "upgraded": pending || migration(data).seeded.contains(&folder_key(&store)),
+        "upgraded": upgraded,
         "benches": benches,
-        "upgradeError": seed_notice(&store, seed_error, pending),
+        "upgradeError": upgrade_error,
         "workspaces": config.named.iter().map(|desk| describe(desk, &config.named, values, overrides)).collect::<Vec<_>>(),
         "overlay": config.overlay,
         "tiling": values.get("tiling"),
@@ -1075,8 +1077,19 @@ fn snapshot(app: &AppHandle, runtime: &RuntimeState) -> Result<Value, String> {
     }))
 }
 
-fn seed_notice(store: &ConfigStore, seed_error: Option<String>, pending: bool) -> Option<String> {
-    seed_error.filter(|_| pending && held_upgrade(store.folder()).is_none())
+/// Whether the page may say the earlier built-in Workspaces were saved, and why
+/// saving them failed. While an upgrade is held, the editor's `problem` is the
+/// one notice: nothing was saved, so neither claim applies.
+fn seed_notice(
+    store: &ConfigStore,
+    seed_error: Option<String>,
+    pending: bool,
+    seeded: bool,
+) -> (bool, Option<String>) {
+    if held_upgrade(store.folder()).is_some() {
+        return (false, None);
+    }
+    (pending || seeded, seed_error.filter(|_| pending))
 }
 
 fn leader_keys(leader: Option<&Value>) -> Vec<Value> {
@@ -2390,10 +2403,21 @@ display = \"built-in\"
         let root = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(root.path());
         let failed = Some("tiling.toml has a mistake.".to_owned());
-        assert_eq!(seed_notice(&store, failed.clone(), true), failed);
-        assert_eq!(seed_notice(&store, failed.clone(), false), None);
+        assert_eq!(
+            seed_notice(&store, failed.clone(), true, false),
+            (true, failed.clone())
+        );
+        assert_eq!(
+            seed_notice(&store, failed.clone(), false, true),
+            (true, None)
+        );
+        assert_eq!(seed_notice(&store, None, false, false), (false, None));
         crate::runtime::config::hold_upgrade(root.path(), Some("Paused.".into()));
-        assert_eq!(seed_notice(&store, failed, true), None);
+        assert_eq!(
+            seed_notice(&store, failed.clone(), true, false),
+            (false, None)
+        );
+        assert_eq!(seed_notice(&store, failed, false, true), (false, None));
         crate::runtime::config::hold_upgrade(root.path(), None);
     }
 

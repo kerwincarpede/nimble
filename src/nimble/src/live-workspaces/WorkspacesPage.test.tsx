@@ -468,6 +468,17 @@ describe("Workspaces", () => {
     expect(screen.getByText(/previous built-in Workspaces/)).toBeVisible();
   });
 
+  it("shows only the paused-saving notice while an upgrade is held", async () => {
+    const reason = "Nimble couldn't upgrade your configuration to the current format, so it saves nothing until it can. tiling.toml has a mistake on line 2, column 1: expected a table.";
+    backend([first], { upgraded: false, upgradeError: null, problem: reason });
+    render(<WorkspacesPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("saves nothing until it can");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(document.querySelectorAll(".notice")).toHaveLength(1);
+    expect(screen.queryByText(/previous built-in Workspaces/)).toBeNull();
+  });
+
   it("remembers that the upgrade notice was dismissed", async () => {
     const user = userEvent.setup();
     backend([first], { upgraded: true });
