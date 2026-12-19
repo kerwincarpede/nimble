@@ -83,6 +83,8 @@ pub struct ConfigSnapshot {
     pub recovered_from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bench_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upgrade_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +96,7 @@ pub enum ConfigError {
     BenchFileConflict,
     NewerVersion(u32),
     Broken(String),
+    NotUpgraded(String),
 }
 
 impl std::fmt::Display for ConfigError {
@@ -118,6 +121,7 @@ impl std::fmt::Display for ConfigError {
                 f,
                 "{problem} Fix it in your editor; Nimble saves nothing to it until then."
             ),
+            Self::NotUpgraded(reason) => f.write_str(reason),
         }
     }
 }
@@ -931,6 +935,26 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 static LAST_WRITTEN: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
 
+static HELD_UPGRADES: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+
+const NOT_UPGRADED: &str = "Nimble hasn't upgraded this configuration to the current format yet, so it saves nothing to it.";
+
+pub(crate) fn hold_upgrade(folder: &Path, reason: Option<String>) {
+    let mut held = HELD_UPGRADES.lock().unwrap_or_else(|p| p.into_inner());
+    match reason {
+        Some(reason) => held.insert(folder.to_path_buf(), reason),
+        None => held.remove(folder),
+    };
+}
+
+pub(crate) fn held_upgrade(folder: &Path) -> Option<String> {
+    HELD_UPGRADES
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(folder)
+        .cloned()
+}
+
 fn write_guard() -> MutexGuard<'static, ()> {
     WRITE_LOCK.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -1146,7 +1170,10 @@ impl ConfigStore {
         let _guard = write_guard();
         self.check_workspace_edit()?;
         if self.uses_includes() {
-            return self.include_snapshot(true);
+            return self.include_snapshot(true).map(|snapshot| ConfigSnapshot {
+                upgrade_error: held_upgrade(&self.folder),
+                ..snapshot
+            });
         }
         let revision = self.current_revision()?;
         let mut document = ConfigDocument::default();
@@ -1165,10 +1192,14 @@ impl ConfigStore {
             bench_error: benches
                 .is_none()
                 .then(|| ConfigError::BenchFileConflict.to_string()),
+            upgrade_error: held_upgrade(&self.folder),
         })
     }
 
     pub(crate) fn problem_with(&self, namespaces: &[&str]) -> Result<Option<String>, ConfigError> {
+        if let Some(reason) = held_upgrade(&self.folder) {
+            return Ok(Some(reason));
+        }
         let _guard = write_guard();
         self.check_workspace_edit()?;
         if self.uses_includes() {
@@ -1251,31 +1282,39 @@ impl ConfigStore {
         check_namespace(namespace)?;
         let _guard = write_guard();
         self.check_workspace_edit()?;
+        self.check_upgraded()?;
+        self.include_edit(
+            None,
+            &[],
+            self.local.as_deref(),
+            |namespaces| {
+                let mut value = namespaces.remove(namespace);
+                change(&mut value);
+                if let Some(value) = value {
+                    namespaces.insert(namespace.to_owned(), value);
+                }
+                Ok(())
+            },
+            || Ok(None),
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn upgraded(self) -> Self {
+        self.upgrade_configuration()
+            .expect("the test configuration upgrades");
+        self
+    }
+
+    pub(crate) fn check_upgraded(&self) -> Result<(), ConfigError> {
+        if let Some(reason) = held_upgrade(&self.folder) {
+            return Err(ConfigError::NotUpgraded(reason));
+        }
         if self.uses_includes() {
-            return self.include_edit(
-                None,
-                &[],
-                self.local.as_deref(),
-                |namespaces| {
-                    let mut value = namespaces.remove(namespace);
-                    change(&mut value);
-                    if let Some(value) = value {
-                        namespaces.insert(namespace.to_owned(), value);
-                    }
-                    Ok(())
-                },
-                || Ok(None),
-            );
+            Ok(())
+        } else {
+            Err(ConfigError::NotUpgraded(NOT_UPGRADED.into()))
         }
-        let file = self.namespace_file(namespace)?;
-        let mut namespaces = self.writable(file)?;
-        let mut value = namespaces.remove(namespace);
-        change(&mut value);
-        if let Some(value) = value {
-            namespaces.insert(namespace.to_owned(), value);
-        }
-        self.write_file(file, &namespaces)?;
-        self.current_revision()
     }
 
     fn writable(&self, name: &str) -> Result<BTreeMap<String, Value>, ConfigError> {
@@ -1288,79 +1327,23 @@ impl ConfigStore {
         })
     }
 
-    fn write_file(
-        &self,
-        name: &str,
-        namespaces: &BTreeMap<String, Value>,
-    ) -> Result<String, ConfigError> {
-        self.writable(name)?;
-        let existing = self.read(name)?;
-        let text = render(
-            name,
-            &self.schema(name),
-            existing
-                .as_deref()
-                .and_then(|b| std::str::from_utf8(b).ok()),
-            namespaces,
-        )?;
-        let bytes = text.into_bytes();
-        let written = revision(Some(bytes.as_slice()));
-        LAST_WRITTEN
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(self.file(name), written.clone());
-        write_atomic(&self.file(name), &bytes)?;
-        write_atomic(&self.last_good(name), &bytes)?;
-        Ok(written)
-    }
-
     pub fn save(&self, document: &ConfigDocument, based_on: &str) -> Result<String, ConfigError> {
         for name in document.namespaces.keys() {
             check_namespace(name)?;
         }
         let _guard = write_guard();
         self.check_workspace_edit()?;
-        if self.uses_includes() {
-            return self.include_edit(
-                Some(based_on),
-                &[],
-                self.local.as_deref(),
-                |namespaces| {
-                    *namespaces = document.namespaces.clone();
-                    Ok(())
-                },
-                || Ok(None),
-            );
-        }
-        let on_disk = self.current_revision()?;
-        for (name, _) in FILES {
-            if revision_part(&on_disk, name) != revision_part(based_on, name) {
-                return Err(ConfigError::Conflict { on_disk });
-            }
-        }
-        let benches = match document.namespaces.contains_key("workspace") {
-            true => Some(self.bench_file()?),
-            false => self.benches_if_unambiguous()?,
-        };
-        let active = Self::active_files(benches);
-        for (name, _) in active.clone() {
-            self.writable(name)?;
-        }
-        let mut combined = on_disk;
-        for (name, held) in active {
-            let namespaces: BTreeMap<String, Value> = document
-                .namespaces
-                .iter()
-                .filter(|(n, _)| held.contains(&n.as_str()))
-                .map(|(n, v)| (n.clone(), v.clone()))
-                .collect();
-            if namespaces.is_empty() && !self.file(name).exists() {
-                continue;
-            }
-            let written = self.write_file(name, &namespaces)?;
-            combined = with_revision_part(&combined, name, &written);
-        }
-        Ok(combined)
+        self.check_upgraded()?;
+        self.include_edit(
+            Some(based_on),
+            &[],
+            self.local.as_deref(),
+            |namespaces| {
+                *namespaces = document.namespaces.clone();
+                Ok(())
+            },
+            || Ok(None),
+        )
     }
 
     pub fn save_namespace(
@@ -1399,65 +1382,30 @@ impl ConfigStore {
         check_namespace(name)?;
         let _guard = write_guard();
         self.check_workspace_edit()?;
-        if self.uses_includes() {
-            let file = file_of(name).ok_or_else(|| ConfigError::UnknownNamespace(name.into()))?;
-            let related = [file]
-                .into_iter()
-                .chain(extra.iter().copied())
-                .collect::<Vec<_>>();
-            return self.include_edit(
-                Some(based_on),
-                &related,
-                self.local.as_deref(),
-                |namespaces| {
-                    let old = namespaces.remove(name);
-                    let shortcuts = (name == "tiling")
-                        .then(|| old.as_ref().and_then(|old| old.get("shortcuts")).cloned())
-                        .flatten();
-                    let value = update(old)?;
-                    if name == "tiling" && shortcuts.as_ref() != value.get("shortcuts") {
-                        validate_shortcut_edit(&value, shortcuts.as_ref())?;
-                    }
-                    namespaces.insert(name.into(), value);
-                    Ok(())
-                },
-                || Ok(None),
-            );
-        }
-        let file = self.namespace_file(name)?;
-        let related = if bench_file(file) {
-            &[BENCHES, LEGACY_BENCHES][..]
-        } else {
-            std::slice::from_ref(&file)
-        };
-        let mut current = based_on.to_owned();
-        for name in related.iter().chain(extra) {
-            current = with_revision_part(&current, name, &self.file_revision(name)?);
-        }
-        if related
-            .iter()
-            .chain(extra)
-            .any(|name| revision_part(&current, name) != revision_part(based_on, name))
-        {
-            return Err(ConfigError::Conflict { on_disk: current });
-        }
-        let mut namespaces = self.writable(file)?;
-        let existing = namespaces.remove(name);
-        let old_shortcuts = if name == "tiling" {
-            existing
-                .as_ref()
-                .and_then(|value| value.get("shortcuts"))
-                .cloned()
-        } else {
-            None
-        };
-        let value = update(existing)?;
-        if name == "tiling" && old_shortcuts.as_ref() != value.get("shortcuts") {
-            validate_shortcut_edit(&value, old_shortcuts.as_ref())?;
-        }
-        namespaces.insert(name.into(), value);
-        let written = self.write_file(file, &namespaces)?;
-        Ok(with_revision_part(&current, file, &written))
+        self.check_upgraded()?;
+        let file = file_of(name).ok_or_else(|| ConfigError::UnknownNamespace(name.into()))?;
+        let related = [file]
+            .into_iter()
+            .chain(extra.iter().copied())
+            .collect::<Vec<_>>();
+        self.include_edit(
+            Some(based_on),
+            &related,
+            self.local.as_deref(),
+            |namespaces| {
+                let old = namespaces.remove(name);
+                let shortcuts = (name == "tiling")
+                    .then(|| old.as_ref().and_then(|old| old.get("shortcuts")).cloned())
+                    .flatten();
+                let value = update(old)?;
+                if name == "tiling" && shortcuts.as_ref() != value.get("shortcuts") {
+                    validate_shortcut_edit(&value, shortcuts.as_ref())?;
+                }
+                namespaces.insert(name.into(), value);
+                Ok(())
+            },
+            || Ok(None),
+        )
     }
 
     fn files(&self) -> Result<BTreeMap<&'static str, Vec<u8>>, ConfigError> {
@@ -1495,6 +1443,7 @@ impl ConfigStore {
     }
 
     pub fn import(&self, path: &Path, based_on: &str) -> Result<String, ConfigError> {
+        self.check_upgraded()?;
         if let Some(revision) = self.bundled_import(path, based_on)? {
             return Ok(revision);
         }
@@ -1514,6 +1463,7 @@ impl ConfigStore {
     }
 
     pub fn import_folder(&self, folder: &Path, based_on: &str) -> Result<String, ConfigError> {
+        self.check_upgraded()?;
         if let Some(revision) = self.import_included_folder(folder, based_on)? {
             return Ok(revision);
         }
@@ -1537,134 +1487,7 @@ impl ConfigStore {
         for (name, bytes) in files {
             parse(name, bytes)?;
         }
-        if self.uses_includes() {
-            return self.replace_with_legacy_bundle(files, based_on);
-        }
-        let _guard = write_guard();
-        self.check_workspace_edit()?;
-        let on_disk = self.current_revision()?;
-        for (name, _) in FILES {
-            if revision_part(&on_disk, name) != revision_part(based_on, name) {
-                return Err(ConfigError::Conflict { on_disk });
-            }
-        }
-        let previous_bench = self.bench_file()?;
-        let incoming_bench = [BENCHES, LEGACY_BENCHES]
-            .into_iter()
-            .find(|name| files.contains_key(name));
-        let replace_bench = incoming_bench.is_some_and(|name| name != previous_bench)
-            && self.present(previous_bench)?;
-        if replace_bench && self.is_link(previous_bench) {
-            return Err(ConfigError::Invalid(format!(
-                "Import would replace the linked {}. Use a folder with the same Bench filename.",
-                file_name(previous_bench)
-            )));
-        }
-        for (name, _) in FILES {
-            if self.is_link(name) {
-                resolve_link(&self.file(name))?;
-            }
-        }
-        let mut combined = on_disk;
-        for (name, _) in FILES {
-            if replace_bench && *name == previous_bench {
-                continue;
-            }
-            let file = self.file(name);
-            match files.get(name) {
-                Some(bytes) => {
-                    let written = revision(Some(bytes.as_slice()));
-                    let switching_name = replace_bench && Some(*name) == incoming_bench;
-                    if switching_name {
-                        write_atomic(&self.last_good(name), bytes)?;
-                    }
-                    write_atomic(&file, bytes)?;
-                    if switching_name {
-                        if let Err(error) = fs::remove_file(self.file(previous_bench)) {
-                            let _ = fs::remove_file(&file);
-                            return Err(io(error));
-                        }
-                        note_seen(&self.file(previous_bench), "none");
-                        combined = with_revision_part(&combined, previous_bench, "none");
-                    } else {
-                        write_atomic(&self.last_good(name), bytes)?;
-                    }
-                    note_seen(&file, &written);
-                    combined = with_revision_part(&combined, name, &written);
-                }
-                None => {
-                    if self.is_link(name) {
-                        let bytes = new_file(&self.schema(name)).into_bytes();
-                        let written = revision(Some(bytes.as_slice()));
-                        LAST_WRITTEN
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .insert(file.clone(), written.clone());
-                        write_atomic(&file, &bytes)?;
-                        combined = with_revision_part(&combined, name, &written);
-                    } else {
-                        if file.exists() {
-                            fs::remove_file(&file).map_err(io)?;
-                        }
-                        combined = with_revision_part(&combined, name, "none");
-                    }
-                }
-            }
-        }
-        Ok(combined)
-    }
-
-    pub fn read_text(&self, name: &str) -> Result<(String, String), ConfigError> {
-        check_file(name)?;
-        let _guard = write_guard();
-        self.check_workspace_edit()?;
-        match self.read(name)? {
-            Some(bytes) => {
-                let rev = revision(Some(bytes.as_slice()));
-                let text =
-                    String::from_utf8(bytes).map_err(|e| ConfigError::Invalid(e.to_string()))?;
-                Ok((text, rev))
-            }
-            None => Ok((new_file(&self.schema(name)), revision(None))),
-        }
-    }
-
-    pub fn save_text(
-        &self,
-        name: &str,
-        text: &str,
-        based_on: &str,
-    ) -> Result<Result<String, Vec<TextError>>, ConfigError> {
-        check_file(name)?;
-        let errors = check_text(name, text);
-        if !errors.is_empty() {
-            return Ok(Err(errors));
-        }
-        let _guard = write_guard();
-        self.check_workspace_edit()?;
-        let on_disk = self.file_revision(name)?;
-        if on_disk != based_on {
-            return Err(ConfigError::Conflict { on_disk });
-        }
-        if bench_file(name) {
-            let other = if name == BENCHES {
-                LEGACY_BENCHES
-            } else {
-                BENCHES
-            };
-            if self.present(other)? {
-                return Err(ConfigError::BenchFileConflict);
-            }
-        }
-        let bytes = text.as_bytes();
-        let written = revision(Some(bytes));
-        LAST_WRITTEN
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(self.file(name), written);
-        write_atomic(&self.file(name), bytes)?;
-        write_atomic(&self.last_good(name), bytes)?;
-        Ok(Ok(self.current_revision()?))
+        self.replace_with_legacy_bundle(files, based_on)
     }
 
     pub fn is_link(&self, name: &str) -> bool {
@@ -1943,102 +1766,59 @@ impl ConfigStore {
         based_on: &str,
         related: &[&str],
         data: &Path,
-        rename: Option<(&str, &str)>,
         edit: impl FnOnce(&mut BTreeMap<String, Value>) -> Result<(), ConfigError>,
         prepare: impl FnOnce() -> Result<Option<Vec<u8>>, ConfigError>,
     ) -> Result<String, ConfigError> {
         let _guard = write_guard();
         self.check_workspace_edit()?;
-        if self.uses_includes() {
-            let files = related
-                .iter()
-                .filter_map(|namespace| file_of(namespace))
-                .collect::<Vec<_>>();
-            return self.include_edit(Some(based_on), &files, Some(data), edit, prepare);
-        }
-        let on_disk = self.current_revision()?;
-        let files: Vec<_> = related
+        self.check_upgraded()?;
+        let files = related
             .iter()
-            .map(|name| self.namespace_file(name))
-            .collect::<Result<_, _>>()?;
-        let stale = |name| revision_part(&on_disk, name) != revision_part(based_on, name);
-        if files.iter().any(|name| stale(name))
-            || (files.iter().any(|name| bench_file(name))
-                && [BENCHES, LEGACY_BENCHES].into_iter().any(stale))
-        {
-            return Err(ConfigError::Conflict { on_disk });
-        }
-        let mut before = BTreeMap::new();
-        for name in &files {
-            before.extend(self.writable(name)?);
-        }
-        let mut after = before.clone();
-        edit(&mut after)?;
-        let mut writes = Vec::new();
-        for &name in &files {
-            let namespaces = held(name);
-            if namespaces
-                .iter()
-                .all(|key| before.get(*key) == after.get(*key))
-            {
-                continue;
-            }
-            let old = self.read(name)?;
-            let mut existing = old
-                .clone()
-                .map(String::from_utf8)
-                .transpose()
-                .map_err(|error| ConfigError::Invalid(error.to_string()))?;
-            if name == "tiling" {
-                existing =
-                    existing.map(|text| align_workspace_tables(text, after.get("desks"), rename));
-            }
-            if let Some((old, new)) = rename
-                && old != new
-            {
-                if name == "settings" {
-                    existing = existing.map(|text| align_override_keys(text, old, new));
-                } else if bench_file(name) {
-                    existing = existing.map(|text| align_bench_layout_keys(text, old, new));
-                }
-            }
-            let text = render(name, &self.schema(name), existing.as_deref(), &after)?;
-            writes.push(WorkspaceWrite {
-                name: name.into(),
-                path: None,
-                before: old,
-                after: text.into_bytes(),
-            });
-            resolve_link(&self.file(name))?;
-        }
-        let journal = data.join(RECOVERY_JOURNAL);
-        if let Some(after) = prepare()? {
-            writes.push(WorkspaceWrite {
-                name: RECOVERY_JOURNAL.into(),
-                path: None,
-                before: read_optional(&journal)?,
-                after,
-            });
-        }
-        if writes.is_empty() {
+            .filter_map(|namespace| file_of(namespace))
+            .collect::<Vec<_>>();
+        self.include_edit(Some(based_on), &files, Some(data), edit, prepare)
+    }
+
+    pub(crate) fn seed_earlier_workspaces(
+        &self,
+        data: &Path,
+        edit: impl FnOnce(&mut BTreeMap<String, Value>) -> Result<(), ConfigError>,
+    ) -> Result<String, ConfigError> {
+        let _guard = write_guard();
+        self.check_workspace_edit()?;
+        let on_disk = self.current_revision()?;
+        if self.uses_includes() {
             return Ok(on_disk);
         }
-        for write in &writes {
-            let current = read_optional(&self.workspace_path(write, data)?)?;
-            if current != write.before {
-                return Err(ConfigError::Conflict {
-                    on_disk: revision(current.as_deref()),
-                });
-            }
-        }
-        let latest = self.current_revision()?;
-        let benches = files.iter().copied().find(|name| bench_file(name));
-        if files
+        let name = "tiling";
+        let before = self.writable(name)?;
+        let mut after = before.clone();
+        edit(&mut after)?;
+        if held(name)
             .iter()
-            .any(|name| revision_part(&latest, name) != revision_part(&on_disk, name))
-            || (benches.is_some() && Some(self.bench_file()?) != benches)
+            .all(|key| before.get(*key) == after.get(*key))
         {
-            return Err(ConfigError::Conflict { on_disk: latest });
+            return Ok(on_disk);
+        }
+        let old = self.read(name)?;
+        let existing = old
+            .clone()
+            .map(String::from_utf8)
+            .transpose()
+            .map_err(|error| ConfigError::Invalid(error.to_string()))?
+            .map(|text| align_workspace_tables(text, after.get("desks")));
+        let text = render(name, &self.schema(name), existing.as_deref(), &after)?;
+        resolve_link(&self.file(name))?;
+        let writes = vec![WorkspaceWrite {
+            name: name.into(),
+            path: None,
+            before: old,
+            after: text.into_bytes(),
+        }];
+        if self.current_revision()? != on_disk {
+            return Err(ConfigError::Conflict {
+                on_disk: self.current_revision()?,
+            });
         }
         self.check_writable(data, &writes)?;
         let intent = WorkspaceIntent {
@@ -2151,11 +1931,7 @@ fn write_durable(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
     Ok(())
 }
 
-fn align_workspace_tables(
-    text: String,
-    desks: Option<&Value>,
-    rename: Option<(&str, &str)>,
-) -> String {
+fn align_workspace_tables(text: String, desks: Option<&Value>) -> String {
     let Some(named) = desks.and_then(|desks| desks["named"].as_array()) else {
         return text;
     };
@@ -2170,12 +1946,7 @@ fn align_workspace_tables(
     let Some(item) = doc.get_mut(key).and_then(|desks| desks.get_mut("named")) else {
         return text;
     };
-    let old_name = |row: &Value| {
-        let name = row["name"].as_str().unwrap_or_default();
-        rename
-            .filter(|(_, new)| *new == name)
-            .map_or(name.to_owned(), |(old, _)| old.to_owned())
-    };
+    let old_name = |row: &Value| row["name"].as_str().unwrap_or_default().to_owned();
     if let Some(tables) = item.as_array_of_tables_mut() {
         let mut rows = BTreeMap::new();
         for table in tables.iter() {
@@ -2264,58 +2035,6 @@ fn last_table_position(table: &Table) -> Option<isize> {
     })
 }
 
-fn align_override_keys(text: String, old: &str, new: &str) -> String {
-    let Ok(mut doc) = text.parse::<DocumentMut>() else {
-        return text;
-    };
-    let spelling = if doc.contains_key("workspaceDisplays") {
-        "workspaceDisplays"
-    } else {
-        "deskDisplays"
-    };
-    if let Some(displays) = doc.get_mut(spelling).and_then(Item::as_table_like_mut) {
-        rename_table_key(displays, old, new);
-    }
-    doc.to_string()
-}
-
-fn align_bench_layout_keys(text: String, old: &str, new: &str) -> String {
-    let Ok(mut doc) = text.parse::<DocumentMut>() else {
-        return text;
-    };
-    let rename = |profile: &mut dyn toml_edit::TableLike| {
-        if let Some(layouts) = profile
-            .get_mut("workspaceLayouts")
-            .and_then(Item::as_table_like_mut)
-        {
-            rename_table_key(layouts, old, new);
-        }
-    };
-    match doc.get_mut("profiles") {
-        Some(Item::ArrayOfTables(profiles)) => {
-            profiles.iter_mut().for_each(|profile| rename(profile))
-        }
-        Some(Item::Value(toml_edit::Value::Array(profiles))) => profiles
-            .iter_mut()
-            .filter_map(toml_edit::Value::as_inline_table_mut)
-            .for_each(|profile| rename(profile)),
-        _ => {}
-    }
-    doc.to_string()
-}
-
-fn rename_table_key(table: &mut dyn toml_edit::TableLike, old: &str, new: &str) {
-    if let Some(key) = table.key(old) {
-        let renamed = toml_edit::Key::new(new)
-            .with_leaf_decor(key.leaf_decor().clone())
-            .with_dotted_decor(key.dotted_decor().clone());
-        if let Some(value) = table.remove(old) {
-            table.remove(new);
-            table.entry_format(&renamed).or_insert(value);
-        }
-    }
-}
-
 pub const LOCATION_FILE: &str = "config-location.json";
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -2347,6 +2066,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(dir.path());
         (dir, store)
+    }
+
+    fn write_text(store: &ConfigStore, name: &str, text: &str) -> String {
+        write_atomic(&store.file(name), text.as_bytes()).unwrap();
+        store.upgrade_configuration().unwrap();
+        store.current_revision().unwrap()
+    }
+
+    fn file_text(store: &ConfigStore, name: &str) -> String {
+        fs::read_to_string(store.file(name)).unwrap()
     }
 
     #[test]
@@ -2415,6 +2144,37 @@ mod tests {
         }
         WorkspaceIntent {
             folder: store.folder().to_path_buf(),
+            writes,
+        }
+    }
+
+    fn upgraded_rename_edit(store: &ConfigStore, local: &Path) -> WorkspaceIntent {
+        let legacy = rename_edit(store, local);
+        fs::write(
+            store.file("benches"),
+            "profiles = [{ id = 'dev', name = 'Dev', items = [], landingWorkspace = 'Code' }]\n",
+        )
+        .unwrap();
+        store.upgrade_configuration().unwrap();
+        let writes = legacy
+            .writes
+            .into_iter()
+            .map(|write| {
+                let path = store.workspace_path(&write, local).unwrap();
+                let before = fs::read(path).unwrap();
+                let after = String::from_utf8(before.clone())
+                    .unwrap()
+                    .replace("Code", "Review")
+                    .into_bytes();
+                WorkspaceWrite {
+                    before: Some(before),
+                    after,
+                    ..write
+                }
+            })
+            .collect();
+        WorkspaceIntent {
+            folder: legacy.folder,
             writes,
         }
     }
@@ -2596,8 +2356,8 @@ mod tests {
     fn a_read_only_file_refuses_a_workspace_edit_before_it_is_recorded() {
         let (dir, store) = store();
         let local = tempfile::tempdir().unwrap();
-        let intent = rename_edit(&store, local.path());
-        let Some(locked) = read_only_link(&store, "settings", local.path()) else {
+        let intent = upgraded_rename_edit(&store, local.path());
+        let Some(locked) = read_only_link(&store, "tiling", local.path()) else {
             return;
         };
         let store = ConfigStore::new(dir.path()).with_local(local.path());
@@ -2605,7 +2365,6 @@ mod tests {
             &store.current_revision().unwrap(),
             &["desks", "settings"],
             local.path(),
-            None,
             |values| {
                 values.insert(
                     "desks".into(),
@@ -2618,7 +2377,7 @@ mod tests {
         );
         unlock(&locked);
         let error = result.unwrap_err().to_string();
-        assert!(error.contains("settings.toml can't be written"), "{error}");
+        assert!(error.contains("tiling.toml can't be written"), "{error}");
         assert!(!store.has_workspace_edit());
         assert_eq!(holds(&store, local.path(), &intent), [Holds::Before; 4]);
     }
@@ -2636,6 +2395,7 @@ mod tests {
         let end = "\n# End of file\n";
         let original = format!("{start}{code}{notes}{end}");
         fs::write(store.file("tiling"), &original).unwrap();
+        store.upgrade_configuration().unwrap();
 
         let save = |named: Value| {
             store
@@ -2643,7 +2403,6 @@ mod tests {
                     &store.current_revision().unwrap(),
                     &["desks"],
                     local.path(),
-                    None,
                     |namespaces| {
                         namespaces.get_mut("desks").unwrap()["named"] = named;
                         Ok(())
@@ -2660,11 +2419,16 @@ mod tests {
             save(json!([code_row, mail_row, notes_row])),
             format!("{start}{code}{mail}{notes}{end}")
         );
+        let moved = save(json!([mail_row, code_row, notes_row]));
+        assert!(moved.contains(&format!("{mail}{code}{notes}")), "{moved}");
+        assert!(moved.contains("# Status bar\n[hooks]"), "{moved}");
         assert_eq!(
-            save(json!([mail_row, code_row, notes_row])),
-            format!("{start}{mail}{code}{notes}{end}")
+            store.peek_namespace("desks").unwrap().unwrap()["named"],
+            json!([mail_row, code_row, notes_row])
         );
-        assert_eq!(save(json!([code_row, notes_row])), original);
+        let removed = save(json!([code_row, notes_row]));
+        assert!(removed.contains(&format!("{code}{notes}")), "{removed}");
+        assert!(!removed.contains("Mail"), "{removed}");
     }
 
     #[test]
@@ -2672,13 +2436,12 @@ mod tests {
         let (dir, _) = store();
         let local = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(dir.path()).with_local(local.path());
-        let intent = rename_edit(&store, local.path());
+        let intent = upgraded_rename_edit(&store, local.path());
         let rename = |store: &ConfigStore| {
             store.edit_workspaces(
                 &store.current_revision().unwrap(),
                 &["desks"],
                 local.path(),
-                None,
                 |values| {
                     values.insert(
                         "desks".into(),
@@ -2710,44 +2473,48 @@ mod tests {
     }
 
     #[test]
-    fn v1_folder_and_zip_import_and_export_with_their_original_names_and_bytes() {
-        let fixture = legacy_fixture();
+    fn v1_exports_import_into_an_upgraded_folder_in_the_current_format() {
+        let fixture = legacy_fixture().join("v1");
         let (dir, store) = store();
-        let rev = store.import_folder(&fixture.join("v1"), "none").unwrap();
-        let via_folder = store.load().unwrap().document;
-        assert_eq!(
-            via_folder.namespaces["workspace"]["profiles"][0]["id"],
-            "bench-code"
+        let store = store.upgraded();
+        let before = store.current_revision().unwrap();
+        let refused = store.import_folder(&fixture, &before).unwrap_err();
+        assert!(refused.to_string().contains("leaders.toml"), "{refused}");
+        assert!(
+            store
+                .import(&legacy_fixture().join("v1.zip"), &before)
+                .is_err()
         );
-        assert_eq!(via_folder.namespaces["desks"]["named"][0]["name"], "Code");
-        assert_eq!(
-            via_folder.namespaces["leader"]["leaders"][0]["items"][0]["profileId"],
-            "bench-code"
-        );
+        assert_eq!(store.current_revision().unwrap(), before);
 
-        store.import(&fixture.join("v1.zip"), &rev).unwrap();
-        assert_eq!(store.load().unwrap().document, via_folder);
+        let (source, _) = self::store();
+        for file in ["tiling", LEGACY_BENCHES] {
+            fs::copy(
+                fixture.join(file_name(file)),
+                source.path().join(file_name(file)),
+            )
+            .unwrap();
+        }
+        let rev = store.import_folder(source.path(), &before).unwrap();
+        let imported = store.load().unwrap().document;
+        assert_eq!(
+            imported.namespaces["workspace"]["profiles"][0]["id"],
+            "bench-code"
+        );
+        assert_eq!(imported.namespaces["desks"]["named"][0]["name"], "Code");
+        assert!(file_text(&store, "settings").contains("include"));
+        assert!(!store.file(LEGACY_BENCHES).exists());
+
         let output = dir.path().join("export.zip");
         store.export(&output).unwrap();
-        let mut archived = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
-        assert_eq!(archived.len(), 3);
-        for file in ["workspaces", "tiling", "leaders"] {
-            let name = file_name(file);
-            let mut bytes = Vec::new();
-            std::io::Read::read_to_end(&mut archived.by_name(&name).unwrap(), &mut bytes).unwrap();
-            assert_eq!(bytes, fs::read(fixture.join("v1").join(name)).unwrap());
-        }
-        assert!(!store.file(BENCHES).exists());
-
-        let (canonical_dir, canonical) = self::store();
-        fs::write(canonical.file(BENCHES), "version = 1\nprofiles = []").unwrap();
-        let rev = store.current_revision().unwrap();
-        let rev = store.import_folder(canonical_dir.path(), &rev).unwrap();
-        assert!(!store.file(LEGACY_BENCHES).exists());
-        assert!(store.file(BENCHES).exists());
-        store.import(&fixture.join("v1.zip"), &rev).unwrap();
-        assert!(!store.file(BENCHES).exists());
-        assert_eq!(store.load().unwrap().document, via_folder);
+        let (_other_dir, other) = self::store();
+        let other = other.upgraded();
+        other
+            .import(&output, &other.current_revision().unwrap())
+            .unwrap();
+        assert_eq!(other.load().unwrap().document, imported);
+        assert_ne!(store.current_revision().unwrap(), before);
+        assert_eq!(store.current_revision().unwrap(), rev);
     }
 
     #[test]
@@ -2773,12 +2540,16 @@ mod tests {
                 .is_err()
         );
 
-        snapshot.document.namespaces.get_mut("tiling").unwrap()["inner"] = json!(10);
-        store.save(&snapshot.document, &snapshot.revision).unwrap();
         assert_eq!(
-            store.peek_namespace("tiling").unwrap().unwrap()["inner"],
-            10
+            store.upgrade_configuration(),
+            Err(ConfigError::BenchFileConflict)
         );
+        snapshot.document.namespaces.get_mut("tiling").unwrap()["inner"] = json!(10);
+        assert!(matches!(
+            store.save(&snapshot.document, &snapshot.revision),
+            Err(ConfigError::NotUpgraded(_))
+        ));
+        assert_eq!(store.peek_namespace("tiling").unwrap().unwrap()["inner"], 8);
         let exported = dir.path().join("export.zip");
         assert_eq!(store.export(&exported), Err(ConfigError::BenchFileConflict));
         assert!(!exported.exists());
@@ -2840,7 +2611,7 @@ inner = { vertical = 12 } # room between rows
 name = 'Built-in'
 inner.horizontal = 4 # keep dotted spelling
 "#;
-        let revision = store.save_text("tiling", text, "none").unwrap().unwrap();
+        let revision = write_text(&store, "tiling", text);
         let mut namespace = store.load().unwrap().document.namespaces["tiling"].clone();
         assert_eq!(namespace["inner"], 8);
         assert_eq!(namespace["displays"][0]["inner"], json!({"vertical": 12}));
@@ -2849,7 +2620,7 @@ inner.horizontal = 4 # keep dotted spelling
         let revision = store
             .save_namespace("tiling", namespace.clone(), &revision)
             .unwrap();
-        assert_eq!(store.read_text("tiling").unwrap().0, text);
+        assert_eq!(file_text(&store, "tiling"), text);
 
         namespace["inner"] = json!(10);
         namespace["displays"][0]["inner"]["vertical"] = json!(14);
@@ -2861,7 +2632,7 @@ inner.horizontal = 4 # keep dotted spelling
             .replace("inner = 8", "inner = 10")
             .replace("vertical = 12", "vertical = 14")
             .replace("horizontal = 4", "horizontal = 6");
-        assert_eq!(store.read_text("tiling").unwrap().0, edited);
+        assert_eq!(file_text(&store, "tiling"), edited);
         assert_eq!(
             store.peek_namespace("tiling").unwrap(),
             Some(namespace.clone())
@@ -2871,7 +2642,7 @@ inner.horizontal = 4 # keep dotted spelling
         store
             .save_namespace("tiling", namespace.clone(), &revision)
             .unwrap();
-        let (saved, _) = store.read_text("tiling").unwrap();
+        let saved = file_text(&store, "tiling");
         assert!(
             saved.contains("inner = { horizontal = 10, vertical = 16 } # same on both axes"),
             "{saved}"
@@ -2903,6 +2674,7 @@ workspaceChanged = "sketchybar --trigger nimble" # bar
 "#;
         fs::write(dotfiles.join("tiling.toml"), text).unwrap();
         std::os::unix::fs::symlink(dotfiles.join("tiling.toml"), store.file("tiling")).unwrap();
+        store.upgrade_configuration().unwrap();
         let revision = store.current_revision().unwrap();
         let mut namespace = store.peek_namespace("tiling").unwrap().unwrap();
         let direct = namespace["shortcuts"]["direct"].as_object_mut().unwrap();
@@ -2946,7 +2718,7 @@ outer = 10
 [[displays]]
 name = 'HISENSE' # main
 ";
-        let revision = store.save_text("tiling", text, "none").unwrap().unwrap();
+        let revision = write_text(&store, "tiling", text);
         let mut namespace = store.peek_namespace("tiling").unwrap().unwrap();
         namespace["displays"][0]["inner"] = json!({"vertical": 16});
         namespace["displays"][0]["outer"] = json!({"top": 50});
@@ -2957,7 +2729,7 @@ name = 'HISENSE' # main
         store
             .save_namespace("tiling", namespace.clone(), &revision)
             .unwrap();
-        let saved = store.read_text("tiling").unwrap().0;
+        let saved = file_text(&store, "tiling");
         assert_eq!(
             saved,
             format!(
@@ -2983,14 +2755,14 @@ inner = 4
 name = 'HISENSE' # by name
 inner = 6 # tight
 ";
-        let revision = store.save_text("tiling", text, "none").unwrap().unwrap();
+        let revision = write_text(&store, "tiling", text);
         let mut namespace = store.peek_namespace("tiling").unwrap().unwrap();
         namespace["displays"].as_array_mut().unwrap().remove(0);
         let revision = store
             .save_namespace("tiling", namespace.clone(), &revision)
             .unwrap();
         assert_eq!(
-            store.read_text("tiling").unwrap().0,
+            file_text(&store, "tiling"),
             "version = 1
 
 # Right screen
@@ -3003,7 +2775,7 @@ inner = 6 # tight
         store
             .save_namespace("tiling", namespace.clone(), &revision)
             .unwrap();
-        let saved = store.read_text("tiling").unwrap().0;
+        let saved = file_text(&store, "tiling");
         assert!(saved.contains("# Right screen"), "{saved}");
         assert!(saved.contains("inner = 6 # tight"), "{saved}");
         assert_eq!(store.peek_namespace("tiling").unwrap(), Some(namespace));
@@ -3024,7 +2796,7 @@ name = 'HISENSE'
 inner.horizontal = 4 # dotted
 inner.vertical = 6
 ";
-        let revision = store.save_text("tiling", text, "none").unwrap().unwrap();
+        let revision = write_text(&store, "tiling", text);
         let mut namespace = store.peek_namespace("tiling").unwrap().unwrap();
         namespace["inner"] = json!(5);
         namespace["displays"][0]["inner"] = json!(7);
@@ -3032,7 +2804,7 @@ inner.vertical = 6
             .save_namespace("tiling", namespace.clone(), &revision)
             .unwrap();
         assert_eq!(
-            store.read_text("tiling").unwrap().0,
+            file_text(&store, "tiling"),
             "version = 1
 outer = 10
 inner = 5 # gaps in points
@@ -3053,7 +2825,7 @@ inner = 7
             .save_namespace("tiling", namespace.clone(), &revision)
             .unwrap();
         assert_eq!(
-            store.read_text("tiling").unwrap().0,
+            file_text(&store, "tiling"),
             "version = 1
 outer = 10
 inner = { horizontal = 5, vertical = 9 } # gaps in points
@@ -3075,24 +2847,21 @@ inner = { vertical = 3 }
 horizontal = 8 # columns
 vertical = 12 # rows
 ";
-        let revision = store.save_text("tiling", text, "none").unwrap().unwrap();
+        let revision = write_text(&store, "tiling", text);
         let mut namespace = store.peek_namespace("tiling").unwrap().unwrap();
         namespace["inner"]["horizontal"] = json!(6);
         store
             .save_namespace("tiling", namespace, &revision)
             .unwrap();
-        assert_eq!(
-            store.read_text("tiling").unwrap().0,
-            text.replace("= 8", "= 6")
-        );
+        assert_eq!(file_text(&store, "tiling"), text.replace("= 8", "= 6"));
     }
 
     #[test]
     fn canonical_raw_toml_loads_and_ordinary_edits_keep_its_spelling() {
         let (_dir, store) = store();
         let tiling = "[workspaces]\nmode = 'focus'\n[hooks]\nworkspaceChanged = 'one' # keep\n[shortcuts.direct]\n'Alt+1' = 'workspace-switch 1'\n";
-        let rev = store.save_text("tiling", tiling, "none").unwrap().unwrap();
-        assert_eq!(store.read_text("tiling").unwrap().0, tiling);
+        let rev = write_text(&store, "tiling", tiling);
+        assert_eq!(file_text(&store, "tiling"), tiling);
         let parsed = store.peek().unwrap();
         let config =
             crate::tiling::TilingConfig::from_namespace(parsed.namespaces.get("tiling")).unwrap();
@@ -3104,28 +2873,22 @@ vertical = 12 # rows
         store
             .save_namespace("desks", json!({"mode": "isolated"}), &rev)
             .unwrap();
-        let (saved, _) = store.read_text("tiling").unwrap();
+        let saved = file_text(&store, "tiling");
         assert!(saved.contains("workspaceChanged = 'one' # keep"), "{saved}");
         assert!(saved.contains("[workspaces]"), "{saved}");
         assert!(!saved.contains("[desks]"), "{saved}");
 
-        let displays = "workspaceDisplays = { Code = 'DELL' }\n";
-        store
-            .save_text("settings", displays, "none")
-            .unwrap()
-            .unwrap();
+        let root = format!(
+            "{}\n[settings]\nworkspaceDisplays = {{ Code = 'DELL' }}\n",
+            file_text(&store, "settings")
+        );
+        fs::write(store.file("settings"), root).unwrap();
         assert_eq!(
             super::super::settings::resolve(&store, "deskDisplays"),
             Some(json!({"Code":"DELL"}))
         );
         super::super::settings::save(&store, "deskDisplays", json!({"Code":"built-in"})).unwrap();
-        assert!(
-            store
-                .read_text("settings")
-                .unwrap()
-                .0
-                .contains("workspaceDisplays")
-        );
+        assert!(file_text(&store, "settings").contains("workspaceDisplays"));
     }
 
     #[test]
@@ -3145,12 +2908,13 @@ vertical = 12 # rows
                 "[workspaces]",
                 "workspaceChanged",
             ),
-            (None, "[workspaces]", "workspaceChanged"),
+            (None, "[tiling.workspaces]", "workspaceChanged"),
         ] {
             let (_dir, store) = store();
             if let Some(text) = before {
                 fs::write(store.file("tiling"), text).unwrap();
             }
+            store.upgrade_configuration().unwrap();
             let mut snapshot = store.load().unwrap();
             let namespaces = &mut snapshot.document.namespaces;
             namespaces.insert("desks".into(), json!({"mode": "focus"}));
@@ -3159,21 +2923,30 @@ vertical = 12 # rows
                 .or_insert_with(|| json!({}));
             tiling["hooks"] = json!({"deskChanged": "true"});
             store.save(&snapshot.document, &snapshot.revision).unwrap();
-            let (saved, _) = store.read_text("tiling").unwrap();
+            let saved = file_text(
+                &store,
+                if before.is_some() {
+                    "tiling"
+                } else {
+                    "settings"
+                },
+            );
             assert!(saved.contains(expected_table), "{saved}");
             assert!(saved.contains(expected_hook), "{saved}");
         }
 
         let (_dir, store) = store();
         fs::write(store.file("settings"), "deskDisplays = { Code = 'DELL' }").unwrap();
+        store.upgrade_configuration().unwrap();
         super::super::settings::save(&store, "deskDisplays", json!({"Code":"built-in"})).unwrap();
-        let (saved, _) = store.read_text("settings").unwrap();
+        let saved = file_text(&store, "settings");
         assert!(saved.contains("deskDisplays"), "{saved}");
         assert!(!saved.contains("workspaceDisplays"), "{saved}");
 
         let (_dir, store) = self::store();
+        let store = store.upgraded();
         super::super::settings::save(&store, "deskDisplays", json!({"Code":"built-in"})).unwrap();
-        let (saved, _) = store.read_text("settings").unwrap();
+        let saved = file_text(&store, "settings");
         assert!(saved.contains("workspaceDisplays"), "{saved}");
     }
 
@@ -3218,13 +2991,14 @@ vertical = 12 # rows
 
     #[cfg(unix)]
     #[test]
-    fn a_linked_legacy_bench_file_keeps_its_link_and_refuses_opposite_import() {
+    fn a_linked_legacy_bench_file_keeps_its_link_through_saves_and_imports() {
         let (_dir, store) = store();
         let (source, fresh) = self::store();
         let original = source.path().join("linked-recipes.toml");
         fs::copy(legacy_fixture().join("v1/workspaces.toml"), &original).unwrap();
         let link = store.file(LEGACY_BENCHES);
         std::os::unix::fs::symlink(&original, &link).unwrap();
+        store.upgrade_configuration().unwrap();
         let snapshot = store.load().unwrap();
         let mut benches = snapshot.document.namespaces["workspace"].clone();
         benches["profiles"][0]["name"] = json!("Edited");
@@ -3237,23 +3011,24 @@ vertical = 12 # rows
                 .unwrap()
                 .contains("landingDesk = \"Code\" # Keep")
         );
+        let linked = fs::read(&original).unwrap();
         fs::write(fresh.file(BENCHES), "version = 1").unwrap();
-        assert!(store.import_folder(source.path(), &rev).is_err());
+        store.import_folder(source.path(), &rev).unwrap();
         assert!(!store.file(BENCHES).exists());
-        fs::remove_file(&original).unwrap();
-        assert!(
-            store
-                .save_text(LEGACY_BENCHES, "version = 1", "unreadable")
-                .is_err()
-        );
         assert_eq!(fs::read_link(&link).unwrap(), original);
+        assert_eq!(fs::read(&original).unwrap(), linked);
     }
 
     #[test]
-    fn each_namespace_lives_in_its_own_file() {
+    fn new_sections_of_an_upgraded_folder_go_into_settings_toml() {
         let (dir, store) = store();
+        let store = store.upgraded();
         let rev = store
-            .save_namespace("leader", json!({"items": []}), "none")
+            .save_namespace(
+                "leader",
+                json!({"leaders": []}),
+                &store.current_revision().unwrap(),
+            )
             .unwrap();
         let rev = store
             .save_namespace("tiling", json!({"inner": 4}), &rev)
@@ -3261,12 +3036,12 @@ vertical = 12 # rows
         store
             .save_namespace("desks", json!({"named": [{"name": "1"}]}), &rev)
             .unwrap();
-        let tiling = fs::read_to_string(dir.path().join("tiling.toml")).unwrap();
-        assert!(tiling.starts_with("#:schema ./tiling.schema.json\nversion = 1\n"));
-        assert!(tiling.contains("inner = 4"));
-        assert!(tiling.contains("[[desks.named]]"));
-        assert!(dir.path().join("leaders.toml").exists());
-        assert!(!dir.path().join("workspaces.toml").exists());
+        let root = file_text(&store, "settings");
+        assert!(root.contains("version = 2"), "{root}");
+        assert!(root.contains("inner = 4"), "{root}");
+        for file in ["tiling", "leaders", LEGACY_BENCHES, BENCHES] {
+            assert!(!dir.path().join(file_name(file)).exists(), "{file}");
+        }
         let document = store.peek().unwrap();
         assert_eq!(document.namespaces["tiling"], json!({"inner": 4}));
         assert_eq!(
@@ -3283,6 +3058,7 @@ vertical = 12 # rows
             "# My settings\nversion = 1\n# Big text\ntextSize = 2 # kept\ntheme = \"dark\"\n",
         )
         .unwrap();
+        store.upgrade_configuration().unwrap();
         let rev = store.load().unwrap().revision;
         store
             .save_namespace(
@@ -3301,13 +3077,23 @@ vertical = 12 # rows
     #[test]
     fn leaders_are_saved_as_flat_chords_and_keep_comments() {
         let (dir, store) = store();
+        fs::write(
+            dir.path().join("leaders.toml"),
+            "version = 1\n\n[leaders.main]\nname = \"Main\"\n",
+        )
+        .unwrap();
+        store.upgrade_configuration().unwrap();
         let leaders = json!({"leaders": [{"id": "main", "name": "Main", "items": [
             {"type": "submenu", "key": "o", "label": "Open", "items": [
-                {"type": "workspace", "key": "w", "label": "W", "profileId": "p", "mode": "launch"}
+                {"type": "workspace", "key": "w", "label": "W", "profileId": "p", "mode": "switch"}
             ]}
         ]}]});
         store
-            .save_namespace("leader", leaders.clone(), "none")
+            .save_namespace(
+                "leader",
+                leaders.clone(),
+                &store.current_revision().unwrap(),
+            )
             .unwrap();
         let path = dir.path().join("leaders.toml");
         let text = fs::read_to_string(&path).unwrap();
@@ -3334,14 +3120,15 @@ vertical = 12 # rows
         let (dir, store) = store();
         fs::write(
             dir.path().join("workspaces.toml"),
-            "version = 1\n\n# First\n[[profiles]]\nid = \"a\"\nname = \"A\"\n\n# Second\n[[profiles]]\nid = \"b\"\nname = \"B\"\n",
+            "version = 1\n\n# First\n[[profiles]]\nid = \"a\"\nname = \"A\"\nitems = []\n\n# Second\n[[profiles]]\nid = \"b\"\nname = \"B\"\nitems = []\n",
         )
         .unwrap();
+        store.upgrade_configuration().unwrap();
         let rev = store.load().unwrap().revision;
         store
             .save_namespace(
                 "workspace",
-                json!({"profiles": [{"id": "b", "name": "B2"}, {"id": "a", "name": "A"}]}),
+                json!({"profiles": [{"id": "b", "name": "B2", "items": []}, {"id": "a", "name": "A", "items": []}]}),
                 &rev,
             )
             .unwrap();
@@ -3374,6 +3161,7 @@ vertical = 12 # rows
             "version = 1\n[[desks.named]]\nname = \"1\"\n",
         )
         .unwrap();
+        store.upgrade_configuration().unwrap();
         let based_on = store.load().unwrap().revision;
         store
             .save_namespace("tiling", json!({"inner": 2}), &based_on)
@@ -3389,7 +3177,7 @@ vertical = 12 # rows
     #[test]
     fn workspace_shortcuts_round_trip_and_reject_conflicting_actions() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         let value = json!({"shortcuts": {
             "direct": {"Alt+1":"workspace-switch Code"},
             "workspaceLayer": {"enabled": false, "items": [{"type":"submenu","label":"Tools","key":"t","items":[{"type":"bench","key":"b","label":"Last Bench","run":"back"}]}]}
@@ -3416,35 +3204,33 @@ vertical = 12 # rows
 
     #[test]
     fn a_suggested_key_save_checks_if_the_leader_file_changed() {
-        let (dir, store) = store();
+        let (_dir, store) = store();
+        let store = store.upgraded();
         let before = store.load().unwrap().revision;
         let new_leader = json!({"leaders": [{"id":"main", "name":"Main", "trigger":{"mode":"shortcut", "key":"Alt+H"}}]});
         store.save_namespace("leader", new_leader, &before).unwrap();
+        let root = file_text(&store, "settings");
         let tiling = json!({"shortcuts":{"direct":{"Alt+H":"focus left"}}});
         assert!(matches!(
             store.save_tiling_with_leader_revision(tiling, &before),
             Err(ConfigError::Conflict { .. })
         ));
-        assert!(!dir.path().join("tiling.toml").exists());
+        assert_eq!(file_text(&store, "settings"), root);
         let current = store.current_revision().unwrap();
+        let tiling = json!({"shortcuts":{"direct":{"Alt+J":"focus down"}}});
         store
-            .save_tiling_with_leader_revision(
-                json!({"shortcuts":{"direct":{"Alt+J":"focus down"}}}),
-                &current,
-            )
+            .save_tiling_with_leader_revision(tiling.clone(), &current)
             .unwrap();
-        assert!(dir.path().join("tiling.toml").exists());
+        assert_eq!(store.peek_namespace("tiling").unwrap(), Some(tiling));
     }
 
     #[test]
-    fn a_folder_is_new_until_something_is_saved_or_recovered() {
+    fn a_folder_is_new_until_it_is_upgraded() {
         let (dir, store) = store();
         assert!(store.is_new());
-        store.save_namespace("leader", json!({}), "none").unwrap();
+        store.upgrade_configuration().unwrap();
         assert!(!store.is_new());
-        fs::remove_file(dir.path().join("leaders.toml")).unwrap();
-        assert!(!store.is_new());
-        fs::remove_file(dir.path().join(last_good_name("leaders"))).unwrap();
+        fs::remove_file(dir.path().join("settings.toml")).unwrap();
         assert!(store.is_new());
     }
 
@@ -3460,53 +3246,64 @@ vertical = 12 # rows
     #[test]
     fn saving_one_namespace_keeps_the_others() {
         let (_dir, store) = store();
+        let store = store.upgraded();
         let rev = store
-            .save_namespace("leader", json!({"a": 1}), "none")
+            .save_namespace(
+                "settings",
+                json!({"theme": "dark"}),
+                &store.current_revision().unwrap(),
+            )
             .unwrap();
         let rev = store
-            .save_namespace("workspace", json!({"profiles": [1]}), &rev)
+            .save_namespace("tiling", json!({"inner": 4}), &rev)
             .unwrap();
         let doc = store.load().unwrap();
         assert_eq!(doc.revision, rev);
-        assert_eq!(doc.document.namespaces["leader"], json!({"a": 1}));
         assert_eq!(
-            doc.document.namespaces["workspace"],
-            json!({"profiles": [1]})
+            doc.document.namespaces["settings"],
+            json!({"theme": "dark"})
         );
+        assert_eq!(doc.document.namespaces["tiling"], json!({"inner": 4}));
     }
 
     #[test]
     fn an_outside_edit_conflicts_only_with_saves_to_that_file() {
         let (dir, store) = store();
-        let rev = store
-            .save_namespace("leader", json!({"a": 1}), "none")
-            .unwrap();
-        fs::write(dir.path().join("leaders.toml"), "version = 1\na = 2\n").unwrap();
+        fs::write(dir.path().join("tiling.toml"), "version = 1\ninner = 1\n").unwrap();
+        let store = store.upgraded();
+        let rev = store.current_revision().unwrap();
+        fs::write(dir.path().join("tiling.toml"), "version = 1\ninner = 2\n").unwrap();
         let error = store
-            .save_namespace("leader", json!({"a": 3}), &rev)
+            .save_namespace("tiling", json!({"inner": 3}), &rev)
             .unwrap_err();
         assert!(matches!(error, ConfigError::Conflict { .. }));
         assert_eq!(
-            store.load().unwrap().document.namespaces["leader"],
-            json!({"a": 2})
+            store.load().unwrap().document.namespaces["tiling"],
+            json!({"inner": 2})
         );
-        let saved = store.save_namespace("settings", json!({"b": 1}), &rev);
-        assert!(saved.is_ok());
-        assert_ne!(saved.unwrap(), store.current_revision().unwrap());
+        let saved = store
+            .save_namespace("settings", json!({"theme": "dark"}), &rev)
+            .unwrap();
+        assert_eq!(saved, store.current_revision().unwrap());
     }
 
     #[test]
     fn two_saves_on_one_revision_give_one_success_and_one_conflict() {
         let (_dir, store) = store();
+        let store = store.upgraded();
         let rev = store
-            .save_namespace("leader", json!({"n": 0}), "none")
+            .save_namespace(
+                "tiling",
+                json!({"inner": 0}),
+                &store.current_revision().unwrap(),
+            )
             .unwrap();
         let results: Vec<_> = (0..8)
             .map(|i| {
                 let store = store.clone();
                 let rev = rev.clone();
                 std::thread::spawn(move || {
-                    store.save_namespace("leader", json!({"n": i + 1}), &rev)
+                    store.save_namespace("tiling", json!({"inner": i + 1}), &rev)
                 })
             })
             .collect::<Vec<_>>()
@@ -3525,76 +3322,75 @@ vertical = 12 # rows
     #[test]
     fn a_broken_file_recovers_its_last_good_copy() {
         let (dir, store) = store();
+        fs::write(dir.path().join("tiling.toml"), "version = 1\ninner = 1\n").unwrap();
+        let store = store.upgraded();
         let rev = store
-            .save_namespace("leader", json!({"v": "good"}), "none")
+            .save_namespace(
+                "tiling",
+                json!({"inner": 4}),
+                &store.current_revision().unwrap(),
+            )
             .unwrap();
         store
-            .save_namespace("settings", json!({"s": 1}), &rev)
+            .save_namespace("settings", json!({"theme": "dark"}), &rev)
             .unwrap();
-        fs::write(dir.path().join("leaders.toml"), "v = ").unwrap();
+        fs::write(dir.path().join("tiling.toml"), "inner = ").unwrap();
         let snapshot = store.load().unwrap();
         assert!(
             snapshot
                 .recovered_from
-                .is_some_and(|m| m.contains("leaders.toml"))
+                .is_some_and(|m| m.contains("tiling.toml"))
         );
-        assert_eq!(snapshot.document.namespaces["leader"], json!({"v": "good"}));
-        assert_eq!(snapshot.document.namespaces["settings"], json!({"s": 1}));
+        assert_eq!(snapshot.document.namespaces["tiling"], json!({"inner": 4}));
+        assert_eq!(
+            snapshot.document.namespaces["settings"],
+            json!({"theme": "dark"})
+        );
     }
 
     #[test]
     fn a_broken_file_is_refused_rather_than_overwritten() {
         let (dir, store) = store();
-        let rev = store
-            .save_namespace("leader", json!({"v": "good"}), "none")
-            .unwrap();
-        let path = dir.path().join("leaders.toml");
+        let path = dir.path().join("tiling.toml");
+        fs::write(&path, "version = 1\ninner = 1\n").unwrap();
+        let store = store.upgraded();
         let good = fs::read_to_string(&path).unwrap();
         let broken = format!("{good}# Mine\nbroken = = \n");
-        let line = good.lines().count() + 2;
         fs::write(&path, &broken).unwrap();
+        let root = file_text(&store, "settings");
 
         let snapshot = store.load().unwrap();
         let recovered = snapshot.recovered_from.unwrap();
-        assert!(
-            recovered.starts_with(&format!(
-                "leaders.toml has a mistake on line {line}, column "
-            )),
-            "{recovered}"
-        );
-        assert!(!recovered.contains('\n'), "{recovered}");
-        assert_eq!(snapshot.document.namespaces["leader"], json!({"v": "good"}));
+        assert!(recovered.contains("tiling.toml"), "{recovered}");
+        assert_eq!(snapshot.document.namespaces["tiling"], json!({"inner": 1}));
 
-        let refused = store.save_namespace("leader", json!({"v": "mine"}), &snapshot.revision);
+        let refused = store.save_namespace("tiling", json!({"inner": 2}), &snapshot.revision);
         assert!(
-            matches!(&refused, Err(ConfigError::Broken(p)) if p == &recovered),
+            matches!(&refused, Err(ConfigError::Broken(_))),
             "{refused:?}"
         );
-        assert!(
-            refused
-                .unwrap_err()
-                .to_string()
-                .contains("Fix it in your editor")
-        );
         assert!(matches!(
-            store.modify_namespace("leader", |_| {}),
+            store.modify_namespace("tiling", |_| {}),
             Err(ConfigError::Broken(_))
         ));
         let mut document = ConfigDocument::default();
         document
             .namespaces
-            .insert("settings".into(), json!({"s": 1}));
+            .insert("settings".into(), json!({"theme": "dark"}));
         assert!(matches!(
             store.save(&document, &snapshot.revision),
             Err(ConfigError::Broken(_))
         ));
         assert_eq!(fs::read_to_string(&path).unwrap(), broken);
-        assert!(!dir.path().join("settings.toml").exists());
+        assert_eq!(file_text(&store, "settings"), root);
 
         fs::write(&path, format!("{good}# Mine\n")).unwrap();
-        let rev = with_revision_part(&rev, "leaders", &store.file_revision("leaders").unwrap());
         store
-            .save_namespace("leader", json!({"v": "mine"}), &rev)
+            .save_namespace(
+                "tiling",
+                json!({"inner": 2}),
+                &store.current_revision().unwrap(),
+            )
             .unwrap();
         assert!(fs::read_to_string(&path).unwrap().contains("# Mine"));
     }
@@ -3642,13 +3438,9 @@ vertical = 12 # rows
 
     #[test]
     fn relocating_copies_only_the_missing_files() {
-        let (_dir, store) = store();
-        let rev = store
-            .save_namespace("leader", json!({"a": 1}), "none")
-            .unwrap();
-        store
-            .save_namespace("workspace", json!({"b": 2}), &rev)
-            .unwrap();
+        let (dir, store) = store();
+        fs::write(dir.path().join("leaders.toml"), "version = 1\na = 1\n").unwrap();
+        fs::write(dir.path().join("workspaces.toml"), "version = 1\nb = 2\n").unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
         fs::write(
             elsewhere.path().join("leaders.toml"),
@@ -3664,45 +3456,63 @@ vertical = 12 # rows
     #[test]
     fn export_then_import_round_trips_every_file_with_its_comments() {
         let (dir, store) = store();
-        let rev = store
-            .save_namespace("leader", json!({"a": 1}), "none")
-            .unwrap();
-        store
-            .save_namespace("workspace", json!({"b": 2}), &rev)
-            .unwrap();
-        let commented = "# Mine\nversion = 1\nc = 3\n";
-        fs::write(dir.path().join("settings.toml"), commented).unwrap();
+        fs::write(
+            dir.path().join("settings.toml"),
+            "# Mine\nversion = 1\ntheme = 'dark'\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("tiling.toml"),
+            "version = 1\n# Gaps\ninner = 4\n",
+        )
+        .unwrap();
+        let store = store.upgraded();
         let file = dir.path().join("export.zip");
         store.export(&file).unwrap();
         let (fresh_dir, fresh) = self::store();
-        fs::write(fresh_dir.path().join("tiling.toml"), "version = 1\n").unwrap();
-        let rev = fresh.current_revision().unwrap();
-        fresh.import(&file, &rev).unwrap();
+        let fresh = fresh.upgraded();
+        fresh
+            .import(&file, &fresh.current_revision().unwrap())
+            .unwrap();
         assert_eq!(
             fresh.load().unwrap().document,
             store.load().unwrap().document
         );
-        assert!(!fresh_dir.path().join("tiling.toml").exists());
-        assert_eq!(
-            fs::read_to_string(fresh_dir.path().join("settings.toml")).unwrap(),
-            commented
-        );
+        assert!(file_text(&fresh, "settings").contains("# Mine"));
+        let bundled = fs::read_dir(fresh_dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().is_dir())
+            .flat_map(|entry| fs::read_dir(entry.path()).unwrap().filter_map(Result::ok))
+            .any(|entry| {
+                fs::read_to_string(entry.path()).is_ok_and(|text| text.contains("# Gaps"))
+            });
+        assert!(bundled);
     }
 
     #[test]
     fn a_folder_imports_and_a_broken_file_imports_nothing() {
-        let (dir, store) = store();
+        let (_dir, store) = store();
+        let store = store.upgraded();
         let source = tempfile::tempdir().unwrap();
-        fs::write(source.path().join("leaders.toml"), "version = 1\na = 1\n").unwrap();
+        fs::write(
+            source.path().join("tiling.toml"),
+            "version = 1\ninner = 1\n",
+        )
+        .unwrap();
         let rev = store.current_revision().unwrap();
         let rev = store.import_folder(source.path(), &rev).unwrap();
-        assert_eq!(store.peek().unwrap().namespaces["leader"], json!({"a": 1}));
+        assert_eq!(
+            store.peek().unwrap().namespaces["tiling"],
+            json!({"inner": 1})
+        );
+        let root = file_text(&store, "settings");
         fs::write(source.path().join("settings.toml"), "broken = ").unwrap();
         assert!(matches!(
             store.import_folder(source.path(), &rev),
             Err(ConfigError::Invalid(_))
         ));
-        assert!(!dir.path().join("settings.toml").exists());
+        assert_eq!(file_text(&store, "settings"), root);
         let empty = tempfile::tempdir().unwrap();
         assert!(store.import_folder(empty.path(), &rev).is_err());
     }
@@ -3720,40 +3530,11 @@ vertical = 12 # rows
     }
 
     #[test]
-    fn text_saves_keep_the_text_and_check_its_revision() {
-        let (dir, store) = store();
-        let (text, rev) = store.read_text("settings").unwrap();
-        assert!(text.starts_with("#:schema ./settings.schema.json"));
-        assert!(store.save_text("settings", "x = ", &rev).unwrap().is_err());
-        assert!(!dir.path().join("settings.toml").exists());
-        let mine = "# Mine\nversion = 1\nx = 1\n";
-        store.save_text("settings", mine, &rev).unwrap().unwrap();
-        assert_eq!(
-            fs::read_to_string(dir.path().join("settings.toml")).unwrap(),
-            mine
-        );
-        assert!(matches!(
-            store.save_text("settings", mine, &rev),
-            Err(ConfigError::Conflict { .. })
-        ));
-        assert!(store.read_text("nimble").is_err());
-    }
-
-    #[test]
     fn text_that_its_feature_cannot_read_is_a_problem() {
         let missing_action = "version = 1\n[leaders.main]\nname = \"Main\"\n[leaders.main.keys]\n\"o b\" = { type = \"action\" }\n";
         let errors = check_text("leaders", missing_action);
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert_eq!(errors[0].line, 1);
-        let (dir, store) = store();
-        let (_, rev) = store.read_text("leaders").unwrap();
-        assert!(
-            store
-                .save_text("leaders", missing_action, &rev)
-                .unwrap()
-                .is_err()
-        );
-        assert!(!dir.path().join(last_good_name("leaders")).exists());
         let errors = check_text("tiling", "version = 1\ninner = 4\n[desks]\nnamed = 3\n");
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert_eq!((errors[0].line, errors[0].column), (4, 9), "{errors:?}");
@@ -3781,8 +3562,9 @@ vertical = 12 # rows
         fs::write(&real, "version = 1\nprofiles = []\n").unwrap();
         let link = dir.path().join("workspaces.toml");
         std::os::unix::fs::symlink(&real, &link).unwrap();
+        let store = store.upgraded();
         let source = tempfile::tempdir().unwrap();
-        fs::write(source.path().join("leaders.toml"), "version = 1\n").unwrap();
+        fs::write(source.path().join("tiling.toml"), "version = 1\n").unwrap();
         let rev = store.current_revision().unwrap();
         store.import_folder(source.path(), &rev).unwrap();
         assert!(
@@ -3793,7 +3575,7 @@ vertical = 12 # rows
         );
         assert_eq!(
             fs::read_to_string(&real).unwrap(),
-            new_file("./workspaces.schema.json")
+            "version = 1\nprofiles = []\n"
         );
     }
 
@@ -3801,19 +3583,28 @@ vertical = 12 # rows
     fn last_good_copies_live_in_the_local_data_folder_not_the_configuration() {
         let dir = tempfile::tempdir().unwrap();
         let local = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path()).with_local(local.path());
+        let store = ConfigStore::new(dir.path())
+            .with_local(local.path())
+            .upgraded();
         store
-            .save_namespace("leader", json!({"leaders": []}), "none")
+            .save_namespace(
+                "settings",
+                json!({"theme": "dark"}),
+                &store.current_revision().unwrap(),
+            )
             .unwrap();
-        assert!(store.last_good("leaders").starts_with(local.path()));
-        assert!(store.last_good("leaders").exists());
-        assert!(!dir.path().join(last_good_name("leaders")).exists());
+        assert!(store.last_good("configuration").starts_with(local.path()));
+        assert!(store.last_good("configuration").exists());
+        assert!(!dir.path().join(last_good_name("configuration")).exists());
         let elsewhere = tempfile::tempdir().unwrap();
         let other = ConfigStore::new(elsewhere.path()).with_local(local.path());
-        assert_ne!(store.last_good("leaders"), other.last_good("leaders"));
+        assert_ne!(
+            store.last_good("configuration"),
+            other.last_good("configuration")
+        );
         assert!(other.is_new());
         assert!(!store.is_new());
-        fs::write(store.file("leaders"), "version = ").unwrap();
+        fs::write(store.file("settings"), "version = ").unwrap();
         assert!(store.load().unwrap().recovered_from.is_some());
     }
 
@@ -3844,8 +3635,14 @@ vertical = 12 # rows
         fs::create_dir(home.path().join(".config")).unwrap();
         let linked = default_folder(home.path());
         std::os::unix::fs::symlink(dotfiles.path(), &linked).unwrap();
-        let store = ConfigStore::new(&linked);
-        store.save_namespace("leader", json!({}), "none").unwrap();
+        let store = ConfigStore::new(&linked).upgraded();
+        store
+            .save_namespace(
+                "settings",
+                json!({"theme": "dark"}),
+                &store.current_revision().unwrap(),
+            )
+            .unwrap();
         assert_eq!(store.folder(), linked);
         assert!(
             fs::symlink_metadata(&linked)
@@ -3853,13 +3650,11 @@ vertical = 12 # rows
                 .file_type()
                 .is_symlink()
         );
-        assert!(dotfiles.path().join("leaders.toml").exists());
-        assert!(config_written_as_given(&store));
-    }
-
-    #[cfg(unix)]
-    fn config_written_as_given(store: &ConfigStore) -> bool {
-        last_written(&store.file("leaders")).is_some()
+        assert!(
+            fs::read_to_string(dotfiles.path().join("settings.toml"))
+                .unwrap()
+                .contains("theme = \"dark\"")
+        );
     }
 
     #[cfg(unix)]

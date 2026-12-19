@@ -733,6 +733,7 @@ impl ConfigStore {
             },
             recovered_from,
             bench_error: None,
+            upgrade_error: None,
         })
     }
 
@@ -928,6 +929,26 @@ fn legacy_root(
     Ok(doc.to_string().into_bytes())
 }
 
+fn changed_sections(expected: &Parts, actual: &Parts) -> String {
+    let changed = expected
+        .keys()
+        .chain(actual.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(|key| expected.get(*key) != actual.get(*key))
+        .map(|key| format!("[{key}]"))
+        .collect::<Vec<_>>();
+    format!(
+        "The upgrade would change {} {}, so Nimble left the files as they are.",
+        if changed.len() == 1 {
+            "the section"
+        } else {
+            "the sections"
+        },
+        changed.join(", ")
+    )
+}
+
 fn legacy_mount(name: &str) -> Option<&'static str> {
     match name {
         "tiling" => Some("tiling"),
@@ -975,7 +996,10 @@ impl ConfigStore {
         let mut expected = Parts::new();
         for (name, _) in legacy {
             if let Some(bytes) = self.read(name)? {
-                expected.extend(parse(name, &bytes)?);
+                expected.extend(parse(name, &bytes).map_err(|error| match error {
+                    ConfigError::NewerVersion(version) => ConfigError::NewerVersion(version),
+                    _ => ConfigError::Invalid(problem(name, &bytes)),
+                })?);
                 if name != "settings" {
                     let path = fs::canonicalize(self.file(name)).map_err(io)?;
                     let relative = relative_to(&path, parent);
@@ -993,7 +1017,9 @@ impl ConfigStore {
             }
         })?;
         if actual != expected {
-            return Err(invalid(&root, "The upgrade would change your settings."));
+            return Err(ConfigError::NotUpgraded(changed_sections(
+                &expected, &actual,
+            )));
         }
         if let Some(original) = &original {
             write_atomic(&self.last_good("settings-before-includes"), original)?;
@@ -1003,9 +1029,24 @@ impl ConfigStore {
                 on_disk: self.current_revision()?,
             });
         }
+        note_seen(&root, &revision(Some(&contents)));
         write_atomic(&root, &contents)?;
-        self.include_snapshot(true)?;
+        if let Err(error) = self.include_snapshot(true) {
+            self.restore_root(&root, &contents, original.as_deref());
+            return Err(error);
+        }
         Ok(())
+    }
+
+    fn restore_root(&self, root: &Path, written: &[u8], original: Option<&[u8]>) {
+        if read_optional(root).ok().flatten().as_deref() != Some(written) {
+            return;
+        }
+        note_seen(root, &revision(original));
+        let _ = match original {
+            Some(original) => write_atomic(root, original),
+            None => fs::remove_file(root).map_err(io),
+        };
     }
 
     pub(crate) fn include_schema(&self) -> String {
@@ -1756,6 +1797,42 @@ wmClass = "Gimp"
         assert_eq!(
             fs::read_to_string(shared.join("real.toml")).unwrap(),
             "[settings]\ntheme = \"light\"\n"
+        );
+    }
+
+    #[test]
+    fn a_root_written_before_a_failure_is_put_back_unless_it_changed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        let root = dir.path().join(ROOT);
+        fs::write(&root, "written").unwrap();
+        store.restore_root(&root, b"written", Some(b"original"));
+        assert_eq!(fs::read(&root).unwrap(), b"original");
+        fs::write(&root, "theirs").unwrap();
+        store.restore_root(&root, b"written", None);
+        assert_eq!(fs::read(&root).unwrap(), b"theirs");
+        fs::write(&root, "written").unwrap();
+        store.restore_root(&root, b"written", None);
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn an_upgrade_that_would_change_settings_names_the_sections() {
+        let expected = Parts::from([
+            ("leader".to_owned(), serde_json::json!({"leaders": []})),
+            ("tiling".to_owned(), serde_json::json!({"inner": 4})),
+            ("settings".to_owned(), serde_json::json!({"theme": "dark"})),
+        ]);
+        let mut actual = expected.clone();
+        actual.insert("tiling".into(), serde_json::json!({"inner": 8}));
+        assert_eq!(
+            changed_sections(&expected, &actual),
+            "The upgrade would change the section [tiling], so Nimble left the files as they are."
+        );
+        actual.remove("leader");
+        assert_eq!(
+            changed_sections(&expected, &actual),
+            "The upgrade would change the sections [leader], [tiling], so Nimble left the files as they are."
         );
     }
 }

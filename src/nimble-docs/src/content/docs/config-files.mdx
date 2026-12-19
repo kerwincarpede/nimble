@@ -56,6 +56,18 @@ Nimble watches `settings.toml` and every file it includes, and reloads them when
 
 If you save a mistake, Nimble keeps running with the last version that worked and says what's wrong. It won't save any change from the app until you fix the file. See [Troubleshooting](/nimble/troubleshooting/#configuration).
 
+### When an older configuration can't be upgraded
+
+Nimble upgrades a configuration from an earlier version to the current format when it starts or when you change folders. If it can't, it keeps showing your settings, but it saves nothing and imports nothing until the upgrade works. The Workspaces page and **Settings › Configuration** say why:
+
+- **A file has a mistake.** The notice names the file, line and column. Fix it in your editor.
+- **The folder couldn't be written.** Check that the folder and its files aren't read-only.
+- **An interrupted Workspace edit couldn't be finished or undone.** Check that the files it names can be written.
+- **A file changed during the upgrade.** Wait until the other program finishes writing.
+- **The upgrade would change some sections.** The notice names them. Check those sections for values Nimble reads differently.
+
+Nimble tries again when a file changes, when you choose **Reload**, and when it starts. Once it works, the notice goes away and saving resumes. You can also choose a different folder that upgrades.
+
 **Export…** saves `settings.toml` and its included files as one ZIP. Inside it, the included files sit in a `parts` folder, and `settings.toml` points at them there. **Import…** takes a ZIP, and **Import folder…** takes a folder. Either one can hold this layout or the separate files of an earlier version.
 
 An import writes the included files to a new `includes-…` folder beside `settings.toml`, then replaces `settings.toml`. The files you included before stay where they are, but Nimble stops reading them. If something changed the files since you opened the page, Nimble refuses the import and asks you to reload.

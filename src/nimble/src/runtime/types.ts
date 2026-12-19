@@ -63,6 +63,7 @@ export interface ConfigSnapshot {
   document: ConfigDocument;
   recoveredFrom: string | null;
   benchError?: string;
+  upgradeError?: string;
 }
 
 export type RunOutcome =

@@ -408,11 +408,6 @@ mod tests {
 
     #[test]
     fn editing_a_bench_keeps_existing_targets_spelling_comments_and_unknown_fields() {
-        let (dir, store) = {
-            let dir = tempfile::tempdir().unwrap();
-            let store = ConfigStore::new(dir.path());
-            (dir, store)
-        };
         let legacy = include_str!("../../tests/fixtures/workspace-names/v1/workspaces.toml");
         let canonical = legacy
             .replace("landingDesk", "landingWorkspace")
@@ -426,8 +421,10 @@ mod tests {
                 "workspace",
             ),
         ] {
+            let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join(file);
             std::fs::write(&path, text).unwrap();
+            let store = ConfigStore::new(dir.path()).upgraded();
             let mut before = load(&store).unwrap();
             assert!(
                 before.profile_errors.is_empty(),
@@ -463,7 +460,6 @@ mod tests {
             cleared.profiles[0].landing_desk = None;
             save(&store, cleared, again.folder, &again.revision).unwrap();
             assert!(!std::fs::read_to_string(&path).unwrap().contains(landing));
-            std::fs::remove_file(path).unwrap();
         }
     }
 
@@ -474,6 +470,7 @@ mod tests {
         let fixture = include_str!("../../tests/fixtures/workspace-names/v1/workspaces.toml");
         let path = dir.path().join("benches.toml");
         std::fs::write(&path, fixture).unwrap();
+        store.upgrade_configuration().unwrap();
         let mut before = load(&store).unwrap();
         let profile = &mut before.config.profiles[0];
         assert_eq!(profile.layouts[0].placements[0].display_id, "main");
@@ -547,6 +544,7 @@ workspace = "External" # Keep the wider target.
 futureSlot = false
 "#;
         std::fs::write(&path, source + landscape).unwrap();
+        store.upgrade_configuration().unwrap();
         let mut snapshot = load(&store).unwrap();
         assert!(
             snapshot.profile_errors.is_empty(),
@@ -603,6 +601,7 @@ futureSlot = false
 "#,
         );
         std::fs::write(&path, source).unwrap();
+        store.upgrade_configuration().unwrap();
         let mut snapshot = load(&store).unwrap();
         let layouts = &mut snapshot.config.profiles[0].layouts;
         layouts.swap(0, 1);
@@ -619,18 +618,17 @@ futureSlot = false
     }
 
     #[test]
-    fn new_benches_write_the_public_filename_and_target_fields() {
+    fn new_benches_in_an_upgraded_folder_use_the_current_target_fields() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         let mut bench = config();
         bench.profiles[0].landing_desk = Some("Code".into());
-        save(&store, bench, dir.path().display().to_string(), "none").unwrap();
+        let revision = store.current_revision().unwrap();
+        save(&store, bench, dir.path().display().to_string(), &revision).unwrap();
         assert!(!dir.path().join("workspaces.toml").exists());
-        assert!(
-            std::fs::read_to_string(dir.path().join("benches.toml"))
-                .unwrap()
-                .contains("landingWorkspace")
-        );
+        let root = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
+        assert!(root.contains("[[benches.profiles]]"), "{root}");
+        assert!(root.contains("landingWorkspace"), "{root}");
     }
 
     fn config() -> WorkspaceConfig {
@@ -664,12 +662,19 @@ futureSlot = false
     #[test]
     fn profiles_round_trip_alongside_other_namespaces() {
         let home = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(home.path());
+        let store = ConfigStore::new(home.path()).upgraded();
         let empty = load(&store).unwrap();
         assert!(empty.config.profiles.is_empty());
         let revision = store
-            .save_namespace("leader", json!({ "items": [] }), &empty.revision)
+            .save_namespace("leader", json!({ "leaders": [] }), &empty.revision)
             .unwrap();
+        let leader = store
+            .load()
+            .unwrap()
+            .document
+            .namespaces
+            .get("leader")
+            .cloned();
         let saved = save(&store, config(), empty.folder, &revision).unwrap();
         let reloaded = load(&store).unwrap();
         assert_eq!(saved.revision, reloaded.revision);
@@ -679,8 +684,8 @@ futureSlot = false
             config().profiles[0].items[0].targets
         );
         assert_eq!(
-            store.load().unwrap().document.namespaces["leader"],
-            json!({ "items": [] })
+            store.load().unwrap().document.namespaces.get("leader"),
+            leader.as_ref()
         );
     }
 
@@ -688,7 +693,7 @@ futureSlot = false
     fn stale_revisions_and_folder_changes_refuse_to_overwrite() {
         let home = tempfile::tempdir().unwrap();
         let relocated = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(home.path());
+        let store = ConfigStore::new(home.path()).upgraded();
         let empty = load(&store).unwrap();
         save(&store, config(), empty.folder.clone(), &empty.revision).unwrap();
         assert!(
@@ -702,7 +707,7 @@ futureSlot = false
         );
         assert!(
             save(
-                &ConfigStore::new(relocated.path()),
+                &ConfigStore::new(relocated.path()).upgraded(),
                 config(),
                 empty.folder,
                 &empty.revision
@@ -715,7 +720,7 @@ futureSlot = false
     #[test]
     fn invalid_items_can_be_repaired_without_hiding_other_profiles() {
         let home = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(home.path());
+        let store = ConfigStore::new(home.path()).upgraded();
         let mut imported = config();
         let mut broken = imported.profiles[0].clone();
         broken.id = "broken".into();
@@ -725,7 +730,11 @@ futureSlot = false
         };
         imported.profiles.push(broken);
         store
-            .save_namespace(NAMESPACE, serde_json::to_value(imported).unwrap(), "none")
+            .save_namespace(
+                NAMESPACE,
+                serde_json::to_value(imported).unwrap(),
+                &store.current_revision().unwrap(),
+            )
             .unwrap();
         let mut loaded = load(&store).unwrap();
         assert!(!loaded.profile_errors.contains_key("work"));
@@ -853,7 +862,7 @@ futureSlot = false
     #[test]
     fn colours_and_glyphs_are_optional_and_checked_per_profile() {
         let home = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(home.path());
+        let store = ConfigStore::new(home.path()).upgraded();
         store
             .save_namespace(
                 NAMESPACE,
@@ -865,7 +874,7 @@ futureSlot = false
                         { "id": "d", "name": "D", "items": [], "color": null, "glyph": null }
                     ]
                 }),
-                "none",
+                &store.current_revision().unwrap(),
             )
             .unwrap();
         let loaded = load(&store).unwrap();
@@ -888,7 +897,7 @@ futureSlot = false
     #[test]
     fn layouts_and_wayland_command_round_trip_and_default_when_omitted() {
         let home = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(home.path());
+        let store = ConfigStore::new(home.path()).upgraded();
         store
             .save_namespace(
                 NAMESPACE,
@@ -899,7 +908,7 @@ futureSlot = false
                         "items": []
                     }]
                 }),
-                "none",
+                &store.current_revision().unwrap(),
             )
             .unwrap();
         let loaded = load(&store).unwrap();
@@ -942,7 +951,7 @@ futureSlot = false
         assert!(app_rerun.profiles[0].validate_items().is_err());
 
         let home = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(home.path());
+        let store = ConfigStore::new(home.path()).upgraded();
         let empty = load(&store).unwrap();
         let mut valid = config();
         valid.profiles[0].landing_desk = Some("dev".into());

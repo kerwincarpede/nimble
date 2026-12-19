@@ -511,7 +511,7 @@ function Configuration() {
       if (!current()) return;
       setFolder(snapshot.folder);
       setRevision(snapshot.revision);
-      setMessage(snapshot.benchError ?? snapshot.recoveredFrom);
+      setMessage(snapshot.upgradeError ?? snapshot.benchError ?? snapshot.recoveredFrom);
     }, (reason: unknown) => {
       if (current()) throw reason;
     });

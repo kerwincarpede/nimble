@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn a_setting_is_saved_to_settings_toml_and_read_back() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         assert_eq!(resolve(&store, "textScale"), None);
         save(&store, "textScale", json!(110)).unwrap();
         save(&store, "keyboard", json!("iso")).unwrap();
@@ -245,11 +245,11 @@ mod tests {
     #[test]
     fn a_broken_file_falls_back_to_its_last_good_copy() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         save(&store, "textScale", json!(110)).unwrap();
         std::fs::write(dir.path().join("settings.toml"), "textScale = ").unwrap();
         assert_eq!(resolve(&store, "textScale"), Some(json!(110)));
-        std::fs::remove_file(dir.path().join("settings.last-good.toml")).unwrap();
+        std::fs::remove_file(dir.path().join("configuration.last-good.toml")).unwrap();
         assert_eq!(resolve(&store, "textScale"), None);
         assert!(save(&store, "keyboard", json!("ansi")).is_err());
         assert_eq!(
@@ -261,7 +261,7 @@ mod tests {
     #[test]
     fn saves_made_at_once_are_all_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         let threads: Vec<_> = (0..8)
             .map(|i| {
                 let store = store.clone();
@@ -375,7 +375,7 @@ custom = { mark = "aura", width = 9 }
     fn saving_either_half_of_an_old_look_rewrites_both_in_the_new_form_at_once() {
         for key in ["bar", "highlight"] {
             let dir = tempfile::tempdir().unwrap();
-            let store = ConfigStore::new(dir.path());
+            let store = ConfigStore::new(dir.path()).upgraded();
             let file = dir.path().join("settings.toml");
             std::fs::write(&file, format!("version = 2\n{OLD_LOOK}")).unwrap();
             let shown = resolve(&store, key).unwrap();
@@ -399,7 +399,7 @@ custom = { mark = "aura", width = 9 }
     #[test]
     fn a_look_kept_in_an_included_file_is_rewritten_in_the_new_form() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         std::fs::write(
             dir.path().join("settings.toml"),
             "version = 2\ninclude = [\"look.toml\"]\n",
@@ -416,7 +416,7 @@ custom = { mark = "aura", width = 9 }
     #[test]
     fn a_new_user_who_turns_the_highlight_on_gets_the_theme_s_own_style() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         assert_eq!(resolve(&store, "bar"), None);
         assert_eq!(resolve(&store, "highlight"), None);
         save(&store, "highlight", json!({ "enabled": true })).unwrap();
@@ -428,7 +428,7 @@ custom = { mark = "aura", width = 9 }
             json!({ "enabled": true, "theme": { "focus": {} } })
         );
         let text = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
-        let again = ConfigStore::new(dir.path());
+        let again = ConfigStore::new(dir.path()).upgraded();
         assert_eq!(
             resolve(&again, "bar").unwrap()["theme"],
             json!({ "focus": {} }),
@@ -440,15 +440,15 @@ custom = { mark = "aura", width = 9 }
     fn resetting_the_last_focus_change_gives_the_theme_its_own_look_back() {
         let dir = tempfile::tempdir().unwrap();
         save(
-            &ConfigStore::new(dir.path()),
+            &ConfigStore::new(dir.path()).upgraded(),
             "highlight",
             json!({ "enabled": true }),
         )
         .unwrap();
         for focus in [json!({ "ember": { "opacity": 40 } }), json!({})] {
             let bar = json!({ "enabled": true, "theme": { "id": "ember", "focus": focus } });
-            save(&ConfigStore::new(dir.path()), "bar", bar).unwrap();
-            let fresh = ConfigStore::new(dir.path());
+            save(&ConfigStore::new(dir.path()).upgraded(), "bar", bar).unwrap();
+            let fresh = ConfigStore::new(dir.path()).upgraded();
             assert_eq!(resolve(&fresh, "bar").unwrap()["theme"]["focus"], focus);
             let highlight = resolve(&fresh, "highlight").unwrap();
             save(&fresh, "highlight", highlight).unwrap();
@@ -466,7 +466,7 @@ custom = { mark = "aura", width = 9 }
                 format!("version = 2\n[settings.bar]\nenabled = true\ntheme = {theme}\n"),
             )
             .unwrap();
-            let store = ConfigStore::new(dir.path());
+            let store = ConfigStore::new(dir.path()).upgraded();
             settle_theme(&store, |_| Some("ember".into())).unwrap();
             assert_eq!(written(&store)["bar"]["theme"]["id"], "ember", "{theme}");
         }
@@ -475,13 +475,17 @@ custom = { mark = "aura", width = 9 }
     #[test]
     fn settling_the_theme_adds_only_its_id_and_only_once() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
+        let root = std::fs::read(dir.path().join("settings.toml")).unwrap();
         assert!(
             settle_theme(&store, |_| Some("ember".into()))
                 .unwrap()
                 .is_none()
         );
-        assert!(!dir.path().join("settings.toml").exists());
+        assert_eq!(
+            std::fs::read(dir.path().join("settings.toml")).unwrap(),
+            root
+        );
         std::fs::write(
             dir.path().join("settings.toml"),
             format!("version = 2\n{OLD_LOOK}"),
@@ -511,7 +515,7 @@ custom = { mark = "aura", width = 9 }
         let config = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         std::fs::write(
             config.path().join(COMPUTER_FILE),
             r#"{"name": "Work laptop"}"#,
@@ -544,9 +548,13 @@ custom = { mark = "aura", width = 9 }
         let config = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
+        let root = std::fs::read(dir.path().join("settings.toml")).unwrap();
         absorb_computers(&store, config.path(), data.path()).unwrap();
-        assert!(!dir.path().join("settings.toml").exists());
+        assert_eq!(
+            std::fs::read(dir.path().join("settings.toml")).unwrap(),
+            root
+        );
         assert!(!data.path().join(MERGED).exists());
         std::fs::write(
             dir.path().join("computers.toml"),
@@ -554,7 +562,10 @@ custom = { mark = "aura", width = 9 }
         )
         .unwrap();
         absorb_computers(&store, config.path(), data.path()).unwrap();
-        assert!(!dir.path().join("settings.toml").exists());
+        assert_eq!(
+            std::fs::read(dir.path().join("settings.toml")).unwrap(),
+            root
+        );
         assert!(data.path().join(MERGED).exists());
     }
 
@@ -563,7 +574,8 @@ custom = { mark = "aura", width = 9 }
         let config = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
+        let root = std::fs::read(dir.path().join("settings.toml")).unwrap();
         std::fs::write(dir.path().join("computers.toml"), "broken = ").unwrap();
         assert!(absorb_computers(&store, config.path(), data.path()).is_err());
         let name = earlier_name(config.path());
@@ -574,7 +586,10 @@ custom = { mark = "aura", width = 9 }
         .unwrap();
         assert!(absorb_computers(&store, config.path(), data.path()).is_err());
         assert!(!data.path().join(MERGED).exists());
-        assert!(!dir.path().join("settings.toml").exists());
+        assert_eq!(
+            std::fs::read(dir.path().join("settings.toml")).unwrap(),
+            root
+        );
     }
 
     #[test]

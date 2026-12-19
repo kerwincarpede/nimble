@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn a_new_preset_file_reloads_the_catalogue_and_is_announced() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         let presets = bar_presets::folder(dir.path());
         std::fs::create_dir_all(&presets).unwrap();
         std::fs::write(presets.join("watched.toml"), "type = \"bar\"\n").unwrap();
@@ -306,11 +306,10 @@ mod tests {
     fn a_broken_file_repaired_to_what_nimble_wrote_is_announced() {
         let dir = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(dir.path());
-        store
-            .save_namespace("leader", json!({"a": 1}), "none")
-            .unwrap();
         let file = store.file("leaders");
-        let good = std::fs::read(&file).unwrap();
+        let good = b"version = 1\n".to_vec();
+        std::fs::write(&file, &good).unwrap();
+        config::note_seen(&file, &config::revision(Some(&good)));
         assert_eq!(outside_change(&store, "leaders"), None);
         let mut broken = good.clone();
         broken.extend_from_slice(b"broken = = \n");
@@ -326,18 +325,23 @@ mod tests {
     }
 
     #[test]
-    fn a_store_save_is_filtered_but_an_outside_write_is_not() {
+    fn a_seeding_write_is_filtered_but_an_outside_write_is_not() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let local = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path()).with_local(local.path());
+        let file = store.file("tiling");
+        std::fs::write(&file, "version = 1\n").unwrap();
         store
-            .save_namespace("leader", json!({"a": 1}), "none")
+            .seed_earlier_workspaces(local.path(), |namespaces| {
+                namespaces.insert("desks".into(), json!({"named": [{"name": "1"}]}));
+                Ok(())
+            })
             .unwrap();
-        let file = store.file("leaders");
-        let rev = store.file_revision("leaders").unwrap();
+        let rev = store.file_revision("tiling").unwrap();
         assert_eq!(config::last_written(&file), Some(rev.clone()));
         let seen = |store: &ConfigStore| {
             outside_revision(
-                store.file_revision("leaders").unwrap(),
+                store.file_revision("tiling").unwrap(),
                 config::last_written(&file).as_deref(),
             )
         };
@@ -364,7 +368,7 @@ mod tests {
             "version = 2\ninclude = [\"../custom/theme.toml\"]\n",
         )
         .unwrap();
-        let store = ConfigStore::new(&config);
+        let store = ConfigStore::new(&config).upgraded();
         let (events, recorded) = mpsc::channel();
         let _watch = start(store.clone(), move |file, _| {
             events.send(file.map(str::to_owned)).unwrap();

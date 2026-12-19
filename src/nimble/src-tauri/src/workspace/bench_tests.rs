@@ -883,7 +883,7 @@ fn bench_placement_capture_and_focus_gate_excluded_apps_across_platforms() {
 #[test]
 fn switching_a_built_in_exclusion_saves_only_what_is_off() {
     let dir = tempfile::tempdir().unwrap();
-    let store = ConfigStore::new(dir.path());
+    let store = ConfigStore::new(dir.path()).upgraded();
     std::fs::write(dir.path().join("tiling.toml"), "version = 1\ninner = 4\n").unwrap();
     let all_on = |rules: &AppRulesSnapshot| {
         rules
@@ -930,6 +930,7 @@ fn app_rules_save_on_the_current_file_keep_its_spelling_and_refuse_stale_or_brok
     let store = ConfigStore::new(dir.path().to_path_buf());
     let text = "version = 1\ninner = 6 # snug\n\n# Rider floats\n[[float]]\nbundleId = 'com.jetbrains.rider'\n";
     std::fs::write(dir.path().join("tiling.toml"), text).unwrap();
+    store.upgrade_configuration().unwrap();
     let rider = || AppRule {
         bundle_id: Some("com.jetbrains.rider".into()),
         ..AppRule::default()
@@ -999,11 +1000,7 @@ fn app_rules_save_on_the_current_file_keep_its_spelling_and_refuse_stale_or_brok
         "version = 1\ninner = 'wide'\n",
     )
     .unwrap();
-    std::fs::write(
-        dir.path().join("tiling.last-good.toml"),
-        "version = 1\ninner = 'wide'\n",
-    )
-    .unwrap();
+    std::fs::remove_file(dir.path().join("configuration.last-good.toml")).unwrap();
     let unreadable = app_rules(&store, Vec::new()).unwrap();
     assert!(
         unreadable

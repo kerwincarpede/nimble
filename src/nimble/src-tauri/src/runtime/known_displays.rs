@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn connected_names_are_saved_by_id_only_when_new_or_changed() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         super::super::settings::save(&store, "textScale", json!(110)).unwrap();
         let mut noted = Noted::default();
         assert!(
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn local_workspace_preferences_survive_a_new_id_without_guessing_at_twin_monitors() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         let mut noted = Noted::default();
         noted.note(&store, &displays(&[("old", "Studio")])).unwrap();
         super::super::settings::save(
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn one_read_gives_the_known_displays_and_each_workspace_s_display() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         assert_eq!(DisplaySettings::read(&store), DisplaySettings::default());
         let mut noted = Noted::default();
         noted
@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn earlier_names_fill_gaps_without_replacing_saved_ones() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         let mut noted = Noted::default();
         noted.note(&store, &displays(&[("H1", "HISENSE")])).unwrap();
         let earlier = [
@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn forgetting_removes_one_name_and_the_key_once_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         let mut noted = Noted::default();
         noted
             .note(&store, &displays(&[("1", "Built-in"), ("H1", "HISENSE")]))
@@ -452,9 +452,9 @@ mod tests {
         let first = tempfile::tempdir().unwrap();
         let second = tempfile::tempdir().unwrap();
         let mut noted = Noted::default();
-        let one = ConfigStore::new(first.path());
+        let one = ConfigStore::new(first.path()).upgraded();
         noted.note(&one, &displays(&[("H1", "HISENSE")])).unwrap();
-        let two = ConfigStore::new(second.path());
+        let two = ConfigStore::new(second.path()).upgraded();
         assert!(noted.note(&two, &displays(&[("H1", "HISENSE")])).unwrap());
         assert_eq!(Noted::list(&two).len(), 1);
     }
