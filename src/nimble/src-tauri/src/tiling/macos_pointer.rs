@@ -130,6 +130,10 @@ fn tap(sender: &mpsc::Sender<Event>) {
                         Some(button),
                         None,
                     ) => {
+                        // Most clicks hold no key, so they skip reading the settings.
+                        if held == Modifiers::default() {
+                            return CallbackResult::Keep;
+                        }
                         let Some(config) = crate::manager::tiling_config() else {
                             return CallbackResult::Keep;
                         };

@@ -20,8 +20,9 @@ use windows::Win32::{
         },
         WindowsAndMessaging::{
             CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetMessageW, GetSystemMetrics,
-            HC_ACTION, LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, SM_SWAPBUTTON, SetWindowsHookExW,
-            WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+            GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, LLMHF_INJECTED, MSG,
+            MSLLHOOKSTRUCT, SM_SWAPBUTTON, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL,
+            WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
             WindowFromPoint,
         },
     },
@@ -45,6 +46,7 @@ const MASK_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 enum Event {
     Press(Gesture, (i32, i32), Box<TilingConfig>),
     Motion((i32, i32)),
+    Escape,
     Release,
 }
 
@@ -122,6 +124,8 @@ fn hook() {
             eprintln!("Nimble could not watch the mouse for the move key.");
             return;
         }
+        // `Esc` during a drag; without it the drag still works, uncancelled.
+        let _ = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), module, 0);
         let mut msg = MSG::default();
         while GetMessageW(&raw mut msg, None, 0, 0).0 > 0 {
             DispatchMessageW(&raw const msg);
@@ -167,12 +171,20 @@ fn handle(message: u32, at: (i32, i32)) -> bool {
     };
     match (pressed, pressing) {
         (None, true) => {
+            // Most clicks hold no key, so they skip reading the settings.
+            let keys = held();
+            if keys == Modifiers::default() {
+                return false;
+            }
             let Some(config) = crate::manager::tiling_config() else {
                 return false;
             };
-            let Some(gesture) = config.pointer.gesture(Platform::Windows, button, held()) else {
+            let Some(gesture) = config.pointer.gesture(Platform::Windows, button, keys) else {
                 return false;
             };
+            if window_at(at).is_none() {
+                return false;
+            }
             PRESSED.set(Some(button));
             let _ = events.send(Event::Press(gesture, at, Box::new(config)));
             true
@@ -185,6 +197,23 @@ fn handle(message: u32, at: (i32, i32)) -> bool {
         }
         _ => false,
     }
+}
+
+/// Swallows `Esc` while a drag is held, so it cancels the drag and reaches
+/// no app, however briefly it is tapped and wherever the pointer stands.
+unsafe extern "system" fn keyboard(action: i32, message: WPARAM, details: LPARAM) -> LRESULT {
+    if action == HC_ACTION as i32 && PRESSED.get().is_some() {
+        let event = unsafe { *(details.0 as *const KBDLLHOOKSTRUCT) };
+        if event.vkCode == u32::from(VK_ESCAPE.0) {
+            if !event.flags.contains(LLKHF_UP)
+                && let Some(events) = EVENTS.get()
+            {
+                let _ = events.send(Event::Escape);
+            }
+            return LRESULT(1);
+        }
+    }
+    unsafe { CallNextHookEx(None, action, message, details) }
 }
 
 unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM) -> LRESULT {
@@ -220,8 +249,17 @@ fn window_at((x, y): (i32, i32)) -> Option<HWND> {
         return None;
     }
     let window = unsafe { GetAncestor(hit, GA_ROOT) };
+    if window.is_invalid() {
+        return None;
+    }
+    // Nimble's own windows, such as the Workspace bar and the drop preview.
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+    if process == std::process::id() {
+        return None;
+    }
     let class = crate::win32_window::class_name(window);
-    (!window.is_invalid() && !win32::part_of_shell(&class)).then_some(window)
+    (!win32::part_of_shell(&class)).then_some(window)
 }
 
 fn follow(mut events: Events<Event>) {
@@ -244,13 +282,12 @@ fn follow(mut events: Events<Event>) {
                 }
                 pointer::set_dragging(drag.active());
             }
-            Event::Motion(at) => {
-                let translate = || config.modifier_drag_keys(Platform::Windows, keys);
-                if down(VK_ESCAPE) {
-                    drag.escape(&Windows, &Win32, translate);
-                }
-                drag.motion(&Windows, &Win32, at, translate);
-            }
+            Event::Motion(at) => drag.motion(&Windows, &Win32, at, || {
+                config.modifier_drag_keys(Platform::Windows, keys)
+            }),
+            Event::Escape => drag.escape(&Windows, &Win32, || {
+                config.modifier_drag_keys(Platform::Windows, keys)
+            }),
             Event::Release => {
                 if keys.alt || keys.command {
                     tap_mask_key();

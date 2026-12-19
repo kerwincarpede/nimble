@@ -268,21 +268,29 @@ impl<E: Coalesced> Events<E> {
 /// client that grabs them first.
 #[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
 pub(crate) trait Grab {
-    /// Whether the desktop gave Nimble the move key's drags.
-    fn take(&self, keys: Modifiers) -> bool;
+    /// Whether the desktop gave Nimble the move key's drags. The move key
+    /// with the zone key held too is taken where the desktop allows it.
+    fn take(&self, keys: Modifiers, zone: Option<Modifiers>) -> bool;
     fn release(&self);
 }
 
-/// The move key Nimble holds a grab for, or tried to.
+/// The move key, and the zone key held with it, that Nimble holds a grab
+/// for, or tried to.
 #[derive(Default)]
 #[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
-pub(crate) struct Grabbed(Option<Modifiers>);
+pub(crate) struct Grabbed(Option<(Modifiers, Option<Modifiers>)>);
 
 #[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
 impl Grabbed {
     /// Follows a changed move key. Returns whether the desktop refused the
     /// new one, which is then left to it, or `None` when nothing changed.
-    pub(crate) fn follow(&mut self, grab: &impl Grab, wanted: Option<Modifiers>) -> Option<bool> {
+    pub(crate) fn follow(
+        &mut self,
+        grab: &impl Grab,
+        wanted: Option<Modifiers>,
+        zone: Option<Modifiers>,
+    ) -> Option<bool> {
+        let wanted = wanted.map(|keys| (keys, zone));
         if wanted == self.0 {
             return None;
         }
@@ -290,7 +298,7 @@ impl Grabbed {
             grab.release();
         }
         self.0 = wanted;
-        let refused = wanted.is_some_and(|keys| !grab.take(keys));
+        let refused = wanted.is_some_and(|(keys, zone)| !grab.take(keys, zone));
         if refused {
             grab.release();
         }
@@ -685,6 +693,27 @@ mod tests {
     }
 
     #[test]
+    fn escape_with_the_pointer_still_then_a_release_puts_the_window_back() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (900, 300), keys_for(CONTROL_OPTION));
+        desk.calls();
+        drag.escape(&desk, &desk, keys_for(CONTROL_OPTION));
+        drag.release(&desk, &desk, keys_for(CONTROL_OPTION));
+        assert_eq!(
+            desk.calls(),
+            [
+                Call::Frame(TILE),
+                Call::Preview(None),
+                Call::Drop(NONE, true),
+                Call::Preview(None),
+                Call::Settled,
+            ]
+        );
+        assert_eq!(desk.frame.get(), Some(TILE));
+    }
+
+    #[test]
     fn a_lost_drag_puts_the_window_back_and_previews_nothing() {
         let desk = Desk::tiled();
         let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
@@ -779,7 +808,7 @@ mod tests {
     }
 
     impl Grab for Desktop {
-        fn take(&self, keys: Modifiers) -> bool {
+        fn take(&self, keys: Modifiers, _: Option<Modifiers>) -> bool {
             self.calls.borrow_mut().push("take");
             self.held_by_another != Some(keys)
         }
@@ -796,15 +825,21 @@ mod tests {
             ..Desktop::default()
         };
         let mut grabbed = Grabbed::default();
-        assert_eq!(grabbed.follow(&desktop, None), None);
-        assert_eq!(grabbed.follow(&desktop, Some(alt)), Some(true));
+        assert_eq!(grabbed.follow(&desktop, None, None), None);
+        assert_eq!(grabbed.follow(&desktop, Some(alt), None), Some(true));
         assert_eq!(desktop.calls.take(), ["take", "release"]);
-        assert_eq!(grabbed.follow(&desktop, Some(alt)), None);
+        assert_eq!(grabbed.follow(&desktop, Some(alt), None), None);
         assert!(desktop.calls.take().is_empty());
         let super_key = keys(false, false, false, true);
-        assert_eq!(grabbed.follow(&desktop, Some(super_key)), Some(false));
+        assert_eq!(grabbed.follow(&desktop, Some(super_key), None), Some(false));
         assert_eq!(desktop.calls.take(), ["release", "take"]);
-        assert_eq!(grabbed.follow(&desktop, None), Some(false));
+        let control = keys(false, true, false, false);
+        assert_eq!(
+            grabbed.follow(&desktop, Some(super_key), Some(control)),
+            Some(false)
+        );
+        assert_eq!(desktop.calls.take(), ["release", "take"]);
+        assert_eq!(grabbed.follow(&desktop, None, Some(control)), Some(false));
         assert_eq!(desktop.calls.take(), ["release"]);
     }
 }

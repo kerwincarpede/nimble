@@ -38,22 +38,30 @@ fn mask(keys: Modifiers) -> u16 {
         | u16::from(keys.command) << 6
 }
 
-/// Every mask the grab needs: the move key, with `⇧` for a resize, each
-/// with and without Caps Lock and Num Lock, which X11 counts as modifiers.
-pub(crate) fn grab_masks(keys: Modifiers) -> Vec<(u8, u16)> {
-    let key = mask(keys);
-    let mut held = vec![key];
-    if !keys.shift {
-        held.push(key | 1);
+/// Every mask the grab needs: the move key, and the move key with the zone
+/// key, as X11 hands a press only to a grab of exactly the keys held. Each
+/// comes with `⇧` for a resize, and with and without Caps Lock and Num
+/// Lock, which X11 counts as modifiers.
+pub(crate) fn grab_masks(keys: Modifiers, zone: Option<Modifiers>) -> Vec<(u8, u16)> {
+    let mut bases = vec![mask(keys)];
+    if let Some(zone) = zone.map(mask)
+        && !bases.contains(&(bases[0] | zone))
+    {
+        bases.push(bases[0] | zone);
     }
     let mut masks = Vec::new();
     for button in [1_u8, 3] {
-        for &mask in &held {
-            if button == 3 && mask != key {
-                continue;
+        for &base in &bases {
+            let mut held = vec![base];
+            if button == 1 && base & 1 == 0 {
+                held.push(base | 1);
             }
-            for locks in [0, 1 << 1, 1 << 4, (1 << 1) | (1 << 4)] {
-                masks.push((button, mask | locks));
+            for mask in held {
+                for locks in [0, 1 << 1, 1 << 4, (1 << 1) | (1 << 4)] {
+                    if !masks.contains(&(button, mask | locks)) {
+                        masks.push((button, mask | locks));
+                    }
+                }
             }
         }
     }
@@ -103,10 +111,10 @@ struct RootGrab<'a> {
 }
 
 impl Grab for RootGrab<'_> {
-    fn take(&self, keys: Modifiers) -> bool {
+    fn take(&self, keys: Modifiers, zone: Option<Modifiers>) -> bool {
         let events =
             EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::POINTER_MOTION;
-        grab_masks(keys).into_iter().all(|(button, modifiers)| {
+        let grab = |(button, modifiers): (u8, u16)| {
             self.conn
                 .grab_button(
                     false,
@@ -122,7 +130,19 @@ impl Grab for RootGrab<'_> {
                 .ok()
                 .and_then(|cookie| cookie.check().ok())
                 .is_some()
-        })
+        };
+        let needed = grab_masks(keys, None);
+        if !needed.iter().all(|&mask| grab(mask)) {
+            return false;
+        }
+        // The zone key's grab is a bonus: when the desktop holds it, a move
+        // key drag still works, only without zones.
+        for extra in grab_masks(keys, zone) {
+            if !needed.contains(&extra) {
+                grab(extra);
+            }
+        }
+        true
     }
     fn release(&self) {
         let _ = self
@@ -138,9 +158,12 @@ fn keep_grab(conn: &RustConnection, root: u32) {
     let grab = RootGrab { conn, root };
     let mut grabbed = Grabbed::default();
     loop {
-        let wanted = crate::manager::tiling_config()
+        let config = crate::manager::tiling_config();
+        let wanted = config
+            .as_ref()
             .and_then(|config| config.pointer.move_key(Platform::Linux));
-        if let Some(refused) = grabbed.follow(&grab, wanted) {
+        let zone = config.and_then(|config| config.zone_key(Platform::Linux));
+        if let Some(refused) = grabbed.follow(&grab, wanted, zone) {
             pointer::set_refused(refused);
         }
         std::thread::sleep(RECHECK);
@@ -156,7 +179,13 @@ fn follow(conn: &RustConnection, surface: &X) {
             Some(event) => event,
             None => match conn.wait_for_event() {
                 Ok(event) => event,
-                Err(_) => return,
+                Err(_) => {
+                    // The connection is gone, and the release with it.
+                    drag.cancel(&Windows, surface);
+                    pointer::set_dragging(false);
+                    surface.0.watch_escape(false);
+                    return;
+                }
             },
         };
         match event {
@@ -208,9 +237,12 @@ fn follow(conn: &RustConnection, surface: &X) {
             }
             Event::ButtonRelease(release) if drag.active() => {
                 let held = x11::modifiers(u16::from(release.state));
-                drag.release(&Windows, surface, || {
-                    config.modifier_drag_keys(Platform::Linux, held)
-                });
+                let keys = || config.modifier_drag_keys(Platform::Linux, held);
+                // `Esc` pressed while the pointer stood still.
+                if surface.0.escape_pressed() {
+                    drag.escape(&Windows, surface, keys);
+                }
+                drag.release(&Windows, surface, keys);
                 pointer::set_dragging(false);
                 surface.0.watch_escape(false);
             }
@@ -229,13 +261,37 @@ mod tests {
             alt: true,
             ..Modifiers::default()
         };
-        let masks = grab_masks(alt);
+        let masks = grab_masks(alt, None);
         assert!(masks.contains(&(1, 8)));
         assert!(masks.contains(&(1, 9)));
         assert!(masks.contains(&(3, 8 | 16 | 2)));
         assert!(!masks.contains(&(3, 9)));
         assert_eq!(masks.len(), 12);
         let alt_shift = Modifiers { shift: true, ..alt };
-        assert_eq!(grab_masks(alt_shift).len(), 8);
+        assert_eq!(grab_masks(alt_shift, None).len(), 8);
+    }
+
+    #[test]
+    fn the_grab_covers_the_zone_key_held_with_the_move_key() {
+        let alt = Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        };
+        let control = Modifiers {
+            control: true,
+            ..Modifiers::default()
+        };
+        let masks = grab_masks(alt, Some(control));
+        assert!(masks.contains(&(1, 8 | 4)));
+        assert!(masks.contains(&(1, 8 | 4 | 1)));
+        assert!(masks.contains(&(1, 8 | 4 | 2 | 16)));
+        assert!(masks.contains(&(3, 8 | 4)));
+        assert!(!masks.contains(&(3, 8 | 4 | 1)));
+        assert_eq!(masks.len(), 24);
+        let alt_control = Modifiers {
+            alt: true,
+            ..control
+        };
+        assert_eq!(grab_masks(alt_control, Some(control)).len(), 12);
     }
 }
