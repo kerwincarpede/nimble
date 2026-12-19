@@ -489,6 +489,9 @@ impl State {
         if let Some(reason) = &self.login_management_reason {
             snapshot["loginManagementReason"] = json!(reason);
         }
+        if crate::tiling::pointer::refused() {
+            snapshot["moveDragRefused"] = json!(true);
+        }
         snapshot
     }
 }
@@ -3423,6 +3426,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         crate::dropzone::install(app.clone());
         #[cfg(target_os = "macos")]
         {
+            crate::tiling::start_pointer();
             let watched = manager.clone();
             crate::tiling::watch::start(move || {
                 watched
@@ -3434,10 +3438,12 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         #[cfg(windows)]
         if support.management {
             crate::tiling::win32_watch::start();
+            crate::tiling::start_pointer();
         }
         #[cfg(target_os = "linux")]
         if support.management && crate::tiling::x11_desktop::x11_session() {
             crate::tiling::x11_watch::start();
+            crate::tiling::start_pointer();
         }
         #[cfg(target_os = "macos")]
         let login_item = crate::background::prepare_login_item(&app);
@@ -4155,6 +4161,16 @@ pub(crate) fn tiling() -> Option<bool> {
         return Some(false);
     };
     manager.state.try_lock().ok().map(|state| state.tiling())
+}
+
+/// The tiling settings while Nimble arranges windows, for a move-key drag,
+/// or `None` while it does not or is too busy to ask.
+pub(crate) fn tiling_config() -> Option<crate::tiling::TilingConfig> {
+    let manager = MANAGER.get()?;
+    if !manager.state.try_lock().ok()?.tiling() {
+        return None;
+    }
+    manager.tiler.try_lock().ok()?.config().cloned()
 }
 
 pub(crate) fn track_drag(moved: Option<&crate::tiling::WindowHandle>) -> bool {

@@ -1,3 +1,12 @@
+//! Moving and resizing a window from anywhere inside it while the move key
+//! is held. The system's pointer source (`macos_pointer`, `win32_pointer`,
+//! `x11_pointer`) catches the presses and hands them to a [`ModifierDrag`].
+
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
+
 use serde::{Deserialize, Serialize};
 
 use crate::runtime::action::Platform;
@@ -10,6 +19,30 @@ use super::{
 };
 
 const SMALLEST: i32 = 64;
+
+static DRAGGING: AtomicBool = AtomicBool::new(false);
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a move-key drag holds a window, so the title-bar drag watch
+/// leaves the moves it causes alone.
+pub(crate) fn dragging() -> bool {
+    DRAGGING.load(Ordering::Acquire)
+}
+
+pub(crate) fn set_dragging(dragging: bool) {
+    DRAGGING.store(dragging, Ordering::Release);
+}
+
+/// Whether the desktop refused the move key's grab, so it moves windows
+/// its own way. Shown on **Mouse and trackpad**.
+pub(crate) fn refused() -> bool {
+    REFUSED.load(Ordering::Acquire)
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn set_refused(refused: bool) {
+    REFUSED.store(refused, Ordering::Release);
+}
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
@@ -145,6 +178,7 @@ impl PointerConfig {
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn watches(&self, platform: Platform, held: Modifiers) -> bool {
         self.move_key(platform)
             .is_some_and(|wanted| contains(held, wanted))
@@ -182,6 +216,85 @@ impl super::TilingConfig {
             Some(zone) if contains(wanted, zone) => zone,
             _ => without(held, wanted),
         }
+    }
+}
+
+/// An event from a pointer source; motions may be skipped for a later one.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) trait Coalesced {
+    fn motion(&self) -> bool;
+}
+
+/// A pointer source's events, read by the thread that moves the window.
+/// A drag moves the window far more often than the window can follow, so
+/// only the latest of several waiting motions is kept. X11 reads its own
+/// event queue instead.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) struct Events<E> {
+    receiver: mpsc::Receiver<E>,
+    pending: Option<E>,
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+impl<E: Coalesced> Events<E> {
+    pub(crate) fn new(receiver: mpsc::Receiver<E>) -> Self {
+        Self {
+            receiver,
+            pending: None,
+        }
+    }
+
+    pub(crate) fn next(&mut self) -> Option<E> {
+        let mut event = match self.pending.take() {
+            Some(event) => event,
+            None => self.receiver.recv().ok()?,
+        };
+        while event.motion() {
+            let Ok(later) = self.receiver.try_recv() else {
+                break;
+            };
+            if later.motion() {
+                event = later;
+            } else {
+                self.pending = Some(later);
+                break;
+            }
+        }
+        Some(event)
+    }
+}
+
+/// A button grab for the move key, on a desktop that hands drags to the
+/// client that grabs them first.
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+pub(crate) trait Grab {
+    /// Whether the desktop gave Nimble the move key's drags.
+    fn take(&self, keys: Modifiers) -> bool;
+    fn release(&self);
+}
+
+/// The move key Nimble holds a grab for, or tried to.
+#[derive(Default)]
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+pub(crate) struct Grabbed(Option<Modifiers>);
+
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+impl Grabbed {
+    /// Follows a changed move key. Returns whether the desktop refused the
+    /// new one, which is then left to it, or `None` when nothing changed.
+    pub(crate) fn follow(&mut self, grab: &impl Grab, wanted: Option<Modifiers>) -> Option<bool> {
+        if wanted == self.0 {
+            return None;
+        }
+        if self.0.is_some() {
+            grab.release();
+        }
+        self.0 = wanted;
+        let refused = wanted.is_some_and(|keys| !grab.take(keys));
+        if refused {
+            grab.release();
+        }
+        Some(refused)
     }
 }
 
@@ -626,5 +739,72 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Seen {
+        Motion(i32),
+        Release,
+    }
+
+    impl Coalesced for Seen {
+        fn motion(&self) -> bool {
+            matches!(self, Self::Motion(_))
+        }
+    }
+
+    #[test]
+    fn waiting_motions_are_skipped_for_the_latest_but_a_release_is_never_lost() {
+        let (sender, receiver) = mpsc::channel();
+        let mut events = Events::new(receiver);
+        for event in [
+            Seen::Motion(1),
+            Seen::Motion(2),
+            Seen::Release,
+            Seen::Motion(3),
+        ] {
+            sender.send(event).unwrap();
+        }
+        assert_eq!(events.next(), Some(Seen::Motion(2)));
+        assert_eq!(events.next(), Some(Seen::Release));
+        assert_eq!(events.next(), Some(Seen::Motion(3)));
+        drop(sender);
+        assert_eq!(events.next(), None);
+    }
+
+    #[derive(Default)]
+    struct Desktop {
+        held_by_another: Option<Modifiers>,
+        calls: RefCell<Vec<&'static str>>,
+    }
+
+    impl Grab for Desktop {
+        fn take(&self, keys: Modifiers) -> bool {
+            self.calls.borrow_mut().push("take");
+            self.held_by_another != Some(keys)
+        }
+        fn release(&self) {
+            self.calls.borrow_mut().push("release");
+        }
+    }
+
+    #[test]
+    fn a_refused_grab_leaves_the_drag_to_the_desktop_until_the_key_changes() {
+        let alt = keys(false, false, true, false);
+        let desktop = Desktop {
+            held_by_another: Some(alt),
+            ..Desktop::default()
+        };
+        let mut grabbed = Grabbed::default();
+        assert_eq!(grabbed.follow(&desktop, None), None);
+        assert_eq!(grabbed.follow(&desktop, Some(alt)), Some(true));
+        assert_eq!(desktop.calls.take(), ["take", "release"]);
+        assert_eq!(grabbed.follow(&desktop, Some(alt)), None);
+        assert!(desktop.calls.take().is_empty());
+        let super_key = keys(false, false, false, true);
+        assert_eq!(grabbed.follow(&desktop, Some(super_key)), Some(false));
+        assert_eq!(desktop.calls.take(), ["release", "take"]);
+        assert_eq!(grabbed.follow(&desktop, None), Some(false));
+        assert_eq!(desktop.calls.take(), ["release"]);
     }
 }
