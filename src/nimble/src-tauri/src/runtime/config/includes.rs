@@ -929,6 +929,50 @@ fn legacy_root(
     Ok(doc.to_string().into_bytes())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UpgradeMoment {
+    BeforeReading,
+    BeforeWriting,
+    AfterWriting,
+}
+
+#[cfg(test)]
+type UpgradeHook = Box<dyn FnOnce() -> Result<(), ConfigError>>;
+
+#[cfg(test)]
+thread_local! {
+    static UPGRADE_HOOK: std::cell::RefCell<Option<(UpgradeMoment, UpgradeHook)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn during_upgrade(
+    moment: UpgradeMoment,
+    hook: impl FnOnce() -> Result<(), ConfigError> + 'static,
+) {
+    UPGRADE_HOOK.with(|cell| *cell.borrow_mut() = Some((moment, Box::new(hook))));
+}
+
+#[cfg(test)]
+fn upgrade_moment(moment: UpgradeMoment) -> Result<(), ConfigError> {
+    let hook = UPGRADE_HOOK.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        match slot.take() {
+            Some((at, hook)) if at == moment => Some(hook),
+            other => {
+                *slot = other;
+                None
+            }
+        }
+    });
+    hook.map_or(Ok(()), |hook| hook())
+}
+
+#[cfg(not(test))]
+fn upgrade_moment(_moment: UpgradeMoment) -> Result<(), ConfigError> {
+    Ok(())
+}
+
 fn changed_sections(expected: &Parts, actual: &Parts) -> String {
     let changed = expected
         .keys()
@@ -1008,6 +1052,7 @@ impl ConfigStore {
             }
         }
         let contents = legacy_root(&root, original.as_deref(), paths, &self.include_schema())?;
+        upgrade_moment(UpgradeMoment::BeforeReading)?;
         let mut graph = Graph::default();
         let actual = graph.read(&root, &mut |path| {
             if path == root {
@@ -1024,6 +1069,7 @@ impl ConfigStore {
         if let Some(original) = &original {
             write_atomic(&self.last_good("settings-before-includes"), original)?;
         }
+        upgrade_moment(UpgradeMoment::BeforeWriting)?;
         if read_optional(&root)? != original {
             return Err(ConfigError::Conflict {
                 on_disk: self.current_revision()?,
@@ -1031,7 +1077,9 @@ impl ConfigStore {
         }
         note_seen(&root, &revision(Some(&contents)));
         write_atomic(&root, &contents)?;
-        if let Err(error) = self.include_snapshot(true) {
+        if let Err(error) =
+            upgrade_moment(UpgradeMoment::AfterWriting).and_then(|()| self.include_snapshot(true))
+        {
             self.restore_root(&root, &contents, original.as_deref());
             return Err(error);
         }

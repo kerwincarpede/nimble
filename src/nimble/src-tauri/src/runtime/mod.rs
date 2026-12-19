@@ -12,6 +12,7 @@ pub mod watch;
 mod workspace_names;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use serde::Deserialize;
@@ -35,7 +36,7 @@ pub struct RuntimeState {
     inner: Mutex<ConfigStore>,
     watch: Mutex<Option<watch::ConfigWatch>>,
     known_displays: Mutex<known_displays::Noted>,
-    retrying: Mutex<()>,
+    retry_pending: AtomicBool,
 }
 
 #[derive(Clone, Copy)]
@@ -95,6 +96,23 @@ fn finish_upgrade(store: &ConfigStore, app_config: &Path, workspace_data: &Path)
     }
 }
 
+fn queue_retry<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<RuntimeState>();
+    if !state.claim_retry() {
+        return;
+    }
+    let retry = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("nimble-config-upgrade".into())
+        .spawn(move || {
+            retry.state::<RuntimeState>().release_retry();
+            retry_upgrade(&retry);
+        });
+    if spawned.is_err() {
+        state.release_retry();
+    }
+}
+
 pub fn retry_upgrade<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<RuntimeState>();
     if let Some(Ok(revision)) = state.retry_upgrade() {
@@ -135,10 +153,7 @@ pub fn start_watch<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();
     let started = watch::start(store, move |file, revision| {
         if config::held_upgrade(&folder).is_some() {
-            let retry = handle.clone();
-            let _ = std::thread::Builder::new()
-                .name("nimble-config-upgrade".into())
-                .spawn(move || retry_upgrade(&retry));
+            queue_retry(&handle);
         }
         if touches_settings(file) {
             reapply_settings(&handle);
@@ -179,7 +194,7 @@ impl RuntimeState {
             workspace_data,
             watch: Mutex::new(None),
             known_displays: Mutex::new(known_displays::Noted::default()),
-            retrying: Mutex::new(()),
+            retry_pending: AtomicBool::new(false),
             app_config,
             app_data,
         };
@@ -197,11 +212,18 @@ impl RuntimeState {
         store.current_revision().map_err(|e| e.to_string())
     }
 
+    fn claim_retry(&self) -> bool {
+        !self.retry_pending.swap(true, Ordering::AcqRel)
+    }
+
+    fn release_retry(&self) {
+        self.retry_pending.store(false, Ordering::Release);
+    }
+
     pub(crate) fn retry_upgrade(&self) -> Option<Result<String, String>> {
-        let _one_at_a_time = self.retrying.lock().unwrap_or_else(|p| p.into_inner());
-        let store = self.store();
-        config::held_upgrade(store.folder())?;
-        Some(self.upgrade(&store))
+        let current = self.lock();
+        config::held_upgrade(current.folder())?;
+        Some(self.upgrade(&current))
     }
 
     pub fn setting(&self, key: &str) -> Option<Value> {
@@ -1289,6 +1311,91 @@ mod tests {
             state.set_setting("textScale", json!(130)).unwrap();
             assert_eq!(state.setting("textScale"), Some(json!(130)));
         }
+    }
+
+    #[test]
+    fn a_failure_after_the_root_is_written_puts_it_back_and_a_retry_recovers() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let before = opened.bytes();
+        config::during_upgrade(config::UpgradeMoment::AfterWriting, || {
+            Err(config::ConfigError::Io("simulated read failure".into()))
+        });
+        let state = opened.open();
+        let reason = config::held_upgrade(&opened.folder).unwrap();
+        assert!(reason.contains("simulated read failure"), "{reason}");
+        assert_eq!(opened.bytes(), before, "the old root is back");
+        assert!(!state.store().uses_includes());
+        assert_eq!(state.setting("textScale"), Some(json!(120)));
+        assert!(state.set_setting("textScale", json!(130)).is_err());
+
+        state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        assert!(state.store().uses_includes());
+        state.set_setting("textScale", json!(130)).unwrap();
+    }
+
+    #[test]
+    fn a_file_changed_during_the_upgrade_pauses_saving_until_a_retry() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let settings = opened.folder.join("settings.toml");
+        let changed = SETTINGS.replace("120", "125");
+        let written = changed.clone();
+        config::during_upgrade(config::UpgradeMoment::BeforeWriting, move || {
+            std::fs::write(&settings, written).unwrap();
+            Ok(())
+        });
+        let state = opened.open();
+        let reason = config::held_upgrade(&opened.folder).unwrap();
+        assert!(
+            reason.contains("changed while Nimble was upgrading"),
+            "{reason}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(opened.folder.join("settings.toml")).unwrap(),
+            changed
+        );
+        assert!(state.set_setting("theme", json!("dark")).is_err());
+
+        state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        assert_eq!(state.setting("textScale"), Some(json!(125)));
+        state.set_setting("theme", json!("dark")).unwrap();
+    }
+
+    #[test]
+    fn an_upgrade_that_would_change_settings_pauses_saving_until_a_retry() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let tiling = opened.folder.join("tiling.toml");
+        config::during_upgrade(config::UpgradeMoment::BeforeReading, move || {
+            std::fs::write(&tiling, TILING.replace("inner = 8", "inner = 9")).unwrap();
+            Ok(())
+        });
+        let state = opened.open();
+        let reason = config::held_upgrade(&opened.folder).unwrap();
+        assert!(
+            reason.contains("would change the section [tiling]"),
+            "{reason}"
+        );
+        let root = std::fs::read_to_string(opened.folder.join("settings.toml")).unwrap();
+        assert_eq!(root, SETTINGS);
+        assert!(state.set_setting("theme", json!("dark")).is_err());
+
+        state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        let tiling = state.store().read_namespace("tiling").unwrap().unwrap();
+        assert_eq!(tiling["inner"], 9);
+        state.set_setting("theme", json!("dark")).unwrap();
+    }
+
+    #[test]
+    fn a_burst_of_file_changes_queues_one_retry() {
+        let opened = Opened::new(&[("tiling", "version = 1\n[hooks\n")]);
+        let state = opened.open();
+        assert!(state.claim_retry());
+        assert!(!state.claim_retry());
+        assert!(!state.claim_retry());
+        state.release_retry();
+        assert!(state.claim_retry());
     }
 
     #[test]

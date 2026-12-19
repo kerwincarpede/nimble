@@ -13,6 +13,9 @@ use super::action::fnv1a;
 
 mod includes;
 
+#[cfg(test)]
+pub(crate) use includes::{UpgradeMoment, during_upgrade};
+
 pub const CONFIG_VERSION: u32 = 1;
 
 pub const FILES: &[(&str, &[&str])] = &[

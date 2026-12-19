@@ -13,7 +13,7 @@ use super::desk_config::{
 use crate::{
     runtime::{
         RuntimeState, announce_change,
-        config::{ConfigError, ConfigStore, workspace_edit_notice, write_atomic},
+        config::{ConfigError, ConfigStore, held_upgrade, workspace_edit_notice, write_atomic},
         known_displays::KnownDisplay,
     },
     tiling::{actions::DeskCommand, tree::Mode},
@@ -1066,13 +1066,17 @@ fn snapshot(app: &AppHandle, runtime: &RuntimeState) -> Result<Value, String> {
         "notice": workspace_edit_notice(),
         "upgraded": pending || migration(data).seeded.contains(&folder_key(&store)),
         "benches": benches,
-        "upgradeError": seed_error.filter(|_| pending),
+        "upgradeError": seed_notice(&store, seed_error, pending),
         "workspaces": config.named.iter().map(|desk| describe(desk, &config.named, values, overrides)).collect::<Vec<_>>(),
         "overlay": config.overlay,
         "tiling": values.get("tiling"),
         "leaderKeys": leader_keys(values.get("leader")),
         "status": status(app),
     }))
+}
+
+fn seed_notice(store: &ConfigStore, seed_error: Option<String>, pending: bool) -> Option<String> {
+    seed_error.filter(|_| pending && held_upgrade(store.folder()).is_none())
 }
 
 fn leader_keys(leader: Option<&Value>) -> Vec<Value> {
@@ -2379,6 +2383,18 @@ display = \"built-in\"
         assert_eq!(final_cfg.named[0].name, "Code");
         assert!(final_cfg.named[0].enter.is_empty());
         assert!(final_cfg.named[0].leave.is_empty());
+    }
+
+    #[test]
+    fn a_paused_upgrade_shows_one_notice_instead_of_the_seeding_one() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(root.path());
+        let failed = Some("tiling.toml has a mistake.".to_owned());
+        assert_eq!(seed_notice(&store, failed.clone(), true), failed);
+        assert_eq!(seed_notice(&store, failed.clone(), false), None);
+        crate::runtime::config::hold_upgrade(root.path(), Some("Paused.".into()));
+        assert_eq!(seed_notice(&store, failed, true), None);
+        crate::runtime::config::hold_upgrade(root.path(), None);
     }
 
     #[test]
