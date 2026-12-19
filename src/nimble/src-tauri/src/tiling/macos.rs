@@ -2546,11 +2546,11 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
 }
 
 pub(crate) fn move_pointer((x, y): (i32, i32)) -> Result<(), String> {
-    core_graphics::display::CGDisplay::warp_mouse_cursor_position(CGPoint::new(
-        f64::from(x),
-        f64::from(y),
-    ))
-    .map_err(|code| format!("macOS refused to move the pointer ({code})."))
+    use core_graphics::display::CGDisplay;
+    CGDisplay::warp_mouse_cursor_position(CGPoint::new(f64::from(x), f64::from(y)))
+        .map_err(|code| format!("macOS refused to move the pointer ({code})."))?;
+    CGDisplay::associate_mouse_and_mouse_cursor_position(true)
+        .map_err(|code| format!("macOS left the pointer stuck after moving it ({code})."))
 }
 
 pub(crate) fn pointer_position() -> Option<(i32, i32)> {

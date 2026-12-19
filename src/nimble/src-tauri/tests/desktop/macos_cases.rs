@@ -48,6 +48,10 @@ pub const CASES: &[(&str, Case)] = &[
         bar_clicks_keep_the_app_in_front,
     ),
     ("resume from login item", resume_from_login_item),
+    (
+        "the pointer follows a window focused by a key",
+        pointer_follows_focus,
+    ),
 ];
 
 const LEADER_MENU: &str = "Nimble leader";
@@ -88,9 +92,13 @@ fn write_base_config(home: &Path, bar_enabled: bool, extra_leaders: &str) -> Res
 }
 
 fn start_managed(bar_enabled: bool, extra_leaders: &str) -> Result<(System, Nimble), String> {
-    let system = System::open()?;
     let home = allocate_home()?;
     write_base_config(&home, bar_enabled, extra_leaders)?;
+    start_managed_in(home)
+}
+
+fn start_managed_in(home: PathBuf) -> Result<(System, Nimble), String> {
+    let system = System::open()?;
     let nimble = Nimble::start_in(home)?;
     wait_until("Nimble CLI answers status", || {
         nimble
@@ -1863,4 +1871,68 @@ fn check_login_item(resume: bool) -> Result<(), String> {
         },
     )?;
     Ok(())
+}
+
+fn pointer_follows_focus() -> Result<(), String> {
+    let home = allocate_home()?;
+    write_base_config(&home, false, "")?;
+    let tiling = home.join(".config").join("nimble").join("tiling.toml");
+    let base = fs::read_to_string(&tiling).map_err(|error| error.to_string())?;
+    fs::write(
+        &tiling,
+        format!("pointer = {{ followsFocus = \"window\" }}\n{base}"),
+    )
+    .map_err(|error| error.to_string())?;
+    let (system, nimble) = start_managed_in(home)?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    wait_until("Nimble tiles the two windows", || {
+        Ok(nimble.cli(&["status"])?["tiledWindows"] == 2)
+    })?;
+    let (first, second) = (title(1), title(2));
+    wait_stable("the two windows sit side by side", || {
+        let (one, two) = (
+            require_frame(&system, &first)?,
+            require_frame(&system, &second)?,
+        );
+        Ok(one.x + one.width <= two.x + GAP || two.x + two.width <= one.x + GAP)
+    })?;
+    let (one, two) = (
+        require_frame(&system, &first)?,
+        require_frame(&system, &second)?,
+    );
+    let inside = |frame: Frame, (x, y): (i32, i32)| {
+        (frame.x..frame.x + frame.width).contains(&x)
+            && (frame.y..frame.y + frame.height).contains(&y)
+    };
+    let pointer_in = |what: &str, frame: Frame| {
+        wait_until(what, || {
+            let at = system.pointer()?;
+            if inside(frame, at) {
+                Ok(true)
+            } else {
+                Err(format!("The pointer is at {at:?}, outside {frame:?}."))
+            }
+        })
+    };
+    system.focus(&first)?;
+    pointer_in("the pointer comes to window 1", one)?;
+    let spot = (one.x + 40, one.y + 60);
+    system.click(spot)?;
+    std::thread::sleep(STABLE);
+    let (there, back) = if one.x < two.x {
+        ("right", "left")
+    } else {
+        ("left", "right")
+    };
+    nimble.cli(&["focus", there])?;
+    pointer_in("the pointer follows the focus to window 2", two)?;
+    nimble.cli(&["focus", back])?;
+    wait_until("the pointer returns to where it left window 1", || {
+        let at = system.pointer()?;
+        if at.0.abs_diff(spot.0) <= TOLERANCE && at.1.abs_diff(spot.1) <= TOLERANCE {
+            Ok(true)
+        } else {
+            Err(format!("The pointer is at {at:?}, not {spot:?}."))
+        }
+    })
 }

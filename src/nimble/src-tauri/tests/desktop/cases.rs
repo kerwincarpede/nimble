@@ -1143,7 +1143,7 @@ fn notice_is_on_screen(system: &System, nimble: &mut Nimble, says: &str) -> Resu
     for part in [2, 5, 8] {
         let x = window[0] + card[0] + (card[2] - card[0]) * part / 10;
         let seen = image.pixel(x, y);
-        if !seen.is_some_and(|seen| distance(seen) <= 263 - u16::from(alpha)) {
+        if seen.is_none_or(|seen| distance(seen) > 263 - u16::from(alpha)) {
             return Err(format!(
                 "The notice is cut off: the screen has {seen:?} at {x}, {y}, not {notice}. The bar is {bar}."
             ));
@@ -1274,6 +1274,7 @@ fn pointer_follows_focus() -> Result<(), String> {
     })
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn workspace_switching() -> Result<(), String> {
     let system = System::open()?;
     let mut nimble = Nimble::start_managed()?;

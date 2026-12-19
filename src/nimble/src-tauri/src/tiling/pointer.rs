@@ -46,6 +46,7 @@ pub struct Follow {
     shown: BTreeSet<String>,
     sets: Vec<BTreeSet<String>>,
     pointer_caused_until: Option<Instant>,
+    nimble_focused_until: Option<Instant>,
 }
 
 fn whole_display(screen: &Screen) -> Rect {
@@ -68,6 +69,14 @@ fn clamp_into(frame: Rect, (x, y): (i32, i32)) -> (i32, i32) {
 impl Follow {
     pub fn pointer_caused(&mut self, now: Instant) {
         self.pointer_caused_until = Some(now + POINTER_CAUSED);
+    }
+
+    pub fn nimble_focused(&mut self, now: Instant) {
+        self.nimble_focused_until = Some(now + POINTER_CAUSED);
+    }
+
+    fn focused_by_nimble(&self, now: Instant) -> bool {
+        self.nimble_focused_until.is_some_and(|until| now < until)
     }
 
     pub fn caused_by_pointer(&self, now: Instant) -> bool {
@@ -161,8 +170,10 @@ impl Follow {
         if previous.is_none() || self.caused_by_pointer(now) || button_down() {
             return None;
         }
-        if at.is_some_and(|(x, y)| frame.contains(x, y)) {
-            return None;
+        match at {
+            Some((x, y)) if frame.contains(x, y) => return None,
+            None if !self.focused_by_nimble(now) => return None,
+            _ => {}
         }
         if mode == FollowsFocus::Display && !returned {
             let target = super::display_of(seen.screens, frame).map(|screen| &screen.id);
@@ -340,6 +351,7 @@ mod tests {
             screens: &desk.screens,
             windows: &desk.windows,
         };
+        desk.follow.nimble_focused(desk.now);
         let step = |follow: &mut Follow, seen: &Seen<'_>| {
             follow.step(
                 FollowsFocus::Display,
@@ -457,6 +469,29 @@ mod tests {
         assert_eq!(
             desk.focus(FollowsFocus::Window, Some(Focus::Window(9))),
             Some((1500, 600))
+        );
+    }
+
+    #[test]
+    fn without_a_readable_pointer_only_focus_nimble_moved_brings_the_pointer() {
+        let mut desk = two_displays();
+        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
+        desk.pointer = None;
+        assert_eq!(
+            desk.focus(FollowsFocus::Window, Some(Focus::Window(2))),
+            None
+        );
+        desk.pointer = None;
+        desk.follow.nimble_focused(desk.now);
+        assert_eq!(
+            desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
+            Some((1500, 400))
+        );
+        desk.pointer = None;
+        desk.now += POINTER_CAUSED;
+        assert_eq!(
+            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
+            None
         );
     }
 }

@@ -613,6 +613,13 @@ impl System {
             })
     }
 
+    pub fn pointer(&self) -> Result<(i32, i32), String> {
+        let at = CGEvent::new(event_source()?)
+            .map_err(|()| "macOS could not read the pointer.".to_owned())?
+            .location();
+        Ok((at.x.round() as i32, at.y.round() as i32))
+    }
+
     pub fn pointer_away_from_bar(&self) -> Result<(), String> {
         let area = self.display_bounds();
         post_mouse(

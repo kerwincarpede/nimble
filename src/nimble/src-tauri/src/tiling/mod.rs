@@ -3161,6 +3161,10 @@ impl Tiler {
         self.pointer.pointer_caused(std::time::Instant::now());
     }
 
+    pub(crate) fn nimble_focused(&mut self) {
+        self.pointer.nimble_focused(std::time::Instant::now());
+    }
+
     pub(crate) fn engine_focus(&self) -> Option<WindowId> {
         self.engine.focus
     }

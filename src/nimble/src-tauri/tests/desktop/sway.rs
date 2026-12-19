@@ -43,6 +43,10 @@ pub const CASES: &[(&str, Case)] = &[
         bar_panel_click_away,
     ),
     ("Sway: Workspace layouts", || on_sway(wayland::layouts)),
+    (
+        "Sway: the pointer follows a window focused by a key",
+        || on_sway(wayland::pointer_follows_focus),
+    ),
     ("Sway: Scrolling keeps four windows in their places", || {
         on_sway(|shell| wayland::scrolling(shell, capture, second_display))
     }),
@@ -255,6 +259,13 @@ impl Shell for Sway {
             "cursor press button1",
             "cursor release button1",
         ] {
+            swaymsg(&["-r", &format!("seat seat0 {step}")])?;
+        }
+        Ok(())
+    }
+
+    fn click_where_the_pointer_is(&self) -> Result<(), String> {
+        for step in ["cursor press button1", "cursor release button1"] {
             swaymsg(&["-r", &format!("seat seat0 {step}")])?;
         }
         Ok(())

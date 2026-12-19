@@ -847,7 +847,9 @@ impl Manager {
     }
 
     fn bench_command(&self, command: &str, target: Option<&str>) -> Result<(), String> {
-        (self.run_bench)(command, target)
+        let result = (self.run_bench)(command, target);
+        self.follow_pointer_after_command();
+        result
     }
 
     fn announce_layout(&self, change: Option<crate::tiling::LayoutChange>) {
@@ -2951,6 +2953,7 @@ impl Manager {
             return;
         }
         let mut tiler = self.tiler.lock().unwrap();
+        tiler.nimble_focused();
         let focused = tiler.focused();
         Self::follow_pointer(&state, &mut tiler, focused, true);
     }

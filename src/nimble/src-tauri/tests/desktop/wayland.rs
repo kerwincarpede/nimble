@@ -68,6 +68,10 @@ pub trait Shell {
         Err("This desktop does not report the pointer.".into())
     }
 
+    fn click_where_the_pointer_is(&self) -> Result<(), String> {
+        Err("This desktop reports the pointer instead.".into())
+    }
+
     fn floats(&self, _title: &str) -> Result<bool, String> {
         Ok(true)
     }
@@ -261,28 +265,43 @@ pub fn pointer_follows_focus(shell: &dyn Shell) -> Result<(), String> {
     let nimble = Nimble::start_tiling("pointer = { followsFocus = \"window\" }\n", false)?;
     let _windows = nimble.open_shell_windows(shell, 2)?;
     let tiles = tiled(shell, &nimble, 2)?;
-    let pointer_in = |what: &str, frame: Frame| {
-        wait_until(what, || {
-            let (x, y) = shell.pointer()?;
-            if (frame.x..frame.x + frame.width).contains(&x)
-                && (frame.y..frame.y + frame.height).contains(&y)
-            {
+    let names = numbers(2);
+    let has_focus = |name: &str| {
+        wait_until(&format!("{name} has the focus"), || {
+            let focused = shell.focused()?;
+            if focused == name {
                 Ok(true)
             } else {
-                Err(format!("The pointer is at {x}, {y}, outside {frame:?}."))
+                Err(format!("{focused:?} has the focus."))
             }
         })
     };
-    let names = numbers(2);
     shell.focus(&names[0])?;
-    pointer_in("the pointer comes to window 1", tiles[0])?;
+    has_focus(&names[0])?;
     let towards = if tiles[0].x < tiles[1].x {
         "right"
     } else {
         "left"
     };
     nimble.cli(&["focus", towards])?;
-    pointer_in("the pointer follows the focus to window 2", tiles[1])
+    has_focus(&names[1])?;
+    if shell.pointer().is_err() {
+        shell.focus(&names[0])?;
+        has_focus(&names[0])?;
+        shell.click_where_the_pointer_is()?;
+        return has_focus(&names[1]);
+    }
+    let frame = tiles[1];
+    wait_until("the pointer follows the focus to window 2", || {
+        let (x, y) = shell.pointer()?;
+        if (frame.x..frame.x + frame.width).contains(&x)
+            && (frame.y..frame.y + frame.height).contains(&y)
+        {
+            Ok(true)
+        } else {
+            Err(format!("The pointer is at {x}, {y}, outside {frame:?}."))
+        }
+    })
 }
 
 pub fn layouts(shell: &dyn Shell) -> Result<(), String> {
