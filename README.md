@@ -7,7 +7,7 @@
 **Every window, right where you want it.**
 
 Nimble opens what a project needs, puts each window in its place, and keeps it all one key away.<br>
-Free for Windows, macOS and Linux.
+A free, open-source tiling window manager and launcher for Windows, macOS and Linux.
 
 [![Latest release](https://img.shields.io/github/v/release/kerwincarpede/nimble?label=release&color=8297ff)](https://github.com/kerwincarpede/nimble/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/kerwincarpede/nimble/main.yml?branch=main&label=build)](https://github.com/kerwincarpede/nimble/actions/workflows/main.yml)
@@ -123,6 +123,8 @@ On Wayland, leaders use a shortcut unless you turn on the [keyboard helper](http
 
 [See what works on each system →](https://kerwincarpede.github.io/nimble/platforms/)
 
+Coming from another tiling window manager? See [Coming from AeroSpace or yabai](https://kerwincarpede.github.io/nimble/aerospace-yabai/) and [Nimble on Hyprland, niri and Sway](https://kerwincarpede.github.io/nimble/hyprland-niri/).
+
 ## Updates and privacy
 
 Nimble checks for updates when it starts and every six hours, and asks before installing one. Every merge to `main` is published as an Edge pre-release; choose **Edge** under **Update channel** in **Settings → Updates** to get those.
@@ -131,4 +133,8 @@ No account, no analytics and no telemetry. Your settings stay on your computer i
 
 ## Development
 
-Nimble is a [Tauri 2](https://tauri.app) app with a Rust backend and a React and TypeScript frontend. See [docs/development.md](docs/development.md) for building, checks, CI and releases.
+Nimble is a [Tauri 2](https://tauri.app) app with a Rust backend and a React and TypeScript frontend. See [docs/development.md](docs/development.md) for building, checks, CI and releases, and [CONTRIBUTING.md](CONTRIBUTING.md) before you open an issue or pull request.
+
+## Licence
+
+Nimble is under the [MIT License](LICENSE).
