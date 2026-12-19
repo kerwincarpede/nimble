@@ -3,7 +3,7 @@ import Dialog from "../app/Dialog";
 import HyperMark from "../app/HyperMark";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
-import { appItem } from "../onboarding/setup";
+import { appItem, opens } from "../onboarding/setup";
 import { AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import type { InstalledApp } from "../workspace/api";
@@ -128,7 +128,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
     if (there?.type === "submenu") return listen(cell, [...cell.path, there.key]);
     const from = pathsOf(column, cell.app)[0] ?? null;
     const own = from ? itemAt(items, from) ?? null : null;
-    if (own && there === own) return stop();
+    if (there && opens(there, cell.app)) return stop();
     const other = there ?? null;
     if (other && (!pending || !same(pending, cell) || pending.key !== key || !samePath(pending.path, cell.path))) {
       setProblem(null);
@@ -164,6 +164,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
     }
     event.preventDefault();
     event.stopPropagation();
+    if (event.repeat) return;
     if (event.key === "Escape") return stop();
     const key = menuKeyOf(event, platform);
     if (key === "Backspace") return recording.path.length ? listen(recording, recording.path.slice(0, -1)) : clear(recording);
@@ -241,8 +242,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
               event.preventDefault();
               event.currentTarget.focus();
               listen(cell);
-            }} onClick={(event) => {
-              event.currentTarget.focus();
+            }} onClick={() => {
               if (!listening) listen(cell);
             }}>
             {face}

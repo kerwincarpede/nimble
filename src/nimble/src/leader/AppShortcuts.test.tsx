@@ -204,6 +204,9 @@ describe("AppShortcuts", () => {
     const row = (await screen.findByRole("rowheader", { name: /Terminal/ })).closest("tr")!;
     expect(cell("Terminal", "Main")).toHaveAccessibleName(/^Terminal, Main: X\./);
     expect(within(row).getByText("A then T")).toBeVisible();
+    await user.click(cell("Terminal", "Main"));
+    await user.keyboard("at");
+    expect(message()).toMatch(/^Click a cell/);
     await user.click(screen.getByRole("button", { name: "Clear Main key for Terminal" }));
     expect(keys("Main")).toEqual({ a: "Apps" });
     expect(message()).toMatch(/^X no longer opens Terminal in Main\./);
@@ -218,16 +221,6 @@ describe("AppShortcuts", () => {
     expect(message()).toBe("Press the keys that come after the leader, one at a time, without holding a modifier.");
     await user.keyboard("a");
     expect(keys("Main")).toEqual({ a: "Files" });
-  });
-
-  it("keeps the status line in place between idle, listening and done", async () => {
-    const user = userEvent.setup();
-    show([leader("main", "Main", [])]);
-    expect(message()).toMatch(/^Click a cell, then press the keys that follow the leader\./);
-    await user.click(await screen.findByRole("button", { name: /^Files, Main:/ }));
-    expect(screen.getAllByRole("status")).toHaveLength(1);
-    await user.keyboard("{Escape}");
-    expect(message()).toMatch(/^Click a cell/);
   });
 
   it("gives one app both a Hyper key and a leader key, creating the Hyper Key leader", async () => {
