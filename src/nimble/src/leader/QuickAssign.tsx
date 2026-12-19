@@ -3,8 +3,9 @@ import Dialog from "../app/Dialog";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
 import { appItem, LETTERS, opens } from "../onboarding/setup";
+import { AppTile } from "../runtime/TargetFields";
 import { workspace, type InstalledApp } from "../workspace/api";
-import { initials, tileTone, useInstalledApps } from "../workspace/apps";
+import { useInstalledApps } from "../workspace/apps";
 import { labelOf } from "./keymap";
 import { keyCap } from "./menuKeys";
 import LeaderCaps from "./LeaderCaps";
@@ -172,7 +173,7 @@ export default function QuickAssign({ leader, onItems, onClose }: { leader: Lead
             const key = keyOf(app);
             return (
               <button key={JSON.stringify(app.app)} id={`quick-${index}`} type="button" role="option" tabIndex={-1} aria-selected={chosen ? app === chosen : index === row} onClick={() => choose(app)}>
-                <span className={`tile t${tileTone(app.name)}`} aria-hidden="true">{initials(app.name)}</span>
+                <AppTile name={app.name} app={app.app} size={28} />
                 <span className="ob-app-name">{app.name}</span>
                 {running.has(app.name) && <small><i className="run-dot" aria-hidden="true" /> Running</small>}
                 {key && <kbd className="kc sm signal">{keyCap(key, platform)}</kbd>}
