@@ -1876,15 +1876,10 @@ impl Manager {
             &screens,
             &known,
         );
-        let active_overlay = if state.tiling_config.excludes_macos(
-            Some(&state.desks.config.overlay),
+        tiler.set_overlay(overlay_in_force(
+            &state.tiling_config,
             &state.desks.config.overlay,
-        ) {
-            ""
-        } else {
-            &state.desks.config.overlay
-        };
-        tiler.set_overlay(active_overlay);
+        ));
         for (id, desk) in tiler.take_reassigned() {
             state.desks.assign(id, &desk);
         }
@@ -2191,10 +2186,11 @@ impl Manager {
             self.action_debounce,
         );
         state.revision += 1;
-        self.notify_changed();
-        if !bench && let Some(tx) = self.events.get() {
-            let _ = tx.send(Event::Wake);
-        }
+        drop((tiler, state));
+        self.finish(Finish {
+            announce: None,
+            wake: !bench,
+        });
         match request {
             DeskRequest::App(app) if app.windows().is_empty() => focus_result?,
             #[cfg(any(target_os = "macos", test))]
@@ -11703,6 +11699,92 @@ mod tests {
         journey.check(false);
         journey.check(true);
         assert_eq!(journey.announced(), []);
+    }
+
+    /// Pins which closing steps each manager command takes: whether it saves the
+    /// layout, announces a layout change and wakes the manager loop.
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn each_manager_command_keeps_its_own_closing_steps() {
+        use crate::tiling::tree::Mode;
+
+        let mut journey = NoticeJourney::start();
+        let dir = tempfile::tempdir().unwrap();
+        let layout = dir.path().join("layout.json");
+        journey.manager.tiler.lock().unwrap().restart =
+            crate::tiling::restart::Restart::open(layout.clone());
+        let (tx, events) = std::sync::mpsc::channel();
+        journey.manager.events.set(tx).ok().unwrap();
+        let woke = || {
+            let mut woke = false;
+            while let Ok(event) = events.try_recv() {
+                woke |= matches!(event, Event::Wake);
+            }
+            woke
+        };
+        let saved = || {
+            let saved = layout.exists();
+            let _ = std::fs::remove_file(&layout);
+            saved
+        };
+        let manager = journey.manager.clone();
+        let config = journey.config.clone();
+
+        // window_action: a layout shortcut saves and announces; no shortcut wakes.
+        manager.window_action(Action::CycleLayout, &config).unwrap();
+        assert_eq!(
+            (saved(), journey.announced(), woke()),
+            (true, vec![(Mode::Tiles, Mode::Accordion)], false)
+        );
+        manager.window_action(Action::Next, &config).unwrap();
+        assert_eq!(
+            (saved(), journey.announced(), woke()),
+            (false, vec![], false)
+        );
+
+        // set_bar_workspace_layout: always saves, announces and wakes.
+        manager
+            .set_bar_workspace_layout("1", Some(Mode::Tiles))
+            .unwrap();
+        assert_eq!(
+            (saved(), journey.announced(), woke()),
+            (true, vec![(Mode::Accordion, Mode::Tiles)], true)
+        );
+
+        // set_bench_layout: always saves and wakes, and never announces.
+        manager.set_bench_layout("1", Mode::Accordion).unwrap();
+        assert_eq!((saved(), journey.announced(), woke()), (true, vec![], true));
+
+        // execute_desk_action: never saves or announces, and wakes unless a Bench asked.
+        manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        assert_eq!(
+            (saved(), journey.announced(), woke()),
+            (false, vec![], true)
+        );
+        manager
+            .desk_action(DeskVerb::Switch, Some("1"), true, |_| Ok(None))
+            .unwrap();
+        assert_eq!(
+            (saved(), journey.announced(), woke()),
+            (false, vec![], false)
+        );
+
+        // tile_state: announces a layout change it finds through tick(), and leaves
+        // waking to the loop.
+        let displays = crate::tiling::screens(&isolated_displays());
+        manager
+            .tiler
+            .lock()
+            .unwrap()
+            .change_workspace_mode(&displays, &config, "1", Some(Mode::Tiles))
+            .unwrap();
+        journey.check(false);
+        assert_eq!(
+            (journey.announced(), woke()),
+            (vec![(Mode::Accordion, Mode::Tiles)], false)
+        );
     }
 
     #[test]
