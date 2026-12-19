@@ -1416,6 +1416,65 @@ impl Manager {
         topology
     }
 
+    /// Hides each new window a rule sent to a Workspace that isn't showing, in the tick
+    /// that sent it, as `desk-send` does: a window on another display moves onto the
+    /// display that Workspace is on, so it comes back there. A window that moved while
+    /// hiding is tried again on the next tick.
+    fn hide_sent_away(
+        state: &mut State,
+        tiler: &mut Tiler,
+        screens: &[crate::tiling::Screen],
+        topology: &Topology,
+        config: &crate::tiling::TilingConfig,
+    ) {
+        let isolation = &state.isolation;
+        let sent = state.desks.sent_to_hide(&tiler.observed, screens, |id| {
+            isolation.parked_frame(id).is_some()
+        });
+        if sent.is_empty() {
+            return;
+        }
+        let mut by_display = std::collections::BTreeMap::<String, Vec<_>>::new();
+        for (id, display, movement) in sent {
+            by_display.entry(display).or_default().push((id, movement));
+        }
+        let candidates = tiler.isolation_candidates(config);
+        let view = state.desks.view(screens);
+        for (display, windows) in by_display {
+            if !windows
+                .iter()
+                .any(|(id, _)| candidates.iter().any(|window| window.id == *id))
+            {
+                continue;
+            }
+            let transfers = windows
+                .iter()
+                .filter_map(|(_, movement)| *movement)
+                .collect::<Vec<_>>();
+            let result = state.isolation.switch(
+                tiler.desktop(),
+                crate::tiling::isolation::Switch {
+                    selection_only: false,
+                    topology: topology.clone(),
+                    screens,
+                    view: &view,
+                    windows: &candidates,
+                    display: &display,
+                    transfers: &transfers,
+                    unparked_transfers: &[],
+                },
+            );
+            tiler.set_parked(&state.isolation);
+            if let Err(error) = result
+                && !crate::tiling::isolation::window_moved(&error)
+            {
+                state.isolation.decline(error.clone());
+                state.isolation_reason = Some(error);
+                return;
+            }
+        }
+    }
+
     fn report_desk_visibility(
         state: &mut State,
         tiler: &mut Tiler,
@@ -2938,6 +2997,11 @@ impl Manager {
                     topology.is_some(),
                     &tiler.held_newcomers(),
                 );
+                if !state.paused
+                    && let Some(topology) = &topology
+                {
+                    Self::hide_sent_away(state, tiler, &screens, topology, &config);
+                }
                 if !state.paused {
                     state.desks.set_laid_out(tiler.windows_in_strips());
                     let mut moves = state
@@ -11170,6 +11234,7 @@ mod tests {
         let mut config = Default::default();
         manager.tile(&mut config, || Ok(chat_rule_config()));
         manager.tile(&mut config, || Ok(chat_rule_config()));
+        assert_sent_and_hidden(&desktop, &manager, "2");
 
         let state = manager.state.lock().unwrap();
         let screens = crate::tiling::screens(&isolated_displays());
@@ -11297,18 +11362,29 @@ mod tests {
         let mut config = Default::default();
         manager.tile(&mut config, || Ok(chat_rule_to(desk)));
         manager.tile(&mut config, || Ok(chat_rule_to(desk)));
-        // A Bench sending it again parks it, as Workspace isolation does for a hidden Workspace.
-        manager.send_bench(desk, |_| Ok(3)).unwrap();
-        manager.tile(&mut config, || Ok(chat_rule_to(desk)));
-        {
-            let state = manager.state.lock().unwrap();
-            let screens = crate::tiling::screens(&isolated_displays());
-            assert_eq!(state.desks.view(&screens).members[&3], desk);
-            assert!(state.isolation.parked_frame(3).is_some());
-        }
+        assert_sent_and_hidden(&desktop, &manager, desk);
         manager.bring_window_here(3).unwrap();
         manager.tile(&mut config, || Ok(chat_rule_to(desk)));
         (desktop, manager)
+    }
+
+    /// The rule's tick put window 3 on `desk` and Workspace isolation hid it there, with
+    /// nothing left showing on the Workspace you are on.
+    fn assert_sent_and_hidden(
+        desktop: &Arc<Mutex<IsolatedDesktopState>>,
+        manager: &Manager,
+        desk: &str,
+    ) {
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        assert_eq!(state.desks.view(&screens).members[&3], desk);
+        assert!(state.isolation.parked_frame(3).is_some());
+        assert!(crate::tiling::isolation::hidden(
+            frame_in(desktop, 3),
+            &isolated_topology()
+        ));
+        assert_eq!(state.isolation_reason, None);
+        assert_eq!(state.isolation_visibility, None);
     }
 
     fn assert_brought_here(desktop: &Arc<Mutex<IsolatedDesktopState>>, manager: &Manager) {

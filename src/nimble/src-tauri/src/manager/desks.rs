@@ -86,6 +86,7 @@ pub(super) struct Desks {
     places: bool,
     fresh: BTreeMap<WindowId, Fresh>,
     away: Vec<(WindowId, String)>,
+    to_hide: BTreeSet<WindowId>,
 }
 
 /// A window that joined a Workspace in the last
@@ -421,8 +422,44 @@ impl Desks {
             if focused != Some(id) && !self.is_selected(&desk, screens) {
                 self.away.retain(|(other, _)| *other != id);
                 self.away.push((id, desk));
+                self.to_hide.insert(id);
             }
         }
+    }
+
+    /// The windows a rule sent to a Workspace that isn't showing and that are still to be
+    /// hidden, each with the display that Workspace is on and, when the window is on
+    /// another display, the move that takes it there. A window leaves the list once it is
+    /// `hidden`, closed, on another Workspace, or its Workspace shows.
+    pub fn sent_to_hide(
+        &mut self,
+        windows: &[Observed],
+        screens: &[Screen],
+        hidden: impl Fn(WindowId) -> bool,
+    ) -> Vec<(WindowId, String, Option<Move>)> {
+        let mut found = Vec::new();
+        let to_hide = std::mem::take(&mut self.to_hide);
+        for id in to_hide {
+            let Some(window) = windows.iter().find(|w| w.id == id) else {
+                continue;
+            };
+            let Some(desk) = self.members.get(&id) else {
+                continue;
+            };
+            let Some(screen) = self
+                .config
+                .index(desk)
+                .and_then(|index| self.config.named[index].screen(screens))
+            else {
+                continue;
+            };
+            if hidden(id) || self.is_selected(desk, screens) {
+                continue;
+            }
+            self.to_hide.insert(id);
+            found.push((id, screen.id.clone(), move_to(window, screen, screens)));
+        }
+        found
     }
 
     /// The windows a rule sent to a Workspace that isn't showing, each with
