@@ -127,8 +127,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn display() -> Option<String> {
-    let wayland = env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty())
-        || env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind.eq_ignore_ascii_case("wayland"));
+    let wayland = crate::wayland::wayland_session();
     let display = env::var("DISPLAY").unwrap_or_default();
     (!wayland && display.starts_with(':')).then_some(display)
 }

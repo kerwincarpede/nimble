@@ -50,19 +50,13 @@ pub fn shell_supported(major: u32) -> bool {
 }
 
 /// A GNOME Wayland session, the only place the extension is needed.
-pub fn gnome_wayland(
-    current_desktop: Option<&str>,
-    session_type: Option<&str>,
-    wayland_display: Option<&str>,
-) -> bool {
+pub fn gnome_wayland(current_desktop: Option<&str>, wayland_session: bool) -> bool {
     let gnome = current_desktop.is_some_and(|desktops| {
         desktops
             .split(':')
             .any(|desktop| desktop.eq_ignore_ascii_case("GNOME"))
     });
-    let wayland = session_type.is_some_and(|kind| kind.eq_ignore_ascii_case("wayland"))
-        || wayland_display.is_some_and(|display| !display.is_empty());
-    gnome && wayland
+    gnome && wayland_session
 }
 
 /// Nimble's GNOME extension is running and speaks this protocol. Cached
@@ -114,8 +108,7 @@ pub fn in_gnome_wayland() -> bool {
     let var = |name| std::env::var(name).ok();
     gnome_wayland(
         var("XDG_CURRENT_DESKTOP").as_deref(),
-        var("XDG_SESSION_TYPE").as_deref(),
-        var("WAYLAND_DISPLAY").as_deref(),
+        crate::wayland::wayland_session(),
     )
 }
 
@@ -463,15 +456,30 @@ mod tests {
 
     #[test]
     fn only_gnome_on_wayland_needs_the_extension() {
-        assert!(gnome_wayland(Some("ubuntu:GNOME"), Some("wayland"), None));
-        assert!(gnome_wayland(Some("GNOME"), None, Some("wayland-0")));
-        assert!(!gnome_wayland(Some("GNOME"), Some("x11"), None));
-        assert!(!gnome_wayland(
-            Some("KDE"),
-            Some("wayland"),
-            Some("wayland-0")
+        let session = |variables: &[(&str, &str)]| {
+            crate::wayland::wayland_session_from(|name| {
+                variables
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).to_owned())
+            })
+        };
+        let wayland = session(&[("XDG_SESSION_TYPE", "wayland")]);
+        assert!(gnome_wayland(Some("ubuntu:GNOME"), wayland));
+        assert!(gnome_wayland(
+            Some("GNOME"),
+            session(&[("WAYLAND_DISPLAY", "wayland-0")])
         ));
-        assert!(!gnome_wayland(None, Some("wayland"), None));
+        assert!(gnome_wayland(
+            Some("GNOME"),
+            session(&[("WAYLAND_SOCKET", "0")])
+        ));
+        assert!(!gnome_wayland(
+            Some("GNOME"),
+            session(&[("XDG_SESSION_TYPE", "x11"), ("WAYLAND_SOCKET", "")])
+        ));
+        assert!(!gnome_wayland(Some("KDE"), wayland));
+        assert!(!gnome_wayland(None, wayland));
     }
 
     #[test]
