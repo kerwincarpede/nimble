@@ -52,9 +52,22 @@ struct Known {
     app: Option<AppId>,
     name: String,
     class: String,
-    /// The title when Nimble first saw the window, for title rules. Read once
-    /// and kept in memory only.
+    /// The window's title for title rules, read when Nimble first sees the
+    /// window and again on each scan in its first 2 seconds, then kept.
+    /// Held in memory only.
     title: String,
+    seen: std::time::Instant,
+}
+
+impl Known {
+    /// Watches the title of a window that just appeared: reads it again only
+    /// in the window's first [`SETTLE`](super::title_latch::SETTLE), so a
+    /// retile or focus move of an older window reads no title.
+    fn watch_title(&mut self, now: std::time::Instant, read: impl FnOnce() -> String) {
+        if now.saturating_duration_since(self.seen) < super::title_latch::SETTLE {
+            self.title = read();
+        }
+    }
 }
 
 pub(super) struct Connected {
@@ -633,10 +646,13 @@ impl X11Desktop {
     fn learn(&mut self, window: u32, pid: u32) -> Option<Known> {
         let id = WindowId::from(window);
         let started = process_start(pid)?;
-        if let Some(known) = self.known.get(&id)
+        if let Some(known) = self.known.get_mut(&id)
             && known.pid == pid
             && known.started == started
         {
+            if let Some(x) = self.x.as_ref() {
+                known.watch_title(std::time::Instant::now(), || x.title(window));
+            }
             return Some(known.clone());
         }
         let x = self.x.as_ref()?;
@@ -654,6 +670,7 @@ impl X11Desktop {
             app,
             class,
             title,
+            seen: std::time::Instant::now(),
         };
         self.known.insert(id, known.clone());
         Some(known)
@@ -1271,4 +1288,46 @@ pub(crate) fn window_manager_conflict() -> Option<String> {
         .filter_map(|entry| std::fs::read_to_string(entry.path().join("comm")).ok())
         .collect();
     x11::conflict(names.iter().map(String::as_str))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    fn known(seen: Instant) -> Known {
+        Known {
+            pid: 1,
+            started: (0, 0),
+            app: None,
+            name: "Browser".into(),
+            class: "browser".into(),
+            title: "New tab".into(),
+            seen,
+        }
+    }
+
+    #[test]
+    fn a_new_window_title_is_watched_for_two_seconds_then_never_read_again() {
+        let seen = Instant::now();
+        let mut window = known(seen);
+        let reads = Cell::new(0);
+        let read = |title: &'static str| {
+            reads.set(reads.get() + 1);
+            title.to_string()
+        };
+
+        window.watch_title(seen + Duration::from_millis(500), || read("Settings"));
+        assert_eq!(window.title, "Settings");
+        assert_eq!(reads.get(), 1);
+
+        // Retiles and focus moves after the first 2 seconds rescan the window
+        // but read no title.
+        for after in [2, 3, 60] {
+            window.watch_title(seen + Duration::from_secs(after), || read("Later"));
+        }
+        assert_eq!(window.title, "Settings");
+        assert_eq!(reads.get(), 1);
+    }
 }

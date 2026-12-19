@@ -505,6 +505,8 @@ pub(super) struct AxDesktop {
     left: bool,
     returning_until: Option<Instant>,
     glide: Glides<AxGlider>,
+    /// New windows' titles, for title rules. Held in memory only.
+    titles: super::title_latch::TitleWatch,
 }
 
 const RESCAN: Duration = Duration::from_secs(3);
@@ -955,6 +957,7 @@ impl AxDesktop {
             left: false,
             returning_until: None,
             glide: Glides::new(AxGlider),
+            titles: Default::default(),
         }
     }
 
@@ -1206,7 +1209,9 @@ impl AxDesktop {
         read: AppRead,
     ) -> Vec<Observed> {
         let mut found = Vec::new();
+        let now = Instant::now();
         for (SendElement(window), frame) in read.identified {
+            let element = window.clone();
             let id = self.identify(app.pid, window);
             if found.iter().any(|seen: &Observed| seen.id == id) {
                 continue;
@@ -1221,7 +1226,17 @@ impl AxDesktop {
                 id,
                 bundle_id: app.bundle_id.clone(),
                 app_name: app.name.clone(),
-                traits: Default::default(),
+                traits: super::WindowTraits {
+                    // Read only while the window is new, so a retile or
+                    // focus move of an older window reads no title.
+                    title: self.titles.title(id, now, || {
+                        string(&element, "AXTitle")
+                            .ok()
+                            .flatten()
+                            .unwrap_or_default()
+                    }),
+                    ..Default::default()
+                },
                 frame,
             });
         }
@@ -1232,6 +1247,8 @@ impl AxDesktop {
                 || !matches!(attribute(&known.element, "AXRole"), Err(INVALID_ELEMENT))
                 || still_listed(known.number, server, returning)
         });
+        let known = &self.known;
+        self.titles.retain(|id| known.contains_key(&id));
         found
     }
 }

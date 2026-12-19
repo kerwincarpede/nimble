@@ -200,6 +200,18 @@ function OverlayText({ platform, onSet }: { platform: Platform; onSet: (app: str
   );
 }
 
+const KIND_NAMES = { normal: "normal", dialog: "dialog", "fixed-size": "fixed-size" } as const;
+
+/** Names the windows a title or kind rule covers, such as "Rider dialogs
+ *  titled ^Sett", or null for a rule that covers the whole app. */
+function narrowedName(rule: RuleChange, name: string): string | null {
+  const title = rule.titleRegex ?? rule.title;
+  if (!title && !rule.kind) return null;
+  const windows = rule.kind ? `${name} ${KIND_NAMES[rule.kind]} windows` : `${name} windows`;
+  if (!title) return windows;
+  return `${windows} ${rule.titleRegex ? "with titles matching" : "titled"} ${title}`;
+}
+
 export default function AppRulesPanel({ state, platform, overlay, status, saveStatus, editable, busy, onOverlay, onRecover, onRetry, onCode }: {
   state: AppRulesState;
   platform: Platform;
@@ -254,8 +266,12 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
     if (await switchBuiltIn(id, on)) setAnnouncement(`${label}: ${on ? "excluded by default" : "no longer excluded by default"}.`);
   };
   const describe = (rule: RuleChange, name = rule.label ?? "The app") => {
-    return rule.rule === "useWorkspaceLayout" ? `Removed the rule for ${name}. It uses the Workspace layout.`
-      : `${name}: ${rule.rule === "floatOnWorkspace" ? SHORT_RULE_NAMES.float : SHORT_RULE_NAMES.exclude}.`;
+    if (rule.rule === "useWorkspaceLayout") return `Removed the rule for ${name}. It uses the Workspace layout.`;
+    const placement = rule.rule === "floatOnWorkspace" ? SHORT_RULE_NAMES.float : SHORT_RULE_NAMES.exclude;
+    const narrowed = narrowedName(rule, name);
+    return narrowed
+      ? `${narrowed}: ${placement}. Other ${name} windows keep their rule. This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].`
+      : `${name}: ${placement}.`;
   };
   const counts = { all: rows.length, float: rows.filter((row) => row.kind === "float").length, exclude: rows.filter((row) => row.kind === "exclude").length };
   const others = rules ? otherPlatformRules(rules, platform) : 0;

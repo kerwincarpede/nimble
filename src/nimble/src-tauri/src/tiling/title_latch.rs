@@ -63,6 +63,40 @@ impl TitleLatch {
     }
 }
 
+/// Reads a window's title when it appears and again on each scan in its
+/// first [`SETTLE`], then keeps it, so a retile or focus move of an older
+/// window reads no title. Held in memory only.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Default)]
+pub struct TitleWatch {
+    titles: HashMap<WindowId, (Instant, String)>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl TitleWatch {
+    /// The title of window `id`, calling `read` only while it is new.
+    pub fn title(&mut self, id: WindowId, now: Instant, read: impl FnOnce() -> String) -> String {
+        match self.titles.get_mut(&id) {
+            Some((seen, title)) => {
+                if now.saturating_duration_since(*seen) < SETTLE {
+                    *title = read();
+                }
+                title.clone()
+            }
+            None => {
+                let title = read();
+                self.titles.insert(id, (now, title.clone()));
+                title
+            }
+        }
+    }
+
+    /// Forgets the windows `keep` turns down.
+    pub fn retain(&mut self, mut keep: impl FnMut(WindowId) -> bool) {
+        self.titles.retain(|id, _| keep(*id));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,6 +113,36 @@ mod tests {
         };
         window.traits.title = title.into();
         window
+    }
+
+    #[test]
+    fn the_watch_reads_no_title_on_a_retile_or_focus_move_of_an_older_window() {
+        let start = Instant::now();
+        let mut watch = TitleWatch::default();
+        let reads = std::cell::Cell::new(0);
+        let read = |title: &'static str| {
+            reads.set(reads.get() + 1);
+            title.to_string()
+        };
+        assert_eq!(watch.title(1, start, || read("New tab")), "New tab");
+        assert_eq!(
+            watch.title(1, start + Duration::from_millis(1500), || read("Settings")),
+            "Settings"
+        );
+        assert_eq!(reads.get(), 2);
+        for seconds in [2, 3, 60] {
+            assert_eq!(
+                watch.title(1, start + Duration::from_secs(seconds), || read("Later")),
+                "Settings"
+            );
+        }
+        assert_eq!(reads.get(), 2, "no read after the first 2 seconds");
+
+        watch.retain(|id| id != 1);
+        assert_eq!(
+            watch.title(1, start + Duration::from_secs(61), || read("Reused")),
+            "Reused"
+        );
     }
 
     #[test]

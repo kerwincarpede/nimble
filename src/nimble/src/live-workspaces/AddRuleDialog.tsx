@@ -40,6 +40,18 @@ const KINDS: { value: WindowKind | ""; label: string }[] = [
   { value: "fixed-size", label: "Fixed size" },
 ];
 
+/** A browser regex that previews a Rust `titleRegex`, turning leading
+ *  inline flags such as `(?i)` into its flags, or null when the browser
+ *  can't read it. Nimble checks the pattern itself when the rule is saved. */
+function previewPattern(text: string): RegExp | null {
+  const inline = /^\(\?([ims]+)\)/.exec(text);
+  try {
+    return inline ? new RegExp(text.slice(inline[0].length), `u${inline[1]}`) : new RegExp(text, "u");
+  } catch {
+    return null;
+  }
+}
+
 /** The open windows of the picked app whose titles match what's typed, or
  *  why the pattern can't be checked. */
 function matchingWindows(windows: OpenWindow[], apps: AppRule[], title: string, pattern: boolean): OpenWindow[] | string {
@@ -47,12 +59,9 @@ function matchingWindows(windows: OpenWindow[], apps: AppRule[], title: string, 
   const text = title.trim();
   let test: (title: string) => boolean = () => true;
   if (text && pattern) {
-    try {
-      const regex = new RegExp(text, "u");
-      test = (title) => regex.test(title);
-    } catch {
-      return "This isn’t a valid pattern yet.";
-    }
+    const regex = previewPattern(text);
+    if (!regex) return "Nimble checks this pattern when you add the rule, so the open windows it matches can’t be listed here.";
+    test = (title) => regex.test(title);
   } else if (text) {
     const lower = text.toLowerCase();
     test = (title) => title.toLowerCase().includes(lower);
@@ -175,6 +184,8 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
     });
   };
   const matches = matchingWindows(open, picked.ids, title, pattern);
+  // The open windows come front first, so the first of the app's is the one used last.
+  const lastWindow = (matchingWindows(open, picked.ids, "", false) as OpenWindow[]).find((window) => window.title.trim() !== "");
   const narrowed = title.trim() !== "" || kind !== "";
   return (
     <Dialog title={`Rule for ${picked.label}`} eyebrow="Add rule" onClose={() => { if (!saving) onClose(); }} scrimCloses={!saving} className="ar-dialog"
@@ -182,7 +193,7 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
         <span className="ws-muted ar-applies">Applies within a second.{managing ? "" : " No window moves until management is on."}</span>
         <button type="button" className="btn" disabled={saving} onClick={() => setPicked(null)}>Back</button>
         <button type="button" className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
-        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId || typeof matches === "string"} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
+        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
       </>}>
       <div className="dlg-body ar-add">
         <p className="ws-muted mono">{picked.ids.map(ruleIdText).join(" · ")}</p>
@@ -191,6 +202,12 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
           <label htmlFor={`${ids}-title`}>Window title</label>
           <input id={`${ids}-title`} type="text" className="input" value={title} placeholder="Any title" spellCheck={false}
             onChange={(event) => setTitle(event.target.value)} />
+          {lastWindow && title.trim() === "" && (
+            <button type="button" className="ws-link ar-fill" onClick={() => {
+              setTitle(lastWindow.title);
+              setPattern(false);
+            }}>Use the title of the {picked.label} window you used last: “{lastWindow.title}”</button>
+          )}
           <label className="ar-check">
             <input type="checkbox" checked={pattern} onChange={(event) => setPattern(event.target.checked)} />
             Match as pattern
@@ -200,7 +217,7 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
             {KINDS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
           {narrowed && (typeof matches === "string"
-            ? <p className="msg bad" role="status">{matches}</p>
+            ? <p className="ws-muted" role="status">{matches}</p>
             : (
               <section aria-label="Open windows it matches">
                 <p className="ws-muted" role="status">

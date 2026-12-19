@@ -284,10 +284,12 @@ describe("App rules", () => {
     expect(within(matches).getByText("Matches 2 open windows.")).toBeVisible();
 
     await user.click(within(rule).getByRole("checkbox", { name: "Match as pattern" }));
-    await replaceText(user, within(rule).getByRole("textbox", { name: "Window title" }), "^(Sett");
-    expect(within(rule).getByText("This isn’t a valid pattern yet.")).toBeVisible();
+    await replaceText(user, within(rule).getByRole("textbox", { name: "Window title" }), "(?i)^sett");
+    expect(within(within(rule).getByRole("region", { name: "Open windows it matches" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Settings"]);
+    await replaceText(user, within(rule).getByRole("textbox", { name: "Window title" }), "(?x)^Sett");
+    expect(within(rule).getByText(/Nimble checks this pattern when you add the rule/)).toBeVisible();
     await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
-    expect(within(rule).getByRole("button", { name: "Add rule" })).toBeDisabled();
+    expect(within(rule).getByRole("button", { name: "Add rule" })).toBeEnabled();
     await replaceText(user, within(rule).getByRole("textbox", { name: "Window title" }), "^Sett");
     expect(within(within(rule).getByRole("region", { name: "Open windows it matches" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Settings"]);
 
@@ -298,6 +300,25 @@ describe("App rules", () => {
     expect(fake.changes).toEqual([{
       label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", titleRegex: "^Sett", kind: "dialog",
     }]);
+    expect(screen.getByText("Rider dialog windows with titles matching ^Sett: Floats. Other Rider windows keep their rule. "
+      + "This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].")).toBeInTheDocument();
+  });
+
+  it("fills Window title from the window used last", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await within(await screen.findByRole("dialog", { name: "Add rule" })).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.click(await within(rule).findByRole("button", { name: "Use the title of the Rider window you used last: “Settings”" }));
+    expect(within(rule).getByRole("textbox", { name: "Window title" })).toHaveValue("Settings");
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", title: "Settings",
+    }]));
+    expect(screen.getByText(/^Rider windows titled Settings: Floats\./)).toBeInTheDocument();
   });
 
   it("searches installed apps with the keyboard and shows the rule each already has", async () => {
