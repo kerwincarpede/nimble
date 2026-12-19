@@ -271,6 +271,47 @@ fn scrolling_focus(criterion: &mut Criterion) {
     group.finish();
 }
 
+/// Moves focus right and back in a layout where the fast path either works
+/// from stored targets (Zones) or must read every window after the move
+/// (Accordion), so each pair of steps ends where it started.
+fn layout_focus(criterion: &mut Criterion) {
+    let screens = [screen()];
+    for (name, layout) in [
+        ("zones-focus-move", Mode::Zones),
+        ("accordion-focus-move", Mode::Accordion),
+    ] {
+        let config = TilingConfig {
+            layout,
+            ..TilingConfig::default()
+        };
+        let mut group = criterion.benchmark_group(name);
+        for count in [10, 50] {
+            let (mut tiler, state) = settled_tiler(count, &config, None);
+            let mut visited = Vec::new();
+            for _ in 0..2 {
+                for direction in [Direction::Right, Direction::Left] {
+                    tiler
+                        .action(Action::Focus(direction), &screens, &config)
+                        .unwrap_or_else(|error| panic!("{name} with {count} windows: {error}"));
+                    visited.push(state.lock().unwrap().focused);
+                }
+            }
+            assert_ne!(visited[0], visited[1], "{name} moved focus");
+            assert_eq!(visited[..2], visited[2..], "{name} repeats the same moves");
+            group.bench_function(BenchmarkId::from_parameter(count), |b| {
+                b.iter(|| {
+                    for direction in [Direction::Right, Direction::Left] {
+                        tiler
+                            .action(black_box(Action::Focus(direction)), &screens, &config)
+                            .expect("move focus");
+                    }
+                });
+            });
+        }
+        group.finish();
+    }
+}
+
 /// Switches the display between two Workspaces of `count` windows each, the
 /// way the manager does: a new desk view, then one retile.
 fn workspace_switch(criterion: &mut Criterion) {
@@ -607,6 +648,7 @@ criterion_group!(
     window_actions,
     focus_at_edge,
     scrolling_focus,
+    layout_focus,
     workspace_switch,
     drag_preview,
     glide_frame,

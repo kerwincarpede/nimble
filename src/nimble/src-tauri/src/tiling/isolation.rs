@@ -76,6 +76,18 @@ struct Entry {
 }
 
 impl Entry {
+    /// The record of this window waiting to leave exclusion, as Benches and
+    /// the manager report it.
+    fn pending(&self, state: ReleaseState, reason: Option<String>) -> PendingExclusionRelease {
+        PendingExclusionRelease {
+            bundle_id: self.identity.bundle_id.clone(),
+            app_name: self.app_name.clone(),
+            workspace: self.desk.clone(),
+            state,
+            reason,
+        }
+    }
+
     fn app(&self) -> AppRef<'_> {
         AppRef {
             bundle_id: Some(&self.identity.bundle_id),
@@ -476,21 +488,24 @@ fn accepts_frame(frame: Rect, actual: Rect, topology: &Topology) -> bool {
         })
 }
 
+/// Moves the app window with this identity to `frame` and checks it arrived.
+/// It compares only the app's identity, so callers without a live window ID
+/// pass the identity alone.
 fn move_verified(
     desktop: &mut dyn Desktop,
-    change: &Transition,
+    identity: &Identity,
     frame: Rect,
     topology: &Topology,
 ) -> Result<Rect, String> {
     let resolved = desktop
-        .resolve_isolation(&change.identity)?
+        .resolve_isolation(identity)?
         .ok_or("The window closed during the Workspace switch.")?;
-    move_from(desktop, change, frame, topology, resolved)
+    move_from(desktop, identity, frame, topology, resolved)
 }
 
 fn move_from(
     desktop: &mut dyn Desktop,
-    change: &Transition,
+    identity: &Identity,
     frame: Rect,
     topology: &Topology,
     (id, current): (WindowId, Rect),
@@ -499,7 +514,7 @@ fn move_from(
         return Ok(current);
     }
     let placement = desktop.place(&[Move { id, frame }]);
-    match desktop.resolve_isolation(&change.identity)? {
+    match desktop.resolve_isolation(identity)? {
         Some((resolved, actual)) if resolved == id && accepts_frame(frame, actual, topology) => {
             placement?;
             Ok(actual)
@@ -585,14 +600,14 @@ fn change_from(
     resolved: (WindowId, Rect),
 ) -> Result<Rect, String> {
     if visibility == Visibility::Unchanged {
-        return move_from(desktop, change, frame, topology, resolved);
+        return move_from(desktop, &change.identity, frame, topology, resolved);
     }
     if visibility == Visibility::Minimise {
         set_minimised_id(desktop, resolved.0, true)?;
         return Ok(frame);
     }
     set_minimised_id(desktop, resolved.0, false)?;
-    move_verified(desktop, change, frame, topology)
+    move_verified(desktop, &change.identity, frame, topology)
 }
 
 fn change_verified(
@@ -609,7 +624,7 @@ fn change_verified(
         set_minimised(desktop, &change.identity, true)?;
         return Ok(frame);
     }
-    move_verified(desktop, change, frame, topology)
+    move_verified(desktop, &change.identity, frame, topology)
 }
 
 fn restored_title_bar_in_reach(frame: Rect, expected: Rect, screens: &[Screen]) -> bool {
@@ -797,14 +812,8 @@ impl Isolation {
                 if desktop.isolation_topology()? != *topology {
                     return Err(topology_changed());
                 }
-                let change = Transition {
-                    identity: entry.identity.clone(),
-                    before,
-                    after: entry.parked,
-                    id: 0,
-                    visibility: Visibility::Unchanged,
-                };
-                if move_verified(desktop, &change, change.after, topology)? != entry.parked {
+                if move_verified(desktop, &entry.identity, entry.parked, topology)? != entry.parked
+                {
                     return Err("The app window could not return to its parked frame.".into());
                 }
             }
@@ -1307,13 +1316,7 @@ impl Isolation {
             .entries
             .iter()
             .filter(|entry| is_excluded(entry.app()))
-            .map(|entry| PendingExclusionRelease {
-                bundle_id: entry.identity.bundle_id.clone(),
-                app_name: entry.app_name.clone(),
-                workspace: entry.desk.clone(),
-                state,
-                reason: reason.map(str::to_owned),
-            })
+            .map(|entry| entry.pending(state, reason.map(str::to_owned)))
             .collect()
     }
 
@@ -1339,13 +1342,7 @@ impl Isolation {
         let block_all = |reason: String, entries: &[Entry]| {
             let blocked = entries
                 .iter()
-                .map(|entry| PendingExclusionRelease {
-                    bundle_id: entry.identity.bundle_id.clone(),
-                    app_name: entry.app_name.clone(),
-                    workspace: entry.desk.clone(),
-                    state: ReleaseState::Blocked,
-                    reason: Some(reason.clone()),
-                })
+                .map(|entry| entry.pending(ReleaseState::Blocked, Some(reason.clone())))
                 .collect();
             (reason, blocked)
         };
@@ -1426,13 +1423,7 @@ impl Isolation {
                                 &topology,
                             ) && !parks
                             {
-                                blocked.push(PendingExclusionRelease {
-                                    bundle_id: entry.identity.bundle_id.clone(),
-                                    app_name: entry.app_name.clone(),
-                                    workspace: entry.desk.clone(),
-                                    state: ReleaseState::Blocked,
-                                    reason: Some(reason),
-                                });
+                                blocked.push(entry.pending(ReleaseState::Blocked, Some(reason)));
                                 unresolved.push(entry.clone());
                             } else {
                                 restored.push((entry.clone(), id, after));
@@ -1440,35 +1431,17 @@ impl Isolation {
                         }
                         Ok(_) => {
                             let reason = "No visible frame was available for release.".into();
-                            blocked.push(PendingExclusionRelease {
-                                bundle_id: entry.identity.bundle_id.clone(),
-                                app_name: entry.app_name.clone(),
-                                workspace: entry.desk.clone(),
-                                state: ReleaseState::Blocked,
-                                reason: Some(reason),
-                            });
+                            blocked.push(entry.pending(ReleaseState::Blocked, Some(reason)));
                             unresolved.push(entry.clone());
                         }
                         Err(reason) => {
-                            blocked.push(PendingExclusionRelease {
-                                bundle_id: entry.identity.bundle_id.clone(),
-                                app_name: entry.app_name.clone(),
-                                workspace: entry.desk.clone(),
-                                state: ReleaseState::Blocked,
-                                reason: Some(reason),
-                            });
+                            blocked.push(entry.pending(ReleaseState::Blocked, Some(reason)));
                             unresolved.push(entry.clone());
                         }
                     }
                 }
                 Err(reason) => {
-                    blocked.push(PendingExclusionRelease {
-                        bundle_id: entry.identity.bundle_id.clone(),
-                        app_name: entry.app_name.clone(),
-                        workspace: entry.desk.clone(),
-                        state: ReleaseState::Blocked,
-                        reason: Some(reason.into()),
-                    });
+                    blocked.push(entry.pending(ReleaseState::Blocked, Some(reason.into())));
                     unresolved.push(entry.clone());
                 }
             }
@@ -1492,23 +1465,11 @@ impl Isolation {
                 }
                 Ok(_) => {
                     let reason = "The window could not be confirmed within reach.".into();
-                    blocked.push(PendingExclusionRelease {
-                        bundle_id: entry.identity.bundle_id.clone(),
-                        app_name: entry.app_name.clone(),
-                        workspace: entry.desk.clone(),
-                        state: ReleaseState::Blocked,
-                        reason: Some(reason),
-                    });
+                    blocked.push(entry.pending(ReleaseState::Blocked, Some(reason)));
                     unresolved.push(entry);
                 }
                 Err(reason) => {
-                    blocked.push(PendingExclusionRelease {
-                        bundle_id: entry.identity.bundle_id.clone(),
-                        app_name: entry.app_name.clone(),
-                        workspace: entry.desk.clone(),
-                        state: ReleaseState::Blocked,
-                        reason: Some(reason.into()),
-                    });
+                    blocked.push(entry.pending(ReleaseState::Blocked, Some(reason.into())));
                     unresolved.push(entry);
                 }
             }
@@ -1609,19 +1570,12 @@ impl Isolation {
             }
             let returned = match desktop.resolve_isolation(&entry.identity) {
                 Ok(None) => true,
-                Ok(Some((_, before))) => restore_frame(entry, &screens).is_ok_and(|after| {
+                Ok(Some(_)) => restore_frame(entry, &screens).is_ok_and(|after| {
                     if parks && hidden(after, &topology) {
                         return false;
                     }
-                    let change = Transition {
-                        identity: entry.identity.clone(),
-                        before,
-                        after,
-                        id: 0,
-                        visibility: Visibility::Unchanged,
-                    };
                     let shown = parks || set_minimised(desktop, &entry.identity, false).is_ok();
-                    let _ = move_verified(desktop, &change, after, &topology);
+                    let _ = move_verified(desktop, &entry.identity, after, &topology);
                     if shown {
                         restored.push((entry, after));
                         true
