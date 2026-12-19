@@ -2228,7 +2228,12 @@ mod tests {
             name: "Editor",
             traits: &dialog,
         };
-        assert!(TilingConfig::default().excludes(app));
+        // Windows lists its unowned standard dialogs as normal windows, so
+        // they keep tiling there; elsewhere a dialog is left alone.
+        assert_eq!(
+            TilingConfig::default().excludes(app),
+            Platform::current() != Platform::Windows
+        );
         let floated = window_rules(serde_json::json!([
             {"kind": "dialog", "manage": "float"},
         ]));
