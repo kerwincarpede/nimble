@@ -35,7 +35,8 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
   const swipes = all.filter(({ chord }) => isSwipe(chord));
   const swipesOn = pointer?.swipes === true;
   const swipesUnavailable = unsupported ? "Not available on Wayland yet. Bind swipes to nimble commands in your compositor's own settings." : snapshot.status.swipesUnavailable;
-  const clashes = swipesOn ? snapshot.status.swipeClashes ?? [] : [];
+  // A system that can't read swipes has none to clash.
+  const clashes = swipesOn && !swipesUnavailable ? snapshot.status.swipeClashes ?? [] : [];
   const turnSwipes = (on: boolean) => {
     void save((current) => ({ ...current, pointer: { ...current.pointer, swipes: on } }));
   };

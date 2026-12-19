@@ -100,6 +100,17 @@ impl Trigger {
         matches!(self, Self::Swipe3Down | Self::Swipe4Down)
     }
 
+    /// What a swipe may do with a bar panel: down only closes one, and any
+    /// other way only opens one.
+    #[must_use]
+    pub const fn panel_way(self) -> PanelWay {
+        if self.closes() {
+            PanelWay::Close
+        } else {
+            PanelWay::Open
+        }
+    }
+
     /// The swipe of this many fingers this way, if Nimble reads it.
     #[must_use]
     pub const fn of_swipe(fingers: usize, toward: Toward) -> Option<Self> {
@@ -115,6 +126,14 @@ impl Trigger {
             _ => return None,
         })
     }
+}
+
+/// Whether a swipe's `bar-panel` command may only open its panel or only
+/// close it, as running it toggles the panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelWay {
+    Open,
+    Close,
 }
 
 /// The way the fingers move in a swipe.
@@ -193,6 +212,15 @@ impl Chord {
 pub enum Run {
     Command(String),
     Shell(String),
+}
+
+impl Run {
+    /// Whether it opens or closes a bar panel, such as `bar-panel overview`,
+    /// which a swipe runs at most once.
+    #[must_use]
+    pub fn toggles_panel(&self) -> bool {
+        matches!(self, Self::Command(text) if text.starts_with("bar-panel "))
+    }
 }
 
 /// The bindings Nimble sets up for you: on a Mac, `⌃ ⌥` with the wheel
@@ -502,6 +530,14 @@ impl SwipeSteps {
             trigger,
             u32::try_from(steps.unsigned_abs()).unwrap_or(u32::MAX),
         ))
+    }
+
+    /// Cancels the swipe under way, as a button went down, until the
+    /// fingers lift.
+    pub fn cancel(&mut self) {
+        if self.touching() {
+            self.cancelled = true;
+        }
     }
 
     /// Whether a swipe of three or more fingers is under way.

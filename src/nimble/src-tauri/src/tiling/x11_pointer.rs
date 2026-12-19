@@ -56,6 +56,9 @@ fn swipe_mask(on: bool) -> Vec<XIEventMask> {
     }
 }
 
+/// X11's masks for buttons 1 to 5 being held.
+const BUTTONS: u16 = 0x1F00;
+
 /// Fixed-point 16.16 to a number.
 fn fixed(value: i32) -> f64 {
     f64::from(value) / 65536.0
@@ -353,6 +356,9 @@ fn follow(conn: &RustConnection, surface: &X) {
                 }
             },
         };
+        if matches!(event, Event::ButtonPress(_)) {
+            swipes.cancel();
+        }
         match event {
             Event::XinputGestureSwipeBegin(begin) => {
                 swiped = (0.0, 0.0);
@@ -363,7 +369,13 @@ fn follow(conn: &RustConnection, surface: &X) {
                 swiped.0 += fixed(update.delta_unaccel_x) / SWIPE_STEP;
                 swiped.1 += fixed(update.delta_unaccel_y) / SWIPE_STEP;
                 let fingers = usize::try_from(update.detail).unwrap_or(0);
-                swipes.frame(&runner, fingers, swiped, false);
+                // The swipe carries no buttons, and a click on the touchpad
+                // reaches Nimble only when bound, so ask for them.
+                let button = surface
+                    .0
+                    .pointer()
+                    .is_some_and(|(_, held)| held & BUTTONS != 0);
+                swipes.frame(&runner, fingers, swiped, button);
             }
             Event::XinputGestureSwipeEnd(_) => swipes.frame(&runner, 0, (0.0, 0.0), false),
             Event::ButtonPress(press) if trigger_of(press.detail).is_some() => {

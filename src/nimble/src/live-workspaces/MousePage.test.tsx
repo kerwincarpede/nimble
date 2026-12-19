@@ -134,4 +134,12 @@ describe("Mouse and trackpad", () => {
     page({ platform: "linux", wayland: true });
     expect(screen.getAllByRole("switch", { name: "Swipe with three and four fingers" })[1]).toBeDisabled();
   });
+
+  it("names no clashes on a system that can't read swipes", () => {
+    page({ platform: "windows", tiling: { pointer: { swipes: true } },
+      status: { swipesUnavailable: "Nimble can't read swipes on Windows yet.", swipeClashes: ["Windows' three-finger swipes"] } });
+    const card = screen.getByRole("region", { name: "Swipes" });
+    expect(card).toHaveTextContent("Nimble can't read swipes on Windows yet.");
+    expect(within(card).queryByRole("status")).not.toBeInTheDocument();
+  });
 });

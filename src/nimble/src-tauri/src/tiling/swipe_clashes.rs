@@ -220,7 +220,8 @@ pub(crate) fn clashes() -> Vec<&'static str> {
     let Some(config) = crate::manager::tiling_config() else {
         return Vec::new();
     };
-    if !config.pointer.swipes {
+    // A system that can't read swipes has none to clash.
+    if !config.pointer.swipes || super::pointer::swipes_unavailable().is_some() {
         return Vec::new();
     }
     let platform = Platform::current();
