@@ -1931,7 +1931,7 @@ impl Manager {
         ));
         tiler.set_dialog_rules(&state.tiling_config);
         for (id, desk) in tiler.take_reassigned() {
-            state.desks.assign(id, &desk);
+            state.desks.adopt(id, &desk, &tiler.observed);
         }
         let sent = identify(&mut tiler)?;
         if sent.is_some_and(|id| state.isolation.parked_frame(id).is_some()) {
@@ -2210,7 +2210,7 @@ impl Manager {
             Self::report_desk_visibility(&mut state, &mut tiler, &screens, topology);
         }
         for (id, desk) in tiler.take_reassigned() {
-            state.desks.assign(id, &desk);
+            state.desks.adopt(id, &desk, &tiler.observed);
         }
         if confirmed_focus {
             Self::sample_window_app_for(&mut state, &mut tiler, focused);
@@ -2335,7 +2335,7 @@ impl Manager {
         let screens = state.screens().to_vec();
         let mut tiler = self.tiler.lock().unwrap();
         for (id, desk) in tiler.take_reassigned() {
-            state.desks.assign(id, &desk);
+            state.desks.adopt(id, &desk, &tiler.observed);
         }
         let topology = Self::check_isolation(&mut state, &mut tiler, &screens);
         if state.recovery_pending() {
@@ -2884,7 +2884,7 @@ impl Manager {
                 state.desks.update_exclusions(&tiler.observed, &config);
                 state.desks.update_placements(&tiler.observed, &config);
                 for (id, desk) in tiler.take_reassigned() {
-                    state.desks.assign(id, &desk);
+                    state.desks.adopt(id, &desk, &tiler.observed);
                 }
                 if tiler.take_zone_placement_changed() {
                     save_layout(tiler, state, &screens, " after dropping a window");
@@ -11029,6 +11029,181 @@ mod tests {
                 .contains(frame_in(&desktop, 3).x, frame_in(&desktop, 3).y)
         );
         assert_eq!(frame_in(&desktop, 2), other_tile);
+    }
+
+    fn chat_rule_config() -> crate::tiling::TilingConfig {
+        crate::tiling::TilingConfig::from_namespace(Some(&json!({
+            "inner": 0,
+            "outer": 0,
+            "rules": [{"bundleId": "test.chat", "manage": "tile", "workspace": "2"}]
+        })))
+        .unwrap()
+    }
+
+    struct ChatJourney {
+        desktop: Arc<Mutex<IsolatedDesktopState>>,
+        manager: Manager,
+        notices: Arc<Mutex<Vec<crate::tiling::LayoutChange>>>,
+        _dir: tempfile::TempDir,
+    }
+
+    fn chat_journey() -> ChatJourney {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            minimised: None,
+            windows: vec![observed_win(1, "test.editor", "Editor", 180, 120, 360, 260)],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+            scans: 0,
+            away: false,
+            motion: Motion::default(),
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let mut manager =
+            isolated_manager(desktop.clone(), obs, dir.path().join("desk-recovery.json"));
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let seen = notices.clone();
+        manager.layout_announcer = Box::new(move |change| seen.lock().unwrap().push(change));
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        ChatJourney {
+            desktop,
+            manager,
+            notices,
+            _dir: dir,
+        }
+    }
+
+    #[test]
+    fn a_rule_sends_a_new_window_that_opens_without_focus_and_the_bar_names_where() {
+        let ChatJourney {
+            desktop,
+            manager,
+            notices,
+            _dir,
+        } = chat_journey();
+        desktop.lock().unwrap().windows.push(observed_win(
+            3,
+            "test.chat",
+            "Chat",
+            300,
+            120,
+            360,
+            260,
+        ));
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        let view = state.desks.view(&screens);
+        assert_eq!(view.members[&3], "2");
+        assert_eq!(view.members[&1], "1");
+        assert_eq!(state.desks.focus(), ("1", Some(1)));
+        assert_eq!(frame_in(&desktop, 1), screens[0].work_area);
+        let sent: Vec<_> = notices
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|change| change.sent.clone())
+            .collect();
+        assert_eq!(
+            sent,
+            [crate::tiling::SentWindow {
+                window: 3,
+                app: "Chat".into(),
+                workspace: "2".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_first_window_rule_sends_only_the_app_s_first_window_through_the_manager() {
+        let ChatJourney {
+            desktop,
+            manager,
+            _dir,
+            ..
+        } = chat_journey();
+        let first = || {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({
+                "inner": 0,
+                "outer": 0,
+                "rules": [{
+                    "bundleId": "test.chat", "manage": "tile", "workspace": "2", "windows": "first"
+                }]
+            })))
+            .unwrap()
+        };
+        let open = |id| {
+            desktop.lock().unwrap().windows.push(observed_win(
+                id,
+                "test.chat",
+                "Chat",
+                300,
+                120,
+                360,
+                260,
+            ));
+        };
+        let mut config = Default::default();
+        open(3);
+        manager.tile(&mut config, || Ok(first()));
+        manager.tile(&mut config, || Ok(first()));
+        open(4);
+        manager.tile(&mut config, || Ok(first()));
+        manager.tile(&mut config, || Ok(first()));
+
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        let view = state.desks.view(&screens);
+        assert_eq!(view.members[&3], "2");
+        assert_eq!(view.members[&4], "1");
+    }
+
+    #[test]
+    fn a_rule_sent_window_that_takes_focus_as_it_opens_shows_its_workspace() {
+        let ChatJourney {
+            desktop,
+            manager,
+            notices,
+            _dir,
+        } = chat_journey();
+        {
+            let mut state = desktop.lock().unwrap();
+            state
+                .windows
+                .push(observed_win(3, "test.chat", "Chat", 300, 120, 360, 260));
+            state.focused = Some(3);
+        }
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        assert_eq!(state.desks.view(&screens).members[&3], "2");
+        assert_eq!(state.desks.focus(), ("2", Some(3)));
+        assert!(
+            notices
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|change| change.sent.is_none())
+        );
     }
 
     #[test]

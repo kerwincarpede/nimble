@@ -517,6 +517,21 @@ impl Desks {
         }
     }
 
+    /// Takes the Workspace the tiler gave a window, unless the window is new
+    /// and a rule sends it elsewhere: `observe_with_mode` places that one.
+    pub fn adopt(&mut self, id: WindowId, desk: &str, windows: &[Observed]) {
+        if !self.members.contains_key(&id)
+            && windows
+                .iter()
+                .find(|window| window.id == id)
+                .and_then(|window| self.sent_to(window, windows))
+                .is_some_and(|sent| sent != desk)
+        {
+            return;
+        }
+        self.assign(id, desk);
+    }
+
     pub fn parked_send(&self, id: WindowId, target: &str, screens: &[Screen]) -> ParkedSend {
         let display = |desk: &str| {
             let index = self.config.index(desk)?;

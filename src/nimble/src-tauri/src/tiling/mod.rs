@@ -331,6 +331,8 @@ pub struct Engine {
     parked: BTreeSet<WindowId>,
     minimums: BTreeMap<WindowId, (i32, i32)>,
     rule_minimums: BTreeMap<WindowId, (i32, i32)>,
+    /// The share of the display a rule's `width` gives a window's Scrolling column.
+    rule_columns: BTreeMap<WindowId, f64>,
     rule_titles: BTreeMap<WindowId, String>,
     held_move: Option<WindowId>,
     dropped: Option<Drop>,
@@ -549,6 +551,7 @@ impl Engine {
         self.fullscreen.retain(|_, window| *window != id);
         self.minimums.remove(&id);
         self.rule_minimums.remove(&id);
+        self.rule_columns.remove(&id);
         self.rule_titles.remove(&id);
         self.float_slots.remove(&id);
         self.minimised.slots.remove(&id);
@@ -1193,13 +1196,13 @@ impl Engine {
         let mut moves = Vec::new();
         let mut shared: Vec<Arc<TrackedApp>> = Vec::new();
         let float_layout = self.float_layout_in_use(config);
-        let sets_minimums = config
-            .rules
-            .iter()
-            .any(|rule| rule.min_width.is_some() || rule.min_height.is_some());
+        let sets_minimums = config.rules.iter().any(|rule| {
+            rule.min_width.is_some() || rule.min_height.is_some() || rule.width.is_some()
+        });
         if !sets_minimums && !self.rule_titles.is_empty() {
             self.rule_titles.clear();
             self.rule_minimums.clear();
+            self.rule_columns.clear();
         }
         for window in ordered {
             let id = window.id;
@@ -1280,10 +1283,16 @@ impl Engine {
             {
                 self.rule_titles.insert(id, window.traits.title.clone());
                 let least = rule_minimum(config, app);
-                minimum_changed = self.rule_minimums.get(&id).copied() != least;
+                let column = config.placement_for(app, &[]).column_share();
+                minimum_changed = self.rule_minimums.get(&id).copied() != least
+                    || self.rule_columns.get(&id).copied() != column;
                 match least {
                     Some(least) => self.rule_minimums.insert(id, least),
                     None => self.rule_minimums.remove(&id),
+                };
+                match column {
+                    Some(column) => self.rule_columns.insert(id, column),
+                    None => self.rule_columns.remove(&id),
                 };
             }
             let tracked = match slot {
