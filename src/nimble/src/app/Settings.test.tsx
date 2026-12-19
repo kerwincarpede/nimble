@@ -587,6 +587,9 @@ describe("Settings", () => {
       settings({ section: "configuration" });
       expect(await screen.findByRole("alert")).toHaveTextContent("so it saves nothing until it can");
       expect(screen.getByRole("alert")).toHaveTextContent("tiling.toml has a mistake on line 2");
+      const text = screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent === reason);
+      expect(text.parentElement).toBe(screen.getByRole("alert"));
+      expect(within(text).getByText("tiling.toml", { selector: "code" })).toBeInTheDocument();
     });
 
     it("changes the folder and says so", async () => {
