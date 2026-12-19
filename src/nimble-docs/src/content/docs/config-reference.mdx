@@ -281,6 +281,7 @@ desktopMoveDragModifier = "off"
 | --- | --- | --- |
 | `moveDragModifier` | The move key on a Mac: `"control-option"`, `"command-option"`, `"option"` or `"off"` | `"control-option"` |
 | `desktopMoveDragModifier` | The same for Windows and Linux: `"alt"`, `"super"`, `"alt-shift"` or `"off"`. It starts off because many apps use `Alt`-drag. With `"alt-shift"`, only right-drag resizes. | `"off"` |
+| `swipes` | Run [swipe bindings](#swipes) with three and four fingers | `false` |
 
 ### Wheel and buttons
 
@@ -302,6 +303,37 @@ Hold a key and scroll, or press the middle, back or forward button, to run any [
 - Nimble names an entry it can't read, or one whose command it doesn't know, and skips it; the rest still work. A trackpad's coasting after your fingers lift takes no steps.
 
 Scrolling over the Workspace bar's Workspaces changes Workspace on that display on every system, with no setting.
+
+### Swipes
+
+Turn on **Swipe with three and four fingers** on **Mouse and trackpad**, in the **Swipes** card, or set `swipes = true` under `[tiling.pointer]`. Swipes start off. They work on macOS, Windows and X11; on Sway and Hyprland, [bind swipes in your own config](/nimble/compositors/#workspace-keys).
+
+```toml
+[tiling.pointer]
+swipes = true
+
+[tiling.gestures]
+"Swipe3Up" = "toggle-float"
+"Swipe4Up" = "off"
+```
+
+- Content follows your fingers: swiping left goes to what is on the right. A long swipe takes one step for each stretch of about a fifth of the trackpad.
+- Name a swipe `Swipe3` or `Swipe4` with `Left`, `Right`, `Up` or `Down`, and bind it in `[tiling.gestures]` to any [command key](#command-keys) command or a shell command, as for the wheel. A swipe takes no held key.
+- A swipe stops when you add or lift a finger part way, or press the trackpad. Nimble ignores fewer than three fingers.
+- Nimble reads the trackpad only while swipes are on, and never takes a swipe from the system, so a system swipe or three-finger drag on the same fingers also fires. The **Swipes** card names each one; turn it off in the system's settings, or turn that swipe off here. On X11, swipes need X.Org 21.1 or later with libinput, and an app that handles swipes itself keeps the ones over it.
+
+Until you bind them yourself, swipes run:
+
+| Swipe | Runs | Where |
+| --- | --- | --- |
+| `Swipe3Left` | `next` | Everywhere |
+| `Swipe3Right` | `previous` | Everywhere |
+| `Swipe4Left` | `workspace-next` | Everywhere |
+| `Swipe4Right` | `workspace-previous` | Everywhere |
+| `Swipe4Up` | `bar-panel overview`, which opens the Workspaces overview | macOS and X11 |
+| `Swipe4Down` | `bar-panel overview`, only to close an open overview | macOS and X11 |
+
+A swipe down bound to a `bar-panel` command only closes that panel, so it never opens one. Windows starts with four fingers up and down unbound, as the bar can't take the keyboard there.
 
 ### Scrolling
 

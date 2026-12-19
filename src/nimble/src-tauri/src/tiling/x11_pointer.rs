@@ -2,7 +2,9 @@
 //! When another client, usually the window manager, already holds the move
 //! key's drag, the grab is refused and the drag stays the desktop's.
 //! Wheel and button bindings get their own grabs, so X11 hands Nimble only
-//! the scrolls and clicks that run a command.
+//! the scrolls and clicks that run a command. While swipes are on, it
+//! listens for XInput 2.4 swipe gestures (X.Org 21.1 or later, libinput),
+//! which libinput reports only for three or more fingers.
 
 use std::{
     sync::{Arc, Once},
@@ -13,6 +15,7 @@ use x11rb::{
     connection::Connection,
     protocol::{
         Event,
+        xinput::{self, ConnectionExt as _, Device, XIEventMask},
         xproto::{ButtonIndex, ConnectionExt as _, EventMask, GrabMode, ModMask},
     },
     rust_connection::RustConnection,
@@ -22,7 +25,7 @@ use super::{
     TilingConfig, WindowHandle, WindowId,
     drag::Windows,
     gestures::{Gestures, Lookup, Trigger},
-    pointer::{self, Bindings, Button, Grab, Grabbed, Live, ModifierDrag, Surface},
+    pointer::{self, Bindings, Button, Grab, Grabbed, Live, ModifierDrag, Surface, Swipes},
     tree::Rect,
     x11,
     x11_desktop::{Connected, connect},
@@ -32,6 +35,31 @@ use crate::runtime::action::Platform;
 
 /// How often the grab follows a changed move key.
 const RECHECK: Duration = Duration::from_secs(1);
+
+/// How far the fingers travel, in libinput's unaccelerated units, for one
+/// swipe step.
+const SWIPE_STEP: f64 = 250.0;
+
+const NO_SWIPES: &str =
+    "This X server can't report swipes. They need X.Org 21.1 or later with libinput.";
+
+/// XInput 2.4's swipe begin, update and end, which x11rb names no mask for:
+/// bits 30 and 31 of the first word and bit 0 of the second.
+fn swipe_mask(on: bool) -> Vec<XIEventMask> {
+    if on {
+        vec![
+            XIEventMask::from((1_u32 << 30) | (1_u32 << 31)),
+            XIEventMask::from(1_u32),
+        ]
+    } else {
+        vec![XIEventMask::from(0_u32)]
+    }
+}
+
+/// Fixed-point 16.16 to a number.
+fn fixed(value: i32) -> f64 {
+    f64::from(value) / 65536.0
+}
 
 /// The modifier mask of a move key.
 fn mask(keys: Modifiers) -> u16 {
@@ -74,8 +102,9 @@ pub(crate) fn grab_masks(keys: Modifiers, zone: Option<Modifiers>) -> Vec<(u8, u
 const LOCKS: [u16; 4] = [0, 1 << 1, 1 << 4, (1 << 1) | (1 << 4)];
 
 /// The X11 button for a binding's trigger: the wheel is buttons 4 to 7.
-const fn x_button(trigger: Trigger) -> u8 {
-    match trigger {
+/// A swipe has none.
+const fn x_button(trigger: Trigger) -> Option<u8> {
+    Some(match trigger {
         Trigger::MiddleClick => 2,
         Trigger::WheelUp => 4,
         Trigger::WheelDown => 5,
@@ -83,7 +112,15 @@ const fn x_button(trigger: Trigger) -> u8 {
         Trigger::WheelRight => 7,
         Trigger::Button4 => 8,
         Trigger::Button5 => 9,
-    }
+        Trigger::Swipe3Left
+        | Trigger::Swipe3Right
+        | Trigger::Swipe3Up
+        | Trigger::Swipe3Down
+        | Trigger::Swipe4Left
+        | Trigger::Swipe4Right
+        | Trigger::Swipe4Up
+        | Trigger::Swipe4Down => return None,
+    })
 }
 
 const fn trigger_of(button: u8) -> Option<Trigger> {
@@ -103,11 +140,8 @@ const fn trigger_of(button: u8) -> Option<Trigger> {
 pub(crate) fn binding_masks(gestures: &Gestures) -> Vec<(u8, u16)> {
     let mut masks: Vec<(u8, u16)> = gestures
         .chords()
-        .flat_map(|chord| {
-            LOCKS
-                .into_iter()
-                .map(move |locks| (x_button(chord.trigger), mask(chord.keys) | locks))
-        })
+        .filter_map(|chord| Some((x_button(chord.trigger)?, mask(chord.keys))))
+        .flat_map(|(button, keys)| LOCKS.into_iter().map(move |locks| (button, keys | locks)))
         .collect();
     masks.sort_unstable();
     masks.dedup();
@@ -200,6 +234,30 @@ impl Grab for RootGrab<'_> {
 }
 
 impl RootGrab<'_> {
+    /// Listens for swipes on the root while they are on. Returns why it
+    /// can't, when the X server is older than XInput 2.4.
+    fn swipes(&self, on: bool) -> Option<&'static str> {
+        if on {
+            let version = self
+                .conn
+                .xinput_xi_query_version(2, 4)
+                .ok()
+                .and_then(|cookie| cookie.reply().ok());
+            if version.is_none_or(|reply| (reply.major_version, reply.minor_version) < (2, 4)) {
+                return Some(NO_SWIPES);
+            }
+        }
+        let events = xinput::EventMask {
+            deviceid: u16::from(Device::ALL_MASTER),
+            mask: swipe_mask(on),
+        };
+        let _ = self
+            .conn
+            .xinput_xi_select_events(self.root, &[events])
+            .map(|_| self.conn.flush());
+        None
+    }
+
     /// Follows changed bindings. A chord another client holds stays its.
     fn bindings(&self, held: &mut Vec<(u8, u16)>, wanted: Vec<(u8, u16)>) {
         if *held == wanted {
@@ -237,8 +295,22 @@ fn keep_grab(conn: &RustConnection, root: u32) {
     let grab = RootGrab { conn, root };
     let mut grabbed = Grabbed::default();
     let mut bound = Vec::new();
+    let mut swiping = false;
+    let mut off = 0_u8;
     loop {
         let config = crate::manager::tiling_config();
+        // A busy manager reads as off once; stop only when it says so twice.
+        off = if config.as_ref().is_some_and(|config| config.pointer.swipes) {
+            0
+        } else {
+            off.saturating_add(1)
+        };
+        let wanted = off == 0 || (swiping && off < 2);
+        if wanted != swiping {
+            let problem = grab.swipes(wanted);
+            swiping = wanted && problem.is_none();
+            pointer::set_swipes_unavailable(problem);
+        }
         let wanted = config
             .as_ref()
             .and_then(|config| config.pointer.move_key(Platform::Linux));
@@ -264,6 +336,8 @@ fn follow(conn: &RustConnection, surface: &X) {
     let mut config = TilingConfig::default();
     let mut pending = None;
     let mut bindings = Bindings::default();
+    let mut swipes = Swipes::default();
+    let mut swiped = (0.0, 0.0);
     let runner = Live(Platform::Linux);
     loop {
         let event = match pending.take() {
@@ -280,6 +354,18 @@ fn follow(conn: &RustConnection, surface: &X) {
             },
         };
         match event {
+            Event::XinputGestureSwipeBegin(begin) => {
+                swiped = (0.0, 0.0);
+                let fingers = usize::try_from(begin.detail).unwrap_or(0);
+                swipes.frame(&runner, fingers, swiped, false);
+            }
+            Event::XinputGestureSwipeUpdate(update) => {
+                swiped.0 += fixed(update.delta_unaccel_x) / SWIPE_STEP;
+                swiped.1 += fixed(update.delta_unaccel_y) / SWIPE_STEP;
+                let fingers = usize::try_from(update.detail).unwrap_or(0);
+                swipes.frame(&runner, fingers, swiped, false);
+            }
+            Event::XinputGestureSwipeEnd(_) => swipes.frame(&runner, 0, (0.0, 0.0), false),
             Event::ButtonPress(press) if trigger_of(press.detail).is_some() => {
                 let Some(trigger) = trigger_of(press.detail) else {
                     continue;
@@ -410,6 +496,15 @@ mod tests {
     }
 
     #[test]
+    fn the_swipe_mask_selects_xinput_2_4_swipes_only_while_on() {
+        let on: Vec<u32> = swipe_mask(true).into_iter().map(u32::from).collect();
+        assert_eq!(on, [0xC000_0000, 1]);
+        let off: Vec<u32> = swipe_mask(false).into_iter().map(u32::from).collect();
+        assert_eq!(off, [0]);
+        assert!((fixed(0x18000) - 1.5).abs() < f64::EPSILON);
+    }
+
+    #[test]
     fn the_bindings_grab_only_their_buttons_with_the_lock_keys() {
         let table = [
             ("Alt+WheelDown".to_owned(), "next".into()),
@@ -424,7 +519,7 @@ mod tests {
         assert!(!masks.iter().any(|(button, _)| [1, 3].contains(button)));
         for button in 1..=12 {
             if let Some(trigger) = trigger_of(button) {
-                assert_eq!(x_button(trigger), button);
+                assert_eq!(x_button(trigger), Some(button));
             }
         }
     }

@@ -1,6 +1,6 @@
 import { useLeaders } from "../leader/useLeaders";
 import { useHost, waylandKeys } from "../app/platform";
-import { GESTURE_OFF, gestureBindings, gestureLabel } from "./gestures";
+import { GESTURE_OFF, gestureBindings, gestureLabel, isSwipe } from "./gestures";
 import { DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, describe } from "./keyBindings";
 import KeySheet from "./KeySheet";
 import { boundNow, currentStyle, styleSummary, type BoundKey, type StyleContext } from "./keyStyles";
@@ -23,9 +23,12 @@ export default function LiveKeySheet({ onClose }: { onClose: () => void }) {
     ...boundNow(tiling, current, context).map((key) => (current ? key : { ...key, own: false })),
     ...builtIn(defaultToggleActive(tiling, platform), DEFAULT_TOGGLE_NIMBLE, "toggle-nimble"),
     ...builtIn(defaultCycleActive(tiling, platform), DEFAULT_CYCLE_LAYOUT, "cycle-layout"),
-    ...gestureBindings(tiling, platform).filter(({ value }) => value !== GESTURE_OFF).map(({ chord, value, own }): BoundKey => ({
-      group: "Mouse", chord, command: typeof value === "string" ? value : value.run, label: gestureLabel(value), own, value,
-    })),
+    ...gestureBindings(tiling, platform)
+      .filter(({ chord, value }) => value !== GESTURE_OFF && (!isSwipe(chord) || tiling?.pointer?.swipes === true))
+      .map(({ chord, value, own }): BoundKey => ({
+        group: "Mouse", chord, command: typeof value === "string" ? value : value.run,
+        label: gestureLabel(value), own, value,
+      })),
   ];
   return <KeySheet bound={bound} leaders={config?.leaders ?? []} platform={platform} layout={layout} modifier={current?.modifier}
     note={current ? styleSummary(current, platform) : undefined} onClose={onClose} />;

@@ -543,6 +543,25 @@ fn wheel_binding(criterion: &mut Criterion) {
     group.finish();
 }
 
+/// One trackpad touch frame through the swipe recogniser: most frames are
+/// two fingers scrolling, which must cost almost nothing, and a swipe's
+/// frames run every few milliseconds while the fingers move.
+fn swipe_frame(criterion: &mut Criterion) {
+    use nimble_lib::tiling::gestures::SwipeSteps;
+    let mut group = criterion.benchmark_group("swipe-frame");
+    for (name, fingers) in [("two-fingers", 2), ("three-fingers", 3)] {
+        let mut steps = SwipeSteps::default();
+        let mut x = 0.0_f64;
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                x += 0.01;
+                black_box(steps.frame(black_box(fingers), (x, 0.0), false))
+            });
+        });
+    }
+    group.finish();
+}
+
 fn configuration() -> (tempfile::TempDir, ConfigStore) {
     let folder = tempfile::tempdir().expect("create benchmark configuration folder");
     let store = ConfigStore::new(folder.path());
@@ -697,6 +716,7 @@ criterion_group!(
     preset_resolution,
     key_matching,
     wheel_binding,
+    swipe_frame,
     config_load,
     tiling_config_read,
     highlight_rasterize

@@ -36,6 +36,7 @@ export type DesktopMoveDragModifier = "off" | "alt" | "super" | "alt-shift";
 export interface PointerSettings {
   moveDragModifier?: MoveDragModifier;
   desktopMoveDragModifier?: DesktopMoveDragModifier;
+  swipes?: boolean;
 }
 
 export type Easing = "ease-out" | "ease-in-out" | "linear";
