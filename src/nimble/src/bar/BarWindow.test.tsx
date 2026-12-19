@@ -183,6 +183,18 @@ describe("Workspace bar", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("steps through this display's Workspaces with the wheel over them, a notch at a time", async () => {
+    const calls = mockCommands({ bar_state: () => displayState(4, false), bar_switch_workspace: () => null });
+    render(<BarWindow />);
+    const workspaces = await screen.findByRole("navigation", { name: "Workspaces" });
+    fireEvent.wheel(workspaces, { deltaY: 100, deltaMode: 0 });
+    fireEvent.wheel(workspaces, { deltaY: -100, deltaMode: 0, timeStamp: 1000 });
+    const switched = () => calls.filter((call) => call.cmd === "bar_switch_workspace").map((call) => call.payload);
+    await waitFor(() => expect(switched()).toEqual([{ workspace: "3" }]));
+    fireEvent.wheel(workspaces, { deltaX: -30, deltaMode: 0, timeStamp: 2000 });
+    expect(switched()).toHaveLength(1);
+  });
+
   it("switches using the manager and follows its pushed states in the full bar", async () => {
     const user = userEvent.setup();
     const state = displayState(3, false);

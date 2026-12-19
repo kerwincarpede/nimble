@@ -502,6 +502,47 @@ fn key_matching(criterion: &mut Criterion) {
     criterion.bench_function("key-matching", |b| b.iter(|| black_box(press())));
 }
 
+/// One wheel event through the pointer source: without a modifier it must
+/// leave at once, as every scroll on the system passes through it.
+fn wheel_binding(criterion: &mut Criterion) {
+    use nimble_lib::runtime::action::Platform;
+    use nimble_lib::tiling::gestures::{Gestures, WheelSteps, wheel_event};
+    let mut table = BTreeMap::new();
+    for (key, command) in [
+        ("Alt+WheelUp", "previous"),
+        ("Alt+WheelDown", "next"),
+        ("Alt+Shift+WheelUp", "workspace-previous"),
+        ("Alt+Shift+WheelDown", "workspace-next"),
+        ("Alt+MiddleClick", "toggle-float"),
+        ("Alt+Button4", "workspace-back"),
+    ] {
+        table.insert(key.to_owned(), command.into());
+    }
+    let gestures = Gestures::new(&table, Platform::Macos);
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    let mut group = criterion.benchmark_group("wheel-binding");
+    for (name, held) in [("no-modifier", Modifiers::default()), ("held", alt)] {
+        let mut steps = WheelSteps::default();
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                black_box(wheel_event(
+                    black_box(&gestures),
+                    &mut steps,
+                    black_box(held),
+                    (true, 0.4),
+                    true,
+                    Instant::now(),
+                ))
+                .is_some()
+            });
+        });
+    }
+    group.finish();
+}
+
 fn configuration() -> (tempfile::TempDir, ConfigStore) {
     let folder = tempfile::tempdir().expect("create benchmark configuration folder");
     let store = ConfigStore::new(folder.path());
@@ -655,6 +696,7 @@ criterion_group!(
     bar_rows,
     preset_resolution,
     key_matching,
+    wheel_binding,
     config_load,
     tiling_config_read,
     highlight_rasterize

@@ -282,6 +282,27 @@ desktopMoveDragModifier = "off"
 | `moveDragModifier` | The move key on a Mac: `"control-option"`, `"command-option"`, `"option"` or `"off"` | `"control-option"` |
 | `desktopMoveDragModifier` | The same for Windows and Linux: `"alt"`, `"super"`, `"alt-shift"` or `"off"`. It starts off because many apps use `Alt`-drag. With `"alt-shift"`, only right-drag resizes. | `"off"` |
 
+### Wheel and buttons
+
+Hold a key and scroll, or press the middle, back or forward button, to run any [command key](#command-keys) command or a shell command of your own. List them on **Mouse and trackpad**, in the **Wheel and buttons** card, or set them here. They work on macOS, Windows and X11; on Sway and Hyprland, [bind the wheel in your own config](/nimble/compositors/#workspace-keys). Under `[tiling.gestures]`:
+
+```toml
+[tiling.gestures]
+"Alt+WheelDown" = "workspace-next"
+"Alt+WheelUp" = "workspace-previous"
+"Alt+MiddleClick" = "toggle-float"
+"Alt+Button4" = { run = "open -a Terminal" }
+"Control+Alt+WheelUp" = "off"
+```
+
+- Name the wheel or button after the modifiers: `WheelUp`, `WheelDown`, `WheelLeft`, `WheelRight`, `MiddleClick`, `Button4` (back) or `Button5` (forward). Each needs a modifier, written as for command keys, and runs only with exactly those modifiers held.
+- Each wheel notch is one step. Smooth scrolling from a trackpad or a free-spinning wheel takes one step per notch's worth of travel.
+- Nimble takes only the scrolls and clicks that run a command; the app under the pointer gets every other one.
+- On a Mac, `Control+Alt+WheelUp` runs `previous` and `Control+Alt+WheelDown` runs `next` until you bind those yourself. Set one to `"off"` to give it back to apps.
+- Nimble names an entry it can't read and skips it; the rest still work.
+
+Scrolling over the Workspace bar's Workspaces changes Workspace on that display on every system, with no setting.
+
 ### Scrolling
 
 [Scrolling](/nimble/layouts/#scroll-through-windows) has its own table. These are the values it starts with:

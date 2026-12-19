@@ -4,6 +4,7 @@ mod backend;
 pub mod built_in;
 pub(crate) mod drag;
 pub mod dropzone;
+pub mod gestures;
 mod glide;
 pub(crate) mod isolation;
 pub(crate) mod placement;

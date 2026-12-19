@@ -246,6 +246,8 @@ pub(crate) enum DeskOutcome {
 enum Event {
     Key(u32, bool),
     Command(Action, std::sync::mpsc::Sender<Result<(), String>>),
+    /// A wheel or button binding the pointer source caught.
+    Gesture(shortcuts::Binding),
     Wake,
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     BarChanged,
@@ -3728,7 +3730,7 @@ impl LoopQueue {
             Event::BarChanged => {
                 self.bar_dirty = true;
             }
-            event @ (Event::Key(_, _) | Event::Command(_, _)) => {
+            event @ (Event::Key(_, _) | Event::Command(_, _) | Event::Gesture(_)) => {
                 self.inputs.push_back(event);
             }
         }
@@ -3984,6 +3986,7 @@ fn run_loop(
             LoopStep::Input(Event::Key(id, pressed)) => {
                 (key_loop.keys.key(id, pressed, Instant::now()), None)
             }
+            LoopStep::Input(Event::Gesture(binding)) => (Some(binding), None),
             LoopStep::Input(_) => continue,
             LoopStep::Repeat => (
                 key_loop.keys.repeat(Instant::now()).map(Binding::Window),
@@ -4161,6 +4164,34 @@ pub(crate) fn tiling() -> Option<bool> {
         return Some(false);
     };
     manager.state.try_lock().ok().map(|state| state.tiling())
+}
+
+/// Runs a wheel or button binding on the key loop, as its key would. Returns
+/// whether Nimble knows the command, so the source swallows only those.
+pub(crate) fn run_gesture(run: &crate::tiling::gestures::Run) -> bool {
+    let Some(binding) = shortcuts::gesture_binding(run) else {
+        return false;
+    };
+    MANAGER
+        .get()
+        .and_then(|manager| manager.events.get())
+        .is_some_and(|events| events.send(Event::Gesture(binding)).is_ok())
+}
+
+/// The wheel and button bindings while Nimble arranges windows, or `None`
+/// while it does not or is too busy to ask.
+pub(crate) fn tiling_gestures(
+    platform: crate::runtime::action::Platform,
+) -> Option<crate::tiling::gestures::Gestures> {
+    let manager = MANAGER.get()?;
+    if !manager.state.try_lock().ok()?.tiling() {
+        return None;
+    }
+    let tiler = manager.tiler.try_lock().ok()?;
+    Some(crate::tiling::gestures::Gestures::new(
+        &tiler.config()?.gestures,
+        platform,
+    ))
 }
 
 /// The tiling settings while Nimble arranges windows, for a move-key drag,

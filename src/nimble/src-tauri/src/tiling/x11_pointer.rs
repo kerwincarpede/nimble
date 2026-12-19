@@ -1,10 +1,12 @@
 //! Catches a move-key drag on X11 with a button grab on the root window.
 //! When another client, usually the window manager, already holds the move
 //! key's drag, the grab is refused and the drag stays the desktop's.
+//! Wheel and button bindings get their own grabs, so X11 hands Nimble only
+//! the scrolls and clicks that run a command.
 
 use std::{
     sync::{Arc, Once},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use x11rb::{
@@ -19,7 +21,8 @@ use x11rb::{
 use super::{
     TilingConfig, WindowHandle, WindowId,
     drag::Windows,
-    pointer::{self, Button, Grab, Grabbed, ModifierDrag, Surface},
+    gestures::{Gestures, Trigger},
+    pointer::{self, Bindings, Button, Grab, Grabbed, Live, ModifierDrag, Surface},
     tree::Rect,
     x11,
     x11_desktop::{Connected, connect},
@@ -57,7 +60,7 @@ pub(crate) fn grab_masks(keys: Modifiers, zone: Option<Modifiers>) -> Vec<(u8, u
                 held.push(base | 1);
             }
             for mask in held {
-                for locks in [0, 1 << 1, 1 << 4, (1 << 1) | (1 << 4)] {
+                for locks in LOCKS {
                     if !masks.contains(&(button, mask | locks)) {
                         masks.push((button, mask | locks));
                     }
@@ -65,6 +68,49 @@ pub(crate) fn grab_masks(keys: Modifiers, zone: Option<Modifiers>) -> Vec<(u8, u
             }
         }
     }
+    masks
+}
+
+const LOCKS: [u16; 4] = [0, 1 << 1, 1 << 4, (1 << 1) | (1 << 4)];
+
+/// The X11 button for a binding's trigger: the wheel is buttons 4 to 7.
+const fn x_button(trigger: Trigger) -> u8 {
+    match trigger {
+        Trigger::MiddleClick => 2,
+        Trigger::WheelUp => 4,
+        Trigger::WheelDown => 5,
+        Trigger::WheelLeft => 6,
+        Trigger::WheelRight => 7,
+        Trigger::Button4 => 8,
+        Trigger::Button5 => 9,
+    }
+}
+
+const fn trigger_of(button: u8) -> Option<Trigger> {
+    Some(match button {
+        2 => Trigger::MiddleClick,
+        4 => Trigger::WheelUp,
+        5 => Trigger::WheelDown,
+        6 => Trigger::WheelLeft,
+        7 => Trigger::WheelRight,
+        8 => Trigger::Button4,
+        9 => Trigger::Button5,
+        _ => return None,
+    })
+}
+
+/// Every grab the bindings need, each with and without the lock keys.
+pub(crate) fn binding_masks(gestures: &Gestures) -> Vec<(u8, u16)> {
+    let mut masks: Vec<(u8, u16)> = gestures
+        .chords()
+        .flat_map(|chord| {
+            LOCKS
+                .into_iter()
+                .map(move |locks| (x_button(chord.trigger), mask(chord.keys) | locks))
+        })
+        .collect();
+    masks.sort_unstable();
+    masks.dedup();
     masks
 }
 
@@ -145,10 +191,43 @@ impl Grab for RootGrab<'_> {
         true
     }
     fn release(&self) {
-        let _ = self
-            .conn
-            .ungrab_button(ButtonIndex::ANY, self.root, ModMask::ANY);
+        // Only the move key's buttons: the bindings hold the others.
+        for button in [ButtonIndex::M1, ButtonIndex::M3] {
+            let _ = self.conn.ungrab_button(button, self.root, ModMask::ANY);
+        }
         let _ = self.conn.flush();
+    }
+}
+
+impl RootGrab<'_> {
+    /// Follows changed bindings. A chord another client holds stays its.
+    fn bindings(&self, held: &mut Vec<(u8, u16)>, wanted: Vec<(u8, u16)>) {
+        if *held == wanted {
+            return;
+        }
+        for &(button, modifiers) in held.iter() {
+            let _ = self.conn.ungrab_button(
+                ButtonIndex::from(button),
+                self.root,
+                ModMask::from(modifiers),
+            );
+        }
+        let events = EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE;
+        for &(button, modifiers) in &wanted {
+            let _ = self.conn.grab_button(
+                false,
+                self.root,
+                events,
+                GrabMode::ASYNC,
+                GrabMode::ASYNC,
+                x11rb::NONE,
+                x11rb::NONE,
+                ButtonIndex::from(button),
+                ModMask::from(modifiers),
+            );
+        }
+        let _ = self.conn.flush();
+        *held = wanted;
     }
 }
 
@@ -157,15 +236,22 @@ impl Grab for RootGrab<'_> {
 fn keep_grab(conn: &RustConnection, root: u32) {
     let grab = RootGrab { conn, root };
     let mut grabbed = Grabbed::default();
+    let mut bound = Vec::new();
     loop {
         let config = crate::manager::tiling_config();
         let wanted = config
             .as_ref()
             .and_then(|config| config.pointer.move_key(Platform::Linux));
-        let zone = config.and_then(|config| config.zone_key(Platform::Linux));
+        let zone = config
+            .as_ref()
+            .and_then(|config| config.zone_key(Platform::Linux));
         if let Some(refused) = grabbed.follow(&grab, wanted, zone) {
             pointer::set_refused(refused);
         }
+        let bindings = config
+            .map(|config| binding_masks(&Gestures::new(&config.gestures, Platform::Linux)))
+            .unwrap_or_default();
+        grab.bindings(&mut bound, bindings);
         std::thread::sleep(RECHECK);
     }
 }
@@ -174,6 +260,8 @@ fn follow(conn: &RustConnection, surface: &X) {
     let mut drag = ModifierDrag::default();
     let mut config = TilingConfig::default();
     let mut pending = None;
+    let mut bindings = Bindings::default();
+    let runner = Live(Platform::Linux);
     loop {
         let event = match pending.take() {
             Some(event) => event,
@@ -189,6 +277,29 @@ fn follow(conn: &RustConnection, surface: &X) {
             },
         };
         match event {
+            Event::ButtonPress(press) if trigger_of(press.detail).is_some() => {
+                let Some(trigger) = trigger_of(press.detail) else {
+                    continue;
+                };
+                let held = x11::modifiers(u16::from(press.state));
+                if trigger.wheel() {
+                    let by = if matches!(trigger, Trigger::WheelUp | Trigger::WheelLeft) {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let vertical = matches!(trigger, Trigger::WheelUp | Trigger::WheelDown);
+                    bindings.wheel(&runner, held, vertical, by, false, Instant::now());
+                } else {
+                    bindings.button(&runner, held, trigger, true);
+                }
+            }
+            Event::ButtonRelease(release) if trigger_of(release.detail).is_some() => {
+                if let Some(trigger) = trigger_of(release.detail).filter(|trigger| !trigger.wheel())
+                {
+                    bindings.button(&runner, Modifiers::default(), trigger, false);
+                }
+            }
             Event::ButtonPress(press) if !drag.active() => {
                 let button = match press.detail {
                     1 => Button::Primary,
@@ -293,5 +404,25 @@ mod tests {
             ..control
         };
         assert_eq!(grab_masks(alt_control, Some(control)).len(), 12);
+    }
+
+    #[test]
+    fn the_bindings_grab_only_their_buttons_with_the_lock_keys() {
+        let table = [
+            ("Alt+WheelDown".to_owned(), "next".into()),
+            ("Alt+Button4".to_owned(), "workspace-previous".into()),
+        ]
+        .into_iter()
+        .collect();
+        let masks = binding_masks(&Gestures::new(&table, Platform::Linux));
+        assert_eq!(masks.len(), 8);
+        assert!(masks.contains(&(5, 8)));
+        assert!(masks.contains(&(8, 8 | 2)));
+        assert!(!masks.iter().any(|(button, _)| [1, 3].contains(button)));
+        for button in 1..=12 {
+            if let Some(trigger) = trigger_of(button) {
+                assert_eq!(x_button(trigger), button);
+            }
+        }
     }
 }

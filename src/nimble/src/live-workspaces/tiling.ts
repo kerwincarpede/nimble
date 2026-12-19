@@ -45,6 +45,7 @@ export interface TilingSettings extends ZoneSettings {
   zoneDragModifier?: "off" | "shift" | "control" | "command";
   desktopZoneDragModifier?: "off" | "shift" | "control" | "alt";
   pointer?: PointerSettings;
+  gestures?: Record<string, ShortcutValue>;
   inner?: InnerGap;
   outer?: OuterGap;
   accordionPadding?: number;

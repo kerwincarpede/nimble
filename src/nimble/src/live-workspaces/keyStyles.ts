@@ -6,10 +6,10 @@ import type { ShortcutValue, TilingSettings } from "./tiling";
 export type TilingStyle = "nimble" | "vim" | "scrolling";
 export type StyleId = TilingStyle | "snap" | "none";
 export type StyleModifier = "Alt" | "Control+Alt" | "Control+Alt+Super";
-export type KeyGroup = "Windows" | "Workspaces" | "Displays" | "Layouts & modes" | "Service mode" | "Other";
+export type KeyGroup = "Windows" | "Workspaces" | "Displays" | "Layouts & modes" | "Service mode" | "Mouse" | "Other";
 
 export const HYPER: StyleModifier = "Control+Alt+Super";
-export const GROUPS: KeyGroup[] = ["Windows", "Workspaces", "Displays", "Layouts & modes", "Service mode", "Other"];
+export const GROUPS: KeyGroup[] = ["Windows", "Workspaces", "Displays", "Layouts & modes", "Service mode", "Mouse", "Other"];
 export const TILING_STYLES: TilingStyle[] = ["nimble", "vim", "scrolling"];
 
 export const STYLE_NAMES: Record<StyleId, string> = {
@@ -508,6 +508,8 @@ const MODIFIER_CAPS: Record<Platform, Record<string, string>> = {
 
 const KEY_CAPS: Record<string, string> = {
   arrowleft: "←", arrowdown: "↓", arrowup: "↑", arrowright: "→", pageup: "PgUp", pagedown: "PgDn", enter: "Enter", return: "Enter",
+  wheelup: "Wheel up", wheeldown: "Wheel down", wheelleft: "Wheel left", wheelright: "Wheel right",
+  middleclick: "Middle click", button4: "Back button", button5: "Forward button",
 };
 
 export function modifierCaps(modifiers: string, platform: Platform, hyper = false): string[] {

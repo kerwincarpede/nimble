@@ -1,4 +1,4 @@
-import { Fragment, memo, useMemo, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref } from "react";
+import { Fragment, memo, useMemo, useRef, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref, type WheelEvent } from "react";
 import { Icon } from "../app/icons";
 import type { BarDisplay, BarState } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
@@ -15,7 +15,7 @@ import { TeamsWidget } from "./teams/TeamsWidget";
 import { GithubWidget } from "./github/GithubWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
-import { limitSlots, sameSlot, splitSlots, workspaceSlots } from "./workspaces";
+import { limitSlots, sameSlot, splitSlots, steppedWorkspace, wheelSteps, workspaceSlots, type WheelTravel } from "./workspaces";
 import { widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
@@ -140,6 +140,12 @@ export function BarFace({
 }: BarFaceProps) {
   const panel = state.panel;
   const { display, workspaces } = state;
+  const travel = useRef<WheelTravel>({ travelled: 0, at: 0 });
+  const onWorkspaceWheel = still || !workspaces.managing ? undefined : (event: WheelEvent<HTMLElement>) => {
+    const steps = wheelSteps(travel.current, event, event.timeStamp);
+    const name = steppedWorkspace(workspaceSlots(workspaces.rows, display.id), steps);
+    if (name) actions.switchTo(name);
+  };
   const rail = display.layout === "rail-left" || display.layout === "rail-right";
   const notched = !rail && display.notchHeight > 0 && display.notchWidth > 0;
   const { preset, look, geometry } = useMemo(() => dressed(display), [display]);
@@ -234,7 +240,7 @@ export function BarFace({
       const half = run === "workspaces:left" ? "left" : run === "workspaces:right" ? "right" : null;
       const shownSlots = half === "left" ? halfLeft : half === "right" ? halfRight : buttons;
       return (
-        <nav key={run} data-panel-owner aria-label={half ? `Workspaces, ${half} of the camera` : "Workspaces"} data-half={half ?? undefined} data-beside={beside}
+        <nav key={run} data-panel-owner aria-label={half ? `Workspaces, ${half} of the camera` : "Workspaces"} data-half={half ?? undefined} data-beside={beside} onWheel={onWorkspaceWheel}
           className="bar-cap bar-workspaces-capsule bar-preset-workspaces" style={capStyle()}>
           {workspaces.managing ? shownSlots : half !== "right" && <ManagementOff />}
         </nav>
@@ -315,7 +321,7 @@ export function BarFace({
             : zones.map((part) => zone([part], part[1]))}</div>}
         {atCamera && display.drawnNotch && <span className="bar-drawn-notch" aria-hidden="true" />}
         {sleeve && (
-          <nav data-panel-owner aria-label="Workspaces" className="bar-theme-sleeve">
+          <nav data-panel-owner aria-label="Workspaces" className="bar-theme-sleeve" onWheel={onWorkspaceWheel}>
             <div className="bar-workspace-row">{workspaces.managing ? halfLeft : <ManagementOff />}</div>
             <div className="bar-workspace-row">{workspaces.managing && halfRight}</div>
           </nav>
@@ -335,7 +341,7 @@ export function BarFace({
   const split = notched || preset.extCam;
   const [left, right] = splitSlots(buildButtons(slots), split);
   const tab = workspaceContent ? (
-    <nav data-panel-owner aria-label="Workspaces"
+    <nav data-panel-owner aria-label="Workspaces" onWheel={onWorkspaceWheel}
       className={`bar-centre${split ? " bar-split" : ""}`}>
       <div className="bar-workspace-row">
         {workspaces.managing ? left : <ManagementOff />}
