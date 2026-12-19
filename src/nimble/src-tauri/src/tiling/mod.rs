@@ -623,8 +623,10 @@ impl Engine {
     }
 
     /// Whether window `id` floats by layout where it is and on the display
-    /// a new window opens on. Kept out of line: inlined into `step`, it made
-    /// every settled tick on x86 markedly slower even with no Float layout.
+    /// a new window opens on. This and `float_layout_in_use` stay out of
+    /// `step`: inlined there, they made settled ticks up to 69% slower on
+    /// AMD EPYC 9V74 (Zen 4) even with no Float layout, though the code never
+    /// ran (#473).
     #[cold]
     #[inline(never)]
     fn floats_here_and_opening(
