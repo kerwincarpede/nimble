@@ -236,6 +236,38 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
+    fn workspace_and_manager_commands_keep_their_logged_names() {
+        let logged = |command: &str| Verb::from_cli(command).map(|verb| json!(verb));
+        for (suffix, name) in [
+            ("switch", "workspace-switch"),
+            ("next", "workspace-next"),
+            ("previous", "workspace-previous"),
+            ("back", "workspace-back"),
+            ("send", "workspace-send"),
+            ("send-and-follow", "workspace-send-and-follow"),
+            ("send-next", "workspace-send-next"),
+            ("send-previous", "workspace-send-previous"),
+            ("move-all-then-switch", "workspace-move-all-then-switch"),
+        ] {
+            assert_eq!(logged(&format!("desk-{suffix}")), Some(json!(name)));
+            assert_eq!(logged(&format!("workspace-{suffix}")), Some(json!(name)));
+        }
+        for command in [
+            "bring-all-back",
+            "restore",
+            "enable",
+            "disable",
+            "pause",
+            "resume",
+        ] {
+            assert_eq!(logged(command), Some(json!(command)));
+        }
+        for unknown in ["desk-jump", "workspace-jump", "status", "subscribe", "quit"] {
+            assert_eq!(logged(unknown), None, "{unknown}");
+        }
+    }
+
+    #[test]
     fn bar_focus_is_logged_by_its_own_name() {
         let verb = Verb::from_cli("bar-focus").unwrap();
         assert_eq!(serde_json::to_value(verb).unwrap(), json!("bar-focus"));

@@ -127,6 +127,21 @@ fn write_json(output: &mut impl Write, value: &Value) -> io::Result<()> {
     output.flush()
 }
 
+fn write_error(output: &mut impl Write, code: &str) -> io::Result<()> {
+    write_json(output, &json!({"version":1,"error":code}))
+}
+
+fn write_outcome(
+    output: &mut impl Write,
+    mut snapshot: Value,
+    result: Result<(), String>,
+) -> io::Result<()> {
+    if let Err(error) = result {
+        snapshot["error"] = json!(error);
+    }
+    write_json(output, &snapshot)
+}
+
 fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
@@ -136,22 +151,17 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
         .ok()
         .filter(|_| line.ends_with('\n'));
     let Some(req) = request else {
-        return write_json(&mut stream, &json!({"version":1,"error":"invalidRequest"}));
+        return write_error(&mut stream, "invalidRequest");
     };
     if req.version != 1 {
-        return write_json(
-            &mut stream,
-            &json!({"version":1,"error":"incompatibleVersion"}),
-        );
+        return write_error(&mut stream, "incompatibleVersion");
     }
-    if req.no_wrap && !crate::tiling::actions::desk_steps(&req.command) {
-        return write_json(&mut stream, &json!({"version":1,"error":"invalidRequest"}));
+    let desk = crate::tiling::actions::DeskVerb::parse(&req.command);
+    if req.no_wrap && !desk.is_some_and(|desk| desk.steps()) {
+        return write_error(&mut stream, "invalidRequest");
     }
-    if req.target.is_some()
-        && crate::tiling::actions::desk_verb(&req.command).is_some()
-        && !crate::tiling::actions::desk_needs_name(&req.command)
-    {
-        return write_json(&mut stream, &json!({"version":1,"error":"invalidRequest"}));
+    if req.target.is_some() && desk.is_some_and(|desk| !desk.needs_name()) {
+        return write_error(&mut stream, "invalidRequest");
     }
     struct Subscription<'a>(&'a AtomicUsize);
     impl Drop for Subscription<'_> {
@@ -172,7 +182,7 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
         "bench-switch" | "bench-back" | "bench-reapply" => {
             Some(manager.bench_command(&req.command, req.target.as_deref()))
         }
-        command => crate::tiling::actions::desk_verb(command).map(|verb| {
+        _ => desk.map(|verb| {
             crate::bar::release_keyboard();
             let result = manager.desk_command(verb, req.target.as_deref(), req.no_wrap);
             manager.refresh_after_command();
@@ -202,29 +212,23 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
                 Err(error.to_string())
             }
         };
-        let mut reply = manager.state.lock().unwrap().snapshot();
-        if let Err(e) = result {
-            reply["error"] = json!(e);
-        }
-        return write_json(&mut stream, &reply);
+        let reply = manager.state.lock().unwrap().snapshot();
+        return write_outcome(&mut stream, reply, result);
     }
     if let Some(result) = action {
-        let mut reply = state.snapshot();
+        let reply = state.snapshot();
         drop(state);
         if let Some(verb) = Verb::from_cli(&req.command) {
             manager.log_outcome(Source::Cli, verb, &result);
         }
-        if let Err(error) = result {
-            reply["error"] = json!(error);
-        }
-        return write_json(&mut stream, &reply);
+        return write_outcome(&mut stream, reply, result);
     }
     match req.command.as_str() {
         "status" | "snapshot" | "subscribe" => {}
         "quit" => {
             drop(state);
             let Some(quit) = manager.quit.get() else {
-                return write_json(&mut stream, &json!({"version":1,"error":"unknownCommand"}));
+                return write_error(&mut stream, "unknownCommand");
             };
             // Answer first: quitting brings windows back and then ends this
             // process, which would cut the reply off.
@@ -249,15 +253,12 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
             if let Some(verb) = Verb::from_cli(&req.command) {
                 manager.log_outcome(Source::Cli, verb, &result);
             }
-            let mut reply = manager.state.lock().unwrap().snapshot();
-            if let Err(error) = result {
-                reply["error"] = json!(error);
-            }
-            return write_json(&mut stream, &reply);
+            let reply = manager.state.lock().unwrap().snapshot();
+            return write_outcome(&mut stream, reply, result);
         }
         _ => {
             drop(state);
-            return write_json(&mut stream, &json!({"version":1,"error":"unknownCommand"}));
+            return write_error(&mut stream, "unknownCommand");
         }
     }
     loop {
@@ -399,6 +400,28 @@ mod tests {
         write_json(&mut client, &req).unwrap();
         BufReader::new(client)
     }
+    #[test]
+    fn error_and_outcome_replies_keep_their_json() {
+        let written = |write: &dyn Fn(&mut Vec<u8>) -> io::Result<()>| {
+            let mut output = Vec::new();
+            write(&mut output).unwrap();
+            String::from_utf8(output).unwrap()
+        };
+        assert_eq!(
+            written(&|out| write_error(out, "unknownCommand")),
+            "{\"error\":\"unknownCommand\",\"version\":1}\n"
+        );
+        let snapshot = json!({"version":1,"revision":3});
+        assert_eq!(
+            written(&|out| write_outcome(out, snapshot.clone(), Ok(()))),
+            "{\"revision\":3,\"version\":1}\n"
+        );
+        assert_eq!(
+            written(&|out| write_outcome(out, snapshot.clone(), Err("disabled".into()))),
+            "{\"error\":\"disabled\",\"revision\":3,\"version\":1}\n"
+        );
+    }
+
     #[test]
     fn quit_answers_before_it_quits_nimble() {
         let manager = manager();

@@ -562,7 +562,7 @@ pub(super) fn parse(args: &[Option<&str>]) -> Option<Request> {
         }
         (Workspace, _) => {
             return Some(match DeskCommand::from_args(word, &rest) {
-                Some(desk) => app(desk.command, desk.desk.as_deref(), desk.no_wrap),
+                Some(desk) => app(desk.command.code(), desk.desk.as_deref(), desk.no_wrap),
                 None => Request::Usage(command),
             });
         }
