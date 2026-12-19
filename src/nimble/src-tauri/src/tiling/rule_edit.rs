@@ -146,7 +146,11 @@ impl RuleChange {
                     {
                         return true;
                     }
-                    fields.get("manage").and_then(Value::as_str)
+                    match fields.get("manage").and_then(Value::as_str) {
+                        Some(manage @ ("float" | "exclude" | "tile")) => Some(manage),
+                        // A value this page doesn't know is left as written.
+                        _ => return true,
+                    }
                 } else {
                     Some(table)
                 };
@@ -485,6 +489,25 @@ mod tests {
             json!({"rules": [
                 {"bundleId": "com.jetbrains.rider", "title": "Settings", "manage": "float"},
             ]})
+        );
+    }
+
+    #[test]
+    fn keeps_a_rule_whose_manage_it_does_not_know() {
+        let before = json!({"rules": [
+            {"bundleId": "com.jetbrains.rider", "manage": "sticky"},
+            {"bundleId": "com.jetbrains.rider", "manage": "tile"},
+        ]});
+        let saved = change(
+            "Rider",
+            vec![bundle("com.jetbrains.rider")],
+            UseWorkspaceLayout,
+        )
+        .apply(Some(before))
+        .unwrap();
+        assert_eq!(
+            saved,
+            json!({"rules": [{"bundleId": "com.jetbrains.rider", "manage": "sticky"}]})
         );
     }
 }

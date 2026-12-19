@@ -52,6 +52,9 @@ struct Known {
     app: Option<AppId>,
     name: String,
     class: String,
+    /// The title when Nimble first saw the window, for title rules. Read once
+    /// and kept in memory only.
+    title: String,
 }
 
 pub(super) struct Connected {
@@ -565,6 +568,12 @@ impl Connected {
             .map(crate::bar::x11_app_behind)
     }
 
+    /// A window's `_NET_WM_NAME`.
+    fn title(&self, window: u32) -> String {
+        let name = self.bytes(window, self.atoms._NET_WM_NAME, self.atoms.UTF8_STRING);
+        String::from_utf8_lossy(&name).into_owned()
+    }
+
     fn manager_name(&self) -> Option<String> {
         let check = self.first(
             self.root,
@@ -632,6 +641,7 @@ impl X11Desktop {
         }
         let x = self.x.as_ref()?;
         let class = x.class(window);
+        let title = x.title(window);
         let app = crate::workspace::app_of_pid(pid);
         let entry = match &app {
             Some(AppId::DesktopId { id }) => Some(id.as_str()),
@@ -643,6 +653,7 @@ impl X11Desktop {
             name: x11::app_name(entry, &class),
             app,
             class,
+            title,
         };
         self.known.insert(id, known.clone());
         Some(known)
@@ -717,8 +728,9 @@ impl X11Desktop {
             app_name: known.name.clone(),
             traits: WindowTraits {
                 class: known.class.clone(),
-                title: String::new(),
+                title: known.title.clone(),
                 fixed_size,
+                dialog: false,
             },
             frame,
         }

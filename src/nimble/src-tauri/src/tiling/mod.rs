@@ -13,6 +13,7 @@ pub mod rules;
 pub mod scrolling;
 pub mod snap;
 mod strip;
+pub(crate) mod title_latch;
 pub mod tree;
 pub(crate) mod zone_overlay;
 pub mod zones;
@@ -2528,6 +2529,7 @@ pub struct Tiler {
     settled_until: Option<std::time::Instant>,
     returning: Option<Returning>,
     tick_focus: Option<Option<WindowId>>,
+    titles: std::sync::Mutex<title_latch::TitleLatch>,
 }
 
 #[derive(Clone, Copy)]
@@ -2561,6 +2563,7 @@ impl Tiler {
             settled_until: None,
             returning: None,
             tick_focus: None,
+            titles: std::sync::Mutex::default(),
         }
     }
 
@@ -2812,6 +2815,11 @@ impl Tiler {
     }
 
     fn logical_windows(&self, mut windows: Vec<Observed>) -> Result<Vec<Observed>, String> {
+        // Rules see the title a window had in its first 2 seconds.
+        self.titles
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .apply(&mut windows, std::time::Instant::now());
         if self.parked_frames.is_empty() {
             return Ok(windows);
         }

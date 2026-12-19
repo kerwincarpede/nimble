@@ -551,9 +551,8 @@ impl WindowRule {
                     .as_ref()
                     .is_some_and(|pattern| pattern.0.is_match(title)))
             && self.kind.is_none_or(|kind| match kind {
-                WindowKind::Normal => !traits.fixed_size,
-                // No system reports dialogs to the engine yet.
-                WindowKind::Dialog => false,
+                WindowKind::Normal => !traits.fixed_size && !traits.dialog,
+                WindowKind::Dialog => traits.dialog,
                 WindowKind::FixedSize => traits.fixed_size,
             })
     }
@@ -1875,6 +1874,7 @@ mod tests {
                 class: String::new(),
                 title: title.into(),
                 fixed_size,
+                dialog: false,
             },
         )
     }
@@ -1918,6 +1918,7 @@ mod tests {
                 class: String::new(),
                 title: "Settings".into(),
                 fixed_size: false,
+                dialog: false,
             },
         };
         assert_eq!(config.rule_for(other), None, "the app must match too");
@@ -2051,5 +2052,68 @@ mod tests {
             {"platform": elsewhere, "title": "Settings", "manage": "float"},
         ]));
         assert_eq!(rule_for(&config, "Settings", false), None);
+    }
+    #[test]
+    fn a_kind_tile_rule_brings_back_a_fixed_size_window_excluded_by_default() {
+        let traits = WindowTraits {
+            class: String::new(),
+            title: "Properties".into(),
+            fixed_size: true,
+            dialog: false,
+        };
+        let window = AppRef {
+            bundle_id: None,
+            app_ids: &[],
+            name: "wizard",
+            traits: &traits,
+        };
+        assert!(
+            TilingConfig::default().excludes(window),
+            "excluded with no rule"
+        );
+        let config = window_rules(serde_json::json!([
+            {"kind": "fixed-size", "manage": "tile"},
+        ]));
+        assert!(!config.excludes(window));
+        assert!(!config.floats_app(window));
+        let normal = WindowTraits {
+            fixed_size: false,
+            ..traits.clone()
+        };
+        let other = AppRef {
+            traits: &normal,
+            ..window
+        };
+        assert!(!config.excludes(other) && config.rule_for(other).is_none());
+    }
+
+    #[test]
+    fn a_dialog_rule_matches_only_dialogs() {
+        let config = window_rules(serde_json::json!([
+            {"kind": "dialog", "manage": "float"},
+        ]));
+        let dialog = WindowTraits {
+            class: String::new(),
+            title: "Save as".into(),
+            fixed_size: false,
+            dialog: true,
+        };
+        let app = |traits| AppRef {
+            bundle_id: None,
+            app_ids: &[],
+            name: "Editor",
+            traits,
+        };
+        assert!(config.floats_app(app(&dialog)));
+        let normal = WindowTraits {
+            dialog: false,
+            ..dialog.clone()
+        };
+        assert!(!config.floats_app(app(&normal)));
+        let normal_rule = window_rules(serde_json::json!([
+            {"kind": "normal", "manage": "float"},
+        ]));
+        assert!(!normal_rule.floats_app(app(&dialog)));
+        assert!(normal_rule.floats_app(app(&normal)));
     }
 }

@@ -10,6 +10,7 @@ pub static UNKNOWN_TRAITS: WindowTraits = WindowTraits {
     class: String::new(),
     title: String::new(),
     fixed_size: false,
+    dialog: false,
 };
 
 #[derive(Clone, Debug, Default, Eq, Serialize, Deserialize)]
@@ -18,6 +19,9 @@ pub struct WindowTraits {
     pub class: String,
     pub title: String,
     pub fixed_size: bool,
+    /// A dialog: an Owned or transient window, or one of the system's dialog
+    /// classes.
+    pub dialog: bool,
 }
 
 impl PartialEq for WindowTraits {
@@ -26,8 +30,10 @@ impl PartialEq for WindowTraits {
             class,
             title,
             fixed_size,
+            dialog,
         } = self;
         *fixed_size == other.fixed_size
+            && *dialog == other.dialog
             && equal_without_reading_empty(class, &other.class)
             && equal_without_reading_empty(title, &other.title)
     }
@@ -608,6 +614,7 @@ mod tests {
                 class: "CabinetWClass".into(),
                 title: title.into(),
                 fixed_size: false,
+                dialog: false,
             },
             ..exe(file)
         }

@@ -168,8 +168,9 @@ impl Window {
             app_name: self.app_name(),
             traits: WindowTraits {
                 class: self.wm_class.clone(),
-                title: String::new(),
+                title: self.title.clone(),
                 fixed_size: self.fixed_size && !self.fullscreen,
+                dialog: self.transient,
             },
             frame: self.frame.into(),
         }
@@ -222,6 +223,19 @@ mod tests {
             ..Window::default()
         };
         assert_eq!(desktop.desktop_id().as_deref(), Some("firefox"));
+    }
+
+    #[test]
+    fn rules_see_the_title_and_a_transient_window_as_a_dialog() {
+        let dialog = Window {
+            title: "Save as".into(),
+            transient: true,
+            ..Window::default()
+        };
+        let traits = dialog.observed().traits;
+        assert_eq!(traits.title, "Save as");
+        assert!(traits.dialog);
+        assert!(!Window::default().observed().traits.dialog);
     }
 
     #[test]
