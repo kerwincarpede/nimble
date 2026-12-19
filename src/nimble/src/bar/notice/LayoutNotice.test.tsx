@@ -186,4 +186,18 @@ describe("layout notice", () => {
     await user.click(screen.getByRole("button", { name: "Slack went to Chat" }));
     expect(calls.filter(({ cmd }) => cmd === "bar_bring_window").map(({ payload }) => payload)).toEqual([{ id: 7 }]);
   });
+
+  it("says why it could not bring a sent window here", async () => {
+    mockCommands({
+      bar_state: () => state(), bar_notice_expand: () => null,
+      bar_bring_window: () => { throw "The window closed."; },
+    });
+    render(<BarWindow />);
+    await pass(0);
+    await change({ layout: "tiles", sent: { window: 7, app: "Slack", workspace: "Chat" }, stayMs: 4000 });
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Slack went to Chat" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The window closed.");
+  });
 });

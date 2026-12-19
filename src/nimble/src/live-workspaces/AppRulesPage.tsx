@@ -3,6 +3,7 @@ import { Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
 import { hereName } from "../app/platform";
 import { AppPicker, AppTile } from "../runtime/TargetFields";
+import type { RuleSource } from "../runtime/api";
 import type { Platform } from "../runtime/types";
 import type { InstalledApp, PendingExclusionRelease, RuleChange } from "../workspace/api";
 import { useInstalledApps } from "../workspace/apps";
@@ -212,8 +213,10 @@ function narrowedName(rule: RuleChange, name: string): string | null {
   return `${windows} ${rule.titleRegex ? "with titles matching" : "titled"} ${title}`;
 }
 
-export default function AppRulesPanel({ state, platform, workspaces, overlay, status, saveStatus, editable, busy, onOverlay, onRecover, onRetry, onCode }: {
+export default function AppRulesPanel({ state, platform, workspaces, fromWindow, overlay, status, saveStatus, editable, busy, onOverlay, onRecover, onRetry, onCode }: {
   state: AppRulesState;
+  /** The window **New rule from this window** opens **Add rule** for. */
+  fromWindow?: RuleSource;
   /** The Workspaces a rule can send windows to. */
   workspaces?: RuleWorkspace[];
   platform: Platform;
@@ -233,6 +236,15 @@ export default function AppRulesPanel({ state, platform, workspaces, overlay, st
   const [text, setText] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [source, setSource] = useState<RuleSource | undefined>(undefined);
+  const [sourceSeen, setSourceSeen] = useState<RuleSource | undefined>(undefined);
+  if (fromWindow !== sourceSeen) {
+    setSourceSeen(fromWindow);
+    if (fromWindow) {
+      setSource(fromWindow);
+      setAdding(true);
+    }
+  }
   const [announcement, setAnnouncement] = useState("");
   const focusLabel = useRef<string | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -282,6 +294,7 @@ export default function AppRulesPanel({ state, platform, workspaces, overlay, st
       setFilter("all");
       setText("");
     }
+    setSource(undefined);
     setAdding(true);
   }}><Icon name="plus" />Add rule</button>;
 
@@ -385,6 +398,7 @@ export default function AppRulesPanel({ state, platform, workspaces, overlay, st
       </div></div>
       {adding && rules && (
         <AddRuleDialog platform={platform} rows={rows} workspaces={workspaces} lookupBundleNames={lookup} saving={saving} error={error} managing={status.ownership === "manager" && !status.paused}
+          source={source}
           isolated={status.workspaceMode === "isolated"} shortName={(row) => (row ? SHORT_RULE_NAMES[row.kind] : SHORT_RULE_NAMES.layout)}
           onClose={() => setAdding(false)}
           onExisting={(row) => {

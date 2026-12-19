@@ -15,6 +15,15 @@ Open **Workspaces → App rules** and choose **Add rule**. Choose the app you us
 | --- | --- |
 | **Float on its Workspace** | Windows stay where you put them, above the tiles, and hide and return with their Workspace. |
 | **Exclude from management** | Nimble doesn't tile, move or hide the app's windows, and they stay in view on every Workspace. A Bench can still open the app, but doesn't place it. |
+| **Tile in the Workspace layout** | Windows tile like any other, on the Workspace and at the sizes you set under **Where and how big?**. |
+
+Under **Where and how big?**, choose a **Workspace** to send the app's new windows to, wherever that Workspace's display is, and **Only the first window** to send only the first one while none of the app's other windows is open. **Size** sets the share of the display a new floating window opens at, centred; in Scrolling, the window's column takes that width, shown as **Column width**. **Minimum size** keeps a tiled window at least that big: its neighbours give up room down to their own minimum. **Exclude from management** turns these off, because Nimble never moves or sizes an excluded window. A Bench or an **Opens on** Workspace places its windows before any rule does.
+
+When a sent window doesn't take focus as it opens, the Workspace bar names where it went, such as **Slack went to Chat**. Choose it to bring the window to the Workspace you're on.
+
+### New rule from this window
+
+Run **New rule from this window** (`rule-from-window`) from a key in **Workspaces → Keys** or with `nimble rule-from-window`. Nimble opens **Add rule** for the focused window's app, with its title and, for a dialog or fixed-size window, its kind already filled in. **What placed this window** lists the rules that match it, most specific first, so you can see why it landed where it did.
 
 Select a rule to change it, or choose **Use Workspace layout** and **Remove rule** to tile the app like any other. Under **IDs this rule covers**, **Add ID** adds another identifier, for example when an app has a helper process with its own ID. **Filter rules** and **All**, **Floats** and **Excluded** narrow a long list.
 

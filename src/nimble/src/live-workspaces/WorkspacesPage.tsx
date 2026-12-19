@@ -506,7 +506,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         />;
       case "themes": return <ThemesPage key={page.open ? `${page.open} ${answered}` : page.display ?? ""} bar={bar} connected={status.displays} saveStatus={saveStatus} display={page.display} configure={page.open === "github" ? "github" : page.open === "aiUsage" ? "ai" : undefined} map={themesMap} away={showAway ? away : []} />;
       case "keys": return <KeysPage {...setupProps} />;
-      case "rules": return <AppRulesPage state={rules} platform={platform}
+      case "rules": return <AppRulesPage state={rules} platform={platform} fromWindow={page.from}
         workspaces={snapshot.workspaces.map((workspace) => ({ id: workspace.id ?? workspace.name, name: workspace.name }))} overlay={snapshot.overlay} status={status} saveStatus={saveStatus}
         editable={!snapshot.problem} busy={saving} onOverlay={(app) => void save({ kind: "overlay", app })}
         onRecover={() => void manage("recover")} onRetry={() => void manage("retryRelease")} onCode={() => void openTiling()} />;

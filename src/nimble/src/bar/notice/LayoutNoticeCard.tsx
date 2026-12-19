@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { WorkspaceLayout } from "../../live-workspaces/api";
 import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
@@ -169,6 +169,7 @@ export function LayoutNoticeCard(props: Props) {
   const { layout, previous, style, zoneLayoutName } = notice;
   const card = useRef<HTMLDivElement>(null);
   const posed = useRef(false);
+  const [bringError, setBringError] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     const element = card.current;
@@ -195,9 +196,13 @@ export function LayoutNoticeCard(props: Props) {
         <div className="bar-notice-body">
           <button type="button" className="bar-notice-name bar-notice-sent"
             aria-label={noticeLabel(notice)} title={`Bring ${sent.app} here`}
-            onClick={() => void barBringWindow(sent.window).catch(() => {})}>
+            onClick={() => {
+              setBringError(null);
+              barBringWindow(sent.window).catch((error: unknown) => setBringError(String(error)));
+            }}>
             <span className="bar-notice-label">{sent.app}<small>went to {sent.workspace}</small></span>
           </button>
+          {bringError && <small className="bar-notice-error" role="alert">{bringError}</small>}
         </div>
       </div>
     );

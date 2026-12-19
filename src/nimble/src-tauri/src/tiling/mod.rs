@@ -328,6 +328,8 @@ pub struct Engine {
     tree_focus: BTreeMap<String, WindowId>,
     desks: DeskView,
     reassigned: BTreeMap<WindowId, String>,
+    /// Windows whose Workspace a restart restored, so a rule does not send them elsewhere.
+    restored: BTreeSet<WindowId>,
     parked: BTreeSet<WindowId>,
     minimums: BTreeMap<WindowId, (i32, i32)>,
     rule_minimums: BTreeMap<WindowId, (i32, i32)>,
@@ -573,6 +575,7 @@ impl Engine {
     fn release_window(&mut self, screens: &[Screen], id: WindowId) -> Option<Arc<str>> {
         self.forget_saved(id);
         self.reassigned.remove(&id);
+        self.restored.remove(&id);
         self.desks.members.remove(&id);
         if let Some(Tracked {
             tree: Some(key), ..
@@ -3096,6 +3099,11 @@ impl Tiler {
 
     pub(crate) fn take_reassigned(&mut self) -> BTreeMap<WindowId, String> {
         std::mem::take(&mut self.engine.reassigned)
+    }
+
+    /// Takes the windows whose Workspace a restart restored since the last call.
+    pub(crate) fn take_restored(&mut self) -> BTreeSet<WindowId> {
+        std::mem::take(&mut self.engine.restored)
     }
 
     pub(crate) fn just_tiled(&self, id: WindowId) -> bool {
@@ -8696,6 +8704,27 @@ mod tests {
         scenario.windows[0].frame = rect(0, 0, 400, 300);
         let frames = settle_with_minimums(&mut scenario, &[]);
         assert_eq!(frames[&2], rect(0, 0, 400, 300));
+    }
+
+    #[test]
+    fn a_rule_size_leaves_a_window_tiled_in_tiles_to_its_layout() {
+        let area = rect(0, 0, 1000, 500);
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", area, true)],
+            vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Browser", rect(20, 10, 300, 300)),
+            ],
+            TilingConfig::from_namespace(Some(&serde_json::json!({
+                "inner": 0,
+                "outer": 0,
+                "rules": [{"appName": "Browser", "manage": "tile", "width": 80, "height": 40}]
+            })))
+            .unwrap(),
+        );
+        let frames = settle_with_minimums(&mut scenario, &[]);
+        assert_eq!(frames[&1], rect(0, 0, 500, 500));
+        assert_eq!(frames[&2], rect(500, 0, 500, 500));
     }
 
     #[test]

@@ -988,6 +988,55 @@ impl TilingConfig {
         }
     }
 
+    /// Plain words for each rule that matches a window, most specific first,
+    /// so **New rule from this window** can say what placed it.
+    pub fn describe_matches(&self, app: AppRef<'_>) -> Vec<String> {
+        let mut matching: Vec<(usize, &WindowRule)> = self
+            .rules
+            .iter()
+            .enumerate()
+            .filter(|(_, rule)| rule.matches(app))
+            .collect();
+        matching.sort_by_key(|(_, rule)| std::cmp::Reverse(rule.specificity()));
+        let mut found: Vec<String> = matching
+            .into_iter()
+            .map(|(index, rule)| {
+                let mut parts = vec![
+                    match rule.manage {
+                        Manage::Float => "floats it",
+                        Manage::Tile => "tiles it",
+                        Manage::Exclude => "excludes it",
+                    }
+                    .to_owned(),
+                ];
+                if let Some(workspace) = &rule.workspace {
+                    parts.push(format!("sends it to Workspace `{workspace}`"));
+                }
+                if let (Some(width), Some(height)) = (rule.width, rule.height) {
+                    parts.push(format!("sizes it to {width}% by {height}%"));
+                } else if let Some(width) = rule.width {
+                    parts.push(format!("makes it {width}% wide"));
+                } else if let Some(height) = rule.height {
+                    parts.push(format!("makes it {height}% high"));
+                }
+                if rule.min_width.is_some() || rule.min_height.is_some() {
+                    parts.push("keeps a minimum size".into());
+                }
+                format!("[[tiling.rules]] rule {}: {}", index + 1, parts.join(", "))
+            })
+            .collect();
+        if self.float.iter().any(|rule| rule.matches(app)) {
+            found.push("[[tiling.float]]: floats it".into());
+        }
+        if self.exclude.iter().any(|rule| rule.matches(app)) {
+            found.push("[[tiling.exclude]]: excludes it".into());
+        }
+        if found.is_empty() && self.excludes_by_default(app) {
+            found.push("Nimble leaves this kind of window alone by default".into());
+        }
+        found
+    }
+
     pub fn excludes(&self, app: AppRef<'_>) -> bool {
         self.excludes_by_rule(app) || self.excludes_by_default(app)
     }
@@ -2387,6 +2436,30 @@ mod tests {
             },
             workspaces,
         )
+    }
+
+    #[test]
+    fn describes_each_rule_that_matches_a_window_most_specific_first() {
+        let config = window_rules(json!([
+            {"bundleId": "com.jetbrains.rider", "manage": "tile", "workspace": "code", "width": 60, "minWidth": 800},
+            {"bundleId": "com.jetbrains.rider", "title": "Commit", "manage": "float", "height": 40},
+            {"bundleId": "com.example.other", "manage": "exclude"},
+        ]));
+        let (ids, traits) = rider_window("Commit changes", false);
+        let app = AppRef {
+            bundle_id: Some("com.jetbrains.rider"),
+            app_ids: &ids,
+            name: "Rider",
+            traits: &traits,
+        };
+        assert_eq!(
+            config.describe_matches(app),
+            [
+                "[[tiling.rules]] rule 2: floats it, makes it 40% high",
+                "[[tiling.rules]] rule 1: tiles it, sends it to Workspace `code`, makes it 60% wide, keeps a minimum size",
+            ]
+        );
+        assert!(TilingConfig::default().describe_matches(app).is_empty());
     }
 
     #[test]

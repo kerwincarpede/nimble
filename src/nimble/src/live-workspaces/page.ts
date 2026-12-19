@@ -1,9 +1,12 @@
+import type { RuleSource } from "../runtime/api";
+
 export type SharedPage = "layout" | "themes" | "keys" | "rules" | "events";
 
 export type Page =
   | { kind: "displays"; display: string | null; part?: "bar" }
   | { kind: "workspace"; workspace: string; index: number }
-  | { kind: Exclude<SharedPage, "themes"> }
+  | { kind: Exclude<SharedPage, "themes" | "rules"> }
+  | { kind: "rules"; from?: RuleSource }
   | { kind: "themes"; display?: string; open?: "aiUsage" | "github" };
 
 export const DISPLAYS: Page = { kind: "displays", display: null };

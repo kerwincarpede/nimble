@@ -38,7 +38,7 @@ function cellId(cell: KeyCell): string {
 const DIRECTIONS = ["left", "down", "up", "right"] as const;
 const DIRECTION_NAMES = { left: "Left", down: "Down", up: "Up", right: "Right" } as const;
 const GRID_VERBS = [["focus", "Focus", "Move focus to the neighbouring window"], ["move", "Move", "Swap with the neighbouring window or move into an empty zone"], ["join", "Join", "Group the window with its neighbour"]] as const;
-const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "resize grow", "balance", "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus", "toggle-display-awake", "toggle-nimble", "show-keys", "service"];
+const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "resize grow", "balance", "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus", "toggle-display-awake", "toggle-nimble", "show-keys", "rule-from-window", "service"];
 const MORE_COMMANDS: { title: string; commands: WindowCommand[]; snap?: boolean }[] = [
   { title: "Bar panels", commands: [...PANEL_COMMANDS] },
   { title: "Displays", commands: ["focus-display next", "focus-display previous", "focus-display left", "focus-display right", "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right"] },

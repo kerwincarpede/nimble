@@ -184,6 +184,12 @@ impl RuleChange {
             AppPlacementRule::FloatOnWorkspace => Manage::Float,
             AppPlacementRule::ExcludeFromManagement => Manage::Exclude,
         };
+        if manage == Manage::Exclude && self.places() {
+            return Err(
+                "Nimble never moves or sizes an excluded window. Clear its Workspace and sizes, or choose another rule."
+                    .into(),
+            );
+        }
         let mut namespace = namespace.unwrap_or_else(|| json!({}));
         let fields = namespace
             .as_object_mut()
@@ -775,6 +781,31 @@ mod tests {
                 {"bundleId": "com.jetbrains.rider", "title": "Settings", "manage": "float"},
             ]})
         );
+    }
+
+    #[test]
+    fn refuses_to_send_or_size_an_excluded_window_and_saves_a_tiled_one() {
+        let mut excluded = change(
+            "Rider",
+            vec![bundle("com.jetbrains.rider")],
+            ExcludeFromManagement,
+        );
+        excluded.workspace = Some("chat".into());
+        assert!(
+            excluded
+                .apply(None)
+                .unwrap_err()
+                .contains("never moves or sizes an excluded window")
+        );
+        let mut tiled = change(
+            "Rider",
+            vec![bundle("com.jetbrains.rider")],
+            UseWorkspaceLayout,
+        );
+        tiled.workspace = Some("chat".into());
+        let saved = tiled.apply(None).unwrap();
+        assert_eq!(saved["rules"][0]["manage"], "tile");
+        assert_eq!(saved["rules"][0]["workspace"], "chat");
     }
 
     #[test]

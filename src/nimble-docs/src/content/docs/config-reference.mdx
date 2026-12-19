@@ -410,7 +410,7 @@ windows = "first"
 | `width`, `height` | The size a new floating window opens at, centred, from 10 to 100 percent of its display. In Scrolling, the window's column takes `width` while the window has focus. Other layouts ignore them |
 | `minWidth`, `minHeight` | The smallest size the window tiles at, in points on macOS and pixels elsewhere. Its neighbours give up room down to their own minimum; Zones ignore it |
 
-When a sent window takes focus as it opens, Nimble shows its Workspace. Otherwise the Workspace bar names where it went, and choosing that notice brings the window to the Workspace you are on. Each setting comes from the most specific rule that sets it, the first one listed among equal rules. A Bench or an **Opens on** Workspace places its windows before rules do. A `workspace` that names no Workspace shows as a problem on the **App rules** page, and Nimble places those windows as if the rule had none.
+When a sent window takes focus as it opens, Nimble shows its Workspace. Otherwise the Workspace bar names where it went, and choosing that notice brings the window to the Workspace you are on. Each setting comes from the most specific rule that sets it, the first one listed among equal rules. A Bench or an **Opens on** Workspace places its windows before rules do. A `workspace` that names no Workspace shows as a problem on the **App rules** page, and Nimble places those windows as if the rule had none. To start a rule from a window, run [`rule-from-window`](/nimble/commands/#window-commands).
 
 ## Workspaces
 

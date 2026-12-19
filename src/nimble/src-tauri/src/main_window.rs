@@ -10,6 +10,7 @@ pub const MANAGE_SETTING: &str = "manageNimble";
 /// Tells the page that the main window is coming back after it was hidden.
 pub const SHOWN_EVENT: &str = "main-window://shown";
 const SHOW_KEYS_EVENT: &str = "main-window://show-keys";
+const RULE_FROM_WINDOW_EVENT: &str = "main-window://rule-from-window";
 
 static MANAGED: AtomicBool = AtomicBool::new(false);
 static HANDLE: AtomicU64 = AtomicU64::new(0);
@@ -421,6 +422,16 @@ pub fn show_keys<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         serde_json::json!({ "toggle": was_focused }),
     )
     .map_err(|error| error.to_string())
+}
+
+/// Shows Nimble at **Add rule**, filled from the window that had focus.
+pub(crate) fn rule_from_window<R: Runtime>(
+    app: &AppHandle<R>,
+    source: &crate::manager::RuleSource,
+) -> Result<(), String> {
+    show(app);
+    app.emit_to(crate::background::MAIN, RULE_FROM_WINDOW_EVENT, source)
+        .map_err(|error| error.to_string())
 }
 
 pub fn toggle<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {

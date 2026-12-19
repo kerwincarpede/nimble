@@ -74,6 +74,17 @@ export interface RuntimeResults {
 
 export const SHOW_KEYS_EVENT = "main-window://show-keys";
 
+/** Sent by **New rule from this window** (`rule-from-window`) with the window that had focus. */
+export const RULE_FROM_WINDOW_EVENT = "main-window://rule-from-window";
+
+/** The focused window **New rule from this window** fills **Add rule** with, and the rules that placed it. */
+export interface RuleSource {
+  appName: string;
+  title: string;
+  kind: "normal" | "dialog" | "fixed-size";
+  placedBy: string[];
+}
+
 export const MAIN_SHOWN_EVENT = "main-window://shown";
 
 export const CONFIG_CHANGED_EVENT = "runtime://config-changed";

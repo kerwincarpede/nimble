@@ -192,3 +192,11 @@
 }
 
 .bar-notice-sent:focus-visible { outline: 2px solid var(--notice-ink); outline-offset: 2px; }
+
+.bar-notice-error {
+  max-width: 28ch;
+  margin-left: 8px;
+  font-size: 0.85em;
+  color: var(--notice-ink);
+  white-space: normal;
+}

@@ -52,6 +52,8 @@ Nimble used to keep separate `tiling.toml`, `leaders.toml` and `benches.toml` fi
 
 Older `[[tiling.float]]` and `[[tiling.exclude]]` app rules keep working. When you change one on the **App rules** page, Nimble moves it to [`[[tiling.rules]]`](/nimble/config-reference/#app-rules).
 
+A rule from **Add rule** or **New rule from this window** that matches a title or kind, or that sends or sizes windows with [`workspace`, `windows`, `width`, `height`, `minWidth` or `minHeight`](/nimble/config-reference/#send-and-size-windows), goes into `[[tiling.rules]]` in the file that holds your tiling settings.
+
 ## Edit or back up your setup
 
 Nimble watches `settings.toml` and every file it includes, and reloads them when they change.
