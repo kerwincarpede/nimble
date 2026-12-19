@@ -1,6 +1,6 @@
 use ::windows::{
     Win32::{
-        Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE},
+        Foundation::ERROR_SUCCESS,
         Storage::Packaging::Appx::GetPackageFamilyName,
         System::{
             Diagnostics::ToolHelp::{
@@ -8,28 +8,20 @@ use ::windows::{
                 TH32CS_SNAPPROCESS,
             },
             RemoteDesktop::ProcessIdToSessionId,
-            Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
         },
     },
     core::PWSTR,
 };
 
 use super::FAMILY;
+use crate::win32_handle::{OwnedHandle, open_process};
 
 const EXECUTABLE: &str = "ms-teams.exe";
 const FAMILY_LENGTH: usize = 256;
 
-struct Handle(HANDLE);
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
-
 pub(super) fn is_running() -> Option<bool> {
     let session = session_of(std::process::id())?;
-    let snapshot = Handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.ok()?);
+    let snapshot = OwnedHandle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }.ok()?);
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..PROCESSENTRY32W::default()
@@ -64,8 +56,7 @@ fn session_of(pid: u32) -> Option<u32> {
 }
 
 fn family_of(pid: u32) -> Option<String> {
-    let process =
-        Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    let process = open_process(pid)?;
     let mut buffer = [0_u16; FAMILY_LENGTH];
     let mut length = buffer.len() as u32;
     let result =

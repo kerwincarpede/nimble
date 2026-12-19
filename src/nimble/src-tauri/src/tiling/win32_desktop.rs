@@ -17,8 +17,8 @@ use windows::{
         Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{
-                DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_TRANSITIONS_FORCEDISABLED,
-                DwmGetWindowAttribute, DwmSetWindowAttribute,
+                DWMWA_CLOAKED, DWMWA_TRANSITIONS_FORCEDISABLED, DwmGetWindowAttribute,
+                DwmSetWindowAttribute,
             },
             Gdi::{
                 EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
@@ -32,10 +32,7 @@ use windows::{
                 CoUninitialize,
             },
             LibraryLoader::{GetModuleHandleW, GetProcAddress},
-            Threading::{
-                GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken,
-                PROCESS_QUERY_LIMITED_INFORMATION,
-            },
+            Threading::{GetCurrentProcess, GetProcessTimes, OpenProcessToken},
         },
         UI::{
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
@@ -43,15 +40,14 @@ use windows::{
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
                 EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
-                GetClassNameW, GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetShellWindow,
-                GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowRect,
-                GetWindowThreadProcessId, HWND_TOP, InternalGetWindowText, IsIconic, IsWindow,
-                IsWindowVisible, IsZoomed, PostMessageW, SET_WINDOW_POS_FLAGS, SM_CXBORDER,
-                SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE,
-                SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
-                SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
-                WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-                WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
+                GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindow,
+                GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
+                HWND_TOP, InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+                PostMessageW, SET_WINDOW_POS_FLAGS, SM_CXBORDER, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
+                SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+                SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD,
+                WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
             },
         },
     },
@@ -860,9 +856,7 @@ fn window_pid(window: HWND) -> u32 {
 }
 
 fn class_name(window: HWND) -> String {
-    let mut name = [0u16; 256];
-    let length = unsafe { GetClassNameW(window, &mut name) };
-    String::from_utf16_lossy(&name[..length.max(0) as usize])
+    crate::win32_window::class_name(window)
 }
 
 fn cloak(window: HWND) -> u32 {
@@ -913,9 +907,7 @@ fn covers_monitor(window: HWND) -> bool {
 }
 
 fn window_title(window: HWND) -> String {
-    let mut title = [0u16; 256];
-    let length = unsafe { InternalGetWindowText(window, &mut title) };
-    String::from_utf16_lossy(&title[..length.max(0) as usize])
+    crate::win32_window::cached_title(window, &mut [0; 256])
 }
 
 fn frame_style(window: HWND) -> win32::FrameStyle {
@@ -956,36 +948,27 @@ pub(super) fn outer_frame(window: HWND) -> Option<Rect> {
 }
 
 pub(super) fn visible_frame(window: HWND) -> Option<Rect> {
-    let mut bounds = RECT::default();
-    unsafe {
-        DwmGetWindowAttribute(
-            window,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&raw mut bounds).cast(),
-            size_of::<RECT>() as u32,
-        )
-    }
-    .ok()
-    .map(|()| rectangle(bounds))
-    .or_else(|| outer_frame(window))
+    crate::win32_window::visible_bounds(window)
+        .map(rectangle)
+        .or_else(|| outer_frame(window))
 }
 
 fn process_start(pid: u32) -> Option<(u64, u64)> {
-    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let process = crate::win32_handle::open_process(pid)?;
     let mut created = FILETIME::default();
     let mut exited = FILETIME::default();
     let mut kernel = FILETIME::default();
     let mut user = FILETIME::default();
     let read = unsafe {
         GetProcessTimes(
-            process,
+            process.0,
             &raw mut created,
             &raw mut exited,
             &raw mut kernel,
             &raw mut user,
         )
     };
-    let _ = unsafe { CloseHandle(process) };
+    drop(process);
     read.ok()?;
     Some(win32::start_time(
         (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime),
@@ -993,14 +976,13 @@ fn process_start(pid: u32) -> Option<(u64, u64)> {
 }
 
 fn pid_elevated(pid: u32) -> bool {
-    let Ok(process) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
-    else {
+    let Some(process) = crate::win32_handle::open_process(pid) else {
         // Windows refuses even a limited query on some protected processes;
         // treat them like administrator windows and leave them alone.
         return true;
     };
-    let elevated = process_elevated(process).unwrap_or(true);
-    let _ = unsafe { CloseHandle(process) };
+    let elevated = process_elevated(process.0).unwrap_or(true);
+    drop(process);
     elevated
 }
 

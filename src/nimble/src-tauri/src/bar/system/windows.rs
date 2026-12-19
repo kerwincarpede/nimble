@@ -3,7 +3,7 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, FILETIME, HANDLE};
+use windows::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HANDLE};
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
 };
@@ -22,12 +22,12 @@ use windows::Win32::System::ProcessStatus::{
 use windows::Win32::System::SystemInformation::{
     GetSystemInfo, GlobalMemoryStatusEx, MEMORYSTATUSEX, SYSTEM_INFO,
 };
-use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-};
+use windows::Win32::System::Threading::GetProcessTimes;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{BOOL, PCWSTR, w};
+
+use crate::win32_handle::{OwnedHandle, open_process};
 
 use super::processes::{NamedProcess, NamedProcessSample, Pid, ProcessSnapshot};
 use super::sampler::{
@@ -268,14 +268,6 @@ fn page_file(page_size: u64) -> Option<Swap> {
     })
 }
 
-struct OwnedHandle(HANDLE);
-
-impl Drop for OwnedHandle {
-    fn drop(&mut self) {
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
-
 fn filetime_u64(time: FILETIME) -> u64 {
     (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime)
 }
@@ -352,10 +344,8 @@ fn process_sample() -> Option<NamedProcessSample> {
         let raw_pid = entry.th32ProcessID;
         if raw_pid > 0
             && let Ok(pid) = Pid::try_from(raw_pid)
-            && let Ok(handle) =
-                unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, raw_pid) }
+            && let Some(handle) = open_process(raw_pid)
         {
-            let handle = OwnedHandle(handle);
             let mut creation = FILETIME::default();
             let mut exit = FILETIME::default();
             let mut kernel = FILETIME::default();

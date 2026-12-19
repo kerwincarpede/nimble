@@ -10,18 +10,14 @@ use std::{
 use tauri::{AppHandle, Runtime};
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, RECT, WPARAM},
         Graphics::{
             Dwm::{
-                DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
-                DwmGetWindowAttribute, DwmSetWindowAttribute,
+                DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DwmGetWindowAttribute, DwmSetWindowAttribute,
             },
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow},
         },
-        System::Threading::{
-            GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-            QueryFullProcessImageNameW,
-        },
+        System::Threading::{GetCurrentThreadId, PROCESS_NAME_WIN32, QueryFullProcessImageNameW},
         UI::{
             Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
@@ -29,11 +25,10 @@ use windows::{
                 DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
                 EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
                 EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
-                EVENT_SYSTEM_MOVESIZESTART, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
-                GetForegroundWindow, GetMessageW, GetWindowLongW, GetWindowTextW,
-                GetWindowThreadProcessId, IsIconic, IsWindowVisible, MSG, OBJID_WINDOW,
-                PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT, WM_TIMER, WS_CAPTION,
-                WS_EX_TOOLWINDOW,
+                EVENT_SYSTEM_MOVESIZESTART, GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow,
+                GetMessageW, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+                MSG, OBJID_WINDOW, PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT,
+                WM_TIMER, WS_CAPTION, WS_EX_TOOLWINDOW,
             },
         },
     },
@@ -398,14 +393,7 @@ fn describe(hwnd: HWND) -> Option<Focused> {
             return None;
         }
         let captioned = GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
-        let mut bounds = RECT::default();
-        DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&raw mut bounds).cast(),
-            size_of::<RECT>() as u32,
-        )
-        .ok()?;
+        let bounds = crate::win32_window::visible_bounds(hwnd)?;
         let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         let mut info = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
@@ -432,9 +420,7 @@ fn describe(hwnd: HWND) -> Option<Focused> {
 }
 
 fn class(hwnd: HWND) -> String {
-    let mut text = [0u16; 256];
-    let length = unsafe { GetClassNameW(hwnd, &mut text) };
-    String::from_utf16_lossy(&text[..length.max(0) as usize])
+    crate::win32_window::class_name(hwnd)
 }
 
 pub(crate) fn dialog(class: &str) -> bool {
@@ -463,23 +449,21 @@ fn cloaked(hwnd: HWND) -> bool {
 }
 
 fn title(hwnd: HWND) -> String {
-    let mut text = [0u16; 512];
-    let length = unsafe { GetWindowTextW(hwnd, &mut text) };
-    String::from_utf16_lossy(&text[..length.max(0) as usize])
+    crate::win32_window::title(hwnd, &mut [0; 512])
 }
 
 fn exe_name(pid: u32) -> Option<String> {
     let mut buffer = [0u16; 1024];
     let mut size = buffer.len() as u32;
     let path = unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let handle = crate::win32_handle::open_process(pid)?;
         let read = QueryFullProcessImageNameW(
-            handle,
+            handle.0,
             PROCESS_NAME_WIN32,
             PWSTR(buffer.as_mut_ptr()),
             &mut size,
         );
-        let _ = CloseHandle(handle);
+        drop(handle);
         read.ok()?;
         String::from_utf16_lossy(&buffer[..size as usize])
     };

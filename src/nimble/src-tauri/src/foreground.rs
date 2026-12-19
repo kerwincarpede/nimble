@@ -10,8 +10,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, GWL_EXSTYLE, GetForegroundWindow, GetLastActivePopup,
-    GetWindowLongPtrW, GetWindowTextW, SetForegroundWindow, SetWindowLongPtrW, SwitchToThisWindow,
-    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, SwitchToThisWindow, WS_EX_APPWINDOW,
+    WS_EX_TOOLWINDOW,
 };
 
 const ATTEMPTS: usize = 5;
@@ -26,9 +26,7 @@ pub(crate) fn trace(message: impl FnOnce() -> String) {
 }
 
 fn describe(window: HWND) -> String {
-    let mut title = [0; 128];
-    let length = unsafe { GetWindowTextW(window, &mut title) };
-    let title = String::from_utf16_lossy(&title[..length.max(0) as usize]);
+    let title = crate::win32_window::title(window, &mut [0; 128]);
     format!("{title:?} ({:?})", window.0)
 }
 

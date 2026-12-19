@@ -20,10 +20,7 @@ use windows::{
         },
         Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HWND, LPARAM, RECT, WPARAM},
         Graphics::{
-            Dwm::{
-                DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
-                DwmGetWindowAttribute,
-            },
+            Dwm::{DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DwmGetWindowAttribute},
             Gdi::{
                 DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC,
                 HMONITOR, MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW, MonitorFromRect,
@@ -46,13 +43,12 @@ use windows::{
         },
         UI::WindowsAndMessaging::{
             EDD_GET_DEVICE_INTERFACE_NAME, EnumChildWindows, EnumWindows, GA_ROOTOWNER, GW_OWNER,
-            GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup,
-            GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-            GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY,
-            SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SWP_ASYNCWINDOWPOS,
-            SWP_NOACTIVATE, SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos,
-            ShowWindowAsync, SwitchToThisWindow, WM_NULL, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW,
+            GWL_EXSTYLE, GetAncestor, GetForegroundWindow, GetLastActivePopup, GetWindow,
+            GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowThreadProcessId,
+            IsIconic, IsWindowVisible, IsZoomed, MONITORINFOF_PRIMARY, SMTO_ABORTIFHUNG,
+            SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+            SWP_NOZORDER, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos, ShowWindowAsync,
+            SwitchToThisWindow, WM_NULL, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         },
     },
     core::{BOOL, HSTRING, PCWSTR, w},
@@ -701,9 +697,7 @@ fn set_frame(window: HWND, rect: Rect) -> Result<(), String> {
 }
 
 fn window_title(window: HWND) -> String {
-    let mut title = vec![0; 32_768];
-    let length = unsafe { GetWindowTextW(window, &mut title) };
-    String::from_utf16_lossy(&title[..length.max(0) as usize])
+    crate::win32_window::title(window, &mut vec![0; 32_768])
 }
 
 fn outer_frame(window: HWND) -> Option<Rect> {
@@ -713,17 +707,7 @@ fn outer_frame(window: HWND) -> Option<Rect> {
 }
 
 fn visible_frame(window: HWND) -> Option<Rect> {
-    let mut bounds = RECT::default();
-    unsafe {
-        DwmGetWindowAttribute(
-            window,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&raw mut bounds).cast(),
-            size_of::<RECT>() as u32,
-        )
-    }
-    .ok()?;
-    Some(rectangle(bounds))
+    crate::win32_window::visible_bounds(window).map(rectangle)
 }
 
 fn fallback_name(app: &AppId) -> String {
@@ -751,9 +735,7 @@ fn ignored_class(class: &str) -> bool {
 }
 
 fn class_name(window: HWND) -> String {
-    let mut name = [0u16; 256];
-    let length = unsafe { GetClassNameW(window, &mut name) };
-    String::from_utf16_lossy(&name[..length.max(0) as usize])
+    crate::win32_window::class_name(window)
 }
 
 struct ComApartment(bool);
