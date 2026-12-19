@@ -546,6 +546,7 @@ mod tests {
         for dialog in [&owned, &typed] {
             assert!(dialog.dialog(), "{dialog:?}");
             assert!(!dialog.recoverable(), "{dialog:?}");
+            assert!(dialog.recoverable_or_dialog(), "{dialog:?}");
             assert!(dialog.listed_dialog(Some(0), false));
             assert!(!dialog.listed_dialog(Some(1), false));
             let minimised = Candidate {
@@ -556,6 +557,7 @@ mod tests {
             assert!(minimised.listed_dialog(Some(0), true));
         }
         assert!(!normal().dialog());
+        assert!(normal().recoverable_or_dialog());
         for not_one in [
             Candidate {
                 normal_type: false,
@@ -575,6 +577,7 @@ mod tests {
             },
         ] {
             assert!(!not_one.dialog(), "{not_one:?}");
+            assert!(!not_one.recoverable_or_dialog(), "{not_one:?}");
         }
     }
 

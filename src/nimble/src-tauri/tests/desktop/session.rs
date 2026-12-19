@@ -1111,7 +1111,6 @@ impl Nimble {
         })
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn keeps_tiling(&self, count: usize) -> Result<(), String> {
         const LONGER_THAN_A_CHECK: Duration = Duration::from_secs(2);
         let mut since: Option<Instant> = None;

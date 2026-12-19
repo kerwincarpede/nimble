@@ -84,12 +84,7 @@ impl TitleWatch {
     /// The title of window `id`, calling `read` only while it is new.
     pub fn title(&mut self, id: WindowId, now: Instant, read: impl FnOnce() -> String) -> String {
         match self.titles.get_mut(&id) {
-            Some((seen, title)) => {
-                if now.saturating_duration_since(*seen) < SETTLE {
-                    *title = read();
-                }
-                title.clone()
-            }
+            Some((seen, title)) => watched(*seen, title, now, read),
             None => {
                 let title = read();
                 self.titles.insert(id, (now, title.clone()));
@@ -101,6 +96,56 @@ impl TitleWatch {
     /// Forgets the windows `keep` turns down.
     pub fn retain(&mut self, mut keep: impl FnMut(WindowId) -> bool) {
         self.titles.retain(|id, _| keep(*id));
+    }
+}
+
+/// Reads the title again while the window is in its first [`SETTLE`].
+#[cfg(any(target_os = "macos", test))]
+fn watched(
+    seen: Instant,
+    title: &mut String,
+    now: Instant,
+    read: impl FnOnce() -> String,
+) -> String {
+    if now.saturating_duration_since(seen) < SETTLE {
+        *title = read();
+    }
+    title.clone()
+}
+
+/// Like [`TitleWatch`], for windows Nimble has not given an ID, such as a
+/// dialog no rule brought in, found by a key that can only be compared.
+/// Held in memory only.
+#[cfg(any(target_os = "macos", test))]
+pub struct HeldTitles<K> {
+    titles: Vec<(K, Instant, String)>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl<K> Default for HeldTitles<K> {
+    fn default() -> Self {
+        Self { titles: Vec::new() }
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl<K: PartialEq> HeldTitles<K> {
+    /// The title of the window `key` finds, calling `read` only while it is
+    /// new.
+    pub fn title(&mut self, key: K, now: Instant, read: impl FnOnce() -> String) -> String {
+        match self.titles.iter_mut().find(|(held, ..)| *held == key) {
+            Some((_, seen, title)) => watched(*seen, title, now, read),
+            None => {
+                let title = read();
+                self.titles.push((key, now, title.clone()));
+                title
+            }
+        }
+    }
+
+    /// Forgets the windows `keep` turns down.
+    pub fn retain(&mut self, mut keep: impl FnMut(&K) -> bool) {
+        self.titles.retain(|(key, ..)| keep(key));
     }
 }
 
@@ -149,6 +194,44 @@ mod tests {
         assert_eq!(
             watch.title(1, start + Duration::from_secs(61), || read("Reused")),
             "Reused"
+        );
+    }
+
+    #[test]
+    fn held_titles_read_a_window_without_an_id_only_while_it_is_new() {
+        let start = Instant::now();
+        let mut held = HeldTitles::default();
+        let reads = std::cell::Cell::new(0);
+        let read = |title: &'static str| {
+            reads.set(reads.get() + 1);
+            title.to_string()
+        };
+        assert_eq!(held.title((7, "a"), start, || read("Copying")), "Copying");
+        assert_eq!(held.title((7, "b"), start, || read("Rename")), "Rename");
+        assert_eq!(
+            held.title((7, "a"), start + Duration::from_secs(1), || read(
+                "Copying 3 files"
+            )),
+            "Copying 3 files"
+        );
+        for seconds in [2, 5, 600] {
+            assert_eq!(
+                held.title((7, "a"), start + Duration::from_secs(seconds), || read(
+                    "Finishing"
+                )),
+                "Copying 3 files"
+            );
+        }
+        assert_eq!(reads.get(), 3, "no read after the first 2 seconds");
+
+        held.retain(|(_, element)| *element != "a");
+        assert_eq!(
+            held.title((7, "a"), start + Duration::from_secs(601), || read("New")),
+            "New"
+        );
+        assert_eq!(
+            held.title((7, "b"), start + Duration::from_secs(601), || read("Later")),
+            "Rename"
         );
     }
 

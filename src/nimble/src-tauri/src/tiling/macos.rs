@@ -507,6 +507,9 @@ pub(super) struct AxDesktop {
     glide: Glides<AxGlider>,
     /// New windows' titles, for title rules. Held in memory only.
     titles: super::title_latch::TitleWatch,
+    /// Titles of dialogs no rule brought in, by app and element, so each is
+    /// read only in its first 2 seconds. Held in memory only.
+    dialog_titles: super::title_latch::HeldTitles<(i32, CFType)>,
     dialog_rules: super::DialogRules,
 }
 
@@ -1019,6 +1022,7 @@ impl AxDesktop {
             returning_until: None,
             glide: Glides::new(AxGlider),
             titles: Default::default(),
+            dialog_titles: Default::default(),
             dialog_rules: Default::default(),
         }
     }
@@ -1058,6 +1062,8 @@ impl AxDesktop {
         }
         let mut server = server_windows();
         let returning = self.returning();
+        self.dialog_titles
+            .retain(|(pid, _)| apps.iter().any(|app| app.pid == *pid));
         self.known.retain(|_, known| {
             apps.iter().any(|app| app.pid == known.pid) || {
                 let listed = server
@@ -1291,10 +1297,18 @@ impl AxDesktop {
                         bundle_id: app.bundle_id.clone(),
                         app_name: app.name.clone(),
                         traits: super::WindowTraits {
-                            title: string(&element, "AXTitle")
-                                .ok()
-                                .flatten()
-                                .unwrap_or_default(),
+                            // Read only while the dialog is new, so a later
+                            // title neither brings it in nor costs a read.
+                            title: self.dialog_titles.title(
+                                (app.pid, element.clone()),
+                                now,
+                                || {
+                                    string(&element, "AXTitle")
+                                        .ok()
+                                        .flatten()
+                                        .unwrap_or_default()
+                                },
+                            ),
                             dialog: true,
                             ..Default::default()
                         },
@@ -1344,6 +1358,9 @@ impl AxDesktop {
         });
         let known = &self.known;
         self.titles.retain(|id| known.contains_key(&id));
+        self.dialog_titles.retain(|(pid, element)| {
+            *pid != app.pid || read.listed.iter().any(|SendElement(w)| w == element)
+        });
         found
     }
 }

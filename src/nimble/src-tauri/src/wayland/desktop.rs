@@ -86,6 +86,11 @@ pub(crate) struct WaylandDesktop {
     clock: Box<dyn Clock>,
     app: Option<tauri::AppHandle>,
     dialog_rules: crate::tiling::DialogRules,
+    /// Each dialog's title from its first
+    /// [`SETTLE`](crate::tiling::title_latch::SETTLE), so a later title
+    /// change neither drops a dialog a rule brought in nor brings one in late.
+    /// Held in memory only.
+    dialog_titles: Mutex<BTreeMap<WindowId, (Instant, String)>>,
 }
 
 impl Default for WaylandDesktop {
@@ -99,6 +104,7 @@ impl Default for WaylandDesktop {
             clock: Box::new(SystemClock),
             app: None,
             dialog_rules: Default::default(),
+            dialog_titles: Mutex::default(),
         }
     }
 }
@@ -159,6 +165,10 @@ impl WaylandDesktop {
         let known = &self.known;
         self.kept.retain(|id| known.contains_key(id));
         self.asked
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain(|id, _| known.contains_key(id));
+        self.dialog_titles
             .get_mut()
             .unwrap_or_else(|p| p.into_inner())
             .retain(|id, _| known.contains_key(id));
@@ -228,12 +238,26 @@ impl WaylandDesktop {
     /// or that Nimble hid.
     fn listable(&self, window: &Window) -> bool {
         window.manageable()
-            || (window.dialog()
-                && (window.hidden_by_nimble
-                    || (!self.dialog_rules.is_empty()
-                        && self
-                            .dialog_rules
-                            .floats(super::apps::observed(window).app()))))
+            || (window.dialog() && (window.hidden_by_nimble || self.dialog_floats(window)))
+    }
+
+    /// Whether a float rule brings in a dialog, judged by the title it had
+    /// in its first [`SETTLE`](crate::tiling::title_latch::SETTLE).
+    fn dialog_floats(&self, window: &Window) -> bool {
+        if self.dialog_rules.is_empty() {
+            return false;
+        }
+        let now = self.clock.now();
+        let mut held = self.dialog_titles.lock().unwrap_or_else(|p| p.into_inner());
+        let (first, title) = held
+            .entry(window.id)
+            .or_insert_with(|| (now, window.title.clone()));
+        if now.saturating_duration_since(*first) < crate::tiling::title_latch::SETTLE {
+            title.clone_from(&window.title);
+        }
+        let mut observed = super::apps::observed(window);
+        observed.traits.title.clone_from(title);
+        self.dialog_rules.floats(observed.app())
     }
 
     fn started(&self, pid: i32) -> Option<(u64, u64)> {
@@ -620,6 +644,49 @@ mod tests {
         assert!(
             config.excludes(listed[2].app()),
             "a hidden dialog without a rule is released"
+        );
+    }
+
+    #[test]
+    fn a_dialog_keeps_the_decision_its_first_title_made() {
+        use crate::tiling::{DialogRules, TilingConfig};
+        let dialog = |id, title: &str| {
+            let mut dialog = window(id, 40, "files");
+            dialog.transient = true;
+            dialog.title = title.into();
+            dialog
+        };
+        let (fake, mut desktop) = desktop(vec![
+            window(1, 40, "files"),
+            dialog(2, "Copying 3 files"),
+            dialog(3, "Rename"),
+        ]);
+        let config = TilingConfig::from_namespace(Some(&serde_json::json!({"rules": [
+            {"title": "Copying", "manage": "float"},
+        ]})))
+        .unwrap();
+        desktop.set_dialog_rules(DialogRules::from_config(&config));
+        let ids = |desktop: &mut WaylandDesktop| -> Vec<_> {
+            desktop.windows().unwrap().iter().map(|w| w.id).collect()
+        };
+        assert_eq!(ids(&mut desktop), vec![1, 2]);
+        // Both dialogs have been open for longer than 2 seconds.
+        let past = Instant::now() - Duration::from_secs(3);
+        for (first, _) in desktop.dialog_titles.get_mut().unwrap().values_mut() {
+            *first = past;
+        }
+        *fake.windows.lock().unwrap() = vec![
+            window(1, 40, "files"),
+            dialog(2, "Finishing"),
+            dialog(3, "Copying 1 file"),
+        ];
+        assert_eq!(ids(&mut desktop), vec![1, 2], "the decision stays");
+        *fake.focused.lock().unwrap() = 2;
+        assert_eq!(desktop.focused(), Ok(2));
+        *fake.focused.lock().unwrap() = 3;
+        assert!(
+            desktop.focused().is_err(),
+            "a late matching title is ignored"
         );
     }
 
