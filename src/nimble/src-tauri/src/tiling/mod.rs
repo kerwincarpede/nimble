@@ -1190,11 +1190,7 @@ impl Engine {
                 self.forget_places(screens, id);
                 slot = self.windows.entry(id);
             }
-            let free = if landing == here {
-                free_here
-            } else {
-                free_opening
-            };
+            let free = destination.map_or(free_here, |_| free_opening);
             let floating = overlay
                 || free
                 || self
