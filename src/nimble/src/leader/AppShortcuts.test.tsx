@@ -155,6 +155,17 @@ describe("AppShortcuts", () => {
     expect(leaders().filter(({ trigger }) => trigger.mode === "hyper")).toHaveLength(1);
   });
 
+  it("warns before taking a named Hyper key another app holds", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("main", "Main", []), leader("hyper", "Hyper Key", [appItem("F5", FILES, "linux")], "hyper")]);
+    await user.click(await screen.findByRole("button", { name: /^Firefox, Hyper Key:/ }));
+    await user.keyboard("{F5}");
+    expect(message()).toBe("F5 already opens Files in Hyper Key. Press F5 again to replace it.");
+    expect(keys("Hyper Key")).toEqual({ F5: "Files" });
+    await user.keyboard("{F5}");
+    expect(keys("Hyper Key")).toEqual({ F5: "Firefox" });
+  });
+
   it("hides the Hyper column when Hyper is not available", async () => {
     show([leader("main", "Main", []), leader("hyper", "Hyper Key", [appItem("t", TERMINAL, "linux")], "hyper")], false);
     await screen.findByRole("rowheader", { name: /Terminal/ });

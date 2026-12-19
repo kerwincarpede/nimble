@@ -45,6 +45,11 @@ function hyperKey(key: string): string | null {
   return /^[a-z0-9]$/.test(lower) || HYPER_PUNCTUATION.has(key) ? lower : null;
 }
 
+/** The key an item is compared under in a column: Hyper keys by their saved form, leader keys exactly. */
+function savedKey(column: Pick<Column, "hyper">, key: string): string {
+  return column.hyper ? hyperKey(key) ?? key : key;
+}
+
 function Cap({ letter, platform }: { letter: string; platform: Platform }) {
   return <kbd className="kc xs">{keyCap(letter, platform)}</kbd>;
 }
@@ -110,7 +115,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
       setProblem("Hyper keys are letters, numbers, punctuation you type without Shift, or named keys such as F5.");
       return;
     }
-    const sameKey = (item: MenuItem) => (column.hyper ? item.key.toLowerCase() === key : item.key === key);
+    const sameKey = (item: MenuItem) => savedKey(column, item.key) === key;
     const items = column.leader?.items ?? [];
     const own = items.find((item) => opens(item, cell.app));
     if (own && sameKey(own)) return stop();
@@ -158,7 +163,7 @@ export default function AppShortcuts({ leaders, hyper, onLeaders, onClose }: {
   };
 
   const pendingColumn = pending ? columnOf(pending.column) : null;
-  const holder = pending && pendingColumn?.leader?.items.find((item) => (pendingColumn.hyper ? item.key.toLowerCase() : item.key) === pending.key);
+  const holder = pending && pendingColumn?.leader?.items.find((item) => savedKey(pendingColumn, item.key) === pending.key);
   let message: ReactNode = null;
   if (problem) message = <p className="notice warn"><span>{problem}</span></p>;
   else if (pending && pendingColumn && holder) message = (
