@@ -156,13 +156,11 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
     if req.version != 1 {
         return write_error(&mut stream, "incompatibleVersion");
     }
-    if req.no_wrap && !crate::tiling::actions::desk_steps(&req.command) {
+    let desk = crate::tiling::actions::DeskVerb::parse(&req.command);
+    if req.no_wrap && !desk.is_some_and(|desk| desk.steps()) {
         return write_error(&mut stream, "invalidRequest");
     }
-    if req.target.is_some()
-        && crate::tiling::actions::desk_verb(&req.command).is_some()
-        && !crate::tiling::actions::desk_needs_name(&req.command)
-    {
+    if req.target.is_some() && desk.is_some_and(|desk| !desk.needs_name()) {
         return write_error(&mut stream, "invalidRequest");
     }
     struct Subscription<'a>(&'a AtomicUsize);
@@ -184,7 +182,7 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
         "bench-switch" | "bench-back" | "bench-reapply" => {
             Some(manager.bench_command(&req.command, req.target.as_deref()))
         }
-        command => crate::tiling::actions::desk_verb(command).map(|verb| {
+        _ => desk.map(|verb| {
             crate::bar::release_keyboard();
             let result = manager.desk_command(verb, req.target.as_deref(), req.no_wrap);
             manager.refresh_after_command();

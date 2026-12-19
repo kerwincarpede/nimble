@@ -142,12 +142,17 @@ mod shortcuts;
 #[cfg(any(test, windows))]
 mod user_path;
 
-use crate::tiling::actions::{Action, Toward};
+use crate::tiling::actions::{Action, DeskVerb, Toward};
 use crate::tiling::snap::Snap;
+
+struct Finish {
+    announce: Option<crate::tiling::LayoutChange>,
+    wake: bool,
+}
 
 enum DeskRequest<'a> {
     Command {
-        verb: &'a str,
+        verb: DeskVerb,
         target: Option<&'a str>,
         no_wrap: bool,
         bench: bool,
@@ -905,7 +910,7 @@ impl Manager {
         for (chord, binding) in &config.shortcuts.direct {
             if let ShortcutValue::Command(text) = binding
                 && let Some(command) = DeskCommand::parse(text)
-                && command.command == "desk-switch"
+                && command.command == DeskVerb::Switch
                 && let Some(name) = command.desk
             {
                 keys.entry(name).or_insert(chord);
@@ -976,16 +981,13 @@ impl Manager {
         tiler.change_workspace_mode(&screens, &config, workspace, mode)?;
         let change = tiler.take_layout_change();
         state.tiled = tiler.tiled();
-        if let Err(error) =
-            tiler.save_restart(&screens, state.desks.view(&screens), state.desks.focus().0)
-        {
-            eprintln!("Could not save the Workspace layout: {error}");
-        }
+        save_layout(&mut tiler, &state, &screens, "");
         state.revision += 1;
         drop((tiler, state));
-        self.announce_layout(change);
-        self.notify_changed();
-        self.wake();
+        self.finish(Finish {
+            announce: change,
+            wake: true,
+        });
         Ok(())
     }
 
@@ -1009,15 +1011,22 @@ impl Manager {
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_desks(state.desks.view(&screens));
         tiler.set_workspace_mode(workspace, mode)?;
-        if let Err(error) =
-            tiler.save_restart(&screens, state.desks.view(&screens), state.desks.focus().0)
-        {
-            eprintln!("Could not save the Workspace layout: {error}");
-        }
+        save_layout(&mut tiler, &state, &screens, "");
         state.revision += 1;
-        self.notify_changed();
-        self.wake();
+        drop((tiler, state));
+        self.finish(Finish {
+            announce: None,
+            wake: true,
+        });
         Ok(())
+    }
+
+    fn finish(&self, closing: Finish) {
+        self.announce_layout(closing.announce);
+        self.notify_changed();
+        if closing.wake {
+            self.wake();
+        }
     }
 
     fn wake(&self) {
@@ -1578,7 +1587,7 @@ impl Manager {
 
     fn desk_command(
         &self,
-        command: &str,
+        command: DeskVerb,
         target: Option<&str>,
         no_wrap: bool,
     ) -> Result<(), String> {
@@ -1613,7 +1622,7 @@ impl Manager {
 
     fn desk_action(
         &self,
-        command: &str,
+        command: DeskVerb,
         target: Option<&str>,
         bench: bool,
         identify: impl FnOnce(
@@ -1650,7 +1659,7 @@ impl Manager {
     /// ID is unknown or Nimble isn't managing windows, so the app opens on the focused Workspace.
     fn switch_for_opens_on(&self, reference: &str) -> Result<(), String> {
         match self.opens_on_name(reference) {
-            Some(name) => self.desk_command("desk-switch", Some(&name), false),
+            Some(name) => self.desk_command(DeskVerb::Switch, Some(&name), false),
             None => Ok(()),
         }
     }
@@ -1770,7 +1779,7 @@ impl Manager {
                 target,
                 no_wrap,
                 bench,
-            } => (verb, target, no_wrap, bench),
+            } => (verb.code(), target, no_wrap, bench),
             DeskRequest::Reselect(desk) => ("desk-switch", Some(desk), false, false),
             DeskRequest::Restored(_) => ("desk-switch", None, false, false),
             DeskRequest::App(_) if state.ownership() != Ownership::Manager || state.paused => {
@@ -2365,7 +2374,7 @@ impl Manager {
     }
 
     fn move_bench_window(&self, id: crate::tiling::WindowId, desk: &str) -> Result<(), String> {
-        while_moving(|| self.desk_action("desk-send", Some(desk), true, |_| Ok(Some(id))))
+        while_moving(|| self.desk_action(DeskVerb::Send, Some(desk), true, |_| Ok(Some(id))))
     }
 
     fn send_bench(
@@ -2385,7 +2394,7 @@ impl Manager {
             self.move_bench_window(hidden.id, &hidden.shown)?;
         }
         let sent = while_moving(|| {
-            self.desk_action("desk-send", Some(desk), true, |tiler| {
+            self.desk_action(DeskVerb::Send, Some(desk), true, |tiler| {
                 identify(tiler).map(Some)
             })
         });
@@ -2401,7 +2410,7 @@ impl Manager {
     }
 
     fn select_bench(&self, desk: &str) -> Result<(), String> {
-        while_moving(|| self.desk_action("desk-switch", Some(desk), true, |_| Ok(None)))
+        while_moving(|| self.desk_action(DeskVerb::Switch, Some(desk), true, |_| Ok(None)))
     }
 
     /// After a Bench run, moves focus off a window it left in a hidden Workspace, to the
@@ -2669,7 +2678,7 @@ impl Manager {
             }
             state.desks.focus().0.to_owned()
         };
-        let _ = self.desk_command("desk-switch", Some(&desk), false);
+        let _ = self.desk_command(DeskVerb::Switch, Some(&desk), false);
     }
 
     /// Selects each display's Workspace again, as a switch does, so windows
@@ -2698,7 +2707,7 @@ impl Manager {
         let window_in_front = self.tiler.lock().unwrap().desktop().focused().is_ok();
         for desk in desks {
             let selected = if window_in_front {
-                self.desk_command("desk-switch", Some(&desk), false)
+                self.desk_command(DeskVerb::Switch, Some(&desk), false)
             } else {
                 self.execute_desk_action(DeskRequest::Reselect(&desk), |_| Ok(None))
                     .map(|_| ())
@@ -2797,14 +2806,7 @@ impl Manager {
                 .restore_selection(&screens, &saved.selected, &saved.current);
             state.actions.rebase(Some(state.desks.focus().0));
         }
-        let overlay = if state.tiling_config.excludes_macos(
-            Some(&state.desks.config.overlay),
-            &state.desks.config.overlay,
-        ) {
-            ""
-        } else {
-            &state.desks.config.overlay
-        };
+        let overlay = overlay_in_force(&state.tiling_config, &state.desks.config.overlay);
         tiler.set_overlay(overlay);
         tiler.set_desks(state.desks.view(&screens));
         let config = effective_ref(config, overlay, &screens, known);
@@ -2832,16 +2834,8 @@ impl Manager {
                 for (id, desk) in tiler.take_reassigned() {
                     state.desks.assign(id, &desk);
                 }
-                if tiler.take_zone_placement_changed()
-                    && let Err(error) = tiler.save_restart(
-                        &screens,
-                        state.desks.view(&screens),
-                        state.desks.focus().0,
-                    )
-                {
-                    eprintln!(
-                        "Could not save the Workspace layout after dropping a window: {error}"
-                    );
+                if tiler.take_zone_placement_changed() {
+                    save_layout(tiler, state, &screens, " after dropping a window");
                 }
                 layout_change = tiler.take_layout_change();
                 let focused = tick_focus.unwrap_or_else(|| tiler.focused());
@@ -2937,14 +2931,7 @@ impl Manager {
         }
         state.tiling_config = config.clone();
         let displays = state.screens().to_vec();
-        let overlay = if config.excludes_macos(
-            Some(&state.desks.config.overlay),
-            &state.desks.config.overlay,
-        ) {
-            String::new()
-        } else {
-            state.desks.config.overlay.clone()
-        };
+        let overlay = overlay_in_force(config, &state.desks.config.overlay).to_owned();
         let view = state.desks.view(&displays);
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_overlay(&overlay);
@@ -2975,24 +2962,21 @@ impl Manager {
                 state.desks.focus_window(id, &displays);
             }
             let zone_placement_changed = tiler.take_zone_placement_changed();
-            if (zone_placement_changed
+            if zone_placement_changed
                 || matches!(
                     action,
                     Action::Layout | Action::CycleLayout | Action::SetLayout(_)
-                ))
-                && let Err(error) = tiler.save_restart(
-                    &displays,
-                    state.desks.view(&displays),
-                    state.desks.focus().0,
                 )
             {
-                eprintln!("Could not save the Workspace layout after a shortcut: {error}");
+                save_layout(&mut tiler, &state, &displays, " after a shortcut");
             }
             let change = tiler.take_layout_change();
             state.revision += 1;
             drop((tiler, state));
-            self.announce_layout(change);
-            self.notify_changed();
+            self.finish(Finish {
+                announce: change,
+                wake: false,
+            });
         }
         result
     }
@@ -3029,9 +3013,9 @@ impl Manager {
             }
         };
         let verb = if send {
-            "desk-send-and-follow"
+            DeskVerb::SendAndFollow
         } else {
-            "desk-switch"
+            DeskVerb::Switch
         };
         self.desk_command(verb, Some(&desk), false)?;
         if send && focused.is_some_and(|id| self.carried.lock().unwrap().remove(&id)) {
@@ -3185,6 +3169,22 @@ impl crate::tiling::Desktop for TestDesktop {
     }
 
     fn apply(&mut self, _: &[crate::tiling::Move]) {}
+}
+
+fn overlay_in_force<'a>(config: &crate::tiling::TilingConfig, overlay: &'a str) -> &'a str {
+    if config.excludes_macos(Some(overlay), overlay) {
+        ""
+    } else {
+        overlay
+    }
+}
+
+fn save_layout(tiler: &mut Tiler, state: &State, screens: &[crate::tiling::Screen], after: &str) {
+    if let Err(error) =
+        tiler.save_restart(screens, state.desks.view(screens), state.desks.focus().0)
+    {
+        eprintln!("Could not save the Workspace layout{after}: {error}");
+    }
 }
 
 fn effective(
@@ -3639,7 +3639,7 @@ impl Manager {
 
     fn complete_desk_key(&self, desk: &crate::tiling::actions::DeskCommand) {
         let result = self.key_desk_action(desk);
-        if let Some(verb) = command_log::Verb::from_cli(desk.command) {
+        if let Some(verb) = command_log::Verb::from_cli(desk.command.code()) {
             self.log_outcome(command_log::Source::Keyboard, verb, &result);
         }
         self.complete_command(result, None);
@@ -3816,6 +3816,46 @@ impl LoopQueue {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+#[derive(Default)]
+struct BarPublication {
+    workspaces: Option<crate::bar::Workspaces>,
+    overview: Option<(Vec<(String, u64)>, crate::bar::overview::Overview)>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+impl BarPublication {
+    fn publish(&mut self, app: &tauri::AppHandle, manager: &Manager) {
+        let visible = crate::bar::has_visible_panels();
+        if visible {
+            let next = manager.bar_workspaces();
+            if self.workspaces.as_ref() != Some(&next) {
+                crate::bar::publish(app, next.clone());
+                self.workspaces = Some(next);
+            }
+        } else {
+            self.workspaces = None;
+        }
+        let id = crate::bar::panels::PanelId::Overview;
+        #[cfg(target_os = "macos")]
+        let visible = visible && crate::bar::panels::is_open(app, id);
+        let sessions = if visible {
+            crate::bar::open_sessions(app, id)
+        } else {
+            Vec::new()
+        };
+        if sessions.is_empty() {
+            self.overview = None;
+        } else {
+            let next = (sessions, manager.bar_overview());
+            if self.overview.as_ref() != Some(&next) {
+                crate::bar::publish_overview(app, next.0.clone(), next.1.clone());
+                self.overview = Some(next);
+            }
+        }
+    }
+}
+
 fn run_loop(
     app: &tauri::AppHandle,
     manager: &Manager,
@@ -3836,9 +3876,7 @@ fn run_loop(
     let mut queue = LoopQueue::new(Instant::now());
     let mut full_tick_at = Instant::now();
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-    let mut bar_workspaces = None;
-    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-    let mut bar_overview = None;
+    let mut bar = BarPublication::default();
     #[cfg(target_os = "macos")]
     let mut awake_chord = None;
     let mut connected = true;
@@ -3866,61 +3904,11 @@ fn run_loop(
                 awake_chord = next;
                 crate::bar::device::set_awake_stop_chord(app, next.map(|key| key.to_string()));
             }
-            if queue.bar_dirty {
-                queue.bar_dirty = false;
-                if crate::bar::has_visible_panels() {
-                    let next = manager.bar_workspaces();
-                    if bar_workspaces.as_ref() != Some(&next) {
-                        crate::bar::publish(app, next.clone());
-                        bar_workspaces = Some(next);
-                    }
-                } else {
-                    bar_workspaces = None;
-                }
-                let id = crate::bar::panels::PanelId::Overview;
-                let sessions =
-                    if crate::bar::has_visible_panels() && crate::bar::panels::is_open(app, id) {
-                        crate::bar::open_sessions(app, id)
-                    } else {
-                        Vec::new()
-                    };
-                if sessions.is_empty() {
-                    bar_overview = None;
-                } else {
-                    let next = (sessions, manager.bar_overview());
-                    if bar_overview.as_ref() != Some(&next) {
-                        crate::bar::publish_overview(app, next.0.clone(), next.1.clone());
-                        bar_overview = Some(next);
-                    }
-                }
-            }
         }
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         if queue.bar_dirty {
             queue.bar_dirty = false;
-            if crate::bar::has_visible_panels() {
-                let next = manager.bar_workspaces();
-                if bar_workspaces.as_ref() != Some(&next) {
-                    crate::bar::publish(app, next.clone());
-                    bar_workspaces = Some(next);
-                }
-            } else {
-                bar_workspaces = None;
-            }
-            let sessions = if crate::bar::has_visible_panels() {
-                crate::bar::open_sessions(app, crate::bar::panels::PanelId::Overview)
-            } else {
-                Vec::new()
-            };
-            if sessions.is_empty() {
-                bar_overview = None;
-            } else {
-                let next = (sessions, manager.bar_overview());
-                if bar_overview.as_ref() != Some(&next) {
-                    crate::bar::publish_overview(app, next.0.clone(), next.1.clone());
-                    bar_overview = Some(next);
-                }
-            }
+            bar.publish(app, manager);
         }
         use shortcuts::Binding;
         let woken = queue.wake_pending;
@@ -5584,7 +5572,7 @@ mod tests {
             true
         });
         manager
-            .desk_command("desk-send-and-follow", Some("7"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("7"), false)
             .unwrap();
         let applied = applied.lock().unwrap();
         assert_eq!(applied.len(), 1, "the send must not be undone");
@@ -5696,17 +5684,17 @@ mod tests {
             true
         });
         manager
-            .desk_command("desk-switch", Some("7"), false)
+            .desk_command(DeskVerb::Switch, Some("7"), false)
             .unwrap();
         assert!(matches!(events.try_recv(), Ok(Event::Wake)));
         manager
-            .desk_command("desk-send-and-follow", Some("2"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("2"), false)
             .unwrap();
         assert_eq!(*focused.lock().unwrap(), 2);
 
         for (desk, window) in [("1", 1), ("2", 2)].into_iter().cycle().take(10) {
             manager
-                .desk_command("desk-switch", Some(desk), false)
+                .desk_command(DeskVerb::Switch, Some(desk), false)
                 .unwrap();
             assert_eq!(*focused.lock().unwrap(), window);
             let state = snapshot(&manager);
@@ -5728,7 +5716,7 @@ mod tests {
         assert_eq!(focus.bundle_id, "test.editor");
         assert!(
             manager
-                .desk_command("desk-switch", Some("Absent"), false)
+                .desk_command(DeskVerb::Switch, Some("Absent"), false)
                 .is_err()
         );
         assert_eq!(manager.hook_focus().focused().unwrap().desk, "2");
@@ -5831,7 +5819,9 @@ mod tests {
         assert_eq!(snapshot(&manager)["tiledWindows"], 3);
 
         let sent = frame(1);
-        manager.desk_command("desk-send", Some("2"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
         assert_eq!(*focused.lock().unwrap(), 2);
         assert_eq!(active(&manager), ["1", "6"]);
         assert_eq!(frame(1), sent);
@@ -5839,21 +5829,21 @@ mod tests {
         assert_eq!(snapshot(&manager)["tiledWindows"], 2);
 
         manager
-            .desk_command("desk-send-and-follow", Some("6"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("6"), false)
             .unwrap();
         assert_eq!(*focused.lock().unwrap(), 2);
         assert_eq!((frame(3).x, frame(3).width), (1000, 400));
         assert_eq!((frame(2).x, frame(2).width), (1400, 400));
 
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert_eq!(*focused.lock().unwrap(), 1);
         assert_eq!(active(&manager), ["2", "6"]);
         assert_eq!((frame(1).x, frame(1).width), (0, 1000));
 
         manager
-            .desk_action("desk-send", Some("2"), true, |_| Ok(Some(3)))
+            .desk_action(DeskVerb::Send, Some("2"), true, |_| Ok(Some(3)))
             .unwrap();
         assert_eq!(*focused.lock().unwrap(), 1);
         assert_eq!(active(&manager), ["2", "6"]);
@@ -5869,13 +5859,13 @@ mod tests {
         );
         assert_eq!((frame(3).x, frame(3).width), (500, 500));
         manager
-            .desk_action("desk-switch", Some("6"), true, |_| Ok(None))
+            .desk_action(DeskVerb::Switch, Some("6"), true, |_| Ok(None))
             .unwrap();
         assert_eq!(*focused.lock().unwrap(), 2);
         assert_eq!(active(&manager), ["2", "6"]);
         let before = frame(3);
         assert_eq!(
-            manager.desk_action("desk-send", Some("missing"), true, |_| Ok(Some(3))),
+            manager.desk_action(DeskVerb::Send, Some("missing"), true, |_| Ok(Some(3))),
             Err("Unknown Workspace.".into())
         );
         assert_eq!(frame(3), before);
@@ -5957,7 +5947,7 @@ mod tests {
                 true
             });
             assert_eq!(
-                manager.desk_action("desk-send", Some("1"), true, |_| panic!(
+                manager.desk_action(DeskVerb::Send, Some("1"), true, |_| panic!(
                     "must not read or identify a window"
                 )),
                 Err(error.into())
@@ -6040,11 +6030,13 @@ mod tests {
             true
         });
         manager.tile(&mut Default::default(), || Ok(Default::default()));
-        manager.desk_command("desk-send", Some("2"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
         assert_eq!(*focused.lock().unwrap(), 1);
         assert_eq!(*raised.lock().unwrap(), [3]);
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert_eq!(*focused.lock().unwrap(), 3);
         assert_eq!(first().as_deref(), Some("2"));
@@ -6122,7 +6114,7 @@ mod tests {
         let mut config = Default::default();
         manager.tile(&mut config, no_gaps);
         manager
-            .desk_command("desk-send-and-follow", Some("7"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("7"), false)
             .unwrap();
         for _ in 0..4 {
             manager.tile(&mut config, no_gaps);
@@ -6594,7 +6586,7 @@ mod tests {
             journey.focus(2);
             journey
                 .manager
-                .desk_command("desk-send", Some("2"), false)
+                .desk_command(DeskVerb::Send, Some("2"), false)
                 .unwrap();
             journey.focus(1);
             journey.wait_and_tick();
@@ -6758,11 +6750,11 @@ mod tests {
         assert!(other.is_some(), "the other display has a Workspace");
         journey
             .manager
-            .desk_command("desk-switch", Some("3"), false)
+            .desk_command(DeskVerb::Switch, Some("3"), false)
             .unwrap();
         journey
             .manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         journey.manager.pause(true);
         journey.wait_and_tick();
@@ -6773,7 +6765,7 @@ mod tests {
         assert_eq!(journey.workspace(), "1");
         journey
             .manager
-            .desk_command("desk-back", None, false)
+            .desk_command(DeskVerb::Back, None, false)
             .unwrap();
         assert_eq!(journey.workspace(), "3");
     }
@@ -6800,7 +6792,7 @@ mod tests {
         for workspace in ["2", "1"] {
             journey
                 .manager
-                .desk_command("desk-switch", Some(workspace), false)
+                .desk_command(DeskVerb::Switch, Some(workspace), false)
                 .unwrap();
             journey.wait_and_tick();
             journey.wait_and_tick();
@@ -6808,7 +6800,7 @@ mod tests {
         journey.desktop.lock().unwrap().scans = 0;
         journey
             .manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert_eq!(journey.workspace(), "2");
         assert!(journey.parked(1));
@@ -6877,7 +6869,7 @@ mod tests {
         journey.focus(3);
         journey
             .manager
-            .desk_command("desk-send", Some("2"), false)
+            .desk_command(DeskVerb::Send, Some("2"), false)
             .unwrap();
         journey.focus(1);
         journey.wait_and_tick();
@@ -6892,7 +6884,7 @@ mod tests {
         assert!(!journey.parked(2));
         journey
             .manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         journey.wait_and_tick();
         journey.wait_and_tick();
@@ -7003,7 +6995,7 @@ mod tests {
         let journey = FocusJourney::start();
         journey
             .manager
-            .desk_command("desk-switch", Some("3"), false)
+            .desk_command(DeskVerb::Switch, Some("3"), false)
             .unwrap();
         journey.wait_and_tick();
         journey.tick();
@@ -7050,7 +7042,9 @@ mod tests {
         manager.tile(&mut config, || Ok(rider_config(false)));
         let minimised = || desktop.lock().unwrap().minimised.clone().unwrap();
 
-        manager.desk_command("desk-send", Some("2"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
         assert_eq!(minimised(), [2].into());
         manager.show_restored_window();
         assert_eq!(manager.state.lock().unwrap().desks.focus().0, "1");
@@ -7184,7 +7178,7 @@ mod tests {
             Ok(DeskOutcome::OpenApp)
         );
         manager
-            .desk_command("desk-switch", Some("mail"), false)
+            .desk_command(DeskVerb::Switch, Some("mail"), false)
             .unwrap();
         assert_eq!(workspace(), "Post");
         assert_eq!(
@@ -7419,7 +7413,7 @@ mod tests {
         let (desktop, manager, _dir) = minimising_manager(vec![local_window(1, "terminal", 10)]);
         let workspace = || manager.state.lock().unwrap().desks.focus().0.to_owned();
         manager
-            .desk_command("desk-switch", Some("mail"), false)
+            .desk_command(DeskVerb::Switch, Some("mail"), false)
             .unwrap();
         assert_eq!(workspace(), "Post");
         assert_eq!(
@@ -7429,7 +7423,7 @@ mod tests {
         assert_eq!(desktop.lock().unwrap().focused, None);
 
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         assert_eq!(workspace(), "1");
         assert_eq!(desktop.lock().unwrap().focused, Some(1));
@@ -7472,7 +7466,7 @@ mod tests {
         let hidden = || desktop.lock().unwrap().minimised.clone().unwrap();
         tile_with(&manager, &["fixed-size-windows"]);
         manager
-            .desk_command("desk-switch", Some("mail"), false)
+            .desk_command(DeskVerb::Switch, Some("mail"), false)
             .unwrap();
         assert_eq!(hidden(), [1, 2].into());
         tile_with(&manager, &[]);
@@ -7482,10 +7476,10 @@ mod tests {
             [1].into()
         );
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         manager
-            .desk_command("desk-switch", Some("mail"), false)
+            .desk_command(DeskVerb::Switch, Some("mail"), false)
             .unwrap();
         assert_eq!(hidden(), [1].into(), "it stays in view on every Workspace");
     }
@@ -7499,7 +7493,7 @@ mod tests {
         let hidden = || desktop.lock().unwrap().minimised.clone().unwrap();
         tile_with(&manager, &[]);
         manager
-            .desk_command("desk-switch", Some("mail"), false)
+            .desk_command(DeskVerb::Switch, Some("mail"), false)
             .unwrap();
         assert_eq!(hidden(), [1, 2].into());
         desktop
@@ -7669,14 +7663,16 @@ mod tests {
         desktop.lock().unwrap().fresh_snapshot = true;
 
         desktop.lock().unwrap().focused = Some(2);
-        manager.desk_command("desk-send", Some("2"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
         desktop.lock().unwrap().focused = Some(3);
         manager
-            .desk_command("desk-send-and-follow", Some("2"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("2"), false)
             .unwrap();
         assert_eq!(desktop.lock().unwrap().focused, Some(3));
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         assert!(
             manager
@@ -7929,7 +7925,8 @@ mod tests {
         });
         old.tile(&mut config, || Ok(rider_config(false)));
         let first_tile = frame_in(&desktop, 1);
-        old.desk_command("desk-switch", Some("2"), false).unwrap();
+        old.desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
         assert!(
             old.state
                 .lock()
@@ -8032,7 +8029,7 @@ mod tests {
         manager.tile(&mut config, settings);
         let floating = frame_in(&desktop, 2);
         manager
-            .desk_command("desk-send-and-follow", Some("2"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("2"), false)
             .unwrap();
         manager.tile(&mut config, settings);
         let hidden = [frame_in(&desktop, 1), frame_in(&desktop, 2)];
@@ -8061,7 +8058,7 @@ mod tests {
         assert_eq!([frame_in(&desktop, 1), frame_in(&desktop, 2)], hidden);
 
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         manager.tile(&mut config, settings);
         assert_eq!(frame_in(&desktop, 1).height, 720);
@@ -8118,7 +8115,7 @@ mod tests {
         let settings = || Ok(rider_config(false));
         manager.tile(&mut config, settings);
         manager
-            .desk_command("desk-send-and-follow", Some("2"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("2"), false)
             .unwrap();
 
         let shifted = {
@@ -8131,13 +8128,13 @@ mod tests {
         manager.tile(&mut config, settings);
         assert_eq!(frame_in(&desktop, 1), shifted);
         manager
-            .desk_command("desk-send-and-follow", Some("3"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("3"), false)
             .unwrap();
         assert_eq!(frame_in(&desktop, 1), shifted);
         assert_eq!(frame_in(&desktop, 2).width, 1000);
 
         manager
-            .desk_command("desk-send-and-follow", Some("1"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("1"), false)
             .unwrap();
         manager.tile(&mut config, settings);
         assert_eq!(frame_in(&desktop, 1).width, 500);
@@ -8204,7 +8201,9 @@ mod tests {
         assert_eq!(frame_in(&desktop, 3), rider_b_initial);
 
         desktop.lock().unwrap().focused = Some(4);
-        manager.desk_command("desk-send", Some("2"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
         assert_eq!(snapshot(&manager)["deskMode"], "isolated");
         assert_eq!(snapshot(&manager)["tiledWindows"], 1);
         assert!(frame_in(&desktop, 4).x >= 999 || frame_in(&desktop, 4).y >= 799);
@@ -8231,7 +8230,7 @@ mod tests {
         manager.tile(&mut config, float_on);
 
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert_eq!(snapshot(&manager)["deskMode"], "isolated");
         for id in [1, 2, 3] {
@@ -8250,14 +8249,14 @@ mod tests {
         assert_eq!(frame_in(&desktop, 5), overlay_initial);
 
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         assert_eq!(frame_in(&desktop, 2), rider_a_moved);
         assert_eq!(frame_in(&desktop, 3), rider_b_moved);
         assert_eq!(snapshot(&manager)["tiledWindows"], 1);
 
         manager
-            .desk_command("desk-switch", Some("3"), false)
+            .desk_command(DeskVerb::Switch, Some("3"), false)
             .unwrap();
         assert_eq!(snapshot(&manager)["deskMode"], "isolated");
         for id in [1, 2, 3] {
@@ -8269,7 +8268,7 @@ mod tests {
         }
         assert_eq!(frame_in(&desktop, 5), overlay_initial);
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         assert_eq!(frame_in(&desktop, 2), rider_a_moved);
         assert_eq!(frame_in(&desktop, 3), rider_b_moved);
@@ -8286,11 +8285,11 @@ mod tests {
         desktop.lock().unwrap().windows[0].frame = ghostty_moved;
         manager.tile(&mut config, float_on);
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert!(frame_in(&desktop, 1).x >= 999);
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         assert_eq!(frame_in(&desktop, 1), ghostty_moved);
         assert_eq!(snapshot(&manager)["tiledWindows"], 0);
@@ -8301,11 +8300,11 @@ mod tests {
         manager.window_action(Action::Float, &config).unwrap();
         assert_eq!(snapshot(&manager)["tiledWindows"], 2);
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert!(frame_in(&desktop, 2).x >= 999);
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         assert_eq!(frame_in(&desktop, 2).width, 500);
         desktop.lock().unwrap().focused = Some(2);
@@ -8314,12 +8313,12 @@ mod tests {
         assert_eq!(snapshot(&manager)["tiledWindows"], 1);
 
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert!(frame_in(&desktop, 2).x >= 999);
         manager.tile(&mut config, || Ok(rider_config(false)));
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         assert_eq!(snapshot(&manager)["tiledWindows"], 3);
         assert_eq!(
@@ -8374,17 +8373,21 @@ mod tests {
         desktop.lock().unwrap().focused = Some(1);
         iso_mgr.tile(&mut config, float_on);
         iso_mgr
-            .desk_command("desk-switch", Some("6"), false)
+            .desk_command(DeskVerb::Switch, Some("6"), false)
             .unwrap();
         assert_eq!(desktop.lock().unwrap().focused, Some(4));
         assert!(frame_in(&desktop, 5).x >= 1000 && frame_in(&desktop, 5).x < 1799);
 
         desktop.lock().unwrap().focused = Some(5);
         assert!(iso_mgr.window_action(Action::Float, &config).is_err());
-        assert!(iso_mgr.desk_command("desk-send", Some("1"), false).is_err());
+        assert!(
+            iso_mgr
+                .desk_command(DeskVerb::Send, Some("1"), false)
+                .is_err()
+        );
 
         iso_mgr
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         desktop.lock().unwrap().focused = Some(3);
         assert!(iso_mgr.window_action(Action::CloseOthers, &config).is_err());
@@ -8395,7 +8398,7 @@ mod tests {
         assert!(desktop.lock().unwrap().windows.iter().any(|w| w.id == 5));
 
         iso_mgr
-            .desk_command("desk-switch", Some("6"), false)
+            .desk_command(DeskVerb::Switch, Some("6"), false)
             .unwrap();
         assert!(frame_in(&desktop, 5).x >= 1000);
         iso_mgr.recover(true).unwrap();
@@ -8436,7 +8439,9 @@ mod tests {
         let float_off = || Ok(rider_config(false));
         manager.tile(&mut config, float_off);
         desktop.lock().unwrap().focused = Some(2);
-        manager.desk_command("desk-send", Some("2"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
         assert!(frame_in(&desktop, 2).x >= 999 || frame_in(&desktop, 2).y >= 799);
         let status = snapshot(&manager);
         assert_eq!(status["workspaceMode"], "isolated");
@@ -8552,7 +8557,7 @@ mod tests {
     fn select_landing(manager: &Manager, desk: &str) {
         manager.refresh();
         manager
-            .desk_action("desk-switch", Some(desk), true, |_| Ok(None))
+            .desk_action(DeskVerb::Switch, Some(desk), true, |_| Ok(None))
             .unwrap();
     }
 
@@ -8594,9 +8599,11 @@ mod tests {
         let mut config = rider_config(false);
         let mut tick = || manager.tile(&mut config, || Ok(rider_config(false)));
         tick();
-        let send =
-            |id, desk: &str| manager.desk_action("desk-send", Some(desk), true, |_| Ok(Some(id)));
-        let show = |desk: &str| manager.desk_action("desk-switch", Some(desk), true, |_| Ok(None));
+        let send = |id, desk: &str| {
+            manager.desk_action(DeskVerb::Send, Some(desk), true, |_| Ok(Some(id)))
+        };
+        let show =
+            |desk: &str| manager.desk_action(DeskVerb::Switch, Some(desk), true, |_| Ok(None));
         let parked = |id| {
             manager
                 .state
@@ -8771,7 +8778,8 @@ mod tests {
         let mut config = settings();
         let mut tick = || manager.tile(&mut config, || Ok(settings()));
         tick();
-        let show = |desk: &str| manager.desk_action("desk-switch", Some(desk), true, |_| Ok(None));
+        let show =
+            |desk: &str| manager.desk_action(DeskVerb::Switch, Some(desk), true, |_| Ok(None));
         let parked = |id| {
             let state = manager.state.lock().unwrap();
             state.isolation.parked_frame(id).is_some()
@@ -8862,7 +8870,9 @@ mod tests {
         assert_eq!(snapshot(&manager)["tiledWindows"], 2);
 
         desktop.lock().unwrap().focused = Some(2);
-        manager.desk_command("desk-send", Some("6"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("6"), false)
+            .unwrap();
         assert_eq!(
             frame_in(&desktop, 2),
             crate::tiling::Rect {
@@ -8887,11 +8897,13 @@ mod tests {
         assert_eq!(snapshot(&manager)["tiledWindows"], 2);
 
         desktop.lock().unwrap().focused = Some(3);
-        manager.desk_command("desk-send", Some("7"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("7"), false)
+            .unwrap();
         assert_eq!(desktop.lock().unwrap().focused, Some(1));
         assert!(frame_in(&desktop, 3).x >= 1799 && frame_in(&desktop, 3).y >= 499);
         manager
-            .desk_command("desk-switch", Some("7"), false)
+            .desk_command(DeskVerb::Switch, Some("7"), false)
             .unwrap();
         let rider_3_on_int = frame_in(&desktop, 3);
         assert_eq!((rider_3_on_int.width, rider_3_on_int.height), (320, 220));
@@ -8901,7 +8913,7 @@ mod tests {
 
         desktop.lock().unwrap().focused = Some(3);
         manager
-            .desk_command("desk-send-and-follow", Some("1"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("1"), false)
             .unwrap();
         assert_eq!(desktop.lock().unwrap().focused, Some(3));
         assert_eq!(manager.hook_focus().focused().unwrap().desk, "1");
@@ -8914,7 +8926,7 @@ mod tests {
 
         desktop.lock().unwrap().focused = Some(1);
         manager
-            .desk_action("desk-send", Some("7"), true, |_| Ok(Some(3)))
+            .desk_action(DeskVerb::Send, Some("7"), true, |_| Ok(Some(3)))
             .unwrap();
         assert_eq!(desktop.lock().unwrap().focused, Some(1));
         assert_eq!(
@@ -8925,11 +8937,11 @@ mod tests {
         assert_eq!(snapshot(&manager)["tiledWindows"], 1);
 
         manager
-            .desk_action("desk-send", Some("1"), true, |_| Ok(Some(3)))
+            .desk_action(DeskVerb::Send, Some("1"), true, |_| Ok(Some(3)))
             .unwrap();
         desktop.lock().unwrap().focused = Some(1);
         manager
-            .desk_command("desk-move-all-then-switch", Some("6"), false)
+            .desk_command(DeskVerb::MoveAllThenSwitch, Some("6"), false)
             .unwrap();
         assert_eq!(manager.hook_focus().focused().unwrap().desk, "6");
         assert_eq!(desktop.lock().unwrap().focused, Some(1));
@@ -8978,7 +8990,7 @@ mod tests {
         let mut tick = || manager.tile(&mut config, || Ok(rider_config(false)));
         let select = |desk| {
             manager
-                .desk_command("desk-switch", Some(desk), false)
+                .desk_command(DeskVerb::Switch, Some(desk), false)
                 .unwrap()
         };
         tick();
@@ -9058,7 +9070,7 @@ mod tests {
         let settings = || Ok(rider_config(true));
         manager.tile(&mut config, settings);
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         let hidden = [frame_in(&desktop, 1), frame_in(&desktop, 2)];
         assert!(hidden.iter().all(|frame| frame.x >= 999));
@@ -9120,7 +9132,7 @@ mod tests {
         let original = [frame_in(&desktop, 1), frame_in(&desktop, 2)];
         desktop.lock().unwrap().refuse_parking = Some((2, &[1, 2]));
 
-        let switch = |target| manager.desk_command("desk-switch", Some(target), false);
+        let switch = |target| manager.desk_command(DeskVerb::Switch, Some(target), false);
         let error = switch("2").unwrap_err();
         assert_eq!(error, "A window did not reach its requested frame.");
         assert_eq!([frame_in(&desktop, 1), frame_in(&desktop, 2)], original);
@@ -9198,7 +9210,7 @@ mod tests {
         desktop.lock().unwrap().written.clear();
         assert!(
             manager
-                .desk_command("desk-switch", Some("2"), false)
+                .desk_command(DeskVerb::Switch, Some("2"), false)
                 .is_err()
         );
         assert!(desktop.lock().unwrap().written.is_empty());
@@ -9207,7 +9219,7 @@ mod tests {
 
         desktop.lock().unwrap().unavailable.insert(2);
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         manager.tile(&mut config, float_on);
         assert_eq!(manager.state.lock().unwrap().desks.focus().0, "2");
@@ -9224,10 +9236,10 @@ mod tests {
         desktop.lock().unwrap().unavailable.clear();
 
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         manager
-            .desk_command("desk-switch", Some("7"), false)
+            .desk_command(DeskVerb::Switch, Some("7"), false)
             .unwrap();
         assert!(frame_in(&desktop, 1).x >= 999);
         assert!(frame_in(&desktop, 2).x >= 999);
@@ -9267,10 +9279,10 @@ mod tests {
         );
 
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         let rider_parked = frame_in(&desktop, 2);
         assert!(frame_in(&desktop, 1).x >= 999);
@@ -9280,7 +9292,7 @@ mod tests {
         desktop.lock().unwrap().written.clear();
         assert!(
             manager
-                .desk_command("desk-switch", Some("1"), false)
+                .desk_command(DeskVerb::Switch, Some("1"), false)
                 .is_err()
         );
         assert!(
@@ -9290,7 +9302,7 @@ mod tests {
         assert_eq!(frame_in(&desktop, 2), rider_parked);
         assert_eq!(snapshot(&manager)["deskMode"], "recoveryPending");
         assert_eq!(
-            manager.desk_command("desk-switch", Some("1"), false),
+            manager.desk_command(DeskVerb::Switch, Some("1"), false),
             Err("Restore the pending Workspace windows before changing Workspaces.".into())
         );
         assert_eq!(frame_in(&desktop, 2), rider_parked);
@@ -9318,10 +9330,10 @@ mod tests {
         manager.refresh();
         manager.tile(&mut config, float_on);
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert!(frame_in(&desktop, 1).x >= 999);
         assert!(frame_in(&desktop, 2).x >= 999);
@@ -9448,10 +9460,12 @@ mod tests {
         });
         manager.tile(&mut Default::default(), || Ok(Default::default()));
 
-        manager.desk_command("desk-next", None, true).unwrap();
+        manager.desk_command(DeskVerb::Next, None, true).unwrap();
         assert!(matches!(events.try_recv(), Ok(Event::Wake)));
         assert_eq!(manager.hook_focus().focused().unwrap().desk, "Docs");
-        manager.desk_command("desk-previous", None, true).unwrap();
+        manager
+            .desk_command(DeskVerb::Previous, None, true)
+            .unwrap();
         assert!(matches!(events.try_recv(), Ok(Event::Wake)));
         assert_eq!(manager.hook_focus().focused().unwrap().desk, "Code");
 
@@ -9461,7 +9475,7 @@ mod tests {
         let before_snap = snapshot(&manager);
         let before_hook = manager.hook_focus().focused().unwrap();
 
-        assert_eq!(manager.desk_command("desk-previous", None, true), Ok(()));
+        assert_eq!(manager.desk_command(DeskVerb::Previous, None, true), Ok(()));
         assert!(events.try_recv().is_err(), "no-op must not wake hooks");
         assert!(focus_calls.lock().unwrap().is_empty());
         assert!(raise_calls.lock().unwrap().is_empty());
@@ -9476,11 +9490,11 @@ mod tests {
             before_hook
         );
 
-        manager.desk_command("desk-back", None, false).unwrap();
+        manager.desk_command(DeskVerb::Back, None, false).unwrap();
         assert!(matches!(events.try_recv(), Ok(Event::Wake)));
         assert_eq!(manager.hook_focus().focused().unwrap().desk, "Docs");
 
-        manager.desk_command("desk-next", None, true).unwrap();
+        manager.desk_command(DeskVerb::Next, None, true).unwrap();
         assert!(matches!(events.try_recv(), Ok(Event::Wake)));
         assert_eq!(manager.hook_focus().focused().unwrap().desk, "Notes");
         focus_calls.lock().unwrap().clear();
@@ -9489,7 +9503,7 @@ mod tests {
         let end_snap = snapshot(&manager);
         let end_hook = manager.hook_focus().focused().unwrap();
 
-        assert_eq!(manager.desk_command("desk-next", None, true), Ok(()));
+        assert_eq!(manager.desk_command(DeskVerb::Next, None, true), Ok(()));
         assert!(events.try_recv().is_err(), "no-op must not wake hooks");
         assert!(focus_calls.lock().unwrap().is_empty());
         assert!(raise_calls.lock().unwrap().is_empty());
@@ -9497,7 +9511,7 @@ mod tests {
         assert_eq!(snapshot(&manager), end_snap);
         assert_eq!(manager.hook_focus().focused().unwrap(), end_hook);
 
-        manager.desk_command("desk-next", None, false).unwrap();
+        manager.desk_command(DeskVerb::Next, None, false).unwrap();
         assert!(matches!(events.try_recv(), Ok(Event::Wake)));
         assert_eq!(manager.hook_focus().focused().unwrap().desk, "Code");
     }
@@ -9615,7 +9629,7 @@ mod tests {
         setup.manager.tile(&mut config, || Ok(Default::default()));
         setup
             .manager
-            .desk_command("desk-switch", Some("Chat"), false)
+            .desk_command(DeskVerb::Switch, Some("Chat"), false)
             .unwrap();
         assert!(setup.parked(1) && setup.parked(2));
 
@@ -9681,7 +9695,7 @@ mod tests {
         setup.manager.tile(&mut config, || Ok(Default::default()));
         setup
             .manager
-            .desk_command("desk-switch", Some("Chat"), false)
+            .desk_command(DeskVerb::Switch, Some("Chat"), false)
             .unwrap();
         assert!(setup.parked(1) && setup.parked(2));
         let before = setup.tiling();
@@ -9703,7 +9717,7 @@ mod tests {
         assert!(
             setup
                 .manager
-                .desk_command("desk-switch", Some("Chat"), false)
+                .desk_command(DeskVerb::Switch, Some("Chat"), false)
                 .unwrap_err()
                 .contains("couldn't finish or undo")
         );
@@ -10073,7 +10087,7 @@ mod tests {
 
     fn settle_switch(manager: &Manager, name: &str) {
         manager
-            .desk_command("desk-switch", Some(name), false)
+            .desk_command(DeskVerb::Switch, Some(name), false)
             .unwrap();
         let settle = manager.action_settle_at().unwrap();
         manager.poll_actions(settle);
@@ -10174,7 +10188,7 @@ mod tests {
         manager.init_action_runner(move |name: &str, done| {
             bench_tx.lock().unwrap().send(name.to_owned()).unwrap();
             let manager = bench_mgr.upgrade().unwrap();
-            manager.desk_action("desk-switch", Some("Notes"), true, |_| Ok(None))?;
+            manager.desk_action(DeskVerb::Switch, Some("Notes"), true, |_| Ok(None))?;
             done();
             Ok(())
         });
@@ -10187,7 +10201,7 @@ mod tests {
 
         manager.pause(true);
         manager
-            .desk_command("desk-switch", Some("Transient"), false)
+            .desk_command(DeskVerb::Switch, Some("Transient"), false)
             .unwrap();
         assert!(manager.action_settle_at().is_none());
         manager.poll_actions(Instant::now() + Duration::from_secs(1));
@@ -10199,7 +10213,7 @@ mod tests {
         assert!(manager.action_settle_at().is_none());
 
         manager
-            .desk_command("desk-switch", Some("Code"), false)
+            .desk_command(DeskVerb::Switch, Some("Code"), false)
             .unwrap();
         let settle = manager.action_settle_at().unwrap();
         manager.poll_actions(settle - Duration::from_millis(1));
@@ -10214,10 +10228,10 @@ mod tests {
         std::fs::remove_file(&log_file).unwrap();
 
         manager
-            .desk_command("desk-switch", Some("Transient"), false)
+            .desk_command(DeskVerb::Switch, Some("Transient"), false)
             .unwrap();
         manager
-            .desk_command("desk-switch", Some("Mail"), false)
+            .desk_command(DeskVerb::Switch, Some("Mail"), false)
             .unwrap();
         let settle = manager.action_settle_at().unwrap();
         manager.poll_actions(settle);
@@ -10255,7 +10269,7 @@ mod tests {
 
         std::fs::remove_file(&log_file).unwrap();
         manager
-            .desk_command("desk-switch", Some("Code"), false)
+            .desk_command(DeskVerb::Switch, Some("Code"), false)
             .unwrap();
         let settle = manager.action_settle_at().unwrap();
         manager.poll_actions(settle);
@@ -10303,7 +10317,7 @@ mod tests {
                 logged_executors(log_tx, |_| {}),
             );
             manager
-                .desk_command("desk-switch", Some("Mail"), false)
+                .desk_command(DeskVerb::Switch, Some("Mail"), false)
                 .unwrap();
             assert_eq!(manager.state.lock().unwrap().desks.focus().0, "Mail");
             manager.poll_actions(std::time::Instant::now() + Duration::from_secs(1));
@@ -10429,7 +10443,7 @@ mod tests {
         manager.init_action_runner_with(
             move |_: &str, done| {
                 let manager = bench_manager.upgrade().unwrap();
-                manager.desk_action("desk-switch", Some("Notes"), true, |_| Ok(None))?;
+                manager.desk_action(DeskVerb::Switch, Some("Notes"), true, |_| Ok(None))?;
                 *bench_done.lock().unwrap() = Some(done);
                 Err("The Bench switch did not finish within 60 seconds.".into())
             },
@@ -10437,7 +10451,7 @@ mod tests {
                 if let Some(target) = script.strip_prefix("switch ") {
                     let manager = switch_manager.upgrade().unwrap();
                     manager
-                        .desk_command("desk-switch", Some(target), false)
+                        .desk_command(DeskVerb::Switch, Some(target), false)
                         .unwrap();
                 }
             }),
@@ -10459,7 +10473,7 @@ mod tests {
         wait_for_actions(&manager);
         quiet_poll(&manager);
         manager
-            .desk_command("desk-switch", Some("Mail"), false)
+            .desk_command(DeskVerb::Switch, Some("Mail"), false)
             .unwrap();
         quiet_poll(&manager);
         assert!(log.try_recv().is_err());
@@ -10536,7 +10550,7 @@ mod tests {
         );
         assert!(!manager.state.lock().unwrap().tiling());
         assert_eq!(
-            manager.desk_command("desk-switch", Some("2"), false),
+            manager.desk_command(DeskVerb::Switch, Some("2"), false),
             Err(TILING_UNREAD.into())
         );
         assert_eq!(
@@ -11000,10 +11014,10 @@ mod tests {
         let mut config = Default::default();
         manager.tile(&mut config, read);
         manager
-            .desk_command("desk-switch", Some("7"), false)
+            .desk_command(DeskVerb::Switch, Some("7"), false)
             .unwrap();
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         let screens = crate::tiling::screens(&isolated_displays());
         assert_eq!(
@@ -11035,7 +11049,9 @@ mod tests {
         assert!(desktop.lock().unwrap().written.is_empty());
         drop(state);
 
-        manager.desk_command("desk-send", Some("2"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
         manager.tile(&mut config, read);
         let view = manager.state.lock().unwrap().desks.view(&screens);
         assert_eq!(view.members[&2], "2");
@@ -11106,7 +11122,7 @@ mod tests {
         let mut config = tiling_state.lock().unwrap().clone();
         manager.tile(&mut config, || Ok(tiling_state.lock().unwrap().clone()));
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert!(frame_in(&desktop, 1).x >= 999);
         assert!(frame_in(&desktop, 2).x >= 999);
@@ -11160,7 +11176,7 @@ mod tests {
         );
 
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         desktop.lock().unwrap().focused = Some(2);
         obs.lock().unwrap().focused = Some("com.grabit.app".into());
@@ -11186,17 +11202,19 @@ mod tests {
         }
 
         desktop.lock().unwrap().written.clear();
-        manager.desk_command("desk-send", Some("2"), false).unwrap();
+        manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
         assert_eq!(frame_in(&desktop, 2), grabit_initial);
         assert_eq!(manager.state.lock().unwrap().desks.focus().0, "1");
         assert_ne!(desktop.lock().unwrap().focused, Some(2));
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert_eq!(desktop.lock().unwrap().focused, Some(2));
         assert_eq!(frame_in(&desktop, 2), grabit_initial);
         manager
-            .desk_command("desk-send-and-follow", Some("1"), false)
+            .desk_command(DeskVerb::SendAndFollow, Some("1"), false)
             .unwrap();
         assert_eq!(manager.state.lock().unwrap().desks.focus().0, "1");
         assert_eq!(desktop.lock().unwrap().focused, Some(2));
@@ -11228,7 +11246,7 @@ mod tests {
         assert!(!placed.get());
 
         manager
-            .desk_command("desk-move-all-then-switch", Some("6"), false)
+            .desk_command(DeskVerb::MoveAllThenSwitch, Some("6"), false)
             .unwrap();
         assert_eq!(
             frame_in(&desktop, 2),
@@ -11248,7 +11266,7 @@ mod tests {
         assert!(desktop.lock().unwrap().written.iter().all(|m| m.id != 2));
         assert_eq!(frame_in(&desktop, 2).x, 1180);
         manager
-            .desk_command("desk-move-all-then-switch", Some("2"), false)
+            .desk_command(DeskVerb::MoveAllThenSwitch, Some("2"), false)
             .unwrap();
         assert_eq!(frame_in(&desktop, 2), grabit_initial);
 
@@ -11260,7 +11278,7 @@ mod tests {
         .unwrap();
         manager.tile(&mut config, || Ok(tiling_state.lock().unwrap().clone()));
         manager
-            .desk_command("desk-switch", Some("1"), false)
+            .desk_command(DeskVerb::Switch, Some("1"), false)
             .unwrap();
         assert!(frame_in(&desktop, 2).x >= 999);
         *tiling_state.lock().unwrap() = crate::tiling::TilingConfig::from_namespace(Some(&json!({
@@ -11518,7 +11536,7 @@ mod tests {
 
         for workspace in ["2", "1"] {
             manager
-                .desk_command("desk-switch", Some(workspace), false)
+                .desk_command(DeskVerb::Switch, Some(workspace), false)
                 .unwrap();
         }
         assert_eq!(name_reads.swap(0, Ordering::Relaxed), 2);
@@ -11537,7 +11555,7 @@ mod tests {
             .unwrap();
         assert_eq!(*focused.lock().unwrap(), Some(2));
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
 
         assert_eq!(name_reads.load(Ordering::Relaxed), 0);
@@ -11836,7 +11854,7 @@ mod tests {
         }));
 
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert!(unlocked.load(Ordering::SeqCst));
         assert!(desk_updated.load(Ordering::SeqCst));
@@ -12260,7 +12278,7 @@ mod tests {
         focus_owner_reads.store(0, Ordering::Relaxed);
 
         manager
-            .desk_command("desk-switch", Some("2"), false)
+            .desk_command(DeskVerb::Switch, Some("2"), false)
             .unwrap();
         assert_eq!(focus_reads.load(Ordering::Relaxed), 1);
         assert_eq!(focused_app_reads.load(Ordering::Relaxed), 0);

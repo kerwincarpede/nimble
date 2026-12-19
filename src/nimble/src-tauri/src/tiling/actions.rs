@@ -172,40 +172,93 @@ pub const DESK_COMMANDS: [&str; 9] = [
     "desk-move-all-then-switch",
 ];
 
-pub fn desk_verb(verb: &str) -> Option<&'static str> {
-    if let Some(suffix) = verb.strip_prefix("workspace-") {
-        return DESK_COMMANDS
-            .into_iter()
-            .find(|command| command.strip_prefix("desk-") == Some(suffix));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeskVerb {
+    Switch,
+    Next,
+    Previous,
+    Back,
+    Send,
+    SendAndFollow,
+    SendNext,
+    SendPrevious,
+    MoveAllThenSwitch,
+}
+
+impl DeskVerb {
+    pub const ALL: [Self; 9] = [
+        Self::Switch,
+        Self::Next,
+        Self::Previous,
+        Self::Back,
+        Self::Send,
+        Self::SendAndFollow,
+        Self::SendNext,
+        Self::SendPrevious,
+        Self::MoveAllThenSwitch,
+    ];
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Switch => "desk-switch",
+            Self::Next => "desk-next",
+            Self::Previous => "desk-previous",
+            Self::Back => "desk-back",
+            Self::Send => "desk-send",
+            Self::SendAndFollow => "desk-send-and-follow",
+            Self::SendNext => "desk-send-next",
+            Self::SendPrevious => "desk-send-previous",
+            Self::MoveAllThenSwitch => "desk-move-all-then-switch",
+        }
     }
-    DESK_COMMANDS.into_iter().find(|command| *command == verb)
+
+    pub fn parse(verb: &str) -> Option<Self> {
+        let suffix = verb
+            .strip_prefix("workspace-")
+            .or_else(|| verb.strip_prefix("desk-"))?;
+        Self::ALL
+            .into_iter()
+            .find(|desk| desk.code().strip_prefix("desk-") == Some(suffix))
+    }
+
+    pub const fn needs_name(self) -> bool {
+        matches!(
+            self,
+            Self::Switch | Self::Send | Self::SendAndFollow | Self::MoveAllThenSwitch
+        )
+    }
+
+    pub const fn steps(self) -> bool {
+        matches!(
+            self,
+            Self::Next | Self::Previous | Self::SendNext | Self::SendPrevious
+        )
+    }
+}
+
+pub fn desk_verb(verb: &str) -> Option<&'static str> {
+    DeskVerb::parse(verb).map(DeskVerb::code)
 }
 
 pub fn desk_needs_name(command: &str) -> bool {
-    matches!(
-        desk_verb(command),
-        Some("desk-switch" | "desk-send" | "desk-send-and-follow" | "desk-move-all-then-switch")
-    )
+    DeskVerb::parse(command).is_some_and(DeskVerb::needs_name)
 }
 
 pub fn desk_steps(command: &str) -> bool {
-    matches!(
-        desk_verb(command),
-        Some("desk-next" | "desk-previous" | "desk-send-next" | "desk-send-previous")
-    )
+    DeskVerb::parse(command).is_some_and(DeskVerb::steps)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeskCommand {
-    pub command: &'static str,
+    pub command: DeskVerb,
     pub desk: Option<String>,
     pub no_wrap: bool,
 }
 
 impl DeskCommand {
     pub fn from_args(verb: &str, args: &[&str]) -> Option<Self> {
-        let command = desk_verb(verb)?;
-        if desk_needs_name(command) {
+        let command = DeskVerb::parse(verb)?;
+        if command.needs_name() {
             let [desk] = args else { return None };
             return Some(Self {
                 command,
@@ -213,7 +266,7 @@ impl DeskCommand {
                 no_wrap: false,
             });
         }
-        if desk_steps(command) {
+        if command.steps() {
             return match args {
                 [] => Some(Self {
                     command,
@@ -669,12 +722,34 @@ mod tests {
     }
 
     #[test]
+    fn desk_verbs_keep_both_spellings_and_refuse_others() {
+        assert_eq!(DeskVerb::ALL.map(DeskVerb::code), DESK_COMMANDS);
+        for verb in DeskVerb::ALL {
+            let suffix = verb.code().strip_prefix("desk-").unwrap();
+            assert_eq!(DeskVerb::parse(verb.code()), Some(verb));
+            assert_eq!(DeskVerb::parse(&format!("workspace-{suffix}")), Some(verb));
+        }
+        for unknown in [
+            "desk-",
+            "workspace-",
+            "desk-jump",
+            "switch",
+            "Workspace-switch",
+            "workspace-desk-switch",
+            "desks-switch",
+            "bar-panel",
+        ] {
+            assert_eq!(DeskVerb::parse(unknown), None, "{unknown}");
+        }
+    }
+
+    #[test]
     fn desk_commands_take_a_desk_name_only_when_they_need_one() {
         let parse = DeskCommand::parse;
         assert_eq!(
             parse("desk-switch 1"),
             Some(DeskCommand {
-                command: "desk-switch",
+                command: DeskVerb::Switch,
                 desk: Some("1".into()),
                 no_wrap: false,
             })
@@ -688,7 +763,7 @@ mod tests {
         assert_eq!(
             parse("desk-next --no-wrap"),
             Some(DeskCommand {
-                command: "desk-next",
+                command: DeskVerb::Next,
                 desk: None,
                 no_wrap: true,
             })
@@ -696,7 +771,7 @@ mod tests {
         assert_eq!(
             parse(" desk-previous\t--no-wrap "),
             Some(DeskCommand {
-                command: "desk-previous",
+                command: DeskVerb::Previous,
                 desk: None,
                 no_wrap: true,
             })
@@ -704,7 +779,7 @@ mod tests {
         assert_eq!(
             DeskCommand::from_args("desk-next", &[]),
             Some(DeskCommand {
-                command: "desk-next",
+                command: DeskVerb::Next,
                 desk: None,
                 no_wrap: false,
             })
@@ -712,7 +787,7 @@ mod tests {
         assert_eq!(
             DeskCommand::from_args("desk-previous", &["--no-wrap"]),
             Some(DeskCommand {
-                command: "desk-previous",
+                command: DeskVerb::Previous,
                 desk: None,
                 no_wrap: true,
             })
@@ -720,7 +795,7 @@ mod tests {
         assert_eq!(
             parse("workspace-next --no-wrap"),
             Some(DeskCommand {
-                command: "desk-next",
+                command: DeskVerb::Next,
                 desk: None,
                 no_wrap: true,
             })
@@ -728,7 +803,7 @@ mod tests {
         assert_eq!(
             parse(" workspace-previous\t--no-wrap "),
             Some(DeskCommand {
-                command: "desk-previous",
+                command: DeskVerb::Previous,
                 desk: None,
                 no_wrap: true,
             })
@@ -736,7 +811,7 @@ mod tests {
         assert_eq!(
             DeskCommand::from_args("workspace-next", &[]),
             Some(DeskCommand {
-                command: "desk-next",
+                command: DeskVerb::Next,
                 desk: None,
                 no_wrap: false,
             })
@@ -744,7 +819,7 @@ mod tests {
         assert_eq!(
             DeskCommand::from_args("workspace-previous", &["--no-wrap"]),
             Some(DeskCommand {
-                command: "desk-previous",
+                command: DeskVerb::Previous,
                 desk: None,
                 no_wrap: true,
             })
@@ -775,7 +850,7 @@ mod tests {
                     "{spelling}"
                 );
                 if let Some(parsed) = parse(&format!("{spelling} --no-wrap")) {
-                    assert_eq!(parsed.command, command, "{spelling}");
+                    assert_eq!(parsed.command.code(), command, "{spelling}");
                     assert_eq!(parsed.no_wrap, steps, "{spelling}");
                 }
             }
