@@ -19,6 +19,7 @@ export function layoutTitle(layout: WorkspaceLayout): string {
     case "accordion": return "Accordion";
     case "scrolling": return "Scrolling";
     case "zones": return "Zones";
+    case "float": return "Float";
   }
 }
 

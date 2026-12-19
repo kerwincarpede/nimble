@@ -142,7 +142,8 @@
 
 .bar-notice[data-style="all"] .bar-notice-body {
   display: grid;
-  grid-template-columns: repeat(4, 76px);
+  grid-auto-flow: column;
+  grid-auto-columns: 76px;
   padding: 4px 10px 0;
 }
 

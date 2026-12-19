@@ -42,7 +42,7 @@ const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "
 const MORE_COMMANDS: { title: string; commands: WindowCommand[]; snap?: boolean }[] = [
   { title: "Bar panels", commands: [...PANEL_COMMANDS] },
   { title: "Displays", commands: ["focus-display next", "focus-display previous", "focus-display left", "focus-display right", "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right"] },
-  { title: "Layouts", commands: ["layout tiles", "layout accordion", "layout scrolling", "layout zones"] },
+  { title: "Layouts", commands: ["layout tiles", "layout accordion", "layout scrolling", "layout zones", "layout float"] },
   { title: "Scrolling columns", commands: ["column take-in", "column take-out", "column cycle-width", "column maximise", "column centre"] },
   { title: "Snap", snap: true, commands: WINDOW_COMMANDS.filter((command) => command.startsWith("snap ")) },
 ];
@@ -160,7 +160,7 @@ function PlanTable({ title, plan, platform }: { title: string; plan: Planned[]; 
 
 const RECORD_FOR_MS = 14_000;
 const OWN_SHOWN = 8;
-const LAYOUT_NAMES: Record<WorkspaceLayout, string> = { tiles: "Tiles", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones" };
+const LAYOUT_NAMES: Record<WorkspaceLayout, string> = { tiles: "Tiles", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones", float: "Float" };
 
 export default function KeysPage({ snapshot, disabled, save, saveStatus }: SetupProps) {
   const host = useHost();

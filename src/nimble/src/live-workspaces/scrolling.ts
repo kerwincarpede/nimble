@@ -38,7 +38,8 @@ export const MOST_SHOWN = 40;
 export const DEFAULT_SHOWN = 12;
 export const DEFAULT_SCROLL_MS = 220;
 export const WINDOWS_IN_MAIN: Record<MainZones, number> = { whole: 1, "top-and-bottom": 2, halves: 2, "main-and-two": 3 };
-export const LAYOUT_ORDER: WorkspaceLayout[] = ["tiles", "accordion", "scrolling", "zones"];
+export const LAYOUT_ORDER: WorkspaceLayout[] = ["tiles", "accordion", "scrolling", "zones", "float"];
+export const DEFAULT_CYCLE: WorkspaceLayout[] = ["tiles", "accordion", "scrolling", "zones"];
 
 const LEAST_SHOWN = 8;
 const LEAST_MAIN = 60;
@@ -118,7 +119,7 @@ export function clearDisplayPeek(tiling: TilingSettings, display: DisplayInfo, d
 
 export function layoutsInCycle(tiling: TilingSettings | null): WorkspaceLayout[] {
   const saved = tiling?.cycleLayouts;
-  return saved ? LAYOUT_ORDER.filter((layout) => saved.includes(layout)) : LAYOUT_ORDER;
+  return saved ? LAYOUT_ORDER.filter((layout) => saved.includes(layout)) : DEFAULT_CYCLE;
 }
 
 export function setInCycle(tiling: TilingSettings, layout: WorkspaceLayout, include: boolean): TilingSettings {
@@ -127,7 +128,8 @@ export function setInCycle(tiling: TilingSettings, layout: WorkspaceLayout, incl
   if (!next.length) return tiling;
   const others = { ...tiling };
   delete others.cycleLayouts;
-  return next.length === LAYOUT_ORDER.length ? others : { ...others, cycleLayouts: next };
+  const isDefault = next.length === DEFAULT_CYCLE.length && next.every((other) => DEFAULT_CYCLE.includes(other));
+  return isDefault ? others : { ...others, cycleLayouts: next };
 }
 
 export interface Frame { x: number; y: number; width: number; height: number }

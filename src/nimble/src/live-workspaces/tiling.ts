@@ -295,4 +295,5 @@ export const LAYOUT_CHOICES: { value: WorkspaceLayout; title: string; text: stri
   { value: "accordion", title: "Accordion", text: "Windows overlap, each offset so its edge stays in reach." },
   { value: "scrolling", title: "Scrolling", text: "One window in the centre. The others wait on each side." },
   { value: "zones", title: "Zones", text: "Windows fill numbered areas that keep their space when empty." },
+  { value: "float", title: "Float", text: "Nimble leaves windows where you put them. Switching Workspaces still hides and shows them." },
 ];

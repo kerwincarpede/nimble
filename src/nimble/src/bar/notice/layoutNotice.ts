@@ -31,6 +31,7 @@ const MINI_WINDOWS: Record<WorkspaceLayout, readonly [Box, Box, Box]> = {
   accordion: [[10, 0, 22, 21], [5, 0, 22, 21], [0, 0, 22, 21]],
   scrolling: [[5, 0, 22, 21], [28.5, 0, 22, 21], [0, 0, 22, 21]],
   zones: [[2, 2, 5.6, 17], [13.2, 2, 5.6, 17], [24.4, 2, 5.6, 17]],
+  float: [[1, 3, 13, 11], [9, 9, 13, 11], [19, 1, 12, 10]],
 };
 
 export function miniClip(layout: WorkspaceLayout, index: number, edge = false): string {

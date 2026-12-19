@@ -49,9 +49,16 @@ function scrolling(count: number): Shape[] {
   }).filter(({ width }) => width > GAP);
 }
 
+const FLOATING: Shape[] = [
+  { x: 0.04, y: 0.08, width: 0.5, height: 0.56 },
+  { x: 0.3, y: 0.38, width: 0.46, height: 0.54 },
+  { x: 0.6, y: 0.04, width: 0.36, height: 0.44 },
+];
+
 export function silhouette(layout: WorkspaceLayout, windows: number): Shape[] {
   const count = windows > 0 ? windows : EMPTY_SAMPLE;
   switch (layout) {
+    case "float": return FLOATING.slice(0, Math.min(count, FLOATING.length));
     case "accordion": return accordion(count);
     case "scrolling": return scrolling(count);
     case "zones": return row(Math.min(count, ZONES_MOST));

@@ -100,6 +100,7 @@ const LAYOUT_RECTS: Record<WorkspaceLayout, [number, number, number, number][]> 
   accordion: [[0, 0, 15, 20], [17, 0, 3, 20], [21, 0, 3, 20]],
   scrolling: [[-4, 0, 10, 20], [8, 0, 10, 20], [20, 0, 10, 20]],
   zones: [[0, 0, 7, 20], [9, 0, 6, 20], [17, 0, 7, 20]],
+  float: [[0, 2, 11, 9], [7, 10, 11, 9], [14, 0, 10, 8]],
 };
 
 /** A small picture of a layout, drawn beside its name. */

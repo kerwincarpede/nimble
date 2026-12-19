@@ -92,6 +92,13 @@ export function fitDisplays(sizes: Size[], board: number, page: number, limit = 
   return { gap, widths: sizes.map((size) => Math.floor(size.width * scale)), room: Math.floor(width / sizes.length), height: Math.floor(tallest * scale) };
 }
 
+const FLOATING = [
+  { x: 0.04, y: 0.08, width: 0.5, height: 0.56 },
+  { x: 0.3, y: 0.38, width: 0.46, height: 0.54 },
+  { x: 0.6, y: 0.04, width: 0.36, height: 0.44 },
+  { x: 0.16, y: 0.5, width: 0.4, height: 0.44 },
+];
+
 export function windowFrames(area: Size, layout: Exclude<WorkspaceLayout, "scrolling" | "zones">, gaps: Gaps, offset: number, windows: number): Rect[] {
   const count = Math.max(0, Math.min(windows, MAX_DRAWN));
   if (!count) return [];
@@ -102,6 +109,11 @@ export function windowFrames(area: Size, layout: Exclude<WorkspaceLayout, "scrol
   const percent = ({ x, y, width, height }: Rect): Rect => ({
     x: x * 100 / area.width, y: y * 100 / area.height, width: width * 100 / area.width, height: height * 100 / area.height,
   });
+  if (layout === "float") {
+    return FLOATING.slice(0, count).map(({ x, y, width, height }) => percent({
+      x: inner.x + x * inner.width, y: inner.y + y * inner.height, width: width * inner.width, height: height * inner.height,
+    }));
+  }
   if (layout === "accordion") {
     const step = Math.min(offset, inner.width / 8);
     return Array.from({ length: count }, (_, index) => percent({ ...inner, x: inner.x + index * step, width: inner.width - (count - 1) * step }));

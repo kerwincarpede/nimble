@@ -19,7 +19,7 @@ export interface ActionResult {
   atMs: number;
 }
 
-export type WorkspaceLayout = "tiles" | "accordion" | "scrolling" | "zones";
+export type WorkspaceLayout = "tiles" | "accordion" | "scrolling" | "zones" | "float";
 
 export interface KnownDisplay {
   id: string;

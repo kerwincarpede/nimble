@@ -91,6 +91,9 @@
 .ws-layout-preview.zones i { inset: 5px 68% 5px 5px; border-style: dashed; }
 .ws-layout-preview.zones i:nth-child(2) { left: 35%; right: 35%; }
 .ws-layout-preview.zones i:last-child { left: 68%; right: 5px; }
+.ws-layout-preview.float i { inset: 14% 60% 26% 6%; }
+.ws-layout-preview.float i:nth-child(2) { inset: 38% 30% 8% 30%; }
+.ws-layout-preview.float i:last-child { inset: 8% 6% 44% 62%; }
 .ws-layout-cell { position: relative; display: grid; min-width: 0; }
 .ws-layout-tile.configurable { padding-bottom: 46px; }
 .ws-layout-configure { position: absolute; right: 10px; bottom: 10px; }

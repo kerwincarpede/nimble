@@ -1,6 +1,6 @@
 ---
 title: Layouts
-description: Arrange a Workspace's windows as Tiles, an Accordion, a Scrolling strip or Zones.
+description: Arrange a Workspace's windows as Tiles, an Accordion, a Scrolling strip or Zones, or leave them where you put them.
 ---
 
 import LayoutDemo from '../../components/LayoutDemo.astro';
@@ -21,6 +21,7 @@ import Walkthrough from '../../components/Walkthrough.astro';
 | **Accordion** | Puts one window in front, with the edges of the others showing. | Small screens |
 | **[Scrolling](#scroll-through-windows)** | Keeps one window in the centre, with its neighbours showing at each side. | Focusing on one window among many |
 | **[Zones](/nimble/zones/)** | Fills numbered areas that you draw. | Wide monitors |
+| **[Float](#leave-a-display-or-workspace-alone)** | Leaves every window where you put it. | A display or Workspace you arrange yourself |
 
 Press `⌥ /` (`Alt+/` on Windows and Linux) for the next layout, or `⌥ T` with the Vim or Scrolling [key style](/nimble/workspace-shortcuts/#the-keys-in-each-style). To go straight to one, press `⌥ ⇧ ;` and then `T`, `A`, `S` or `Z`. You can also click the current Workspace on the bar and pick one; the Workspace keeps it until you choose another or **Use default layout**. To pick from the keyboard, see [Use the bar from the keyboard](/nimble/workspace-bar/#use-the-bar-from-the-keyboard).
 
@@ -71,6 +72,16 @@ The key styles put Join and Flatten in [service mode](/nimble/workspace-shortcut
 For one window that needs to stay put, use the **Float or tile** key, or set an [App rule](/nimble/workspace-rules/#app-rules) to float an app every time. A floating window stays above the tiles, and hides and returns with its Workspace. Use the same key to put it back in its old place. To make one window fill the display for a while, inside the edge gaps, use **Fill the display**, and again to go back.
 
 To leave every window where you put it and place one at a time, turn window management off and use [Snap keys](/nimble/snap-windows/).
+
+## Leave a display or Workspace alone
+
+Give a display or a Workspace the **Float** layout and Nimble stops arranging its windows. Every window there behaves like a [floating window](#float-a-window): it stays where you put it, at the size you gave it, and still hides and returns with its Workspace. The focus highlight, Workspace keys and **Send to Workspace** keep working, and the rest of your displays and Workspaces keep their own layouts. Keys that focus, move or resize by direction need a tiled window, so they do nothing there.
+
+- Drag a window from a Float display onto another display and it joins that display's layout. Drag one onto a Float display and it stays where you drop it.
+- Choose another layout and the windows are arranged again. **Float or tile** doesn't tile a window on a Float display or Workspace.
+- Float isn't in **Cycle Workspace layout** until you turn it on under **Include when you cycle layouts**. Choose it from the bar, or with `layout float`.
+
+To stop arranging windows everywhere for a while, pause window management instead.
 
 ## Scroll through windows
 
@@ -139,11 +150,11 @@ On a display that is taller than it is wide, the strip scrolls up and down, so u
 
 ## Set the default
 
-<Shot name="layouts" alt="Layout and spacing, with a choice of Tiles, Accordion, Scrolling or Zones and Tiles selected" />
+<Shot name="layouts" alt="Layout and spacing, with a choice of Tiles, Accordion, Scrolling, Zones or Float and Tiles selected" />
 
 Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. Choosing **Zones** opens the [zone editor](/nimble/zones/). **Configure…** on **Accordion** sets the **Offset**, how much of the windows behind peeks out: 30 points to begin with, up to a quarter of the display.
 
-Under **Include when you cycle layouts**, turn a layout off to leave it out of **Cycle Workspace layout**. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Accordion, Scrolling, Zones. You can still choose a layout you left out anywhere else.
+Under **Include when you cycle layouts**, turn a layout off to leave it out of **Cycle Workspace layout**. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Accordion, Scrolling, Zones, Float. Float starts turned off. You can still choose a layout you left out anywhere else.
 
 To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, turn on **Own gaps** to give the display its own.
 

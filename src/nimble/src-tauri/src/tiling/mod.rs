@@ -589,6 +589,38 @@ impl Engine {
             .unwrap_or_else(|| self.layout_for(screens, config, key))
     }
 
+    /// Whether any setting or chosen layout is Float, so windows skip the
+    /// per-window layout check when none is.
+    fn float_layout_in_use(&self, config: &TilingConfig) -> bool {
+        let float = tree::Mode::Float;
+        config.layout == float
+            || config
+                .displays
+                .iter()
+                .any(|rule| rule.layout == Some(float))
+            || self.workspace_modes.values().any(|mode| *mode == float)
+            || self.desks.layouts.values().any(|mode| *mode == float)
+            || self
+                .desks
+                .display_layouts
+                .values()
+                .flat_map(BTreeMap::values)
+                .any(|level| level.layout == Some(float))
+    }
+
+    /// Whether a window of Workspace `member` on `display` is left where it
+    /// is, because its Workspace or display uses the Float layout.
+    fn floats_by_layout(
+        &self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        member: Option<&str>,
+        display: &str,
+    ) -> bool {
+        self.current_mode(screens, config, self.desks.tree_key(member, display))
+            == tree::Mode::Float
+    }
+
     fn record_layout_change(
         &mut self,
         screens: &[Screen],
@@ -1088,11 +1120,23 @@ impl Engine {
         let mut again = Vec::new();
         let mut moves = Vec::new();
         let mut shared: Vec<Arc<TrackedApp>> = Vec::new();
+        let float_layout = self.float_layout_in_use(config);
         for window in ordered {
             let id = window.id;
             let app = window.app();
             let here = screen_for(screens, window.frame).id.as_str();
             let overlay = rules::names_overlay(&self.overlay, app);
+            let (free_here, free_opening) = if float_layout {
+                let member = self.desks.members.get(&id).map(String::as_str);
+                (
+                    self.floats_by_layout(screens, config, member, here),
+                    opening_display.is_some_and(|screen| {
+                        self.floats_by_layout(screens, config, member, &screen.id)
+                    }),
+                )
+            } else {
+                (false, false)
+            };
             let mut slot = self.windows.entry(id);
             let noted = match &slot {
                 Entry::Occupied(held) => held
@@ -1139,7 +1183,13 @@ impl Engine {
                 self.forget_places(screens, id);
                 slot = self.windows.entry(id);
             }
+            let free = if landing == here {
+                free_here
+            } else {
+                free_opening
+            };
             let floating = overlay
+                || free
                 || self
                     .float_overrides
                     .get(&id)
@@ -1594,7 +1644,11 @@ impl Engine {
             {
                 tree.make_room(*area, *inner, config.accordion_padding, &least);
             }
-            let Some(tree) = self.trees.get(&*key) else {
+            let Some(tree) = self
+                .trees
+                .get(&*key)
+                .filter(|tree| tree.mode != tree::Mode::Float)
+            else {
                 continue;
             };
             let focus = self
@@ -2666,6 +2720,17 @@ impl Tiler {
             .is_some_and(|window| window.tree.is_some())
     }
 
+    /// Whether the window is left where it is because its Workspace or display
+    /// uses the Float layout.
+    fn floats_by_layout(&self, screens: &[Screen], config: &TilingConfig, id: WindowId) -> bool {
+        let Some(window) = self.observed.iter().find(|window| window.id == id) else {
+            return false;
+        };
+        let member = self.engine.desks.members.get(&id).map(String::as_str);
+        let here = screen_for(screens, window.frame).id.as_str();
+        self.engine.floats_by_layout(screens, config, member, here)
+    }
+
     pub(crate) fn floats_window(&self, id: WindowId, config: &TilingConfig) -> bool {
         self.engine.floating_frames.contains_key(&id)
             || self
@@ -3689,6 +3754,12 @@ impl Tiler {
             .tree
             .clone();
         if action == Float {
+            if tree.is_none() && self.floats_by_layout(screens, config, id) {
+                return Err(
+                    "This Workspace uses the Float layout. Choose another layout to tile its windows."
+                        .into(),
+                );
+            }
             self.engine.zone_floats.remove(&id);
             let want_float = tree.is_some();
             let rule_floats = config.floats_app(focused_window.app());
@@ -6159,6 +6230,135 @@ mod tests {
         settle(&mut windows, &tiled);
         assert!(!engine.is_floating(&windows[0], &tiles));
         assert_eq!(windows[0].frame, rect(0, 0, 1200, 800));
+    }
+
+    fn two_displays() -> [Screen; 2] {
+        [
+            screen("A", "Built-in", rect(0, 0, 1200, 800), true),
+            screen("B", "External", rect(1200, 0, 1200, 800), false),
+        ]
+    }
+
+    fn float_on_b() -> TilingConfig {
+        serde_json::from_value(serde_json::json!({
+            "inner": 0,
+            "outer": 0,
+            "displays": [{"id": "B", "layout": "float"}]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_float_display_leaves_its_windows_where_they_are() {
+        let screens = two_displays();
+        let config = float_on_b();
+        let mut engine = Engine::default();
+        let mut windows = vec![
+            window(1, "Editor", rect(50, 50, 300, 200)),
+            window(2, "Mail", rect(1300, 60, 400, 300)),
+            window(3, "Notes", rect(1800, 400, 250, 250)),
+        ];
+        let moves = engine.step(&screens, &windows, &config);
+        assert_eq!(
+            moves,
+            vec![Move {
+                id: 1,
+                frame: rect(0, 0, 1200, 800)
+            }]
+        );
+        settle(&mut windows, &moves);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert!(engine.floating_frames.contains_key(&2));
+        assert!(engine.floating_frames.contains_key(&3));
+        assert!(!engine.trees.contains_key("B"));
+
+        windows[1].frame = rect(1500, 100, 500, 500);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+    }
+
+    #[test]
+    fn choosing_float_frees_tiled_windows_and_choosing_tiles_tiles_them_again() {
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let config = no_gaps();
+        let mut engine = Engine::default();
+        let mut windows = vec![
+            window(1, "Editor", rect(50, 50, 300, 200)),
+            window(2, "Mail", rect(400, 60, 400, 300)),
+        ];
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &config);
+        assert_eq!(windows[0].frame, rect(0, 0, 600, 800));
+
+        engine.set_mode("A", Mode::Float);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert_eq!(engine.current_mode(&screens, &config, "A"), Mode::Float);
+        assert!(!engine.trees.contains_key("A"));
+        windows[0].frame = rect(100, 100, 300, 300);
+        windows[1].frame = rect(500, 200, 300, 300);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+
+        engine.set_mode("A", Mode::Tiles);
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        let mut frames: Vec<Rect> = windows.iter().map(|w| w.frame).collect();
+        frames.sort_by_key(|frame| frame.x);
+        assert_eq!(frames, vec![rect(0, 0, 600, 800), rect(600, 0, 600, 800)]);
+    }
+
+    #[test]
+    fn a_window_moved_from_a_float_display_tiles_on_a_tiled_one() {
+        let screens = two_displays();
+        let config = float_on_b();
+        let mut engine = Engine::default();
+        let mut windows = vec![
+            window(1, "Editor", rect(50, 50, 300, 200)),
+            window(2, "Mail", rect(1300, 60, 400, 300)),
+        ];
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &config);
+
+        windows[1].frame = rect(300, 300, 400, 300);
+        let mut moves = engine.step(&screens, &windows, &config);
+        moves.extend(engine.step(&screens, &windows, &config));
+        settle(&mut windows, &moves);
+        engine.step(&screens, &windows, &config);
+        let mut frames: Vec<Rect> = windows.iter().map(|w| w.frame).collect();
+        frames.sort_by_key(|frame| frame.x);
+        assert_eq!(frames, vec![rect(0, 0, 600, 800), rect(600, 0, 600, 800)]);
+    }
+
+    #[test]
+    fn a_float_workspace_keeps_its_windows_untiled_on_a_tiled_display() {
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let config = no_gaps();
+        let mut desks = desks(
+            &[(1, "Code"), (2, "Code")],
+            &[("Code", "A"), ("Mail", "A")],
+            &[("A", "Code")],
+        );
+        desks.layouts.insert("Code".into(), Mode::Float);
+        let mut engine = Engine {
+            desks,
+            ..Engine::default()
+        };
+        let windows = vec![
+            window(1, "Editor", rect(50, 50, 300, 200)),
+            window(2, "Mail", rect(400, 60, 400, 300)),
+        ];
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert_eq!(engine.current_mode(&screens, &config, "Code"), Mode::Float);
+        assert!(engine.floating_frames.contains_key(&1));
+        assert!(engine.floating_frames.contains_key(&2));
+        assert!(!engine.trees.contains_key("Code"));
     }
 
     #[cfg(target_os = "linux")]
