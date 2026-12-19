@@ -46,7 +46,8 @@ pub struct Follow {
     shown: BTreeSet<String>,
     sets: Vec<BTreeSet<String>>,
     pointer_caused_until: Option<Instant>,
-    nimble_focused_until: Option<Instant>,
+    nimble_focused: Option<(Focus, Instant)>,
+    unfollowed: Option<Option<Focus>>,
 }
 
 fn whole_display(screen: &Screen) -> Rect {
@@ -71,12 +72,25 @@ impl Follow {
         self.pointer_caused_until = Some(now + POINTER_CAUSED);
     }
 
-    pub fn nimble_focused(&mut self, now: Instant) {
-        self.nimble_focused_until = Some(now + POINTER_CAUSED);
+    /// Marks `focus` as the one focus change Nimble just made. It counts for
+    /// that change only, and for at most a second, so a click or a desktop's
+    /// own focus change soon after is never taken for Nimble's.
+    pub fn nimble_focused(&mut self, focus: Option<Focus>, now: Instant) {
+        let Some(focus) = focus else {
+            return;
+        };
+        if self.focus.as_ref() == Some(&focus)
+            && let Some(previous) = self.unfollowed.take()
+        {
+            self.focus = previous;
+        }
+        self.nimble_focused = Some((focus, now + POINTER_CAUSED));
     }
 
-    fn focused_by_nimble(&self, now: Instant) -> bool {
-        self.nimble_focused_until.is_some_and(|until| now < until)
+    fn focused_by_nimble(&mut self, focus: &Focus, now: Instant) -> bool {
+        self.nimble_focused
+            .take()
+            .is_some_and(|(stamped, until)| stamped == *focus && now < until)
     }
 
     pub fn caused_by_pointer(&self, now: Instant) -> bool {
@@ -167,12 +181,17 @@ impl Follow {
         }
         .or_else(|| Self::frame_of(seen, &focus))?;
         let previous = self.focus.replace(focus.clone());
+        self.unfollowed = None;
+        let by_nimble = self.focused_by_nimble(&focus, now);
         if previous.is_none() || self.caused_by_pointer(now) || button_down() {
             return None;
         }
         match at {
             Some((x, y)) if frame.contains(x, y) => return None,
-            None if !self.focused_by_nimble(now) => return None,
+            None if !by_nimble => {
+                self.unfollowed = Some(previous);
+                return None;
+            }
             _ => {}
         }
         if mode == FollowsFocus::Display && !returned {
@@ -351,7 +370,7 @@ mod tests {
             screens: &desk.screens,
             windows: &desk.windows,
         };
-        desk.follow.nimble_focused(desk.now);
+        desk.follow.nimble_focused(Some(Focus::Window(2)), desk.now);
         let step = |follow: &mut Follow, seen: &Seen<'_>| {
             follow.step(
                 FollowsFocus::Display,
@@ -367,6 +386,7 @@ mod tests {
             focus: Some(Focus::Window(3)),
             ..seen
         };
+        desk.follow.nimble_focused(Some(Focus::Window(3)), desk.now);
         assert_eq!(step(&mut desk.follow, &seen), Some((1500, 400)));
     }
 
@@ -482,16 +502,57 @@ mod tests {
             None
         );
         desk.pointer = None;
-        desk.follow.nimble_focused(desk.now);
+        desk.follow.nimble_focused(Some(Focus::Window(3)), desk.now);
         assert_eq!(
             desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
             Some((1500, 400))
         );
         desk.pointer = None;
+        desk.follow.nimble_focused(Some(Focus::Window(1)), desk.now);
         desk.now += POINTER_CAUSED;
         assert_eq!(
             desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
             None
+        );
+    }
+
+    #[test]
+    fn without_a_readable_pointer_a_focus_change_soon_after_nimbles_stays_put() {
+        let mut desk = two_displays();
+        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
+        desk.pointer = None;
+        desk.follow.nimble_focused(Some(Focus::Window(2)), desk.now);
+        assert_eq!(
+            desk.focus(FollowsFocus::Window, Some(Focus::Window(2))),
+            Some((750, 400))
+        );
+        desk.pointer = None;
+        assert_eq!(
+            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
+            None
+        );
+        desk.pointer = None;
+        desk.follow.nimble_focused(Some(Focus::Window(3)), desk.now);
+        assert_eq!(
+            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
+            None
+        );
+    }
+
+    #[test]
+    fn without_a_readable_pointer_nimbles_focus_seen_first_by_a_tick_is_still_followed() {
+        let mut desk = two_displays();
+        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
+        desk.pointer = None;
+        assert_eq!(
+            desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
+            None
+        );
+        desk.follow.nimble_focused(Some(Focus::Window(3)), desk.now);
+        desk.pointer = None;
+        assert_eq!(
+            desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
+            Some((1500, 400))
         );
     }
 }

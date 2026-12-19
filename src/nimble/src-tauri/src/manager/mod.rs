@@ -2943,6 +2943,9 @@ impl Manager {
             return;
         }
         let focus = Self::pointer_focus(state, focused, after_command);
+        if after_command {
+            tiler.nimble_focused(focus.clone());
+        }
         let mode = state.tiling_config.pointer.follows_focus;
         tiler.follow_pointer(mode, focus, state.screens());
     }
@@ -2953,7 +2956,6 @@ impl Manager {
             return;
         }
         let mut tiler = self.tiler.lock().unwrap();
-        tiler.nimble_focused();
         let focused = tiler.focused();
         Self::follow_pointer(&state, &mut tiler, focused, true);
     }

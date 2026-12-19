@@ -28,3 +28,5 @@ The same choice is `followsFocus` in [`[tiling.pointer]`](/nimble/config-referen
 | KDE Plasma on Wayland | No. KDE Plasma doesn't let apps move the pointer, so the choices are off with the reason. |
 
 Sway doesn't tell Nimble where the pointer is, so there the pointer moves only after focus changes Nimble makes itself: keys, commands and Benches. A click, Sway's own focus following the mouse, or a window that opens or closes leaves it where it is. **To another display** follows the display of the window that had focus.
+
+On Sway, when a set of displays you've used before comes back, the pointer moves there only if it happens right after a Nimble command.
