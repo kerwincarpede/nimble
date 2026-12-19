@@ -21,6 +21,16 @@ const APPS: InstalledApp[] = [
   { name: "Calculator", app: { kind: "bundleId", id: "com.apple.calculator" } },
 ];
 
+const openWindow = (id: string, app: string, title: string) => ({
+  id, app: { kind: "bundleId" as const, id: app }, appName: "", title, displayId: "d", rect: { x: 0, y: 0, width: 50, height: 50 },
+});
+const OPEN = [
+  openWindow("window-1", "com.jetbrains.rider", "Settings"),
+  openWindow("window-2", "com.jetbrains.rider", "Plugin Settings"),
+  openWindow("window-3", "com.jetbrains.rider", "nimble – main.rs"),
+  openWindow("window-4", "com.grabit.app", "Settings"),
+];
+
 const FINDER = "com.apple.finder";
 const UNKNOWN = "com.example.unknown";
 const bundleRequests = (calls: CommandCall[]) => calls.filter((call) => call.cmd === "workspace_request"
@@ -99,6 +109,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
           if (loadError) throw loadError;
           return rules;
         case "lastApp": return last;
+        case "openWindows": return { available: true, reason: null, displays: [], windows: OPEN };
         case "saveAppRule":
           if (fail) throw fail;
           expect(request.basedOn).toBe(snapshot.revision);
@@ -256,6 +267,37 @@ describe("App rules", () => {
     expect(fake.changes).toEqual([{ label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace" }]);
     await waitFor(() => expect(ruleButton("Rider")).toHaveFocus());
     expect(screen.getByText("Rider: Floats.")).toBeInTheDocument();
+  });
+
+  it("adds a title pattern and kind, listing the open windows they match as you type", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add rule" });
+    await user.click(await within(dialog).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    expect(within(rule).queryByRole("region", { name: "Open windows it matches" })).not.toBeInTheDocument();
+    await user.type(within(rule).getByRole("textbox", { name: "Window title" }), "settings");
+    const matches = await within(rule).findByRole("region", { name: "Open windows it matches" });
+    await waitFor(() => expect(within(matches).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Settings", "Plugin Settings"]));
+    expect(within(matches).getByText("Matches 2 open windows.")).toBeVisible();
+
+    await user.click(within(rule).getByRole("checkbox", { name: "Match as pattern" }));
+    await replaceText(user, within(rule).getByRole("textbox", { name: "Window title" }), "^(Sett");
+    expect(within(rule).getByText("This isn’t a valid pattern yet.")).toBeVisible();
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    expect(within(rule).getByRole("button", { name: "Add rule" })).toBeDisabled();
+    await replaceText(user, within(rule).getByRole("textbox", { name: "Window title" }), "^Sett");
+    expect(within(within(rule).getByRole("region", { name: "Open windows it matches" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Settings"]);
+
+    await user.selectOptions(within(rule).getByRole("combobox", { name: "Window kind" }), "Dialog");
+    expect(within(rule).getByText("Matches 1 open window, whatever their kind.")).toBeVisible();
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", titleRegex: "^Sett", kind: "dialog",
+    }]);
   });
 
   it("searches installed apps with the keyboard and shows the rule each already has", async () => {

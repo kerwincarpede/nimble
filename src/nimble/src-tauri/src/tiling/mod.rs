@@ -2816,10 +2816,11 @@ impl Tiler {
 
     fn logical_windows(&self, mut windows: Vec<Observed>) -> Result<Vec<Observed>, String> {
         // Rules see the title a window had in its first 2 seconds.
+        let existing = self.desktop.known_ids();
         self.titles
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .apply(&mut windows, std::time::Instant::now());
+            .apply(&mut windows, existing.as_ref(), std::time::Instant::now());
         if self.parked_frames.is_empty() {
             return Ok(windows);
         }

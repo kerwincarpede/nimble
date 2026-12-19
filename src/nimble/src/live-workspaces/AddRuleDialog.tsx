@@ -4,7 +4,7 @@ import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { AppPicker, AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
-import { workspace, type AppRule, type InstalledApp, type RuleChange } from "../workspace/api";
+import { workspace, type AppRule, type InstalledApp, type OpenWindow, type RuleChange, type WindowKind } from "../workspace/api";
 import { installedApps } from "../workspace/apps";
 import { appIdText } from "../workspace/profile";
 import ManualId from "./ManualId";
@@ -33,6 +33,33 @@ const MANUAL_LABEL: Record<Platform, string> = {
   linux: "Can’t find it? Enter its desktop entry ID or window class",
 };
 
+const KINDS: { value: WindowKind | ""; label: string }[] = [
+  { value: "", label: "Any kind" },
+  { value: "normal", label: "Normal" },
+  { value: "dialog", label: "Dialog" },
+  { value: "fixed-size", label: "Fixed size" },
+];
+
+/** The open windows of the picked app whose titles match what's typed, or
+ *  why the pattern can't be checked. */
+function matchingWindows(windows: OpenWindow[], apps: AppRule[], title: string, pattern: boolean): OpenWindow[] | string {
+  const keys = new Set(apps.map((app) => JSON.stringify(app)));
+  const text = title.trim();
+  let test: (title: string) => boolean = () => true;
+  if (text && pattern) {
+    try {
+      const regex = new RegExp(text, "u");
+      test = (title) => regex.test(title);
+    } catch {
+      return "This isn’t a valid pattern yet.";
+    }
+  } else if (text) {
+    const lower = text.toLowerCase();
+    test = (title) => title.toLowerCase().includes(lower);
+  }
+  return windows.filter((window) => keys.has(JSON.stringify(ruleForApp(window.app))) && test(window.title));
+}
+
 interface Picked {
   label: string;
   ids: AppRule[];
@@ -57,6 +84,21 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
   const [picked, setPicked] = useState<Picked | null>(null);
   const [choice, setChoice] = useState<RuleKind | null>(null);
   const [manual, setManual] = useState(false);
+  const [title, setTitle] = useState("");
+  const [pattern, setPattern] = useState(false);
+  const [kind, setKind] = useState<WindowKind | "">("");
+  const [open, setOpen] = useState<OpenWindow[]>([]);
+  const pickedApps = picked !== null;
+  useEffect(() => {
+    if (!pickedApps) return;
+    let current = true;
+    workspace({ kind: "openWindows" })
+      .then((found) => { if (current) setOpen(found?.windows ?? []); })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [pickedApps]);
   useEffect(() => {
     let current = true;
     workspace({ kind: "lastApp" }).then((app) => current && setLast(app)).catch(() => {});
@@ -124,18 +166,50 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
   }
 
   const add = () => {
-    if (choice) onSave({ label: picked.label, apps: picked.ids, rule: PLACEMENT[choice] });
+    if (!choice) return;
+    const text = title.trim();
+    onSave({
+      label: picked.label, apps: picked.ids, rule: PLACEMENT[choice],
+      ...(text ? pattern ? { titleRegex: text } : { title: text } : {}),
+      ...(kind ? { kind } : {}),
+    });
   };
+  const matches = matchingWindows(open, picked.ids, title, pattern);
+  const narrowed = title.trim() !== "" || kind !== "";
   return (
     <Dialog title={`Rule for ${picked.label}`} eyebrow="Add rule" onClose={() => { if (!saving) onClose(); }} scrimCloses={!saving} className="ar-dialog"
       footer={<>
         <span className="ws-muted ar-applies">Applies within a second.{managing ? "" : " No window moves until management is on."}</span>
         <button type="button" className="btn" disabled={saving} onClick={() => setPicked(null)}>Back</button>
         <button type="button" className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
-        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
+        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId || typeof matches === "string"} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
       </>}>
       <div className="dlg-body ar-add">
         <p className="ws-muted mono">{picked.ids.map(ruleIdText).join(" · ")}</p>
+        <fieldset className="ar-match">
+          <legend>Which of its windows?</legend>
+          <label htmlFor={`${ids}-title`}>Window title</label>
+          <input id={`${ids}-title`} type="text" className="input" value={title} placeholder="Any title" spellCheck={false}
+            onChange={(event) => setTitle(event.target.value)} />
+          <label className="ar-check">
+            <input type="checkbox" checked={pattern} onChange={(event) => setPattern(event.target.checked)} />
+            Match as pattern
+          </label>
+          <label htmlFor={`${ids}-kind`}>Window kind</label>
+          <select id={`${ids}-kind`} className="input" value={kind} onChange={(event) => setKind(event.target.value as WindowKind | "")}>
+            {KINDS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          {narrowed && (typeof matches === "string"
+            ? <p className="msg bad" role="status">{matches}</p>
+            : (
+              <section aria-label="Open windows it matches">
+                <p className="ws-muted" role="status">
+                  {matches.length === 0 ? "No open window matches yet." : `Matches ${matches.length} open ${matches.length === 1 ? "window" : "windows"}${kind ? ", whatever their kind" : ""}.`}
+                </p>
+                {matches.length > 0 && <ul className="ar-windows">{matches.map((window) => <li key={window.id}>{window.title || "Untitled"}</li>)}</ul>}
+              </section>
+            ))}
+        </fieldset>
         <fieldset className="ar-cards">
           <legend>What should Nimble do with {picked.label}?</legend>
           {(["float", "exclude"] as const).map((option) => (

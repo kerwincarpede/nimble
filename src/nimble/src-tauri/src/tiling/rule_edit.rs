@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::rules::{AppPlacementRule, AppRule, TilingConfig};
+use super::rules::{AppPlacementRule, AppRule, Manage, TilingConfig, WindowKind, WindowRule};
 
 pub const MAX_IDS: usize = 16;
 const MAX_TEXT: usize = 512;
@@ -15,6 +15,14 @@ pub struct RuleChange {
     pub rule: AppPlacementRule,
     #[serde(default)]
     pub remove: Vec<AppRule>,
+    /// Text a matching window's title contains, in any case.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// A Rust regex a matching window's title matches.
+    #[serde(default)]
+    pub title_regex: Option<String>,
+    #[serde(default)]
+    pub kind: Option<WindowKind>,
 }
 
 fn checked_text(value: &str) -> Result<(), String> {
@@ -57,6 +65,9 @@ fn same_identity(left: &AppRule, right: &AppRule) -> bool {
         && exact(&left.desktop_id, &right.desktop_id)
         && exact(&left.wm_class, &right.wm_class)
 }
+
+/// A new rule's `title` and `titleRegex`.
+type TitleMatch = (Option<String>, Option<String>);
 
 struct Checked {
     label: Option<String>,
@@ -109,7 +120,82 @@ impl RuleChange {
         })
     }
 
+    /// The title and kind the new rule matches, if it names any.
+    fn window_match(&self) -> Result<Option<TitleMatch>, String> {
+        let text = |value: &Option<String>| -> Result<Option<String>, String> {
+            match value.as_deref().map(str::trim) {
+                Some("") | None => Ok(None),
+                Some(value) => {
+                    if value.chars().count() > MAX_TEXT || value.chars().any(char::is_control) {
+                        return Err(format!(
+                            "Use at most {MAX_TEXT} characters without control characters for a window title."
+                        ));
+                    }
+                    Ok(Some(value.to_owned()))
+                }
+            }
+        };
+        let (title, title_regex) = (text(&self.title)?, text(&self.title_regex)?);
+        Ok(
+            (title.is_some() || title_regex.is_some() || self.kind.is_some())
+                .then_some((title, title_regex)),
+        )
+    }
+
+    /// Adds a rule that matches a window title or kind as well as the apps.
+    /// Older rules for the same apps stay as they are.
+    fn apply_window_rule(
+        &self,
+        namespace: Option<Value>,
+        label: Option<String>,
+        apps: Vec<AppRule>,
+        (title, title_regex): TitleMatch,
+    ) -> Result<Value, String> {
+        let manage = match self.rule {
+            AppPlacementRule::UseWorkspaceLayout => Manage::Tile,
+            AppPlacementRule::FloatOnWorkspace => Manage::Float,
+            AppPlacementRule::ExcludeFromManagement => Manage::Exclude,
+        };
+        let mut namespace = namespace.unwrap_or_else(|| json!({}));
+        let fields = namespace
+            .as_object_mut()
+            .ok_or("The tiling settings are not a table.")?;
+        let list = fields
+            .entry("rules")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or("[[rules]] is not a list of rules.")?;
+        for app in apps {
+            let mut rule = WindowRule::new(
+                AppRule {
+                    label: label.clone(),
+                    ..app
+                },
+                manage,
+            );
+            rule.title.clone_from(&title);
+            rule.title_regex.clone_from(&title_regex);
+            rule.kind = self.kind;
+            let rule = rule.prepare()?;
+            let entry = json!(rule);
+            if !list.contains(&entry) {
+                list.push(entry);
+            }
+        }
+        TilingConfig::from_namespace(Some(&namespace)).map_err(|error| {
+            format!("{error} Fix the configuration in your editor, then change the rule.")
+        })?;
+        Ok(namespace)
+    }
+
     pub fn apply(&self, namespace: Option<Value>) -> Result<Value, String> {
+        if let Some(window) = self.window_match()? {
+            let Checked { label, apps, .. } = self.checked()?;
+            if apps.is_empty() {
+                return Err("Choose an app for the rule.".into());
+            }
+            return self.apply_window_rule(namespace, label, apps, window);
+        }
         let Checked {
             label,
             apps,
@@ -233,10 +319,62 @@ mod tests {
             apps,
             rule,
             remove: Vec::new(),
+            title: None,
+            title_regex: None,
+            kind: None,
         }
     }
 
     use AppPlacementRule::{ExcludeFromManagement, FloatOnWorkspace, UseWorkspaceLayout};
+
+    #[test]
+    fn a_title_and_kind_rule_is_added_beside_the_app_s_other_rules() {
+        let namespace = json!({"float": [{"bundleId": "com.example.browser"}]});
+        let mut rule = change(
+            "Browser",
+            vec![bundle("com.example.browser")],
+            FloatOnWorkspace,
+        );
+        rule.title_regex = Some(" ^Picture ".into());
+        rule.kind = Some(WindowKind::Dialog);
+        let saved = rule.apply(Some(namespace)).unwrap();
+        assert_eq!(
+            saved,
+            json!({
+                "float": [{"bundleId": "com.example.browser"}],
+                "rules": [{
+                    "bundleId": "com.example.browser",
+                    "label": "Browser",
+                    "titleRegex": "^Picture",
+                    "kind": "dialog",
+                    "manage": "float",
+                }],
+            })
+        );
+        assert_eq!(
+            rule.apply(Some(saved.clone())).unwrap(),
+            saved,
+            "saved once"
+        );
+    }
+
+    #[test]
+    fn a_bad_title_pattern_is_refused() {
+        let mut rule = change(
+            "Browser",
+            vec![bundle("com.example.browser")],
+            FloatOnWorkspace,
+        );
+        rule.title_regex = Some("([".into());
+        let error = rule.apply(None).unwrap_err();
+        assert!(
+            error.starts_with("`titleRegex` is not a valid pattern"),
+            "{error}"
+        );
+        let mut rule = change("Browser", Vec::new(), FloatOnWorkspace);
+        rule.title = Some("Settings".into());
+        assert_eq!(rule.apply(None).unwrap_err(), "Choose an app for the rule.");
+    }
 
     #[test]
     fn adds_both_ids_of_one_app_under_one_label() {
@@ -335,6 +473,9 @@ mod tests {
             label: Some("Grab-it".into()),
             apps: vec![bundle("com.grabit.app")],
             rule: ExcludeFromManagement,
+            title: None,
+            title_regex: None,
+            kind: None,
             remove: vec![bundle("com.grabit.helper")],
         }
         .apply(Some(before))

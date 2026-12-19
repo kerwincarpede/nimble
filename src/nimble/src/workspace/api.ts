@@ -117,7 +117,14 @@ export interface RuleChange {
   apps: AppRule[];
   rule: AppPlacementRule;
   remove?: AppRule[];
+  /** Text a matching window's title contains, in any case. */
+  title?: string;
+  /** A Rust regex a matching window's title matches. */
+  titleRegex?: string;
+  kind?: WindowKind;
 }
+
+export type WindowKind = "normal" | "dialog" | "fixed-size";
 
 export type ReleaseState = "releasing" | "blocked";
 
