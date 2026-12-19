@@ -2,7 +2,7 @@ use std::{ffi::c_void, mem::size_of, path::Path, thread};
 
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE},
+        Foundation::ERROR_SUCCESS,
         Globalization::{CSTR_EQUAL, CompareStringOrdinal},
         Storage::{
             EnhancedStorage::PKEY_Link_TargetParsingPath,
@@ -15,10 +15,7 @@ use windows::{
                 TH32CS_SNAPPROCESS,
             },
             RemoteDesktop::ProcessIdToSessionId,
-            Threading::{
-                OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-                QueryFullProcessImageNameW,
-            },
+            Threading::{PROCESS_NAME_WIN32, QueryFullProcessImageNameW},
         },
         UI::Shell::{
             BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, IShellItem2,
@@ -30,6 +27,7 @@ use windows::{
 };
 
 use crate::runtime::action::AppId;
+use crate::win32_handle::{OwnedHandle, open_process};
 
 use super::{InstalledApp, is_helper};
 
@@ -173,8 +171,7 @@ unsafe fn take(value: PWSTR) -> Option<String> {
 }
 
 pub(in crate::workspace) fn app_of_pid(pid: u32, buffer: &mut [u16]) -> Option<AppId> {
-    let handle =
-        ProcessHandle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?);
+    let handle = open_process(pid)?;
     let output = PWSTR(buffer.as_mut_ptr());
     let mut size = buffer.len() as u32;
     if unsafe { GetApplicationUserModelId(handle.0, &mut size, Some(output)) } == ERROR_SUCCESS
@@ -190,14 +187,6 @@ pub(in crate::workspace) fn app_of_pid(pid: u32, buffer: &mut [u16]) -> Option<A
         .map(|path| AppId::Exe { path })
 }
 
-struct ProcessHandle(HANDLE);
-
-impl Drop for ProcessHandle {
-    fn drop(&mut self) {
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
-
 pub(super) fn same_path(left: &str, right: &str) -> bool {
     let wide = |path: &str| path.replace('/', "\\").encode_utf16().collect::<Vec<_>>();
     unsafe { CompareStringOrdinal(&wide(left), &wide(right), true) == CSTR_EQUAL }
@@ -209,7 +198,7 @@ pub(in crate::workspace) fn window_manager_conflict() -> Option<String> {
     let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
         return Some("Cannot determine whether another window manager is running".into());
     };
-    let snapshot = ProcessHandle(snapshot);
+    let snapshot = OwnedHandle(snapshot);
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..PROCESSENTRY32W::default()
@@ -237,7 +226,7 @@ pub(super) fn is_running(app: &AppId) -> bool {
     let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
         return false;
     };
-    let snapshot = ProcessHandle(snapshot);
+    let snapshot = OwnedHandle(snapshot);
     let mut entry = PROCESSENTRY32W {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..PROCESSENTRY32W::default()
@@ -261,10 +250,9 @@ fn session_of(pid: u32) -> Option<u32> {
 }
 
 pub(in crate::workspace) fn process_matches(pid: u32, app: &AppId, buffer: &mut [u16]) -> bool {
-    let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
+    let Some(handle) = open_process(pid) else {
         return false;
     };
-    let handle = ProcessHandle(handle);
     let mut size = buffer.len() as u32;
     let output = PWSTR(buffer.as_mut_ptr());
 

@@ -2,19 +2,16 @@
 //! window, named as Windows names it, with the icon Nimble already reads
 //! for Leader Cuts.
 
-use windows::Win32::Foundation::{CloseHandle, HWND, STILL_ACTIVE};
+use windows::Win32::Foundation::{HWND, STILL_ACTIVE};
 use windows::Win32::Storage::EnhancedStorage::PKEY_FileDescription;
 use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize, IBindCtx,
 };
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
+    GetExitCodeProcess, PROCESS_NAME_WIN32, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Shell::{IShellItem2, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY};
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId,
-};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 use windows::core::{HSTRING, PWSTR};
 
 use super::FrontApp;
@@ -22,16 +19,16 @@ use crate::runtime::action::AppId;
 
 pub(in crate::bar) fn executable(pid: u32) -> Option<String> {
     unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let process = crate::win32_handle::open_process(pid)?;
         let mut buffer = [0u16; 1024];
         let mut length = buffer.len() as u32;
         let read = QueryFullProcessImageNameW(
-            process,
+            process.0,
             PROCESS_NAME_WIN32,
             PWSTR(buffer.as_mut_ptr()),
             &raw mut length,
         );
-        let _ = CloseHandle(process);
+        drop(process);
         read.ok()?;
         Some(String::from_utf16_lossy(&buffer[..length as usize]))
     }
@@ -83,9 +80,7 @@ fn read_name(location: &HSTRING, described: bool) -> Option<String> {
 }
 
 fn app_of(window: HWND, pid: u32) -> Option<AppId> {
-    let mut class = [0u16; 64];
-    let length = unsafe { GetClassNameW(window, &mut class) };
-    let class = String::from_utf16_lossy(&class[..usize::try_from(length).unwrap_or(0)]);
+    let class = crate::win32_window::class_name(window);
     if class == crate::tiling::win32::APP_FRAME {
         return crate::workspace::app_of_frame(window);
     }
@@ -97,13 +92,13 @@ pub(in crate::bar) fn is_running(pid: i32) -> bool {
         return false;
     };
     unsafe {
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+        let Some(process) = crate::win32_handle::open_process(pid) else {
             return false;
         };
         let mut code = 0;
         let alive =
-            GetExitCodeProcess(process, &raw mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
-        let _ = CloseHandle(process);
+            GetExitCodeProcess(process.0, &raw mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
+        drop(process);
         alive
     }
 }

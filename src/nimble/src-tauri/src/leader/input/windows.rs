@@ -14,9 +14,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
 };
-use windows::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-};
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
@@ -116,9 +114,9 @@ fn supports_capture(window: HWND) -> Option<bool> {
         if pid == std::process::id() {
             return Some(true);
         }
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let elevated = process_elevated(process);
-        let _ = CloseHandle(process);
+        let process = crate::win32_handle::open_process(pid)?;
+        let elevated = process_elevated(process.0);
+        drop(process);
         Some(!elevated? || process_elevated(GetCurrentProcess())?)
     }
 }
