@@ -15,6 +15,8 @@ import AwayDisplay, { type KeptPart } from "./AwayDisplay";
 import { themeText } from "./bar-page/words";
 import { DisplayBarCard, DisplayGapsCard, DisplayLayoutCard } from "./DisplayCards";
 import EventsPage from "./EventsPage";
+import MousePage from "./MousePage";
+import { moveKeyText } from "./moveKeys";
 import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
 import { bindDigit, chordsFor, freeDigits, refusedChords, switchDigit, unbindDigit, windowCells } from "./keyBindings";
 import KeysPage from "./KeysPage";
@@ -394,6 +396,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       summary: refused ? `${plural(refused, "key")} held by another app` : status.shortcutError ? "Keys are off" : keyCount ? `${keyCount} set` : "None set" },
     { page: "rules", icon: "exclude", title: "App rules", problem: blockedReleases > 0 || emptyRules > 0,
       summary: blockedReleases ? `${plural(blockedReleases, "window")} not released yet` : emptyRules ? `${plural(emptyRules, "rule matches", "rules match")} nothing` : ruleCount ? plural(ruleCount, "rule") : "No rules" },
+    { page: "mouse", icon: "follow", title: "Mouse and trackpad", problem: !!status.moveDragRefused,
+      summary: status.moveDragRefused ? "Move key held by the desktop" : `Move key: ${moveKeyText(tiling?.pointer, macos)}` },
     { page: "events", icon: "play", title: "Events", problem: failedHooks > 0, summary: failedHooks ? `${failedHooks} failed` : hookCount ? `${hookCount} set` : "None set" },
   ];
 
@@ -510,6 +514,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         editable={!snapshot.problem} busy={saving} onOverlay={(app) => void save({ kind: "overlay", app })}
         onRecover={() => void manage("recover")} onRetry={() => void manage("retryRelease")} onCode={() => void openTiling()} />;
       case "events": return <EventsPage {...setupProps} onOpen={openFromPage} />;
+      case "mouse": return <MousePage {...setupProps} />;
     }
   };
   const menu = (icons: boolean, fold?: ReactNode) => (

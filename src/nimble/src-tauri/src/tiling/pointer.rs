@@ -171,12 +171,16 @@ impl PointerConfig {
 
 impl super::TilingConfig {
     pub(crate) fn modifier_drag_keys(&self, platform: Platform, held: Modifiers) -> Modifiers {
-        if self.zone_key_held(platform, held) {
+        let Some(wanted) = self
+            .pointer
+            .move_key(platform)
+            .filter(|wanted| contains(held, *wanted))
+        else {
             return held;
-        }
-        match self.pointer.move_key(platform) {
-            Some(wanted) if contains(held, wanted) => without(held, wanted),
-            _ => held,
+        };
+        match self.zone_key(platform) {
+            Some(zone) if contains(wanted, zone) => zone,
+            _ => without(held, wanted),
         }
     }
 }
@@ -471,17 +475,33 @@ mod tests {
 
     #[test]
     fn a_move_key_that_holds_the_zone_key_drops_in_zones() {
+        use super::super::zones::{DesktopDragModifier, DragModifier};
+        let alt = keys(false, false, true, false);
+        let shift = keys(true, false, false, false);
         let mut config = TilingConfigFixture::config();
         config.pointer.desktop_move_drag_modifier = DesktopMoveDragModifier::Alt;
-        config.desktop_zone_drag_modifier = super::super::zones::DesktopDragModifier::Alt;
-        let alt = keys(false, false, true, false);
-        assert_eq!(config.modifier_drag_keys(Platform::Windows, alt), alt);
+        config.desktop_zone_drag_modifier = DesktopDragModifier::Alt;
         assert!(config.zone_key_held(
             Platform::Windows,
             config.modifier_drag_keys(Platform::Windows, alt)
         ));
-        config.desktop_zone_drag_modifier = super::super::zones::DesktopDragModifier::Control;
+        config.desktop_zone_drag_modifier = DesktopDragModifier::Control;
         assert_eq!(config.modifier_drag_keys(Platform::Windows, alt), NONE);
+        config.pointer.desktop_move_drag_modifier = DesktopMoveDragModifier::AltShift;
+        config.desktop_zone_drag_modifier = DesktopDragModifier::Shift;
+        let held = config.modifier_drag_keys(Platform::Linux, keys(true, false, true, false));
+        assert_eq!(held, shift);
+        assert!(config.zone_key_held(Platform::Linux, held));
+        config.pointer.move_drag_modifier = MoveDragModifier::CommandOption;
+        let held = config.modifier_drag_keys(Platform::Macos, keys(false, false, true, true));
+        assert_eq!(held, COMMAND);
+        assert!(config.zone_key_held(Platform::Macos, held));
+        config.pointer.move_drag_modifier = MoveDragModifier::ControlOption;
+        config.zone_drag_modifier = DragModifier::Control;
+        assert!(config.zone_key_held(
+            Platform::Macos,
+            config.modifier_drag_keys(Platform::Macos, CONTROL_OPTION)
+        ));
     }
 
     #[test]
