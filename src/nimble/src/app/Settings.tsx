@@ -511,7 +511,7 @@ function Configuration() {
       if (!current()) return;
       setFolder(snapshot.folder);
       setRevision(snapshot.revision);
-      setMessage(snapshot.benchError ?? snapshot.recoveredFrom);
+      setMessage(snapshot.upgradeError ?? snapshot.benchError ?? snapshot.recoveredFrom);
     }, (reason: unknown) => {
       if (current()) throw reason;
     });
@@ -584,7 +584,7 @@ function Configuration() {
         </div>
       </section>
       {dirty && <p className="msg warn">Save or discard your changes before editing or replacing the configuration files.</p>}
-      {message && <p className="msg bad" role="alert"><FileText text={message} /></p>}
+      {message && <p className="notice bad file-notice" role="alert"><Icon name="warn" /><span><FileText text={message} /></span></p>}
     </>
   );
 }

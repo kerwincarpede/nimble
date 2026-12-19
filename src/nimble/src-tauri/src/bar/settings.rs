@@ -1610,7 +1610,7 @@ mod tests {
     #[test]
     fn a_capsule_s_zone_loads_leniently_and_a_list_without_zones_saves_unchanged() {
         let folder = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(folder.path());
+        let store = ConfigStore::new(folder.path()).upgraded();
         settings::save(
             &store,
             "bar",
@@ -2245,7 +2245,7 @@ mod tests {
     #[test]
     fn the_bar_is_opt_in_and_uses_shared_settings() {
         let folder = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(folder.path());
+        let store = ConfigStore::new(folder.path()).upgraded();
         let load = || {
             settings::resolve(&store, "bar")
                 .and_then(|value| serde_json::from_value::<BarSettings>(value).ok())
@@ -2278,7 +2278,7 @@ mod tests {
     #[test]
     fn each_display_keeps_its_own_layout_and_widgets() {
         let folder = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(folder.path());
+        let store = ConfigStore::new(folder.path()).upgraded();
         let mut bar = BarSettings::default();
         bar.change(DisplayChange {
             id: "external".into(),
@@ -2418,7 +2418,7 @@ mod tests {
     #[test]
     fn a_bar_saved_before_layout_notices_shows_them_and_keeps_a_later_choice() {
         let folder = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(folder.path());
+        let store = ConfigStore::new(folder.path()).upgraded();
         let load = || -> BarSettings {
             serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap()
         };
@@ -2439,7 +2439,7 @@ mod tests {
     #[test]
     fn a_bar_shows_percentages_until_they_are_hidden_and_keeps_the_choice() {
         let folder = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(folder.path());
+        let store = ConfigStore::new(folder.path()).upgraded();
         let load = || -> BarSettings {
             serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap()
         };

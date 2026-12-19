@@ -12,6 +12,7 @@ pub mod watch;
 mod workspace_names;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use serde::Deserialize;
@@ -35,6 +36,88 @@ pub struct RuntimeState {
     inner: Mutex<ConfigStore>,
     watch: Mutex<Option<watch::ConfigWatch>>,
     known_displays: Mutex<known_displays::Noted>,
+    retry_pending: AtomicBool,
+}
+
+#[derive(Clone, Copy)]
+enum UpgradeStep {
+    Recover,
+    Seed,
+    Upgrade,
+}
+
+fn upgrade_reason(step: UpgradeStep, error: &config::ConfigError) -> String {
+    use config::ConfigError;
+    let cause = match (step, error) {
+        (UpgradeStep::Recover, error) => {
+            format!("An interrupted Workspace edit couldn't be finished or undone. {error}")
+        }
+        (UpgradeStep::Seed, error) => {
+            format!("The earlier built-in Workspaces couldn't be saved to tiling.toml. {error}")
+        }
+        (_, ConfigError::Invalid(problem) | ConfigError::NotUpgraded(problem)) => problem.clone(),
+        (_, ConfigError::Io(problem)) => format!(
+            "The configuration folder couldn't be written: {problem}. Check that it and its files aren't read-only."
+        ),
+        (_, ConfigError::Conflict { .. }) => {
+            "A configuration file changed while Nimble was upgrading it.".into()
+        }
+        (_, error) => error.to_string(),
+    };
+    format!(
+        "Nimble couldn't upgrade your configuration to the current format, so it saves nothing until it can. {cause} Nimble tries again when the files change, when you reload and when it starts."
+    )
+}
+
+fn upgrade_folder(store: &ConfigStore, workspace_data: &Path) -> Result<(), String> {
+    let step = |step, result: Result<(), config::ConfigError>| {
+        result.map_err(|error| upgrade_reason(step, &error))
+    };
+    step(
+        UpgradeStep::Recover,
+        store.recover_workspace_edit().map(drop),
+    )?;
+    if !store.uses_includes() {
+        step(
+            UpgradeStep::Seed,
+            crate::manager::editor::seed(store, workspace_data),
+        )?;
+    }
+    step(UpgradeStep::Upgrade, store.upgrade_configuration())?;
+    step(UpgradeStep::Upgrade, store.load().map(drop))
+}
+
+fn finish_upgrade(store: &ConfigStore, app_config: &Path, workspace_data: &Path) {
+    if let Err(error) = settings::absorb_computers(store, app_config, workspace_data) {
+        eprintln!("Nimble could not move computers.toml into settings.toml: {error}");
+    }
+    if let Err(error) = crate::manager::editor::stamp_workspace_ids(store, workspace_data) {
+        eprintln!("Nimble couldn't save Workspace IDs: {error}");
+    }
+}
+
+fn queue_retry<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<RuntimeState>();
+    if !state.claim_retry() {
+        return;
+    }
+    let retry = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("nimble-config-upgrade".into())
+        .spawn(move || {
+            retry.state::<RuntimeState>().release_retry();
+            retry_upgrade(&retry);
+        });
+    if spawned.is_err() {
+        state.release_retry();
+    }
+}
+
+pub fn retry_upgrade<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<RuntimeState>();
+    if let Some(Ok(revision)) = state.retry_upgrade() {
+        configuration_replaced(app, &revision);
+    }
 }
 
 pub fn touches_settings(file: Option<&str>) -> bool {
@@ -69,6 +152,9 @@ pub fn start_watch<R: Runtime>(app: &AppHandle<R>) {
     }
     let handle = app.clone();
     let started = watch::start(store, move |file, revision| {
+        if config::held_upgrade(&folder).is_some() {
+            queue_retry(&handle);
+        }
         if touches_settings(file) {
             reapply_settings(&handle);
         }
@@ -103,28 +189,41 @@ impl RuntimeState {
         let folder = config::read_location(&app_config, default);
         let _ = std::fs::remove_file(app_data.join(RETIRED_TRUST_FILE));
         let store = ConfigStore::new(folder).with_local(&workspace_data);
-        if let Err(error) = store.recover_workspace_edit().and_then(|_| {
-            if !store.uses_includes() {
-                crate::manager::editor::seed(&store, &workspace_data)?;
-            }
-            store.upgrade_configuration()
-        }) {
-            eprintln!("Nimble could not upgrade the configuration: {error}");
-        }
-        if let Err(error) = settings::absorb_computers(&store, &app_config, &workspace_data) {
-            eprintln!("Nimble could not move computers.toml into settings.toml: {error}");
-        }
-        if let Err(error) = crate::manager::editor::initialise(&store, &workspace_data) {
-            eprintln!("Nimble could not initialise Workspaces: {error}");
-        }
-        Self {
-            inner: Mutex::new(store),
+        let state = Self {
+            inner: Mutex::new(store.clone()),
             workspace_data,
             watch: Mutex::new(None),
             known_displays: Mutex::new(known_displays::Noted::default()),
+            retry_pending: AtomicBool::new(false),
             app_config,
             app_data,
+        };
+        if let Err(error) = state.upgrade(&store) {
+            eprintln!("{error}");
         }
+        state
+    }
+
+    fn upgrade(&self, store: &ConfigStore) -> Result<String, String> {
+        let upgraded = upgrade_folder(store, &self.workspace_data);
+        config::hold_upgrade(store.folder(), upgraded.clone().err());
+        upgraded?;
+        finish_upgrade(store, &self.app_config, &self.workspace_data);
+        store.current_revision().map_err(|e| e.to_string())
+    }
+
+    fn claim_retry(&self) -> bool {
+        !self.retry_pending.swap(true, Ordering::AcqRel)
+    }
+
+    fn release_retry(&self) {
+        self.retry_pending.store(false, Ordering::Release);
+    }
+
+    pub(crate) fn retry_upgrade(&self) -> Option<Result<String, String>> {
+        let current = self.lock();
+        config::held_upgrade(current.folder())?;
+        Some(self.upgrade(&current))
     }
 
     pub fn setting(&self, key: &str) -> Option<Value> {
@@ -153,6 +252,9 @@ impl RuntimeState {
 
     pub(crate) fn note_displays(&self, displays: &Value) {
         let store = self.store();
+        if store.check_upgraded().is_err() {
+            return;
+        }
         let mut noted = self
             .known_displays
             .lock()
@@ -202,16 +304,10 @@ impl RuntimeState {
             && (inner.uses_includes() || std::fs::symlink_metadata(inner.file("tiling")).is_ok());
         let moved = inner.relocate(to).map_err(|e| e.to_string())?;
         crate::manager::editor::relocated(&inner, &moved, &self.workspace_data, copied_tiling);
-        if let Err(error) = crate::manager::editor::seed(&moved, &self.workspace_data) {
-            eprintln!("Nimble could not save the earlier Workspaces: {error}");
-        }
-        moved.upgrade_configuration().map_err(|e| e.to_string())?;
+        upgrade_folder(&moved, &self.workspace_data)?;
         config::write_location(&self.app_config, to).map_err(|e| e.to_string())?;
-        if let Err(error) =
-            settings::absorb_computers(&moved, &self.app_config, &self.workspace_data)
-        {
-            eprintln!("Nimble could not move computers.toml into settings.toml: {error}");
-        }
+        config::hold_upgrade(moved.folder(), None);
+        finish_upgrade(&moved, &self.app_config, &self.workspace_data);
         *inner = moved;
         inner.load().map_err(|e| e.to_string())
     }
@@ -343,6 +439,8 @@ pub async fn handle<R: Runtime>(
         RuntimeRequest::Platform => to_value(Platform::current()),
         RuntimeRequest::BarSupport => to_value(blocking(crate::bar::window::report).await?),
         RuntimeRequest::Load => {
+            let handle = app.clone();
+            blocking(move || retry_upgrade(&handle)).await?;
             let store = state.store();
             to_value(
                 blocking(move || store.load())
@@ -488,7 +586,7 @@ pub async fn handle<R: Runtime>(
         }
         RuntimeRequest::OpenFile { file } => {
             let store = state.store();
-            let created = blocking(move || {
+            blocking(move || {
                 open_file(
                     &store,
                     &file,
@@ -498,9 +596,6 @@ pub async fn handle<R: Runtime>(
                 )
             })
             .await??;
-            if let Some(revision) = created {
-                announce_change(app, &revision);
-            }
             Ok(Value::Null)
         }
         RuntimeRequest::StartAtLogin => to_value(crate::background::start_at_login(app)?),
@@ -603,38 +698,19 @@ fn open_file(
     platform: Platform,
     launcher: &dyn Launcher,
     machine: &code_editor::Machine,
-) -> Result<Option<String>, String> {
+) -> Result<(), String> {
     if !config::FILES.iter().any(|(file, _)| *file == name) {
         return Err(format!("There is no {name} configuration file."));
     }
-    let path = if store.uses_includes() {
-        store.included_editor_path(name)
-    } else {
-        store.file(name)
-    };
     if store.uses_includes() {
-        code_editor::open_file(&path, platform, launcher, machine)?;
-        return Ok(None);
+        let path = store.included_editor_path(name);
+        return code_editor::open_file(&path, platform, launcher, machine);
     }
-    let created = if path.exists() {
-        None
-    } else {
-        let (text, based_on) = store.read_text(name).map_err(|e| e.to_string())?;
-        Some(
-            store
-                .save_text(name, &text, &based_on)
-                .map_err(|e| e.to_string())?
-                .map_err(|errors| {
-                    errors
-                        .into_iter()
-                        .map(|e| e.message)
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })?,
-        )
-    };
-    code_editor::open_file(&path, platform, launcher, machine)?;
-    Ok(created)
+    let path = store.file(name);
+    if !path.exists() {
+        store.check_upgraded().map_err(|e| e.to_string())?;
+    }
+    code_editor::open_file(&path, platform, launcher, machine)
 }
 
 pub(crate) fn reveal_folder(folder: &Path) -> Result<(), String> {
@@ -789,21 +865,19 @@ mod tests {
     }
 
     #[test]
-    fn opening_a_file_creates_it_and_hands_it_to_the_editor() {
+    fn opening_a_file_hands_the_upgraded_root_to_the_editor() {
         let dir = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(dir.path());
+        store.upgrade_configuration().unwrap();
         let launcher = Recorder(Mutex::new(Vec::new()));
-        assert!(
-            open_file(
-                &store,
-                "settings",
-                Platform::Macos,
-                &launcher,
-                &no_editors()
-            )
-            .unwrap()
-            .is_some()
-        );
+        open_file(
+            &store,
+            "settings",
+            Platform::Macos,
+            &launcher,
+            &no_editors(),
+        )
+        .unwrap();
         let path = store.file("settings");
         assert!(path.exists());
         assert_eq!(
@@ -814,6 +888,22 @@ mod tests {
             )]
         );
         assert!(open_file(&store, "nimble", Platform::Linux, &launcher, &no_editors()).is_err());
+    }
+
+    #[test]
+    fn a_held_upgrade_opens_an_existing_file_but_creates_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path());
+        std::fs::write(store.file("tiling"), "version = 1\n[hooks\n").unwrap();
+        config::hold_upgrade(store.folder(), Some("tiling.toml has a mistake.".into()));
+        let launcher = Recorder(Mutex::new(Vec::new()));
+        open_file(&store, "tiling", Platform::Linux, &launcher, &no_editors()).unwrap();
+        let error =
+            open_file(&store, "leaders", Platform::Linux, &launcher, &no_editors()).unwrap_err();
+        assert_eq!(error, "tiling.toml has a mistake.");
+        assert!(!store.file("leaders").exists());
+        assert_eq!(launcher.0.lock().unwrap().len(), 1);
+        config::hold_upgrade(store.folder(), None);
     }
 
     #[test]
@@ -874,6 +964,458 @@ mod tests {
                 .unwrap()
                 .contains("include =")
         );
+    }
+
+    struct Opened {
+        home: tempfile::TempDir,
+        folder: PathBuf,
+    }
+
+    impl Opened {
+        fn new(files: &[(&str, &str)]) -> Self {
+            let home = tempfile::tempdir().unwrap();
+            let folder = home.path().join("active");
+            std::fs::create_dir_all(&folder).unwrap();
+            for (name, text) in files {
+                std::fs::write(folder.join(config::file_name(name)), text).unwrap();
+            }
+            Self { home, folder }
+        }
+
+        fn local(&self) -> PathBuf {
+            self.home.path().join("local")
+        }
+
+        fn legacy(&self) -> ConfigStore {
+            ConfigStore::new(&self.folder).with_local(self.local())
+        }
+
+        fn open(&self) -> RuntimeState {
+            RuntimeState::open_in(
+                self.home.path().join("config"),
+                self.home.path().join("data"),
+                self.local(),
+                &self.folder,
+            )
+        }
+
+        fn write(&self, name: &str, text: &str) {
+            std::fs::write(self.folder.join(config::file_name(name)), text).unwrap();
+        }
+
+        fn bytes(&self) -> Vec<(PathBuf, Vec<u8>)> {
+            let mut files = std::fs::read_dir(&self.folder)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|entry| entry.path().is_file())
+                .map(|entry| (entry.path(), std::fs::read(entry.path()).unwrap()))
+                .collect::<Vec<_>>();
+            files.sort();
+            files
+        }
+    }
+
+    const SETTINGS: &str = "version = 1\n# Mine\ntextScale = 120\n";
+    const TILING: &str = "version = 1\ninner = 8\n[workspaces]\nnamed = [{ name = 'Code' }]\n";
+
+    fn displays() -> Value {
+        json!([{ "id": "DP-1", "name": "DELL U2720Q" }])
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_parsed_pauses_saving_and_a_fix_resumes_it() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        opened.legacy().load().unwrap();
+        opened.write("tiling", "version = 1\n[hooks\n");
+        let before = opened.bytes();
+        let state = opened.open();
+
+        let reason = config::held_upgrade(&opened.folder).unwrap();
+        assert!(reason.contains("saves nothing until it can"), "{reason}");
+        assert!(
+            reason.contains("tiling.toml has a mistake on line 2"),
+            "{reason}"
+        );
+        let snapshot = state.store().load().unwrap();
+        assert_eq!(snapshot.upgrade_error.as_deref(), Some(reason.as_str()));
+        assert!(snapshot.recovered_from.is_some());
+        assert_eq!(state.setting("textScale"), Some(json!(120)));
+        assert_eq!(
+            state.store().problem_with(&["desks"]).unwrap(),
+            Some(reason.clone())
+        );
+
+        assert_eq!(
+            state.set_setting("textScale", json!(130)),
+            Err(reason.clone())
+        );
+        state.note_displays(&displays());
+        assert_eq!(
+            state.adopt_displays(&[known_displays::KnownDisplay {
+                id: "DP-2".into(),
+                name: "Studio".into(),
+            }]),
+            Err(reason.clone())
+        );
+        let source = tempfile::tempdir().unwrap();
+        std::fs::write(source.path().join("tiling.toml"), "version = 1\n").unwrap();
+        let store = state.store();
+        let revision = store.current_revision().unwrap();
+        assert_eq!(
+            store.import_folder(source.path(), &revision),
+            Err(config::ConfigError::NotUpgraded(reason.clone()))
+        );
+        assert_eq!(
+            opened.bytes(),
+            before,
+            "nothing is written before the new root"
+        );
+
+        opened.write("tiling", TILING);
+        let revision = state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        assert!(state.store().uses_includes());
+        assert_eq!(state.store().load().unwrap().upgrade_error, None);
+        assert_eq!(state.store().problem_with(&["desks"]).unwrap(), None);
+        assert!(state.retry_upgrade().is_none());
+        let saved = state.set_setting("textScale", json!(130)).unwrap();
+        assert_ne!(saved, revision);
+        assert_eq!(state.setting("textScale"), Some(json!(130)));
+        let root = std::fs::read_to_string(opened.folder.join("settings.toml")).unwrap();
+        assert!(root.contains("# Mine"), "{root}");
+        assert!(root.contains("include"), "{root}");
+    }
+
+    #[test]
+    fn a_failed_retry_keeps_saving_paused_with_the_new_reason() {
+        let opened = Opened::new(&[("tiling", "version = 1\n[hooks\n")]);
+        let state = opened.open();
+        let first = config::held_upgrade(&opened.folder).unwrap();
+        opened.write("tiling", TILING);
+        opened.write("leaders", "version = 1\n[leaders\n");
+        assert!(state.retry_upgrade().unwrap().is_err());
+        let second = config::held_upgrade(&opened.folder).unwrap();
+        assert_ne!(first, second);
+        assert!(second.contains("leaders.toml"), "{second}");
+        assert!(state.set_setting("textScale", json!(130)).is_err());
+        assert!(!opened.folder.join("settings.toml").exists());
+    }
+
+    #[test]
+    fn computers_toml_and_workspace_ids_wait_for_the_upgrade() {
+        let opened = Opened::new(&[(
+            "tiling",
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code' }]\n[hooks\n",
+        )]);
+        let config_folder = opened.home.path().join("config");
+        std::fs::create_dir_all(&config_folder).unwrap();
+        std::fs::write(
+            config_folder.join("computer.json"),
+            r#"{"name": "Work laptop"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            opened.folder.join("computers.toml"),
+            "version = 1\n[\"Work laptop\"]\ntextScale = 140\n",
+        )
+        .unwrap();
+        let state = opened.open();
+        assert!(config::held_upgrade(&opened.folder).is_some());
+        assert_eq!(state.setting("textScale"), None);
+        assert!(!opened.folder.join("settings.toml").exists());
+        let tiling = std::fs::read_to_string(opened.folder.join("tiling.toml")).unwrap();
+        assert!(!tiling.contains("id ="), "{tiling}");
+
+        opened.write(
+            "tiling",
+            "version = 1\n[workspaces]\nnamed = [{ name = 'Code' }]\n",
+        );
+        state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(state.setting("textScale"), Some(json!(140)));
+        let tiling = std::fs::read_to_string(opened.folder.join("tiling.toml")).unwrap();
+        assert!(tiling.contains("id = \"code\""), "{tiling}");
+    }
+
+    #[test]
+    fn an_unfinished_workspace_edit_that_cannot_be_settled_pauses_saving() {
+        let after_tiling = TILING.replace("inner = 8", "inner = 6");
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", &after_tiling)]);
+        let local = opened.local();
+        std::fs::create_dir_all(&local).unwrap();
+        let edit = json!({
+            "folder": opened.folder,
+            "writes": [
+                { "name": "tiling", "before": TILING.as_bytes(), "after": after_tiling.as_bytes() },
+                {
+                    "name": "settings",
+                    "before": SETTINGS.as_bytes(),
+                    "after": SETTINGS.replace("120", "110").as_bytes(),
+                },
+            ],
+        });
+        std::fs::write(
+            local.join("workspace-edit.json"),
+            serde_json::to_vec(&edit).unwrap(),
+        )
+        .unwrap();
+        config::fail_durable_writes(Some((0, usize::MAX)));
+        let state = opened.open();
+        config::fail_durable_writes(None);
+        let reason = config::held_upgrade(&opened.folder).unwrap();
+        assert!(reason.contains("interrupted Workspace edit"), "{reason}");
+        assert_eq!(
+            state.store().check_upgraded(),
+            Err(config::ConfigError::NotUpgraded(reason))
+        );
+
+        state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        assert_eq!(state.setting("textScale"), Some(json!(110)));
+        let tiling = state.store().read_namespace("tiling").unwrap().unwrap();
+        assert_eq!(tiling["inner"], 6);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_written_pauses_saving_until_it_can() {
+        use std::os::unix::fs::PermissionsExt;
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let lock = |mode| {
+            std::fs::set_permissions(&opened.folder, std::fs::Permissions::from_mode(mode))
+                .unwrap();
+        };
+        lock(0o555);
+        if std::fs::File::create(opened.folder.join("probe")).is_ok() {
+            lock(0o755);
+            return;
+        }
+        let state = opened.open();
+        lock(0o755);
+        let reason = config::held_upgrade(&opened.folder).unwrap();
+        assert!(reason.contains("couldn't be written"), "{reason}");
+        assert_eq!(state.setting("textScale"), Some(json!(120)));
+        state.retry_upgrade().unwrap().unwrap();
+        assert!(state.store().uses_includes());
+    }
+
+    #[test]
+    fn a_retry_validates_a_root_written_before_the_failure() {
+        let opened = Opened::new(&[("tiling", TILING)]);
+        let state = opened.open();
+        assert!(state.store().uses_includes());
+        config::hold_upgrade(&opened.folder, Some("The last upgrade stopped.".into()));
+        assert!(state.set_setting("theme", json!("dark")).is_err());
+        state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        state.set_setting("theme", json!("dark")).unwrap();
+    }
+
+    #[test]
+    fn switching_from_a_paused_folder_to_an_upgraded_one_resumes_saving() {
+        let opened = Opened::new(&[("tiling", "version = 1\n[hooks\n")]);
+        let state = opened.open();
+        assert!(config::held_upgrade(&opened.folder).is_some());
+        let valid = opened.home.path().join("valid");
+        ConfigStore::new(&valid).upgrade_configuration().unwrap();
+        let moved = state.relocate(&valid).unwrap();
+        assert_eq!(moved.upgrade_error, None);
+        state.set_setting("theme", json!("dark")).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_upgraded_is_refused_and_the_current_one_kept() {
+        let opened = Opened::new(&[("settings", SETTINGS)]);
+        let state = opened.open();
+        let broken = opened.home.path().join("broken");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("leaders.toml"), "version = 1\n[leaders\n").unwrap();
+        let error = state.relocate(&broken).unwrap_err();
+        assert!(error.contains("leaders.toml"), "{error}");
+        assert_eq!(state.store().folder(), opened.folder);
+        assert_eq!(
+            config::read_location(&opened.home.path().join("config"), &opened.folder),
+            opened.folder
+        );
+        state.set_setting("theme", json!("dark")).unwrap();
+    }
+
+    fn files_containing(folder: &Path, text: &str) -> usize {
+        std::fs::read_dir(folder)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .map(|path| {
+                if path.is_dir() {
+                    files_containing(&path, text)
+                } else {
+                    usize::from(std::fs::read_to_string(&path).is_ok_and(|t| t.contains(text)))
+                }
+            })
+            .sum()
+    }
+
+    #[test]
+    fn both_bench_filenames_load_upgrade_save_and_move_keeping_values_and_comments() {
+        let settings = "version = 1\n# Look\ntheme = \"dark\"\n\n[bar.theme]\nid = \"ember\" # chosen theme\n\n[github]\nrepositories = [\"kerwincarpede/nimble\"] # watched\nintervalMinutes = 10\n";
+        let tiling = "version = 1\n\n# My Workspaces\n[[workspaces.named]]\nid = \"code\"\nname = \"Code\" # editor\n\n[[workspaces.named]]\nid = \"mail\"\nname = \"Mail\"\n";
+        let benches = "version = 1\n\n# Daily\n[[profiles]]\nid = \"daily\"\nname = \"Daily\" # morning\nlandingWorkspace = \"code\"\nitems = []\n";
+        for bench_file in [config::BENCHES, config::LEGACY_BENCHES] {
+            let opened = Opened::new(&[
+                ("settings", settings),
+                ("tiling", tiling),
+                (bench_file, benches),
+            ]);
+            let state = opened.open();
+            assert_eq!(config::held_upgrade(&opened.folder), None, "{bench_file}");
+            let store = state.store();
+            assert!(store.uses_includes());
+            let loaded = store.load().unwrap().document.namespaces;
+            assert_eq!(loaded["desks"]["named"][0]["id"], "code");
+            assert_eq!(loaded["desks"]["named"][1]["id"], "mail");
+            assert_eq!(loaded["workspace"]["profiles"][0]["id"], "daily");
+            assert_eq!(loaded["settings"]["theme"], "dark");
+            assert_eq!(loaded["settings"]["bar"]["theme"]["id"], "ember");
+            assert_eq!(
+                loaded["settings"]["github"],
+                json!({"repositories": ["kerwincarpede/nimble"], "intervalMinutes": 10})
+            );
+            let bench_path = opened.folder.join(config::file_name(bench_file));
+            assert_eq!(std::fs::read_to_string(&bench_path).unwrap(), benches);
+            assert_eq!(
+                std::fs::read_to_string(opened.folder.join("tiling.toml")).unwrap(),
+                tiling
+            );
+            let root = std::fs::read_to_string(opened.folder.join("settings.toml")).unwrap();
+            assert!(root.contains("# Look"), "{root}");
+            assert!(root.contains("# chosen theme"), "{root}");
+            assert!(root.contains(&config::file_name(bench_file)), "{root}");
+
+            state.set_setting("textScale", json!(120)).unwrap();
+            let saved = state.store().load().unwrap().document.namespaces;
+            assert_eq!(saved["settings"]["textScale"], 120);
+            assert_eq!(saved["settings"]["github"], loaded["settings"]["github"]);
+            assert_eq!(saved["settings"]["bar"], loaded["settings"]["bar"]);
+            assert_eq!(saved["workspace"], loaded["workspace"]);
+            assert_eq!(saved["desks"], loaded["desks"]);
+            assert_eq!(std::fs::read_to_string(&bench_path).unwrap(), benches);
+            let root = std::fs::read_to_string(opened.folder.join("settings.toml")).unwrap();
+            assert!(root.contains("# watched"), "{root}");
+
+            let elsewhere = opened.home.path().join("moved");
+            let moved = state.relocate(&elsewhere).unwrap();
+            assert_eq!(moved.document.namespaces, saved);
+            assert_eq!(moved.upgrade_error, None);
+            assert_eq!(files_containing(&elsewhere, "# My Workspaces"), 1);
+            assert_eq!(files_containing(&elsewhere, "# morning"), 1);
+            assert_eq!(files_containing(&elsewhere, "# chosen theme"), 1);
+            state.set_setting("textScale", json!(130)).unwrap();
+            assert_eq!(state.setting("textScale"), Some(json!(130)));
+        }
+    }
+
+    #[test]
+    fn a_failure_after_the_root_is_written_puts_it_back_and_a_retry_recovers() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let before = opened.bytes();
+        config::during_upgrade(config::UpgradeMoment::AfterWriting, || {
+            Err(config::ConfigError::Io("simulated read failure".into()))
+        });
+        let state = opened.open();
+        let reason = config::held_upgrade(&opened.folder).unwrap();
+        assert!(reason.contains("simulated read failure"), "{reason}");
+        assert_eq!(opened.bytes(), before, "the old root is back");
+        assert!(!state.store().uses_includes());
+        assert_eq!(state.setting("textScale"), Some(json!(120)));
+        assert!(state.set_setting("textScale", json!(130)).is_err());
+
+        state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        assert!(state.store().uses_includes());
+        state.set_setting("textScale", json!(130)).unwrap();
+    }
+
+    #[test]
+    fn a_file_changed_during_the_upgrade_pauses_saving_until_a_retry() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let settings = opened.folder.join("settings.toml");
+        let changed = SETTINGS.replace("120", "125");
+        let written = changed.clone();
+        config::during_upgrade(config::UpgradeMoment::BeforeWriting, move || {
+            std::fs::write(&settings, written).unwrap();
+            Ok(())
+        });
+        let state = opened.open();
+        let reason = config::held_upgrade(&opened.folder).unwrap();
+        assert!(
+            reason.contains("changed while Nimble was upgrading"),
+            "{reason}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(opened.folder.join("settings.toml")).unwrap(),
+            changed
+        );
+        assert!(state.set_setting("theme", json!("dark")).is_err());
+
+        state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        assert_eq!(state.setting("textScale"), Some(json!(125)));
+        state.set_setting("theme", json!("dark")).unwrap();
+    }
+
+    #[test]
+    fn an_upgrade_that_would_change_settings_pauses_saving_until_a_retry() {
+        let opened = Opened::new(&[("settings", SETTINGS), ("tiling", TILING)]);
+        let tiling = opened.folder.join("tiling.toml");
+        config::during_upgrade(config::UpgradeMoment::BeforeReading, move || {
+            std::fs::write(&tiling, TILING.replace("inner = 8", "inner = 9")).unwrap();
+            Ok(())
+        });
+        let state = opened.open();
+        let reason = config::held_upgrade(&opened.folder).unwrap();
+        assert!(
+            reason.contains("would change the section [tiling]"),
+            "{reason}"
+        );
+        let root = std::fs::read_to_string(opened.folder.join("settings.toml")).unwrap();
+        assert_eq!(root, SETTINGS);
+        assert!(state.set_setting("theme", json!("dark")).is_err());
+
+        state.retry_upgrade().unwrap().unwrap();
+        assert_eq!(config::held_upgrade(&opened.folder), None);
+        let tiling = state.store().read_namespace("tiling").unwrap().unwrap();
+        assert_eq!(tiling["inner"], 9);
+        state.set_setting("theme", json!("dark")).unwrap();
+    }
+
+    #[test]
+    fn a_burst_of_file_changes_queues_one_retry() {
+        let opened = Opened::new(&[("tiling", "version = 1\n[hooks\n")]);
+        let state = opened.open();
+        assert!(state.claim_retry());
+        assert!(!state.claim_retry());
+        assert!(!state.claim_retry());
+        state.release_retry();
+        assert!(state.claim_retry());
+    }
+
+    #[test]
+    fn each_cause_explains_itself_and_how_nimble_tries_again() {
+        use config::ConfigError;
+        let changed = upgrade_reason(
+            UpgradeStep::Upgrade,
+            &ConfigError::Conflict {
+                on_disk: "r".into(),
+            },
+        );
+        assert!(
+            changed.contains("changed while Nimble was upgrading"),
+            "{changed}"
+        );
+        assert!(changed.contains("tries again"), "{changed}");
+        let unwritable = upgrade_reason(UpgradeStep::Upgrade, &ConfigError::Io("denied".into()));
+        assert!(unwritable.contains("read-only"), "{unwritable}");
+        let seeded = upgrade_reason(UpgradeStep::Seed, &ConfigError::Io("denied".into()));
+        assert!(seeded.contains("earlier built-in Workspaces"), "{seeded}");
     }
 
     #[test]

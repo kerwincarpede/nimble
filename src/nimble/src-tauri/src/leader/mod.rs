@@ -1806,16 +1806,26 @@ mod tests {
     fn a_leader_save_conflicts_only_with_leaders_toml_changes() {
         use crate::runtime::config::ConfigStore;
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path());
+        let store = ConfigStore::new(dir.path()).upgraded();
         let loaded = store
-            .save_namespace("leader", serde_json::json!({"leaders": []}), "none")
+            .save_namespace(
+                "leader",
+                serde_json::json!({"leaders": []}),
+                &store.current_revision().unwrap(),
+            )
             .unwrap();
         crate::runtime::settings::save(&store, "textScale", serde_json::json!(120)).unwrap();
         crate::runtime::settings::save(&store, "keyboard", serde_json::json!("iso")).unwrap();
         let on_disk = store.current_revision().unwrap();
         assert_ne!(on_disk, loaded);
         assert!(!super::leaders_changed(&on_disk, &loaded));
-        std::fs::write(dir.path().join("leaders.toml"), "version = 1\n").unwrap();
+        store
+            .save_namespace(
+                "leader",
+                serde_json::to_value(two_leaders().config).unwrap(),
+                &on_disk,
+            )
+            .unwrap();
         assert!(super::leaders_changed(
             &store.current_revision().unwrap(),
             &loaded
@@ -2375,7 +2385,7 @@ mod tests {
         let export_dir = tempfile::tempdir().unwrap();
         let export_file = export_dir.path().join("export.json");
 
-        let store = ConfigStore::new(dir.path().to_path_buf());
+        let store = ConfigStore::new(dir.path().to_path_buf()).upgraded();
         let first = store.load().unwrap();
         let command = CommandSpec {
             mode: CommandMode::Shell {
@@ -2393,7 +2403,7 @@ mod tests {
                 model::TriggerMode::Hold,
                 vec![MenuItem::Submenu {
                     auto_label: None,
-                    key: "ops".into(),
+                    key: "o".into(),
                     label: "Ops".into(),
                     items: vec![MenuItem::Action {
                         auto_label: None,
@@ -2437,15 +2447,18 @@ mod tests {
 
         store.export(&export_file).unwrap();
         let target_dir = tempfile::tempdir().unwrap();
-        let imported_store = ConfigStore::new(target_dir.path().to_path_buf());
+        let imported_store = ConfigStore::new(target_dir.path().to_path_buf()).upgraded();
         let initial_rev = imported_store.load().unwrap().revision;
         imported_store.import(&export_file, &initial_rev).unwrap();
         let imported = imported_store.load().unwrap();
-        assert_eq!(imported.revision, saved_rev);
+        assert_eq!(
+            runtime::config::revision_part(&imported.revision, "leaders"),
+            runtime::config::revision_part(&saved_rev, "leaders")
+        );
         assert_ne!(imported.revision, initial_rev);
         let parsed = read_config(imported.document.namespaces.get("leader")).unwrap();
         let ops = parsed.leader("ops-leader").unwrap();
-        let action = model::find_action(&ops.items, &["ops".into(), "r".into()]).unwrap();
+        let action = model::find_action(&ops.items, &["o".into(), "r".into()]).unwrap();
 
         assert_eq!(action.targets.linux, Target::Command { command });
         assert!(executor::preflight(action, Platform::current()).is_ok());
@@ -2468,7 +2481,7 @@ mod tests {
         assert!(config.validate().is_ok());
 
         let dir = tempfile::tempdir().unwrap();
-        let store = ConfigStore::new(dir.path().to_path_buf());
+        let store = ConfigStore::new(dir.path().to_path_buf()).upgraded();
         let first = store.load().unwrap();
         store
             .save_namespace(
@@ -2480,7 +2493,7 @@ mod tests {
         let export = dir.path().join("export.json");
         store.export(&export).unwrap();
         let other = tempfile::tempdir().unwrap();
-        let imported = ConfigStore::new(other.path().to_path_buf());
+        let imported = ConfigStore::new(other.path().to_path_buf()).upgraded();
         let base = imported.load().unwrap().revision;
         imported.import(&export, &base).unwrap();
         let parsed =

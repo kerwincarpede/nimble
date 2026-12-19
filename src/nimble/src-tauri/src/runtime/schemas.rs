@@ -293,7 +293,7 @@ fn point_at(folder: &Path, schemas: &Path) {
 
 pub fn write_schemas(folder: &Path, schemas: &Path) -> Result<(), ConfigError> {
     std::fs::create_dir_all(schemas).map_err(|e| ConfigError::Io(e.to_string()))?;
-    if !config::ConfigStore::new(folder).uses_includes() {
+    if config::held_upgrade(folder).is_none() && !config::ConfigStore::new(folder).uses_includes() {
         point_at(folder, schemas);
     }
     for name in FILES.iter().map(|(name, _)| *name).chain(["configuration"]) {

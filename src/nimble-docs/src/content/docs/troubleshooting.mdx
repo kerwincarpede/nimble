@@ -128,6 +128,7 @@ Each message names the file and, where it can, the line.
 
 | What Nimble says | What to do |
 | --- | --- |
+| **Nimble couldn't upgrade your configuration to the current format, so it saves nothing until it can.** | Your settings still show, but nothing is saved or imported until the upgrade works. Fix what the rest of the message names: a file with a mistake, a read-only folder or file, an interrupted Workspace edit, a file another program was writing, or sections the upgrade would change. Nimble tries again when the files change, when you choose **Reload** and when it starts. See [When an older configuration can't be upgraded](/nimble/config-files/#when-an-older-configuration-cant-be-upgraded). |
 | **The configuration changed outside Nimble. Reload it before saving.** | Choose **Reload**. Your unsaved change in the app is lost, and the one in the file is kept. |
 | **The configuration is not valid** | Open the file and fix the line it names. Nimble keeps using the last version that worked, and [saves nothing from the app](/nimble/config-files/#edit-or-back-up-your-setup) until you fix it. |
 | **… is also defined in …** | Two files set the same value. Keep it in one of them. |

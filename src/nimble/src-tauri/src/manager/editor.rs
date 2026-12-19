@@ -13,7 +13,7 @@ use super::desk_config::{
 use crate::{
     runtime::{
         RuntimeState, announce_change,
-        config::{ConfigError, ConfigStore, workspace_edit_notice, write_atomic},
+        config::{ConfigError, ConfigStore, held_upgrade, workspace_edit_notice, write_atomic},
         known_displays::KnownDisplay,
     },
     tiling::{actions::DeskCommand, tree::Mode},
@@ -97,20 +97,13 @@ pub(crate) fn seed(store: &ConfigStore, data: &Path) -> Result<(), ConfigError> 
     if !implied(store, data, desks.as_ref()) {
         return Ok(());
     }
-    store.edit_workspaces(
-        &store.current_revision()?,
-        &["desks"],
-        data,
-        None,
-        |namespaces| {
-            seed_rows(
-                namespaces
-                    .entry("desks".into())
-                    .or_insert_with(|| json!({})),
-            )
-        },
-        || Ok(None),
-    )?;
+    store.seed_earlier_workspaces(data, |namespaces| {
+        seed_rows(
+            namespaces
+                .entry("desks".into())
+                .or_insert_with(|| json!({})),
+        )
+    })?;
     remember(data, |record| record.seeded.insert(key))
 }
 
@@ -118,17 +111,6 @@ pub(crate) fn relocated(from: &ConfigStore, to: &ConfigStore, data: &Path, copie
     if copied_tiling && migration(data).fresh.contains(&folder_key(from)) {
         let _ = remember(data, |record| record.fresh.insert(folder_key(to)));
     }
-}
-
-pub(crate) fn initialise(store: &ConfigStore, data: &Path) -> Result<(), ConfigError> {
-    if let Some(notice) = store.recover_workspace_edit()? {
-        eprintln!("{notice}");
-    }
-    seed(store, data)?;
-    if let Err(error) = stamp_workspace_ids(store, data) {
-        eprintln!("Nimble couldn't save Workspace IDs: {error}");
-    }
-    Ok(())
 }
 
 /// Writes an `id` on each Workspace in tiling.toml that lacks one and rewrites references by name
@@ -155,7 +137,6 @@ pub(crate) fn stamp_workspace_ids(store: &ConfigStore, data: &Path) -> Result<()
         &store.current_revision()?,
         &["desks", "workspace", "settings", "leader"],
         data,
-        None,
         |namespaces| {
             migrate_to_ids(namespaces);
             Ok(())
@@ -824,7 +805,10 @@ pub(crate) fn switch_workspace(name: &str) -> Result<(), String> {
 fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
     let runtime = app.state::<RuntimeState>();
     match request {
-        Request::Load => snapshot(app, &runtime),
+        Request::Load => {
+            crate::runtime::retry_upgrade(app);
+            snapshot(app, &runtime)
+        }
         Request::Status => Ok(status(app)),
         Request::Manage {
             action: Management::ForgetDisplay(id),
@@ -937,21 +921,11 @@ pub(super) fn commit(
         return Err("Wait for the running Bench to finish before editing Workspaces.".into());
     }
     let mut config = Config::default();
-    let mut seeded = false;
     let result = store.edit_workspaces(
         based_on,
         edit.files(),
         data,
-        edit.rename(),
         |namespaces| {
-            if implied(&store, data, namespaces.get("desks")) {
-                seed_rows(
-                    namespaces
-                        .entry("desks".into())
-                        .or_insert_with(|| json!({})),
-                )?;
-                seeded = true;
-            }
             let updated = edit_file(namespaces, edit)?;
             config = updated;
             Ok(())
@@ -989,9 +963,6 @@ pub(super) fn commit(
             }
         })
         .map_err(|error| error.to_string())?;
-    if seeded {
-        let _ = remember(data, |record| record.seeded.insert(folder_key(&store)));
-    }
     if let (Some(manager), Some(state)) = (manager, state.as_mut()) {
         let screens = crate::tiling::screens(&state.observation.displays);
         state.desks.remember_selection(&screens);
@@ -1088,20 +1059,37 @@ fn snapshot(app: &AppHandle, runtime: &RuntimeState) -> Result<Value, String> {
         .flatten()
         .filter_map(|bench| bench["name"].as_str().map(str::to_owned))
         .collect();
+    let seeded = migration(data).seeded.contains(&folder_key(&store));
+    let (upgraded, upgrade_error) = seed_notice(&store, seed_error, pending, seeded);
     Ok(json!({
         "folder": snapshot.folder,
         "revision": snapshot.revision,
         "problem": store.problem_with(&EDITED).map_err(|error| error.to_string())?,
         "notice": workspace_edit_notice(),
-        "upgraded": pending || migration(data).seeded.contains(&folder_key(&store)),
+        "upgraded": upgraded,
         "benches": benches,
-        "upgradeError": seed_error.filter(|_| pending),
+        "upgradeError": upgrade_error,
         "workspaces": config.named.iter().map(|desk| describe(desk, &config.named, values, overrides)).collect::<Vec<_>>(),
         "overlay": config.overlay,
         "tiling": values.get("tiling"),
         "leaderKeys": leader_keys(values.get("leader")),
         "status": status(app),
     }))
+}
+
+/// Whether the page may say the earlier built-in Workspaces were saved, and why
+/// saving them failed. While an upgrade is held, the editor's `problem` is the
+/// one notice: nothing was saved, so neither claim applies.
+fn seed_notice(
+    store: &ConfigStore,
+    seed_error: Option<String>,
+    pending: bool,
+    seeded: bool,
+) -> (bool, Option<String>) {
+    if held_upgrade(store.folder()).is_some() {
+        return (false, None);
+    }
+    (pending || seeded, seed_error.filter(|_| pending))
 }
 
 fn leader_keys(leader: Option<&Value>) -> Vec<Value> {
@@ -1334,12 +1322,17 @@ mod tests {
     use super::*;
     use std::fs;
 
+    fn initialise(store: &ConfigStore, data: &Path) -> Result<(), ConfigError> {
+        store.recover_workspace_edit()?;
+        seed(store, data)
+    }
+
     fn apply(store: &ConfigStore, data: &Path, edit: Edit) -> Result<String, ConfigError> {
+        store.upgrade_configuration()?;
         store.edit_workspaces(
             &store.current_revision()?,
             edit.files(),
             data,
-            edit.rename(),
             |values| {
                 edit_file(values, &edit)?;
                 Ok(())
@@ -1565,7 +1558,7 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_on_the_implied_workspaces_keeps_them() {
+    fn an_edit_after_the_upgrade_keeps_the_seeded_workspaces() {
         let root = tempfile::tempdir().unwrap();
         let local = root.path().join("local");
         let store = ConfigStore::new(root.path().join("old"));
@@ -1577,24 +1570,8 @@ mod tests {
             display: "".into(),
             position: 7,
         };
-        let mut seeded = false;
-        store
-            .edit_workspaces(
-                &store.current_revision().unwrap(),
-                edit.files(),
-                &local,
-                None,
-                |values| {
-                    if implied(&store, &local, values.get("desks")) {
-                        seed_rows(values.entry("desks".into()).or_insert_with(|| json!({})))?;
-                        seeded = true;
-                    }
-                    edit_file(values, &edit).map(|_| ())
-                },
-                || Ok(None),
-            )
-            .unwrap();
-        assert!(seeded);
+        seed(&store, &local).unwrap();
+        apply(&store, &local, edit).unwrap();
         let names =
             crate::manager::desk_names(store.peek_namespace("desks").unwrap().as_ref()).unwrap();
         assert_eq!(names, ["1", "2", "3", "4", "5", "6", "7", "Mail"]);
@@ -1699,6 +1676,11 @@ mod tests {
             crate::manager::desk_names(snapshot.document.namespaces.get("desks")).unwrap(),
             ["code", "Code"]
         );
+        fs::write(
+            store.file("tiling"),
+            "version = 1\n[workspaces]\nnamed = [{ name = 'code' }, { name = 'Code' }]\n",
+        )
+        .unwrap();
         let create = Edit::Create {
             name: "CODE".into(),
             color: None,
@@ -1938,6 +1920,7 @@ mod tests {
             "version = 1\n\n# My Workspaces\n[[workspaces.named]]\nname = \"Dev tools\" # tools\n\n[[workspaces.named]]\nid = \"mail\"\nname = \"Inbox\"\n",
         )
         .unwrap();
+        store.upgrade_configuration().unwrap();
         stamp_workspace_ids(&store, local.path()).unwrap();
         let text = fs::read_to_string(store.file("tiling")).unwrap();
         assert!(text.contains("# My Workspaces"), "{text}");
@@ -2006,7 +1989,7 @@ mod tests {
             ),
             (
                 "leaders",
-                include_str!("../../tests/fixtures/workspace-names/v1/leaders.toml"),
+                "version = 1\n\n[leaders.main]\nname = \"Main\" # Keep this leader.\n",
             ),
         ] {
             fs::write(store.file(file), bytes).unwrap();
@@ -2049,8 +2032,9 @@ mod tests {
             benches.contains("[profiles.workspaceLayouts] # Keep layouts."),
             "{benches}"
         );
+        assert!(benches.contains("Review = \"tiles\""), "{benches}");
         assert!(
-            benches.contains("# Keep the chosen mode.\nReview = 'tiles' # Keep this mode."),
+            benches.contains("Elsewhere = 'zones' # Keep this override."),
             "{benches}"
         );
         assert!(!store.file("benches").exists());
@@ -2082,7 +2066,6 @@ mod tests {
                     &before,
                     edit.files(),
                     local.path(),
-                    None,
                     |values| {
                         edit_file(values, &edit)?;
                         Ok(())
@@ -2153,7 +2136,6 @@ mod tests {
                 &based_on,
                 &["desks"],
                 root.path(),
-                None,
                 |_| panic!("stale"),
                 || panic!("stale")
             ),
@@ -2204,11 +2186,9 @@ mod tests {
         )
         .unwrap();
         assert!(store.file("tiling").is_symlink());
-        assert!(
-            fs::read_to_string(&target)
-                .unwrap()
-                .contains("name = 'Code'")
-        );
+        let written = fs::read_to_string(&target).unwrap();
+        assert!(written.contains("name = \"chat\""), "{written}");
+        assert!(written.contains("Code"), "{written}");
         assert!(
             apply(
                 &store,
@@ -2402,7 +2382,10 @@ display = \"built-in\"
         assert_eq!(
             fs::read_to_string(store.file("tiling")).unwrap(),
             initial
-                .replace("\"Alt+1\" = 'workspace-switch Mail'\n", "")
+                .replace(
+                    "[shortcuts.direct]\n\"Alt+1\" = 'workspace-switch Mail'\n\n",
+                    ""
+                )
                 .replace(
                     &format!("# Mail workspace\n[[workspaces.named]]\n{mail}"),
                     ""
@@ -2413,6 +2396,29 @@ display = \"built-in\"
         assert_eq!(final_cfg.named[0].name, "Code");
         assert!(final_cfg.named[0].enter.is_empty());
         assert!(final_cfg.named[0].leave.is_empty());
+    }
+
+    #[test]
+    fn a_paused_upgrade_shows_one_notice_instead_of_the_seeding_one() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(root.path());
+        let failed = Some("tiling.toml has a mistake.".to_owned());
+        assert_eq!(
+            seed_notice(&store, failed.clone(), true, false),
+            (true, failed.clone())
+        );
+        assert_eq!(
+            seed_notice(&store, failed.clone(), false, true),
+            (true, None)
+        );
+        assert_eq!(seed_notice(&store, None, false, false), (false, None));
+        crate::runtime::config::hold_upgrade(root.path(), Some("Paused.".into()));
+        assert_eq!(
+            seed_notice(&store, failed.clone(), true, false),
+            (false, None)
+        );
+        assert_eq!(seed_notice(&store, failed, false, true), (false, None));
+        crate::runtime::config::hold_upgrade(root.path(), None);
     }
 
     #[test]

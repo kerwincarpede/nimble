@@ -581,6 +581,17 @@ describe("Settings", () => {
       await waitFor(() => expect(requests(calls, "revealFolder")).toHaveLength(1));
     });
 
+    it("says why saving is paused when the configuration can't be upgraded", async () => {
+      const reason = "Nimble couldn't upgrade your configuration to the current format, so it saves nothing until it can. tiling.toml has a mistake on line 2, column 1: expected a table.";
+      backend({ load: () => ({ ...SNAPSHOT, upgradeError: reason, recoveredFrom: "tiling.toml has a mistake." }) });
+      settings({ section: "configuration" });
+      expect(await screen.findByRole("alert")).toHaveTextContent("so it saves nothing until it can");
+      expect(screen.getByRole("alert")).toHaveTextContent("tiling.toml has a mistake on line 2");
+      const text = screen.getByText((_, element) => element?.tagName === "SPAN" && element.textContent === reason);
+      expect(text.parentElement).toBe(screen.getByRole("alert"));
+      expect(within(text).getByText("tiling.toml", { selector: "code" })).toBeInTheDocument();
+    });
+
     it("changes the folder and says so", async () => {
       const user = userEvent.setup();
       const calls = backend({ chooseFolder: () => ({ ...SNAPSHOT, folder: "/home/me/Sync/nimble", revision: "r2" }) });
