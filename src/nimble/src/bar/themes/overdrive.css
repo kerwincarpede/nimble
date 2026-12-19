@@ -239,18 +239,21 @@
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-preset-end > .bar-error-cap { order: -1; }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-error-cap::before { content: none !important; }
 
-.workspace-bar.bar-preset[data-skin="overdrive"][data-notch] .bar-preset-surface::before,
-.workspace-bar.bar-preset[data-skin="overdrive"][data-notch] .bar-preset-surface::after {
+/* At the top of a notched display the band turns black round the camera
+   between two slanted rules, so the notch takes the wedge's slant. */
+.workspace-bar.bar-preset[data-skin="overdrive"][data-notch] .bar-preset-surface::before {
   position: absolute;
   top: 0;
   left: calc(50% + var(--bar-camera-offset) - var(--bar-camera-width) / 2 - 9px);
-  width: 2px;
+  box-sizing: border-box;
+  width: calc(var(--bar-camera-width) + 18px);
   height: 100%;
-  background: var(--od-line);
+  border-inline: 2px solid var(--od-line);
+  background: #000;
   transform: skewX(var(--od-slant));
   content: "";
+  pointer-events: none;
 }
-.workspace-bar.bar-preset[data-skin="overdrive"][data-notch] .bar-preset-surface::after { left: calc(50% + var(--bar-camera-offset) + var(--bar-camera-width) / 2 + 7px); }
 .workspace-bar.bar-preset[data-skin="overdrive"][data-notch] { --camera-clear: calc(var(--bar-camera-width) / 2 + 14px); }
 .workspace-bar.bar-preset[data-skin="overdrive"][data-notch] .bar-preset-surface > .bar-preset-start { width: calc(50% + var(--bar-camera-offset) - var(--camera-clear)); }
 

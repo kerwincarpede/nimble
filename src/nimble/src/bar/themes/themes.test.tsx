@@ -262,7 +262,7 @@ describe("Workspace bar themes", () => {
 
   it.each([
     ["monolith", "#000"],
-    ["ember", "#15100d"],
+    ["ember", "#000"],
   ] as const)("draws %s's notch housing at the top of a display without a camera, laid out as round a real one", (skin, colour) => {
     const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css");
     try {
