@@ -33,6 +33,10 @@ const ESCAPE: i64 = 53;
 /// travels, in points, for one step.
 const POINTS_PER_STEP: f64 = 60.0;
 
+/// `kCGScrollWheelEventMomentumPhase`: non-zero while a trackpad swipe
+/// coasts on after the fingers lift.
+const MOMENTUM_PHASE: u32 = 123;
+
 enum Event {
     Press(Gesture, (i32, i32), Box<TilingConfig>),
     Motion((i32, i32), Modifiers),
@@ -119,8 +123,13 @@ fn wheel(bindings: &RefCell<Bindings>, event: &core_graphics::event::CGEvent) ->
         )
     };
     let runner = Live(Platform::Macos);
-    let now = Instant::now();
     let mut bindings = bindings.borrow_mut();
+    if event.get_integer_value_field(MOMENTUM_PHASE) != 0 {
+        let up_down = bindings.momentum(&runner, held, true, vertical);
+        let sideways = bindings.momentum(&runner, held, false, horizontal);
+        return up_down || sideways;
+    }
+    let now = Instant::now();
     let up_down = bindings.wheel(&runner, held, true, vertical, smooth, now);
     let sideways = bindings.wheel(&runner, held, false, horizontal, smooth, now);
     up_down || sideways

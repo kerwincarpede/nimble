@@ -76,7 +76,7 @@ export function wheelSteps(travel: WheelTravel, event: { deltaX: number; deltaY:
   return steps;
 }
 
-/** The Workspace a number of steps from the one showing on this display, stopping at the ends. */
+/** The Workspace a number of steps from the current one among a display's own slots, stopping at the ends. */
 export function steppedWorkspace(slots: WorkspaceSlot[], steps: number): string | null {
   if (steps === 0 || slots.length === 0) return null;
   const from = slots.findIndex((slot) => slot.current);

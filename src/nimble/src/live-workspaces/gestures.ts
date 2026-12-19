@@ -1,5 +1,5 @@
 import type { Platform } from "../runtime/types";
-import { WINDOW_COMMANDS, WINDOW_NAMES, describe } from "./keyBindings";
+import { WINDOW_COMMANDS, WINDOW_NAMES, chordId, describe } from "./keyBindings";
 import type { ShortcutValue, TilingSettings } from "./tiling";
 
 /** The value that turns a binding Nimble sets up for you off. */
@@ -19,9 +19,10 @@ export interface GestureBinding {
 /** The wheel and button bindings in effect, yours first, then the ones Nimble sets up you left alone. */
 export function gestureBindings(settings: TilingSettings | null, platform: Platform): GestureBinding[] {
   const own = settings?.gestures ?? {};
-  const taken = new Set(Object.keys(own).map((chord) => chord.toLowerCase()));
+  // `Ctrl+Option+WheelDown` takes the place of `Control+Alt+WheelDown`.
+  const taken = new Set(Object.keys(own).map(chordId));
   const defaults = Object.entries(gestureDefaults(platform))
-    .filter(([chord]) => !taken.has(chord.toLowerCase()))
+    .filter(([chord]) => !taken.has(chordId(chord)))
     .map(([chord, value]) => ({ chord, value: value as ShortcutValue, own: false }));
   return [...Object.entries(own).map(([chord, value]) => ({ chord, value, own: true })), ...defaults];
 }

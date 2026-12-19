@@ -62,6 +62,16 @@ impl Trigger {
     }
 }
 
+/// The bindings as the pointer source reads them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lookup {
+    /// Nimble isn't arranging windows: nothing is bound.
+    Off,
+    /// The manager is busy; the last bindings still hold.
+    Busy,
+    Bound(Gestures),
+}
+
 /// A held key with a wheel direction or a button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Chord {
@@ -190,12 +200,28 @@ impl Gestures {
     }
 }
 
+/// Whether a command key could run this, as `manager::shortcuts` reads it.
+fn known(text: &str) -> bool {
+    use super::actions::{Action, DeskCommand};
+    text == "pause"
+        || Action::parse(text).is_some()
+        || DeskCommand::parse(text).is_some()
+        || text
+            .strip_suffix(" --stay")
+            .and_then(|text| Action::parse(text.trim_end()))
+            .is_some_and(|action| action.repeats())
+}
+
 fn run_of(value: &ShortcutValue) -> Result<Option<Run>, String> {
     match value {
         ShortcutValue::Command(text) if text.trim() == OFF => Ok(None),
         ShortcutValue::Command(text) if text.trim().is_empty() => {
             Err("needs a command to run".into())
         }
+        ShortcutValue::Command(text) if !known(text.trim()) => Err(format!(
+            "runs {}, which isn't a Nimble command",
+            text.trim()
+        )),
         ShortcutValue::Command(text) => Ok(Some(Run::Command(text.trim().into()))),
         ShortcutValue::Run(RunCommand { run }) if run.trim().is_empty() => {
             Err("needs a command to run".into())
@@ -376,6 +402,7 @@ mod tests {
     #[test]
     fn a_binding_nimble_cannot_read_is_named_and_the_rest_still_work() {
         let config = table(&[
+            ("Alt+Button4", "fly-away".into()),
             ("WheelDown", "next".into()),
             ("Alt+Wheel", "next".into()),
             ("Alt+WheelUp+WheelDown", "next".into()),
@@ -383,8 +410,13 @@ mod tests {
             ("Alt+WheelUp", "previous".into()),
         ]);
         let problems = problems(&config);
-        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert_eq!(problems.len(), 5, "{problems:?}");
         assert!(problems.iter().any(|p| p.contains("needs a modifier")));
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("fly-away, which isn't a Nimble command"))
+        );
         let gestures = Gestures::new(&config, Platform::Windows);
         assert_eq!(gestures.chords().count(), 1);
         assert!(gestures.command(ALT, Trigger::WheelUp).is_some());

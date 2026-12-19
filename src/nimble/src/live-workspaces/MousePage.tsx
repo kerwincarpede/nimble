@@ -48,7 +48,7 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
         {value !== "off" && <p className="ws-muted">A tiled window swaps, inserts or drops in a zone, as from its title bar. Hold the zone key too to drop it in a zone, or press Esc to put it back.</p>}
         {refused && !unsupported && <p className="ws-warn" role="status">Another app holds {moveKeyText(pointer, macos)}-drag on this desktop, so it moves windows the desktop's way. Choose another key or free it in your desktop's settings.</p>}
       </Card>
-      <Card id="ws-wheel-buttons" title="Wheel and buttons" note="Everywhere">
+      <Card id="ws-wheel-buttons" title="Wheel and buttons" note={unsupported ? "Workspace bar only" : "Everywhere"}>
         <p className="ws-muted">{unsupported
           ? "Not available on Wayland yet. Bind the wheel to nimble commands in your compositor's own settings."
           : "Hold a key and scroll, or press the middle, back or forward button, to run a command. Anything else scrolls and clicks as usual."}</p>
@@ -58,7 +58,7 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
               const caps = chordCaps(chord, platform, NO_LAYOUT).join(" ");
               return (
                 <li key={chord}>
-                  <span>{caps}</span>
+                  <span className="ws-wheel-chord">{caps}</span>
                   {typeof value === "string" && GESTURE_COMMANDS.some((option) => option.value === value)
                     ? <Dropdown label={`${caps} runs`} className="sm" options={GESTURE_COMMANDS} value={value} disabled={disabled || unsupported} onChange={(next) => bind(chord, next)} />
                     : <span className="ws-muted">{gestureLabel(value)}</span>}

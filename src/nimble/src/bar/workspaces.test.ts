@@ -35,13 +35,13 @@ it("steps once per wheel notch, or per distance of smooth scrolling, and starts 
   expect(wheelSteps(travel, { deltaX: 0, deltaY: 0, deltaMode: 0 }, 2010)).toBe(0);
 });
 
-it("steps from the Workspace showing on this display and stops at the ends", () => {
+it("steps from the current Workspace among the slots given and stops at the ends", () => {
   const rows = ["1", "2", "3"].map((name, index) => ({ name, displayId: "local", showing: index === 1, windows: 1 }));
   const slots = workspaceSlots(rows, "local");
   expect(steppedWorkspace(slots, 1)).toBe("3");
   expect(steppedWorkspace(slots, -5)).toBe("1");
   expect(steppedWorkspace(slots, 0)).toBeNull();
-  expect(steppedWorkspace(workspaceSlots(rows, "other"), 1)).toBe("1");
+  expect(steppedWorkspace([], 1)).toBeNull();
   const last = workspaceSlots(rows.map((row, index) => ({ ...row, showing: index === 2 })), "local");
   expect(steppedWorkspace(last, 1)).toBeNull();
 });

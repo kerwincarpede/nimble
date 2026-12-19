@@ -17,7 +17,7 @@ use crate::runtime::action::Platform;
 use super::{
     WindowHandle,
     drag::{Host, Reading, Session},
-    gestures::{Gestures, Run, Trigger, WheelSteps, wheel_event},
+    gestures::{Gestures, Lookup, Run, Trigger, WheelSteps, wheel_event, wheel_trigger},
     tree::Rect,
     zones::Modifiers,
 };
@@ -455,7 +455,7 @@ impl ModifierDrag {
 
 /// Where wheel and button bindings come from and go to.
 pub(crate) trait Runner {
-    fn gestures(&self) -> Option<Gestures>;
+    fn gestures(&self) -> Lookup;
     /// Runs a binding; whether Nimble knows its command.
     fn run(&self, run: &Run) -> bool;
 }
@@ -468,7 +468,7 @@ pub(crate) trait Runner {
 pub(crate) struct Live(pub Platform);
 
 impl Runner for Live {
-    fn gestures(&self) -> Option<Gestures> {
+    fn gestures(&self) -> Lookup {
         crate::manager::tiling_gestures(self.0)
     }
     fn run(&self, run: &Run) -> bool {
@@ -484,9 +484,41 @@ pub(crate) struct Bindings {
     vertical: WheelSteps,
     horizontal: WheelSteps,
     pressed: Vec<Trigger>,
+    /// The last bindings read. While the manager is busy running the last
+    /// step's command, the next notch still runs with these.
+    last: Option<Gestures>,
+}
+
+fn refresh<'a>(last: &'a mut Option<Gestures>, runner: &impl Runner) -> Option<&'a Gestures> {
+    match runner.gestures() {
+        Lookup::Bound(gestures) => *last = Some(gestures),
+        Lookup::Off => *last = None,
+        Lookup::Busy => {}
+    }
+    last.as_ref()
 }
 
 impl Bindings {
+    /// A wheel event in the momentum that follows a trackpad swipe once
+    /// the fingers lift. It takes no step, but a bound one is swallowed so
+    /// the app under the pointer doesn't scroll on instead.
+    pub(crate) fn momentum(
+        &mut self,
+        runner: &impl Runner,
+        held: Modifiers,
+        vertical: bool,
+        by: f64,
+    ) -> bool {
+        if held == Modifiers::default() || by == 0.0 {
+            return false;
+        }
+        refresh(&mut self.last, runner).is_some_and(|gestures| {
+            gestures
+                .command(held, wheel_trigger(vertical, by > 0.0))
+                .is_some()
+        })
+    }
+
     /// A wheel event: `by` is in notches, positive down or right. Returns
     /// whether to swallow it. Smooth scrolling under the step distance is
     /// swallowed too, so the app under the pointer doesn't scroll by half.
@@ -502,7 +534,7 @@ impl Bindings {
         if held == Modifiers::default() || by == 0.0 {
             return false;
         }
-        let Some(gestures) = runner.gestures() else {
+        let Some(gestures) = refresh(&mut self.last, runner) else {
             return false;
         };
         let steps = if vertical {
@@ -510,7 +542,7 @@ impl Bindings {
         } else {
             &mut self.horizontal
         };
-        let Some((run, count)) = wheel_event(&gestures, steps, held, (vertical, by), smooth, now)
+        let Some((run, count)) = wheel_event(gestures, steps, held, (vertical, by), smooth, now)
         else {
             return false;
         };
@@ -537,7 +569,7 @@ impl Bindings {
         if held == Modifiers::default() {
             return false;
         }
-        let Some(gestures) = runner.gestures() else {
+        let Some(gestures) = refresh(&mut self.last, runner) else {
             return false;
         };
         let ran = gestures
@@ -946,6 +978,7 @@ mod tests {
 
     struct Bound {
         gestures: Option<Gestures>,
+        busy: Cell<bool>,
         ran: RefCell<Vec<Run>>,
     }
 
@@ -957,6 +990,7 @@ mod tests {
                 .collect();
             Self {
                 gestures: Some(Gestures::new(&table, Platform::Linux)),
+                busy: Cell::new(false),
                 ran: RefCell::default(),
             }
         }
@@ -966,8 +1000,12 @@ mod tests {
     }
 
     impl Runner for Bound {
-        fn gestures(&self) -> Option<Gestures> {
-            self.gestures.clone()
+        fn gestures(&self) -> Lookup {
+            match &self.gestures {
+                _ if self.busy.get() => Lookup::Busy,
+                Some(gestures) => Lookup::Bound(gestures.clone()),
+                None => Lookup::Off,
+            }
         }
         fn run(&self, run: &Run) -> bool {
             self.ran.borrow_mut().push(run.clone());
@@ -1014,10 +1052,12 @@ mod tests {
         assert!(!bindings.button(&bound, ALT, Trigger::MiddleClick, false));
         let off = Bound {
             gestures: None,
+            busy: Cell::new(false),
             ran: RefCell::default(),
         };
         assert!(!bindings.wheel(&off, ALT, true, 1.0, false, now));
-        assert_eq!(bound.ran(), [Run::Command("unknown".into())]);
+        // A command Nimble doesn't know is never bound, so its click passes.
+        assert!(bound.ran().is_empty());
     }
 
     #[test]
@@ -1028,5 +1068,39 @@ mod tests {
         assert!(bindings.button(&bound, NONE, Trigger::Button4, false));
         assert!(!bindings.button(&bound, NONE, Trigger::Button4, false));
         assert_eq!(bound.ran(), [Run::Command("workspace-previous".into())]);
+    }
+
+    #[test]
+    fn a_busy_manager_keeps_the_last_bindings_until_tiling_turns_off() {
+        let mut bound = Bound::new(&[
+            ("Alt+WheelDown", "next"),
+            ("Alt+MiddleClick", "toggle-float"),
+        ]);
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        bound.busy.set(true);
+        assert!(!bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        bound.busy.set(false);
+        assert!(bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        bound.busy.set(true);
+        assert!(bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        assert!(bindings.button(&bound, ALT, Trigger::MiddleClick, true));
+        assert_eq!(bound.ran().len(), 3);
+        bound.busy.set(false);
+        bound.gestures = None;
+        assert!(!bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        bound.busy.set(true);
+        assert!(!bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        assert!(bound.ran().is_empty());
+    }
+
+    #[test]
+    fn momentum_after_the_fingers_lift_takes_no_step_but_stays_away_from_the_app() {
+        let bound = Bound::new(&[("Alt+WheelDown", "next")]);
+        let mut bindings = Bindings::default();
+        assert!(bindings.momentum(&bound, ALT, true, 3.0));
+        assert!(!bindings.momentum(&bound, ALT, true, -3.0));
+        assert!(!bindings.momentum(&bound, NONE, true, 3.0));
+        assert!(bound.ran().is_empty());
     }
 }

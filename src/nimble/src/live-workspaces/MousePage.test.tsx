@@ -59,7 +59,10 @@ describe("Mouse and trackpad", () => {
     page({ platform: "linux", wayland: true });
     expect(screen.getByRole("combobox", { name: "Move key" })).toBeDisabled();
     expect(within(screen.getByRole("region", { name: "Move and resize" })).getByText(/Not available on Wayland yet/)).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Wheel and buttons" })).toHaveTextContent("Bind the wheel to nimble commands in your compositor");
+    const wheel = screen.getByRole("region", { name: "Wheel and buttons" });
+    expect(wheel).toHaveTextContent("Bind the wheel to nimble commands in your compositor");
+    expect(wheel).toHaveTextContent("Workspace bar only");
+    expect(wheel).not.toHaveTextContent("Everywhere");
   });
 
   it("lists the Mac's wheel bindings and saves the command picked for one", async () => {
@@ -80,5 +83,12 @@ describe("Mouse and trackpad", () => {
     const card = screen.getByRole("region", { name: "Wheel and buttons" });
     expect(card).toHaveTextContent("None yet");
     expect(card).toHaveTextContent("Scroll over the Workspace bar");
+  });
+
+  it("lists a default once when the user spells its keys another way", () => {
+    page({ tiling: { gestures: { "Ctrl+Option+WheelDown": "workspace-next" } } });
+    const list = screen.getByRole("list", { name: "Wheel and button bindings" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByRole("combobox", { name: "⌃ ⌥ Wheel down runs" })).toHaveTextContent("Next Workspace");
   });
 });

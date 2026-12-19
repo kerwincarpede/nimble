@@ -4182,16 +4182,24 @@ pub(crate) fn run_gesture(run: &crate::tiling::gestures::Run) -> bool {
 /// while it does not or is too busy to ask.
 pub(crate) fn tiling_gestures(
     platform: crate::runtime::action::Platform,
-) -> Option<crate::tiling::gestures::Gestures> {
-    let manager = MANAGER.get()?;
-    if !manager.state.try_lock().ok()?.tiling() {
-        return None;
+) -> crate::tiling::gestures::Lookup {
+    use crate::tiling::gestures::{Gestures, Lookup};
+    let Some(manager) = MANAGER.get() else {
+        return Lookup::Off;
+    };
+    let Ok(state) = manager.state.try_lock() else {
+        return Lookup::Busy;
+    };
+    if !state.tiling() {
+        return Lookup::Off;
     }
-    let tiler = manager.tiler.try_lock().ok()?;
-    Some(crate::tiling::gestures::Gestures::new(
-        &tiler.config()?.gestures,
-        platform,
-    ))
+    drop(state);
+    let Ok(tiler) = manager.tiler.try_lock() else {
+        return Lookup::Busy;
+    };
+    tiler.config().map_or(Lookup::Off, |config| {
+        Lookup::Bound(Gestures::new(&config.gestures, platform))
+    })
 }
 
 /// The tiling settings while Nimble arranges windows, for a move-key drag,

@@ -21,7 +21,7 @@ use x11rb::{
 use super::{
     TilingConfig, WindowHandle, WindowId,
     drag::Windows,
-    gestures::{Gestures, Trigger},
+    gestures::{Gestures, Lookup, Trigger},
     pointer::{self, Bindings, Button, Grab, Grabbed, Live, ModifierDrag, Surface},
     tree::Rect,
     x11,
@@ -248,10 +248,13 @@ fn keep_grab(conn: &RustConnection, root: u32) {
         if let Some(refused) = grabbed.follow(&grab, wanted, zone) {
             pointer::set_refused(refused);
         }
-        let bindings = config
-            .map(|config| binding_masks(&Gestures::new(&config.gestures, Platform::Linux)))
-            .unwrap_or_default();
-        grab.bindings(&mut bound, bindings);
+        // A busy manager keeps the grabs it has, so a scroll never slips
+        // through to an app while it works.
+        match crate::manager::tiling_gestures(Platform::Linux) {
+            Lookup::Bound(gestures) => grab.bindings(&mut bound, binding_masks(&gestures)),
+            Lookup::Off => grab.bindings(&mut bound, Vec::new()),
+            Lookup::Busy => {}
+        }
         std::thread::sleep(RECHECK);
     }
 }

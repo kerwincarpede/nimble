@@ -143,7 +143,7 @@ export function BarFace({
   const travel = useRef<WheelTravel>({ travelled: 0, at: 0 });
   const onWorkspaceWheel = still || !workspaces.managing ? undefined : (event: WheelEvent<HTMLElement>) => {
     const steps = wheelSteps(travel.current, event, event.timeStamp);
-    const name = steppedWorkspace(workspaceSlots(workspaces.rows, display.id), steps);
+    const name = steppedWorkspace(workspaceSlots(workspaces.rows, display.id).filter((slot) => slot.workspace.displayId === display.id), steps);
     if (name) actions.switchTo(name);
   };
   const rail = display.layout === "rail-left" || display.layout === "rail-right";
