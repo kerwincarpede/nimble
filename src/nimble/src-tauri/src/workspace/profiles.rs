@@ -74,6 +74,7 @@ enum WorkspaceLayoutChoice {
     Accordion,
     Scrolling,
     Zones,
+    Float,
     Unchanged,
 }
 
@@ -83,6 +84,7 @@ fn layout_mode(name: &str) -> Option<Mode> {
         "accordion" => Some(Mode::Accordion),
         "scrolling" => Some(Mode::Scrolling),
         "zones" => Some(Mode::Zones),
+        "float" => Some(Mode::Float),
         _ => None,
     }
 }
@@ -819,7 +821,7 @@ futureSlot = false
         let full =
             app(serde_json::json!({ "folder": "/dev/nimble", "args": ["--profile", "Work"] }));
         let value = serde_json::json!({ "profiles": [
-            { "id": "a", "name": "A", "items": full, "workspaceLayout": "zones", "workspaceLayouts": { "Work": "accordion", "Mail": "unchanged" }, "disabledItems": ["code"] },
+            { "id": "a", "name": "A", "items": full, "workspaceLayout": "zones", "workspaceLayouts": { "Work": "accordion", "Mail": "unchanged", "Notes": "float" }, "disabledItems": ["code"] },
             { "id": "b", "name": "B", "items": plain },
             { "id": "c", "name": "C", "items": [], "workspaceLayout": "spiral" },
             { "id": "d", "name": "D", "items": [], "disabledItems": ["gone"] },
@@ -838,6 +840,7 @@ futureSlot = false
         assert_eq!(mode("Work"), Some(Mode::Accordion));
         assert_eq!(mode("Home"), Some(Mode::Zones));
         assert_eq!(mode("Mail"), None);
+        assert_eq!(mode("Notes"), Some(Mode::Float));
         assert_eq!(serde_json::to_value(&config).unwrap(), value);
     }
 

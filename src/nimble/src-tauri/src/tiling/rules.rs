@@ -795,7 +795,7 @@ impl TilingConfig {
     }
 
     pub fn next_layout(&self, current: Mode) -> Mode {
-        let order = Mode::CYCLE;
+        let order = Mode::ALL;
         let at = order.iter().position(|mode| *mode == current).unwrap_or(0);
         (1..=order.len())
             .map(|step| order[(at + step) % order.len()])
@@ -1147,6 +1147,13 @@ mod tests {
             TilingConfig::default().next_layout(Mode::Accordion),
             Mode::Scrolling
         );
+        assert_eq!(
+            TilingConfig::default().next_layout(Mode::Zones),
+            Mode::Tiles
+        );
+        let float = read(json!(["tiles", "float"])).unwrap();
+        assert_eq!(float.next_layout(Mode::Tiles), Mode::Float);
+        assert_eq!(float.next_layout(Mode::Float), Mode::Tiles);
     }
 
     #[test]

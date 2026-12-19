@@ -62,7 +62,7 @@ export function runDemo(state: DemoState, key: BoundKey, workspaces: string[]): 
     const kind = verb === "layout" ? direction as DemoKind
       : key.command === "toggle-layout" ? (state.kind === "accordion" ? "tiles" : "accordion")
         : CYCLE[(CYCLE.indexOf(state.kind as typeof CYCLE[number]) + 1) % CYCLE.length];
-    return next({ kind }, `${{ tiles: "Tiles", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones", free: "Free", snap: "Snap" }[kind]} layout.`);
+    return next({ kind }, `${{ tiles: "Tiles", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones", float: "Float", free: "Free", snap: "Snap" }[kind]} layout.`);
   }
   const numbered = /^(Go to|Send to) /.test(key.label) && /[1-9]$/.exec(key.chord);
   const step = /^(Next Workspace|Send to next)/.test(key.label) ? 1 : /^(Previous Workspace|Send to previous)/.test(key.label) ? -1 : 0;

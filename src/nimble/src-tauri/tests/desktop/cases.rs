@@ -1013,7 +1013,7 @@ fn workspace_layouts() -> Result<(), String> {
     })?;
     let mut nimble = Nimble::start_managed()?;
     let area = nimble.work_area()?;
-    let _windows = nimble.open_windows(&system, 2)?;
+    let windows = nimble.open_windows(&system, 2)?;
     // The test app opens its windows side by side too, so the tiles are only
     // measured once Nimble has tiled them and they have settled.
     let tiles = settled("two windows share the display in Tiles", || tiled(&system))
@@ -1066,14 +1066,36 @@ fn workspace_layouts() -> Result<(), String> {
     })
     .map_err(|error| frames_note(&system, error, Some(tiles)))?;
     nimble.cli(&["cycle-layout"])?;
-    wait_until("Tiles come back", || {
+    let tiles_again = || {
         Ok(side_by_side(&system)?.is_some_and(|now| {
             now.iter()
                 .zip(&tiles)
                 .all(|(now, before)| now.near(*before, TOLERANCE))
         }))
+    };
+    wait_until("Tiles come back", &tiles_again)
+        .map_err(|error| frames_note(&system, error, Some(tiles)))?;
+
+    nimble.cli(&["layout", "float"])?;
+    wait_until("Float leaves no window tiled", || {
+        Ok(nimble.cli(&["status"])?["tiledWindows"] == 0)
+    })?;
+    windows.tell("reset 1")?;
+    let moved = settled("the first window moves out of its tile", || {
+        let frame = require(&system, 1)?;
+        Ok((!frame.near(tiles[0], TOLERANCE) && !frame.near(tiles[1], TOLERANCE)).then_some(frame))
     })
-    .map_err(|error| frames_note(&system, error, Some(tiles)))
+    .map_err(|error| frames_note(&system, error, Some(tiles)))?;
+    std::thread::sleep(Duration::from_millis(1400));
+    let still = require(&system, 1)?;
+    if !still.near(moved, TOLERANCE) {
+        return Err(format!(
+            "Float put the window back from {moved:?} to {still:?}."
+        ));
+    }
+    nimble.cli(&["layout", "tiles"])?;
+    wait_until("Tiles arrange the floating windows again", &tiles_again)
+        .map_err(|error| frames_note(&system, error, Some(tiles)))
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

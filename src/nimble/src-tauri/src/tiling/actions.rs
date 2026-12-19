@@ -132,6 +132,7 @@ impl Action {
             "layout accordion" => SetLayout(Mode::Accordion),
             "layout scrolling" => SetLayout(Mode::Scrolling),
             "layout zones" => SetLayout(Mode::Zones),
+            "layout float" => SetLayout(Mode::Float),
             _ => {
                 let (verb, dir) = command.split_once(' ')?;
                 match verb {
@@ -439,6 +440,7 @@ impl Container {
             Mode::Accordion => Mode::Tiles,
             Mode::Scrolling => Mode::Scrolling,
             Mode::Zones => Mode::Zones,
+            Mode::Float => Mode::Float,
         };
     }
 
@@ -989,6 +991,7 @@ mod tests {
             Action::parse("layout scrolling"),
             Some(SetLayout(Mode::Scrolling))
         );
+        assert_eq!(Action::parse("layout float"), Some(SetLayout(Mode::Float)));
         assert_eq!(
             Action::parse("column cycle-width"),
             Some(Action::Column(super::Column::CycleWidth))

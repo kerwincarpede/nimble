@@ -107,7 +107,15 @@ describe("Scrolling settings", () => {
     expect(clearDisplayPeek(split, side, displays)).toEqual(tiling);
   });
 
-  it("keeps the cycle in order, never empty, and unsaved when it holds every layout", () => {
+  it("leaves Float out of the cycle until it is added", () => {
+    expect(layoutsInCycle({})).not.toContain("float");
+    const withFloat = setInCycle({}, "float", true);
+    expect(withFloat.cycleLayouts).toEqual(["tiles", "accordion", "scrolling", "zones", "float"]);
+    expect(layoutsInCycle(withFloat)).toContain("float");
+    expect(setInCycle(withFloat, "float", false)).toEqual({});
+  });
+
+  it("keeps the cycle in order, never empty, and unsaved when it holds the default layouts", () => {
     expect(layoutsInCycle(null)).toEqual(["tiles", "accordion", "scrolling", "zones"]);
     const some = setInCycle(setInCycle({}, "accordion", false), "zones", false);
     expect(some.cycleLayouts).toEqual(["tiles", "scrolling"]);

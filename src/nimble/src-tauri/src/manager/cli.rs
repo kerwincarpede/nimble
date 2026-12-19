@@ -441,7 +441,7 @@ pub(super) const COMMANDS: &[Command] = &[
     .short("<direction>"),
     command(
         "layout",
-        "<tiles|accordion|scrolling|zones>",
+        "<tiles|accordion|scrolling|zones|float>",
         "Use a layout on this Workspace.",
         Displays,
         Window,

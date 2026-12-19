@@ -98,10 +98,21 @@ pub enum Mode {
     Accordion,
     Scrolling,
     Zones,
+    /// Nimble leaves the windows where they are, like floating windows.
+    Float,
 }
 
 impl Mode {
+    /// The layouts a new setup cycles through.
     pub const CYCLE: [Self; 4] = [Self::Tiles, Self::Accordion, Self::Scrolling, Self::Zones];
+    /// Every layout, in cycle order.
+    pub const ALL: [Self; 5] = [
+        Self::Tiles,
+        Self::Accordion,
+        Self::Scrolling,
+        Self::Zones,
+        Self::Float,
+    ];
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -732,7 +743,7 @@ fn each_child_area(
     mut visit: impl FnMut(&Child, Rect),
 ) {
     match container.mode {
-        Mode::Tiles | Mode::Zones => {
+        Mode::Tiles | Mode::Zones | Mode::Float => {
             let (length, gap) = match orientation {
                 Orientation::Horizontal => (area.width, inner.horizontal),
                 Orientation::Vertical => (area.height, inner.vertical),

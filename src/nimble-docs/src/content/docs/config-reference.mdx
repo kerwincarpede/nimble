@@ -178,7 +178,7 @@ widgets = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", e
 | `enabled` | `true` shows the bar | `false` |
 | `showPercentages` | `true` shows the % numbers in the bar. Off, readings are icons and rings. Halo never shows them. | `true` |
 | `layoutNotice.enabled` | `true` shows [layout changes](/nimble/workspace-bar/#layout-changes) in the bar | `true` |
-| `layoutNotice.style` | `"drop"`, `"bar"` or `"all"`, which shows all four layouts | `"drop"` |
+| `layoutNotice.style` | `"drop"`, `"bar"` or `"all"`, which shows every layout | `"drop"` |
 | `layoutNotice.stayMs` | 500 to 5000 milliseconds | `1200` |
 
 <span id="what-each-display-shows"></span>
@@ -245,8 +245,8 @@ Under `[tiling]`:
 
 | Key | Values | Starts as |
 | --- | --- | --- |
-| `layout` | The layout for every display and Workspace without its own: `"tiles"`, `"accordion"`, `"scrolling"` or `"zones"` | `"tiles"` |
-| `cycleLayouts` | The layouts that **Cycle Workspace layout** goes through, at least one. The order in the list doesn't matter: it always goes Tiles, Accordion, Scrolling, then Zones. | All four |
+| `layout` | The layout for every display and Workspace without its own: `"tiles"`, `"accordion"`, `"scrolling"`, `"zones"` or `"float"`, which [leaves windows where you put them](/nimble/layouts/#leave-a-display-or-workspace-alone) | `"tiles"` |
+| `cycleLayouts` | The layouts that **Cycle Workspace layout** goes through, at least one. The order in the list doesn't matter: it always goes Tiles, Accordion, Scrolling, Zones, then Float. | All but `"float"` |
 | `inner` | The gap between windows: a number, or `{ horizontal = 8, vertical = 8 }` | `8` |
 | `outer` | The gap at the edges: a number, or `{ top = 10, bottom = 10, left = 10, right = 10 }`. A side you leave out is 0. | `10` |
 | `accordionPadding` | How much of the windows behind peeks out | `30` |
@@ -537,7 +537,7 @@ The app writes most of a Bench, because its windows and displays need exact IDs.
 | `color` | A number that picks one of Nimble's colours |
 | `glyph` | `"ring"`, `"square"`, `"tri"`, `"diamond"`, `"bars"` or `"cross"` |
 | `landingWorkspace` | The ID of its **Landing Workspace** |
-| `workspaceLayouts` | <span id="workspace-layouts-for-a-bench"></span>The layout a run sets on each of its Workspaces, such as `{ Code = "tiles", Review = "unchanged" }`. Use `"tiles"`, `"accordion"`, `"scrolling"`, `"zones"` or `"unchanged"`, which is **Leave as it is**. An older `workspaceLayout` still applies to Workspaces without their own entry, and `"unchanged"` overrides it. |
+| `workspaceLayouts` | <span id="workspace-layouts-for-a-bench"></span>The layout a run sets on each of its Workspaces, such as `{ Code = "tiles", Review = "unchanged" }`. Use `"tiles"`, `"accordion"`, `"scrolling"`, `"zones"`, `"float"` or `"unchanged"`, which is **Leave as it is**. An older `workspaceLayout` still applies to Workspaces without their own entry, and `"unchanged"` overrides it. |
 | `rerunOnSwitch` | The IDs of items that run again each time you switch to the Bench |
 | `disabledItems` | The IDs of items that are turned off |
 

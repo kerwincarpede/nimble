@@ -1429,6 +1429,8 @@ mod tests {
         assert_eq!(read().named[1].layout, None);
         let described = describe(&read().named[0], &read().named, &BTreeMap::new(), None);
         assert_eq!(described["layout"], "accordion");
+        apply(&store, &local, edit(json!("float"))).unwrap();
+        assert_eq!(read().named[0].layout, Some(Mode::Float));
         apply(&store, &local, edit(json!("tiles"))).unwrap();
         assert_eq!(read().named[0].layout, Some(Mode::Tiles));
         apply(&store, &local, edit(serde_json::Value::Null)).unwrap();
