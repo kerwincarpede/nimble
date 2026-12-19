@@ -97,19 +97,7 @@ pub fn can_filter_keys() -> bool {
 mod macos {
     use std::ffi::{CStr, c_char, c_void};
 
-    use core_foundation::{
-        base::TCFType,
-        boolean::CFBoolean,
-        dictionary::{CFDictionary, CFDictionaryRef},
-        string::{CFString, CFStringRef},
-    };
-
-    #[link(name = "ApplicationServices", kind = "framework")]
-    unsafe extern "C" {
-        fn AXIsProcessTrusted() -> bool;
-        fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
-        static kAXTrustedCheckOptionPrompt: CFStringRef;
-    }
+    use crate::macos_ax::*;
 
     unsafe extern "C" {
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
@@ -118,15 +106,11 @@ mod macos {
     const DEFAULT: *mut c_void = -2isize as *mut c_void;
 
     pub(super) fn accessibility() -> bool {
-        unsafe { AXIsProcessTrusted() }
+        process_trusted()
     }
 
     pub(super) fn prompt_accessibility() {
-        unsafe {
-            let key = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
-            let options = CFDictionary::from_CFType_pairs(&[(key, CFBoolean::true_value())]);
-            AXIsProcessTrustedWithOptions(options.as_concrete_TypeRef());
-        }
+        prompt_for_trust();
     }
 
     fn access_function(name: &CStr) -> Option<unsafe extern "C" fn() -> bool> {

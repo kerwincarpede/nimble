@@ -16,6 +16,10 @@ pub mod highlight;
 pub mod keyd;
 mod layer_shell;
 pub mod leader;
+#[cfg(target_os = "macos")]
+mod macos_ax;
+#[cfg(target_os = "macos")]
+mod macos_windows;
 pub mod main_window;
 pub mod manager;
 pub mod runtime;

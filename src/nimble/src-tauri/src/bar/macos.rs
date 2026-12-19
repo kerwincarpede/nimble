@@ -883,8 +883,8 @@ fn menu_bar_still_showing(label: &str) -> bool {
     use core_foundation::string::CFString;
     use core_graphics::display::CGDisplay;
     use core_graphics::window::{
-        copy_window_info, kCGNullWindowID, kCGWindowBounds, kCGWindowLayer,
-        kCGWindowListOptionOnScreenOnly, kCGWindowOwnerName,
+        kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowListOptionOnScreenOnly,
+        kCGWindowOwnerName,
     };
     let Some(display) = DISPLAYS.with(|displays| {
         displays
@@ -896,7 +896,9 @@ fn menu_bar_still_showing(label: &str) -> bool {
     }) else {
         return false;
     };
-    let Some(list) = copy_window_info(kCGWindowListOptionOnScreenOnly, kCGNullWindowID) else {
+    let Some(list) =
+        crate::macos_windows::WindowList::copy(kCGWindowListOptionOnScreenOnly, kCGNullWindowID)
+    else {
         return false;
     };
     let (owner_key, layer_key, bounds_key) = unsafe {
@@ -913,12 +915,7 @@ fn menu_bar_still_showing(label: &str) -> bool {
             .and_then(|value| value.to_f64())
     };
     let mut menu_bars = Vec::new();
-    for item in list.get_all_values() {
-        if item.is_null() {
-            continue;
-        }
-        let info: CFDictionary<CFString, CFType> =
-            unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    for info in list.entries() {
         let owner = info
             .find(&owner_key)
             .and_then(|value| value.downcast::<CFString>())

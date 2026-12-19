@@ -8,7 +8,7 @@ use std::{
 
 use core_foundation::{
     base::{CFType, CFTypeRef, TCFType},
-    string::{CFString, CFStringRef},
+    string::CFStringRef,
 };
 
 use super::{
@@ -17,28 +17,12 @@ use super::{
     zones::Modifiers,
 };
 
-type Callback = unsafe extern "C" fn(CFTypeRef, CFTypeRef, CFStringRef, *mut c_void);
-
-#[link(name = "ApplicationServices", kind = "framework")]
-unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-    fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
-    fn AXObserverCreate(pid: i32, callback: Callback, observer: *mut CFTypeRef) -> i32;
-    fn AXObserverAddNotification(
-        observer: CFTypeRef,
-        element: CFTypeRef,
-        notification: CFStringRef,
-        refcon: *mut c_void,
-    ) -> i32;
-    fn AXObserverGetRunLoopSource(observer: CFTypeRef) -> CFTypeRef;
-}
+use crate::macos_ax::*;
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     static kCFRunLoopDefaultMode: CFStringRef;
     fn CFRunLoopGetCurrent() -> *mut c_void;
-    fn CFRunLoopAddSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
-    fn CFRunLoopRemoveSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
     fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source: u8) -> i32;
     fn CFRunLoopStop(run_loop: *mut c_void);
 }
@@ -199,48 +183,28 @@ fn register_missing(
 
 struct Watch {
     pid: i32,
-    observer: CFType,
+    observer: AxObserver,
     element: CFType,
     missing: Vec<usize>,
-    source: CFTypeRef,
-    run_loop: CFTypeRef,
     retries: u8,
 }
 
 impl Watch {
     fn new(pid: i32) -> Option<Self> {
-        let mut observer: CFTypeRef = ptr::null();
-        let created = unsafe { AXObserverCreate(pid, on_notification, &raw mut observer) };
-        if created != 0 || observer.is_null() {
-            return None;
-        }
-        let observer = unsafe { CFType::wrap_under_create_rule(observer) };
-        let element = unsafe { AXUIElementCreateApplication(pid) };
-        if element.is_null() {
-            return None;
-        }
-        let element = unsafe { CFType::wrap_under_create_rule(element) };
+        let mut observer = AxObserver::create(pid, on_notification)?;
+        let element = application_element(pid)?;
         let all: Vec<usize> = (0..NOTIFICATIONS.len()).collect();
         let (missing, registered) =
             register_missing(&all, |index| register(&observer, &element, index));
         if !registered {
             return None;
         }
-        let (source, run_loop) = unsafe {
-            let source = AXObserverGetRunLoopSource(observer.as_CFTypeRef());
-            let run_loop = CFRunLoopGetCurrent() as CFTypeRef;
-            if !source.is_null() {
-                CFRunLoopAddSource(run_loop, source, kCFRunLoopDefaultMode);
-            }
-            (source, run_loop)
-        };
+        observer.attach();
         Some(Self {
             pid,
             observer,
             element,
             missing,
-            source,
-            run_loop,
             retries: RETRIES,
         })
     }
@@ -255,25 +219,9 @@ impl Watch {
     }
 }
 
-fn register(observer: &CFType, element: &CFType, index: usize) -> i32 {
+fn register(observer: &AxObserver, element: &CFType, index: usize) -> i32 {
     let (name, tag) = NOTIFICATIONS[index];
-    let name = CFString::new(name);
-    unsafe {
-        AXObserverAddNotification(
-            observer.as_CFTypeRef(),
-            element.as_CFTypeRef(),
-            name.as_concrete_TypeRef(),
-            tag,
-        )
-    }
-}
-
-impl Drop for Watch {
-    fn drop(&mut self) {
-        if !self.source.is_null() {
-            unsafe { CFRunLoopRemoveSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
-        }
-    }
+    observer.register(element, name, tag)
 }
 
 pub(crate) fn start(wanted: impl Fn() -> bool + Send + 'static) {
@@ -316,7 +264,7 @@ fn run(wanted: &dyn Fn() -> bool) {
         }
         if refreshed.is_none_or(|at| at.elapsed() >= REFRESH) {
             refreshed = Some(Instant::now());
-            if unsafe { AXIsProcessTrusted() } {
+            if process_trusted() {
                 let pids = super::macos::app_pids();
                 watches.retain(|watch| pids.contains(&watch.pid));
                 for watch in &mut watches {

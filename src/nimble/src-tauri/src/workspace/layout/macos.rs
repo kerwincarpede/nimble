@@ -11,7 +11,7 @@ use std::{
 
 use core_foundation::{
     array::CFArray,
-    base::{CFType, CFTypeID, CFTypeRef, TCFType},
+    base::{CFType, CFTypeRef, TCFType},
     boolean::CFBoolean,
     string::{CFString, CFStringRef},
     uuid::{CFUUID, CFUUIDCreateString, CFUUIDRef},
@@ -30,32 +30,7 @@ use crate::tiling::WindowHandle;
 
 use super::{AppKitDisplay, Display, Rect, RunningApp, Screen, Window, WindowAccess, managed};
 
-#[link(name = "ApplicationServices", kind = "framework")]
-unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-    fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
-    fn AXUIElementGetTypeID() -> CFTypeID;
-    fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
-    fn AXUIElementCopyAttributeValue(
-        element: CFTypeRef,
-        attribute: CFStringRef,
-        value: *mut CFTypeRef,
-    ) -> i32;
-    fn AXUIElementSetAttributeValue(
-        element: CFTypeRef,
-        attribute: CFStringRef,
-        value: CFTypeRef,
-    ) -> i32;
-    fn AXUIElementPerformAction(element: CFTypeRef, action: CFStringRef) -> i32;
-    fn AXUIElementIsAttributeSettable(
-        element: CFTypeRef,
-        attribute: CFStringRef,
-        settable: *mut u8,
-    ) -> i32;
-    fn AXValueCreate(kind: u32, value: *const c_void) -> CFTypeRef;
-    fn AXValueGetTypeID() -> CFTypeID;
-    fn AXValueGetValue(value: CFTypeRef, kind: u32, data: *mut c_void) -> bool;
-}
+use crate::macos_ax::*;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
@@ -116,7 +91,7 @@ impl Desktop {
     }
 
     pub(in crate::workspace) fn check_access(&self) -> Result<(), String> {
-        if unsafe { AXIsProcessTrusted() } {
+        if process_trusted() {
             Ok(())
         } else {
             Err(ACCESSIBILITY.into())
@@ -351,19 +326,10 @@ fn skips_window(error: &str) -> bool {
 }
 
 fn attribute(element: &CFType, name: &str) -> Result<Option<CFType>, String> {
-    let name = CFString::new(name);
-    let mut value = ptr::null();
-    let result = unsafe {
-        AXUIElementCopyAttributeValue(
-            element.as_CFTypeRef(),
-            name.as_concrete_TypeRef(),
-            &raw mut value,
-        )
-    };
-    match result {
-        0 if !value.is_null() => Ok(Some(unsafe { CFType::wrap_under_create_rule(value) })),
-        0 | UNSUPPORTED_ATTRIBUTE | NO_VALUE => Ok(None),
-        code => Err(ax_error(code)),
+    match copy_attribute(element, &CFString::new(name)) {
+        (0, Some(value)) => Ok(Some(value)),
+        (0 | UNSUPPORTED_ATTRIBUTE | NO_VALUE, _) => Ok(None),
+        (code, _) => Err(ax_error(code)),
     }
 }
 
@@ -398,19 +364,10 @@ fn frame(element: &CFType) -> Result<Rect, String> {
 }
 
 fn settable(element: &CFType, name: &str) -> Result<bool, String> {
-    let attribute = CFString::new(name);
-    let mut settable = 0u8;
-    let result = unsafe {
-        AXUIElementIsAttributeSettable(
-            element.as_CFTypeRef(),
-            attribute.as_concrete_TypeRef(),
-            &raw mut settable,
-        )
-    };
-    match result {
-        0 => Ok(settable != 0),
-        UNSUPPORTED_ATTRIBUTE => Ok(false),
-        code => Err(ax_error(code)),
+    match attribute_settable(element, &CFString::new(name)) {
+        Ok(settable) => Ok(settable),
+        Err(UNSUPPORTED_ATTRIBUTE) => Ok(false),
+        Err(code) => Err(ax_error(code)),
     }
 }
 
@@ -420,14 +377,8 @@ fn set_geometry<T>(element: &CFType, name: &str, kind: u32, data: &T) -> Result<
     if value.is_null() {
         return Err("The requested window geometry could not be prepared.".into());
     }
-    let result = unsafe {
-        let value = CFType::wrap_under_create_rule(value);
-        AXUIElementSetAttributeValue(
-            element.as_CFTypeRef(),
-            attribute.as_concrete_TypeRef(),
-            value.as_CFTypeRef(),
-        )
-    };
+    let value = unsafe { CFType::wrap_under_create_rule(value) };
+    let result = set_attribute(element, &attribute, &value);
     if result == 0 {
         Ok(())
     } else {
@@ -519,18 +470,13 @@ impl WindowAccess for Desktop {
                 if pid <= 0 || pid as u32 == std::process::id() {
                     continue;
                 }
-                let element = unsafe {
-                    let element = AXUIElementCreateApplication(pid);
-                    if element.is_null() {
-                        continue;
-                    }
-                    let element = CFType::wrap_under_create_rule(element);
-                    let status = AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), 0.25);
-                    if status != 0 {
-                        return Err(ax_error(status));
-                    }
-                    element
+                let Some(element) = application_element(pid) else {
+                    continue;
                 };
+                let status = set_messaging_timeout(&element, 0.25);
+                if status != 0 {
+                    return Err(ax_error(status));
+                }
                 let Some(windows) =
                     attribute(&element, "AXWindows")?.and_then(|value| value.downcast::<CFArray>())
                 else {
@@ -548,7 +494,7 @@ impl WindowAccess for Desktop {
                             continue;
                         }
                         let value = CFType::wrap_under_get_rule(window);
-                        if value.type_of() != AXUIElementGetTypeID() {
+                        if value.type_of() != element_type_id() {
                             continue;
                         }
                         value
@@ -630,17 +576,12 @@ impl WindowAccess for Desktop {
         autoreleasepool(|_| {
             let app = NSRunningApplication::runningApplicationWithProcessIdentifier(*pid)
                 .ok_or("The application has closed.")?;
-            let raised = unsafe {
-                AXUIElementSetAttributeValue(
-                    window.as_CFTypeRef(),
-                    CFString::new("AXMain").as_concrete_TypeRef(),
-                    CFBoolean::true_value().as_CFTypeRef(),
-                );
-                AXUIElementPerformAction(
-                    window.as_CFTypeRef(),
-                    CFString::new("AXRaise").as_concrete_TypeRef(),
-                )
-            };
+            set_attribute(
+                window,
+                &CFString::new("AXMain"),
+                &CFBoolean::true_value().as_CFType(),
+            );
+            let raised = perform_action(window, &CFString::new("AXRaise"));
             if raised != 0 {
                 return Err(ax_error(raised));
             }
@@ -751,13 +692,13 @@ pub(super) fn app_identity(app: &AppId) -> super::WindowIdentity {
 }
 
 pub(in crate::workspace) fn last_app() -> Option<(String, String)> {
-    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+    use core_foundation::number::CFNumber;
     use core_graphics::window::{
-        copy_window_info, kCGNullWindowID, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
         kCGWindowListOptionOnScreenOnly, kCGWindowOwnerPID,
     };
     let own = i64::from(std::process::id());
-    let list = copy_window_info(
+    let list = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
         kCGNullWindowID,
     )?;
@@ -768,12 +709,7 @@ pub(in crate::workspace) fn last_app() -> Option<(String, String)> {
         )
     };
     let mut seen = Vec::new();
-    for item in list.get_all_values() {
-        if item.is_null() {
-            continue;
-        }
-        let info: CFDictionary<CFString, CFType> =
-            unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    for info in list.entries() {
         let int = |key: &CFString| {
             info.find(key)
                 .and_then(|value| value.downcast::<CFNumber>())
