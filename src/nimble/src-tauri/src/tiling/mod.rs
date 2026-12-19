@@ -7,6 +7,8 @@ pub mod dropzone;
 mod glide;
 pub(crate) mod isolation;
 pub(crate) mod placement;
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) mod pointer;
 pub(crate) mod restart;
 pub mod rule_edit;
 pub mod rules;

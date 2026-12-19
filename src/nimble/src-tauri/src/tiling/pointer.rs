@@ -1,0 +1,610 @@
+use serde::{Deserialize, Serialize};
+
+use crate::runtime::action::Platform;
+
+use super::{
+    WindowHandle,
+    drag::{Host, Reading, Session},
+    tree::Rect,
+    zones::Modifiers,
+};
+
+const SMALLEST: i32 = 64;
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum MoveDragModifier {
+    #[default]
+    ControlOption,
+    CommandOption,
+    Option,
+    Off,
+}
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum DesktopMoveDragModifier {
+    #[default]
+    Off,
+    Alt,
+    Super,
+    AltShift,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct PointerConfig {
+    pub move_drag_modifier: MoveDragModifier,
+    pub desktop_move_drag_modifier: DesktopMoveDragModifier,
+}
+
+const fn keys(shift: bool, control: bool, alt: bool, command: bool) -> Modifiers {
+    Modifiers {
+        shift,
+        control,
+        alt,
+        command,
+    }
+}
+
+impl MoveDragModifier {
+    fn keys(self) -> Option<Modifiers> {
+        match self {
+            Self::ControlOption => Some(keys(false, true, true, false)),
+            Self::CommandOption => Some(keys(false, false, true, true)),
+            Self::Option => Some(keys(false, false, true, false)),
+            Self::Off => None,
+        }
+    }
+}
+
+impl DesktopMoveDragModifier {
+    fn keys(self) -> Option<Modifiers> {
+        match self {
+            Self::Off => None,
+            Self::Alt => Some(keys(false, false, true, false)),
+            Self::Super => Some(keys(false, false, false, true)),
+            Self::AltShift => Some(keys(true, false, true, false)),
+        }
+    }
+}
+
+fn contains(held: Modifiers, wanted: Modifiers) -> bool {
+    (held.shift || !wanted.shift)
+        && (held.control || !wanted.control)
+        && (held.alt || !wanted.alt)
+        && (held.command || !wanted.command)
+}
+
+fn without(held: Modifiers, taken: Modifiers) -> Modifiers {
+    keys(
+        held.shift && !taken.shift,
+        held.control && !taken.control,
+        held.alt && !taken.alt,
+        held.command && !taken.command,
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Button {
+    Primary,
+    Secondary,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Corner {
+    pub left: bool,
+    pub top: bool,
+}
+
+impl Corner {
+    pub(crate) fn nearest(frame: Rect, (x, y): (i32, i32)) -> Self {
+        Self {
+            left: 2 * (x - frame.x) < frame.width,
+            top: 2 * (y - frame.y) < frame.height,
+        }
+    }
+
+    fn resize(self, start: Rect, (dx, dy): (i32, i32)) -> Rect {
+        let (x, width) = stretch(start.x, start.width, dx, self.left);
+        let (y, height) = stretch(start.y, start.height, dy, self.top);
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
+fn stretch(origin: i32, length: i32, by: i32, leading: bool) -> (i32, i32) {
+    let smallest = SMALLEST.min(length);
+    if leading {
+        let stretched = (length - by).max(smallest);
+        (origin + length - stretched, stretched)
+    } else {
+        (origin, (length + by).max(smallest))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gesture {
+    Move,
+    Resize,
+}
+
+impl PointerConfig {
+    pub(crate) fn move_key(&self, platform: Platform) -> Option<Modifiers> {
+        match platform {
+            Platform::Macos => self.move_drag_modifier.keys(),
+            Platform::Windows | Platform::Linux => self.desktop_move_drag_modifier.keys(),
+        }
+    }
+
+    pub(crate) fn watches(&self, platform: Platform, held: Modifiers) -> bool {
+        self.move_key(platform)
+            .is_some_and(|wanted| contains(held, wanted))
+    }
+
+    pub(crate) fn gesture(
+        &self,
+        platform: Platform,
+        button: Button,
+        held: Modifiers,
+    ) -> Option<Gesture> {
+        let wanted = self.move_key(platform)?;
+        if !contains(held, wanted) {
+            return None;
+        }
+        let extra = without(held, wanted);
+        match button {
+            Button::Secondary => Some(Gesture::Resize),
+            Button::Primary if extra.shift => Some(Gesture::Resize),
+            Button::Primary => Some(Gesture::Move),
+        }
+    }
+}
+
+impl super::TilingConfig {
+    pub(crate) fn modifier_drag_keys(&self, platform: Platform, held: Modifiers) -> Modifiers {
+        if self.zone_key_held(platform, held) {
+            return held;
+        }
+        match self.pointer.move_key(platform) {
+            Some(wanted) if contains(held, wanted) => without(held, wanted),
+            _ => held,
+        }
+    }
+}
+
+pub(crate) trait Surface {
+    fn frame(&self, window: &WindowHandle) -> Option<Rect>;
+    fn set_frame(&self, window: &WindowHandle, frame: Rect);
+    fn settled(&self);
+}
+
+struct Held {
+    window: WindowHandle,
+    gesture: Gesture,
+    corner: Corner,
+    start: Rect,
+    grabbed: (i32, i32),
+    moved: bool,
+    cancelled: bool,
+}
+
+impl Held {
+    fn frame(&self, pointer: (i32, i32)) -> Rect {
+        let by = (pointer.0 - self.grabbed.0, pointer.1 - self.grabbed.1);
+        match self.gesture {
+            Gesture::Move => Rect {
+                x: self.start.x + by.0,
+                y: self.start.y + by.1,
+                ..self.start
+            },
+            Gesture::Resize => self.corner.resize(self.start, by),
+        }
+    }
+
+    fn reading(&self, down: bool) -> Reading {
+        Reading {
+            down,
+            moved: self.moved,
+            window: Some(self.window.clone()),
+            cancelled: self.cancelled,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ModifierDrag {
+    held: Option<Held>,
+    session: Session,
+}
+
+impl ModifierDrag {
+    pub(crate) fn active(&self) -> bool {
+        self.held.is_some()
+    }
+
+    pub(crate) fn press(
+        &mut self,
+        surface: &impl Surface,
+        gesture: Gesture,
+        window: WindowHandle,
+        pointer: (i32, i32),
+    ) -> bool {
+        let Some(start) = surface.frame(&window) else {
+            return false;
+        };
+        self.held = Some(Held {
+            corner: Corner::nearest(start, pointer),
+            window,
+            gesture,
+            start,
+            grabbed: pointer,
+            moved: false,
+            cancelled: false,
+        });
+        true
+    }
+
+    pub(crate) fn motion(
+        &mut self,
+        host: &impl Host,
+        surface: &impl Surface,
+        pointer: (i32, i32),
+        held: impl Fn() -> Modifiers,
+    ) {
+        let Some(state) = &mut self.held else {
+            return;
+        };
+        if !state.cancelled {
+            let frame = state.frame(pointer);
+            state.moved |= frame != state.start;
+            if state.moved {
+                surface.set_frame(&state.window, frame);
+            }
+        }
+        if state.gesture == Gesture::Move {
+            self.session.step(host, &state.reading(true), held);
+        }
+    }
+
+    pub(crate) fn escape(
+        &mut self,
+        host: &impl Host,
+        surface: &impl Surface,
+        held: impl Fn() -> Modifiers,
+    ) {
+        let Some(state) = &mut self.held else {
+            return;
+        };
+        if state.cancelled {
+            return;
+        }
+        state.cancelled = true;
+        if state.moved {
+            surface.set_frame(&state.window, state.start);
+        }
+        if state.gesture == Gesture::Move {
+            self.session.step(host, &state.reading(true), held);
+        }
+    }
+
+    pub(crate) fn release(
+        &mut self,
+        host: &impl Host,
+        surface: &impl Surface,
+        held: impl Fn() -> Modifiers,
+    ) -> bool {
+        let Some(state) = self.held.take() else {
+            return false;
+        };
+        if state.gesture == Gesture::Move {
+            self.session.step(host, &state.reading(false), held);
+        }
+        if state.moved {
+            surface.settled();
+        }
+        true
+    }
+
+    pub(crate) fn cancel(&mut self, host: &impl Host, surface: &impl Surface) {
+        if let Some(state) = self.held.take() {
+            if state.moved && !state.cancelled {
+                surface.set_frame(&state.window, state.start);
+            }
+            self.session.cancel(host);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    const TILE: Rect = Rect {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+    };
+    const NONE: Modifiers = keys(false, false, false, false);
+    const CONTROL_OPTION: Modifiers = keys(false, true, true, false);
+    const CONTROL_OPTION_COMMAND: Modifiers = keys(false, true, true, true);
+    const COMMAND: Modifiers = keys(false, false, false, true);
+
+    #[derive(Debug, PartialEq)]
+    enum Call {
+        Preview(Option<Modifiers>),
+        Drop(Modifiers, bool),
+        Frame(Rect),
+        Settled,
+    }
+
+    #[derive(Default)]
+    struct Desk {
+        frame: Cell<Option<Rect>>,
+        calls: RefCell<Vec<Call>>,
+    }
+
+    impl Desk {
+        fn tiled() -> Self {
+            let desk = Self::default();
+            desk.frame.set(Some(TILE));
+            desk
+        }
+        fn calls(&self) -> Vec<Call> {
+            self.calls.take()
+        }
+        fn frames(&self) -> Vec<Rect> {
+            self.calls()
+                .into_iter()
+                .filter_map(|call| match call {
+                    Call::Frame(frame) => Some(frame),
+                    _ => None,
+                })
+                .collect()
+        }
+    }
+
+    impl Host for Desk {
+        fn track(&self, _: Option<&WindowHandle>) -> bool {
+            false
+        }
+        fn zone_key_held(&self, modifiers: Modifiers) -> Option<bool> {
+            Some(TilingConfigFixture::config().zone_key_held(Platform::Macos, modifiers))
+        }
+        fn preview(&self, modifiers: Option<Modifiers>) {
+            self.calls.borrow_mut().push(Call::Preview(modifiers));
+        }
+        fn drop(&self, modifiers: Modifiers, previewed_zones: bool) {
+            self.calls
+                .borrow_mut()
+                .push(Call::Drop(modifiers, previewed_zones));
+        }
+    }
+
+    impl Surface for Desk {
+        fn frame(&self, _: &WindowHandle) -> Option<Rect> {
+            self.frame.get()
+        }
+        fn set_frame(&self, _: &WindowHandle, frame: Rect) {
+            self.frame.set(Some(frame));
+            self.calls.borrow_mut().push(Call::Frame(frame));
+        }
+        fn settled(&self) {
+            self.calls.borrow_mut().push(Call::Settled);
+        }
+    }
+
+    struct TilingConfigFixture;
+
+    impl TilingConfigFixture {
+        fn config() -> super::super::TilingConfig {
+            super::super::TilingConfig::default()
+        }
+    }
+
+    fn keys_for(held: Modifiers) -> impl Fn() -> Modifiers {
+        move || TilingConfigFixture::config().modifier_drag_keys(Platform::Macos, held)
+    }
+
+    fn start(desk: &Desk, button: Button, held: Modifiers, at: (i32, i32)) -> ModifierDrag {
+        let gesture = TilingConfigFixture::config()
+            .pointer
+            .gesture(Platform::Macos, button, held)
+            .expect("the move key starts a drag");
+        let mut drag = ModifierDrag::default();
+        assert!(drag.press(desk, gesture, WindowHandle::new(1_u32), at));
+        drag
+    }
+
+    #[test]
+    fn a_move_key_drag_carries_a_tiled_window_and_drops_it_like_a_title_bar_drag() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (400, 300), keys_for(CONTROL_OPTION));
+        assert_eq!(desk.calls(), []);
+        drag.motion(&desk, &desk, (900, 350), keys_for(CONTROL_OPTION));
+        assert_eq!(
+            desk.calls(),
+            [
+                Call::Frame(Rect {
+                    x: 500,
+                    y: 50,
+                    ..TILE
+                }),
+                Call::Preview(Some(NONE)),
+            ]
+        );
+        assert!(drag.release(&desk, &desk, keys_for(NONE)));
+        assert_eq!(
+            desk.calls(),
+            [Call::Drop(NONE, false), Call::Preview(None), Call::Settled]
+        );
+        assert!(!drag.active());
+    }
+
+    #[test]
+    fn holding_the_zone_key_with_the_move_key_drops_in_zones() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION_COMMAND, (10, 10));
+        drag.motion(&desk, &desk, (300, 200), keys_for(CONTROL_OPTION_COMMAND));
+        drag.release(&desk, &desk, keys_for(NONE));
+        assert_eq!(
+            desk.calls()[1..],
+            [
+                Call::Preview(Some(COMMAND)),
+                Call::Drop(COMMAND, true),
+                Call::Preview(None),
+                Call::Settled,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_move_key_that_holds_the_zone_key_drops_in_zones() {
+        let mut config = TilingConfigFixture::config();
+        config.pointer.desktop_move_drag_modifier = DesktopMoveDragModifier::Alt;
+        config.desktop_zone_drag_modifier = super::super::zones::DesktopDragModifier::Alt;
+        let alt = keys(false, false, true, false);
+        assert_eq!(config.modifier_drag_keys(Platform::Windows, alt), alt);
+        assert!(config.zone_key_held(
+            Platform::Windows,
+            config.modifier_drag_keys(Platform::Windows, alt)
+        ));
+        config.desktop_zone_drag_modifier = super::super::zones::DesktopDragModifier::Control;
+        assert_eq!(config.modifier_drag_keys(Platform::Windows, alt), NONE);
+    }
+
+    #[test]
+    fn a_shift_drag_resizes_from_the_corner_nearest_the_pointer() {
+        let desk = Desk::tiled();
+        let shifted = keys(true, true, true, false);
+        let mut drag = start(&desk, Button::Primary, shifted, (100, 80));
+        drag.motion(&desk, &desk, (150, 20), keys_for(shifted));
+        assert!(drag.release(&desk, &desk, keys_for(NONE)));
+        assert_eq!(
+            desk.calls(),
+            [
+                Call::Frame(Rect {
+                    x: 50,
+                    y: -60,
+                    width: 750,
+                    height: 660,
+                }),
+                Call::Settled,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_right_drag_resizes_and_never_shrinks_below_a_usable_size() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Secondary, CONTROL_OPTION, (700, 500));
+        drag.motion(&desk, &desk, (750, 560), keys_for(CONTROL_OPTION));
+        drag.motion(&desk, &desk, (-2000, -2000), keys_for(CONTROL_OPTION));
+        drag.release(&desk, &desk, keys_for(NONE));
+        assert_eq!(
+            desk.frames(),
+            [
+                Rect {
+                    width: 850,
+                    height: 660,
+                    ..TILE
+                },
+                Rect {
+                    width: SMALLEST,
+                    height: SMALLEST,
+                    ..TILE
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn escape_puts_the_window_back_and_cancels_the_drop() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (600, 300), keys_for(CONTROL_OPTION));
+        desk.calls();
+        drag.escape(&desk, &desk, keys_for(CONTROL_OPTION));
+        drag.motion(&desk, &desk, (900, 300), keys_for(CONTROL_OPTION));
+        drag.release(&desk, &desk, keys_for(NONE));
+        assert_eq!(
+            desk.calls(),
+            [
+                Call::Frame(TILE),
+                Call::Preview(None),
+                Call::Drop(NONE, true),
+                Call::Preview(None),
+                Call::Settled,
+            ]
+        );
+        assert_eq!(desk.frame.get(), Some(TILE));
+    }
+
+    #[test]
+    fn a_lost_drag_puts_the_window_back_and_previews_nothing() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (600, 300), keys_for(CONTROL_OPTION));
+        desk.calls();
+        drag.cancel(&desk, &desk);
+        assert_eq!(desk.calls(), [Call::Frame(TILE), Call::Preview(None)]);
+        assert!(!drag.release(&desk, &desk, keys_for(NONE)));
+    }
+
+    #[test]
+    fn a_window_without_a_frame_is_left_to_the_app() {
+        let desk = Desk::default();
+        let mut drag = ModifierDrag::default();
+        assert!(!drag.press(&desk, Gesture::Move, WindowHandle::new(1_u32), (0, 0)));
+        assert!(!drag.active());
+    }
+
+    #[test]
+    fn each_system_reads_its_own_move_key_and_starts_off_away_from_the_mac() {
+        let config = PointerConfig::default();
+        assert!(config.watches(Platform::Macos, CONTROL_OPTION));
+        assert!(!config.watches(Platform::Macos, keys(false, false, true, false)));
+        for platform in [Platform::Windows, Platform::Linux] {
+            assert_eq!(config.move_key(platform), None);
+            assert_eq!(
+                config.gesture(platform, Button::Primary, keys(false, false, true, false)),
+                None
+            );
+        }
+        let config: super::super::TilingConfig = serde_json::from_value(serde_json::json!({
+            "pointer": {"moveDragModifier": "off", "desktopMoveDragModifier": "alt-shift"}
+        }))
+        .unwrap();
+        assert_eq!(config.pointer.move_key(Platform::Macos), None);
+        let alt_shift = keys(true, false, true, false);
+        assert_eq!(
+            config
+                .pointer
+                .gesture(Platform::Linux, Button::Primary, alt_shift),
+            Some(Gesture::Move)
+        );
+        assert_eq!(
+            config
+                .pointer
+                .gesture(Platform::Windows, Button::Secondary, alt_shift),
+            Some(Gesture::Resize)
+        );
+        assert!(
+            serde_json::from_value::<PointerConfig>(
+                serde_json::json!({"moveDragModifier": "hyper"})
+            )
+            .is_err()
+        );
+    }
+}
