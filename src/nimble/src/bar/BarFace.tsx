@@ -39,7 +39,7 @@ export interface BarFaceActions {
   network: (trigger: HTMLButtonElement) => void;
   bluetooth: (trigger: HTMLButtonElement) => void;
   teams: (trigger: HTMLButtonElement) => void;
-  github: (trigger: HTMLButtonElement) => void;
+  github: (trigger: HTMLButtonElement, pointer?: boolean) => void;
   toggleOverview: (trigger: HTMLButtonElement) => void;
   switchTo: (name: string) => void;
   stopAwake: () => void;

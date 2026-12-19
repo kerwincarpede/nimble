@@ -134,7 +134,7 @@ function advanced(current: BarState | null, snapshot: BarState): BarState {
 }
 
 interface BarActions {
-  togglePanel: (id: BarPanelId, trigger: HTMLButtonElement) => void;
+  togglePanel: (id: BarPanelId, trigger: HTMLButtonElement, pointer?: boolean) => void;
   toggleOverview: (trigger: HTMLButtonElement) => void;
   switchTo: (name: string) => void;
   stopAwake: () => void;
@@ -155,7 +155,7 @@ function useSteadyActions(latest: BarActions): BarFaceActions {
     network: (trigger: HTMLButtonElement) => actions.current.togglePanel("network", trigger),
     bluetooth: (trigger: HTMLButtonElement) => actions.current.togglePanel("bluetooth", trigger),
     teams: (trigger: HTMLButtonElement) => actions.current.togglePanel("teams", trigger),
-    github: (trigger: HTMLButtonElement) => actions.current.togglePanel("github", trigger),
+    github: (trigger: HTMLButtonElement, pointer?: boolean) => actions.current.togglePanel("github", trigger, pointer),
     toggleOverview: (trigger: HTMLButtonElement) => actions.current.toggleOverview(trigger),
     switchTo: (name: string) => actions.current.switchTo(name),
     stopAwake: () => actions.current.stopAwake(),
@@ -314,7 +314,15 @@ function Bar() {
     if (opening.current) run(opening.current.opened.then(close));
     else changePanel(close);
   };
-  const togglePanel = (id: BarPanelId, trigger: HTMLButtonElement) => {
+  const togglePanel = (id: BarPanelId, trigger: HTMLButtonElement, pointer = false) => {
+    // The GitHub panel follows the pointer: a click shows it as hovering
+    // would, without taking focus, and it closes once the pointer leaves.
+    if (pointer && id === "github" && !(panel?.id === id && !openedByHover.current)) {
+      if (opening.current?.hover && opening.current.id === id) return;
+      cancelHover();
+      openOnHover(id, trigger);
+      return;
+    }
     cancelHover();
     if (opening.current?.hover && opening.current.id === id) {
       markHover(false);

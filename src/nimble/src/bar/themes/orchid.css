@@ -528,7 +528,6 @@
 .bar-preset[data-skin="orchid"] .bar-github-heading h2 { font: 600 15px/1.2 "Orchid Display", var(--theme-font); letter-spacing: -.01em; }
 .bar-preset[data-skin="orchid"] .bar-github-heading small { margin-top: 2px; font-size: 12px; }
 .bar-preset[data-skin="orchid"] .bar-github-panel { --gh-radius: 12px; font-family: var(--theme-font); }
-.bar-preset[data-skin="orchid"] .bar-github-summary { font-family: var(--theme-font); }
 .bar-preset[data-skin="orchid"] :is(.bar-github-btn, .bar-github-ticket, .bar-github-panel .bar-github-needs) { border-radius: 99px; }
 .bar-preset[data-skin="orchid"] .bar-github-btn { padding-inline: 12px; border-color: transparent; background: var(--p-fill-2); }
 .bar-preset[data-skin="orchid"] .bar-github-ticket { padding-inline: 8px; background: var(--p-fill-2); }

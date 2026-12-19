@@ -614,7 +614,6 @@
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-github-pip.r i { background: var(--od-warn); -webkit-mask: linear-gradient(#000 4px, transparent 0 7px, #000 0); mask: linear-gradient(#000 4px, transparent 0 7px, #000 0); }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-github-pip:is(.u, .e) i { background: var(--p-track); }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-github-pip.u i { box-shadow: inset 0 0 0 1px var(--p-ink-2); }
-.workspace-bar.bar-preset[data-skin="overdrive"] .bar-github-summary { font-family: var(--theme-font); }
 
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-notice {
   --notice-bg: var(--theme-surface);

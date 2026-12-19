@@ -7,7 +7,7 @@ import { resetSettings } from "../../runtime/settingStore";
 import { mockCommands, type CommandHandlers } from "../../test/mockCommands";
 import { GithubChoices } from "../GithubChoices";
 import type { GithubCard, GithubReading } from "./api";
-import { GithubPanel, GithubSummary } from "./GithubPanel";
+import { GithubPanel } from "./GithubPanel";
 import { GithubReadings, GithubWidget } from "./GithubWidget";
 import { brokenText, needsYou } from "./words";
 
@@ -93,39 +93,6 @@ describe("GitHub capsule", () => {
     expect(brokenText(card(), NOW)).toBe("Broken for 2 h");
     expect(brokenText(card({ brokenAtLeast: true }), NOW)).toBe("Broken for at least 2 h");
     expect(brokenText(card({ brokenSince: null }), NOW)).toBe("Build failed");
-  });
-});
-
-describe("GitHub hover summary", () => {
-  it("names each repository with its build and requests", () => {
-    render(<GithubReadings value={reading()}><GithubSummary now={NOW} /></GithubReadings>);
-    const summary = screen.getByRole("tooltip");
-    expect(summary).toHaveTextContent("Needs you · 3");
-    expect(summary).toHaveTextContent("Broken for 2 h · 2 reviews · 1 failing PR");
-    expect(summary).toHaveTextContent("northwind/relayPassed");
-  });
-
-  it("says a running build is building, as Astra's card does", () => {
-    const running = card({ commits: [{ oid: "x", url: "u", check: "running" }], reviews: [card().reviews[0]], yours: [] });
-    render(<GithubReadings value={reading({ repositories: [{ name: "kerwincarpede/nimble", card: running }] })}><GithubSummary now={NOW} /></GithubReadings>);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Building · 1 review");
-  });
-
-  it("explains saved results and set-up states", () => {
-    const { unmount } = render(<GithubReadings value={reading({ retryAt: NOW + 720 })}><GithubSummary now={NOW} /></GithubReadings>);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Last count · 3");
-    expect(screen.getByRole("tooltip")).toHaveTextContent("GitHub paused checks. Trying again in 12 min. Showing saved results.");
-    unmount();
-    render(<GithubReadings value={reading({ status: "empty", repositories: [] })}><GithubSummary now={NOW} /></GithubReadings>);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Add a repository to see its builds, pull requests and issues.");
-  });
-
-  it("claims nothing until a check has loaded", () => {
-    render(<GithubReadings value={reading({ stale: true, checkedAt: null, repositories: [] })}><GithubSummary now={NOW} /></GithubReadings>);
-    const summary = screen.getByRole("tooltip");
-    expect(summary).toHaveTextContent("Couldn’t reach GitHub.");
-    expect(summary).not.toHaveTextContent("Nothing needs you");
-    expect(summary).not.toHaveTextContent("Showing saved results");
   });
 });
 

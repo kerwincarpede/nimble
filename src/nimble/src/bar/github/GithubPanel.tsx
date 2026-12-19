@@ -5,7 +5,7 @@ import { githubRefresh, openGithub, type GithubCard, type GithubCheck, type Gith
 import { Octicon, type OcticonName } from "./Octicon";
 import { useGithubReading, useNow } from "../readings";
 import {
-  brokenText, cardSummary, cards, checkName, checkedText, failingYours, headCheck, health, known, list, needsYou, saved, span, unavailable, waiting,
+  brokenText, cards, checkName, checkedText, failingYours, headCheck, health, list, needsYou, saved, span, unavailable, waiting,
 } from "./words";
 import "./github-panel.css";
 
@@ -101,35 +101,6 @@ function needsYouLink(reading: GithubReading | null): string {
   const scope = cards(reading).filter((card) => card.reviews.length || failingYours(card).length)
     .map(({ name }) => `+repo%3A${name}`).join("");
   return `https://github.com/pulls?q=is%3Aopen+is%3Apr+%28review-requested%3A%40me+OR+%28author%3A%40me+status%3Afailure%29%29${scope}`;
-}
-
-export function GithubSummary({ now: given }: { now?: number }) {
-  const now = useNow(given);
-  const reading = useGithubReading();
-  const status = reading?.status ?? "empty";
-  const { count } = needsYou(reading);
-  const kept = saved(reading, now);
-  const ready = status === "ready";
-  const rows = known(reading);
-  return (
-    <div className="bar-github-summary" role="tooltip">
-      <PanelHeader title="GitHub" hidden />
-      <strong>GitHub <span>{rows ? count ? `${kept ? "Last count" : "Needs you"} · ${count}` : "Nothing needs you" : ""}</span></strong>
-      {rows && (reading?.repositories ?? []).map(({ name, card }) => (
-        <div key={name}>
-          {card ? <Status check={headCheck(card)} /> : <span className="bar-github-signal alert" role="img" aria-label="Unavailable"><Octicon name="alert" size={14} /></span>}
-          <b>{name}</b>
-          <span>{card ? cardSummary(card, now) : "Unavailable"}</span>
-        </div>
-      ))}
-      {status === "empty" && <p>Add a repository to see its builds, pull requests and issues.</p>}
-      {status === "missing" && <p>Install GitHub CLI, then run gh auth login.</p>}
-      {status === "signedOut" && <p>Run gh auth login to sign in to GitHub.</p>}
-      {ready && !rows && !kept && <p>Checking…</p>}
-      {ready && waiting(reading, now) && <p>GitHub paused checks. Trying again in {span((reading?.retryAt ?? now) - now)}.{rows ? " Showing saved results." : ""}</p>}
-      {ready && !waiting(reading, now) && kept && <p>Couldn’t reach GitHub.{rows ? " Showing saved results." : ""}</p>}
-    </div>
-  );
 }
 
 export function GithubPanel({ now: given, onConfigure }: { now?: number; onConfigure?: () => void }) {

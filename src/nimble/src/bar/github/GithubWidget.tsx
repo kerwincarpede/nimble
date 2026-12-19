@@ -9,7 +9,7 @@ export const GithubReadings = githubChannel.Readings;
 export const GithubWidget = memo(function GithubWidget({ glyph = false, expanded, onOpen, now: given }: {
   glyph?: boolean;
   expanded: boolean;
-  onOpen: (trigger: HTMLButtonElement) => void;
+  onOpen: (trigger: HTMLButtonElement, pointer?: boolean) => void;
   now?: number;
 }) {
   const reading = useGithubReading();
@@ -22,7 +22,7 @@ export const GithubWidget = memo(function GithubWidget({ glyph = false, expanded
   return (
     <button type="button" className="bar-slot bar-device-widget bar-github" aria-label={label}
       data-glyph={glyph || undefined} data-tone={tone ?? undefined} data-saved={saved(reading, now) || undefined}
-      aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={(event) => onOpen(event.currentTarget)}>
+      aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={(event) => onOpen(event.currentTarget, event.detail > 0)}>
       <GithubMark badge={badge(reading, now)} />
       {shown && <span className="bar-github-count" aria-hidden="true">{count}</span>}
     </button>
