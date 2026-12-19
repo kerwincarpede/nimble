@@ -1,42 +1,49 @@
 {
-  "version": "0.82.0",
-  "notes": "- Leave a display or Workspace's windows where you put them",
-  "pub_date": "2026-12-19T14:59:13Z",
+  "version": "0.82.2",
+  "notes": "- Set app shortcuts inside menus, and stop the App shortcuts dialog jumping\n- Stop the Windows desktop check failing when Float windows tile in the other order",
+  "pub_date": "2026-12-19T20:15:26Z",
   "platforms": {
     "darwin-aarch64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIankrWndSdERtclpma05PK2lrZzRoajdjRUdqWVRyZS84NzJia1RNa2tZN1B6SjJHRUd2Y2h3VkFreU5qZGtBUXU2eCs3ZHlocVpIZlNZUERZZVFWaXdjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjkxNjMyCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjgyLjAKTGFTc2MwU1ZPMEJxOW55Q1pHNUJNVE9PT0NXTDMyNFNxaklSamxCYk1kaE1HVS82Z3cyMnBxdjNxTmhad2tDUkN2MWh3UndGanBNYlhnc0hRUzRXRGc9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.0/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9raXhuQUh3bjBLY0hKZjFJMTdJKzRYMVpxVmNJS3JuWmFqS3N2dlYxdU1obmhzdVFLcC9JTG0wWU1FQit1RHpXaGlEek8rT2FWa2RhU29nWVhFT3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwNzI5CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjgyLjIKbE1CS1IzWjFlOUw1N3RVSVlwSnhMTTBNdVd5blcwbUplOUhtRS9nU1dmZ3JEZzJXbUZxZjkvdnZZUHpjenFpK3lRTll1R01HUkY4LzJlNkdNczB4RFE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.2/Nimble_aarch64.app.tar.gz"
     },
     "darwin-aarch64-app": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIankrWndSdERtclpma05PK2lrZzRoajdjRUdqWVRyZS84NzJia1RNa2tZN1B6SjJHRUd2Y2h3VkFreU5qZGtBUXU2eCs3ZHlocVpIZlNZUERZZVFWaXdjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjkxNjMyCWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjgyLjAKTGFTc2MwU1ZPMEJxOW55Q1pHNUJNVE9PT0NXTDMyNFNxaklSamxCYk1kaE1HVS82Z3cyMnBxdjNxTmhad2tDUkN2MWh3UndGanBNYlhnc0hRUzRXRGc9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.0/Nimble_aarch64.app.tar.gz"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIai9raXhuQUh3bjBLY0hKZjFJMTdJKzRYMVpxVmNJS3JuWmFqS3N2dlYxdU1obmhzdVFLcC9JTG0wWU1FQit1RHpXaGlEek8rT2FWa2RhU29nWVhFT3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwNzI5CWZpbGU6TmltYmxlLmFwcC50YXIuZ3oJdmVyc2lvbjowLjgyLjIKbE1CS1IzWjFlOUw1N3RVSVlwSnhMTTBNdVd5blcwbUplOUhtRS9nU1dmZ3JEZzJXbUZxZjkvdnZZUHpjenFpK3lRTll1R01HUkY4LzJlNkdNczB4RFE9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.2/Nimble_aarch64.app.tar.gz"
     },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajFYZlIycHg2LzhBMk9KY3A5WSs0MFFMZTk5OWIwTE5WU0ZZcEdTYkFYNTNjSmJnNkcrWTM1Kys3MXdDODFRT3RnY3JkdEVjNjJTY3QycnRadDkrbHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjkxNDkwCWZpbGU6TmltYmxlXzAuODIuMF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuODIuMAoyN3F3eCtpZm1US0NFU0RnbHQ0WDU5ZVA2Vlo0K3FBWDlCVGZ2RXlHV1ZrcXR0dTNyWXFvVmx0Y1lpVUpod3h1dm1PQmJna1paUW5pRWFqVWJmOTdCdz09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.0/Nimble_0.82.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajRYOXY5RFNPS1lmakxPdjhzWjRRNS9sdmtYWVhnSUp1bGRLQjFEVHNSc3ZVWXJLa280TWpvdUV0Qmx2aElia21QUWl4L3ZaR2tvczlkUzJqZ3V4RFFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwNzE1CWZpbGU6TmltYmxlXzAuODIuMl9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuODIuMgpLZjdFcWRGbGtNZ0h6QkxuVjRPSUVEQWNPdm1lMkNHVGtyTTc0NXJaWldodmoxVm80bHQ1UVRQcUErVHUrSjlaT29ybklSbjduQmJuc2EyQkJpQWpEQT09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.2/Nimble_0.82.2_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajFYZlIycHg2LzhBMk9KY3A5WSs0MFFMZTk5OWIwTE5WU0ZZcEdTYkFYNTNjSmJnNkcrWTM1Kys3MXdDODFRT3RnY3JkdEVjNjJTY3QycnRadDkrbHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjkxNDkwCWZpbGU6TmltYmxlXzAuODIuMF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuODIuMAoyN3F3eCtpZm1US0NFU0RnbHQ0WDU5ZVA2Vlo0K3FBWDlCVGZ2RXlHV1ZrcXR0dTNyWXFvVmx0Y1lpVUpod3h1dm1PQmJna1paUW5pRWFqVWJmOTdCdz09Cg==",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.0/Nimble_0.82.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajRYOXY5RFNPS1lmakxPdjhzWjRRNS9sdmtYWVhnSUp1bGRLQjFEVHNSc3ZVWXJLa280TWpvdUV0Qmx2aElia21QUWl4L3ZaR2tvczlkUzJqZ3V4RFFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwNzE1CWZpbGU6TmltYmxlXzAuODIuMl9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuODIuMgpLZjdFcWRGbGtNZ0h6QkxuVjRPSUVEQWNPdm1lMkNHVGtyTTc0NXJaWldodmoxVm80bHQ1UVRQcUErVHUrSjlaT29ybklSbjduQmJuc2EyQkJpQWpEQT09Cg==",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.2/Nimble_0.82.2_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanlVczdqaXd1a2N6Y2h1K1IzQWc4T1VRajFSRkJBMkhBTEE3eHczNkc2OXZzNGlmUGw0NmJQSjkwbFRWRGJ0ZjdRaGR5RVhhYkFMbVNGM3F3WnpCcVFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjkxNDkwCWZpbGU6TmltYmxlXzAuODIuMF9hbWQ2NC5kZWIJdmVyc2lvbjowLjgyLjAKOEpwb280L245OFhwSEhUS2JWa1QyOWhhYVkwM2NiZjdzYk94ZjNWTmdzcTJTZ1NTTlpFaGxJY3UyR0d1ZWJqekZKSDdOdWF0TS9qTjM3dStsQk4xRHc9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.0/Nimble_0.82.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajU5YW9aZ28rVytmb2xuMis5MjBuRnNjdXJEcmNVU1d2aVc1MS83M3lNNWUrWEdscE12RkdKaG51enBFU1VxaENiNjZySjhKVHNUdGlMSTFpb2Zhd3dBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwNzE1CWZpbGU6TmltYmxlXzAuODIuMl9hbWQ2NC5kZWIJdmVyc2lvbjowLjgyLjIKWGhCMjJBSDdqakp4ZHhsSnlFblBIb1JPMUVuYTRWdFh5clJVUERML25aMkZ4Y1NZVjFiZFppODNtSXBVRnFpMGlsN2lmRjhaaWRKc2V3eVRYNGZ6Q2c9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.2/Nimble_0.82.2_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajVrN0cvL0lFYlI0eEgycGljZFdCVnVkTFM2UlZaQ1FFMVdSQmpPTzBNTVJGVWtBM0FXOHdoV2pFK2JKaC9ZT3RWUm9Ld1d1N3IvbkVCamZaZ1F0ZXdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjkxNDkwCWZpbGU6TmltYmxlLTAuODIuMC0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjgyLjAKU2cxVkhOTE5wT0xaZGs0dVNRRXJydUc4RWo3aFo0Z1M1RGFER29lM200KzYvQmZvek55WU9oNW1ZZ3NjYkpQZDQyUEh5R1dzbnNPdkYrbXNiazgvQnc9PQo=",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.0/Nimble-0.82.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajFWU2syMTQ3VFhmalJjaHRJd3l6ajRlb1Z0N1pITWJCQklvdGJ1SWZGSFdFQ1ZOYzJIVS91amJWUC9QdDVhS2xvN3lUd0IwQmNkUFRLRW1sSEVwM0FzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwNzE1CWZpbGU6TmltYmxlLTAuODIuMi0xLng4Nl82NC5ycG0JdmVyc2lvbjowLjgyLjIKYkxrR3J5NnZCSTlIbXBIR1B0Syt5a2sySkNLSzFlb0lhTG02a2pJSGFoUUxhVUsycjZpc1RFdG85M09JcExGTEVIZVNpTjE4RmFXQlpldTRHMnZWQ2c9PQo=",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.2/Nimble-0.82.2-1.x86_64.rpm"
     },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanhrQVNZZEErbGxMMW95YXRCcG1zUUg2WkhXRDQ4T095VzQvWVlRN3laOVB4VWdNcmtGcnpndHNiZC9TWWVvUGh1YXdlOTZkc202MnJ2Rkl0OVdaMEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjkxNzU3CWZpbGU6TmltYmxlXzAuODIuMF94NjRfZW4tVVMubXNpCXZlcnNpb246MC44Mi4wCnRJdW8rNFhTeHN3dGtkWXZIcEdnVUJxdXI5S2ZMdjQwUnhBbE05T0Vyd2lhN0xEM1lXaUZpcFhVdTlpa1EvR1ZaUFhLV2ozcHZQT3QyRXdPMUpnQkJnPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.0/Nimble_0.82.0_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajFleC9BTUhPd3lCRmxEM1g2VDZWYytneU9UNDVIdVdPYVdSbzN5QTR4bXBzOVU0VGlJL1RnRVk2aml0WkY1bDN5ajBlTnU5bG9nK2VpUWpXZm5leUEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwODk2CWZpbGU6TmltYmxlXzAuODIuMl94NjRfZW4tVVMubXNpCXZlcnNpb246MC44Mi4yCnR3RklFZnI4Zm12SkRoNFpGWjZZUDBqeDc4SjBOMUpUU0kzd0RXK3ZHL0g3MzZYUDNjUUtVMzlQcWpJZGdaMmhneXJ4NVErRXhGd0xQQXVlY3I3T0FRPT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.2/Nimble_0.82.2_x64_en-US.msi"
     },
     "windows-x86_64-msi": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIanhrQVNZZEErbGxMMW95YXRCcG1zUUg2WkhXRDQ4T095VzQvWVlRN3laOVB4VWdNcmtGcnpndHNiZC9TWWVvUGh1YXdlOTZkc202MnJ2Rkl0OVdaMEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjkxNzU3CWZpbGU6TmltYmxlXzAuODIuMF94NjRfZW4tVVMubXNpCXZlcnNpb246MC44Mi4wCnRJdW8rNFhTeHN3dGtkWXZIcEdnVUJxdXI5S2ZMdjQwUnhBbE05T0Vyd2lhN0xEM1lXaUZpcFhVdTlpa1EvR1ZaUFhLV2ozcHZQT3QyRXdPMUpnQkJnPT0K",
-      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.0/Nimble_0.82.0_x64_en-US.msi"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUeWZ0WUEwMVBIajFleC9BTUhPd3lCRmxEM1g2VDZWYytneU9UNDVIdVdPYVdSbzN5QTR4bXBzOVU0VGlJL1RnRVk2aml0WkY1bDN5ajBlTnU5bG9nK2VpUWpXZm5leUEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzEwODk2CWZpbGU6TmltYmxlXzAuODIuMl94NjRfZW4tVVMubXNpCXZlcnNpb246MC44Mi4yCnR3RklFZnI4Zm12SkRoNFpGWjZZUDBqeDc4SjBOMUpUU0kzd0RXK3ZHL0g3MzZYUDNjUUtVMzlQcWpJZGdaMmhneXJ4NVErRXhGd0xQQXVlY3I3T0FRPT0K",
+      "url": "https://github.com/kerwincarpede/nimble/releases/download/v0.82.2/Nimble_0.82.2_x64_en-US.msi"
     }
   },
   "changes": [
+    {
+      "version": "0.82.2",
+      "items": [
+        "Set app shortcuts inside menus, and stop the App shortcuts dialog jumping",
+        "Stop the Windows desktop check failing when Float windows tile in the other order"
+      ]
+    },
     {
       "version": "0.82.0",
       "items": [
@@ -338,14 +345,6 @@
         "Keep window keys working when no managed window is in front",
         "Carry focus and move keys over to the next display",
         "Name Windows monitors without a model name by maker and product"
-      ]
-    },
-    {
-      "version": "0.70.13",
-      "items": [
-        "Keep the keyboard with a window when you click its title bar beside an open bar panel on X11",
-        "Keep window keys working when no managed window is in front",
-        "Carry focus and move keys over to the next display"
       ]
     }
   ]
