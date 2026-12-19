@@ -1,9 +1,9 @@
-use std::{path::Path, ptr::null};
+use std::path::Path;
 
 use core_foundation::{
     array::CFArray,
-    base::{CFType, CFTypeRef, TCFType},
-    string::{CFString, CFStringRef},
+    base::{CFType, TCFType},
+    string::CFString,
     url::CFURL,
 };
 use objc2_app_kit::NSRunningApplication;
@@ -11,17 +11,7 @@ use objc2_foundation::NSString;
 
 use super::super::unread::Unread;
 
-#[link(name = "ApplicationServices", kind = "framework")]
-unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-    fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
-    fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
-    fn AXUIElementCopyAttributeValue(
-        element: CFTypeRef,
-        attribute: CFStringRef,
-        value: *mut CFTypeRef,
-    ) -> i32;
-}
+use crate::macos_ax::*;
 
 const DOCK: &str = "com.apple.dock";
 const TIMEOUT_SECONDS: f32 = 0.5;
@@ -29,18 +19,10 @@ const SUCCESS: i32 = 0;
 const NO_VALUE: i32 = -25212;
 
 fn attribute(element: &CFType, name: &str) -> Result<Option<CFType>, i32> {
-    let mut value = null();
-    let result = unsafe {
-        AXUIElementCopyAttributeValue(
-            element.as_CFTypeRef(),
-            CFString::new(name).as_concrete_TypeRef(),
-            &raw mut value,
-        )
-    };
-    match result {
-        SUCCESS if !value.is_null() => Ok(Some(unsafe { CFType::wrap_under_create_rule(value) })),
-        SUCCESS | NO_VALUE => Ok(None),
-        error => Err(error),
+    match copy_attribute(element, &CFString::new(name)) {
+        (SUCCESS, Some(value)) => Ok(Some(value)),
+        (SUCCESS | NO_VALUE, _) => Ok(None),
+        (error, _) => Err(error),
     }
 }
 
@@ -61,8 +43,8 @@ fn dock() -> Option<CFType> {
     let apps =
         NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(DOCK));
     let pid = apps.iter().next()?.processIdentifier();
-    let dock = unsafe { CFType::wrap_under_create_rule(AXUIElementCreateApplication(pid)) };
-    unsafe { AXUIElementSetMessagingTimeout(dock.as_CFTypeRef(), TIMEOUT_SECONDS) };
+    let dock = application_element(pid)?;
+    set_messaging_timeout(&dock, TIMEOUT_SECONDS);
     Some(dock)
 }
 
@@ -76,7 +58,7 @@ fn opens(item: &CFType, bundle: &Path) -> bool {
 }
 
 pub(super) fn unread(bundle: &Path) -> Option<Unread> {
-    if !unsafe { AXIsProcessTrusted() } {
+    if !process_trusted() {
         return None;
     }
     let icon = children(&dock()?)

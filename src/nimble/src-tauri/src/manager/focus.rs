@@ -139,34 +139,7 @@ mod native {
         time::{Duration, Instant},
     };
 
-    type AxObserverCallback = unsafe extern "C" fn(CFTypeRef, CFTypeRef, CFStringRef, *mut c_void);
-
-    #[link(name = "ApplicationServices", kind = "framework")]
-    unsafe extern "C" {
-        fn AXIsProcessTrusted() -> bool;
-        fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
-        fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
-        fn AXObserverCreate(
-            pid: i32,
-            callback: AxObserverCallback,
-            observer: *mut CFTypeRef,
-        ) -> i32;
-        fn AXObserverAddNotification(
-            observer: CFTypeRef,
-            element: CFTypeRef,
-            notification: CFStringRef,
-            refcon: *mut c_void,
-        ) -> i32;
-        fn AXObserverGetRunLoopSource(observer: CFTypeRef) -> CFTypeRef;
-    }
-
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" {
-        static kCFRunLoopDefaultMode: CFStringRef;
-        fn CFRunLoopGetCurrent() -> *mut c_void;
-        fn CFRunLoopAddSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
-        fn CFRunLoopRemoveSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
-    }
+    use crate::macos_ax::*;
 
     const CHOICE_TIME: Duration = Duration::from_millis(150);
     const DOCK_CHECK: Duration = Duration::from_secs(2);
@@ -189,32 +162,19 @@ mod native {
 
     struct Observer {
         pid: i32,
-        observer: CFType,
-        source: CFTypeRef,
-        run_loop: CFTypeRef,
-        attached: bool,
+        observer: AxObserver,
         registration: Registration,
     }
 
     impl Observer {
         fn new(pid: i32, notifications: &[&'static str]) -> Option<Self> {
-            let mut observer: CFTypeRef = ptr::null();
-            let created = unsafe { AXObserverCreate(pid, on_notification, &raw mut observer) };
-            if created != 0 || observer.is_null() {
-                return None;
-            }
-            let observer = unsafe { CFType::wrap_under_create_rule(observer) };
+            let observer = AxObserver::create(pid, on_notification)?;
             let element = app_element(pid)?;
             let registration =
                 Registration::new(notifications, |name| register(&observer, &element, name));
-            let source = unsafe { AXObserverGetRunLoopSource(observer.as_CFTypeRef()) };
-            let run_loop = unsafe { CFRunLoopGetCurrent() as CFTypeRef };
             Some(Self {
                 pid,
                 observer,
-                source,
-                run_loop,
-                attached: false,
                 registration,
             })
         }
@@ -228,17 +188,11 @@ mod native {
 
     impl Watch for Observer {
         fn attach(&mut self) {
-            if !self.attached && !self.source.is_null() {
-                unsafe { CFRunLoopAddSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
-                self.attached = true;
-            }
+            self.observer.attach();
         }
 
         fn detach(&mut self) {
-            if self.attached {
-                unsafe { CFRunLoopRemoveSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
-                self.attached = false;
-            }
+            self.observer.detach();
         }
 
         fn complete(&self) -> bool {
@@ -254,31 +208,13 @@ mod native {
     }
 
     fn app_element(pid: i32) -> Option<CFType> {
-        let element = unsafe { AXUIElementCreateApplication(pid) };
-        if element.is_null() {
-            return None;
-        }
-        let element = unsafe { CFType::wrap_under_create_rule(element) };
-        unsafe { AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), TIMEOUT) };
+        let element = application_element(pid)?;
+        set_messaging_timeout(&element, TIMEOUT);
         Some(element)
     }
 
-    fn register(observer: &CFType, element: &CFType, name: &str) -> i32 {
-        let name = CFString::new(name);
-        unsafe {
-            AXObserverAddNotification(
-                observer.as_CFTypeRef(),
-                element.as_CFTypeRef(),
-                name.as_concrete_TypeRef(),
-                ptr::null_mut(),
-            )
-        }
-    }
-
-    impl Drop for Observer {
-        fn drop(&mut self) {
-            self.detach();
-        }
+    fn register(observer: &AxObserver, element: &CFType, name: &str) -> i32 {
+        observer.register(element, name, ptr::null_mut())
     }
 
     unsafe extern "C" fn on_notification(
@@ -315,7 +251,7 @@ mod native {
     }
 
     fn trusted() -> bool {
-        unsafe { AXIsProcessTrusted() }
+        process_trusted()
     }
 
     fn front_observer(pid: i32) -> Option<Observer> {

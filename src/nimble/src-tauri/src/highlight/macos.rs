@@ -10,7 +10,7 @@ use std::{
 };
 
 use core_foundation::{
-    array::{CFArray, CFArrayRef},
+    array::CFArray,
     base::{CFType, CFTypeID, CFTypeRef, TCFType},
     boolean::CFBoolean,
     string::{CFString, CFStringRef},
@@ -29,44 +29,12 @@ use super::{
     wake::{self, Activations, RunLoopWake},
 };
 
-type AxObserverCallback = unsafe extern "C" fn(CFTypeRef, CFTypeRef, CFStringRef, *mut c_void);
 type AxGetWindow = unsafe extern "C" fn(CFTypeRef, *mut u32) -> i32;
 
-#[link(name = "ApplicationServices", kind = "framework")]
-unsafe extern "C" {
-    fn AXIsProcessTrusted() -> bool;
-    fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
-    fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
-    fn AXUIElementCopyAttributeValue(
-        element: CFTypeRef,
-        attribute: CFStringRef,
-        value: *mut CFTypeRef,
-    ) -> i32;
-    fn AXUIElementCopyMultipleAttributeValues(
-        element: CFTypeRef,
-        attributes: CFArrayRef,
-        options: u32,
-        values: *mut CFArrayRef,
-    ) -> i32;
-    fn AXValueGetTypeID() -> CFTypeID;
-    fn AXValueGetType(value: CFTypeRef) -> u32;
-    fn AXValueGetValue(value: CFTypeRef, kind: u32, data: *mut c_void) -> bool;
-    fn AXObserverCreate(pid: i32, callback: AxObserverCallback, observer: *mut CFTypeRef) -> i32;
-    fn AXObserverAddNotification(
-        observer: CFTypeRef,
-        element: CFTypeRef,
-        notification: CFStringRef,
-        refcon: *mut c_void,
-    ) -> i32;
-    fn AXObserverGetRunLoopSource(observer: CFTypeRef) -> CFTypeRef;
-}
+use crate::macos_ax::*;
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
-    static kCFRunLoopDefaultMode: CFStringRef;
-    fn CFRunLoopGetCurrent() -> *mut c_void;
-    fn CFRunLoopAddSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
-    fn CFRunLoopRemoveSource(run_loop: CFTypeRef, source: CFTypeRef, mode: CFStringRef);
     fn CFNullGetTypeID() -> CFTypeID;
 }
 
@@ -204,33 +172,20 @@ impl Drag {
 
 struct Observer {
     pid: i32,
-    observer: CFType,
-    source: CFTypeRef,
-    run_loop: CFTypeRef,
-    attached: bool,
+    observer: AxObserver,
     registration: Registration,
     watched: std::cell::RefCell<LastWatched<CFType>>,
 }
 
 impl Observer {
     fn new(pid: i32, notifications: &[&'static str]) -> Option<Self> {
-        let mut observer: CFTypeRef = ptr::null();
-        let created = unsafe { AXObserverCreate(pid, on_notification, &raw mut observer) };
-        if created != 0 || observer.is_null() {
-            return None;
-        }
-        let observer = unsafe { CFType::wrap_under_create_rule(observer) };
+        let observer = AxObserver::create(pid, on_notification)?;
         let element = app_element(pid)?;
         let registration =
             Registration::new(notifications, |name| register(&observer, &element, name));
-        let source = unsafe { AXObserverGetRunLoopSource(observer.as_CFTypeRef()) };
-        let run_loop = unsafe { CFRunLoopGetCurrent() as CFTypeRef };
         Some(Self {
             pid,
             observer,
-            source,
-            run_loop,
-            attached: false,
             registration,
             watched: std::cell::RefCell::default(),
         })
@@ -251,17 +206,11 @@ impl Observer {
 
 impl Watch for Observer {
     fn attach(&mut self) {
-        if !self.attached && !self.source.is_null() {
-            unsafe { CFRunLoopAddSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
-            self.attached = true;
-        }
+        self.observer.attach();
     }
 
     fn detach(&mut self) {
-        if self.attached {
-            unsafe { CFRunLoopRemoveSource(self.run_loop, self.source, kCFRunLoopDefaultMode) };
-            self.attached = false;
-        }
+        self.observer.detach();
     }
 
     fn complete(&self) -> bool {
@@ -276,22 +225,8 @@ impl Watch for Observer {
     }
 }
 
-fn register(observer: &CFType, element: &CFType, name: &str) -> i32 {
-    let name = CFString::new(name);
-    unsafe {
-        AXObserverAddNotification(
-            observer.as_CFTypeRef(),
-            element.as_CFTypeRef(),
-            name.as_concrete_TypeRef(),
-            ptr::null_mut(),
-        )
-    }
-}
-
-impl Drop for Observer {
-    fn drop(&mut self) {
-        self.detach();
-    }
+fn register(observer: &AxObserver, element: &CFType, name: &str) -> i32 {
+    observer.register(element, name, ptr::null_mut())
 }
 
 unsafe extern "C" fn on_notification(
@@ -468,7 +403,7 @@ fn dock_pid() -> Option<i32> {
 }
 
 fn trusted() -> bool {
-    unsafe { AXIsProcessTrusted() }
+    process_trusted()
 }
 
 fn frontmost_pid() -> Option<i32> {
@@ -492,26 +427,16 @@ fn running_app(pid: i32) -> (bool, String) {
 }
 
 fn app_element(pid: i32) -> Option<CFType> {
-    let element = unsafe { AXUIElementCreateApplication(pid) };
-    if element.is_null() {
-        return None;
-    }
-    let element = unsafe { CFType::wrap_under_create_rule(element) };
-    unsafe { AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), TIMEOUT) };
+    let element = application_element(pid)?;
+    set_messaging_timeout(&element, TIMEOUT);
     Some(element)
 }
 
 fn attribute(element: &CFType, name: &str) -> Option<CFType> {
-    let name = CFString::new(name);
-    let mut value = ptr::null();
-    let result = unsafe {
-        AXUIElementCopyAttributeValue(
-            element.as_CFTypeRef(),
-            name.as_concrete_TypeRef(),
-            &raw mut value,
-        )
-    };
-    (result == 0 && !value.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(value) })
+    match copy_attribute(element, &CFString::new(name)) {
+        (0, value) => value,
+        _ => None,
+    }
 }
 
 fn decode_geometry<T: Default>(value: Option<&CFType>, kind: u32) -> Option<T> {
@@ -558,8 +483,7 @@ fn batch_item(raw: CFTypeRef) -> Option<CFType> {
     }
     let value = unsafe { CFType::wrap_under_get_rule(raw) };
     let kind = value.type_of();
-    let error = kind == unsafe { AXValueGetTypeID() }
-        && unsafe { AXValueGetType(value.as_CFTypeRef()) } == AX_ERROR_VALUE;
+    let error = kind == value_type_id() && value_type(&value) == AX_ERROR_VALUE;
     (kind != unsafe { CFNullGetTypeID() } && !error).then_some(value)
 }
 
@@ -601,19 +525,7 @@ fn read_facts_with(
 
 fn batch(window: &CFType) -> Option<Vec<Option<CFType>>> {
     let names = CFArray::from_CFTypes(&WINDOW_ATTRIBUTES.map(CFString::from_static_string));
-    let mut values: CFArrayRef = ptr::null();
-    let result = unsafe {
-        AXUIElementCopyMultipleAttributeValues(
-            window.as_CFTypeRef(),
-            names.as_concrete_TypeRef(),
-            0,
-            &raw mut values,
-        )
-    };
-    if result != 0 || values.is_null() {
-        return None;
-    }
-    let values: CFArray<*const c_void> = unsafe { CFArray::wrap_under_create_rule(values) };
+    let values = copy_attributes(window, &names).ok()?;
     Some(
         values
             .get_all_values()
@@ -667,11 +579,6 @@ fn window_rect(origin: CGPoint, size: CGSize) -> Option<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[link(name = "ApplicationServices", kind = "framework")]
-    unsafe extern "C" {
-        fn AXValueCreate(kind: u32, value: *const c_void) -> CFTypeRef;
-    }
 
     fn ax_value<T>(kind: u32, data: &T) -> CFType {
         unsafe { CFType::wrap_under_create_rule(AXValueCreate(kind, (data as *const T).cast())) }

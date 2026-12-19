@@ -451,21 +451,16 @@ pub fn put_away<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn activate_previous_app() {
-    use core_foundation::{
-        base::{CFType, TCFType},
-        dictionary::CFDictionary,
-        number::CFNumber,
-        string::CFString,
-    };
+    use core_foundation::{base::TCFType, number::CFNumber, string::CFString};
     use core_graphics::window::{
-        copy_window_info, kCGNullWindowID, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
         kCGWindowListOptionOnScreenOnly, kCGWindowOwnerPID,
     };
     use objc2::rc::autoreleasepool;
     use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
 
     let own = i64::from(std::process::id());
-    let Some(list) = copy_window_info(
+    let Some(list) = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
         kCGNullWindowID,
     ) else {
@@ -477,12 +472,7 @@ fn activate_previous_app() {
             CFString::wrap_under_get_rule(kCGWindowLayer),
         )
     };
-    for item in list.get_all_values() {
-        if item.is_null() {
-            continue;
-        }
-        let info: CFDictionary<CFString, CFType> =
-            unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    for info in list.entries() {
         let int = |key: &CFString| {
             info.find(key)
                 .and_then(|value| value.downcast::<CFNumber>())

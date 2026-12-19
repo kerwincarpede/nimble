@@ -1,15 +1,14 @@
 use std::{
     collections::{BTreeMap, HashMap},
     ffi::c_void,
-    ptr,
     time::{Duration, Instant},
 };
 
 use core_foundation::{
-    array::{CFArray, CFArrayRef},
+    array::CFArray,
     base::{CFType, CFTypeID, CFTypeRef, TCFType},
     boolean::CFBoolean,
-    string::{CFString, CFStringRef},
+    string::CFString,
 };
 use core_graphics::geometry::{CGPoint, CGSize};
 use objc2::rc::autoreleasepool;
@@ -46,9 +45,7 @@ fn own_element(element: &CFType) -> bool {
     if !crate::main_window::managed() {
         return false;
     }
-    let mut pid = 0;
-    let read = unsafe { AXUIElementGetPid(element.as_CFTypeRef(), &raw mut pid) };
-    read == 0 && pid.unsigned_abs() == std::process::id()
+    element_pid(element).is_ok_and(|pid| pid.unsigned_abs() == std::process::id())
 }
 
 fn ax_write(element: &CFType, write: impl FnOnce() -> i32 + 'static) -> i32 {
@@ -79,41 +76,7 @@ unsafe extern "C" {
     ) -> bool;
 }
 
-#[link(name = "ApplicationServices", kind = "framework")]
-unsafe extern "C" {
-    fn AXUIElementCreateSystemWide() -> CFTypeRef;
-    fn AXUIElementPerformAction(element: CFTypeRef, action: CFStringRef) -> i32;
-    fn AXIsProcessTrusted() -> bool;
-    fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
-    fn AXUIElementGetTypeID() -> CFTypeID;
-    fn AXUIElementGetPid(element: CFTypeRef, pid: *mut i32) -> i32;
-    fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;
-    fn AXUIElementCopyAttributeValue(
-        element: CFTypeRef,
-        attribute: CFStringRef,
-        value: *mut CFTypeRef,
-    ) -> i32;
-    fn AXUIElementCopyMultipleAttributeValues(
-        element: CFTypeRef,
-        attributes: CFArrayRef,
-        options: u32,
-        values: *mut CFArrayRef,
-    ) -> i32;
-    fn AXUIElementSetAttributeValue(
-        element: CFTypeRef,
-        attribute: CFStringRef,
-        value: CFTypeRef,
-    ) -> i32;
-    fn AXUIElementIsAttributeSettable(
-        element: CFTypeRef,
-        attribute: CFStringRef,
-        settable: *mut u8,
-    ) -> i32;
-    fn AXValueCreate(kind: u32, value: *const c_void) -> CFTypeRef;
-    fn AXValueGetTypeID() -> CFTypeID;
-    fn AXValueGetType(value: CFTypeRef) -> u32;
-    fn AXValueGetValue(value: CFTypeRef, kind: u32, data: *mut c_void) -> bool;
-}
+use crate::macos_ax::*;
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
@@ -241,12 +204,12 @@ struct SendElement(CFType);
 unsafe impl Send for SendElement {}
 
 fn on_screen_windows() -> Option<Vec<(u32, Rect)>> {
-    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+    use core_foundation::number::CFNumber;
     use core_graphics::window::{
-        copy_window_info, kCGNullWindowID, kCGWindowBounds, kCGWindowLayer,
-        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowNumber,
+        kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
+        kCGWindowListOptionOnScreenOnly, kCGWindowNumber,
     };
-    let list = copy_window_info(
+    let list = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
         kCGNullWindowID,
     )?;
@@ -257,12 +220,7 @@ fn on_screen_windows() -> Option<Vec<(u32, Rect)>> {
             CFString::wrap_under_get_rule(kCGWindowBounds),
         )
     };
-    let windows = list.get_all_values().into_iter().filter_map(|item| {
-        if item.is_null() {
-            return None;
-        }
-        let info: CFDictionary<CFString, CFType> =
-            unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    let windows = list.entries().filter_map(|info| {
         let int = |key: &CFString| {
             info.find(key)
                 .and_then(|value| value.downcast::<CFNumber>())
@@ -346,12 +304,12 @@ fn frontmost_known(
 }
 
 fn front_windows() -> Option<Vec<FrontWindow>> {
-    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+    use core_foundation::number::CFNumber;
     use core_graphics::window::{
-        copy_window_info, kCGNullWindowID, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
+        kCGNullWindowID, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
         kCGWindowListOptionOnScreenOnly, kCGWindowNumber, kCGWindowOwnerPID,
     };
-    let list = copy_window_info(
+    let list = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
         kCGNullWindowID,
     )?;
@@ -362,12 +320,7 @@ fn front_windows() -> Option<Vec<FrontWindow>> {
             CFString::wrap_under_get_rule(kCGWindowNumber),
         )
     };
-    let windows = list.get_all_values().into_iter().filter_map(|item| {
-        if item.is_null() {
-            return None;
-        }
-        let info: CFDictionary<CFString, CFType> =
-            unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    let windows = list.entries().filter_map(|info| {
         let int = |key: &CFString| {
             info.find(key)
                 .and_then(|value| value.downcast::<CFNumber>())
@@ -379,11 +332,10 @@ fn front_windows() -> Option<Vec<FrontWindow>> {
 }
 
 pub(crate) fn front_window_visible(pid: i32) -> bool {
-    let focused = if unsafe { AXIsProcessTrusted() } {
-        let app = unsafe { CFType::wrap_under_create_rule(AXUIElementCreateApplication(pid)) };
-        set_timeout(&app)
-            .ok()
-            .and_then(|()| attribute(&app, "AXFocusedWindow").ok().flatten())
+    let focused = if process_trusted() {
+        application_element(pid)
+            .filter(|app| set_timeout(app).is_ok())
+            .and_then(|app| attribute(&app, "AXFocusedWindow").ok().flatten())
             .and_then(|window| window_number(&window))
     } else {
         None
@@ -667,34 +619,25 @@ fn set_timeout(element: &CFType) -> Result<(), String> {
 }
 
 fn wait_up_to(element: &CFType, seconds: f32) -> Result<(), String> {
-    let result = unsafe { AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), seconds) };
+    let result = set_messaging_timeout(element, seconds);
     (result == 0)
         .then_some(())
         .ok_or_else(|| format!("Could not set Accessibility timeout ({result})."))
 }
 
 fn attribute(element: &CFType, name: &str) -> Result<Option<CFType>, i32> {
-    let name = CFString::new(name);
-    let mut value = ptr::null();
-    let result = unsafe {
-        AXUIElementCopyAttributeValue(
-            element.as_CFTypeRef(),
-            name.as_concrete_TypeRef(),
-            &raw mut value,
-        )
-    };
-    match result {
-        0 if !value.is_null() => Ok(Some(unsafe { CFType::wrap_under_create_rule(value) })),
-        0 | -25205 | -25212 => Ok(None),
-        code => Err(code),
+    match copy_attribute(element, &CFString::new(name)) {
+        (0, Some(value)) => Ok(Some(value)),
+        (0 | -25205 | -25212, _) => Ok(None),
+        (code, _) => Err(code),
     }
 }
 
 fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindowApp> {
-    let system = unsafe { CFType::wrap_under_create_rule(AXUIElementCreateSystemWide()) };
+    let system = system_wide_element()?;
     set_timeout(&system).ok()?;
     let element = attribute(&system, "AXFocusedApplication").ok()??;
-    let ax_type = unsafe { AXUIElementGetTypeID() };
+    let ax_type = element_type_id();
     if element.type_of() != ax_type {
         return None;
     }
@@ -707,10 +650,7 @@ fn focused_window_app(known: &BTreeMap<WindowId, Known>) -> Option<FocusedWindow
     if flag(&window, "AXMinimized").ok()? {
         return None;
     }
-    let mut pid = 0;
-    if unsafe { AXUIElementGetPid(window.as_CFTypeRef(), &raw mut pid) } != 0 {
-        return None;
-    }
+    let pid = element_pid(&window).ok()?;
     autoreleasepool(|_| {
         let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
         if app.isHidden() || app.isTerminated() {
@@ -766,16 +706,7 @@ fn geometry<T: Default>(element: &CFType, name: &str, kind: u32) -> Result<Optio
 }
 
 fn settable(element: &CFType, name: &str) -> bool {
-    let name = CFString::new(name);
-    let mut settable = 0u8;
-    let result = unsafe {
-        AXUIElementIsAttributeSettable(
-            element.as_CFTypeRef(),
-            name.as_concrete_TypeRef(),
-            &raw mut settable,
-        )
-    };
-    result == 0 && settable != 0
+    attribute_settable(element, &CFString::new(name)).unwrap_or(false)
 }
 
 fn set_geometry<T: Copy + 'static>(element: &CFType, name: &str, kind: u32, data: &T) -> i32 {
@@ -791,14 +722,8 @@ fn set_geometry_now<T>(element: &CFType, name: &str, kind: u32, data: &T) -> i32
     if value.is_null() {
         return -1;
     }
-    unsafe {
-        let value = CFType::wrap_under_create_rule(value);
-        AXUIElementSetAttributeValue(
-            element.as_CFTypeRef(),
-            name.as_concrete_TypeRef(),
-            value.as_CFTypeRef(),
-        )
-    }
+    let value = unsafe { CFType::wrap_under_create_rule(value) };
+    set_attribute(element, &name, &value)
 }
 
 fn decode_batch_item(raw: CFTypeRef) -> Result<Option<CFType>, i32> {
@@ -810,9 +735,7 @@ fn decode_batch_item(raw: CFTypeRef) -> Result<Option<CFType>, i32> {
     if kind == unsafe { CFNullGetTypeID() } {
         return Ok(None);
     }
-    if kind == unsafe { AXValueGetTypeID() }
-        && unsafe { AXValueGetType(value.as_CFTypeRef()) } == AX_ERROR_VALUE
-    {
+    if kind == value_type_id() && value_type(&value) == AX_ERROR_VALUE {
         let mut code = 0i32;
         if unsafe { AXValueGetValue(value.as_CFTypeRef(), AX_ERROR_VALUE, (&raw mut code).cast()) }
         {
@@ -941,17 +864,7 @@ fn eligible_with_attributes(
     attributes: &CFArray<CFString>,
     confirmed: bool,
 ) -> Result<Option<Rect>, i32> {
-    let mut values: CFArrayRef = ptr::null();
-    let result = unsafe {
-        AXUIElementCopyMultipleAttributeValues(
-            window.as_CFTypeRef(),
-            attributes.as_concrete_TypeRef(),
-            0,
-            &raw mut values,
-        )
-    };
-    if result == 0 && !values.is_null() {
-        let array: CFArray<*const c_void> = unsafe { CFArray::wrap_under_create_rule(values) };
+    if let Ok(array) = copy_attributes(window, attributes) {
         let items = array.get_all_values();
         if items.len() == attributes.len() as usize {
             return eligible_from_batch(&items, overlay, |name| {
@@ -1070,7 +983,7 @@ impl AxDesktop {
 
     fn scan(&mut self, full: bool) -> Result<Vec<Observed>, String> {
         self.complete_snapshot = false;
-        if !unsafe { AXIsProcessTrusted() } {
+        if !process_trusted() {
             return Err(ACCESSIBILITY.into());
         }
         let deadline = Instant::now() + READ_TIME;
@@ -1333,18 +1246,13 @@ fn read_app_windows(
     confirmed_elements: &[SendElement],
     deadline: Instant,
 ) -> Result<AppRead, i32> {
-    let element = unsafe {
-        let element = AXUIElementCreateApplication(app.pid);
-        if element.is_null() {
-            return Ok(AppRead {
-                identified: Vec::new(),
-                listed: Vec::new(),
-            });
-        }
-        let element = CFType::wrap_under_create_rule(element);
-        AXUIElementSetMessagingTimeout(element.as_CFTypeRef(), APP_TIMEOUT);
-        element
+    let Some(element) = application_element(app.pid) else {
+        return Ok(AppRead {
+            identified: Vec::new(),
+            listed: Vec::new(),
+        });
     };
+    set_messaging_timeout(&element, APP_TIMEOUT);
     let Some(windows) =
         attribute(&element, "AXWindows")?.and_then(|value| value.downcast::<CFArray>())
     else {
@@ -1374,13 +1282,12 @@ fn read_app_windows(
             if window.is_null() {
                 continue;
             }
-            let value = CFType::wrap_under_get_rule(window);
-            if value.type_of() != AXUIElementGetTypeID() {
-                continue;
-            }
-            AXUIElementSetMessagingTimeout(value.as_CFTypeRef(), APP_TIMEOUT);
-            value
+            CFType::wrap_under_get_rule(window)
         };
+        if window.type_of() != element_type_id() {
+            continue;
+        }
+        set_messaging_timeout(&window, APP_TIMEOUT);
         if app.pid.unsigned_abs() == std::process::id()
             && !crate::main_window::manages(
                 std::process::id(),
@@ -1489,7 +1396,7 @@ fn identity_window(
     identity: &Identity,
     patient: bool,
 ) -> Result<Option<(CFType, Rect)>, IdentityError> {
-    if !unsafe { AXIsProcessTrusted() } {
+    if !process_trusted() {
         return Err(IdentityError::Read(ACCESSIBILITY.into()));
     }
     in_original_process(identity, process_start, || {
@@ -1532,7 +1439,7 @@ fn known_identity_frame(
     confirmed: bool,
     patient: bool,
 ) -> Option<Rect> {
-    if !unsafe { AXIsProcessTrusted() } {
+    if !process_trusted() {
         return None;
     }
     in_original_process(identity, process_start, || {
@@ -1552,17 +1459,7 @@ fn known_identity_frame(
             return Ok(None);
         }
         let attributes = identity_eligible_attributes();
-        let mut values: CFArrayRef = ptr::null();
-        let result = unsafe {
-            AXUIElementCopyMultipleAttributeValues(
-                element.as_CFTypeRef(),
-                attributes.as_concrete_TypeRef(),
-                0,
-                &raw mut values,
-            )
-        };
-        if result == 0 && !values.is_null() {
-            let array: CFArray<*const c_void> = unsafe { CFArray::wrap_under_create_rule(values) };
+        if let Ok(array) = copy_attributes(element, &attributes) {
             let items = array.get_all_values();
             if items.len() == attributes.len() as usize {
                 return Ok(
@@ -1601,12 +1498,8 @@ fn eligible_identity_window(
         (APP_TIMEOUT, READ_TIME)
     };
     let deadline = Instant::now() + time;
-    let element = unsafe {
-        let element = AXUIElementCreateApplication(identity.pid);
-        if element.is_null() {
-            return Err(unavailable());
-        }
-        CFType::wrap_under_create_rule(element)
+    let Some(element) = application_element(identity.pid) else {
+        return Err(unavailable());
     };
     wait_up_to(&element, timeout)?;
     let windows = attribute(&element, "AXWindows")
@@ -1618,7 +1511,7 @@ fn eligible_identity_window(
             return Err(unavailable());
         }
         let element = unsafe { CFType::wrap_under_get_rule(raw) };
-        if element.type_of() != unsafe { AXUIElementGetTypeID() } {
+        if element.type_of() != element_type_id() {
             return Err(unavailable());
         }
         wait_up_to(&element, timeout)?;
@@ -1707,7 +1600,7 @@ impl Desktop for AxDesktop {
     }
 
     fn preflight_isolation(&mut self, id: WindowId) -> Result<(Identity, Rect), IdentityError> {
-        if !unsafe { AXIsProcessTrusted() } {
+        if !process_trusted() {
             return Err(IdentityError::Read(ACCESSIBILITY.into()));
         }
         let unavailable = |number| IdentityError::Window {
@@ -1773,15 +1666,8 @@ impl Desktop for AxDesktop {
                     ));
                 }
             }
-            let mut values: CFArrayRef = ptr::null();
-            let result = unsafe {
-                AXUIElementCopyMultipleAttributeValues(
-                    element.as_CFTypeRef(),
-                    attributes.as_concrete_TypeRef(),
-                    0,
-                    &raw mut values,
-                )
-            };
+            let batch = copy_attributes(&element, &attributes);
+            let result = batch.as_ref().err().copied().unwrap_or(0);
             if result == API_DISABLED {
                 return Err(IdentityError::Read(ACCESSIBILITY.into()));
             }
@@ -1794,9 +1680,7 @@ impl Desktop for AxDesktop {
                 std::thread::sleep(Duration::from_millis(20));
                 continue;
             }
-            let read = if result == 0 && !values.is_null() {
-                let array: CFArray<*const c_void> =
-                    unsafe { CFArray::wrap_under_create_rule(values) };
+            let read = if let Ok(array) = &batch {
                 let items = array.get_all_values();
                 if items.len() == attributes.len() as usize {
                     batch_string(decode_batch_item(items[0])).map(|identifier| {
@@ -2018,7 +1902,7 @@ impl Desktop for AxDesktop {
                 #[allow(deprecated)]
                 app.activateWithOptions(NSApplicationActivationOptions::ActivateIgnoringOtherApps);
             }
-            let raised = ax_write(&known.element, move || unsafe {
+            let raised = ax_write(&known.element, move || {
                 if activate
                     && pid.unsigned_abs() == std::process::id()
                     && let Some(app) =
@@ -2029,15 +1913,12 @@ impl Desktop for AxDesktop {
                         NSApplicationActivationOptions::ActivateIgnoringOtherApps,
                     );
                 }
-                AXUIElementSetAttributeValue(
-                    element.as_CFTypeRef(),
-                    CFString::new("AXMain").as_concrete_TypeRef(),
-                    CFBoolean::true_value().as_CFTypeRef(),
+                set_attribute(
+                    &element,
+                    &CFString::new("AXMain"),
+                    &CFBoolean::true_value().as_CFType(),
                 );
-                AXUIElementPerformAction(
-                    element.as_CFTypeRef(),
-                    CFString::new("AXRaise").as_concrete_TypeRef(),
-                )
+                perform_action(&element, &CFString::new("AXRaise"))
             });
             if raised == API_DISABLED {
                 return Err(ACCESSIBILITY.into());
@@ -2075,11 +1956,8 @@ impl Desktop for AxDesktop {
             );
         }
         let element = known.element.clone();
-        let result = ax_write(&known.element, move || unsafe {
-            AXUIElementPerformAction(
-                element.as_CFTypeRef(),
-                CFString::new("AXRaise").as_concrete_TypeRef(),
-            )
+        let result = ax_write(&known.element, move || {
+            perform_action(&element, &CFString::new("AXRaise"))
         });
         match result {
             0 => Ok(()),
@@ -2123,7 +2001,7 @@ impl Desktop for AxDesktop {
             }
             Ok::<_, String>(None)
         };
-        let system = unsafe { CFType::wrap_under_create_rule(AXUIElementCreateSystemWide()) };
+        let system = system_wide_element().ok_or("No system-wide Accessibility element.")?;
         set_timeout(&system)?;
         let focused_app = attribute(&system, "AXFocusedApplication").ok().flatten();
         if let Some(app) = &focused_app
@@ -2137,14 +2015,11 @@ impl Desktop for AxDesktop {
                 .map(|app| app.processIdentifier())
         })
         .ok_or("No focused application.")?;
-        if focused_app.is_none() {
-            let app = unsafe { AXUIElementCreateApplication(pid) };
-            if !app.is_null() {
-                let app = unsafe { CFType::wrap_under_create_rule(app) };
-                if let Some(id) = focused_in(&app)? {
-                    return Ok(id);
-                }
-            }
+        if focused_app.is_none()
+            && let Some(app) = application_element(pid)
+            && let Some(id) = focused_in(&app)?
+        {
+            return Ok(id);
         }
         let known = |number: u32| {
             self.known
@@ -2197,11 +2072,7 @@ impl Desktop for AxDesktop {
                 })
                 .map(|(app, _)| app.processIdentifier())
         })?;
-        let element = unsafe { AXUIElementCreateApplication(app) };
-        if element.is_null() {
-            return None;
-        }
-        let element = unsafe { CFType::wrap_under_create_rule(element) };
+        let element = application_element(app)?;
         set_timeout(&element).ok()?;
         let window = attribute(&element, "AXFocusedWindow")
             .ok()
@@ -2275,11 +2146,8 @@ impl Desktop for AxDesktop {
             .ok_or("Window has no close button.")?;
         set_timeout(&button)?;
         let target = button.clone();
-        let result = ax_write(&button, move || unsafe {
-            AXUIElementPerformAction(
-                target.as_CFTypeRef(),
-                CFString::new("AXPress").as_concrete_TypeRef(),
-            )
+        let result = ax_write(&button, move || {
+            perform_action(&target, &CFString::new("AXPress"))
         });
         (result == 0)
             .then_some(())
@@ -2435,12 +2303,8 @@ impl Desktop for AxDesktop {
 }
 
 fn enhanced_interface(pid: i32) -> Option<CFType> {
-    let app = unsafe { AXUIElementCreateApplication(pid) };
-    if app.is_null() {
-        return None;
-    }
-    let app = unsafe { CFType::wrap_under_create_rule(app) };
-    unsafe { AXUIElementSetMessagingTimeout(app.as_CFTypeRef(), APP_TIMEOUT) };
+    let app = application_element(pid)?;
+    set_messaging_timeout(&app, APP_TIMEOUT);
     flag(&app, "AXEnhancedUserInterface")
         .unwrap_or(false)
         .then_some(app)
@@ -2448,11 +2312,11 @@ fn enhanced_interface(pid: i32) -> Option<CFType> {
 
 fn set_enhanced(app: &CFType, on: bool) {
     let target = app.clone();
-    ax_write(app, move || unsafe {
-        AXUIElementSetAttributeValue(
-            target.as_CFTypeRef(),
-            CFString::new("AXEnhancedUserInterface").as_concrete_TypeRef(),
-            CFBoolean::from(on).as_CFTypeRef(),
+    ax_write(app, move || {
+        set_attribute(
+            &target,
+            &CFString::new("AXEnhancedUserInterface"),
+            &CFBoolean::from(on).as_CFType(),
         )
     });
 }
@@ -2558,12 +2422,12 @@ fn cg_window_frame(
 }
 
 fn server_windows() -> Option<HashMap<i32, Vec<ServerWindow>>> {
-    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+    use core_foundation::number::CFNumber;
     use core_graphics::window::{
-        copy_window_info, kCGNullWindowID, kCGWindowBounds, kCGWindowIsOnscreen, kCGWindowLayer,
+        kCGNullWindowID, kCGWindowBounds, kCGWindowIsOnscreen, kCGWindowLayer,
         kCGWindowListOptionAll, kCGWindowNumber, kCGWindowOwnerPID,
     };
-    let list = copy_window_info(kCGWindowListOptionAll, kCGNullWindowID)?;
+    let list = crate::macos_windows::WindowList::copy(kCGWindowListOptionAll, kCGNullWindowID)?;
     let (owner, number, layer, onscreen, bounds) = unsafe {
         (
             CFString::wrap_under_get_rule(kCGWindowOwnerPID),
@@ -2574,12 +2438,7 @@ fn server_windows() -> Option<HashMap<i32, Vec<ServerWindow>>> {
         )
     };
     let mut windows: HashMap<i32, Vec<ServerWindow>> = HashMap::new();
-    for item in list.get_all_values() {
-        if item.is_null() {
-            continue;
-        }
-        let info: CFDictionary<CFString, CFType> =
-            unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    for info in list.entries() {
         let int = |key: &CFString| {
             info.find(key)
                 .and_then(|value| value.downcast::<CFNumber>())
@@ -2639,10 +2498,10 @@ fn server_window_frame(number: u32, visible_owner: Option<i32>) -> Option<Rect> 
 }
 
 pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::ZoneReferenceWindow> {
-    use core_foundation::{dictionary::CFDictionary, number::CFNumber};
+    use core_foundation::number::CFNumber;
     use core_graphics::window::{
-        copy_window_info, kCGNullWindowID, kCGWindowBounds, kCGWindowLayer,
-        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly, kCGWindowOwnerPID,
+        kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowListExcludeDesktopElements,
+        kCGWindowListOptionOnScreenOnly, kCGWindowOwnerPID,
     };
 
     let apps: HashMap<_, _> = running_apps("")
@@ -2650,7 +2509,7 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
         .filter(|app| !app.hidden && app.pid.unsigned_abs() != std::process::id())
         .map(|app| (i64::from(app.pid), app.name))
         .collect();
-    let Some(list) = copy_window_info(
+    let Some(list) = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
         kCGNullWindowID,
     ) else {
@@ -2663,14 +2522,8 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
             CFString::wrap_under_get_rule(kCGWindowBounds),
         )
     };
-    list.get_all_values()
-        .into_iter()
-        .filter_map(|item| {
-            if item.is_null() {
-                return None;
-            }
-            let info: CFDictionary<CFString, CFType> =
-                unsafe { CFDictionary::wrap_under_get_rule(item.cast()) };
+    list.entries()
+        .filter_map(|info| {
             let int = |key: &CFString| info.find(key)?.downcast::<CFNumber>()?.to_i64();
             if int(&layer)? != 0 {
                 return None;
@@ -2696,6 +2549,8 @@ pub(crate) fn pointer_position() -> Option<(i32, i32)> {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use super::*;
 
     fn key(identifier: &str) -> Identity {
