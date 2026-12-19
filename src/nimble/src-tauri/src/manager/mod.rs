@@ -1932,6 +1932,7 @@ impl Manager {
         }
         desks.prune(known_windows);
         desks.update_exclusions(&tiler.observed, &effective_config);
+        desks.update_placements(&tiler.observed, &effective_config);
         desks.set_laid_out(tiler.windows_in_strips());
         let focused = tiler.focused();
         if bench
@@ -2312,6 +2313,7 @@ impl Manager {
             } = &mut *state;
             desks.prune(tiler.known_ids());
             desks.update_exclusions(&tiler.observed, tiling_config);
+            desks.update_placements(&tiler.observed, tiling_config);
             desks.observe_with_mode(
                 &tiler.observed,
                 tiler.focused(),
@@ -2830,6 +2832,7 @@ impl Manager {
                 }
                 state.desks.prune(known);
                 state.desks.update_exclusions(&tiler.observed, &config);
+                state.desks.update_placements(&tiler.observed, &config);
                 for (id, desk) in tiler.take_reassigned() {
                     state.desks.assign(id, &desk);
                 }

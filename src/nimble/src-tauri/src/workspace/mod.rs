@@ -189,11 +189,17 @@ fn app_rules(
         .current_revision()
         .map_err(|error| error.to_string())?;
     let (tiling, problem) = read_tiling(store);
+    let workspaces = crate::manager::desk_config::live_ids();
+    let mut problems = tiling.rule_problems();
+    if !workspaces.is_empty() {
+        let known: Vec<&str> = workspaces.iter().map(String::as_str).collect();
+        problems.extend(tiling.workspace_problems(&known));
+    }
     Ok(AppRulesSnapshot {
         folder: store.folder().to_string_lossy().into_owned(),
         revision,
         problem,
-        problems: tiling.rule_problems(),
+        problems,
         built_in_exclusions: tiling.built_in_exclusions.listed_for(Platform::current()),
         float: tiling.app_rules(crate::tiling::Manage::Float),
         exclude: tiling.app_rules(crate::tiling::Manage::Exclude),
