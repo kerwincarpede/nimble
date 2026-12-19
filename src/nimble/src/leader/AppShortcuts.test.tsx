@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -71,6 +71,25 @@ describe("AppShortcuts", () => {
     expect(message()).toBe("Undone.");
   });
 
+  it("keeps listening when the cell loses focus, as a click does in WebKit", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("main", "Main", [])]);
+    await user.click(await screen.findByRole("button", { name: /^Firefox, Main:/ }));
+    act(() => (document.activeElement as HTMLElement).blur());
+    await user.keyboard("w");
+    expect(keys("Main")).toEqual({ w: "Firefox" });
+  });
+
+  it("stops listening when you click outside the cells", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("main", "Main", [])]);
+    await user.click(await screen.findByRole("button", { name: /^Firefox, Main:/ }));
+    await user.click(screen.getByRole("searchbox", { name: "Search installed apps" }));
+    expect(message()).toMatch(/^Click a cell/);
+    await user.keyboard("w");
+    expect(keys("Main")).toEqual({});
+  });
+
   it("accepts named keys, refuses reserved ones and stops on Escape", async () => {
     const user = userEvent.setup();
     const { keys } = show([leader("main", "Main", [])]);
@@ -135,17 +154,80 @@ describe("AppShortcuts", () => {
     expect(keys("Main")).toEqual({ s: "Shell" });
   });
 
-  it("keeps a sub-menu out of reach and shows sub-menu keys read-only", async () => {
+  it("puts a key inside a menu when you press the menu's key first", async () => {
     const user = userEvent.setup();
-    const tools: MenuItem = { type: "submenu", key: "o", label: "Tools", items: [appItem("t", TERMINAL, "linux")] };
-    const { keys } = show([leader("main", "Main", [tools])]);
+    const apps: MenuItem = { type: "submenu", key: "a", label: "Apps", items: [appItem("t", TERMINAL, "linux")] };
+    const { leaders } = show([leader("main", "Main", [apps])]);
     const row = (await screen.findByRole("rowheader", { name: /Terminal/ })).closest("tr")!;
-    expect(within(row).getByText("O then T")).toBeVisible();
-    expect(cell("Terminal", "Main")).toHaveAccessibleName("Terminal, Main: no key. Click, then press a key.");
+    expect(within(row).getByRole("button", { name: /^Terminal, Main:/ })).toHaveAccessibleName("Terminal, Main: A then T. Click, then press a key.");
     await user.click(cell("Files", "Main"));
-    await user.keyboard("o");
-    expect(message()).toBe("O opens the Tools menu in Main. Choose another key.");
-    expect(keys("Main")).toEqual({ o: "Tools" });
+    await user.keyboard("a");
+    expect(cell("Files", "Main")).toHaveAccessibleName(/^Files, Main\. Listening after A\./);
+    expect(message()).toMatch(/^Files in Main: A opens Apps\. Now press its key\./);
+    await user.keyboard("g");
+    const menu = leaders()[0].items[0] as Extract<MenuItem, { type: "submenu" }>;
+    expect(menu.items.map((item) => `${item.key} ${item.type === "action" ? item.action.label : item.label}`)).toEqual(["t Terminal", "g Files"]);
+    expect(leaders()[0].items).toHaveLength(1);
+    expect(cell("Files", "Main")).toHaveAccessibleName("Files, Main: A then G. Click, then press a key.");
+    expect(message()).toMatch(/then A then G opens Files\.Undo$/);
+  });
+
+  it("goes back a step with Backspace and moves a key out of a menu", async () => {
+    const user = userEvent.setup();
+    const apps: MenuItem = { type: "submenu", key: "a", label: "Apps", items: [appItem("t", TERMINAL, "linux")] };
+    const { keys, leaders } = show([leader("main", "Main", [apps])]);
+    await user.click(await screen.findByRole("button", { name: /^Terminal, Main:/ }));
+    await user.keyboard("a");
+    await user.keyboard("{Backspace}");
+    expect(cell("Terminal", "Main")).toHaveAccessibleName(/^Terminal, Main\. Listening\. /);
+    await user.keyboard("x");
+    expect(keys("Main")).toEqual({ a: "Apps", x: "Terminal" });
+    expect((leaders()[0].items[0] as Extract<MenuItem, { type: "submenu" }>).items).toEqual([]);
+  });
+
+  it("warns about a key taken inside a menu and replaces it on a second press", async () => {
+    const user = userEvent.setup();
+    const apps: MenuItem = { type: "submenu", key: "a", label: "Apps", items: [appItem("t", TERMINAL, "linux")] };
+    const { leaders } = show([leader("main", "Main", [apps])]);
+    await user.click(await screen.findByRole("button", { name: /^Files, Main:/ }));
+    await user.keyboard("at");
+    expect(message()).toBe("A then T already opens Terminal in Main. Press T again to replace it.");
+    await user.keyboard("t");
+    const menu = leaders()[0].items[0] as Extract<MenuItem, { type: "submenu" }>;
+    expect(menu.items.map((item) => item.type === "action" && item.action.label)).toEqual(["Files"]);
+  });
+
+  it("clears the key shown in the cell and lists an app's other keys under it", async () => {
+    const user = userEvent.setup();
+    const apps: MenuItem = { type: "submenu", key: "a", label: "Apps", items: [appItem("t", TERMINAL, "linux")] };
+    const { keys } = show([leader("main", "Main", [apps, appItem("x", TERMINAL, "linux")])]);
+    const row = (await screen.findByRole("rowheader", { name: /Terminal/ })).closest("tr")!;
+    expect(cell("Terminal", "Main")).toHaveAccessibleName(/^Terminal, Main: X\./);
+    expect(within(row).getByText("A then T")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear Main key for Terminal" }));
+    expect(keys("Main")).toEqual({ a: "Apps" });
+    expect(message()).toMatch(/^X no longer opens Terminal in Main\./);
+    expect(cell("Terminal", "Main")).toHaveAccessibleName(/^Terminal, Main: A then T\./);
+  });
+
+  it("explains a press with a modifier instead of ignoring it", async () => {
+    const user = userEvent.setup();
+    const { keys } = show([leader("main", "Main", [])]);
+    await user.click(await screen.findByRole("button", { name: /^Files, Main:/ }));
+    await user.keyboard("{Control>}a{/Control}");
+    expect(message()).toBe("Press the keys that come after the leader, one at a time, without holding a modifier.");
+    await user.keyboard("a");
+    expect(keys("Main")).toEqual({ a: "Files" });
+  });
+
+  it("keeps the status line in place between idle, listening and done", async () => {
+    const user = userEvent.setup();
+    show([leader("main", "Main", [])]);
+    expect(message()).toMatch(/^Click a cell, then press the keys that follow the leader\./);
+    await user.click(await screen.findByRole("button", { name: /^Files, Main:/ }));
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    expect(message()).toMatch(/^Click a cell/);
   });
 
   it("gives one app both a Hyper key and a leader key, creating the Hyper Key leader", async () => {
