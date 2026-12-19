@@ -2,28 +2,131 @@ name: Report a problem
 description: Something in Nimble doesn't work the way it should.
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Check [Troubleshooting](https://kerwincarpede.github.io/nimble/troubleshooting/) and [what works on each system](https://kerwincarpede.github.io/nimble/platforms/) first, as some limits come from the system itself.
+
+        Report security problems [privately](https://github.com/kerwincarpede/nimble/security/advisories/new), not here.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the [open and closed issues](https://github.com/kerwincarpede/nimble/issues?q=is%3Aissue) and this isn't there yet.
+          required: true
+        - label: I'm on the latest version of my update channel.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Nimble?
+      options:
+        - Workspaces and layouts
+        - Workspace bar
+        - Leader Cuts
+        - Benches
+        - Snap
+        - Window focus
+        - Themes
+        - Settings and configuration files
+        - The nimble command
+        - Installing or updating
+        - Something else
+    validations:
+      required: true
   - type: textarea
     id: description
     attributes:
       label: What happened?
-      description: What you did, what you expected, and what happened instead. Screenshots help.
+      description: What you saw. Copy any message Nimble showed word for word.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: The steps from a fresh start, as exactly as you can. Say if it happens every time or only sometimes.
+      placeholder: |
+        1. Turn on window management in Workspaces.
+        2. Open two Firefox windows.
+        3. Press Alt+Shift+2.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: Nimble version
-      description: Shown at the bottom of the Nimble window.
-      placeholder: "0.1.0"
-  - type: input
-    id: os
+      description: Shown in **Settings → About**.
+      placeholder: "0.81.10"
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
     attributes:
-      label: System
-      description: Your operating system and, on Linux, X11 or Wayland and your window manager.
-      placeholder: "Linux x86_64 (Wayland, GNOME)"
+      label: Update channel
+      options:
+        - Stable
+        - Edge
+        - Built from source
+    validations:
+      required: true
+  - type: dropdown
+    id: systems
+    attributes:
+      label: Systems where it happens
+      description: Choose every system you've seen it on.
+      multiple: true
+      options:
+        - macOS
+        - Windows
+        - Linux with X11
+        - GNOME on Wayland
+        - KDE Plasma on Wayland
+        - Sway
+        - Hyprland
+        - niri
+        - Another Wayland desktop
+    validations:
+      required: true
+  - type: input
+    id: system-details
+    attributes:
+      label: System versions
+      description: Your system's version and, on Linux, your distribution and desktop version.
+      placeholder: "macOS 26.2 on Apple silicon, or Fedora 43 with Hyprland 0.57.2"
+    validations:
+      required: true
   - type: input
     id: displays
     attributes:
       label: Displays
-      description: How many monitors are connected, and their resolutions.
-      placeholder: "2: 3440x1440 and 1920x1080"
+      description: How many are connected, their resolutions and scaling, and whether one has a notch.
+      placeholder: "2: built-in 3024x1964 at 200% with a notch, and 3440x1440 at 100%"
+  - type: input
+    id: other-tools
+    attributes:
+      label: Other window or keyboard tools
+      description: Anything else that moves windows or remaps keys, such as Rectangle, Karabiner-Elements, PowerToys or AutoHotkey.
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: The part of `settings.toml`, or a file it includes, that's involved. Find it in **Settings → Configuration**. Remove anything private.
+      render: toml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Command log
+      description: For a window problem, the last few lines of `logs/commands.jsonl`. **Settings → About → Open logs folder** opens it. Remove anything private.
+      render: json
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or a recording
+      description: Drag files here. A short recording helps most with windows, the bar and animation.

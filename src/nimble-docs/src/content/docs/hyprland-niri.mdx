@@ -1,0 +1,29 @@
+---
+title: Nimble on Hyprland, niri and Sway
+description: What Nimble does on Hyprland, niri, Sway and KDE Plasma on Wayland, from Workspaces and tiling to a layer-shell Workspace bar, Leader Cuts and Benches.
+---
+
+<p class="lead">Nimble works alongside your Wayland compositor. On Hyprland, Sway and KDE Plasma it arranges windows itself. On niri it adds a bar, a launcher and saved setups, and leaves the windows to niri.</p>
+
+## Hyprland and Sway
+
+Nimble runs [Workspaces](/nimble/workspaces/) and their [layouts](/nimble/layouts/) inside the workspace your compositor shows on each display. You get Tiles, Accordion, Scrolling and Zones, a [Workspace bar](/nimble/workspace-bar/), a [mark on the focused window](/nimble/focus-highlight/), and [Benches](/nimble/benches/) that put each window in its place.
+
+- Hyprland needs version 0.55 or later with a Lua config, `hyprland.lua`. Sway works with any version.
+- Nimble floats only the windows it manages. Turn window management off and they tile in your compositor again.
+- Bind Workspace keys in your own config with the [`nimble` command](/nimble/commands/), such as `nimble workspace-switch mail`.
+
+[Sway, KDE Plasma and Hyprland](/nimble/compositors/) has the details and config examples for each.
+
+## niri
+
+niri doesn't let other apps move its windows, so Nimble doesn't tile there. The rest still works:
+
+- **[Workspace bar](/nimble/workspace-bar/).** The bar runs on niri through layer-shell, with the `gtk-layer-shell` library.
+- **[Leader Cuts](/nimble/leader-cuts/).** Open apps, folders, websites and commands. Bind a key in niri's config that runs `nimble --leader`, or use Tap, Hold and Hyper leaders with the [keyboard helper](/nimble/wayland-keyboard-helper/). An app cut launches the app.
+- **[Benches](/nimble/benches/).** A Bench opens a project's apps, and can run a [compositor command](/nimble/place-windows/#use-a-compositor-command) such as `niri msg` to arrange them.
+- **[Window focus](/nimble/focus-highlight/).** **Change…** turns your chosen mark into lines for niri's config, with **Copy**.
+
+## Other Wayland desktops
+
+On KDE Plasma 6 Nimble manages windows as on Hyprland and Sway, and on GNOME 50 and 51 it does so with [Nimble's extension](/nimble/gnome/). On any other Wayland desktop it works as on niri. See [what works on each system](/nimble/platforms/).

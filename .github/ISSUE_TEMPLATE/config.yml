@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting
+    url: https://kerwincarpede.github.io/nimble/troubleshooting/
+    about: Answers to common problems with windows, keys and permissions.
+  - name: Report a security problem
+    url: https://github.com/kerwincarpede/nimble/security/advisories/new
+    about: Report security problems privately, not as an issue.
