@@ -55,7 +55,7 @@ impl Engine {
     ) -> Option<Targets> {
         let source = self.windows.get(&id)?.tree.as_deref();
         if source.is_some_and(|key| self.fullscreen.get(key) == Some(&id))
-            || (source.is_none() && !self.zone_floats.contains(&id))
+            || (source.is_none() && !self.zone_floats.contains_key(&id))
         {
             return None;
         }
@@ -189,8 +189,7 @@ impl Engine {
         );
         self.leave(screens, id, key);
         self.float_overrides.insert(id, true);
-        self.zone_floats.insert(id);
-        self.zone_float_origins.insert(id, key.to_owned());
+        self.zone_floats.insert(id, Some(key.to_owned()));
         self.floating_frames.insert(id, frame);
         let member = self.windows[&id].member.clone();
         let to: std::sync::Arc<str> = self.desks.tree_key(None, &screen.id).into();
@@ -198,8 +197,7 @@ impl Engine {
         let tracked = self.windows.get_mut(&id)?;
         tracked.tree = None;
         tracked.member = member;
-        tracked.target = None;
-        tracked.settled = false;
+        tracked.unsettle();
         tracked.last = frame;
         self.placed.insert(id);
         Some(super::Move { id, frame })

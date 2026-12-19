@@ -264,24 +264,39 @@ pub fn names_overlay(overlay: &str, app: AppRef<'_>) -> bool {
         })
 }
 
-impl AppRule {
-    pub fn effective_platform(&self) -> Option<Platform> {
-        if let Some(platform) = self.platform {
-            return Some(platform);
-        }
-        let macos = self.bundle_id.is_some() || self.app_name.is_some();
-        let windows = self.exe.is_some() || self.aumid.is_some();
-        let linux = self.desktop_id.is_some() || self.wm_class.is_some();
-        match (macos, windows, linux) {
-            (true, false, false) => Some(Platform::Macos),
-            (false, true, false) => Some(Platform::Windows),
-            (false, false, true) => Some(Platform::Linux),
-            _ => None,
+/// Which platforms' identity fields an app rule sets.
+#[derive(Clone, Copy)]
+struct IdentityGroups {
+    macos: bool,
+    windows: bool,
+    linux: bool,
+}
+
+impl IdentityGroups {
+    fn has(self, platform: Platform) -> bool {
+        match platform {
+            Platform::Macos => self.macos,
+            Platform::Windows => self.windows,
+            Platform::Linux => self.linux,
         }
     }
 
-    pub fn validate(&self) -> Result<(), String> {
-        for value in [
+    fn count(self) -> usize {
+        usize::from(self.macos) + usize::from(self.windows) + usize::from(self.linux)
+    }
+}
+
+impl AppRule {
+    fn identity_groups(&self) -> IdentityGroups {
+        IdentityGroups {
+            macos: self.bundle_id.is_some() || self.app_name.is_some(),
+            windows: self.exe.is_some() || self.aumid.is_some(),
+            linux: self.desktop_id.is_some() || self.wm_class.is_some(),
+        }
+    }
+
+    fn identities(&self) -> impl Iterator<Item = &str> {
+        [
             self.bundle_id.as_deref(),
             self.app_name.as_deref(),
             self.exe.as_deref(),
@@ -291,57 +306,54 @@ impl AppRule {
         ]
         .into_iter()
         .flatten()
-        {
-            if value.trim().is_empty() {
-                return Err("An app rule identity cannot be empty.".into());
-            }
+    }
+
+    pub fn effective_platform(&self) -> Option<Platform> {
+        if let Some(platform) = self.platform {
+            return Some(platform);
         }
-        let macos = self.bundle_id.is_some() || self.app_name.is_some();
-        let windows = self.exe.is_some() || self.aumid.is_some();
-        let linux = self.desktop_id.is_some() || self.wm_class.is_some();
-        let groups = usize::from(macos) + usize::from(windows) + usize::from(linux);
-        if groups == 0 {
+        let IdentityGroups {
+            macos,
+            windows,
+            linux,
+        } = self.identity_groups();
+        match (macos, windows, linux) {
+            (true, false, false) => Some(Platform::Macos),
+            (false, true, false) => Some(Platform::Windows),
+            (false, false, true) => Some(Platform::Linux),
+            _ => None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.identities().any(|value| value.trim().is_empty()) {
+            return Err("An app rule identity cannot be empty.".into());
+        }
+        let groups = self.identity_groups();
+        if groups.count() == 0 {
             return Err("Each app rule needs an app identity.".into());
         }
-        if groups > 1 {
+        if groups.count() > 1 {
             return Err("Each app rule must match a single platform.".into());
         }
-        if let Some(platform) = self.platform {
-            let matches = match platform {
-                Platform::Macos => macos,
-                Platform::Windows => windows,
-                Platform::Linux => linux,
-            };
-            if !matches {
-                return Err(
-                    "An app rule can only use identity fields for its declared platform.".into(),
-                );
-            }
+        if let Some(platform) = self.platform
+            && !groups.has(platform)
+        {
+            return Err(
+                "An app rule can only use identity fields for its declared platform.".into(),
+            );
         }
         Ok(())
     }
 
+    /// Whether the rule sets only this platform's identity fields, none of
+    /// them empty, and declares no other platform.
     fn usable_for(&self, platform: Platform) -> bool {
-        let macos = self.bundle_id.is_some() || self.app_name.is_some();
-        let windows = self.exe.is_some() || self.aumid.is_some();
-        let linux = self.desktop_id.is_some() || self.wm_class.is_some();
-        let only = match platform {
-            Platform::Macos => macos && !windows && !linux,
-            Platform::Windows => windows && !macos && !linux,
-            Platform::Linux => linux && !macos && !windows,
-        };
-        only && self.platform.is_none_or(|declared| declared == platform)
-            && [
-                self.bundle_id.as_deref(),
-                self.app_name.as_deref(),
-                self.exe.as_deref(),
-                self.aumid.as_deref(),
-                self.desktop_id.as_deref(),
-                self.wm_class.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            .all(|value| !value.trim().is_empty())
+        let groups = self.identity_groups();
+        groups.has(platform)
+            && groups.count() == 1
+            && self.platform.is_none_or(|declared| declared == platform)
+            && self.identities().all(|value| !value.trim().is_empty())
     }
 
     pub fn matches_macos(&self, bundle_id: Option<&str>, app_name: &str) -> bool {

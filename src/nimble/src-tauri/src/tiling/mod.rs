@@ -226,7 +226,23 @@ struct Tracked {
     app: Option<Arc<TrackedApp>>,
 }
 
+/// Which windows a focus path treats as shown. Each path keeps its own rule:
+/// a fast path that leaves stale windows in declines them later.
+#[derive(Clone, Copy)]
+enum Shown<'a> {
+    /// Every window that is not parked.
+    Unparked,
+    /// Windows that are neither parked nor in the desktop's stale set.
+    Fresh(&'a BTreeSet<WindowId>),
+}
+
 impl Tracked {
+    /// Forgets where the window was sent, so the next layout places it again.
+    fn unsettle(&mut self) {
+        self.target = None;
+        self.settled = false;
+    }
+
     fn new(frame: Rect) -> Self {
         Self {
             tree: None,
@@ -284,8 +300,8 @@ pub struct Engine {
     placed: BTreeSet<WindowId>,
     apps: BTreeMap<WindowId, Arc<TrackedApp>>,
     float_overrides: BTreeMap<WindowId, bool>,
-    zone_floats: BTreeSet<WindowId>,
-    zone_float_origins: BTreeMap<WindowId, String>,
+    /// Windows a zone drag floated, with the tree they left when it was known. A restored float has no origin.
+    zone_floats: BTreeMap<WindowId, Option<String>>,
     overlay: String,
     fullscreen: BTreeMap<String, WindowId>,
     float_slots: BTreeMap<WindowId, FloatSlot>,
@@ -339,26 +355,6 @@ struct FloatSlot {
     after: bool,
     group: strip::Return,
     tiles: Option<tree::Slot>,
-}
-
-fn join(
-    trees: &mut BTreeMap<String, Container>,
-    tree_layouts: &mut BTreeMap<String, tree::Mode>,
-    key: &str,
-    id: WindowId,
-    layout: tree::Mode,
-) {
-    if let Some(tree) = trees.get_mut(key) {
-        tree.insert(id);
-        return;
-    }
-    tree_layouts.entry(key.to_owned()).or_insert(layout);
-    let mut tree = Container {
-        mode: layout,
-        ..Container::default()
-    };
-    tree.insert(id);
-    trees.insert(key.to_owned(), tree);
 }
 
 fn intern(names: &mut Vec<Arc<str>>, name: &str) -> Arc<str> {
@@ -488,7 +484,6 @@ impl Engine {
         self.placed.remove(&id);
         self.float_overrides.remove(&id);
         self.zone_floats.remove(&id);
-        self.zone_float_origins.remove(&id);
         self.fullscreen.retain(|_, window| *window != id);
         self.minimums.remove(&id);
         self.float_slots.remove(&id);
@@ -533,7 +528,7 @@ impl Engine {
         rename_key(&mut self.active_zones, old, new);
         rename_key(&mut self.fullscreen, old, new);
         rename_key(&mut self.away, old, new);
-        rename_values(self.zone_float_origins.values_mut(), old, new);
+        rename_values(self.zone_floats.values_mut().flatten(), old, new);
         rename_values(self.reassigned.values_mut(), old, new);
         rename_values(
             self.float_slots.values_mut().map(|slot| &mut slot.tree),
@@ -628,12 +623,12 @@ impl Engine {
         let origins: BTreeSet<String> = self
             .zone_floats
             .iter()
-            .filter_map(|id| {
+            .filter_map(|(id, origin)| {
                 self.windows
                     .get(id)
                     .and_then(|tracked| tracked.member.as_deref().map(str::to_owned))
                     .or_else(|| self.desks.members.get(id).cloned())
-                    .or_else(|| self.zone_float_origins.get(id).cloned())
+                    .or_else(|| origin.clone())
             })
             .collect();
         for key in origins {
@@ -647,19 +642,18 @@ impl Engine {
         let released: Vec<WindowId> = self
             .zone_floats
             .iter()
-            .copied()
-            .filter(|id| {
+            .filter(|(id, origin)| {
                 self.windows
                     .get(id)
                     .and_then(|tracked| tracked.member.as_deref())
                     .or_else(|| self.desks.members.get(id).map(String::as_str))
-                    .or_else(|| self.zone_float_origins.get(id).map(String::as_str))
+                    .or(origin.as_deref())
                     == Some(key)
             })
+            .map(|(id, _)| *id)
             .collect();
         for id in released {
             self.zone_floats.remove(&id);
-            self.zone_float_origins.remove(&id);
             self.float_overrides.remove(&id);
             self.floating_frames.remove(&id);
         }
@@ -685,19 +679,63 @@ impl Engine {
         self.areas.remove(key);
     }
 
-    fn join_window(&mut self, screens: &[Screen], config: &TilingConfig, key: &str, id: WindowId) {
+    /// The display's layout and the layout a tree joined at `key` takes.
+    fn join_modes(
+        &self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        key: &str,
+    ) -> (tree::Mode, tree::Mode) {
         let base = self.layout_for(screens, config, key);
-        let mode = self.workspace_modes.get(key).copied().unwrap_or(base);
-        self.away.remove(key);
-        if !self.join_strip(key, &[id]) {
-            join(&mut self.trees, &mut self.tree_layouts, key, id, mode);
-        }
+        (base, self.workspace_modes.get(key).copied().unwrap_or(base))
+    }
+
+    /// Records the display layout a tree was last checked against, without
+    /// allocating a key that is already there.
+    fn mark_tree_layout(&mut self, key: &str, base: tree::Mode) {
         match self.tree_layouts.get_mut(key) {
             Some(layout) => *layout = base,
             None => {
                 self.tree_layouts.insert(key.into(), base);
             }
         }
+    }
+
+    /// Adds windows to the tree at `key`: beside the centre of a Scrolling
+    /// strip, at the end of another tree, or in a new tree. A batch regroups
+    /// a new Scrolling tree; a single join leaves it as one column.
+    fn join_tree(
+        &mut self,
+        config: &TilingConfig,
+        key: &str,
+        ids: &[WindowId],
+        mode: tree::Mode,
+        batch: bool,
+    ) {
+        if self.join_strip(key, ids) {
+            return;
+        }
+        if let Some(tree) = self.trees.get_mut(key) {
+            tree.insert_all(ids);
+            return;
+        }
+        self.tree_layouts.entry(key.to_owned()).or_insert(mode);
+        let mut tree = Container {
+            mode,
+            ..Container::default()
+        };
+        tree.insert_all(ids);
+        if batch && mode == tree::Mode::Scrolling {
+            scrolling::regroup(&mut tree, config.scrolling.zones);
+        }
+        self.trees.insert(key.to_owned(), tree);
+    }
+
+    fn join_window(&mut self, screens: &[Screen], config: &TilingConfig, key: &str, id: WindowId) {
+        let (base, mode) = self.join_modes(screens, config, key);
+        self.away.remove(key);
+        self.join_tree(config, key, &[id], mode, false);
+        self.mark_tree_layout(key, base);
     }
 
     fn flush_joins(
@@ -718,41 +756,11 @@ impl Engine {
             .partition(|(key, _)| finish || !self.away.contains_key(&**key));
         *joins = waiting;
         for (key, ids) in now {
-            let base = self.layout_for(screens, config, &key);
-            let mode = self.workspace_modes.get(&*key).copied().unwrap_or(base);
-            if self.restore_away(screens, &key, &ids, mode) {
-                match self.tree_layouts.get_mut(&*key) {
-                    Some(layout) => *layout = base,
-                    None => {
-                        self.tree_layouts.insert(key.to_string(), base);
-                    }
-                }
-                dirty.insert(key);
-                continue;
+            let (base, mode) = self.join_modes(screens, config, &key);
+            if !self.restore_away(screens, &key, &ids, mode) {
+                self.join_tree(config, &key, &ids, mode, true);
             }
-            let joined = self.join_strip(&key, &ids);
-            match self.trees.get_mut(&*key) {
-                Some(_) if joined => {}
-                Some(tree) => tree.insert_all(&ids),
-                None => {
-                    self.tree_layouts.entry(key.to_string()).or_insert(mode);
-                    let mut tree = Container {
-                        mode,
-                        ..Container::default()
-                    };
-                    tree.insert_all(&ids);
-                    if mode == tree::Mode::Scrolling {
-                        scrolling::regroup(&mut tree, config.scrolling.zones);
-                    }
-                    self.trees.insert(key.to_string(), tree);
-                }
-            }
-            match self.tree_layouts.get_mut(&*key) {
-                Some(layout) => *layout = base,
-                None => {
-                    self.tree_layouts.insert(key.to_string(), base);
-                }
-            }
+            self.mark_tree_layout(&key, base);
             dirty.insert(key);
         }
     }
@@ -1036,8 +1044,7 @@ impl Engine {
         }
         for id in closed {
             self.floating_frames.remove(&id);
-            if self.zone_floats.remove(&id) {
-                self.zone_float_origins.remove(&id);
+            if self.zone_floats.remove(&id).is_some() {
                 self.float_overrides.remove(&id);
             }
             self.minimums.remove(&id);
@@ -1162,7 +1169,7 @@ impl Engine {
             let current = tracked.tree.clone();
             if floating {
                 self.flush_joins(screens, config, &mut joins, &mut dirty, false);
-                if self.zone_floats.contains(&id)
+                if self.zone_floats.contains_key(&id)
                     && self.dropped.as_ref().is_some_and(|drop| {
                         drop.id == id && matches!(drop.gesture, placement::Gesture::Place(_))
                     })
@@ -1174,7 +1181,6 @@ impl Engine {
                 {
                     self.floating_frames.insert(id, window.frame);
                     self.zone_floats.remove(&id);
-                    self.zone_float_origins.remove(&id);
                     self.float_overrides.remove(&id);
                     dirty.insert(to.into());
                     self.zone_placement_changed = true;
@@ -1182,8 +1188,7 @@ impl Engine {
                 }
                 let tracked = self.windows.get_mut(&id).expect("tracked above");
                 tracked.tree = None;
-                tracked.target = None;
-                tracked.settled = false;
+                tracked.unsettle();
                 if let Some(key) = current {
                     if !self.float_overrides.contains_key(&id) {
                         // A float rule now covers it, so bring it back onto its display.
@@ -1313,8 +1318,7 @@ impl Engine {
                 if *next != *key {
                     let next = intern(&mut names, next);
                     tracked.tree = Some(next.clone());
-                    tracked.target = None;
-                    tracked.settled = false;
+                    tracked.unsettle();
                     self.leave(screens, id, &key);
                     let member = self.enrol(id, &next, member.as_ref(), false);
                     self.windows.get_mut(&id).expect("tracked above").member = member;
@@ -1354,8 +1358,7 @@ impl Engine {
                             })))
             });
             if handle_zone_drag && let Some(drop) = take_dropped(&mut self.dropped, id) {
-                tracked.target = None;
-                tracked.settled = false;
+                tracked.unsettle();
                 dirty.insert(key.clone());
                 match drop.gesture {
                     placement::Gesture::Place(target) => {
@@ -1424,8 +1427,7 @@ impl Engine {
                 tracked.retries = 1;
                 again.push(Move { id, frame: target });
             } else if tracked.settled {
-                tracked.settled = false;
-                tracked.target = None;
+                tracked.unsettle();
                 let zoned = zoned(&self.trees);
                 let drop = take_dropped(&mut self.dropped, id);
                 let resized = drop.is_none() && resized(window.frame, target);
@@ -1564,8 +1566,7 @@ impl Engine {
                     dirty.remove(key.as_str());
                     for id in tree.windows() {
                         if let Some(tracked) = self.windows.get_mut(&id) {
-                            tracked.target = None;
-                            tracked.settled = false;
+                            tracked.unsettle();
                         }
                     }
                 }
@@ -1899,14 +1900,37 @@ impl Engine {
         if let Some(tracked) = self.windows.get_mut(&id) {
             tracked.tree = Some(key);
             tracked.member = member;
-            tracked.settled = false;
-            tracked.target = None;
+            tracked.unsettle();
         }
     }
 
     #[cfg(test)]
     fn drop_zone(&self, dragged: WindowId, frame: Rect, x: i32, y: i32) -> Option<dropzone::Hit> {
         self.drag_at(dragged, frame, (x, y), |_| None)?.hit
+    }
+
+    /// Whether a window counts as shown under a focus path's own rule.
+    fn shown(&self, id: WindowId, rule: Shown<'_>) -> bool {
+        !self.parked.contains(&id)
+            && match rule {
+                Shown::Unparked => true,
+                Shown::Fresh(stale) => !stale.contains(&id),
+            }
+    }
+
+    /// The stored targets of a tree's windows that count as shown under
+    /// `rule`, in tree order. Windows without a target are left out.
+    fn shown_targets<'a>(
+        &'a self,
+        tree: &Container,
+        rule: Shown<'a>,
+    ) -> impl Iterator<Item = (WindowId, Rect)> + 'a {
+        tree.windows().into_iter().filter_map(move |window| {
+            if !self.shown(window, rule) {
+                return None;
+            }
+            Some((window, self.windows.get(&window)?.target?))
+        })
     }
 
     fn drag_target(&self, id: WindowId) -> Option<Rect> {
@@ -1916,12 +1940,12 @@ impl Engine {
         }
         tracked
             .target
-            .or_else(|| self.zone_floats.contains(&id).then_some(tracked.last))
+            .or_else(|| self.zone_floats.contains_key(&id).then_some(tracked.last))
     }
 
     fn is_drag(&self, id: WindowId, frame: Rect) -> bool {
         self.drag_target(id).is_some_and(|target| {
-            (self.zone_floats.contains(&id) && self.held_move == Some(id))
+            (self.zone_floats.contains_key(&id) && self.held_move == Some(id))
                 || (!frame.near(target, TOLERANCE)
                     && (self.held_move == Some(id) || !resized(frame, target)))
         })
@@ -1930,8 +1954,7 @@ impl Engine {
     pub fn invalidate(&mut self) {
         self.focus_display = None;
         for tracked in self.windows.values_mut() {
-            tracked.target = None;
-            tracked.settled = false;
+            tracked.unsettle();
             tracked.float_moved = false;
         }
         self.areas.clear();
@@ -1957,8 +1980,7 @@ impl Engine {
 
     fn moved_between_desks(&mut self, id: WindowId) {
         if let Some(tracked) = self.windows.get_mut(&id) {
-            tracked.target = None;
-            tracked.settled = false;
+            tracked.unsettle();
             tracked.float_moved = false;
         }
     }
@@ -3227,8 +3249,7 @@ impl Tiler {
                     }
                 }
                 Err(_) => {
-                    tracked.target = None;
-                    tracked.settled = false;
+                    tracked.unsettle();
                 }
             }
         }
@@ -3582,15 +3603,10 @@ impl Tiler {
         let stale = self.desktop.stale();
         let mut frames: Vec<(WindowId, Rect)> = self
             .engine
-            .trees
-            .get(to)?
-            .windows()
-            .into_iter()
-            .filter(|window| !self.engine.parked.contains(window) && !stale.contains(window))
-            .filter_map(|window| {
-                let target = self.engine.windows.get(&window)?.target?;
+            .shown_targets(self.engine.trees.get(to)?, Shown::Fresh(&stale))
+            .filter(|(_, target)| {
                 let (x, y) = target.centre();
-                bounds.contains(x, y).then_some((window, target))
+                bounds.contains(x, y)
             })
             .collect();
         frames.push((id, frame));
@@ -3833,7 +3849,7 @@ impl Tiler {
     ) -> Option<Result<(), String>> {
         let id = self.desktop.focused().ok()?;
         let stale = self.desktop.stale();
-        if self.engine.parked.contains(&id) || stale.contains(&id) {
+        if !self.engine.shown(id, Shown::Fresh(&stale)) {
             return None;
         }
         if !config.exclude.is_empty() {
@@ -3860,20 +3876,11 @@ impl Tiler {
         let (target, accordion) = match action {
             actions::Action::Focus(direction) if zoned => {
                 let tree = self.engine.trees.get(key)?;
-                let frames = tree
-                    .windows()
-                    .into_iter()
-                    .filter_map(|window| {
-                        (!self.engine.parked.contains(&window))
-                            .then(|| {
-                                self.engine
-                                    .windows
-                                    .get(&window)?
-                                    .target
-                                    .map(|frame| (window, frame))
-                            })
-                            .flatten()
-                    })
+                // Stale candidates stay in: the target check below declines
+                // them, so the slow path handles the move.
+                let frames = self
+                    .engine
+                    .shown_targets(tree, Shown::Unparked)
                     .collect::<Vec<_>>();
                 let Some(beside) = actions::neighbour(&frames, id, direction) else {
                     return self.stopped_at_edge(id, actions::NOTHING_THERE.into());
@@ -3889,8 +3896,7 @@ impl Tiler {
                 }
             }
         };
-        if self.engine.parked.contains(&target)
-            || stale.contains(&target)
+        if !self.engine.shown(target, Shown::Fresh(&stale))
             || !self.observed.iter().any(|window| window.id == target)
         {
             return None;
@@ -5103,6 +5109,7 @@ mod tests {
         unmanaged_in_front: bool,
         pointer: Option<(i32, i32)>,
         button: bool,
+        stale: BTreeSet<WindowId>,
     }
 
     struct NavigationDesktop(Arc<Mutex<Navigation>>);
@@ -5149,6 +5156,9 @@ mod tests {
         }
         fn button_down(&self) -> bool {
             self.0.lock().unwrap().button
+        }
+        fn stale(&self) -> BTreeSet<WindowId> {
+            self.0.lock().unwrap().stale.clone()
         }
     }
 
@@ -5315,6 +5325,7 @@ mod tests {
             unmanaged_in_front: false,
             pointer: None,
             button: false,
+            stale: BTreeSet::new(),
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &config);
@@ -5353,6 +5364,7 @@ mod tests {
             unmanaged_in_front: false,
             pointer: None,
             button: false,
+            stale: BTreeSet::new(),
         }));
         let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
         settle_ticks(&mut tiler, &screens, &accordion);
@@ -5628,6 +5640,55 @@ mod tests {
         assert_eq!(after.focus_requests, [2]);
         assert_eq!(after.scans, 1);
         assert_ne!(spans(&after), before);
+    }
+
+    /// Pins how the layout fast path treats parked and stale windows in each
+    /// layout: it declines a parked or stale focused window or target, and the
+    /// slow path, which reads every window, handles the move instead.
+    #[test]
+    fn focus_fast_path_declines_parked_and_stale_windows_in_every_layout() {
+        use actions::{Action, Direction};
+        for layout in ["tiles", "accordion", "scrolling", "zones"] {
+            let config: TilingConfig = serde_json::from_value(
+                serde_json::json!({"inner": 0, "outer": 0, "layout": layout}),
+            )
+            .unwrap();
+            let (state, mut tiler, screens) = navigation(&config);
+            tiler
+                .action(Action::Focus(Direction::Right), &screens, &config)
+                .unwrap();
+            let target = state.lock().unwrap().focused;
+            assert_ne!(target, 1, "{layout} moves focus");
+            for rule in [
+                "parked source",
+                "stale source",
+                "parked target",
+                "stale target",
+            ] {
+                let (state, mut tiler, screens) = navigation(&config);
+                let id = if rule.ends_with("source") { 1 } else { target };
+                if rule.starts_with("parked") {
+                    tiler.engine.parked.insert(id);
+                } else {
+                    state.lock().unwrap().stale.insert(id);
+                }
+                let _ = tiler.action(Action::Focus(Direction::Right), &screens, &config);
+                let after = state.lock().unwrap();
+                let fast = after.scans == 0;
+                let skips_parked = layout == "zones" && rule == "parked target";
+                assert_eq!(
+                    fast, skips_parked,
+                    "{layout} with a {rule}: fast path {fast}, requests {:?}",
+                    after.focus_requests
+                );
+                if skips_parked {
+                    assert!(
+                        !after.focus_requests.contains(&target),
+                        "{layout} skips parked"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -8982,7 +9043,7 @@ mod tests {
                 ("A".into(), rect(0, 0, 100, 100), InnerGaps::all(0)),
             )]
             .into(),
-            zone_float_origins: [(1, name())].into(),
+            zone_floats: [(1, Some(name()))].into(),
             fullscreen: [(name(), 1)].into(),
             float_slots: [(
                 1,
