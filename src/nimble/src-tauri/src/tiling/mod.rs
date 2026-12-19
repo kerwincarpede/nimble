@@ -692,6 +692,13 @@ impl Engine {
     }
 
     fn update_tree_mode(&mut self, key: &str, mode: tree::Mode) {
+        if mode == tree::Mode::Float
+            && let Some(windows) = self.trees.get(key).map(Container::windows)
+        {
+            for id in windows {
+                self.leave_strip(id, key);
+            }
+        }
         self.regroup_strip(key, mode);
         if let Some(tree) = self.trees.get_mut(key) {
             if tree.mode == tree::Mode::Zones
@@ -3641,6 +3648,10 @@ impl Tiler {
         }
         self.settled_until = None;
         let landing = landing_frame(frame, there.work_area);
+        if moving && self.engine.current_mode(screens, config, &to) == tree::Mode::Float {
+            // Nothing arranges a Float display, so the window goes there now.
+            self.desktop.apply(&[Move { id, frame: landing }]);
+        }
         Some(
             self.desktop
                 .windows()
@@ -5544,6 +5555,45 @@ mod tests {
     }
 
     #[test]
+    fn move_carries_a_tiled_window_onto_a_float_display() {
+        use actions::{Action, Direction};
+        let config: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0, "outer": 0, "displays": [{"id": "B", "layout": "float"}]
+        }))
+        .unwrap();
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 900, 500), true),
+            screen("B", "Second", rect(900, 0, 900, 500), false),
+        ];
+        let (state, mut tiler) = spread(
+            &screens,
+            vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Editor", rect(20, 10, 300, 300)),
+                window(3, "Mail", rect(1000, 40, 300, 300)),
+            ],
+            None,
+            &config,
+        );
+        state.lock().unwrap().focused = 2;
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        settle_ticks(&mut tiler, &screens, &config);
+        let frames = frames_of(&state);
+        let moved = frames.iter().find(|(id, _)| *id == 2).unwrap().1;
+        assert!(moved.x >= 900, "{frames:?}");
+        assert_eq!(
+            frames.iter().find(|(id, _)| *id == 1).unwrap().1,
+            rect(0, 0, 900, 500)
+        );
+        assert_eq!(
+            frames.iter().find(|(id, _)| *id == 3).unwrap().1,
+            rect(1000, 40, 300, 300)
+        );
+    }
+
+    #[test]
     fn move_carries_a_workspace_window_to_an_empty_display_without_workspaces() {
         use actions::{Action, Direction};
         let config = no_gaps();
@@ -6308,6 +6358,36 @@ mod tests {
         let mut frames: Vec<Rect> = windows.iter().map(|w| w.frame).collect();
         frames.sort_by_key(|frame| frame.x);
         assert_eq!(frames, vec![rect(0, 0, 600, 800), rect(600, 0, 600, 800)]);
+    }
+
+    #[test]
+    fn choosing_float_brings_scrolled_side_windows_back_onto_the_display() {
+        use tree::Mode;
+
+        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let config: TilingConfig = serde_json::from_value(
+            serde_json::json!({"inner": 0, "outer": 0, "layout": "scrolling"}),
+        )
+        .unwrap();
+        let mut engine = Engine::default();
+        let mut windows = vec![
+            window(1, "Editor", rect(50, 50, 300, 200)),
+            window(2, "Mail", rect(400, 60, 400, 300)),
+            window(3, "Notes", rect(500, 60, 400, 300)),
+        ];
+        for _ in 0..3 {
+            let moves = engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+        }
+        let inside = |frame: &Rect| frame.x >= 0 && frame.x + frame.width <= 1200;
+        assert!(!windows.iter().all(|w| inside(&w.frame)), "{windows:?}");
+
+        engine.set_mode("A", Mode::Float);
+        for _ in 0..3 {
+            let moves = engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+        }
+        assert!(windows.iter().all(|w| inside(&w.frame)), "{windows:?}");
     }
 
     #[test]
