@@ -21,6 +21,8 @@ pub(crate) const ALL_DESKTOPS: u32 = u32::MAX;
 pub(crate) struct Candidate {
     /// `_NET_WM_WINDOW_TYPE` is missing or says normal.
     pub normal_type: bool,
+    /// `_NET_WM_WINDOW_TYPE` says dialog.
+    pub dialog_type: bool,
     /// `WM_TRANSIENT_FOR` names another window: a dialog.
     pub transient: bool,
     pub skip_taskbar: bool,
@@ -36,6 +38,26 @@ pub(crate) struct Candidate {
 impl Candidate {
     fn normal_shape(&self) -> bool {
         self.normal_type && !self.transient && !self.skip_taskbar && !self.own_process
+    }
+
+    /// A dialog: a window that says it is one, or a normal one that names
+    /// its owner. Nimble leaves it alone unless a float rule matches it.
+    pub(crate) fn dialog(&self) -> bool {
+        (self.dialog_type || (self.normal_type && self.transient))
+            && !self.skip_taskbar
+            && !self.own_process
+            && self.desktop != Some(ALL_DESKTOPS)
+    }
+
+    /// A window recovery can still find, including a dialog Nimble hid.
+    pub(crate) fn recoverable_or_dialog(&self) -> bool {
+        self.recoverable() || self.dialog()
+    }
+
+    /// Lists a dialog a float rule brought in the way [`listed`](Self::listed)
+    /// lists a normal window.
+    pub(crate) fn listed_dialog(&self, current: Option<u32>, hidden_by_nimble: bool) -> bool {
+        self.dialog() && self.on_desktop(current) && (!self.hidden || hidden_by_nimble)
     }
 
     /// Whether the window sits on the current virtual desktop. Windows shown
@@ -507,6 +529,52 @@ mod tests {
             },
         ] {
             assert!(!skipped.listed(Some(0), false), "{skipped:?}");
+        }
+    }
+
+    #[test]
+    fn a_dialog_is_one_by_type_or_owner_and_lists_like_a_normal_window() {
+        let owned = Candidate {
+            transient: true,
+            ..normal()
+        };
+        let typed = Candidate {
+            normal_type: false,
+            dialog_type: true,
+            ..normal()
+        };
+        for dialog in [&owned, &typed] {
+            assert!(dialog.dialog(), "{dialog:?}");
+            assert!(!dialog.recoverable(), "{dialog:?}");
+            assert!(dialog.listed_dialog(Some(0), false));
+            assert!(!dialog.listed_dialog(Some(1), false));
+            let minimised = Candidate {
+                hidden: true,
+                ..dialog.clone()
+            };
+            assert!(!minimised.listed_dialog(Some(0), false));
+            assert!(minimised.listed_dialog(Some(0), true));
+        }
+        assert!(!normal().dialog());
+        for not_one in [
+            Candidate {
+                normal_type: false,
+                ..owned.clone()
+            },
+            Candidate {
+                skip_taskbar: true,
+                ..owned.clone()
+            },
+            Candidate {
+                own_process: true,
+                ..owned.clone()
+            },
+            Candidate {
+                desktop: Some(ALL_DESKTOPS),
+                ..owned
+            },
+        ] {
+            assert!(!not_one.dialog(), "{not_one:?}");
         }
     }
 

@@ -51,7 +51,8 @@ use crate::runtime::action::AppId;
 pub use backend::{Hiding, Support, WindowHandle};
 pub use built_in::WindowTraits;
 pub use rules::{
-    AppRef, AppRule, Manage, PendingExclusionRelease, TilingConfig, WindowKind, WindowRule,
+    AppRef, AppRule, DialogRules, Manage, PendingExclusionRelease, TilingConfig, WindowKind,
+    WindowRule,
 };
 use tree::{Container, InnerGaps, Orientation};
 pub use tree::{Rect, WindowId};
@@ -2370,6 +2371,9 @@ pub trait Desktop: Send {
     }
 
     fn set_overlay(&mut self, _: &str) {}
+    /// The title and kind rules that decide which dialogs the window list
+    /// brings in. Systems that list dialogs as normal windows ignore them.
+    fn set_dialog_rules(&mut self, _: DialogRules) {}
     fn keeps(&self) -> bool {
         false
     }
@@ -2530,6 +2534,7 @@ pub struct Tiler {
     returning: Option<Returning>,
     tick_focus: Option<Option<WindowId>>,
     titles: std::sync::Mutex<title_latch::TitleLatch>,
+    dialog_rules: DialogRules,
 }
 
 #[derive(Clone, Copy)]
@@ -2564,6 +2569,7 @@ impl Tiler {
             returning: None,
             tick_focus: None,
             titles: std::sync::Mutex::default(),
+            dialog_rules: DialogRules::default(),
         }
     }
 
@@ -3091,6 +3097,14 @@ impl Tiler {
     pub(crate) fn set_overlay(&mut self, overlay: &str) {
         self.engine.overlay = overlay.to_owned();
         self.desktop.set_overlay(overlay);
+    }
+
+    /// Hands the window list the rules that float dialogs, when they changed.
+    pub(crate) fn set_dialog_rules(&mut self, config: &TilingConfig) {
+        if !self.dialog_rules.same_as(config) {
+            self.dialog_rules = DialogRules::from_config(config);
+            self.desktop.set_dialog_rules(self.dialog_rules.clone());
+        }
     }
 
     pub(crate) fn has_placements(&self) -> bool {

@@ -134,6 +134,13 @@ impl Window {
         self.normal && !self.transient && !self.nimble && !self.fullscreen
     }
 
+    /// A dialog: a window that names its owner, or one Sway or Hyprland
+    /// floats beside a tile of its app. Nimble leaves it alone unless a float
+    /// rule matches it.
+    pub fn dialog(&self) -> bool {
+        self.transient && !self.nimble && !self.fullscreen
+    }
+
     pub fn desktop_id(&self) -> Option<String> {
         let id = if self.app_id.is_empty() {
             &self.wm_class

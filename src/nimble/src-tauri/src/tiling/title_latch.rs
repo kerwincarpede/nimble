@@ -18,6 +18,10 @@ struct Held {
     first: Instant,
     last: Instant,
     title: String,
+    /// Seen as a dialog in its first [`SETTLE`]. Sway and Hyprland stop
+    /// calling a floating window a dialog while Nimble hides it, so this keeps
+    /// its rule matching.
+    dialog: bool,
 }
 
 /// The titles windows had in their first [`SETTLE`]. Held in memory only.
@@ -42,15 +46,18 @@ impl TitleLatch {
                 first: now,
                 last: now,
                 title: window.traits.title.clone(),
+                dialog: window.traits.dialog,
             });
             held.last = now;
             if now.saturating_duration_since(held.first) < SETTLE {
                 if held.title != window.traits.title {
                     held.title.clone_from(&window.traits.title);
                 }
+                held.dialog |= window.traits.dialog;
             } else if held.title != window.traits.title {
                 window.traits.title.clone_from(&held.title);
             }
+            window.traits.dialog = held.dialog;
         }
         match existing {
             Some(existing) => self
@@ -175,6 +182,22 @@ mod tests {
             !config.floats_app(other[0].app()),
             "a late title doesn't float it"
         );
+    }
+
+    #[test]
+    fn a_window_seen_as_a_dialog_stays_one_while_nimble_hides_it() {
+        let start = Instant::now();
+        let mut latch = TitleLatch::default();
+        let mut dialog = window(1, "Save as");
+        dialog.traits.dialog = true;
+        latch.apply(&mut [dialog], None, start);
+        // Sway stops calling a floating window a dialog once it is hidden.
+        let mut hidden = [window(1, "Save as")];
+        latch.apply(&mut hidden, None, start + Duration::from_secs(30));
+        assert!(hidden[0].traits.dialog);
+        let mut normal = [window(2, "Notes")];
+        latch.apply(&mut normal, None, start + Duration::from_secs(30));
+        assert!(!normal[0].traits.dialog);
     }
 
     #[test]

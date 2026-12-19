@@ -571,6 +571,43 @@ impl WindowRule {
     }
 }
 
+/// The `[[tiling.rules]]` entries that name a title or kind: the only rules
+/// that can bring in a dialog, which each system otherwise leaves alone.
+/// Each system's window list holds a copy, so it lists a dialog only when one
+/// of these floats it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DialogRules(Vec<WindowRule>);
+
+impl DialogRules {
+    fn of(config: &TilingConfig) -> impl Iterator<Item = &WindowRule> {
+        config.rules.iter().filter(|rule| rule.specificity() > 0)
+    }
+
+    pub fn from_config(config: &TilingConfig) -> Self {
+        Self(Self::of(config).cloned().collect())
+    }
+
+    /// Whether these are the rules `config` holds, without copying them.
+    pub fn same_as(&self, config: &TilingConfig) -> bool {
+        self.0.iter().eq(Self::of(config))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Whether the most specific title or kind rule matching this dialog
+    /// floats it.
+    pub fn floats(&self, app: AppRef<'_>) -> bool {
+        decide(
+            self.0
+                .iter()
+                .filter(|rule| rule.matches(app))
+                .map(|rule| (rule.specificity(), rule.manage)),
+        ) == Some(Manage::Float)
+    }
+}
+
 /// Picks what the most specific matching rule says. Among equally specific
 /// rules, exclude beats the others, and otherwise the first listed wins.
 fn decide(matching: impl Iterator<Item = (u8, Manage)>) -> Option<Manage> {
@@ -890,8 +927,27 @@ impl TilingConfig {
     }
 
     fn excludes_by_default(&self, app: AppRef<'_>) -> bool {
-        self.built_in_exclusions.matches(app)
-            && !matches!(self.rule_for(app), Some(Manage::Float | Manage::Tile))
+        (self.built_in_exclusions.matches(app)
+            && !matches!(self.rule_for(app), Some(Manage::Float | Manage::Tile)))
+            || self.leaves_dialog(app)
+    }
+
+    /// Whether the most specific title or kind rule matching this dialog
+    /// floats it on its Workspace.
+    pub fn floats_dialog(&self, app: AppRef<'_>) -> bool {
+        decide(
+            DialogRules::of(self)
+                .filter(|rule| rule.matches(app))
+                .map(|rule| (rule.specificity(), rule.manage)),
+        ) == Some(Manage::Float)
+    }
+
+    /// Dialogs are left alone unless a float rule matches them. A dialog
+    /// still listed without one, such as one Nimble hid before its rule was
+    /// removed, is released like an excluded window. Windows lists its
+    /// unowned standard dialogs as normal windows, so they keep tiling there.
+    fn leaves_dialog(&self, app: AppRef<'_>) -> bool {
+        app.traits.dialog && Platform::current() != Platform::Windows && !self.floats_dialog(app)
     }
 
     pub fn excludes_beside_overlay(&self, app: AppRef<'_>, overlay: &str) -> bool {
@@ -2115,5 +2171,67 @@ mod tests {
         ]));
         assert!(!normal_rule.floats_app(app(&dialog)));
         assert!(normal_rule.floats_app(app(&normal)));
+    }
+
+    #[test]
+    fn only_a_title_or_kind_float_rule_brings_in_a_dialog() {
+        let dialog = WindowTraits {
+            class: String::new(),
+            title: "Save as".into(),
+            fixed_size: false,
+            dialog: true,
+        };
+        let app = AppRef {
+            bundle_id: Some("com.example.editor"),
+            app_ids: &[],
+            name: "Editor",
+            traits: &dialog,
+        };
+        let brings_in = |rules| {
+            let config = window_rules(rules);
+            let shared = DialogRules::from_config(&config);
+            assert!(shared.same_as(&config));
+            assert_eq!(shared.floats(app), config.floats_dialog(app));
+            shared.floats(app)
+        };
+        assert!(brings_in(serde_json::json!([
+            {"kind": "dialog", "manage": "float"},
+        ])));
+        assert!(brings_in(serde_json::json!([
+            {"bundleId": "com.example.editor", "title": "save", "manage": "float"},
+        ])));
+        assert!(
+            !brings_in(serde_json::json!([
+                {"bundleId": "com.example.editor", "manage": "float"},
+            ])),
+            "an app-only rule leaves its dialogs alone"
+        );
+        assert!(
+            !brings_in(serde_json::json!([
+                {"kind": "dialog", "manage": "float"},
+                {"title": "Save", "manage": "exclude"},
+            ])),
+            "a title rule beats a kind rule"
+        );
+        assert!(DialogRules::from_config(&TilingConfig::default()).is_empty());
+    }
+
+    #[test]
+    fn a_dialog_with_no_float_rule_is_left_alone() {
+        let dialog = WindowTraits {
+            dialog: true,
+            ..WindowTraits::default()
+        };
+        let app = AppRef {
+            bundle_id: None,
+            app_ids: &[],
+            name: "Editor",
+            traits: &dialog,
+        };
+        assert!(TilingConfig::default().excludes(app));
+        let floated = window_rules(serde_json::json!([
+            {"kind": "dialog", "manage": "float"},
+        ]));
+        assert!(!floated.excludes(app) && floated.floats_app(app));
     }
 }

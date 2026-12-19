@@ -85,6 +85,7 @@ pub(crate) struct WaylandDesktop {
     released: bool,
     clock: Box<dyn Clock>,
     app: Option<tauri::AppHandle>,
+    dialog_rules: crate::tiling::DialogRules,
 }
 
 impl Default for WaylandDesktop {
@@ -97,6 +98,7 @@ impl Default for WaylandDesktop {
             released: false,
             clock: Box::new(SystemClock),
             app: None,
+            dialog_rules: Default::default(),
         }
     }
 }
@@ -222,6 +224,18 @@ impl WaylandDesktop {
             .collect())
     }
 
+    /// A window to manage: a normal one, or a dialog a float rule brings in
+    /// or that Nimble hid.
+    fn listable(&self, window: &Window) -> bool {
+        window.manageable()
+            || (window.dialog()
+                && (window.hidden_by_nimble
+                    || (!self.dialog_rules.is_empty()
+                        && self
+                            .dialog_rules
+                            .floats(super::apps::observed(window).app()))))
+    }
+
     fn started(&self, pid: i32) -> Option<(u64, u64)> {
         let compositor = self.compositor().ok()?;
         Some((compositor.process_start(pid)?, compositor.session_started()))
@@ -273,11 +287,12 @@ impl Desktop for WaylandDesktop {
     }
 
     fn windows(&mut self) -> Result<Vec<Observed>, String> {
+        self.refresh()?;
         Ok(self
-            .refresh()?
+            .known
             .values()
             .filter(|window| {
-                window.manageable()
+                self.listable(window)
                     && (!window.minimised || window.hidden_by_nimble)
                     && !window.left_alone()
             })
@@ -292,7 +307,7 @@ impl Desktop for WaylandDesktop {
                 .get(&id)
                 .cloned()
                 .or_else(|| self.fresh(id).ok())
-                .is_some_and(|window| window.manageable()) =>
+                .is_some_and(|window| self.listable(&window)) =>
             {
                 Ok(id)
             }
@@ -309,7 +324,7 @@ impl Desktop for WaylandDesktop {
             .filter(|id| *id != 0)?;
         let window = self.fresh(id).ok()?;
         Some(FocusedWindowApp {
-            window: window.manageable().then_some(id),
+            window: self.listable(&window).then_some(id),
             name: Some(window.app_name()),
             bundle_id: None,
             app_ids: super::apps::observed(&window).app_ids,
@@ -419,6 +434,10 @@ impl Desktop for WaylandDesktop {
     fn isolation_window_visible(&self, identity: &Identity, _: &Topology) -> bool {
         self.fresh(WindowId::from(identity.number))
             .is_ok_and(|window| !window.minimised)
+    }
+
+    fn set_dialog_rules(&mut self, rules: crate::tiling::DialogRules) {
+        self.dialog_rules = rules;
     }
 
     fn keeps(&self) -> bool {
@@ -563,6 +582,45 @@ mod tests {
         );
         assert_eq!(desktop.hiding(), Hiding::Minimise);
         assert!(!desktop.support().drag && desktop.support().layout);
+    }
+
+    #[test]
+    fn lists_a_dialog_only_when_a_float_rule_matches_it_or_nimble_hid_it() {
+        use crate::tiling::{DialogRules, TilingConfig};
+        let dialog = |id, title: &str| {
+            let mut dialog = window(id, 40, "files");
+            dialog.transient = true;
+            dialog.title = title.into();
+            dialog
+        };
+        let mut hidden = dialog(4, "Rename");
+        hidden.minimised = true;
+        hidden.hidden_by_nimble = true;
+        let (_, mut desktop) = desktop(vec![
+            window(1, 40, "files"),
+            dialog(2, "Save as"),
+            dialog(3, "Rename"),
+            hidden,
+        ]);
+        let ids = |desktop: &mut WaylandDesktop| -> Vec<_> {
+            desktop.windows().unwrap().iter().map(|w| w.id).collect()
+        };
+        assert_eq!(ids(&mut desktop), vec![1, 4], "no rule: dialogs left alone");
+        let config = TilingConfig::from_namespace(Some(&serde_json::json!({"rules": [
+            {"title": "Save", "kind": "dialog", "manage": "float"},
+        ]})))
+        .unwrap();
+        desktop.set_dialog_rules(DialogRules::from_config(&config));
+        let listed = desktop.windows().unwrap();
+        assert_eq!(
+            listed.iter().map(|w| w.id).collect::<Vec<_>>(),
+            vec![1, 2, 4]
+        );
+        assert!(listed[1].traits.dialog && config.floats_app(listed[1].app()));
+        assert!(
+            config.excludes(listed[2].app()),
+            "a hidden dialog without a rule is released"
+        );
     }
 
     #[test]
