@@ -502,6 +502,7 @@ impl Bindings {
     /// A wheel event in the momentum that follows a trackpad swipe once
     /// the fingers lift. It takes no step, but a bound one is swallowed so
     /// the app under the pointer doesn't scroll on instead.
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
     pub(crate) fn momentum(
         &mut self,
         runner: &impl Runner,
