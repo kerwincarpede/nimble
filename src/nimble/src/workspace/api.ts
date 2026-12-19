@@ -122,6 +122,15 @@ export interface RuleChange {
   /** A Rust regex a matching window's title matches. */
   titleRegex?: string;
   kind?: WindowKind;
+  /** The ID of the Workspace new matching windows go to. */
+  workspace?: string;
+  windows?: "every" | "first";
+  /** Percent of the display, 10 to 100. */
+  width?: number;
+  height?: number;
+  /** Points on macOS, pixels elsewhere. */
+  minWidth?: number;
+  minHeight?: number;
 }
 
 export type WindowKind = "normal" | "dialog" | "fixed-size";

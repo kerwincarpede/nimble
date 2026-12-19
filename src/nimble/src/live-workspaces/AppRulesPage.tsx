@@ -6,7 +6,7 @@ import { AppPicker, AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import type { InstalledApp, PendingExclusionRelease, RuleChange } from "../workspace/api";
 import { useInstalledApps } from "../workspace/apps";
-import AddRuleDialog from "./AddRuleDialog";
+import AddRuleDialog, { type RuleWorkspace } from "./AddRuleDialog";
 import BuiltInExclusions from "./BuiltInExclusions";
 import ManualId from "./ManualId";
 import { plural } from "./page";
@@ -212,8 +212,10 @@ function narrowedName(rule: RuleChange, name: string): string | null {
   return `${windows} ${rule.titleRegex ? "with titles matching" : "titled"} ${title}`;
 }
 
-export default function AppRulesPanel({ state, platform, overlay, status, saveStatus, editable, busy, onOverlay, onRecover, onRetry, onCode }: {
+export default function AppRulesPanel({ state, platform, workspaces, overlay, status, saveStatus, editable, busy, onOverlay, onRecover, onRetry, onCode }: {
   state: AppRulesState;
+  /** The Workspaces a rule can send windows to. */
+  workspaces?: RuleWorkspace[];
   platform: Platform;
   overlay: string;
   status: ManagementStatus;
@@ -382,7 +384,7 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
         <OverlayCard overlay={overlay} platform={platform} apps={apps} disabled={!editable} onChange={onOverlay} />
       </div></div>
       {adding && rules && (
-        <AddRuleDialog platform={platform} rows={rows} lookupBundleNames={lookup} saving={saving} error={error} managing={status.ownership === "manager" && !status.paused}
+        <AddRuleDialog platform={platform} rows={rows} workspaces={workspaces} lookupBundleNames={lookup} saving={saving} error={error} managing={status.ownership === "manager" && !status.paused}
           isolated={status.workspaceMode === "isolated"} shortName={(row) => (row ? SHORT_RULE_NAMES[row.kind] : SHORT_RULE_NAMES.layout)}
           onClose={() => setAdding(false)}
           onExisting={(row) => {

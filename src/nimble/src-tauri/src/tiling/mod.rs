@@ -284,6 +284,18 @@ pub(crate) struct LayoutChange {
     pub previous: tree::Mode,
     pub layout: tree::Mode,
     pub zone_layout_name: Option<String>,
+    /// A window a rule sent to a Workspace that isn't showing: the notice
+    /// names where it went instead of a layout.
+    pub sent: Option<SentWindow>,
+}
+
+/// A new window a rule sent to a hidden Workspace, as the bar's notice names it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SentWindow {
+    pub window: WindowId,
+    pub app: String,
+    pub workspace: String,
 }
 
 #[derive(Debug, Default)]
@@ -688,6 +700,7 @@ impl Engine {
                 layout,
                 zone_layout_name: (layout == tree::Mode::Zones)
                     .then(|| self.zone_layout_for(screens, config, key).name),
+                sent: None,
             });
         }
     }
@@ -6154,6 +6167,7 @@ mod tests {
                     previous,
                     layout: expected,
                     zone_layout_name: (expected == Mode::Zones).then(|| "Halves".into()),
+                    sent: None,
                 })
             );
             previous = expected;
@@ -6240,6 +6254,7 @@ mod tests {
                 previous: Mode::Accordion,
                 layout: Mode::Zones,
                 zone_layout_name: Some("Halves".into()),
+                sent: None,
             })
         );
         settle(&mut windows, &placements);

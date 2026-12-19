@@ -183,3 +183,12 @@
     animation: none !important;
   }
 }
+
+.bar-notice-sent {
+  all: unset;
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.bar-notice-sent:focus-visible { outline: 2px solid var(--notice-ink); outline-offset: 2px; }

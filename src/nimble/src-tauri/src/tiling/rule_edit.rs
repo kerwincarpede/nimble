@@ -1,7 +1,9 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::rules::{AppPlacementRule, AppRule, Manage, TilingConfig, WindowKind, WindowRule};
+use super::rules::{
+    AppPlacementRule, AppRule, Manage, NewWindows, TilingConfig, WindowKind, WindowRule,
+};
 
 pub const MAX_IDS: usize = 16;
 const MAX_TEXT: usize = 512;
@@ -23,6 +25,21 @@ pub struct RuleChange {
     pub title_regex: Option<String>,
     #[serde(default)]
     pub kind: Option<WindowKind>,
+    /// The Workspace ID new matching windows go to.
+    #[serde(default)]
+    pub workspace: Option<String>,
+    #[serde(default)]
+    pub windows: Option<NewWindows>,
+    /// Percent of the display.
+    #[serde(default)]
+    pub width: Option<u8>,
+    #[serde(default)]
+    pub height: Option<u8>,
+    /// Points on macOS, pixels elsewhere.
+    #[serde(default)]
+    pub min_width: Option<u32>,
+    #[serde(default)]
+    pub min_height: Option<u32>,
 }
 
 fn checked_text(value: &str) -> Result<(), String> {
@@ -137,9 +154,20 @@ impl RuleChange {
         };
         let (title, title_regex) = (text(&self.title)?, text(&self.title_regex)?);
         Ok(
-            (title.is_some() || title_regex.is_some() || self.kind.is_some())
+            (title.is_some() || title_regex.is_some() || self.kind.is_some() || self.places())
                 .then_some((title, title_regex)),
         )
+    }
+
+    /// Whether the rule sends or sizes windows, which only `[[rules]]` can.
+    fn places(&self) -> bool {
+        self.workspace
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty())
+            || self.width.is_some()
+            || self.height.is_some()
+            || self.min_width.is_some()
+            || self.min_height.is_some()
     }
 
     /// Adds a rule that matches a window title or kind as well as the apps.
@@ -176,6 +204,17 @@ impl RuleChange {
             rule.title.clone_from(&title);
             rule.title_regex.clone_from(&title_regex);
             rule.kind = self.kind;
+            rule.workspace = self
+                .workspace
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned);
+            rule.windows = self.windows.filter(|_| rule.workspace.is_some());
+            rule.width = self.width;
+            rule.height = self.height;
+            rule.min_width = self.min_width;
+            rule.min_height = self.min_height;
             let rule = rule.prepare()?;
             let entry = json!(rule);
             if !list.contains(&entry) {
@@ -350,6 +389,12 @@ mod tests {
             title: None,
             title_regex: None,
             kind: None,
+            workspace: None,
+            windows: None,
+            width: None,
+            height: None,
+            min_width: None,
+            min_height: None,
         }
     }
 
@@ -386,6 +431,38 @@ mod tests {
         removing.remove = vec![slack];
         let removed = removing.apply(Some(tiled)).unwrap_or_default();
         assert_eq!(removed["rules"][0]["workspace"], "chat");
+    }
+
+    #[test]
+    fn a_rule_that_sends_and_sizes_windows_is_saved_with_those_keys() {
+        let mut rule = change(
+            "Slack",
+            vec![bundle("com.tinyspeck.slackmacgap")],
+            FloatOnWorkspace,
+        );
+        rule.workspace = Some(" chat ".into());
+        rule.windows = Some(NewWindows::First);
+        rule.width = Some(60);
+        rule.height = Some(70);
+        rule.min_width = Some(600);
+        rule.min_height = Some(400);
+        assert_eq!(
+            rule.apply(None).unwrap(),
+            json!({"rules": [{
+                "bundleId": "com.tinyspeck.slackmacgap",
+                "label": "Slack",
+                "manage": "float",
+                "workspace": "chat",
+                "windows": "first",
+                "width": 60,
+                "height": 70,
+                "minWidth": 600,
+                "minHeight": 400,
+            }]})
+        );
+        rule.workspace = None;
+        rule.width = Some(5);
+        assert!(rule.apply(None).is_err(), "a width under 10% is refused");
     }
 
     #[test]
@@ -537,6 +614,12 @@ mod tests {
             title: None,
             title_regex: None,
             kind: None,
+            workspace: None,
+            windows: None,
+            width: None,
+            height: None,
+            min_width: None,
+            min_height: None,
             remove: vec![bundle("com.grabit.helper")],
         }
         .apply(Some(before))

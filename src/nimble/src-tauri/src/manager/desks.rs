@@ -427,7 +427,6 @@ impl Desks {
 
     /// The windows a rule sent to a Workspace that isn't showing, each with
     /// that Workspace, since the last call: what the bar's notice names.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn take_sent_away(&mut self) -> Vec<(WindowId, String)> {
         std::mem::take(&mut self.away)
     }

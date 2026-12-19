@@ -852,6 +852,55 @@ impl Manager {
         }
     }
 
+    /// Names, on the bar of the display you are on, each new window a rule
+    /// sent to a Workspace that isn't showing and that did not take focus.
+    fn announce_sent_away(&self) {
+        let mut state = self.state.lock().unwrap();
+        let away = state.desks.take_sent_away();
+        if away.is_empty() {
+            return;
+        }
+        let screens = state.screens().to_vec();
+        let view = state.desks.view(&screens);
+        let here = state.desks.focus().0;
+        let Some(display) = view.displays.get(here).cloned() else {
+            return;
+        };
+        let layout = view.layouts.get(here).copied().unwrap_or_default();
+        let tiler = self.tiler.lock().unwrap();
+        let changes: Vec<_> = away
+            .into_iter()
+            .map(|(window, workspace)| crate::tiling::LayoutChange {
+                display: display.clone(),
+                previous: layout,
+                layout,
+                zone_layout_name: None,
+                sent: Some(crate::tiling::SentWindow {
+                    window,
+                    app: tiler
+                        .observed
+                        .iter()
+                        .find(|w| w.id == window)
+                        .map_or_else(|| "A window".to_owned(), |w| w.app_name.clone()),
+                    workspace,
+                }),
+            })
+            .collect();
+        drop((tiler, state));
+        for change in changes {
+            (self.layout_announcer)(change);
+        }
+    }
+
+    /// Moves a window a rule sent elsewhere to the Workspace you are on, and
+    /// focuses it: what choosing the bar's notice does.
+    fn bring_window_here(&self, id: crate::tiling::WindowId) -> Result<(), String> {
+        let here = self.state.lock().unwrap().desks.focus().0.to_owned();
+        self.desk_action(DeskVerb::SendAndFollow, Some(&here), false, |_| {
+            Ok(Some(id))
+        })
+    }
+
     fn notify_changed(&self) {
         self.changed.notify_all();
         crate::highlight::notify_context_changed();
@@ -2661,6 +2710,7 @@ impl Manager {
             });
         }
         self.announce_layout(layout_change);
+        self.announce_sent_away();
         #[cfg(any(target_os = "macos", test))]
         self.follow_focus();
         self.rehide_after_resume();
@@ -4533,6 +4583,12 @@ pub(crate) fn workspace_id(reference: &str) -> String {
             Some(state.desks.config.find(reference)?.id.clone())
         })
         .unwrap_or_else(|| reference.to_owned())
+}
+
+pub(crate) fn bring_window_here(id: crate::tiling::WindowId) -> Result<(), String> {
+    let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
+    manager.refresh();
+    manager.bring_window_here(id)
 }
 
 pub(crate) fn select_bench_desk(desk: &str) -> Result<(), String> {

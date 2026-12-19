@@ -168,6 +168,7 @@ pub fn run() {
             bar::bar_open_benches,
             bar::bar_set_workspace_layout,
             bar::bar_switch_workspace,
+            bar::bar_bring_window,
             bar::bar_open_page,
             appearance::text_scale,
             appearance::set_text_scale,

@@ -39,6 +39,20 @@ A rule in your configuration can also match a window's title or kind, with or wi
 
 When several rules match a window, a rule with a title wins over one with a kind, which wins over one that names only the app. Among equal rules, **Exclude from management** wins, and otherwise the first one listed.
 
+### Send and size an app's windows
+
+When you add a rule, **Where and how big?** sends and sizes the app's new windows:
+
+| Setting | What happens |
+| --- | --- |
+| **Workspace** | New windows join this Workspace, on whichever display shows it. **The one you are on** leaves them where you are. |
+| **Only the first window** | Only the app's first window goes there, while none of its other windows is open. |
+| **Size** | A new floating window opens centred at this width and height, in percent of its display. |
+| **Column width** | Shows the width a Scrolling column would take from **Size**. |
+| **Minimum size** | The smallest size the window tiles at, in points on macOS and pixels elsewhere. Its neighbours give up room down to their own minimum. Zones ignore it. |
+
+If a window goes to a Workspace that isn't showing and doesn't take focus, the Workspace bar names where it went, such as **Slack went to Chat**. Choose it to bring the window to the Workspace you are on. See [send and size windows](/nimble/config-reference/#send-and-size-windows) for the same settings in your configuration.
+
 Set an **Overlay app** in **App rules** with **Choose app** if you want its window to follow focus between Workspaces and displays without taking keyboard focus. Pick it from your installed apps, or enter its name or bundle ID on macOS, its executable or AUMID on Windows, or its desktop ID on Linux.
 
 ### Excluded by default

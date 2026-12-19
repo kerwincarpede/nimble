@@ -75,8 +75,85 @@ interface Picked {
   bundleId?: string;
 }
 
-export default function AddRuleDialog({ platform, rows, lookupBundleNames, saving, error, managing, isolated, shortName, onSave, onClose, onExisting }: {
+/** A Workspace a rule can send windows to. */
+export interface RuleWorkspace {
+  id: string;
+  name: string;
+}
+
+interface Placement {
+  workspace: string;
+  first: boolean;
+  width: string;
+  height: string;
+  minWidth: string;
+  minHeight: string;
+}
+
+const NO_PLACEMENT: Placement = { workspace: "", first: false, width: "", height: "", minWidth: "", minHeight: "" };
+
+/** The placement keys a rule saves: only those filled in. */
+function placementChange(placement: Placement): Pick<RuleChange, "workspace" | "windows" | "width" | "height" | "minWidth" | "minHeight"> {
+  const number = (text: string) => {
+    const value = Number.parseInt(text, 10);
+    return Number.isFinite(value) ? value : undefined;
+  };
+  const sized = { width: number(placement.width), height: number(placement.height), minWidth: number(placement.minWidth), minHeight: number(placement.minHeight) };
+  return {
+    ...(placement.workspace ? { workspace: placement.workspace, ...(placement.first ? { windows: "first" as const } : {}) } : {}),
+    ...Object.fromEntries(Object.entries(sized).filter(([, value]) => value !== undefined)),
+  };
+}
+
+function PlacementFields({ ids, platform, workspaces, value, onChange }: {
+  ids: string;
   platform: Platform;
+  workspaces: RuleWorkspace[];
+  value: Placement;
+  onChange: (next: Placement) => void;
+}) {
+  const set = (key: keyof Placement) => (event: { target: { value: string } }) => onChange({ ...value, [key]: event.target.value });
+  const unit = platform === "macos" ? "points" : "pixels";
+  return (
+    <fieldset className="ar-match ar-place">
+      <legend>Where and how big?</legend>
+      <label htmlFor={`${ids}-workspace`}>Workspace</label>
+      <select id={`${ids}-workspace`} className="input" value={value.workspace} onChange={set("workspace")}>
+        <option value="">The one you are on</option>
+        {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+      </select>
+      <label className="ar-check">
+        <input type="checkbox" checked={value.first} disabled={!value.workspace}
+          onChange={(event) => onChange({ ...value, first: event.target.checked })} />
+        Only the first window
+      </label>
+      <span className="ar-pair" role="group" aria-label="Size">
+        <span>Size</span>
+        <input type="number" className="input" min={10} max={100} inputMode="numeric" aria-label="Width, percent of the display"
+          placeholder="Width %" value={value.width} onChange={set("width")} />
+        <input type="number" className="input" min={10} max={100} inputMode="numeric" aria-label="Height, percent of the display"
+          placeholder="Height %" value={value.height} onChange={set("height")} />
+      </span>
+      <small className="ws-muted">A floating window opens centred at this share of the display.</small>
+      <span className="ar-pair" role="group" aria-label="Column width">
+        <span>Column width</span>
+        <span className="ws-muted">{value.width ? `${value.width}% in Scrolling` : "Set by the width above, in Scrolling"}</span>
+      </span>
+      <span className="ar-pair" role="group" aria-label="Minimum size">
+        <span>Minimum size</span>
+        <input type="number" className="input" min={1} inputMode="numeric" aria-label={`Minimum width, ${unit}`}
+          placeholder="Width" value={value.minWidth} onChange={set("minWidth")} />
+        <input type="number" className="input" min={1} inputMode="numeric" aria-label={`Minimum height, ${unit}`}
+          placeholder="Height" value={value.minHeight} onChange={set("minHeight")} />
+      </span>
+      <small className="ws-muted">In {unit}. Tiled neighbours give way down to their own minimum; Zones ignore it.</small>
+    </fieldset>
+  );
+}
+
+export default function AddRuleDialog({ platform, rows, workspaces = [], lookupBundleNames, saving, error, managing, isolated, shortName, onSave, onClose, onExisting }: {
+  platform: Platform;
+  workspaces?: RuleWorkspace[];
   rows: RuleRow[];
   lookupBundleNames: (ids: string[]) => Promise<Map<string, string>>;
   saving: boolean;
@@ -96,6 +173,7 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
   const [title, setTitle] = useState("");
   const [pattern, setPattern] = useState(false);
   const [kind, setKind] = useState<WindowKind | "">("");
+  const [placement, setPlacement] = useState<Placement>(NO_PLACEMENT);
   const [open, setOpen] = useState<OpenWindow[]>([]);
   const pickedApps = picked !== null;
   useEffect(() => {
@@ -181,6 +259,7 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
       label: picked.label, apps: picked.ids, rule: PLACEMENT[choice],
       ...(text ? pattern ? { titleRegex: text } : { title: text } : {}),
       ...(kind ? { kind } : {}),
+      ...placementChange(placement),
     });
   };
   const matches = matchingWindows(open, picked.ids, title, pattern);
@@ -227,6 +306,7 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
               </section>
             ))}
         </fieldset>
+        <PlacementFields ids={ids} platform={platform} workspaces={workspaces} value={placement} onChange={setPlacement} />
         <fieldset className="ar-cards">
           <legend>What should Nimble do with {picked.label}?</legend>
           {(["float", "exclude"] as const).map((option) => (
