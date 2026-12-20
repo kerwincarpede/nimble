@@ -2,9 +2,9 @@ name: Main build
 
 # The one build after a merge to main. It runs what pull requests skip (the
 # desktop suites on every desktop, the GNOME Shell checks), builds signed
-# installers, publishes them as an Edge pre-release, and compares speed with
-# the last release. Installed copies offer an Edge build once promote.yml
-# makes it Stable.
+# installers and publishes them as an Edge pre-release. Installed copies offer
+# an Edge build once promote.yml makes it Stable. Speed is compared only on
+# demand, in performance.yml.
 #
 # One build runs at a time. Merges that land meanwhile wait as one build of
 # the newest commit, which releases them all with one version bump.
@@ -12,7 +12,7 @@ name: Main build
 # To force a bump: Actions → Main build → Run workflow, or
 #   gh workflow run main.yml -f bump=minor
 # To try suites on a branch before merging (publishes nothing, saves no cache):
-#   gh workflow run main.yml --ref <branch> -f suites=windows   # all, linux, windows, macos or performance
+#   gh workflow run main.yml --ref <branch> -f suites=windows   # all, linux, windows or macos
 on:
   push:
     branches: [main]
@@ -26,7 +26,7 @@ on:
       suites:
         description: What to run on a branch. Main always runs everything.
         type: choice
-        options: [all, linux, windows, macos, performance]
+        options: [all, linux, windows, macos]
         default: all
       macos_layout_negative_control:
         description: Prove the macOS layout check rejects overlapping tiles (with macos).
@@ -60,15 +60,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      base: ${{ steps.range.outputs.base }}
-      base-name: ${{ steps.range.outputs.base-name }}
       release: ${{ steps.range.outputs.release }}
       checks: ${{ steps.range.outputs.checks }}
       linux: ${{ steps.range.outputs.linux }}
       windows: ${{ steps.range.outputs.windows }}
       macos: ${{ steps.range.outputs.macos }}
-      macos-desktop: ${{ steps.range.outputs.macos-desktop }}
-      performance: ${{ steps.range.outputs.performance }}
       installers: ${{ steps.range.outputs.installers }}
       gnome-shell: ${{ steps.range.outputs.gnome-shell }}
       docs: ${{ steps.range.outputs.docs }}
@@ -135,15 +131,11 @@ jobs:
 
           is() { [ "$app" = true ] && case " $* " in *" $suites "*) true ;; *) false ;; esac && echo true || echo false; }
           {
-            echo "base=$base"
-            echo "base-name=$base_name"
             echo "release=$([ "$main" = true ] && [ "$app" = true ] && echo true || echo false)"
             echo "checks=$(is all)"
             echo "linux=$(is all linux)"
             echo "windows=$(is all windows)"
-            echo "macos=$(is all macos performance)"
-            echo "macos-desktop=$(is all macos)"
-            echo "performance=$(is all performance)"
+            echo "macos=$(is all macos)"
             echo "installers=$(is all)"
             echo "gnome-shell=$([ "$gnome_shell" = true ] && [ "$(is all linux)" = true ] && echo true || echo false)"
             echo "docs=$docs"
@@ -298,11 +290,18 @@ jobs:
       matrix:
         include:
           - name: X11 and Sway
-            group: runner
+            reports: x11-sway
           # KWin 6 and GNOME Shell 50.1 in containers, Hyprland in a virtual
           # machine, which needs a graphics device to start.
-          - name: KDE Plasma, GNOME and Hyprland
-            group: containers
+          - name: KDE Plasma
+            reports: kwin
+            container: kwin
+          - name: GNOME
+            reports: gnome
+            container: gnome
+          - name: Hyprland
+            reports: hyprland
+            container: hyprland
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -316,14 +315,14 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install the virtual displays and window managers
-        if: matrix.group == 'runner'
+        if: ${{ !matrix.container }}
         working-directory: .
         run: |
           sudo python3 .github/scripts/install_linux_deps.py \
             xvfb openbox dbus libgtk-3-bin picom xfwm4 sway grim foot wtype libgtk-layer-shell0
 
       - name: Test on X11
-        if: matrix.group == 'runner'
+        if: ${{ !matrix.container }}
         run: |
           status=0
           npm run test:desktop || status=$?
@@ -334,7 +333,7 @@ jobs:
       # The swap and zone drag cases check colours as they look without a
       # compositor, so only the drags that change Workspace run this way.
       - name: Test drags with a compositor and with Xfwm
-        if: ${{ !cancelled() && matrix.group == 'runner' }}
+        if: ${{ !cancelled() && !matrix.container }}
         env:
           # dist/ is already built. Writing it again recompiles Nimble.
           NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
@@ -348,7 +347,7 @@ jobs:
           exit "$status"
 
       - name: Test in a headless Sway session
-        if: ${{ !cancelled() && matrix.group == 'runner' }}
+        if: ${{ !cancelled() && !matrix.container }}
         env:
           NIMBLE_DESKTOP_SESSION: sway
           NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
@@ -360,39 +359,52 @@ jobs:
           exit "$status"
 
       - name: Build the suite
-        id: suite
-        if: matrix.group == 'containers'
+        if: matrix.container
         run: npm run test:desktop -- --build
 
       - name: Let the virtual machine use KVM
-        if: matrix.group == 'containers'
+        if: matrix.container == 'hyprland'
         run: sudo chmod 666 /dev/kvm
 
-      - name: Test on KDE Plasma, GNOME and Hyprland
-        if: ${{ !cancelled() && matrix.group == 'containers' && steps.suite.outcome == 'success' }}
+      - name: Test on ${{ matrix.name }}
+        if: matrix.container
         working-directory: .
+        env:
+          DESKTOP: ${{ matrix.container }}
         run: |
           status=0
           mkdir -p "$RUNNER_TEMP/reports"
-          for desktop in kwin gnome hyprland; do
-            echo "::group::$desktop"
-            .github/desktops/$desktop/run.sh || { status=1; echo "::error::The $desktop desktop tests failed."; }
-            mv .playwright-mcp/desktop-tests "$RUNNER_TEMP/reports/$desktop" || true
-            echo "::endgroup::"
-          done
+          ".github/desktops/$DESKTOP/run.sh" || status=$?
+          mv .playwright-mcp/desktop-tests "$RUNNER_TEMP/reports/$DESKTOP" || true
           exit "$status"
 
       - name: Upload the reports and screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: desktop-tests-${{ matrix.group == 'runner' && 'x11-sway' || 'containers' }}
+          name: desktop-tests-${{ matrix.reports }}
           path: ${{ runner.temp }}/reports/
           include-hidden-files: true
           if-no-files-found: warn
 
-  # Clippy, the Rust tests and the desktop suite on Windows. Saves the
-  # windows cache pull requests read.
+  # Clippy and the Rust tests on Windows. Saves the windows cache pull
+  # requests read.
+  rust-windows:
+    name: Rust tests (Windows)
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: windows
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          components: clippy
+      - uses: ./.github/actions/rust-tests
+
+  # A job of its own, because the suite takes about ten minutes.
   desktop-windows:
     name: Desktop tests (Windows)
     needs: changes
@@ -403,16 +415,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-native-build
         with:
-          cache: windows
+          cache: windows-desktop
           save-cache: ${{ github.ref == 'refs/heads/main' }}
-          components: clippy
-      - uses: ./.github/actions/rust-tests
 
       - name: Test on a real desktop
         working-directory: src/nimble
-        env:
-          # dist/ is already built. Writing it again recompiles Nimble.
-          NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
         run: npm run test:desktop
 
       - name: Upload the report and screenshots
@@ -425,26 +432,19 @@ jobs:
           if-no-files-found: warn
 
   # GitHub runs at most five macOS jobs at a time per account, so one job
-  # does all of macOS: Clippy, the Rust tests and the desktop suite, which
-  # gate the release, then the speed comparison with the last release and
-  # the bar and panel screenshots. Publishing waits for those too, but their
-  # result never stops it. Saves the macos cache.
+  # does all of macOS: Clippy, the Rust tests and the desktop suite. Saves
+  # the macos cache.
   macos:
     name: macOS
     needs: changes
     if: needs.changes.outputs.macos == 'true'
     runs-on: macos-latest
-    # About 15 minutes of gating steps, then at most 50 of comparison steps.
-    timeout-minutes: 80
-    outputs:
-      slower: ${{ steps.timing.outputs.slower }}
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: src/nimble
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: ./.github/actions/setup-native-build
         with:
           cache: macos
@@ -460,7 +460,6 @@ jobs:
           killall Dock
 
       - name: Build the macOS harness and grant runner permissions
-        id: harness
         shell: bash
         run: |
           harness="$(cargo build --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
@@ -478,7 +477,6 @@ jobs:
             --client "$PWD/src-tauri/target/debug/nimble"
 
       - name: Run the macOS desktop suite
-        if: needs.changes.outputs.macos-desktop == 'true'
         env:
           # dist/ is already built. Writing it again recompiles Nimble.
           NIMBLE_DESKTOP_TESTS_KEEP_DIST: '1'
@@ -501,85 +499,11 @@ jobs:
           exit "$status"
 
       - name: Upload the desktop report and screenshots
-        if: ${{ !cancelled() && needs.changes.outputs.macos-desktop == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: desktop-tests-macos
           path: ${{ runner.temp }}/reports/
-          include-hidden-files: true
-          if-no-files-found: warn
-
-      # From here on, a failure is reported but never fails the job: speed
-      # opens an issue, and a broken comparison must not hold up a release.
-      - name: Build the app and the last release's apps to compare
-        id: compare-builds
-        if: needs.changes.outputs.performance == 'true'
-        continue-on-error: true
-        timeout-minutes: 20
-        env:
-          CARGO_PROFILE_RELEASE_LTO: 'false'
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-          BASE: ${{ needs.changes.outputs.base }}
-        run: |
-          npm run tauri -- build --no-bundle --target aarch64-apple-darwin
-          mkdir -p "$RUNNER_TEMP/nimble-branch"
-          cp src-tauri/target/aarch64-apple-darwin/release/nimble "$RUNNER_TEMP/nimble-branch/nimble"
-          cd ../..
-          .github/scripts/checkout_base.sh "$RUNNER_TEMP/base" "$BASE"
-          # Both checkouts build into one folder, so the base reuses this build's dependencies.
-          CARGO_TARGET_DIR="$PWD/src/nimble/src-tauri/target" \
-            .github/scripts/build_macos_base.sh "$RUNNER_TEMP/base" "$RUNNER_TEMP/nimble-base"
-          # The base's test build replaced this commit's in the shared folder.
-          cargo build --locked --manifest-path src/nimble/src-tauri/Cargo.toml --features desktop-tests \
-            --bin nimble --example test-windows --test desktop
-          python3 .github/scripts/macos_tcc.py \
-            --client "$RUNNER_TEMP/nimble-branch/nimble" \
-            --client "$RUNNER_TEMP/nimble-base/nimble" \
-            --client "$RUNNER_TEMP/nimble-base/nimble-visual"
-
-      - name: Time interleaved Workspace switches
-        id: timing
-        if: steps.compare-builds.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 15
-        working-directory: .
-        run: |
-          report="$PWD/.playwright-mcp/desktop-tests"
-          status=0
-          python3 .github/scripts/macos_regression.py \
-            --base-bin "$RUNNER_TEMP/nimble-base/nimble" \
-            --branch-bin "$RUNNER_TEMP/nimble-branch/nimble" \
-            --test-windows "$PWD/src/nimble/src-tauri/target/debug/examples/test-windows" \
-            --output "$report" || status=$?
-          # A run that breaks fails this step, but only a slower one opens an issue.
-          if [ -f "$report/timing.json" ]; then
-            echo "slower=$(jq .regressed "$report/timing.json")" >> "$GITHUB_OUTPUT"
-          fi
-          exit "$status"
-
-      # Runs after a slower timing too, so one run reports both.
-      - name: Capture bar, panel, zone preview and highlight on both builds
-        if: ${{ !cancelled() && steps.compare-builds.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 15
-        run: |
-          report="$GITHUB_WORKSPACE/.playwright-mcp/desktop-tests/compare"
-          failed=0
-          # The light and dark bar and panel gallery has its own, longer limit.
-          for capture in --capture-comparison --capture-gallery; do
-            cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
-              "$capture" "$RUNNER_TEMP/nimble-base/nimble-visual" "$report/base" || failed=1
-            cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
-              "$capture" "$PWD/src-tauri/target/debug/nimble" "$report/branch" || failed=1
-          done
-          exit "$failed"
-
-      - name: Upload the timing report and screenshots
-        if: ${{ !cancelled() && needs.changes.outputs.performance == 'true' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-performance-report
-          path: .playwright-mcp/desktop-tests/
           include-hidden-files: true
           if-no-files-found: warn
 
@@ -666,125 +590,9 @@ jobs:
       release_id: ${{ needs.version.outputs.release_id }}
     secrets: inherit
 
-  # Compares the benchmarks with the last release on Linux. It never holds
-  # up or fails the build; a slowdown opens an issue.
-  benchmarks:
-    name: Benchmarks
-    needs: changes
-    if: needs.changes.outputs.performance == 'true'
-    continue-on-error: true
-    runs-on: ubuntu-24.04
-    # A comparison runs twice when the first finds a slower benchmark, which
-    # takes about 45 minutes now that Nimble's crate builds as one unit.
-    timeout-minutes: 60
-    outputs:
-      slower: ${{ steps.compare.outputs.slower }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-native-build
-        with:
-          cache: bench
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Check out the last release to compare with
-        env:
-          BASE: ${{ needs.changes.outputs.base }}
-        run: .github/scripts/checkout_base.sh "$RUNNER_TEMP/base" "$BASE"
-
-      # Produces dist/ in both, which the Rust build embeds.
-      - name: Build both frontends
-        run: |
-          npm run build --prefix src/nimble
-          npm run build --prefix "$RUNNER_TEMP/base/src/nimble"
-
-      # A shared runner can slow down halfway, so a slower result counts only
-      # when the same benchmark is slower in a second pair of runs. Both
-      # checkouts build into one folder, without link-time optimisation:
-      # the comparison stays like for like and the build takes minutes, not
-      # a quarter of an hour.
-      - name: Compare the benchmarks
-        id: compare
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/src/nimble/src-tauri/target
-          CARGO_PROFILE_RELEASE_LTO: 'false'
-          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
-          CARGO_PROFILE_BENCH_LTO: 'false'
-          CARGO_PROFILE_BENCH_CODEGEN_UNITS: '16'
-        run: |
-          # Nimble's own crate builds as one unit, as a release does. Split
-          # into 16, a change anywhere in the crate moves the units' borders
-          # and the inlining with them: "Tile 200 windows" read 20% slower
-          # after commits that never touched tiling (#438).
-          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
-          printf '[profile.bench.package.nimble]\ncodegen-units = 1\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
-          python3 .github/scripts/compare_benchmarks.py \
-            --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" \
-            --output "$RUNNER_TEMP/performance"
-
-      - name: Upload the benchmark report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: benchmark-report
-          path: ${{ runner.temp }}/performance/
-          if-no-files-found: warn
-
-  performance-issue:
-    name: Open a performance issue
-    needs: [changes, benchmarks, macos]
-    if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
-      (needs.benchmarks.outputs.slower == 'true' || needs.macos.outputs.slower == 'true') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: '*-report'
-          path: reports
-
-      - name: Open an issue for the slower commits
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          BASE_NAME: ${{ needs.changes.outputs.base-name }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BENCHMARKS: ${{ needs.benchmarks.outputs.slower }}
-          MACOS: ${{ needs.macos.outputs.slower }}
-        run: |
-          title="Performance: Nimble got slower after $BASE_NAME"
-          # Until a release passes, later builds compare with the same one;
-          # report it once.
-          if gh issue list --state all --limit 200 --json title --jq '.[].title' | grep -qxF "$title"; then
-            echo "Already reported."
-            exit 0
-          fi
-          {
-            echo "The commits since $BASE_NAME, up to $GITHUB_SHA, made Nimble slower:"
-            echo
-            git log --oneline "$BASE_NAME..$GITHUB_SHA" 2>/dev/null || true
-            echo
-            echo "Fix it, or close this issue if the cost is worth it. Check it before promoting a release with these commits to Stable."
-            echo
-            echo "[Full reports]($RUN_URL)"
-            echo
-            if [ "$BENCHMARKS" = true ]; then cat reports/benchmark-report/report.md; echo; fi
-            if [ "$MACOS" = true ]; then cat reports/macos-performance-report/timing.md; fi
-          } > body.md
-          gh issue create --title "$title" --label bug --body-file body.md
-
   publish:
     name: Publish release
-    needs: [changes, version, checks, desktop-linux, desktop-windows, macos, gnome-shell, installers]
+    needs: [changes, version, checks, desktop-linux, rust-windows, desktop-windows, macos, gnome-shell, installers]
     # Skipped jobs (such as GNOME Shell when the extension did not change)
     # don't block it; a failed or cancelled one does.
     if: >-

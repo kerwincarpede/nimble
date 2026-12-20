@@ -20,4 +20,4 @@ Check the pass, fail and skip summary at the end. Use the [full checks](../devel
 
 ## Performance
 
-CI compares the speed of each merge to `main` with the commit before it and opens an issue when Nimble got slower, so pull requests need no benchmark run. Run the benchmarks yourself when a change is likely to slow down the tiling engine, window or focus actions, Workspace switching, the focus highlight, the Workspace bar, the desktop map or config loading. Give a new hot path its own benchmark. See the [performance checks](../development.md#performance-checks).
+CI compares speed only on demand, with the [Performance workflow](../development.md#performance-workflow), so pull requests need no benchmark run. Run the benchmarks yourself when a change is likely to slow down the tiling engine, window or focus actions, Workspace switching, the focus highlight, the Workspace bar, the desktop map or config loading. Give a new hot path its own benchmark. See the [performance checks](../development.md#performance-checks).

@@ -1,0 +1,238 @@
+name: Performance
+
+# Compares Nimble's speed with the Stable release, or with another tag or
+# commit, only when someone asks: it takes up to an hour, so it is no part of
+# the main build.
+#   gh workflow run performance.yml                          # main with Stable
+#   gh workflow run performance.yml --ref <branch>           # a branch with Stable
+#   gh workflow run performance.yml -f against=v0.15.9 -f platform=macos
+on:
+  workflow_dispatch:
+    inputs:
+      against:
+        description: Tag or commit to compare with. Empty compares with the Stable release.
+        type: string
+        default: ''
+      platform:
+        description: Linux runs the benchmarks. macOS times Workspace switches and captures screenshots.
+        type: choice
+        options: [all, linux, macos]
+        default: all
+
+# A newer run for the same branch and platform replaces the older one.
+concurrency:
+  group: performance-${{ github.ref }}-${{ inputs.platform }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Part of the Rust cache key: keep the same values in main.yml.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  benchmarks:
+    name: Benchmarks
+    if: inputs.platform != 'macos'
+    runs-on: ubuntu-24.04
+    # A comparison runs twice when the first finds a slower benchmark.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: bench
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Check out the version to compare with
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGAINST: ${{ inputs.against }}
+        run: |
+          name=$AGAINST
+          if [ -z "$AGAINST" ]; then
+            AGAINST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+            name="Stable $AGAINST"
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          .github/scripts/checkout_base.sh "$RUNNER_TEMP/base" "$AGAINST"
+
+      # Produces dist/ in both, which the Rust build embeds.
+      - name: Build both frontends
+        run: |
+          npm run build --prefix src/nimble
+          npm run build --prefix "$RUNNER_TEMP/base/src/nimble"
+
+      # A shared runner can slow down halfway, so a slower result counts only
+      # when the same benchmark is slower in a second pair of runs. Both
+      # checkouts build into one folder, without link-time optimisation:
+      # the comparison stays like for like and the build takes minutes, not
+      # a quarter of an hour.
+      - name: Compare the benchmarks
+        id: compare
+        continue-on-error: true
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/src/nimble/src-tauri/target
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+          CARGO_PROFILE_BENCH_LTO: 'false'
+          CARGO_PROFILE_BENCH_CODEGEN_UNITS: '16'
+        run: |
+          # Nimble's own crate builds as one unit, as a release does. Split
+          # into 16, a change anywhere in the crate moves the units' borders
+          # and the inlining with them: "Tile 200 windows" read 20% slower
+          # after commits that never touched tiling (#438).
+          mkdir -p "${CARGO_HOME:-$HOME/.cargo}"
+          printf '[profile.bench.package.nimble]\ncodegen-units = 1\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
+          python3 .github/scripts/compare_benchmarks.py \
+            --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" \
+            --output "$RUNNER_TEMP/performance"
+
+      - name: Upload the benchmark report
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-report
+          path: ${{ runner.temp }}/performance/
+
+      - name: Fail when the comparison broke
+        if: steps.compare.outputs.slower == ''
+        run: exit 1
+
+      - name: Open an issue for what is slower
+        if: github.ref == 'refs/heads/main' && steps.compare.outputs.slower == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE_NAME: ${{ steps.base.outputs.name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          title="Performance: Nimble is slower than $BASE_NAME"
+          report="$RUNNER_TEMP/performance/report.md"
+          # Report a benchmark once for each version compared with, even when
+          # its issue was closed because the cost is worth it.
+          gh issue list --state all --limit 200 --json title,body |
+            jq -r --arg title "$title" '.[] | select(.title == $title).body' | tr -d '\r' > reported
+          if ! grep '^- ' "$report" | grep -vxFf reported; then
+            echo "Already reported."
+            exit 0
+          fi
+          {
+            echo "$GITHUB_SHA is slower than $BASE_NAME. The slowdown may have built up over several releases, or an earlier fix may not have undone all of it."
+            echo
+            echo "Fix it, or close this issue if the cost is worth it. Before closing it as fixed, check the branch with \`gh workflow run performance.yml --ref <branch>\` and read its report: a benchmark is reported once for each version compared with."
+            echo
+            echo "[Full report]($RUN_URL)"
+            echo
+            cat "$report"
+          } > body.md
+          gh issue create --title "$title" --label bug --body-file body.md
+
+  # Fails when Workspace switches are slower. Nothing compares the screenshots.
+  macos:
+    name: macOS
+    if: inputs.platform != 'linux'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: src/nimble
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: macos
+
+      - name: Check out the version to compare with
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGAINST: ${{ inputs.against }}
+        run: |
+          if [ -z "$AGAINST" ]; then
+            AGAINST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
+          .github/scripts/checkout_base.sh "$RUNNER_TEMP/base" "$AGAINST"
+
+      # On the runner's small display the Dock fills the width, so each test app
+      # that opens changes its height and the space left for windows.
+      - name: Keep the Dock one height
+        run: |
+          defaults write com.apple.dock tilesize -int 32
+          killall Dock
+
+      - name: Build both versions and grant runner permissions
+        id: builds
+        shell: bash
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'false'
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+        run: |
+          npm run tauri -- build --no-bundle --target aarch64-apple-darwin
+          mkdir -p "$RUNNER_TEMP/nimble-branch"
+          cp src-tauri/target/aarch64-apple-darwin/release/nimble "$RUNNER_TEMP/nimble-branch/nimble"
+          # Both checkouts build into one folder, so the base reuses this build's dependencies.
+          CARGO_TARGET_DIR="$PWD/src-tauri/target" \
+            ../../.github/scripts/build_macos_base.sh "$RUNNER_TEMP/base" "$RUNNER_TEMP/nimble-base"
+          # Last, because the base's test build lands in the same place.
+          harness="$(cargo build --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests \
+            --bin nimble --example test-windows --test desktop --message-format=json | python3 -c '
+          import json, sys
+          paths = [event["executable"] for event in map(json.loads, sys.stdin)
+                   if event.get("target", {}).get("name") == "desktop" and event.get("executable")]
+          if len(paths) != 1:
+              sys.exit("Expected exactly one native desktop harness executable")
+          print(paths[0])
+          ')"
+          test -x "$harness"
+          python3 ../../.github/scripts/macos_tcc.py \
+            --client "$harness" \
+            --client "$PWD/src-tauri/target/debug/nimble" \
+            --client "$RUNNER_TEMP/nimble-branch/nimble" \
+            --client "$RUNNER_TEMP/nimble-base/nimble" \
+            --client "$RUNNER_TEMP/nimble-base/nimble-visual"
+
+      - name: Time interleaved Workspace switches
+        working-directory: .
+        run: |
+          python3 .github/scripts/macos_regression.py \
+            --base-bin "$RUNNER_TEMP/nimble-base/nimble" \
+            --branch-bin "$RUNNER_TEMP/nimble-branch/nimble" \
+            --test-windows "$PWD/src/nimble/src-tauri/target/debug/examples/test-windows" \
+            --output "$PWD/.playwright-mcp/desktop-tests"
+
+      # Runs after a slower timing too, so one run reports both.
+      - name: Capture bar, panel, zone preview and highlight on both builds
+        if: ${{ !cancelled() && steps.builds.outcome == 'success' }}
+        run: |
+          report="$GITHUB_WORKSPACE/.playwright-mcp/desktop-tests/compare"
+          failed=0
+          # The light and dark bar and panel gallery has its own, longer limit.
+          for capture in --capture-comparison --capture-gallery; do
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+              "$capture" "$RUNNER_TEMP/nimble-base/nimble-visual" "$report/base" || failed=1
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --features desktop-tests --test desktop -- \
+              "$capture" "$PWD/src-tauri/target/debug/nimble" "$report/branch" || failed=1
+          done
+          exit "$failed"
+
+      - name: Upload the timing report and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-performance-report
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+          if-no-files-found: warn

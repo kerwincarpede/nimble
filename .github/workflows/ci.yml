@@ -1,9 +1,10 @@
 name: CI
 
-# The pull request checks: three jobs, one per platform. The desktop suites,
-# installers and performance run once per build in main.yml after a merge.
+# The pull request checks: three jobs, one per platform. The desktop suites
+# and installers run once per build in main.yml after a merge, and the speed
+# comparison (performance.yml) only on demand.
 # To run a suite on a branch before merging:
-#   gh workflow run main.yml --ref <branch> -f suites=windows   # all, linux, windows, macos or performance
+#   gh workflow run main.yml --ref <branch> -f suites=windows   # all, linux, windows or macos
 on:
   pull_request:
     # Kept in step with the docs-only paths in main.yml's changes job and

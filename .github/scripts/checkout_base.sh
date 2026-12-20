@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Checks out the commit main.yml compares HEAD with and installs its frontend
-# dependencies: the given commit (the last release, or where a branch left
-# main), or else where HEAD left main, or the commit before it on main.
+# Checks out the commit performance.yml compares HEAD with and installs its
+# frontend dependencies: the given tag or commit, or else where HEAD left
+# main, or the commit before it on main.
 # Usage: checkout_base.sh <new folder> [<commit>]
 set -euo pipefail
 
