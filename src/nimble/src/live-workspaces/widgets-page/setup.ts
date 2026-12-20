@@ -25,7 +25,7 @@ export function shownOn(status: BarSettingsStatus, id?: string): number {
 /** The Widgets entry's summary, such as "9 shown · GitHub set up". */
 export function widgetsText(status: BarSettingsStatus | null, { accounts, repositories }: WidgetsSetUp): string {
   if (!status) return "";
-  const setUp = [accounts > 0 && "AI usage", repositories > 0 && "GitHub"].filter(Boolean).join(" and ");
+  const setUp = [accounts > 0 && status.capsules.includes("ai") && "AI usage", repositories > 0 && status.capsules.includes("github") && "GitHub"].filter(Boolean).join(" and ");
   return [`${shownOn(status)} shown`, setUp && `${setUp} set up`].filter(Boolean).join(" · ");
 }
 

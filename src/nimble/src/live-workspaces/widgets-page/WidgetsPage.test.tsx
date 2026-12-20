@@ -117,6 +117,16 @@ describe("setting up widgets for every display", () => {
     expect(screen.getByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
   });
 
+  it("offers no AI usage set-up where the system has no AI usage widget", async () => {
+    resetSettings({ aiUsage: { accounts: [{ id: "claude", provider: "claude" }] }, github: { repositories: [] }, highlight: { enabled: true } });
+    barBackend({ ...ownerSetup(), capsules: ["frontApp", "workspaces", "cpu", "memory", "battery", "volume", "clock", "github"] });
+    openWorkspaces({ kind: "widgets" });
+    await board(MACBOOK.name);
+    expect(screen.queryByRole("group", { name: "AI usage" })).toBeNull();
+    expect(row("GitHub")).toBeInTheDocument();
+    expect(within(await menu()).getByRole("button", { name: /^Widgets/ })).not.toHaveTextContent("set up");
+  });
+
   it("opens AI usage's settings when the bar asks, over the page", async () => {
     const user = userEvent.setup();
     barBackend(ownerSetup());
@@ -124,7 +134,7 @@ describe("setting up widgets for every display", () => {
     expect(await screen.findByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await board(MACBOOK.name)).toBeInTheDocument();
+    expect(within(row("AI usage")).getByRole("button", { name: "Set up AI usage" })).toHaveFocus();
   });
 
   it("hides the percentages on every display, keeps that on reopening, and undoes it", async () => {
