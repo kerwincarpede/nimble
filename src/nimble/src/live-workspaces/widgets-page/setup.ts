@@ -3,7 +3,6 @@ import type { BarSettingsStatus } from "../../bar/api";
 import { aiUsageSettings } from "../../bar/aiAccounts";
 import { githubSettings } from "../../bar/githubSettings";
 import { setting, subscribeSettings } from "../../runtime/settingStore";
-import { plural } from "../page";
 
 export interface WidgetsSetUp {
   accounts: number;
@@ -27,12 +26,4 @@ export function widgetsText(status: BarSettingsStatus | null, { accounts, reposi
   if (!status) return "";
   const setUp = [accounts > 0 && status.capsules.includes("ai") && "AI usage", repositories > 0 && status.capsules.includes("github") && "GitHub"].filter(Boolean).join(" and ");
   return [`${shownOn(status)} shown`, setUp && `${setUp} set up`].filter(Boolean).join(" · ");
-}
-
-export function accountsText(count: number): string {
-  return count ? `${plural(count, "account")} on every display` : "No accounts yet. Add Claude, Codex, GitHub Copilot or Antigravity.";
-}
-
-export function repositoriesText(count: number): string {
-  return count ? `${plural(count, "repository", "repositories")} on every display` : "No repositories yet. Add one to see its builds, pull requests and issues.";
 }

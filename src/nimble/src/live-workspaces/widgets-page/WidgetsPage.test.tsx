@@ -98,43 +98,46 @@ describe("arranging a display's widgets", () => {
   });
 });
 
-describe("setting up widgets for every display", () => {
-  it("opens GitHub's settings from its row and from the board, and comes back to the page", async () => {
+describe("setting up widgets", () => {
+  it("sets a widget up only from the board, even while it's hidden, and comes back to it", async () => {
     const user = userEvent.setup();
     barBackend(ownerSetup());
     openWorkspaces({ kind: "widgets" });
-    await board(MACBOOK.name);
-    expect(row("GitHub")).toHaveTextContent("No repositories yet");
-    expect(row("AI usage")).toHaveTextContent("No accounts yet");
-    const setUp = within(row("GitHub")).getByRole("button", { name: "Set up GitHub" });
-    await user.click(setUp);
+    const panel = await board(MACBOOK.name);
+    expect(screen.queryByRole("group", { name: "GitHub" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "AI usage" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Set up/ })).toBeNull();
+    const notShown = within(panel).getByRole("region", { name: "Not shown" });
+    const configure = within(notShown).getByRole("button", { name: "Configure GitHub" });
+    await user.click(configure);
     const dialog = screen.getByRole("dialog", { name: "GitHub" });
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(setUp).toHaveFocus();
+    expect(configure).toHaveFocus();
 
-    await user.click(within(await board(MACBOOK.name)).getByRole("button", { name: "Configure AI usage" }));
+    await user.click(within(panel).getByRole("button", { name: "Configure AI usage" }));
     expect(screen.getByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
   });
 
   it("offers no AI usage set-up where the system has no AI usage widget", async () => {
     resetSettings({ aiUsage: { accounts: [{ id: "claude", provider: "claude" }] }, github: { repositories: [] }, highlight: { enabled: true } });
     barBackend({ ...ownerSetup(), capsules: ["frontApp", "workspaces", "cpu", "memory", "battery", "volume", "clock", "github"] });
-    openWorkspaces({ kind: "widgets" });
-    await board(MACBOOK.name);
-    expect(screen.queryByRole("group", { name: "AI usage" })).toBeNull();
-    expect(row("GitHub")).toBeInTheDocument();
+    openWorkspaces({ kind: "widgets", open: "aiUsage" });
+    const panel = await board(MACBOOK.name);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(panel).queryByRole("button", { name: "Configure AI usage" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "Configure GitHub" })).toBeInTheDocument();
     expect(within(await menu()).getByRole("button", { name: /^Widgets/ })).not.toHaveTextContent("set up");
   });
 
-  it("opens AI usage's settings when the bar asks, over the page", async () => {
+  it("opens AI usage's settings when the bar asks, over the page, and then focuses the widget", async () => {
     const user = userEvent.setup();
     barBackend(ownerSetup());
     openWorkspaces({ kind: "widgets", open: "aiUsage" });
     expect(await screen.findByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(within(row("AI usage")).getByRole("button", { name: "Set up AI usage" })).toHaveFocus();
+    expect(within(await board(MACBOOK.name)).getByRole("button", { name: "Configure AI usage" })).toHaveFocus();
   });
 
   it("hides the percentages on every display, keeps that on reopening, and undoes it", async () => {

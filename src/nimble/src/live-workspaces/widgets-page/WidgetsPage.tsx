@@ -13,17 +13,23 @@ import { focusOn, TITLE_ID, type WidgetSetup } from "../page";
 import { PageHead } from "../PageParts";
 import Said from "../themes-page/Said";
 import { SectionHead } from "../themes-page/SectionHead";
-import SettingRow from "../themes-page/SettingRow";
 import type { ThemeMapOptions } from "../themes-page/ThemesPage";
 import { useChanges } from "../themes-page/useChanges";
 import type { BarSettings } from "../useBarSettings";
 import PercentagesRow from "./PercentagesRow";
-import { accountsText, repositoriesText, shownOn, useWidgetsSetUp } from "./setup";
-import WidgetsPanel from "./WidgetsPanel";
+import { shownOn } from "./setup";
+import WidgetsPanel, { PANEL_ID } from "./WidgetsPanel";
 import "../themes-page/themes-page.css";
 
-const SETUP_ID = "ws-widgets-setup";
-const setUpButton = (widget: WidgetSetup) => `${SETUP_ID}-${widget}`;
+const SHARED_ID = "ws-widgets-shared";
+const WIDGET_NAME: Record<WidgetSetup, string> = { aiUsage: "AI usage", github: "GitHub" };
+
+/** Where focus goes after a dialog the bar opened: the widget's own Configure button, or the page title. */
+function returnFocus(widget: WidgetSetup) {
+  const configure = document.querySelector<HTMLElement>(`#${PANEL_ID} [aria-label="Configure ${WIDGET_NAME[widget]}"]`);
+  if (configure) configure.focus();
+  else focusOn(TITLE_ID);
+}
 
 function SetupDialog({ widget, onClose }: { widget: WidgetSetup; onClose: () => void }) {
   return (
@@ -45,15 +51,14 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
   const { status, save } = bar;
   const [chosen, setChosen] = useState(start ?? null);
   const [setting, setSetting] = useState<WidgetSetup | null>(open ?? null);
-  // A dialog the bar opened has no button behind it, so focus goes back to that widget's Set up… button.
+  // A dialog the bar opened has no button behind it, so focus goes to that widget on the board.
   const returnTo = useRef<WidgetSetup | null>(open ?? null);
   useEffect(() => {
     if (setting || !returnTo.current) return;
-    document.getElementById(setUpButton(returnTo.current))?.focus();
+    returnFocus(returnTo.current);
     returnTo.current = null;
   }, [setting]);
   const { make, undoOf, said } = useChanges(save);
-  const setUp = useWidgetsSetUp();
 
   if (!status) return <div className="wp-page tp-page"><PageHead title="Widgets" saveStatus={saveStatus} sub="Loading…" /></div>;
 
@@ -69,8 +74,8 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
     const entry = displays.find((display) => display.id === id);
     return [id, { text: !entry ? "" : on ? `${shownOn(status, id)} shown` : "No bar", tag: on && entry?.whatShowsDiffers ? "Changed" : undefined }];
   }));
-  const sub = many ? "Select a display to arrange its widgets. AI usage and GitHub are set up once for every display."
-    : "Arrange the widgets in the bar, and set up AI usage and GitHub.";
+  const sub = many ? "Select a display to arrange its widgets. Configure… on a widget sets it up for every display."
+    : "Arrange the widgets in the bar. Configure… on a widget sets it up.";
 
   const panel = selected && (() => {
     const { id, name, whatShows, whatShowsDiffers } = selected;
@@ -107,15 +112,9 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
       </p>}
       {map(selected?.id ?? null, { onSelect: setChosen, labels, off: !on, focus: null })}
       {panel}
-      <section id={SETUP_ID} tabIndex={-1} className="tp-section" aria-labelledby={`${SETUP_ID}-title`}>
-        <SectionHead id={SETUP_ID} title="Set up" scope="Every display" />
+      <section id={SHARED_ID} tabIndex={-1} className="tp-section" aria-labelledby={`${SHARED_ID}-title`}>
+        <SectionHead id={SHARED_ID} title="In the bar" scope="Every display" />
         <div className="tp-rows">
-          {drawsAi && <SettingRow title="AI usage" line={accountsText(setUp.accounts)}>
-            <button type="button" id={setUpButton("aiUsage")} className="btn sm" aria-haspopup="dialog" aria-label="Set up AI usage" onClick={() => setSetting("aiUsage")}>Set up…</button>
-          </SettingRow>}
-          {drawsGithub && <SettingRow title="GitHub" line={repositoriesText(setUp.repositories)}>
-            <button type="button" id={setUpButton("github")} className="btn sm" aria-haspopup="dialog" aria-label="Set up GitHub" onClick={() => setSetting("github")}>Set up…</button>
-          </SettingRow>}
           <PercentagesRow shown={status.showPercentages} theme={themeOf(themeBar?.display.preset?.skin ?? status.theme)} bar={themeBar} undo={undoOf("percentages", "percentages change")}
             onChange={(showPercentages) => void make({
               part: "percentages", request: { showPercentages }, undo: { showPercentages: !showPercentages },

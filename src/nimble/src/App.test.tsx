@@ -208,7 +208,7 @@ it("has no Focus or Bar tab, and opens AI usage's settings on the Widgets page e
   expect(await screen.findByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByRole("button", { name: "Set up AI usage" })).toHaveFocus();
+  expect(within(screen.getByRole("region", { name: /^Widgets on / })).getByRole("button", { name: "Configure AI usage" })).toHaveFocus();
 
   await user.click(within(sections()).getByRole("button", { name: "Benches" }));
   await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
