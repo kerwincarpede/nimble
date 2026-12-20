@@ -32,6 +32,26 @@ pub struct GithubSettings {
     #[schemars(extend("enum" = [1, 2, 5, 10, 15, 30]))]
     pub interval_minutes: u8,
     pub count: GithubCount,
+    pub build_animation: GithubBuildAnimation,
+}
+
+/// How the GitHub mark moves while a workflow runs on a default branch.
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum GithubBuildAnimation {
+    /// A soft highlight sweeps across the mark.
+    #[default]
+    Sheen,
+    /// The mark fades and comes back.
+    Breathe,
+    /// A small spinning arc in the badge corner.
+    Spinner,
+    /// A thin arc circles the mark.
+    Orbit,
+    /// The mark stays still.
+    Off,
 }
 
 /// The number the widget shows next to the GitHub mark.
@@ -53,6 +73,7 @@ impl Default for GithubSettings {
             repositories: Vec::new(),
             interval_minutes: 5,
             count: GithubCount::NeedsYou,
+            build_animation: GithubBuildAnimation::Sheen,
         }
     }
 }
@@ -703,12 +724,14 @@ mod tests {
         assert_eq!(defaults, GithubSettings::default());
         assert_eq!(defaults.interval_minutes, 5);
         assert_eq!(defaults.count, GithubCount::NeedsYou);
+        assert_eq!(defaults.build_animation, GithubBuildAnimation::Sheen);
         let saved: GithubSettings = serde_json::from_value(json!({
             "repositories": ["northwind/relay", "kerwincarpede/nimble"], "intervalMinutes": 15,
-            "count": "pullRequests"
+            "count": "pullRequests", "buildAnimation": "orbit"
         }))
         .unwrap();
         assert_eq!(saved.count, GithubCount::PullRequests);
+        assert_eq!(saved.build_animation, GithubBuildAnimation::Orbit);
         assert_eq!(
             saved.repositories,
             ["northwind/relay", "kerwincarpede/nimble"]
@@ -716,6 +739,7 @@ mod tests {
         for invalid in [
             json!({"intervalMinutes": 3}),
             json!({"count": "issues"}),
+            json!({"buildAnimation": "bounce"}),
             json!({"repositories": ["nimble"]}),
             json!({"repositories": ["https://github.com/kerwincarpede/nimble"]}),
         ] {

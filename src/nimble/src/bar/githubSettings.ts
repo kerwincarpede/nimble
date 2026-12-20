@@ -1,5 +1,5 @@
 import type { SegmentOption } from "../app/controls";
-import type { GithubCount, GithubProblem } from "./github/api";
+import type { GithubBuildAnimation, GithubCount, GithubProblem } from "./github/api";
 
 export const GITHUB_INTERVALS = [1, 2, 5, 10, 15, 30];
 export const GITHUB_COUNTS: SegmentOption<GithubCount>[] = [
@@ -7,7 +7,15 @@ export const GITHUB_COUNTS: SegmentOption<GithubCount>[] = [
   { value: "pullRequests", label: "Pull requests" },
 ];
 
-export type GithubSettings = { repositories: string[]; intervalMinutes: number; count: GithubCount };
+export const GITHUB_BUILD_ANIMATIONS: { value: GithubBuildAnimation; label: string }[] = [
+  { value: "sheen", label: "Sheen" },
+  { value: "breathe", label: "Breathe" },
+  { value: "spinner", label: "Spinner badge" },
+  { value: "orbit", label: "Orbit ring" },
+  { value: "off", label: "Off" },
+];
+
+export type GithubSettings = { repositories: string[]; intervalMinutes: number; count: GithubCount; buildAnimation: GithubBuildAnimation };
 
 export function githubSettings(value: unknown): GithubSettings {
   const stored = value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -17,6 +25,7 @@ export function githubSettings(value: unknown): GithubSettings {
     repositories,
     intervalMinutes: typeof interval === "number" && GITHUB_INTERVALS.includes(interval) ? interval : 5,
     count: stored.count === "pullRequests" ? "pullRequests" : "needsYou",
+    buildAnimation: GITHUB_BUILD_ANIMATIONS.find(({ value }) => value === stored.buildAnimation)?.value ?? "sheen",
   };
 }
 

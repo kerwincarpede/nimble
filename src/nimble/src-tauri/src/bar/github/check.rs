@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::cards::{self, Entry};
-use super::{GithubCount, GithubSettings};
+use super::{GithubBuildAnimation, GithubCount, GithubSettings};
 use crate::bar::ai_usage::providers::Error as CliError;
 use crate::bar::ai_usage::providers::transport::{
     MAX_RESPONSE, Machine, capture, connection_error,
@@ -51,6 +51,7 @@ pub(super) struct Snapshot {
     stale: bool,
     checking: bool,
     count: GithubCount,
+    build_animation: GithubBuildAnimation,
     repositories: Vec<Entry>,
 }
 
@@ -94,10 +95,12 @@ impl Schedule {
     pub fn plan(&mut self, settings: &GithubSettings, refresh: bool, now: i64) -> Option<Plan> {
         let names = &settings.repositories;
         self.shown.count = settings.count;
+        self.shown.build_animation = settings.build_animation;
         if names.is_empty() {
             self.shown = Snapshot {
                 login: self.shown.login.take(),
                 count: settings.count,
+                build_animation: settings.build_animation,
                 ..Snapshot::default()
             };
             self.checked.clear();
@@ -142,6 +145,7 @@ impl Schedule {
                     stale: false,
                     checking: false,
                     count: self.shown.count,
+                    build_animation: self.shown.build_animation,
                     repositories: entries,
                 };
             }
@@ -153,6 +157,7 @@ impl Schedule {
                         Status::SignedOut
                     },
                     count: self.shown.count,
+                    build_animation: self.shown.build_animation,
                     ..Snapshot::default()
                 };
             }
@@ -418,16 +423,25 @@ mod tests {
     }
 
     #[test]
-    fn the_reading_carries_the_chosen_count_through_every_outcome() {
+    fn the_reading_carries_the_chosen_count_and_motion_through_every_outcome() {
         let mut schedule = Schedule::default();
         let mut chosen = settings(&["a/one"], 5);
         chosen.count = GithubCount::PullRequests;
+        chosen.build_animation = GithubBuildAnimation::Off;
         let plan = schedule.plan(&chosen, false, 0).expect("first check");
         schedule.finish(&plan, loaded(), 0);
         assert_eq!(schedule.snapshot().count, GithubCount::PullRequests);
+        assert_eq!(
+            schedule.snapshot().build_animation,
+            GithubBuildAnimation::Off
+        );
         let plan = schedule.plan(&chosen, true, 60).expect("refresh");
         schedule.finish(&plan, Outcome::SignedOut, 60);
         assert_eq!(schedule.snapshot().count, GithubCount::PullRequests);
+        assert_eq!(
+            schedule.snapshot().build_animation,
+            GithubBuildAnimation::Off
+        );
         chosen.count = GithubCount::NeedsYou;
         assert_eq!(schedule.plan(&chosen, false, 61), None);
         assert_eq!(

@@ -9,8 +9,8 @@ import { RowSplit } from "../live-workspaces/PageParts";
 import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
 import { Octicon } from "./github/Octicon";
 import "./github-choices.css";
-import { githubAccount, githubCheckRepository, type GithubAccount, type GithubCount } from "./github/api";
-import { GITHUB_COUNTS, GITHUB_INTERVALS, PROBLEM_TEXT, githubSettings, type GithubSettings } from "./githubSettings";
+import { githubAccount, githubCheckRepository, type GithubAccount, type GithubBuildAnimation, type GithubCount } from "./github/api";
+import { GITHUB_BUILD_ANIMATIONS, GITHUB_COUNTS, GITHUB_INTERVALS, PROBLEM_TEXT, githubSettings, type GithubSettings } from "./githubSettings";
 
 function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (name: string) => void; onClose: () => void }) {
   const [text, setText] = useState("");
@@ -65,7 +65,7 @@ function SignIn({ account }: { account: GithubAccount | null }) {
 
 export function GithubChoices() {
   const stored = githubSettings(useSyncExternalStore(subscribeSettings, () => setting("github")));
-  const { repositories, intervalMinutes, count } = stored;
+  const { repositories, intervalMinutes, count, buildAnimation } = stored;
   const account = useAccount();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -102,6 +102,10 @@ export function GithubChoices() {
       <SignIn account={account} />
       <RowSplit title="Number" hint={count === "needsYou" ? "Reviews you’re asked for and your pull requests with failed checks." : "Every open pull request in your repositories, drafts included."}>
         <Segmented<GithubCount> label="Number" size="sm" options={GITHUB_COUNTS} value={count} onChange={(next) => save({ count: next })} />
+      </RowSplit>
+      <RowSplit title="Build animation" hint="How the mark moves while a workflow runs on a default branch.">
+        <Dropdown label="Build animation" className="fit" value={buildAnimation} onChange={(next) => save({ buildAnimation: next as GithubBuildAnimation })}
+          options={GITHUB_BUILD_ANIMATIONS} />
       </RowSplit>
       <RowSplit title="Check every" hint="Only while a bar shows GitHub.">
         <Dropdown label="Check every" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}

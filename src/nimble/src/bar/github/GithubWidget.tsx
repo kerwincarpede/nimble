@@ -16,14 +16,15 @@ export const GithubWidget = memo(function GithubWidget({ glyph = false, expanded
   const now = useNow(given);
   if (!reading) return null;
   const count = markCount(reading);
+  const motion = reading.status === "ready" && building(reading) ? reading.buildAnimation ?? "sheen" : "off";
   const tone = reading.status === "ready" ? health(reading) : null;
   const label = capsuleLabel(reading, now);
   return (
     <button type="button" className="bar-slot bar-device-widget bar-github" aria-label={label}
       data-glyph={glyph || undefined} data-tone={tone ?? undefined} data-saved={saved(reading, now) || undefined}
-      data-building={(reading.status === "ready" && building(reading)) || undefined}
+      data-building={motion === "off" ? undefined : motion}
       aria-haspopup="dialog" aria-expanded={expanded} data-panel-trigger onClick={(event) => onOpen(event.currentTarget, event.detail > 0)}>
-      <GithubMark badge={badge(reading, now)} />
+      <GithubMark badge={badge(reading, now)} building={motion} />
       {count !== null && <span className="bar-github-count" aria-hidden="true">{count}</span>}
     </button>
   );
