@@ -541,6 +541,56 @@ describe("Spacing", () => {
     expect(top).toHaveAttribute("placeholder", "10");
   });
 
+  it("configures Main and stack with a live preview of Auto on an ultrawide display", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { layout: "main-and-stack" } });
+    page();
+    await open(user, /^Layout and spacing/);
+    await user.click(screen.getByRole("button", { name: "Configure Main and stack" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Main and stack" }));
+    expect(dialog.getByRole("img", { name: /^HISENSE: Auto puts the main window on the left at 60%/ })).toBeVisible();
+    await user.click(dialog.getByRole("radio", { name: "Ultrawide" }));
+    expect(dialog.getByRole("img", { name: /^An ultrawide display: Auto puts the main window in the centre at 60%, with 3 windows in Tiles stack/ })).toBeVisible();
+    expect(saves).toHaveLength(0);
+
+    await user.click(within(dialog.getByRole("radiogroup", { name: "Main side" })).getByRole("radio", { name: "Right" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].mainAndStack).toEqual({ side: "right" });
+    expect(dialog.getByRole("img", { name: /The main window is on the right/ })).toBeVisible();
+    await replaceText(user, dialog.getByRole("spinbutton", { name: "Main size" }), "95");
+    await user.tab();
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].mainAndStack).toEqual({ side: "right", size: 80 });
+    await user.click(within(dialog.getByRole("radiogroup", { name: "Stack" })).getByRole("radio", { name: "Accordion" }));
+    await user.click(within(dialog.getByRole("radiogroup", { name: "New window" })).getByRole("radio", { name: "Main area" }));
+    await waitFor(() => expect(saves).toHaveLength(4));
+    expect(saves[3].mainAndStack).toEqual({ side: "right", size: 80, stack: "accordion", newWindow: "main" });
+    expect(dialog.getByRole("img", { name: /in an Accordion stack/ })).toBeVisible();
+  });
+
+  it("gives a display its own main side and size and takes them away", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { mainAndStack: { size: 70 }, displays: [{ id: hisense.id, layout: "main-and-stack" }] } });
+    page();
+    expect(await screen.findByRole("heading", { name: "HISENSE", level: 2 })).toBeVisible();
+    const side = screen.getByRole("combobox", { name: "Main side on HISENSE" });
+    expect(within(side).getByRole("option", { name: "Default (Auto)" })).toBeVisible();
+    await user.selectOptions(side, "Top");
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].displays).toEqual([{ id: hisense.id, layout: "main-and-stack", mainAndStack: { side: "top" } }]);
+    const size = screen.getByRole("spinbutton", { name: "Main size on HISENSE, percent" });
+    expect(size).toHaveAttribute("placeholder", "70");
+    await replaceText(user, size, "40");
+    await user.tab();
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].displays).toEqual([{ id: hisense.id, layout: "main-and-stack", mainAndStack: { side: "top", size: 40 } }]);
+    await user.selectOptions(side, "Default (Auto)");
+    await replaceText(user, size, "");
+    await user.tab();
+    await waitFor(() => expect(saves).toHaveLength(4));
+    expect(saves[3].displays).toEqual([{ id: hisense.id, layout: "main-and-stack" }]);
+  });
+
   it("gives a display its own gaps and takes them away without touching its layout", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { inner: 11, displays: [{ id: hisense.id, layout: "accordion" }] } });

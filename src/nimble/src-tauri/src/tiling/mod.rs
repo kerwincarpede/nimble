@@ -2014,13 +2014,18 @@ impl Engine {
                     .main_shapes
                     .get(&*key)
                     .cloned()
-                    .or_else(|| main_stack::infer(tree, side, *area));
+                    .or_else(|| main_stack::infer(tree, side, settings.stack, *area));
                 let windows = tree.windows().len();
                 let count = main.count.clamp(1, windows.saturating_sub(1).max(1));
+                // A changed Stack setting rebuilds the stack; a style chosen
+                // by hand on the stack itself stays until windows move.
                 let kept = shape
                     .as_ref()
                     .filter(|shape| {
-                        shape.side == side && shape.area == *area && shape.main.len() == count
+                        shape.side == side
+                            && shape.area == *area
+                            && shape.stack == settings.stack
+                            && shape.main.len() == count
                     })
                     .and_then(|shape| Some((main_stack::main_index(tree, shape)?, shape.share)));
                 if let Some((index, arranged)) = kept {
@@ -2039,6 +2044,9 @@ impl Engine {
                             key.to_string(),
                             main_stack::Shape {
                                 share: main_stack::share(tree, index),
+                                main: main_stack::main_area(tree, &shape)
+                                    .map_or(shape.main.clone(), |(_, main)| main),
+                                windows: tree.windows(),
                                 ..shape
                             },
                         );
@@ -2056,7 +2064,7 @@ impl Engine {
                         *area,
                         *inner,
                     );
-                    match main_stack::infer(tree, side, *area) {
+                    match main_stack::infer(tree, side, settings.stack, *area) {
                         Some(shape) => self.main_shapes.insert(key.to_string(), shape),
                         None => self.main_shapes.remove(&*key),
                     };
@@ -6146,6 +6154,64 @@ mod tests {
             .run(Command::Tick { active: true }, &screens, &config)
             .unwrap();
         assert!(tiler.engine.trees[&key].has_accordion());
+    }
+
+    #[test]
+    fn move_swaps_a_window_between_the_main_area_and_the_stack() {
+        use actions::{Action, Direction};
+        let config = main_and_stack(60);
+        let (state, mut tiler, screens) = navigation_on(&config, rect(0, 0, 1600, 1000));
+        let tick = |tiler: &mut Tiler| {
+            for _ in 0..2 {
+                tiler
+                    .run(Command::Tick { active: true }, &screens, &config)
+                    .unwrap();
+            }
+        };
+        tick(&mut tiler);
+        assert_eq!(frame_of(&state, 1), rect(0, 0, 960, 1000));
+        state.lock().unwrap().focused = 1;
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        tick(&mut tiler);
+        assert_eq!(frame_of(&state, 1).x, 960);
+        let main = frame_of(&state, 2);
+        assert_eq!((main.x, main.width, main.height), (0, 960, 1000));
+        let key = tiler.engine.trees.keys().next().unwrap().clone();
+        assert_eq!(tiler.engine.main_shapes[&key].main, [2]);
+
+        tiler
+            .action(Action::Move(Direction::Left), &screens, &config)
+            .unwrap();
+        tick(&mut tiler);
+        assert_eq!(frame_of(&state, 1), rect(0, 0, 960, 1000));
+        assert_eq!(frame_of(&state, 2).x, 960);
+    }
+
+    #[test]
+    fn changing_the_stack_setting_restyles_every_open_stack() {
+        let config = main_and_stack(60);
+        let (_, mut tiler, screens) = navigation_on(&config, rect(0, 0, 1600, 1000));
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        let key = tiler.engine.trees.keys().next().unwrap().clone();
+        assert!(!tiler.engine.trees[&key].has_accordion());
+
+        let accordion: TilingConfig = serde_json::from_value(serde_json::json!({
+            "inner": 0, "outer": 0, "layout": "main-and-stack",
+            "mainAndStack": {"stack": "accordion"},
+        }))
+        .unwrap();
+        tiler
+            .run(Command::Tick { active: true }, &screens, &accordion)
+            .unwrap();
+        assert!(tiler.engine.trees[&key].has_accordion());
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        assert!(!tiler.engine.trees[&key].has_accordion());
     }
 
     #[test]

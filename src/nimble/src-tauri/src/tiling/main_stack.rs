@@ -199,14 +199,17 @@ fn branch(node: &Node) -> Vec<WindowId> {
     }
 }
 
-/// How a Main and stack tree was last arranged: the area and side it was
-/// arranged for, the main size it was given and its main windows.
+/// How a Main and stack tree was last arranged: the area, side and stack
+/// style it was arranged for, the main size it was given, its main windows
+/// and every window it held.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shape {
     pub area: Rect,
     pub side: Side,
+    pub stack: StackStyle,
     pub share: f64,
     pub main: Vec<WindowId>,
+    pub windows: Vec<WindowId>,
 }
 
 fn sorted(mut ids: Vec<WindowId>) -> Vec<WindowId> {
@@ -224,24 +227,38 @@ fn main_slot(side: Side, children: usize) -> Option<usize> {
     }
 }
 
-/// The main area's index when the tree still has the shape it was arranged
-/// with: no window joined, left or moved between the main area and the stack.
-pub fn main_index(tree: &Container, shape: &Shape) -> Option<usize> {
+/// The main area's index and windows when the tree still has the shape it
+/// was arranged with: the same main windows, or the same windows with Move
+/// or a drag having swapped some between the main area and the stack. A
+/// window that joined, left or moved without a swap changes the shape.
+pub fn main_area(tree: &Container, shape: &Shape) -> Option<(usize, Vec<WindowId>)> {
     tree.orientation?;
     let index = main_slot(shape.side, tree.children.len())?;
-    (sorted(branch(&tree.children[index].node)) == sorted(shape.main.clone())).then_some(index)
+    let main = branch(&tree.children[index].node);
+    let same = sorted(main.clone()) == sorted(shape.main.clone());
+    let swapped =
+        main.len() == shape.main.len() && sorted(tree.windows()) == sorted(shape.windows.clone());
+    (same || swapped).then_some((index, main))
 }
 
-/// The shape a tree arranged with `side` (already resolved) shows, for a
-/// tree restored after a restart.
-pub fn infer(tree: &Container, side: Side, area: Rect) -> Option<Shape> {
+/// The main area's index when the tree still has the shape it was arranged
+/// with.
+pub fn main_index(tree: &Container, shape: &Shape) -> Option<usize> {
+    main_area(tree, shape).map(|(index, _)| index)
+}
+
+/// The shape a tree arranged with `side` (already resolved) and `stack`
+/// shows, also for a tree restored after a restart.
+pub fn infer(tree: &Container, side: Side, stack: StackStyle, area: Rect) -> Option<Shape> {
     tree.orientation?;
     let index = main_slot(side, tree.children.len())?;
     Some(Shape {
         area,
         side,
+        stack,
         share: share(tree, index),
         main: branch(&tree.children[index].node),
+        windows: tree.windows(),
     })
 }
 
@@ -278,12 +295,15 @@ pub fn order(tree: &Container, shape: Option<&Shape>) -> Vec<WindowId> {
         return tree.windows();
     };
     let all = tree.windows();
-    let mut out: Vec<WindowId> = shape
-        .main
-        .iter()
-        .copied()
-        .filter(|id| all.contains(id))
-        .collect();
+    let mut out: Vec<WindowId> = match main_area(tree, shape) {
+        Some((_, main)) => main,
+        None => shape
+            .main
+            .iter()
+            .copied()
+            .filter(|id| all.contains(id))
+            .collect(),
+    };
     let stacks: Vec<Vec<WindowId>> = tree
         .children
         .iter()
@@ -424,7 +444,7 @@ mod tests {
         assert_eq!(frames[1].1.x, 0);
         assert_eq!(frames[2].1.x, 2400);
         assert_eq!(frames[3].1.x, 0);
-        let shape = infer(&tree, Side::Centre, area).unwrap();
+        let shape = infer(&tree, Side::Centre, StackStyle::Tiles, area).unwrap();
         assert_eq!(shape.main, [1]);
         assert_eq!(order(&tree, Some(&shape)), [1, 2, 3, 4]);
     }
@@ -433,7 +453,7 @@ mod tests {
     fn a_centre_tree_that_lost_a_stack_or_its_main_window_reads_back_in_order() {
         let area = rect(0, 0, 3000, 1000);
         let mut tree = arrange(&[1, 2, 3], &how(Side::Centre, 1), area, NO_GAPS);
-        let shape = infer(&tree, Side::Centre, area).unwrap();
+        let shape = infer(&tree, Side::Centre, StackStyle::Tiles, area).unwrap();
         let mut closed = tree.clone();
         closed.remove(3, Orientation::Horizontal);
         assert_eq!(main_index(&closed, &shape), None);
@@ -446,7 +466,7 @@ mod tests {
     fn a_share_is_read_and_set_on_the_main_area_only() {
         let ids: Vec<_> = (1..=3).collect();
         let mut tree = arrange(&ids, &how(Side::Right, 1), LAPTOP, NO_GAPS);
-        let shape = infer(&tree, Side::Right, LAPTOP).unwrap();
+        let shape = infer(&tree, Side::Right, StackStyle::Tiles, LAPTOP).unwrap();
         let index = main_index(&tree, &shape).unwrap();
         assert_eq!(index, 1);
         if let Node::Container(stack) = &mut tree.children[0].node {
@@ -491,13 +511,18 @@ mod tests {
             ]
         );
         let tree = arrange(&[1, 2, 3], &how(Side::Left, 9), LAPTOP, NO_GAPS);
-        assert_eq!(infer(&tree, Side::Left, LAPTOP).unwrap().main, [1, 2]);
+        assert_eq!(
+            infer(&tree, Side::Left, StackStyle::Tiles, LAPTOP)
+                .unwrap()
+                .main,
+            [1, 2]
+        );
     }
 
     #[test]
     fn a_right_side_tree_reads_back_main_first() {
         let tree = arrange(&[1, 2, 3], &how(Side::Right, 1), LAPTOP, NO_GAPS);
-        let shape = infer(&tree, Side::Right, LAPTOP).unwrap();
+        let shape = infer(&tree, Side::Right, StackStyle::Tiles, LAPTOP).unwrap();
         assert_eq!(order(&tree, Some(&shape)), [1, 2, 3]);
         assert!((shape.share - 60.0).abs() < 1e-9);
     }
