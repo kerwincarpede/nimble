@@ -52,6 +52,22 @@ struct Known {
     app: Option<AppId>,
     name: String,
     class: String,
+    /// The window's title for title rules, read when Nimble first sees the
+    /// window and again on each scan in its first 2 seconds, then kept.
+    /// Held in memory only.
+    title: String,
+    seen: std::time::Instant,
+}
+
+impl Known {
+    /// Watches the title of a window that just appeared: reads it again only
+    /// in the window's first [`SETTLE`](super::title_latch::SETTLE), so a
+    /// retile or focus move of an older window reads no title.
+    fn watch_title(&mut self, now: std::time::Instant, read: impl FnOnce() -> String) {
+        if now.saturating_duration_since(self.seen) < super::title_latch::SETTLE {
+            self.title = read();
+        }
+    }
 }
 
 pub(super) struct Connected {
@@ -99,6 +115,10 @@ pub(crate) struct X11Desktop {
     covering: BTreeSet<WindowId>,
     glides: Glides<X11Glider>,
     app: Option<tauri::AppHandle>,
+    /// Dialogs no rule brought in, held so their titles are read only while
+    /// they are new.
+    dialogs: BTreeMap<WindowId, Known>,
+    dialog_rules: super::DialogRules,
 }
 
 /// Shared with the window watcher, which sees each change of active window
@@ -257,6 +277,7 @@ impl Connected {
     ) -> Candidate {
         Candidate {
             normal_type: kinds.is_empty() || kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_NORMAL),
+            dialog_type: kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_DIALOG),
             transient: transient.first().is_some_and(|owner| *owner != 0),
             skip_taskbar: states.contains(&self.atoms._NET_WM_STATE_SKIP_TASKBAR),
             fullscreen: states.contains(&self.atoms._NET_WM_STATE_FULLSCREEN),
@@ -272,6 +293,7 @@ impl Connected {
         let states = self.states(window);
         Candidate {
             normal_type: kinds.is_empty() || kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_NORMAL),
+            dialog_type: kinds.contains(&self.atoms._NET_WM_WINDOW_TYPE_DIALOG),
             transient: self
                 .first(window, AtomEnum::WM_TRANSIENT_FOR.into(), AtomEnum::WINDOW)
                 .is_some_and(|owner| owner != 0),
@@ -587,6 +609,12 @@ impl Connected {
             .map(crate::bar::x11_app_behind)
     }
 
+    /// A window's `_NET_WM_NAME`.
+    fn title(&self, window: u32) -> String {
+        let name = self.bytes(window, self.atoms._NET_WM_NAME, self.atoms.UTF8_STRING);
+        String::from_utf8_lossy(&name).into_owned()
+    }
+
     fn manager_name(&self) -> Option<String> {
         let check = self.first(
             self.root,
@@ -612,6 +640,10 @@ fn process_start(pid: u32) -> Option<(u64, u64)> {
     x11::start_time(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
+/// A window one scan lists: its handle, what Nimble knows about it, and
+/// whether it is fixed-size and a dialog.
+type Listed = (u32, Known, bool, bool);
+
 fn window(id: WindowId) -> Option<u32> {
     u32::try_from(id).ok()
 }
@@ -627,6 +659,8 @@ impl X11Desktop {
             covering: BTreeSet::new(),
             glides: Glides::new(X11Glider::default()),
             app: None,
+            dialogs: BTreeMap::new(),
+            dialog_rules: super::DialogRules::default(),
         }
     }
 
@@ -646,14 +680,18 @@ impl X11Desktop {
     fn learn(&mut self, window: u32, pid: u32) -> Option<Known> {
         let id = WindowId::from(window);
         let started = process_start(pid)?;
-        if let Some(known) = self.known.get(&id)
+        if let Some(known) = self.known.get_mut(&id)
             && known.pid == pid
             && known.started == started
         {
+            if let Some(x) = self.x.as_ref() {
+                known.watch_title(std::time::Instant::now(), || x.title(window));
+            }
             return Some(known.clone());
         }
         let x = self.x.as_ref()?;
         let class = x.class(window);
+        let title = x.title(window);
         let app = crate::workspace::app_of_pid(pid);
         let entry = match &app {
             Some(AppId::DesktopId { id }) => Some(id.as_str()),
@@ -665,6 +703,8 @@ impl X11Desktop {
             name: x11::app_name(entry, &class),
             app,
             class,
+            title,
+            seen: std::time::Instant::now(),
         };
         self.known.insert(id, known.clone());
         Some(known)
@@ -672,7 +712,9 @@ impl X11Desktop {
 
     /// One pass over the client list: the windows to tile on the current
     /// virtual desktop, and every window recovery can find on any desktop.
-    fn scan(&mut self) -> (Vec<(u32, Known, bool)>, BTreeSet<WindowId>) {
+    /// A dialog is listed only when a float rule brings it in, or while
+    /// Nimble has it hidden.
+    fn scan(&mut self) -> (Vec<Listed>, BTreeSet<WindowId>) {
         let Some(x) = self.x.as_ref() else {
             return (Vec::new(), BTreeSet::new());
         };
@@ -680,6 +722,7 @@ impl X11Desktop {
         let found = x.facts(&x.clients());
         let mut listed = Vec::new();
         let mut live = BTreeSet::new();
+        let mut dialogs = BTreeSet::new();
         self.covering.clear();
         for (window, pid, candidate) in found {
             let id = WindowId::from(window);
@@ -693,21 +736,40 @@ impl X11Desktop {
                 self.requested.remove(&id);
                 hidden = false;
             }
-            if !candidate.recoverable() {
+            let dialog = candidate.dialog() && !candidate.recoverable();
+            if !candidate.recoverable() && !(dialog && (hidden || !self.dialog_rules.is_empty())) {
                 continue;
+            }
+            if dialog && let Some(held) = self.dialogs.remove(&id) {
+                self.known.entry(id).or_insert(held);
             }
             let Some(known) = self.learn(window, pid) else {
                 continue;
             };
+            let fixed_size = candidate.fixed_size && !candidate.fullscreen;
+            if dialog
+                && !hidden
+                && !self
+                    .dialog_rules
+                    .floats(Self::observed(id, &known, fixed_size, true, Rect::default()).app())
+            {
+                if let Some(held) = self.known.remove(&id) {
+                    self.dialogs.insert(id, held);
+                }
+                dialogs.insert(id);
+                continue;
+            }
             live.insert(id);
-            if candidate.listed(current, hidden) {
+            if candidate.listed(current, hidden)
+                || (dialog && candidate.listed_dialog(current, hidden))
+            {
                 if candidate.fullscreen {
                     self.covering.insert(id);
                 }
-                let fixed_size = candidate.fixed_size && !candidate.fullscreen;
-                listed.push((window, known, fixed_size));
+                listed.push((window, known, fixed_size, dialog));
             }
         }
+        self.dialogs.retain(|id, _| dialogs.contains(id));
         (listed, live)
     }
 
@@ -731,7 +793,13 @@ impl X11Desktop {
         }
     }
 
-    fn observed(id: WindowId, known: &Known, fixed_size: bool, frame: Rect) -> Observed {
+    fn observed(
+        id: WindowId,
+        known: &Known,
+        fixed_size: bool,
+        dialog: bool,
+        frame: Rect,
+    ) -> Observed {
         Observed {
             id,
             bundle_id: None,
@@ -739,8 +807,9 @@ impl X11Desktop {
             app_name: known.name.clone(),
             traits: WindowTraits {
                 class: known.class.clone(),
-                title: String::new(),
+                title: known.title.clone(),
                 fixed_size,
+                dialog,
             },
             frame,
         }
@@ -771,6 +840,10 @@ impl Desktop for X11Desktop {
 
     fn covering(&self) -> BTreeSet<WindowId> {
         self.covering.clone()
+    }
+
+    fn set_dialog_rules(&mut self, rules: super::DialogRules) {
+        self.dialog_rules = rules;
     }
 
     fn hiding(&self) -> Hiding {
@@ -822,7 +895,7 @@ impl Desktop for X11Desktop {
             .scan()
             .0
             .into_iter()
-            .map(|(window, _, _)| window)
+            .map(|(window, ..)| window)
             .collect();
         let Some(x) = self.x.as_ref() else {
             return Ok(false);
@@ -857,15 +930,15 @@ impl Desktop for X11Desktop {
         self.requested.retain(|id, _| live.contains(id));
         self.requested_frames.retain(|id, _| live.contains(id));
         let x = self.x()?;
-        let listed: Vec<u32> = windows.iter().map(|(window, _, _)| *window).collect();
+        let listed: Vec<u32> = windows.iter().map(|(window, ..)| *window).collect();
         let frames = x.frames(&listed);
         Ok(windows
             .into_iter()
             .zip(frames)
-            .filter_map(|((window, known, fixed_size), frame)| {
+            .filter_map(|((window, known, fixed_size, dialog), frame)| {
                 let id = WindowId::from(window);
                 let frame = self.reported(id, frame?);
-                Some(Self::observed(id, &known, fixed_size, frame))
+                Some(Self::observed(id, &known, fixed_size, dialog, frame))
             })
             .collect())
     }
@@ -1040,7 +1113,7 @@ impl Desktop for X11Desktop {
             || x.pid(window) != pid
             || process_start(pid) != Some(identity.started)
             || x.class(window) != identity.identifier
-            || !x.candidate(window, pid).recoverable()
+            || !x.candidate(window, pid).recoverable_or_dialog()
         {
             return Ok(None);
         }
@@ -1219,8 +1292,8 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
     };
     windows
         .into_iter()
-        .filter(|(window, _, _)| !x.minimised(*window))
-        .filter_map(|(window, known, _)| {
+        .filter(|(window, ..)| !x.minimised(*window))
+        .filter_map(|(window, known, ..)| {
             let frame = x.frame(window)?;
             x11::overlaps(frame, area).then_some(super::zone_overlay::ZoneReferenceWindow {
                 app: known.name,
@@ -1295,4 +1368,46 @@ pub(crate) fn window_manager_conflict() -> Option<String> {
         .filter_map(|entry| std::fs::read_to_string(entry.path().join("comm")).ok())
         .collect();
     x11::conflict(names.iter().map(String::as_str))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    fn known(seen: Instant) -> Known {
+        Known {
+            pid: 1,
+            started: (0, 0),
+            app: None,
+            name: "Browser".into(),
+            class: "browser".into(),
+            title: "New tab".into(),
+            seen,
+        }
+    }
+
+    #[test]
+    fn a_new_window_title_is_watched_for_two_seconds_then_never_read_again() {
+        let seen = Instant::now();
+        let mut window = known(seen);
+        let reads = Cell::new(0);
+        let read = |title: &'static str| {
+            reads.set(reads.get() + 1);
+            title.to_string()
+        };
+
+        window.watch_title(seen + Duration::from_millis(500), || read("Settings"));
+        assert_eq!(window.title, "Settings");
+        assert_eq!(reads.get(), 1);
+
+        // Retiles and focus moves after the first 2 seconds rescan the window
+        // but read no title.
+        for after in [2, 3, 60] {
+            window.watch_title(seen + Duration::from_secs(after), || read("Later"));
+        }
+        assert_eq!(window.title, "Settings");
+        assert_eq!(reads.get(), 1);
+    }
 }

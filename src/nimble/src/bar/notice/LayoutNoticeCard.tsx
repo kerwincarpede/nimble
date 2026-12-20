@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { WorkspaceLayout } from "../../live-workspaces/api";
 import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
-import type { LayoutNotice } from "../api";
+import { barBringWindow, type LayoutNotice } from "../api";
 import { notchPath } from "../notchPath";
 import { islandNotice, type IslandNoticeSpace, type IslandSpan } from "./islandNotice";
 import { miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
@@ -22,7 +22,8 @@ interface Props {
 const HANG_OVERLAP = 1;
 const SLEEVE_EDGE = 4;
 
-function noticeLabel({ layout, zoneLayoutName }: LayoutNotice) {
+function noticeLabel({ layout, zoneLayoutName, sent }: LayoutNotice) {
+  if (sent) return `${sent.app} went to ${sent.workspace}`;
   const name = layout === "zones" && zoneLayoutName ? `, ${zoneLayoutName}` : "";
   return `Layout: ${layoutTitle(layout)}${name}`;
 }
@@ -168,6 +169,7 @@ export function LayoutNoticeCard(props: Props) {
   const { layout, previous, style, zoneLayoutName } = notice;
   const card = useRef<HTMLDivElement>(null);
   const posed = useRef(false);
+  const [bringError, setBringError] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     const element = card.current;
@@ -184,6 +186,27 @@ export function LayoutNoticeCard(props: Props) {
   });
 
   const timing = noticeTiming(speed);
+  const { sent } = notice;
+  if (sent) {
+    return (
+      <div ref={card} className="bar-notice" data-style={style === "all" ? "drop" : style} data-sent
+        data-camera={camera.width > 0 || undefined}
+        style={{ "--notice-open": `${timing.open}ms`, "--notice-close": `${timing.close}ms` } as CSSProperties}>
+        <div className="bar-notice-skin" />
+        <div className="bar-notice-body">
+          <button type="button" className="bar-notice-name bar-notice-sent"
+            aria-label={noticeLabel(notice)} title={`Bring ${sent.app} here`}
+            onClick={() => {
+              setBringError(null);
+              barBringWindow(sent.window).catch((error: unknown) => setBringError(String(error)));
+            }}>
+            <span className="bar-notice-label">{sent.app}<small>went to {sent.workspace}</small></span>
+          </button>
+          {bringError && <small className="bar-notice-error" role="alert">{bringError}</small>}
+        </div>
+      </div>
+    );
+  }
   const label = (
     <span key={layout} className="bar-notice-label">
       {layoutTitle(layout)}

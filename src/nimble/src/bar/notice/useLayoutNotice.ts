@@ -38,7 +38,8 @@ export function useLayoutNotice({ root, ready, benchShown, panelOpen, speed }: {
     const changes = getCurrentWindow().listen<LayoutNotice>(BAR_LAYOUT_EVENT, ({ payload }) => {
       if (!skips.current.ready || skips.current.benchShown) return;
       setWaiting((before) => {
-        const previous = before?.previous ?? payload.previous;
+        if (payload.sent) return payload;
+        const previous = (before?.sent ? undefined : before?.previous) ?? payload.previous;
         return previous === payload.layout ? null : { ...payload, previous };
       });
     });

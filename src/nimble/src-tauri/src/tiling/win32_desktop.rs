@@ -343,6 +343,8 @@ impl Win32Desktop {
                 class: known.class.clone(),
                 title: known.title.clone(),
                 fixed_size: frame_style(hwnd(id)).fixed_size(),
+                // The class Windows gives its standard dialogs.
+                dialog: known.class == "#32770",
             },
             frame,
         }

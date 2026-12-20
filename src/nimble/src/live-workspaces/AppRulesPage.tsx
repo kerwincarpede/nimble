@@ -3,11 +3,13 @@ import { Segmented } from "../app/controls";
 import { Icon } from "../app/icons";
 import { hereName } from "../app/platform";
 import { AppPicker, AppTile } from "../runtime/TargetFields";
+import type { RuleSource } from "../runtime/api";
 import type { Platform } from "../runtime/types";
 import type { InstalledApp, PendingExclusionRelease, RuleChange } from "../workspace/api";
 import { useInstalledApps } from "../workspace/apps";
-import AddRuleDialog from "./AddRuleDialog";
+import AddRuleDialog, { type RuleWorkspace } from "./AddRuleDialog";
 import BuiltInExclusions from "./BuiltInExclusions";
+import ReturnReopenedApps from "./ReturnReopenedApps";
 import ManualId from "./ManualId";
 import { plural } from "./page";
 import { PageHead } from "./PageParts";
@@ -200,8 +202,24 @@ function OverlayText({ platform, onSet }: { platform: Platform; onSet: (app: str
   );
 }
 
-export default function AppRulesPanel({ state, platform, overlay, status, saveStatus, editable, busy, onOverlay, onRecover, onRetry, onCode }: {
+const KIND_NAMES = { normal: "normal", dialog: "dialog", "fixed-size": "fixed-size" } as const;
+
+/** Names the windows a title or kind rule covers, such as "Rider dialogs
+ *  titled ^Sett", or null for a rule that covers the whole app. */
+function narrowedName(rule: RuleChange, name: string): string | null {
+  const title = rule.titleRegex ?? rule.title;
+  if (!title && !rule.kind) return null;
+  const windows = rule.kind ? `${name} ${KIND_NAMES[rule.kind]} windows` : `${name} windows`;
+  if (!title) return windows;
+  return `${windows} ${rule.titleRegex ? "with titles matching" : "titled"} ${title}`;
+}
+
+export default function AppRulesPanel({ state, platform, workspaces, fromWindow, overlay, status, saveStatus, editable, busy, onOverlay, onRecover, onRetry, onCode }: {
   state: AppRulesState;
+  /** The window **New rule from this window** opens **Add rule** for. */
+  fromWindow?: RuleSource;
+  /** The Workspaces a rule can send windows to. */
+  workspaces?: RuleWorkspace[];
   platform: Platform;
   overlay: string;
   status: ManagementStatus;
@@ -213,12 +231,21 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
   onRetry: () => void;
   onCode: () => void;
 }) {
-  const { rules, error, saving, save, switchBuiltIn, reload } = state;
+  const { rules, error, saving, save, switchBuiltIn, switchReturnReopened, reload } = state;
   const apps = useInstalledApps();
   const [filter, setFilter] = useState<RuleFilter>("all");
   const [text, setText] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [source, setSource] = useState<RuleSource | undefined>(undefined);
+  const [sourceSeen, setSourceSeen] = useState<RuleSource | undefined>(undefined);
+  if (fromWindow !== sourceSeen) {
+    setSourceSeen(fromWindow);
+    if (fromWindow) {
+      setSource(fromWindow);
+      setAdding(true);
+    }
+  }
   const [announcement, setAnnouncement] = useState("");
   const focusLabel = useRef<string | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -253,9 +280,16 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
   const switchExclusion = async (id: string, on: boolean, label: string) => {
     if (await switchBuiltIn(id, on)) setAnnouncement(`${label}: ${on ? "excluded by default" : "no longer excluded by default"}.`);
   };
+  const switchReopened = async (on: boolean) => {
+    if (await switchReturnReopened(on)) setAnnouncement(on ? "Reopened apps return to their Workspace." : "Reopened apps open on the Workspace you are on.");
+  };
   const describe = (rule: RuleChange, name = rule.label ?? "The app") => {
-    return rule.rule === "useWorkspaceLayout" ? `Removed the rule for ${name}. It uses the Workspace layout.`
-      : `${name}: ${rule.rule === "floatOnWorkspace" ? SHORT_RULE_NAMES.float : SHORT_RULE_NAMES.exclude}.`;
+    if (rule.rule === "useWorkspaceLayout") return `Removed the rule for ${name}. It uses the Workspace layout.`;
+    const placement = rule.rule === "floatOnWorkspace" ? SHORT_RULE_NAMES.float : SHORT_RULE_NAMES.exclude;
+    const narrowed = narrowedName(rule, name);
+    return narrowed
+      ? `${narrowed}: ${placement}. Other ${name} windows keep their rule. This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].`
+      : `${name}: ${placement}.`;
   };
   const counts = { all: rows.length, float: rows.filter((row) => row.kind === "float").length, exclude: rows.filter((row) => row.kind === "exclude").length };
   const others = rules ? otherPlatformRules(rules, platform) : 0;
@@ -264,6 +298,7 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
       setFilter("all");
       setText("");
     }
+    setSource(undefined);
     setAdding(true);
   }}><Icon name="plus" />Add rule</button>;
 
@@ -357,6 +392,7 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
             {MATCHES[platform]} Rules for other computers’ apps in the same file are kept and shown when you use Nimble there.
             {others > 0 && ` ${plural(others, "rule")} here ${others === 1 ? "is" : "are"} for another computer.`}
           </p>
+          <ReturnReopenedApps on={rules.returnReopenedApps} disabled={!!rules.problem || saving} onSwitch={(on) => void switchReopened(on)} />
           <BuiltInExclusions groups={rules.builtInExclusions} disabled={!!rules.problem}
             onSwitch={(id, on, label) => void switchExclusion(id, on, label)} />
         </>
@@ -366,7 +402,8 @@ export default function AppRulesPanel({ state, platform, overlay, status, saveSt
         <OverlayCard overlay={overlay} platform={platform} apps={apps} disabled={!editable} onChange={onOverlay} />
       </div></div>
       {adding && rules && (
-        <AddRuleDialog platform={platform} rows={rows} lookupBundleNames={lookup} saving={saving} error={error} managing={status.ownership === "manager" && !status.paused}
+        <AddRuleDialog platform={platform} rows={rows} workspaces={workspaces} lookupBundleNames={lookup} saving={saving} error={error} managing={status.ownership === "manager" && !status.paused}
+          source={source}
           isolated={status.workspaceMode === "isolated"} shortName={(row) => (row ? SHORT_RULE_NAMES[row.kind] : SHORT_RULE_NAMES.layout)}
           onClose={() => setAdding(false)}
           onExisting={(row) => {

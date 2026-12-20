@@ -117,7 +117,23 @@ export interface RuleChange {
   apps: AppRule[];
   rule: AppPlacementRule;
   remove?: AppRule[];
+  /** Text a matching window's title contains, in any case. */
+  title?: string;
+  /** A Rust regex a matching window's title matches. */
+  titleRegex?: string;
+  kind?: WindowKind;
+  /** The ID of the Workspace new matching windows go to. */
+  workspace?: string;
+  windows?: "every" | "first";
+  /** Percent of the display, 10 to 100. */
+  width?: number;
+  height?: number;
+  /** Points on macOS, pixels elsewhere. */
+  minWidth?: number;
+  minHeight?: number;
 }
+
+export type WindowKind = "normal" | "dialog" | "fixed-size";
 
 export type ReleaseState = "releasing" | "blocked";
 
@@ -150,6 +166,7 @@ export interface AppRulesSnapshot {
   float: AppRule[];
   exclude: AppRule[];
   builtInExclusions: BuiltInGroup[];
+  returnReopenedApps: boolean;
   pendingReleases: PendingExclusionRelease[];
   problems: string[];
 }
@@ -231,6 +248,7 @@ export type WorkspaceRequest =
   | { kind: "excludedApps"; apps: AppId[] }
   | { kind: "saveAppRule"; folder: string; basedOn: string; change: RuleChange }
   | { kind: "saveBuiltInExclusion"; folder: string; basedOn: string; id: string; on: boolean }
+  | { kind: "saveReturnReopenedApps"; folder: string; basedOn: string; on: boolean }
   | { kind: "lastApp" }
   | { kind: "activate"; profileId: string; folder: string; basedOn: string }
   | { kind: "switch"; profileId: string; folder: string; basedOn: string }
@@ -256,6 +274,7 @@ export interface WorkspaceResults {
   excludedApps: boolean[];
   saveAppRule: AppRulesSnapshot;
   saveBuiltInExclusion: AppRulesSnapshot;
+  saveReturnReopenedApps: AppRulesSnapshot;
   lastApp: InstalledApp | null;
   activate: Activation;
   switch: Activation;

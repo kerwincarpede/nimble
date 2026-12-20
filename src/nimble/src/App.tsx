@@ -27,7 +27,7 @@ import { LeadersContext, useLeaderStore } from "./leader/useLeaders";
 import { setupDismissed, setupResumes } from "./onboarding/dismissed";
 import FirstRun, { type SetupStart } from "./onboarding/FirstRun";
 import { useTileLater } from "./onboarding/useTileLater";
-import { MAIN_SHOWN_EVENT, runtime, SHOW_KEYS_EVENT } from "./runtime/api";
+import { MAIN_SHOWN_EVENT, RULE_FROM_WINDOW_EVENT, runtime, SHOW_KEYS_EVENT, type RuleSource } from "./runtime/api";
 import { workspace } from "./workspace/api";
 import { useLanded } from "./workspace/useLanded";
 import { WorkspacesContext, useWorkspaceStore } from "./workspace/useWorkspaces";
@@ -155,6 +155,15 @@ function App() {
     }, { target: "main" });
     return () => void stop.then((unlisten) => unlisten()).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const stop = listen<RuleSource>(RULE_FROM_WINDOW_EVENT, ({ payload }) => {
+      if (hasUnfinishedWork()) return;
+      setSettings(null);
+      openPage({ kind: "rules", from: payload });
+    }, { target: "main" });
+    return () => void stop.then((unlisten) => unlisten()).catch(() => {});
+  }, [openPage]);
 
   useEffect(() => {
     keysBlocked.current = setup !== null;

@@ -6,7 +6,8 @@ export type SaveQueue = <T>(task: () => Promise<T>) => Promise<T>;
 
 type RuleRequest =
   | { kind: "saveAppRule"; change: RuleChange }
-  | { kind: "saveBuiltInExclusion"; id: string; on: boolean };
+  | { kind: "saveBuiltInExclusion"; id: string; on: boolean }
+  | { kind: "saveReturnReopenedApps"; on: boolean };
 
 const now: SaveQueue = (task) => task();
 
@@ -67,7 +68,8 @@ export function useAppRules({ queue = now, revision, saved }: {
   }, [queue, revision, saved]);
   const save = useCallback((change: RuleChange) => send({ kind: "saveAppRule", change }), [send]);
   const switchBuiltIn = useCallback((id: string, on: boolean) => send({ kind: "saveBuiltInExclusion", id, on }), [send]);
-  return { rules, error: error?.message ?? null, saveFailed: error?.kind === "save", saving, reload, save, switchBuiltIn };
+  const switchReturnReopened = useCallback((on: boolean) => send({ kind: "saveReturnReopenedApps", on }), [send]);
+  return { rules, error: error?.message ?? null, saveFailed: error?.kind === "save", saving, reload, save, switchBuiltIn, switchReturnReopened };
 }
 
 export type AppRulesState = ReturnType<typeof useAppRules>;

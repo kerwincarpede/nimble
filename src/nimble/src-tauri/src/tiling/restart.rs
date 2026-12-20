@@ -268,6 +268,7 @@ impl Snapshot {
                 .filter(|desk| engine.desks.is_desk(desk))
             {
                 engine.reassigned.insert(window.id, desk.clone());
+                engine.restored.insert(window.id);
                 engine.desks.members.insert(window.id, desk.clone());
             }
             if let Some((rule, value)) = saved.float_override

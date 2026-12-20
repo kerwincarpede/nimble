@@ -153,10 +153,22 @@ impl Engine {
                 .peeks
                 .get(key)
                 .copied()
+                .or_else(|| self.rule_column_peek(key))
                 .unwrap_or_else(|| config.peek_for(&screen.id, &screen.name)),
             full: self.fullscreen.get(key).copied(),
             config: &config.scrolling,
         }
+    }
+
+    /// What each side shows while the focused column's window has a rule
+    /// `width`: the rest of the display, split evenly.
+    fn rule_column_peek(&self, key: &str) -> Option<Peek> {
+        let share = self.rule_columns.get(self.tree_focus.get(key)?)?;
+        let side = ((1.0 - share) * 50.0).clamp(0.0, f64::from(scrolling::MOST_SHOWN));
+        Some(Peek {
+            left: side,
+            right: side,
+        })
     }
 
     fn shown_strip<'a>(
@@ -1411,6 +1423,52 @@ mod tests {
         assert_eq!(stage.across(1), (20, 980));
         stage.act(Action::Shrink).unwrap();
         assert_ne!(stage.across(1), (20, 980), "Shrink did nothing");
+    }
+
+    #[test]
+    fn a_rule_width_sizes_its_column_while_its_window_has_focus() {
+        let mut stage = Stage::one(2);
+        stage.config = serde_json::from_value(json!({
+            "layout": "scrolling", "inner": 8, "outer": 10,
+            "rules": [{"appName": "Browser", "manage": "tile", "width": 60}],
+        }))
+        .unwrap();
+        stage.settle();
+        assert_eq!(stage.across(1), (128, 872));
+        {
+            let mut display = stage.display.lock().unwrap();
+            display
+                .windows
+                .push(window(3, "Browser", rect(200, 100, 300, 200)));
+            display.focused = 3;
+        }
+        stage.settle();
+        assert_eq!(stage.across(3), (208, 792));
+        stage.display.lock().unwrap().focused = 1;
+        stage.settle();
+        assert_eq!(stage.across(1), (128, 872));
+    }
+
+    #[test]
+    fn a_reopened_window_gets_back_its_closed_window_s_column_width() {
+        let mut stage = Stage::one(2);
+        stage.tiler.engine.recalling = crate::tiling::tests::remembered(crate::tiling::Shape {
+            column: Some(0.6),
+            ..Default::default()
+        });
+        assert_eq!(stage.across(1), (128, 872));
+        {
+            let mut display = stage.display.lock().unwrap();
+            display
+                .windows
+                .push(window(3, "Mail", rect(200, 100, 300, 200)));
+            display.focused = 3;
+        }
+        stage.settle();
+        assert_eq!(stage.across(3), (208, 792));
+        stage.display.lock().unwrap().focused = 1;
+        stage.settle();
+        assert_eq!(stage.across(1), (128, 872));
     }
 
     #[test]

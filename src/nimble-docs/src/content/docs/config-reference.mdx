@@ -429,17 +429,77 @@ An entry's full ID is its group followed by the ending above, such as `launchers
 ## App rules
 
 ```toml
-[[tiling.float]]
+[[tiling.rules]]
 platform = "macos"
 bundleId = "com.apple.calculator"
 label = "Calculator"
+manage = "float"
 
-[[tiling.exclude]]
+[[tiling.rules]]
 platform = "windows"
 exe = "obs64.exe"
+manage = "exclude"
 ```
 
-`[[tiling.float]]` is **Float on its Workspace** and `[[tiling.exclude]]` is **Exclude from management**. `platform` is `"macos"`, `"windows"` or `"linux"`, and `label` is the name the page shows. Use identifiers for one system in each rule: `bundleId` or `appName` on macOS, `exe` or `aumid` on Windows, and `desktopId` or `wmClass` on Linux. See [how each one matches](/nimble/workspace-rules/#app-rules).
+`manage` is `"float"` for **Float on its Workspace**, `"exclude"` for **Exclude from management**, or `"tile"` to keep matching windows in the layout. `platform` is `"macos"`, `"windows"` or `"linux"`, and `label` is the name the page shows. Use identifiers for one system in each rule: `bundleId` or `appName` on macOS, `exe` or `aumid` on Windows, and `desktopId` or `wmClass` on Linux. See [how each one matches](/nimble/workspace-rules/#app-rules).
+
+Nimble still reads older `[[tiling.float]]` and `[[tiling.exclude]]` rules. When you change one of those apps on the **App rules** page, Nimble moves its rule to `[[tiling.rules]]`.
+
+### Title and kind rules
+
+```toml
+[[tiling.rules]]
+bundleId = "com.jetbrains.rider"
+title = "Settings"
+manage = "float"
+
+[[tiling.rules]]
+titleRegex = "^Picture-in-Picture$"
+manage = "exclude"
+
+[[tiling.rules]]
+platform = "linux"
+kind = "fixed-size"
+manage = "tile"
+```
+
+| Key | Matches |
+| --- | --- |
+| `title` | Windows whose title contains this text, in any case |
+| `titleRegex` | Windows whose title matches this [Rust regular expression](https://docs.rs/regex/latest/regex/#syntax) |
+| `kind` | `"normal"`, `"dialog"` or `"fixed-size"` windows |
+
+Nimble checks a window's title when it opens and while it changes in the first 2 seconds, so a later title change, such as a new browser tab, doesn't move it. Nimble leaves dialogs alone unless a `"float"` rule matches them; then they float on their Workspace and hide and return with it.
+
+A rule matches a window only when everything it names matches. Without an app, it matches every app's windows on its `platform`, or on every system when it has none. A rule with a title beats one with a kind, which beats one that names only the app; among equal rules, `"exclude"` wins, and otherwise the first one listed. A rule with a pattern that doesn't compile, an unknown `kind`, or nothing to match shows as a problem on the **App rules** page, and Nimble skips it.
+
+### Send and size windows
+
+```toml
+[[tiling.rules]]
+bundleId = "com.tinyspeck.slackmacgap"
+manage = "tile"
+workspace = "chat"
+windows = "first"
+```
+
+| Key | Does |
+| --- | --- |
+| `workspace` | Sends the windows the rule matches to the Workspace with this ID, on whichever display shows it |
+| `windows` | `"every"` new window, the default, or only the app's `"first"` window while none of its other windows is open |
+| `width`, `height` | The size a new floating window opens at, centred, from 10 to 100 percent of its display. In Scrolling, the window's column takes `width` while the window has focus. Other layouts ignore them |
+| `minWidth`, `minHeight` | The smallest size the window tiles at, in points on macOS and pixels elsewhere. Its neighbours give up room down to their own minimum; Zones ignore it |
+
+When a sent window takes focus as it opens, Nimble shows its Workspace. Otherwise the Workspace bar names where it went, and choosing that notice brings the window to the Workspace you are on. Each setting comes from the most specific rule that sets it, the first one listed among equal rules. A Bench or an **Opens on** Workspace places its windows before rules do. A `workspace` that names no Workspace shows as a problem on the **App rules** page, and Nimble places those windows as if the rule had none. To start a rule from a window, run [`rule-from-window`](/nimble/commands/#window-commands).
+
+### Reopened apps
+
+```toml
+[tiling]
+returnReopenedApps = false
+```
+
+`returnReopenedApps` is `true` unless you set it, so an app you open again opens its window on the Workspace [its last window closed on](/nimble/workspace-rules/#return-reopened-apps). Set it to `false` to open new windows where you are. The **Return reopened apps to their Workspace** switch on the **App rules** page changes it.
 
 ## Workspaces
 
