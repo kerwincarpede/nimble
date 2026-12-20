@@ -831,7 +831,7 @@ impl X11Desktop {
             id,
             bundle_id: None,
             app_ids: x11::app_ids(known.app.clone(), &known.class),
-            app_name: known.name.clone(),
+            app_name: known.name.as_str().into(),
             traits: WindowTraits {
                 class: known.class.clone(),
                 title: known.title.clone(),

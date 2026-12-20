@@ -641,19 +641,24 @@ pub fn is_reserved(id: &str) -> bool {
 }
 
 pub fn parse_position(name: &str) -> Option<Edge> {
-    let name = name.trim();
-    if name.eq_ignore_ascii_case("top") {
-        Some(Edge::Top)
-    } else if name.eq_ignore_ascii_case("bottom") {
-        Some(Edge::Bottom)
-    } else if name.eq_ignore_ascii_case("left") {
-        Some(Edge::Left)
-    } else if name.eq_ignore_ascii_case("right") {
-        Some(Edge::Right)
-    } else if name.eq_ignore_ascii_case("outer") {
-        Some(Edge::Outer)
-    } else {
-        None
+    match name {
+        "top" => Some(Edge::Top),
+        "bottom" => Some(Edge::Bottom),
+        "left" => Some(Edge::Left),
+        "right" => Some(Edge::Right),
+        "outer" => Some(Edge::Outer),
+        _ => {
+            let name = name.trim();
+            [
+                Edge::Top,
+                Edge::Bottom,
+                Edge::Left,
+                Edge::Right,
+                Edge::Outer,
+            ]
+            .into_iter()
+            .find(|edge| name.eq_ignore_ascii_case(position_name(*edge)))
+        }
     }
 }
 

@@ -338,7 +338,7 @@ impl Win32Desktop {
             id,
             bundle_id: None,
             app_ids: known.app.iter().cloned().collect(),
-            app_name: known.name.clone(),
+            app_name: known.name.as_str().into(),
             traits: WindowTraits {
                 class: known.class.clone(),
                 title: known.title.clone(),

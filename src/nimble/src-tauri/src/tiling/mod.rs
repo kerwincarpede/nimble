@@ -119,9 +119,9 @@ impl Screen {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observed {
     pub id: WindowId,
-    pub bundle_id: Option<String>,
+    pub bundle_id: Option<smol_str::SmolStr>,
     pub app_ids: Vec<AppId>,
-    pub app_name: String,
+    pub app_name: smol_str::SmolStr,
     pub traits: WindowTraits,
     pub frame: Rect,
 }
@@ -139,9 +139,9 @@ impl Observed {
 
 #[derive(Clone, Debug)]
 struct TrackedApp {
-    bundle_id: Option<String>,
+    bundle_id: Option<smol_str::SmolStr>,
     app_ids: Vec<AppId>,
-    name: String,
+    name: smol_str::SmolStr,
     traits: WindowTraits,
 }
 
@@ -1230,6 +1230,48 @@ impl Engine {
         )
     }
 
+    fn refresh_tiles(&mut self, ordered: &[&Observed], dirty: &mut BTreeSet<Arc<str>>) -> bool {
+        if self.windows.len() != ordered.len()
+            || !self.overlay.is_empty()
+            || !self.float_overrides.is_empty()
+            || !self.reused.is_empty()
+            || !self.born_held.is_empty()
+            || self.dropped.is_some()
+            || !self.covering.is_empty()
+            || !self.gliding.is_empty()
+            || !self.minimums.is_empty()
+            || !self
+                .windows
+                .iter()
+                .zip(ordered)
+                .all(|((&id, tracked), window)| {
+                    id == window.id
+                        && tracked.tree.is_some()
+                        && tracked
+                            .target
+                            .is_none_or(|target| window.frame.near(target, TOLERANCE))
+                        && tracked
+                            .app
+                            .as_ref()
+                            .is_some_and(|app| app.describes(window))
+                })
+        {
+            return false;
+        }
+        for (tracked, window) in self.windows.values_mut().zip(ordered) {
+            tracked.last = window.frame;
+            tracked.record_size(window.frame, None);
+            if (tracked.target.is_none() || self.strips.trials.remove(&window.id))
+                && let Some(key) = &tracked.tree
+                && !dirty.contains(key)
+            {
+                dirty.insert(key.clone());
+            }
+            tracked.settled = tracked.target.is_some();
+        }
+        true
+    }
+
     pub fn step(
         &mut self,
         screens: &[Screen],
@@ -1452,6 +1494,19 @@ impl Engine {
             self.rule_minimums.clear();
             self.rule_columns.clear();
         }
+        if !regroups
+            && !float_layout
+            && config.float.is_empty()
+            && config.rules.is_empty()
+            && finished.is_empty()
+            && self.refresh_tiles(&ordered, &mut dirty)
+        {
+            ordered.clear();
+        }
+        let first_scan = self.seen.is_empty() && !self.button;
+        if first_scan {
+            self.seen = ordered.iter().map(|window| window.id).collect();
+        }
         for &window in &ordered {
             let id = window.id;
             let app = window.app();
@@ -1475,7 +1530,7 @@ impl Engine {
                 || if self.button {
                     self.seen.contains(&id)
                 } else {
-                    !self.seen.insert(id)
+                    !first_scan && !self.seen.insert(id)
                 };
             let new = !known
                 && !self.desks.members.contains_key(&id)
@@ -1557,6 +1612,11 @@ impl Engine {
             if noted.is_some() {
                 tracked.app = noted;
             }
+            let member = match (self.desks.members.get(&id), &tracked.member) {
+                (None, _) => None,
+                (Some(desk), Some(held)) if **held == **desk => Some(held.clone()),
+                (Some(desk), _) => Some(intern(&mut names, desk)),
+            };
             if let Some((_, frame)) = finished.iter().find(|(done, _)| *done == id)
                 && tracked
                     .target
@@ -1566,30 +1626,6 @@ impl Engine {
                 tracked.last = *frame;
             }
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
-            if !floating
-                && !minimum_changed
-                && !regroups
-                && joins.is_empty()
-                && let Some(key) = &tracked.tree
-                && tracked
-                    .target
-                    .is_none_or(|target| window.frame.near(target, TOLERANCE))
-                && self.dropped.as_ref().is_none_or(|drop| drop.id != id)
-                && !self.covering.contains(&id)
-                && !self.gliding.contains(&id)
-            {
-                if tracked.target.is_none() || self.strips.trials.remove(&id) {
-                    dirty.insert(key.clone());
-                }
-                tracked.record_size(window.frame, self.minimums.get_mut(&id));
-                tracked.settled = tracked.target.is_some();
-                continue;
-            }
-            let member = match (self.desks.members.get(&id), &tracked.member) {
-                (None, _) => None,
-                (Some(desk), Some(held)) if **held == **desk => Some(held.clone()),
-                (Some(desk), _) => Some(intern(&mut names, desk)),
-            };
             let current = tracked.tree.clone();
             if minimum_changed && let Some(key) = &current {
                 dirty.insert(key.clone());
@@ -2155,6 +2191,8 @@ impl Engine {
             };
             let full = self.fullscreen.get(&*key).copied();
             moves.reserve(frames.len());
+            let first_placement = self.placed.is_empty();
+            let start = moves.len();
             for (id, frame) in frames {
                 if self.parked.contains(&id) {
                     continue;
@@ -2164,6 +2202,8 @@ impl Engine {
                 };
                 let frame = if full == Some(id) {
                     *area
+                } else if minimums.is_empty() && rule_minimums.is_empty() {
+                    frame
                 } else if zone_layout.is_some() {
                     minimums
                         .get(&id)
@@ -2178,10 +2218,15 @@ impl Engine {
                     tracked.retries = 0;
                     tracked.learned = false;
                     if !self.covering.contains(&id) {
-                        self.placed.insert(id);
+                        if !first_placement {
+                            self.placed.insert(id);
+                        }
                         moves.push(Move { id, frame });
                     }
                 }
+            }
+            if first_placement {
+                self.placed = moves[start..].iter().map(|m| m.id).collect();
             }
         }
         again.retain(|m: &Move| {
@@ -3482,12 +3527,12 @@ impl Tiler {
             engine
                 .apps
                 .get(&id)
-                .map(|app| app.name.clone())
+                .map(|app| app.name.to_string())
                 .or_else(|| {
                     self.observed
                         .iter()
                         .find(|window| window.id == id)
-                        .map(|window| window.app_name.clone())
+                        .map(|window| window.app_name.to_string())
                 })
                 .unwrap_or_default()
         };
@@ -4892,7 +4937,7 @@ mod tests {
         Observed {
             app_ids: Vec::new(),
             id,
-            bundle_id: Some(format!("com.example.{app}")),
+            bundle_id: Some(format!("com.example.{app}").into()),
             app_name: app.into(),
             traits: Default::default(),
             frame,
@@ -8001,7 +8046,7 @@ mod tests {
                 .engine
                 .apps
                 .iter()
-                .map(|(id, app)| (*id, app.name.clone()))
+                .map(|(id, app)| (*id, app.name.to_string()))
                 .collect::<Vec<_>>()
         };
         assert_eq!(

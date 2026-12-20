@@ -2536,6 +2536,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "smol_str",
  "tao",
  "tauri",
  "tauri-build",
@@ -3931,6 +3932,12 @@ dependencies = [
  "objc2-service-management",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "smol_str"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eeb7109d23f319619d4cc0de5464613c8b7b1a09db2774a58101459cf6be2f10"
 
 [[package]]
 name = "socket2"
