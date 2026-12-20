@@ -14,7 +14,7 @@ export const WINDOW_COMMANDS = [
   "move left", "move down", "move up", "move right",
   "join left", "join down", "join up", "join right",
   "previous", "next", "resize shrink", "resize grow", "balance",
-  "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "rotate-split", "make-main", "more-in-main", "fewer-in-main", "close-others", "bar-focus",
+  "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "rotate-split", "make-main", "more-in-main", "fewer-in-main", "close-others", "undo", "redo", "bar-focus",
   "toggle-display-awake", "toggle-nimble", "show-keys", "rule-from-window", "service",
   "toggle-pointer-focus", "toggle-pointer-focus on", "toggle-pointer-focus off",
   "focus-display next", "focus-display previous", "focus-display left", "focus-display right", "focus-display up", "focus-display down",
@@ -52,6 +52,7 @@ export const WINDOW_NAMES: Record<WindowCommand, string> = {
   "toggle-fullscreen": "Fill the display", flatten: "Flatten the layout",
   "rotate-split": "Rotate split", "make-main": "Make main", "more-in-main": "More in main", "fewer-in-main": "Fewer in main",
   "close-others": "Close other windows",
+  undo: "Undo layout change", redo: "Redo layout change",
   "bar-focus": "Focus the Workspace bar", "toggle-display-awake": "Keep the display awake",
   "toggle-nimble": "Show or hide Nimble", "show-keys": "Show your keys", "rule-from-window": "New rule from this window", service: "Service mode",
   "toggle-pointer-focus": "Focus follows the pointer", "toggle-pointer-focus on": "Focus follows the pointer: on",
@@ -92,7 +93,8 @@ export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
   "toggle-pointer-focus off": "Saves the change; on Wayland your desktop decides",
   "toggle-nimble": "Works with management off",
   "show-keys": "Works with management off", "rule-from-window": "Opens Add rule, filled from the focused window", service: "The next key runs a service mode command",
-  "column cycle-width": "Half, two-thirds, then your setting", "snap restore": "Back to where it was before Snap",
+  "column cycle-width": "Half, two-thirds, then your setting",
+  undo: "Steps the Workspace back through its last 50 layout changes", redo: "Steps forward again after Undo", "snap restore": "Back to where it was before Snap",
 };
 
 /** A window command's hint, with what only macOS adds. */
@@ -355,6 +357,7 @@ const WINDOW_WORDS: Record<string, string> = {
   "cycle-layout": "switches the Workspace to the next layout",
   "toggle-layout": "switches between Tiles and Accordion", "toggle-float": "floats or tiles the window",
   "toggle-fullscreen": "makes the window fill the display", "close-others": "closes the other windows",
+  undo: "undoes the last layout change", redo: "redoes the layout change you undid",
   reload: "reloads the tiling rules", service: "starts service mode", "bar-focus": "moves the keyboard to the Workspace bar",
   "toggle-display-awake": "keeps the display awake or lets it sleep", "toggle-nimble": "shows or hides Nimble",
   "toggle-pointer-focus": "turns focus following the pointer on or off",

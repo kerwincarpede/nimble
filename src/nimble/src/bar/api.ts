@@ -239,6 +239,8 @@ export interface LayoutNotice {
   stayMs: number;
   /** Set when the notice names where a window went instead of a layout. */
   sent?: SentWindow;
+  /** Set when an undo or redo names the step it took, such as "Undid Move left". */
+  step?: string;
 }
 
 export interface LayoutNoticeSettings {

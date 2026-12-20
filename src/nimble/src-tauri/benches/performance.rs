@@ -216,6 +216,34 @@ fn window_actions(criterion: &mut Criterion) {
     }
 }
 
+fn window_move_with_full_history(criterion: &mut Criterion) {
+    let config = TilingConfig::default();
+    let screens = [screen()];
+    let there = Action::Move(Direction::Right);
+    let back = Action::Move(Direction::Left);
+    let mut group = criterion.benchmark_group("window-move-full-history");
+    for count in [10, 50] {
+        let (mut tiler, _state) = settled_tiler(count, &config, None);
+        for _ in 0..30 {
+            for action in [there, back] {
+                tiler
+                    .action(action, &screens, &config)
+                    .expect("fill the layout history");
+            }
+        }
+        group.bench_function(BenchmarkId::from_parameter(count), |b| {
+            b.iter(|| {
+                for action in [there, back] {
+                    tiler
+                        .action(black_box(action), &screens, &config)
+                        .expect("run the window action");
+                }
+            });
+        });
+    }
+    group.finish();
+}
+
 fn focus_at_edge(criterion: &mut Criterion) {
     let config = TilingConfig::default();
     let screens = [screen()];
@@ -746,6 +774,7 @@ criterion_group!(
     tiling_step,
     tiling_settled,
     window_actions,
+    window_move_with_full_history,
     focus_at_edge,
     scrolling_focus,
     layout_focus,

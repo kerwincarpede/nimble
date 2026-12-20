@@ -101,6 +101,8 @@ pub enum Action {
     ShowKeys,
     TogglePointerFocus(Option<bool>),
     RuleFromWindow,
+    Undo,
+    Redo,
 }
 
 pub const WINDOW_VERBS: [&str; 10] = [
@@ -155,6 +157,8 @@ impl Action {
             "show-keys" => ShowKeys,
             "toggle-pointer-focus" => TogglePointerFocus(None),
             "rule-from-window" => RuleFromWindow,
+            "undo" => Undo,
+            "redo" => Redo,
             "layout tiles" => SetLayout(Mode::Tiles),
             "layout split" => SetLayout(Mode::Split),
             "layout main-and-stack" => SetLayout(Mode::MainAndStack),

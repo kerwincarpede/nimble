@@ -4,7 +4,7 @@ import type { KeyLayout, Platform } from "../runtime/types";
 import { chordId, setToggle, toggleState } from "./keyBindings";
 import type { TilingSettings } from "./tiling";
 import {
-  applyStyle, boundNow, chordCaps, compareKeys, currentStyle, defaultModifier, helpCaps, HYPER, keyLayers, modifiersFor, NO_LAYOUT, placeId, planStyle, styleKeys, styleNotes, STYLE_HINTS, STYLE_NAMES,
+  applyStyle, boundNow, chordCaps, compareKeys, currentStyle, defaultModifier, helpCaps, HYPER, joinChord, keyLayers, modifiersFor, NO_LAYOUT, placeId, planStyle, styleKeys, styleNotes, STYLE_HINTS, STYLE_NAMES,
   TILING_STYLES,
   type StyleChoice, type StyleContext, type StyleId, type StyleModifier, type StyleNote,
 } from "./keyStyles";
@@ -120,6 +120,20 @@ describe("key styles", () => {
         }
       }
     }
+  });
+
+  it("binds Undo and Redo layout change to the style's modifier with Z and Shift+Z in every tiling style", () => {
+    for (const platform of ["macos", "windows", "linux"] as const) {
+      for (const style of TILING_STYLES) {
+        for (const modifier of modifiersFor(platform, style)) {
+          const bound = keys(pick(style, modifier), context(platform, { workspaces: NINE }));
+          expect(bound, `${platform} ${style} ${modifier}`).toMatchObject({ undo: joinChord(`${modifier}+Z`), redo: joinChord(`${modifier}+Shift+Z`) });
+        }
+      }
+    }
+    const { bound } = planStyle(pick("nimble"), context("macos"));
+    expect(bound.filter(({ command }) => command === "undo" || command === "redo").map(({ label }) => label))
+      .toEqual(["Undo layout change", "Redo layout change"]);
   });
 
   it("binds the chords the Rust shortcut tests check on each platform", async () => {

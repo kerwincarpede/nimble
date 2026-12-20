@@ -43,6 +43,22 @@ describe("layout notice", () => {
     vi.restoreAllMocks();
   });
 
+  it("names the step an undo took back instead of the layout", async () => {
+    await openBar();
+    await change({ layout: "tiles", step: "Undid Move left" });
+    expect(screen.getByRole("img", { name: "Undid Move left" })).toHaveTextContent("Undid Move left");
+    await change({ layout: "tiles", style: "all", step: "Redid Move left" });
+    expect(screen.getByRole("img", { name: "Redid Move left" })).toHaveTextContent("Redid Move left");
+  });
+
+  it("shows a step on one line in the drop card when every layout would be listed", async () => {
+    await openBar();
+    await change({ layout: "tiles", style: "all", stayMs: 8000, step: "Undid Move left" });
+    const card = screen.getByRole("img", { name: "Undid Move left" });
+    expect(card).toHaveAttribute("data-style", "drop");
+    expect(card.querySelector(".bar-notice-choice")).toBeNull();
+  });
+
   it("shows the new layout, stays for the chosen time, then folds away", async () => {
     const bar = await openBar();
     expect(notice()).toBeNull();

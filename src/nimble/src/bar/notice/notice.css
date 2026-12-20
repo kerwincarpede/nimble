@@ -129,6 +129,8 @@
   animation: bar-notice-label calc(var(--notice-open) * 0.8) var(--motion-ease) backwards;
 }
 
+.bar-notice-label[data-step] { max-width: none; }
+
 .bar-notice-label small {
   margin-inline-start: 5px;
   color: var(--notice-ink-2);

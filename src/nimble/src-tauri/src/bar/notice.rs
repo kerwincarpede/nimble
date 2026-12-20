@@ -56,6 +56,8 @@ pub(super) struct LayoutNotice {
     stay_ms: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     sent: Option<SentWindow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step: Option<String>,
 }
 
 /// How long a notice naming where a window went stays, at least: long enough
@@ -81,6 +83,7 @@ impl LayoutNotice {
                 settings.stay()
             },
             sent: change.sent,
+            step: change.step,
         })
     }
 }
@@ -120,6 +123,7 @@ mod tests {
             zone_layout_name: Some("Thirds".into()),
             cycle: vec![Mode::Tiles, Mode::Zones],
             sent: None,
+            step: None,
         };
         let mut settings = LayoutNoticeSettings::default();
         assert_eq!(
@@ -151,6 +155,7 @@ mod tests {
                 app: "Slack".into(),
                 workspace: "Chat".into(),
             }),
+            step: None,
         };
         let settings = LayoutNoticeSettings {
             enabled: false,
@@ -168,5 +173,26 @@ mod tests {
                 "sent": {"window": 7, "app": "Slack", "workspace": "Chat"},
             })
         );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn an_undo_names_the_step_it_took_back() {
+        let change = LayoutChange {
+            display: "built-in".into(),
+            previous: Mode::Tiles,
+            layout: Mode::Tiles,
+            zone_layout_name: None,
+            cycle: Vec::new(),
+            sent: None,
+            step: Some("Undid Move left".into()),
+        };
+        let mut settings = LayoutNoticeSettings::default();
+        assert_eq!(
+            serde_json::to_value(LayoutNotice::new(change.clone(), &settings)).unwrap()["step"],
+            json!("Undid Move left")
+        );
+        settings.enabled = false;
+        assert_eq!(LayoutNotice::new(change, &settings), None);
     }
 }

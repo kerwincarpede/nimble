@@ -430,6 +430,20 @@ pub(super) const COMMANDS: &[Command] = &[
         Window,
     ),
     command(
+        "undo",
+        "",
+        "Undo layout change: step the Workspace back through its last 50 layout changes.",
+        Windows,
+        Window,
+    ),
+    command(
+        "redo",
+        "",
+        "Redo layout change: step forward again after an undo.",
+        Windows,
+        Window,
+    ),
+    command(
         "bar-panel",
         "<ai|cpu|memory|network|bluetooth|teams|github|battery|volume|clock|overview>",
         "Open a Workspace bar panel.",

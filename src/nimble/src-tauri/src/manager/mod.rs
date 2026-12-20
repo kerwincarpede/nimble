@@ -945,6 +945,7 @@ impl Manager {
                         .map_or_else(|| "A window".to_owned(), |w| w.app_name.to_string()),
                     workspace,
                 }),
+                step: None,
             })
             .collect();
         drop((tiler, state));
@@ -3425,7 +3426,11 @@ impl Manager {
             if zone_placement_changed
                 || matches!(
                     action,
-                    Action::Layout | Action::CycleLayout | Action::SetLayout(_)
+                    Action::Layout
+                        | Action::CycleLayout
+                        | Action::SetLayout(_)
+                        | Action::Undo
+                        | Action::Redo
                 )
             {
                 save_layout(&mut tiler, &state, &displays, " after a shortcut");
@@ -4638,6 +4643,19 @@ impl Drop for Recipe {
 pub(crate) fn bar_changed() {
     if let Some(tx) = MANAGER.get().and_then(|manager| manager.events.get()) {
         let _ = tx.send(Event::BarChanged);
+    }
+}
+
+pub(crate) fn bench_started(name: &str) {
+    if let Some(manager) = MANAGER.get() {
+        let screens = manager.state.lock().unwrap().screens().to_vec();
+        manager.tiler.lock().unwrap().begin_bench(name, &screens);
+    }
+}
+
+pub(crate) fn bench_finished() {
+    if let Some(mut tiler) = MANAGER.get().and_then(|manager| manager.tiler.lock().ok()) {
+        tiler.end_bench();
     }
 }
 

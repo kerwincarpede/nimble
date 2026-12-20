@@ -240,6 +240,8 @@ export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[
     window("Windows", `${shifted}+Space`, "toggle-float");
     window("Windows", `${shifted}+F`, "toggle-fullscreen", "Full screen");
   }
+  window("Windows", `${modifier}+Z`, "undo");
+  window("Windows", `${shifted}+Z`, "redo");
   const workspace = (chord: string, cell: KeyCell, label: string) => put("Workspaces", chord, commandFor(cell, "workspace-", true), label);
   workspaces.slice(0, 9).forEach((name, index) => {
     workspace(`${modifier}+${index + 1}`, { kind: "switch", workspace: name }, `Go to ${name}`);
