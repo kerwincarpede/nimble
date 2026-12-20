@@ -830,6 +830,9 @@ fn edit_display_set(runtime: &RuntimeState, edit: &DisplaySetEdit) -> Result<(),
         found
     }
     .map_err(|error| error.to_string())?;
+    if found && edit.forget {
+        runtime.prune_selections();
+    }
     if found {
         Ok(())
     } else {

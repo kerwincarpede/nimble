@@ -38,6 +38,7 @@ pub struct RuntimeState {
     watch: Mutex<Option<watch::ConfigWatch>>,
     known_displays: Mutex<known_displays::Noted>,
     connected_set: Mutex<Vec<String>>,
+    selections: display_sets::Selections,
     retry_pending: AtomicBool,
 }
 
@@ -191,12 +192,15 @@ impl RuntimeState {
         let folder = config::read_location(&app_config, default);
         let _ = std::fs::remove_file(app_data.join(RETIRED_TRUST_FILE));
         let store = ConfigStore::new(folder).with_local(&workspace_data);
+        let selections =
+            display_sets::Selections::open(workspace_data.join(display_sets::SELECTIONS_FILE));
         let state = Self {
             inner: Mutex::new(store.clone()),
             workspace_data,
             watch: Mutex::new(None),
             known_displays: Mutex::new(known_displays::Noted::default()),
             connected_set: Mutex::new(Vec::new()),
+            selections,
             retry_pending: AtomicBool::new(false),
             app_config,
             app_data,
@@ -283,8 +287,12 @@ impl RuntimeState {
             return None;
         }
         match display_sets::connect(&store, &live) {
-            Ok(arrival) => {
+            Ok(mut arrival) => {
                 *last = ids;
+                self.prune_selections();
+                let selection = self.selections.get(&arrival.set.id);
+                arrival.set.shown = selection.shown;
+                arrival.set.focused = selection.focused;
                 Some(arrival)
             }
             Err(error) => {
@@ -302,6 +310,29 @@ impl RuntimeState {
             .ok()
             .flatten();
         display_sets::resolve(settings.as_ref(), display_sets::connected_set().as_deref())
+    }
+
+    /// Saves what the displays of the set `id` show and the focused Workspace
+    /// in the local data folder. The disk write runs on its own thread.
+    pub(crate) fn remember_selection(
+        &self,
+        id: &str,
+        shown: &std::collections::BTreeMap<String, String>,
+        focused: &str,
+    ) -> bool {
+        self.selections.remember(id, shown, focused)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn flush_selections(&self) {
+        self.selections.flush();
+    }
+
+    /// Drops what forgotten sets showed.
+    pub(crate) fn prune_selections(&self) {
+        let sets = self.display_sets();
+        let keep: Vec<&str> = sets.iter().map(|set| set.id.as_str()).collect();
+        self.selections.retain(&keep);
     }
 
     pub(crate) fn display_sets(&self) -> Vec<display_sets::DisplaySet> {
@@ -331,6 +362,9 @@ impl RuntimeState {
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         let sets = display_sets::forget_display(&store, id).map_err(|e| e.to_string())?;
+        if sets {
+            self.prune_selections();
+        }
         Ok(noted.forget(&store, id).map_err(|e| e.to_string())? || sets)
     }
 

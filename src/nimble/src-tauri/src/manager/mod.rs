@@ -3827,14 +3827,13 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         };
         let arrived = move || arrived_set.lock().unwrap_or_else(|p| p.into_inner()).take();
         let save_app = app.clone();
+        // Selection changes with every switch, so it goes to the local data
+        // folder on a writer thread, never to settings.toml.
         let save_shown = move |set: &str, shown: &BTreeMap<String, String>, focused: &str| {
             use tauri::Manager as _;
-            let store = save_app.state::<crate::runtime::RuntimeState>().store();
-            if let Err(error) =
-                crate::runtime::display_sets::remember_shown(&store, set, shown, focused)
-            {
-                eprintln!("Nimble could not save what these displays showed: {error}");
-            }
+            save_app
+                .state::<crate::runtime::RuntimeState>()
+                .remember_selection(set, shown, focused);
         };
         let bench_app = app.clone();
         let run_bench = move |command: &str, target: Option<&str>| {
@@ -10639,6 +10638,63 @@ mod tests {
             run("workspace-move-to-display up"),
             Err("There is no display above.".into())
         );
+    }
+
+    #[test]
+    fn a_switch_saved_for_the_connected_set_leaves_a_display_edit_valid() {
+        use crate::runtime::display_sets;
+        let _serial = display_sets::TEST_SERIAL
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let setup = EditorSetup::new(ISOLATED_TILING, two_windows());
+        let set = setup
+            .runtime
+            .note_display_set(&isolated_displays())
+            .unwrap()
+            .set
+            .id;
+        let store = setup.runtime.store();
+        let page = store.current_revision().unwrap();
+
+        // The user switches Workspaces, and the manager saves the new selection.
+        let shown = BTreeMap::from([("ext".to_owned(), "chat".to_owned())]);
+        assert!(setup.runtime.remember_selection(&set, &shown, "chat"));
+        setup.runtime.flush_selections();
+
+        assert_eq!(store.current_revision().unwrap(), page);
+        editor::commit(
+            Some(&setup.manager),
+            &setup.runtime,
+            &store.folder().display().to_string(),
+            &page,
+            &editor::Edit::Display {
+                name: "Code".into(),
+                display: "int".into(),
+            },
+        )
+        .expect("the page's revision still holds after a switch");
+        let saved = std::fs::read_to_string(
+            setup
+                .runtime
+                .workspace_data()
+                .join(display_sets::SELECTIONS_FILE),
+        )
+        .unwrap();
+        assert!(saved.contains("\"chat\""));
+        let arrival = {
+            let runtime = crate::runtime::RuntimeState::open_in(
+                store.folder().into(),
+                setup.runtime.data_folder().into(),
+                setup.runtime.workspace_data().into(),
+                store.folder(),
+            );
+            display_sets::reset_connected();
+            runtime.note_display_set(&isolated_displays()).unwrap()
+        };
+        assert!(arrival.known);
+        assert_eq!(arrival.set.shown, shown, "a restart reads it back");
+        assert_eq!(arrival.set.focused, "chat");
+        display_sets::reset_connected();
     }
 
     #[test]

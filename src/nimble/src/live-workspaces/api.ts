@@ -33,8 +33,6 @@ export interface DisplaySet {
   name?: string;
   bench?: string;
   workspaces?: Record<string, string>;
-  shown?: Record<string, string>;
-  focused?: string;
 }
 
 export interface NamedWorkspace {
