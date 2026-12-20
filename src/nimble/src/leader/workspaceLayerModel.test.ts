@@ -135,6 +135,8 @@ describe("Workspace shortcut layer", () => {
     expect(deskCommand({}, "next", "")).toBe("workspace-next --no-wrap");
     expect(deskCommand({}, "next", "", "desk-previous")).toBe("desk-next");
     expect(deskCommand({}, "back", "")).toBe("workspace-back");
+    expect(deskCommand({}, "switch", "Mail", "workspace-switch --toggle Code")).toBe("workspace-switch --toggle Mail");
+    expect(deskCommand({}, "send-and-follow", "Mail", "workspace-switch --toggle Code")).toBe("workspace-send-and-follow Mail");
     expect(deskCommand({}, "send", "Mail", "desk-switch Code")).toBe("desk-send Mail");
     expect(direct(setShortcut(configured, "Alt+J", null))).not.toHaveProperty("Alt+J");
   });

@@ -18,7 +18,7 @@ import { liveWorkspaces, type WorkspaceLayout } from "./api";
 import type { Platform } from "../runtime/types";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, DEFAULT_CYCLE_LAYOUT, DEFAULT_TOGGLE_NIMBLE, defaultCycleActive, defaultToggleActive, digitsOutOfOrder, offered, refusedChords, renumber, shortChord,
-  setWrap, suggestions, unbind, windowHint, PANEL_COMMANDS, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand, WINDOW_COMMANDS,
+  setToggle, setWrap, suggestions, toggleState, unbind, windowHint, PANEL_COMMANDS, WINDOW_NAMES, workspaceLayer, wrapState, type KeyCell, type Planned, type WindowCommand, WINDOW_COMMANDS,
 } from "./keyBindings";
 import ChangeStyle, { type StyleChange } from "./ChangeStyle";
 import { Chord, SummaryRows } from "./KeyCaps";
@@ -41,7 +41,7 @@ const GRID_VERBS = [["focus", "Focus", "Move focus to the neighbouring window"],
 const SINGLE_COMMANDS: WindowCommand[] = ["previous", "next", "resize shrink", "resize grow", "balance", "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus", "toggle-display-awake", "toggle-pointer-focus", "toggle-nimble", "show-keys", "rule-from-window", "service"];
 const MORE_COMMANDS: { title: string; commands: WindowCommand[]; snap?: boolean }[] = [
   { title: "Bar panels", commands: [...PANEL_COMMANDS] },
-  { title: "Displays", commands: ["focus-display next", "focus-display previous", "focus-display left", "focus-display right", "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right"] },
+  { title: "Displays", commands: ["focus-display next", "focus-display previous", "focus-display left", "focus-display right", "focus-display up", "focus-display down", "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right", "send-to-display up", "send-to-display down", ...WINDOW_COMMANDS.filter((command) => command.startsWith("workspace-"))] },
   { title: "Layouts", commands: ["layout tiles", "layout accordion", "layout scrolling", "layout zones", "layout float"] },
   { title: "Scrolling columns", commands: ["column take-in", "column take-out", "column cycle-width", "column maximise", "column centre"] },
   { title: "Snap", snap: true, commands: WINDOW_COMMANDS.filter((command) => command.startsWith("snap ")) },
@@ -52,6 +52,7 @@ function cellName(cell: KeyCell): string {
     case "window": return WINDOW_NAMES[cell.command];
     case "switch": return `Switch to ${cell.workspace}`;
     case "send": return `Send window to ${cell.workspace} and follow`;
+    case "bring": return `Bring ${cell.workspace} to the focused display`;
     case "previous": return "Previous Workspace";
     case "next": return "Next Workspace";
     case "back": return "Back to the last Workspace";
@@ -227,6 +228,9 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
     } });
   };
   const wrap = wrapState(tiling, platform);
+  const again = toggleState(tiling, platform);
+  const againDisabled = again === null ? "Set a Switch to it key first"
+    : disabled ? "Fix the configuration first" : undefined;
   const [stopPreference, setStopPreference] = useState(true);
   const stop = wrap === null || wrap === "mixed" ? stopPreference : wrap === "stop";
   const wrapDisabled = wrap === null ? "Set a Previous or Next key first"
@@ -411,19 +415,32 @@ export default function KeysPage({ snapshot, disabled, save, saveStatus }: Setup
         <div className="wp-col">
           <Card id="ws-workspace-keys" title="Workspaces">
             {names.length ? <div className="ws-key-table"><table>
-              <thead><tr><th scope="col">Workspace</th><th scope="col">Switch to it</th><th scope="col">Send window and follow</th></tr></thead>
+              <thead><tr><th scope="col">Workspace</th><th scope="col">Switch to it</th><th scope="col">Send window and follow</th><th scope="col">Bring here</th></tr></thead>
               <tbody>{snapshot.workspaces.map((row, index) => {
                 const switchCell: KeyCell = { kind: "switch", workspace: row.name };
                 const sendCell: KeyCell = { kind: "send", workspace: row.name };
+                const bringCell: KeyCell = { kind: "bring", workspace: row.name };
                 return (
                   <tr key={row.name}>
                     <th scope="row"><span className="wp-named"><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span><span title={row.name}>{row.name}</span></span></th>
                     <td><ChordButton {...cellProps(switchCell)} />{inline(switchCell)}</td>
                     <td><ChordButton {...cellProps(sendCell)} />{inline(sendCell)}</td>
+                    <td><ChordButton {...cellProps(bringCell)} />{inline(bringCell)}</td>
                   </tr>
                 );
               })}</tbody>
             </table></div> : <p className="ws-muted">Add a Workspace to give it keys.</p>}
+            <RowSplit title="Same key again" hint={again === null ? againDisabled : again === "back"
+              ? "Go back · pressing the key of the Workspace you're on goes back to the last one"
+              : "Stay · pressing the key of the Workspace you're on keeps you there"}>
+              <Segmented<"stay" | "back"> label="Same key again" size="sm" value={again === "back" ? "back" : "stay"}
+                onChange={(value) => void apply((current) => setToggle(current, value === "back", platform))}
+                options={[
+                  { value: "stay", label: "Stay", disabled: againDisabled },
+                  { value: "back", label: "Go back", disabled: againDisabled },
+                ]} />
+            </RowSplit>
+            {again === "mixed" && <small className="ws-warn"><Icon name="warn" /> Some Workspace keys go back and some stay. Choose one for all.</small>}
           </Card>
           <Card id="ws-step" title="Step through Workspaces" note="In list order, on the focused display">
             <div className="ws-step-keys">

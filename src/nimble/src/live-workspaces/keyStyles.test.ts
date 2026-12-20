@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import keyLayouts from "../test/keyLayouts.json";
 import type { KeyLayout, Platform } from "../runtime/types";
-import { chordId } from "./keyBindings";
+import { chordId, setToggle, toggleState } from "./keyBindings";
 import type { TilingSettings } from "./tiling";
 import {
   applyStyle, boundNow, chordCaps, compareKeys, currentStyle, defaultModifier, helpCaps, HYPER, keyLayers, modifiersFor, NO_LAYOUT, placeId, planStyle, styleKeys, styleNotes, STYLE_HINTS, STYLE_NAMES,
@@ -244,6 +244,14 @@ describe("changing key style", () => {
     expect(next.shortcuts?.service?.I).toBeUndefined();
     expect(currentStyle(next, where)).toEqual(pick("vim"));
     expect(compareKeys(boundNow(next, pick("vim"), where), vim.bound)).toMatchObject({ added: [], replaced: [], removed: [] });
+  });
+
+  it("keeps Same key again on Go back when the style changes", () => {
+    const settings = setToggle(saved(), true, "macos");
+    expect(toggleState(settings, "macos")).toBe("back");
+    const next = applyStyle(settings, planStyle(pick("vim"), where, settings, nimble), where);
+    expect(toggleState(next, "macos")).toBe("back");
+    expect(currentStyle(next, where)).toEqual(pick("vim"));
   });
 
   it("keeps the user’s key on a clash, or moves its action to a free key when they give it up", () => {

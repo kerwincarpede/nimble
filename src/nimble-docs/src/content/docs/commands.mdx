@@ -79,14 +79,18 @@ These work on macOS, Windows, X11, [Sway, KDE Plasma 6 and Hyprland](/nimble/com
 | `nimble restore` | Put windows back as they were before Nimble arranged them, and turn management off. |
 | `nimble bring-all-back` | Turn management off and bring every hidden window back. |
 | `nimble workspace-switch "Writing"` | Switch to a Workspace by its name or [ID](/nimble/workspaces/#workspace-ids), such as `writing`. |
+| `nimble workspace-switch --toggle "Writing"` | Switch to Writing, or go back to the Workspace you were on before when Writing already has focus. |
 | `nimble workspace-next`, `nimble workspace-previous` | Step through Workspaces. |
 | `nimble workspace-back` | Return to the Workspace you were on before. |
 | `nimble workspace-send "Writing"` | Send the focused window there. |
 | `nimble workspace-send-and-follow "Writing"` | Send the window and switch there. |
 | `nimble workspace-send-next`, `nimble workspace-send-previous` | Send the window to the next or previous Workspace and follow it. |
 | `nimble workspace-move-all-then-switch "Writing"` | Move the current Workspace's windows there and switch. |
+| `nimble workspace-move-to-display right` | Move the focused Workspace to the display in that direction: `next`, `previous`, `left`, `right`, `up` or `down`. It shows there and keeps focus; the display it left shows its last other Workspace. |
+| `nimble workspace-move-to-display here "Writing"` | Bring Writing to the focused display and switch to it. |
+| `nimble workspace-swap-displays left` | Swap the Workspaces shown on the focused display and the display in that direction. Focus stays with the Workspace you were on. |
 
-The steps go round from the last Workspace to the first. Add `--no-wrap` to stop at the ends, as in `nimble workspace-next --no-wrap`. Each `workspace-…` command also works as `desk-…`, its name in earlier versions.
+The steps go round from the last Workspace to the first. Add `--no-wrap` to stop at the ends, as in `nimble workspace-next --no-wrap`. Each `workspace-…` command also works as `desk-…`, its name in earlier versions. Moving, bringing or swapping a Workspace saves its **Preferred display**, as dragging it on the Displays map does.
 
 ## Window commands
 
@@ -124,8 +128,8 @@ Run these after `nimble`, as in `nimble focus left`, or give them a key. **In Ke
 
 | Command | In **Keys** | What it does |
 | --- | --- | --- |
-| `focus-display next`, `previous`, `left` or `right` | **Focus next display** and so on | Move focus to another display. |
-| `send-to-display next`, `previous`, `left` or `right` | **Send to next display and follow** and so on | Send the window to another display and follow it. On a display with no Workspace, the window floats until you send it back. |
+| `focus-display next`, `previous`, `left`, `right`, `up` or `down` | **Focus next display**, **Focus display above** and so on | Move focus to another display. `up` and `down` follow how the displays are arranged. On a display with no windows, keys act on that display until a window takes focus or the pointer moves. |
+| `send-to-display next`, `previous`, `left`, `right`, `up` or `down` | **Send to next display and follow**, **Send to display below** and so on | Send the window to another display and follow it. On a display with no Workspace, the window floats until you send it back. |
 | `layout tiles`, `split`, `main-and-stack`, `accordion`, `scrolling`, `zones` or `float` | **Tiles** and so on | Use that layout on the Workspace. |
 | `column take-in`, `column take-out` | **Take into column**, **Take out of column** | In Scrolling, pull the next window into the column or push one out. |
 | `column cycle-width` | **Cycle widths** | Step the main window through half, two-thirds and the width in your settings. |

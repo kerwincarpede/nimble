@@ -476,6 +476,25 @@ describe("Keys", () => {
     expect(await screen.findByText(/^Wrap around · ⌥\. on Mail goes to Code/)).toBeVisible();
   });
 
+  it("sets Same key again on every Switch to it key and binds Bring here", async () => {
+    const user = userEvent.setup();
+    const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+7": "workspace-switch Mail", "Alt+O": "workspace-swap-displays up" } } } });
+    page();
+    await open(user, /^Keys/);
+    expect(screen.getByText(/^Stay · pressing the key/)).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: "Go back" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].shortcuts?.direct?.["Alt+7"]).toBe("workspace-switch --toggle Mail");
+    expect(await screen.findByText(/^Go back · pressing the key/)).toBeVisible();
+    expect(key("Swap Workspaces with display above")).toHaveTextContent("⌥O");
+
+    const bring = key("Bring Mail to the focused display");
+    await user.click(bring);
+    fireEvent.keyDown(bring, { key: "m", code: "KeyM", altKey: true });
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1].shortcuts?.direct?.["Alt+M"]).toBe("workspace-move-to-display here Mail");
+  });
+
   it("renumbers digit keys to the list order", async () => {
     const user = userEvent.setup();
     const { saves } = backend({ tiling: { shortcuts: { direct: { "Alt+3": "workspace-switch Code", "Alt+1": "workspace-switch Mail" } } } });

@@ -647,8 +647,13 @@ fn retarget(
                     .split_whitespace()
                     .next()
                     .expect("a recognised binding has a verb");
+                let flag = match DeskCommand::parse(binding) {
+                    Some(parsed) if parsed.toggle => "--toggle ",
+                    Some(parsed) if parsed.command.moves_display() => "here ",
+                    _ => "",
+                };
                 *value = json!(format!(
-                    "{verb} {}",
+                    "{verb} {flag}{}",
                     target.expect("a rename has a new name")
                 ));
                 true
@@ -729,7 +734,17 @@ fn retarget_opens_on(value: &mut Value, old: &str, target: Option<&str>) {
 }
 
 fn points_to(binding: &str, name: &str) -> bool {
-    DeskCommand::parse(binding).is_some_and(|parsed| parsed.desk.as_deref() == Some(name))
+    DeskCommand::parse(binding).is_some_and(|parsed| workspace_in(&parsed) == Some(name))
+}
+
+/// The Workspace a binding names: `workspace-move-to-display here <name>`
+/// names one after `here`.
+fn workspace_in(parsed: &DeskCommand) -> Option<&str> {
+    let desk = parsed.desk.as_deref()?;
+    if parsed.command.moves_display() {
+        return desk.strip_prefix("here ");
+    }
+    Some(desk)
 }
 
 #[derive(Deserialize)]
@@ -1810,6 +1825,9 @@ mod tests {
                 json!({"shortcuts": {"direct": {
                     "Alt+1": "workspace-switch Dev tools",
                     "Alt+2": "workspace-switch 1",
+                    "Alt+3": "workspace-switch --toggle Dev tools",
+                    "Alt+4": "workspace-move-to-display here Dev tools",
+                    "Alt+5": "workspace-swap-displays left",
                     "Alt+R": {"run": "nimble workspace-switch 'Dev tools'"},
                 }}}),
             ),
@@ -1831,6 +1849,9 @@ mod tests {
         let keys = &namespaces["tiling"]["shortcuts"]["direct"];
         assert_eq!(keys["Alt+1"], "workspace-switch dev-tools");
         assert_eq!(keys["Alt+2"], "workspace-switch 1");
+        assert_eq!(keys["Alt+3"], "workspace-switch --toggle dev-tools");
+        assert_eq!(keys["Alt+4"], "workspace-move-to-display here dev-tools");
+        assert_eq!(keys["Alt+5"], "workspace-swap-displays left");
         assert_eq!(keys["Alt+R"]["run"], "nimble workspace-switch 'Dev tools'");
         let bench = &namespaces["workspace"]["profiles"][0];
         assert_eq!(bench["landingDesk"], "dev-tools");

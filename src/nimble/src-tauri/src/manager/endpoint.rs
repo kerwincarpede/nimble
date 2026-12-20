@@ -119,6 +119,8 @@ struct Request {
     target: Option<String>,
     #[serde(default)]
     no_wrap: bool,
+    #[serde(default)]
+    toggle: bool,
 }
 
 fn write_json(output: &mut impl Write, value: &Value) -> io::Result<()> {
@@ -160,6 +162,9 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
     if req.no_wrap && !desk.is_some_and(|desk| desk.steps()) {
         return write_error(&mut stream, "invalidRequest");
     }
+    if req.toggle && desk != Some(crate::tiling::actions::DeskVerb::Switch) {
+        return write_error(&mut stream, "invalidRequest");
+    }
     if req.target.is_some() && desk.is_some_and(|desk| !desk.needs_name()) {
         return write_error(&mut stream, "invalidRequest");
     }
@@ -183,6 +188,7 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
         &req.command,
         req.target.as_deref(),
         req.no_wrap,
+        req.toggle,
     ) {
         let reply = manager.state.lock().unwrap().snapshot();
         return write_outcome(&mut stream, reply, result);
@@ -232,6 +238,7 @@ pub(super) fn execute(
     command: &str,
     target: Option<&str>,
     no_wrap: bool,
+    toggle: bool,
 ) -> Option<Result<(), String>> {
     let desk = crate::tiling::actions::DeskVerb::parse(command);
     let done = match command {
@@ -246,7 +253,7 @@ pub(super) fn execute(
         _ => {
             if let Some(verb) = desk {
                 crate::bar::release_keyboard();
-                let result = manager.desk_command(verb, target, no_wrap);
+                let result = manager.desk_command_toggled(verb, target, no_wrap, toggle);
                 manager.refresh_after_command();
                 result
             } else {
@@ -325,7 +332,12 @@ fn explain(error: &str, response: &Value) -> String {
     }
 }
 
-pub(super) fn client(command: &str, target: Option<&str>, no_wrap: bool) -> Result<(), String> {
+pub(super) fn client(
+    command: &str,
+    target: Option<&str>,
+    no_wrap: bool,
+    toggle: bool,
+) -> Result<(), String> {
     let mut stream = transport::connect().map_err(stopped)?;
     let io_error = |e: io::Error| e.to_string();
     stream
@@ -334,6 +346,9 @@ pub(super) fn client(command: &str, target: Option<&str>, no_wrap: bool) -> Resu
     let mut request = json!({"version":1,"command":command,"target":target});
     if no_wrap {
         request["noWrap"] = json!(true);
+    }
+    if toggle {
+        request["toggle"] = json!(true);
     }
     write_json(&mut stream, &request).map_err(io_error)?;
     let mut reader = BufReader::new(stream);

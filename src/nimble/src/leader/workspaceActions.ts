@@ -47,8 +47,10 @@ export function workspaceActions({ named, actions, run, platform }: { named: boo
     { name: "Set layout", icon: "tiles", rows: windowOptions(["layout tiles", "layout split", "layout main-and-stack", "layout accordion", "layout scrolling", "layout zones", "layout float"]) },
     { name: "Columns", icon: "rearrange", rows: windowOptions(["column take-in", "column take-out", "column cycle-width", "column maximise", "column centre"]) },
     { name: "Displays", icon: "laptop", rows: windowOptions([
-      "focus-display next", "focus-display previous", "focus-display left", "focus-display right",
-      "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right",
+      "focus-display next", "focus-display previous", "focus-display left", "focus-display right", "focus-display up", "focus-display down",
+      "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right", "send-to-display up", "send-to-display down",
+      "workspace-move-to-display next", "workspace-move-to-display previous", "workspace-move-to-display left", "workspace-move-to-display right", "workspace-move-to-display up", "workspace-move-to-display down",
+      "workspace-swap-displays next", "workspace-swap-displays previous", "workspace-swap-displays left", "workspace-swap-displays right", "workspace-swap-displays up", "workspace-swap-displays down",
     ]) },
     { name: "Snap", icon: "capture", rows: windowOptions(WINDOW_COMMANDS.filter((command) => command.startsWith("snap "))) },
     ...(platform === "windows" ? [] : [{ name: "Bar panels", icon: "display" as const, rows: windowOptions(PANEL_COMMANDS) }]),

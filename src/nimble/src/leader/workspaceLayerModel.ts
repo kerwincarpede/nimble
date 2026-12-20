@@ -94,7 +94,8 @@ function shortcutLabel(value: ShortcutValue): string {
 export function deskCommand(settings: TilingSettings, verb: DeskBinding["verb"], workspace: string, current?: ShortcutValue): string {
   const desk = typeof current === "string" ? parseDesk(current) : null;
   const prefix = desk?.prefix ?? commandPrefix(settings);
-  if (DESK_ACTIONS.find((action) => action.verb === verb)?.named) return `${prefix}${verb} ${workspaceRef(workspace)}`;
+  const toggle = verb === "switch" && desk?.verb === "switch" && desk.toggle ? "--toggle " : "";
+  if (DESK_ACTIONS.find((action) => action.verb === verb)?.named) return `${prefix}${verb} ${toggle}${workspaceRef(workspace)}`;
   if (verb === "back") return `${prefix}back`;
   const wraps = !!desk && /next$|previous$/.test(desk.verb) && !desk.noWrap;
   return `${prefix}${verb}${wraps ? "" : " --no-wrap"}`;

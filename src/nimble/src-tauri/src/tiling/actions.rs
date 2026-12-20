@@ -15,17 +15,32 @@ pub enum Toward {
     Next,
     Left,
     Right,
+    Up,
+    Down,
 }
 
 impl Toward {
-    fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         Some(match text {
             "previous" => Self::Previous,
             "next" => Self::Next,
             "left" => Self::Left,
             "right" => Self::Right,
+            "up" => Self::Up,
+            "down" => Self::Down,
             _ => return None,
         })
+    }
+
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Self::Previous => "previous",
+            Self::Next => "next",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Up => "up",
+            Self::Down => "down",
+        }
     }
 }
 
@@ -182,7 +197,7 @@ impl Action {
     }
 }
 
-pub const DESK_COMMANDS: [&str; 9] = [
+pub const DESK_COMMANDS: [&str; 11] = [
     "desk-switch",
     "desk-next",
     "desk-previous",
@@ -192,6 +207,8 @@ pub const DESK_COMMANDS: [&str; 9] = [
     "desk-send-next",
     "desk-send-previous",
     "desk-move-all-then-switch",
+    "desk-move-to-display",
+    "desk-swap-displays",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -205,10 +222,14 @@ pub enum DeskVerb {
     SendNext,
     SendPrevious,
     MoveAllThenSwitch,
+    /// Moves the focused Workspace toward a display, or brings one `here`.
+    MoveToDisplay,
+    /// Exchanges the Workspaces shown on the focused display and another.
+    SwapDisplays,
 }
 
 impl DeskVerb {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Switch,
         Self::Next,
         Self::Previous,
@@ -218,6 +239,8 @@ impl DeskVerb {
         Self::SendNext,
         Self::SendPrevious,
         Self::MoveAllThenSwitch,
+        Self::MoveToDisplay,
+        Self::SwapDisplays,
     ];
 
     pub const fn code(self) -> &'static str {
@@ -231,6 +254,8 @@ impl DeskVerb {
             Self::SendNext => "desk-send-next",
             Self::SendPrevious => "desk-send-previous",
             Self::MoveAllThenSwitch => "desk-move-all-then-switch",
+            Self::MoveToDisplay => "desk-move-to-display",
+            Self::SwapDisplays => "desk-swap-displays",
         }
     }
 
@@ -246,8 +271,19 @@ impl DeskVerb {
     pub const fn needs_name(self) -> bool {
         matches!(
             self,
-            Self::Switch | Self::Send | Self::SendAndFollow | Self::MoveAllThenSwitch
+            Self::Switch
+                | Self::Send
+                | Self::SendAndFollow
+                | Self::MoveAllThenSwitch
+                | Self::MoveToDisplay
+                | Self::SwapDisplays
         )
+    }
+
+    /// Whether the command moves Workspaces between displays: its argument
+    /// is a direction, or for `MoveToDisplay`, `here` and a Workspace.
+    pub const fn moves_display(self) -> bool {
+        matches!(self, Self::MoveToDisplay | Self::SwapDisplays)
     }
 
     pub const fn steps(self) -> bool {
@@ -275,17 +311,68 @@ pub struct DeskCommand {
     pub command: DeskVerb,
     pub desk: Option<String>,
     pub no_wrap: bool,
+    /// `workspace-switch --toggle`: a press while that Workspace is focused goes back.
+    pub toggle: bool,
 }
+
+/// Where `workspace-move-to-display` or `workspace-swap-displays` sends a Workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DisplayMove {
+    /// The focused Workspace, or the one shown there, toward another display.
+    Toward(Toward),
+    /// The named Workspace to the focused display.
+    Here(String),
+}
+
+impl DisplayMove {
+    pub fn parse(command: DeskVerb, argument: &str) -> Option<Self> {
+        let argument = argument.trim();
+        if command == DeskVerb::MoveToDisplay
+            && let Some(name) = argument.strip_prefix("here")
+            && name.starts_with(char::is_whitespace)
+        {
+            return Some(Self::Here(name.trim().to_owned()));
+        }
+        if !command.moves_display() {
+            return None;
+        }
+        Toward::parse(argument).map(Self::Toward)
+    }
+}
+
+/// The flag that makes a second press of a Workspace's key go back.
+pub const TOGGLE: &str = "--toggle";
 
 impl DeskCommand {
     pub fn from_args(verb: &str, args: &[&str]) -> Option<Self> {
         let command = DeskVerb::parse(verb)?;
-        if command.needs_name() {
-            let [desk] = args else { return None };
-            return Some(Self {
+        if command.moves_display() {
+            let argument = args.join(" ");
+            return DisplayMove::parse(command, &argument).map(|_| Self {
                 command,
-                desk: Some((*desk).to_owned()),
+                desk: Some(argument.split_whitespace().collect::<Vec<_>>().join(" ")),
                 no_wrap: false,
+                toggle: false,
+            });
+        }
+        if command.needs_name() {
+            let (desk, toggle) = match args {
+                [TOGGLE, desk] if command == DeskVerb::Switch => (*desk, true),
+                [desk] => match desk.strip_prefix(TOGGLE) {
+                    Some(rest)
+                        if command == DeskVerb::Switch && rest.starts_with(char::is_whitespace) =>
+                    {
+                        (rest.trim(), true)
+                    }
+                    _ => (*desk, false),
+                },
+                _ => return None,
+            };
+            return (!desk.is_empty() && desk != TOGGLE).then(|| Self {
+                command,
+                desk: Some(desk.to_owned()),
+                no_wrap: false,
+                toggle,
             });
         }
         if command.steps() {
@@ -294,11 +381,13 @@ impl DeskCommand {
                     command,
                     desk: None,
                     no_wrap: false,
+                    toggle: false,
                 }),
                 ["--no-wrap"] => Some(Self {
                     command,
                     desk: None,
                     no_wrap: true,
+                    toggle: false,
                 }),
                 _ => None,
             };
@@ -307,6 +396,7 @@ impl DeskCommand {
             command,
             desk: None,
             no_wrap: false,
+            toggle: false,
         })
     }
 
@@ -805,6 +895,7 @@ mod tests {
                 command: DeskVerb::Switch,
                 desk: Some("1".into()),
                 no_wrap: false,
+                toggle: false,
             })
         );
         assert_eq!(
@@ -812,6 +903,51 @@ mod tests {
             Some("My Desk".into())
         );
         assert_eq!(parse("desk-back").unwrap().desk, None);
+        for toggled in [
+            parse("workspace-switch --toggle My Desk"),
+            DeskCommand::from_args("workspace-switch", &["--toggle", "My Desk"]),
+        ] {
+            assert_eq!(
+                toggled,
+                Some(DeskCommand {
+                    command: DeskVerb::Switch,
+                    desk: Some("My Desk".into()),
+                    no_wrap: false,
+                    toggle: true,
+                })
+            );
+        }
+        assert!(!parse("workspace-send --toggle 1").unwrap().toggle);
+        assert_eq!(
+            parse("workspace-move-to-display here  My Desk")
+                .unwrap()
+                .desk,
+            Some("here My Desk".into())
+        );
+        assert_eq!(
+            DeskCommand::from_args("workspace-move-to-display", &["here", "My Desk"])
+                .unwrap()
+                .desk,
+            Some("here My Desk".into())
+        );
+        assert_eq!(
+            DisplayMove::parse(DeskVerb::MoveToDisplay, "here My Desk"),
+            Some(DisplayMove::Here("My Desk".into()))
+        );
+        assert_eq!(
+            DisplayMove::parse(DeskVerb::SwapDisplays, "up"),
+            Some(DisplayMove::Toward(Toward::Up))
+        );
+        for bad in [
+            "workspace-move-to-display",
+            "workspace-move-to-display here",
+            "workspace-move-to-display 2",
+            "workspace-swap-displays here Code",
+            "workspace-swap-displays left --no-wrap",
+        ] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+        assert_eq!(parse("workspace-switch --toggle"), None);
         assert_eq!(parse("desk-switch\t1").unwrap().desk, Some("1".into()));
         assert_eq!(
             parse("desk-next --no-wrap"),
@@ -819,6 +955,7 @@ mod tests {
                 command: DeskVerb::Next,
                 desk: None,
                 no_wrap: true,
+                toggle: false,
             })
         );
         assert_eq!(
@@ -827,6 +964,7 @@ mod tests {
                 command: DeskVerb::Previous,
                 desk: None,
                 no_wrap: true,
+                toggle: false,
             })
         );
         assert_eq!(
@@ -835,6 +973,7 @@ mod tests {
                 command: DeskVerb::Next,
                 desk: None,
                 no_wrap: false,
+                toggle: false,
             })
         );
         assert_eq!(
@@ -843,6 +982,7 @@ mod tests {
                 command: DeskVerb::Previous,
                 desk: None,
                 no_wrap: true,
+                toggle: false,
             })
         );
         assert_eq!(
@@ -851,6 +991,7 @@ mod tests {
                 command: DeskVerb::Next,
                 desk: None,
                 no_wrap: true,
+                toggle: false,
             })
         );
         assert_eq!(
@@ -859,6 +1000,7 @@ mod tests {
                 command: DeskVerb::Previous,
                 desk: None,
                 no_wrap: true,
+                toggle: false,
             })
         );
         assert_eq!(
@@ -867,6 +1009,7 @@ mod tests {
                 command: DeskVerb::Next,
                 desk: None,
                 no_wrap: false,
+                toggle: false,
             })
         );
         assert_eq!(
@@ -875,12 +1018,16 @@ mod tests {
                 command: DeskVerb::Previous,
                 desk: None,
                 no_wrap: true,
+                toggle: false,
             })
         );
         assert!(desk_steps("workspace-next"));
         assert!(desk_steps("workspace-previous"));
         assert!(!desk_steps("workspace-back"));
-        for command in DESK_COMMANDS {
+        for command in DESK_COMMANDS
+            .into_iter()
+            .filter(|command| !DeskVerb::parse(command).unwrap().moves_display())
+        {
             let workspace_spelling =
                 format!("workspace-{}", command.strip_prefix("desk-").unwrap());
             for spelling in [command, workspace_spelling.as_str()] {
@@ -1053,8 +1200,16 @@ mod tests {
         ));
         assert_eq!(Action::parse("show-keys"), Some(ShowKeys));
         assert_eq!(Action::parse("rule-from-window"), Some(RuleFromWindow));
+        assert_eq!(
+            Action::parse("focus-display up"),
+            Some(FocusDisplay(Toward::Up))
+        );
+        assert_eq!(
+            Action::parse("send-to-display down"),
+            Some(SendToDisplay(Toward::Down))
+        );
         for unknown in [
-            "focus-display up",
+            "focus-display above",
             "layout grid",
             "column",
             "snap everywhere",
