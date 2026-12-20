@@ -130,6 +130,18 @@ describe("setting up widgets", () => {
     expect(within(await menu()).getByRole("button", { name: /^Widgets/ })).not.toHaveTextContent("set up");
   });
 
+  it("drops a bar request for a widget this system lacks, so a later dialog hands focus back to its own button", async () => {
+    const user = userEvent.setup();
+    barBackend({ ...ownerSetup(), capsules: ["frontApp", "workspaces", "cpu", "memory", "battery", "volume", "clock", "github"] });
+    openWorkspaces({ kind: "widgets", open: "aiUsage" });
+    const panel = await board(MACBOOK.name);
+    const configure = within(panel).getByRole("button", { name: "Configure GitHub" });
+    await user.click(configure);
+    await user.click(within(screen.getByRole("dialog", { name: "GitHub" })).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(configure).toHaveFocus();
+  });
+
   it("opens AI usage's settings when the bar asks, over the page, and then focuses the widget", async () => {
     const user = userEvent.setup();
     barBackend(ownerSetup());

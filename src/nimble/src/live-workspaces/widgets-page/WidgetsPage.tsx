@@ -58,6 +58,11 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
     returnFocus(returnTo.current);
     returnTo.current = null;
   }, [setting]);
+  // A request for a widget this system doesn't draw opens nothing, so forget where its close would send focus.
+  const refused = !!status && !!setting && !status.capsules.includes(setting === "aiUsage" ? "ai" : "github");
+  useEffect(() => {
+    if (refused) returnTo.current = null;
+  }, [refused]);
   const { make, undoOf, said } = useChanges(save);
 
   if (!status) return <div className="wp-page tp-page"><PageHead title="Widgets" saveStatus={saveStatus} sub="Loading…" /></div>;
