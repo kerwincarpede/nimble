@@ -207,7 +207,7 @@ export function LayoutNoticeCard(props: Props) {
       </div>
     );
   }
-  const label = notice.step ? <span key={notice.step} className="bar-notice-label">{notice.step}</span> : (
+  const label = notice.step ? <span key={notice.step} className="bar-notice-label" data-step>{notice.step}</span> : (
     <span key={layout} className="bar-notice-label">
       {layoutTitle(layout)}
       {style === "drop" && layout === "zones" && zoneLayoutName && <small>{zoneLayoutName}</small>}
@@ -221,7 +221,7 @@ export function LayoutNoticeCard(props: Props) {
       style={{ "--notice-open": `${timing.open}ms`, "--notice-close": `${timing.close}ms` } as CSSProperties}>
       <div className="bar-notice-skin" />
       <div className="bar-notice-body" aria-hidden="true" style={{ "--notice-columns": columns } as CSSProperties}>
-        {style === "all" && !notice.step ? <>
+        {style === "all" ? <>
           <span className="bar-notice-marker" style={{ transform: markerAt(choices.indexOf(layout), columns) }} />
           {choices.map((choice) => (
             <span key={choice} className="bar-notice-choice" data-current={choice === layout || undefined}>
