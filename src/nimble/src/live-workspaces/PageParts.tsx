@@ -88,3 +88,16 @@ export function Pointer({ lead, name, detail, onOpen }: { lead: ReactNode; name:
     </li>
   );
 }
+
+export function SettingRows({ label, children }: { label?: string; children: ReactNode }) {
+  return label ? <ul className="wp-rows" aria-label={label}>{children}</ul> : <div className="wp-rows">{children}</div>;
+}
+
+export function SettingRow({ title, hint, children, as: Tag = "div" }: { title: ReactNode; hint?: ReactNode; children?: ReactNode; as?: "div" | "li" }) {
+  return (
+    <Tag className="wp-rows-row">
+      <span className="wp-rows-label"><span className="wp-rows-title">{title}</span>{hint && <small className="ws-muted">{hint}</small>}</span>
+      {children}
+    </Tag>
+  );
+}

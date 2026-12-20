@@ -75,7 +75,7 @@ describe("Mouse and trackpad", () => {
     const user = userEvent.setup();
     const { saved } = page({ tiling: { zoneDragModifier: "command" } });
     const card = screen.getByRole("region", { name: "Move and resize" });
-    expect(card).toHaveTextContent("Right-drag, or add ⇧, to resize it");
+    expect(card).toHaveTextContent("Right-drag, or add ⇧, to resize from the nearest corner.");
     const key = screen.getByRole("combobox", { name: "Move key" });
     expect(key).toHaveTextContent("⌃ ⌥");
     await choose(user, key, "⌘ ⌥");
@@ -87,7 +87,8 @@ describe("Mouse and trackpad", () => {
     const { saved } = page({ platform: "windows", tiling: { pointer: { moveDragModifier: "option" } } });
     const key = screen.getByRole("combobox", { name: "Move key" });
     expect(key).toHaveTextContent("Off");
-    expect(screen.getByText(/Turn on a key/)).toBeInTheDocument();
+    expect(screen.getByText("Off: drag windows by their title bar.")).toBeInTheDocument();
+    expect(screen.queryByText(/A tiled window swaps/)).not.toBeInTheDocument();
     await choose(user, key, "Alt Shift");
     expect(saved().pointer).toEqual({ moveDragModifier: "option", desktopMoveDragModifier: "alt-shift" });
   });
@@ -98,9 +99,14 @@ describe("Mouse and trackpad", () => {
   });
 
   it("explains that Wayland moves windows its own way", () => {
-    page({ platform: "linux", wayland: true });
-    expect(screen.getByRole("combobox", { name: "Move key" })).toBeDisabled();
-    expect(within(screen.getByRole("region", { name: "Move and resize" })).getByText(/Not available on Wayland yet/)).toBeInTheDocument();
+    page({ platform: "linux", wayland: true, tiling: { pointer: { desktopMoveDragModifier: "alt" }, gestures: { "Alt+WheelDown": "workspace-next" } } });
+    const key = screen.getByRole("combobox", { name: "Move key" });
+    expect(key).toBeDisabled();
+    expect(key).toHaveTextContent("Off");
+    const move = screen.getByRole("region", { name: "Move and resize" });
+    expect(within(move).getByText(/Not available on Wayland yet/)).toBeInTheDocument();
+    expect(move).not.toHaveTextContent("A tiled window swaps");
+    expect(screen.queryByRole("list", { name: "Wheel and button bindings" })).not.toBeInTheDocument();
     const wheel = screen.getByRole("region", { name: "Wheel and buttons" });
     expect(wheel).toHaveTextContent("Bind the wheel to nimble commands in your compositor");
     expect(wheel).toHaveTextContent("Workspace bar only");
@@ -172,7 +178,12 @@ describe("Mouse and trackpad", () => {
 
   it("says when the system can't read swipes", () => {
     page({ platform: "linux", tiling: { pointer: { swipes: true } }, status: { swipesUnavailable: "This X server can't report swipes." } });
-    expect(screen.getByRole("region", { name: "Swipes" })).toHaveTextContent("This X server can't report swipes.");
+    const card = screen.getByRole("region", { name: "Swipes" });
+    expect(card).toHaveTextContent("This X server can't report swipes.");
+    const swipes = within(card).getByRole("switch", { name: "Swipe with three and four fingers" });
+    expect(swipes).toBeDisabled();
+    expect(swipes).toHaveAttribute("aria-checked", "false");
+    expect(within(card).queryByRole("list", { name: "Swipe bindings" })).not.toBeInTheDocument();
     page({ platform: "linux", wayland: true });
     expect(screen.getAllByRole("switch", { name: "Swipe with three and four fingers" })[1]).toBeDisabled();
   });
@@ -213,7 +224,7 @@ describe("Mouse and trackpad Pointer card", () => {
     unmount();
     workspaces();
     const reopened = await openMouse(user);
-    expect(reopened).toHaveTextContent("Pointer follows focus to another display");
+    expect(reopened).toHaveTextContent("⌃ ⌥ · Pointer follows");
     expect(screen.getByRole("radio", { name: "To another display" })).toBeChecked();
   });
 
@@ -229,12 +240,14 @@ describe("Mouse and trackpad Pointer card", () => {
   it("explains why the pointer can't move, as on KDE Plasma, and offers no choice", async () => {
     const user = userEvent.setup();
     const reason = "KDE Plasma doesn't let apps move the pointer.";
-    const { saves } = backend({ status: { capabilities: { management: true, pointer: false }, pointerUnavailable: reason } });
+    const { saves } = backend({ tiling: { pointer: { followsFocus: "window" } }, status: { capabilities: { management: true, pointer: false }, pointerUnavailable: reason } });
     workspaces("linux", true);
     const entry = await openMouse(user);
     expect(entry).toHaveTextContent("Move key: Off");
     const pointer = within(screen.getByRole("region", { name: "Pointer" }));
     expect(screen.getByRole("region", { name: "Pointer" })).toHaveTextContent(reason);
+    expect(screen.getByRole("region", { name: "Pointer" })).not.toHaveTextContent("A click, the Workspace bar");
+    expect(pointer.getByRole("radio", { name: "Never" })).toBeChecked();
     for (const name of ["Never", "To another display", "Always"]) {
       const choice = pointer.getByRole("radio", { name });
       expect(choice).toBeDisabled();
@@ -261,11 +274,13 @@ describe("Mouse and trackpad Pointer card", () => {
     const follows = pointer.getByRole("switch", { name: "Focus follows the pointer" });
     expect(follows).not.toBeChecked();
     expect(pointer.queryByRole("spinbutton", { name: "Wait before focusing" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Pointer" })).not.toHaveTextContent("Focus stays put");
 
     await user.click(follows);
     await waitFor(() => expect(saves).toEqual([{ pointer: { followsFocus: "window", focusFollows: true } }]));
     const wait = await pointer.findByRole("spinbutton", { name: "Wait before focusing" });
     expect(wait).toHaveValue(150);
+    expect(pointer.getByText(/Focus stays put while you type or hold a button/)).toBeVisible();
 
     await user.clear(wait);
     await user.type(wait, "300");
@@ -284,6 +299,7 @@ describe("Mouse and trackpad Pointer card", () => {
     const pointer = within(screen.getByRole("region", { name: "Pointer" }));
     expect(pointer.queryByRole("switch", { name: "Focus follows the pointer" })).not.toBeInTheDocument();
     expect(pointer.getByText(/Your desktop decides which window the pointer focuses/)).toBeVisible();
+    expect(screen.getByRole("region", { name: "Pointer" })).not.toHaveTextContent("Focus stays put");
     expect(pointer.getByText("focus_follows_mouse yes")).toBeVisible();
     await user.click(pointer.getByRole("button", { name: "Copy the desktop’s focus setting" }));
     expect(writeText).toHaveBeenCalledWith("focus_follows_mouse yes");

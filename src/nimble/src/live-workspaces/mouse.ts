@@ -21,9 +21,9 @@ export function pointerUnavailable(status: ManagementStatus): string | undefined
 
 export function mouseSummary(tiling: TilingSettings | null | undefined, status: ManagementStatus, macos: boolean): string {
   if (status.moveDragRefused) return "Move key held by the desktop";
-  const chosen = pointerUnavailable(status) ? "off" : followsFocus(tiling);
-  const follows = chosen === "off" ? "" : ` · Pointer follows focus${chosen === "display" ? " to another display" : ""}`;
-  return `Move key: ${moveKeyText(tiling?.pointer, macos)}${follows}`;
+  const key = moveKeyText(tiling?.pointer, macos);
+  if (pointerUnavailable(status) || followsFocus(tiling) === "off") return `Move key: ${key}`;
+  return key === "Off" ? "Pointer follows focus" : `${key} · Pointer follows`;
 }
 
 export const DEFAULT_FOCUS_DELAY = 150;
