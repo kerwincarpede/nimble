@@ -4219,7 +4219,7 @@ fn x11_bar_workspaces() -> Result<(), String> {
         &system,
         &mut nimble,
         "capsules",
-        ".bar-overview-layout-options button:nth-child(2)",
+        ".bar-overview-layout-options button[value='accordion']",
         "Accordion in the Overview stacks the windows",
         || Ok(tiled(&system)?.is_none()),
     )?;
@@ -4227,7 +4227,7 @@ fn x11_bar_workspaces() -> Result<(), String> {
         &system,
         &mut nimble,
         "capsules",
-        ".bar-overview-layout-options button:nth-child(1)",
+        ".bar-overview-layout-options button[value='tiles']",
         "Tiles in the Overview puts them side by side again",
         || Ok(tiled(&system)?.is_some()),
     )?;
@@ -4319,8 +4319,8 @@ fn x11_side_bar_workspaces() -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn x11_bar_scrolling() -> Result<(), String> {
-    const TILES: &str = ".bar-overview-layout-options button:nth-child(1)";
-    const SCROLLING: &str = ".bar-overview-layout-options button:nth-child(3)";
+    const TILES: &str = ".bar-overview-layout-options button[value='tiles']";
+    const SCROLLING: &str = ".bar-overview-layout-options button[value='scrolling']";
     let pressed = |button: &str| format!("{button}[aria-pressed='true']");
     let tile = |place: &str| {
         format!(".bar-overview-card[aria-current] .bar-overview-silhouette rect:{place}")

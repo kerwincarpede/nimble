@@ -556,7 +556,7 @@ fn bar_workspaces(shell: &dyn Shell) -> Result<(), String> {
     click_part(
         &mut nimble,
         FIRST_BAR,
-        ".bar-overview-layout-options button:nth-child(2)",
+        ".bar-overview-layout-options button[value='accordion']",
     )?;
     wayland::settled(
         shell,
@@ -567,7 +567,7 @@ fn bar_workspaces(shell: &dyn Shell) -> Result<(), String> {
     click_part(
         &mut nimble,
         FIRST_BAR,
-        ".bar-overview-layout-options button:nth-child(1)",
+        ".bar-overview-layout-options button[value='tiles']",
     )?;
     wayland::settled(
         shell,
@@ -727,7 +727,7 @@ fn bar_notice(shell: &dyn Shell) -> Result<(), String> {
     click_part(
         &mut nimble,
         FIRST_BAR,
-        ".bar-overview-layout-options button:nth-child(2)",
+        ".bar-overview-layout-options button[value='accordion']",
     )?;
     wayland::settled(
         shell,
