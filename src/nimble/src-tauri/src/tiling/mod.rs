@@ -270,6 +270,15 @@ enum Shown<'a> {
 }
 
 impl Tracked {
+    fn record_size(&mut self, frame: Rect, minimum: Option<&mut (i32, i32)>) {
+        if let Some(least) = minimum {
+            least.0 = least.0.min(frame.width);
+            least.1 = least.1.min(frame.height);
+        }
+        self.smallest.0 = self.smallest.0.min(frame.width);
+        self.smallest.1 = self.smallest.1.min(frame.height);
+    }
+
     /// Forgets where the window was sent, so the next layout places it again.
     fn unsettle(&mut self) {
         self.target = None;
@@ -1343,7 +1352,7 @@ impl Engine {
         let mut members = self.desks.members.iter().peekable();
         let regroups = self.windows.iter().any(|(id, tracked)| {
             tracked.tree.is_some()
-                && (tracked.target.is_none() || {
+                && ((tracked.target.is_none() && tracked.tree != tracked.member) || {
                     while members.next_if(|(member, _)| *member < id).is_some() {}
                     members
                         .peek()
@@ -1482,11 +1491,6 @@ impl Engine {
             if noted.is_some() {
                 tracked.app = noted;
             }
-            let member = match (self.desks.members.get(&id), &tracked.member) {
-                (None, _) => None,
-                (Some(desk), Some(held)) if **held == **desk => Some(held.clone()),
-                (Some(desk), _) => Some(intern(&mut names, desk)),
-            };
             if let Some((_, frame)) = finished.iter().find(|(done, _)| *done == id)
                 && tracked
                     .target
@@ -1496,6 +1500,30 @@ impl Engine {
                 tracked.last = *frame;
             }
             let still = std::mem::replace(&mut tracked.last, window.frame) == window.frame;
+            if !floating
+                && !minimum_changed
+                && !regroups
+                && joins.is_empty()
+                && let Some(key) = &tracked.tree
+                && tracked
+                    .target
+                    .is_none_or(|target| window.frame.near(target, TOLERANCE))
+                && self.dropped.as_ref().is_none_or(|drop| drop.id != id)
+                && !self.covering.contains(&id)
+                && !self.gliding.contains(&id)
+            {
+                if tracked.target.is_none() || self.strips.trials.remove(&id) {
+                    dirty.insert(key.clone());
+                }
+                tracked.record_size(window.frame, self.minimums.get_mut(&id));
+                tracked.settled = tracked.target.is_some();
+                continue;
+            }
+            let member = match (self.desks.members.get(&id), &tracked.member) {
+                (None, _) => None,
+                (Some(desk), Some(held)) if **held == **desk => Some(held.clone()),
+                (Some(desk), _) => Some(intern(&mut names, desk)),
+            };
             let current = tracked.tree.clone();
             if minimum_changed && let Some(key) = &current {
                 dirty.insert(key.clone());
@@ -1721,12 +1749,7 @@ impl Engine {
                 }
                 continue;
             }
-            if let Some(least) = self.minimums.get_mut(&id) {
-                least.0 = least.0.min(window.frame.width);
-                least.1 = least.1.min(window.frame.height);
-            }
-            tracked.smallest.0 = tracked.smallest.0.min(window.frame.width);
-            tracked.smallest.1 = tracked.smallest.1.min(window.frame.height);
+            tracked.record_size(window.frame, self.minimums.get_mut(&id));
             let Some(target) = tracked.target else {
                 dirty.insert(key);
                 continue;
@@ -2476,6 +2499,9 @@ pub(crate) fn display_toward<'a>(
 }
 
 pub(crate) fn screen_for(screens: &[Screen], frame: Rect) -> &Screen {
+    if let [only] = screens {
+        return only;
+    }
     display_of(screens, frame)
         .or_else(|| screens.iter().find(|s| s.primary))
         .unwrap_or(&screens[0])

@@ -27,7 +27,8 @@ struct Held {
 /// The titles windows had in their first [`SETTLE`]. Held in memory only.
 #[derive(Default)]
 pub struct TitleLatch {
-    held: HashMap<WindowId, Held>,
+    visible: Vec<(WindowId, Held)>,
+    absent: HashMap<WindowId, Held>,
 }
 
 impl TitleLatch {
@@ -41,13 +42,24 @@ impl TitleLatch {
         existing: Option<&BTreeSet<WindowId>>,
         now: Instant,
     ) {
-        for window in windows.iter_mut() {
-            let held = self.held.entry(window.id).or_insert_with(|| Held {
-                first: now,
-                last: now,
-                title: window.traits.title.clone(),
-                dialog: window.traits.dialog,
-            });
+        if !self
+            .visible
+            .iter()
+            .map(|(id, _)| *id)
+            .eq(windows.iter().map(|w| w.id))
+        {
+            self.absent.extend(self.visible.drain(..));
+            self.visible.extend(windows.iter().map(|window| {
+                let held = self.absent.remove(&window.id).unwrap_or_else(|| Held {
+                    first: now,
+                    last: now,
+                    title: window.traits.title.clone(),
+                    dialog: window.traits.dialog,
+                });
+                (window.id, held)
+            }));
+        }
+        for (window, (_, held)) in windows.iter_mut().zip(&mut self.visible) {
             held.last = now;
             if now.saturating_duration_since(held.first) < SETTLE {
                 if held.title != window.traits.title {
@@ -61,10 +73,10 @@ impl TitleLatch {
         }
         match existing {
             Some(existing) => self
-                .held
+                .absent
                 .retain(|id, held| held.last == now || existing.contains(id)),
             None => self
-                .held
+                .absent
                 .retain(|_, held| now.saturating_duration_since(held.last) < FORGET),
         }
     }
@@ -233,6 +245,17 @@ mod tests {
             held.title((7, "b"), start + Duration::from_secs(601), || read("Later")),
             "Rename"
         );
+    }
+
+    #[test]
+    fn titles_follow_the_window_when_the_desktop_changes_order() {
+        let start = Instant::now();
+        let mut latch = TitleLatch::default();
+        latch.apply(&mut [window(1, "Inbox"), window(2, "Draft")], None, start);
+        let mut reordered = [window(2, "Changed"), window(1, "Changed")];
+        latch.apply(&mut reordered, None, start + SETTLE);
+        assert_eq!(reordered[0].traits.title, "Draft");
+        assert_eq!(reordered[1].traits.title, "Inbox");
     }
 
     #[test]
