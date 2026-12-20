@@ -1006,6 +1006,18 @@ impl Engine {
                 self.leave_strip(id, key);
             }
         }
+        if let Some(tree) = self
+            .trees
+            .get_mut(key)
+            .filter(|tree| tree.mode != mode && tree.mode.arranges_groups())
+        {
+            let shape = self
+                .main_shapes
+                .remove(key)
+                .filter(|_| tree.mode == tree::Mode::MainAndStack);
+            let windows = main_stack::order(tree, shape.as_ref());
+            tree.arrange_again(&windows);
+        }
         self.regroup_strip(key, mode);
         if let Some(tree) = self.trees.get_mut(key) {
             if tree.mode == tree::Mode::Zones
@@ -1024,16 +1036,10 @@ impl Engine {
                 // The next layout arranges the windows as a spiral.
                 tree.orientation = None;
             }
-            if tree.mode != mode
-                && (mode == tree::Mode::MainAndStack || tree.mode.arranges_groups())
-            {
-                let shape = self
-                    .main_shapes
-                    .remove(key)
-                    .filter(|_| tree.mode == tree::Mode::MainAndStack);
-                let windows = main_stack::order(tree, shape.as_ref());
-                *tree = Container::default();
-                tree.insert_all(&windows);
+            if mode == tree::Mode::MainAndStack && tree.mode != tree::Mode::MainAndStack {
+                let windows = tree.windows();
+                tree.arrange_again(&windows);
+                self.main_shapes.remove(key);
             }
             tree.mode = mode;
         }

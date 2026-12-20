@@ -212,6 +212,12 @@ impl Container {
         }));
     }
 
+    pub(super) fn arrange_again(&mut self, ids: &[WindowId]) {
+        self.children.clear();
+        self.orientation = None;
+        self.insert_all(ids);
+    }
+
     pub fn insert_beside(&mut self, anchor: WindowId, id: WindowId, after: bool) -> bool {
         if let Some(index) = self
             .children
