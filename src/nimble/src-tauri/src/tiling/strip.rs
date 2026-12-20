@@ -1450,6 +1450,28 @@ mod tests {
     }
 
     #[test]
+    fn a_reopened_window_gets_back_its_closed_window_s_column_width() {
+        let mut stage = Stage::one(2);
+        stage.tiler.engine.recalling = crate::tiling::tests::remembered(crate::tiling::Shape {
+            column: Some(0.6),
+            ..Default::default()
+        });
+        assert_eq!(stage.across(1), (128, 872));
+        {
+            let mut display = stage.display.lock().unwrap();
+            display
+                .windows
+                .push(window(3, "Mail", rect(200, 100, 300, 200)));
+            display.focused = 3;
+        }
+        stage.settle();
+        assert_eq!(stage.across(3), (208, 792));
+        stage.display.lock().unwrap().focused = 1;
+        stage.settle();
+        assert_eq!(stage.across(1), (128, 872));
+    }
+
+    #[test]
     fn one_display_can_show_its_own_amount() {
         let mut stage = Stage::one(3);
         stage.config.displays = serde_json::from_value(json!([

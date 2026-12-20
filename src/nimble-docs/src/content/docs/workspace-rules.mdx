@@ -66,7 +66,7 @@ Set an **Overlay app** in **App rules** with **Choose app** if you want its wind
 
 ### Return reopened apps
 
-When you close an app's window and open the app again later, its new window opens on the Workspace the closed window was on, even after you restart Nimble or your computer. If the app had windows on more than one Workspace, the new window goes where the closed window with the same title was, otherwise where its last window closed. A new window of an app that already has a window open opens where you are, and so do windows that were already open when Nimble started.
+When you close an app's window and open the app again later, its new window opens on the Workspace the closed window was on, in the same zone, Scrolling column width or floating position and size, even after you restart Nimble or your computer. A rule's `width` and `height` still come first. If the app had windows on more than one Workspace, the new window goes where the closed window with the same title was, otherwise where its last window closed. A new window of an app that already has a window open opens where you are, and so do windows that were already open when Nimble started.
 
 A Bench, an **Opens on** Workspace and your rules place a window first. When the window opens on a Workspace that isn't showing, the Workspace bar names where it went, as it does for rules. Nimble remembers up to 500 apps for 30 days on this computer, keeps window titles only as hashes, and forgets a Workspace when you remove it. Switch off **Return reopened apps to their Workspace** under **App rules** to open new windows where you are, or set [`returnReopenedApps`](/nimble/config-reference/#reopened-apps).
 

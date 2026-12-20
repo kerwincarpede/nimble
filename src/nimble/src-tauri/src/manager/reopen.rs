@@ -5,9 +5,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::tiling::rules::AppRef;
+use crate::tiling::{Observed, Shape, TilingConfig, WindowId};
 
 pub(super) const MAX_APPS: usize = 500;
 pub(super) const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -189,6 +191,42 @@ impl Memory {
     #[cfg(test)]
     pub fn apps(&self) -> usize {
         self.apps.len()
+    }
+}
+
+/// Reopen memory for the engine: the zone, column width and floating frame
+/// of the closed window a new window goes back to, on the Workspaces in `ids`.
+pub(super) struct Recall {
+    pub memory: Arc<Memory>,
+    pub ids: Vec<String>,
+}
+
+impl crate::tiling::Recall for Recall {
+    fn shape(
+        &self,
+        window: &Observed,
+        others: &[&Observed],
+        members: &BTreeMap<WindowId, String>,
+        config: &TilingConfig,
+    ) -> Option<Shape> {
+        if !config.return_reopened_apps {
+            return None;
+        }
+        let ids: Vec<&str> = self.ids.iter().map(String::as_str).collect();
+        if config.placement_for(window.app(), &ids).workspace.is_some() {
+            return None;
+        }
+        let app = app_key(window.app());
+        if others.iter().any(|other| {
+            other.id != window.id && members.contains_key(&other.id) && app_key(other.app()) == app
+        }) {
+            return None;
+        }
+        let closed = self
+            .memory
+            .recall_closed(&app, title_hash(&window.traits.title), now())?;
+        (ids.contains(&closed.workspace.as_str()) && !closed.shape.is_empty())
+            .then(|| closed.shape.clone())
     }
 }
 

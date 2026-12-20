@@ -96,13 +96,15 @@ pub(super) struct Desks {
 /// checked for deleted ones.
 #[derive(Default, Clone)]
 struct Reopen {
-    memory: super::reopen::Memory,
+    memory: std::sync::Arc<super::reopen::Memory>,
     on: bool,
     ready: bool,
     seen: BTreeMap<WindowId, (String, u64)>,
     ids: Vec<String>,
     shapes: BTreeMap<WindowId, crate::tiling::Shape>,
-    recalled: BTreeMap<WindowId, crate::tiling::Shape>,
+    /// What the engine looks new windows up in, made again when the memory
+    /// or the Workspaces change.
+    recall: Option<std::sync::Arc<dyn crate::tiling::Recall>>,
 }
 
 /// A window that joined a Workspace in the last
@@ -248,7 +250,23 @@ impl Desks {
 
     /// Reads and saves reopen memory at `path`.
     pub fn open_reopen_memory(&mut self, path: std::path::PathBuf) {
-        self.reopen.memory = super::reopen::Memory::open(path);
+        self.reopen.memory = std::sync::Arc::new(super::reopen::Memory::open(path));
+        self.reopen.recall = None;
+    }
+
+    /// Reopen memory for the engine to look up each new window in before its
+    /// first layout, while reopen memory may send windows.
+    pub fn reopen_recall(&mut self) -> Option<std::sync::Arc<dyn crate::tiling::Recall>> {
+        if !self.reopen.on || !self.reopen.ready {
+            return None;
+        }
+        if self.reopen.recall.is_none() {
+            self.reopen.recall = Some(std::sync::Arc::new(super::reopen::Recall {
+                memory: self.reopen.memory.clone(),
+                ids: self.config.named.iter().map(|d| d.id.clone()).collect(),
+            }));
+        }
+        self.reopen.recall.clone()
     }
 
     /// Stops reopen memory sending windows until the next observation: while
@@ -263,12 +281,6 @@ impl Desks {
         if self.reopen.on {
             self.reopen.shapes = shapes();
         }
-    }
-
-    /// The zone, column width and floating frame of each window reopen memory
-    /// sent since the last call.
-    pub fn take_recalled_shapes(&mut self) -> BTreeMap<WindowId, crate::tiling::Shape> {
-        std::mem::take(&mut self.reopen.recalled)
     }
 
     pub fn pause_reopen(&mut self) {
@@ -314,8 +326,8 @@ impl Desks {
                 continue;
             };
             let shape = self.reopen.shapes.remove(&id).unwrap_or_default();
-            self.reopen
-                .memory
+            self.reopen.recall = None;
+            std::sync::Arc::make_mut(&mut self.reopen.memory)
                 .remember_shaped(app, workspace, title, at, shape);
         }
     }
@@ -323,11 +335,7 @@ impl Desks {
     /// The Workspace reopen memory sends a new window to: where the app's closed
     /// window with the same title was, else its most recent one, while none of
     /// the app's other windows is on a Workspace.
-    fn recalled(
-        &self,
-        window: &Observed,
-        windows: &[Observed],
-    ) -> Option<(String, crate::tiling::Shape)> {
+    fn recalled(&self, window: &Observed, windows: &[Observed]) -> Option<String> {
         if !self.reopen.on || !self.reopen.ready {
             return None;
         }
@@ -349,7 +357,7 @@ impl Desks {
             .recall_closed(app, *title, super::reopen::now())?;
         self.config
             .find(&closed.workspace)
-            .map(|desk| (desk.id.clone(), closed.shape.clone()))
+            .map(|desk| desk.id.clone())
     }
 
     pub fn update_exclusions(
@@ -384,8 +392,8 @@ impl Desks {
             }
             let ids: Vec<String> = self.config.named.iter().map(|d| d.id.clone()).collect();
             if ids != self.reopen.ids {
-                self.reopen
-                    .memory
+                self.reopen.recall = None;
+                std::sync::Arc::make_mut(&mut self.reopen.memory)
                     .forget_missing(|id| ids.iter().any(|known| known == id));
                 self.reopen.ids = ids;
             }
@@ -405,7 +413,6 @@ impl Desks {
             .iter()
             .map(|desk| desk.id.as_str())
             .collect();
-        let mut recalled = BTreeMap::new();
         self.sent = windows
             .iter()
             .filter(|w| {
@@ -420,16 +427,12 @@ impl Desks {
                 match placement.workspace {
                     Some(workspace) => Some((w.id, (workspace, placement.windows))),
                     None => {
-                        let (workspace, shape) = self.recalled(w, windows)?;
-                        if !shape.is_empty() && !self.members.contains_key(&w.id) {
-                            recalled.insert(w.id, shape);
-                        }
+                        let workspace = self.recalled(w, windows)?;
                         Some((w.id, (workspace, crate::tiling::NewWindows::Every)))
                     }
                 }
             })
             .collect();
-        self.reopen.recalled.extend(recalled);
     }
 
     /// The Workspace a rule sends a new window to. A rule for the app's first
