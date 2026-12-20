@@ -2,9 +2,12 @@
 //! is held. The system's pointer source (`macos_pointer`, `win32_pointer`,
 //! `x11_pointer`) catches the presses and hands them to a [`ModifierDrag`].
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    mpsc,
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+    time::Instant,
 };
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +17,7 @@ use crate::runtime::action::Platform;
 use super::{
     WindowHandle,
     drag::{Host, Reading, Session},
+    gestures::{Gestures, Lookup, Run, Trigger, WheelSteps, wheel_event, wheel_trigger},
     tree::Rect,
     zones::Modifiers,
 };
@@ -449,6 +453,136 @@ impl ModifierDrag {
     }
 }
 
+/// Where wheel and button bindings come from and go to.
+pub(crate) trait Runner {
+    fn gestures(&self) -> Lookup;
+    /// Runs a binding; whether Nimble knows its command.
+    fn run(&self, run: &Run) -> bool;
+}
+
+/// The running app's bindings.
+#[cfg_attr(
+    not(any(target_os = "macos", windows, target_os = "linux")),
+    allow(dead_code)
+)]
+pub(crate) struct Live(pub Platform);
+
+impl Runner for Live {
+    fn gestures(&self) -> Lookup {
+        crate::manager::tiling_gestures(self.0)
+    }
+    fn run(&self, run: &Run) -> bool {
+        crate::manager::run_gesture(run)
+    }
+}
+
+/// Wheel and button bindings for one pointer source. It looks at an event
+/// only while a modifier is held, and swallows only the ones bound to a
+/// command, with the release of a swallowed press.
+#[derive(Default)]
+pub(crate) struct Bindings {
+    vertical: WheelSteps,
+    horizontal: WheelSteps,
+    pressed: Vec<Trigger>,
+    /// The last bindings read. While the manager is busy running the last
+    /// step's command, the next notch still runs with these.
+    last: Option<Gestures>,
+}
+
+fn refresh<'a>(last: &'a mut Option<Gestures>, runner: &impl Runner) -> Option<&'a Gestures> {
+    match runner.gestures() {
+        Lookup::Bound(gestures) => *last = Some(gestures),
+        Lookup::Off => *last = None,
+        Lookup::Busy => {}
+    }
+    last.as_ref()
+}
+
+impl Bindings {
+    /// A wheel event in the momentum that follows a trackpad swipe once
+    /// the fingers lift. It takes no step, but a bound one is swallowed so
+    /// the app under the pointer doesn't scroll on instead.
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    pub(crate) fn momentum(
+        &mut self,
+        runner: &impl Runner,
+        held: Modifiers,
+        vertical: bool,
+        by: f64,
+    ) -> bool {
+        if held == Modifiers::default() || by == 0.0 {
+            return false;
+        }
+        refresh(&mut self.last, runner).is_some_and(|gestures| {
+            gestures
+                .command(held, wheel_trigger(vertical, by > 0.0))
+                .is_some()
+        })
+    }
+
+    /// A wheel event: `by` is in notches, positive down or right. Returns
+    /// whether to swallow it. Smooth scrolling under the step distance is
+    /// swallowed too, so the app under the pointer doesn't scroll by half.
+    pub(crate) fn wheel(
+        &mut self,
+        runner: &impl Runner,
+        held: Modifiers,
+        vertical: bool,
+        by: f64,
+        smooth: bool,
+        now: Instant,
+    ) -> bool {
+        if held == Modifiers::default() || by == 0.0 {
+            return false;
+        }
+        let Some(gestures) = refresh(&mut self.last, runner) else {
+            return false;
+        };
+        let steps = if vertical {
+            &mut self.vertical
+        } else {
+            &mut self.horizontal
+        };
+        let Some((run, count)) = wheel_event(gestures, steps, held, (vertical, by), smooth, now)
+        else {
+            return false;
+        };
+        let mut swallowed = true;
+        for _ in 0..count {
+            swallowed &= runner.run(run);
+        }
+        swallowed
+    }
+
+    /// A button press or release. Returns whether to swallow it.
+    pub(crate) fn button(
+        &mut self,
+        runner: &impl Runner,
+        held: Modifiers,
+        trigger: Trigger,
+        pressed: bool,
+    ) -> bool {
+        if !pressed {
+            let before = self.pressed.len();
+            self.pressed.retain(|down| *down != trigger);
+            return self.pressed.len() != before;
+        }
+        if held == Modifiers::default() {
+            return false;
+        }
+        let Some(gestures) = refresh(&mut self.last, runner) else {
+            return false;
+        };
+        let ran = gestures
+            .command(held, trigger)
+            .is_some_and(|run| runner.run(run));
+        if ran {
+            self.pressed.push(trigger);
+        }
+        ran
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -841,5 +975,133 @@ mod tests {
         assert_eq!(desktop.calls.take(), ["release", "take"]);
         assert_eq!(grabbed.follow(&desktop, None, Some(control)), Some(false));
         assert_eq!(desktop.calls.take(), ["release"]);
+    }
+
+    struct Bound {
+        gestures: Option<Gestures>,
+        busy: Cell<bool>,
+        ran: RefCell<Vec<Run>>,
+    }
+
+    impl Bound {
+        fn new(entries: &[(&str, &str)]) -> Self {
+            let table = entries
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).into()))
+                .collect();
+            Self {
+                gestures: Some(Gestures::new(&table, Platform::Linux)),
+                busy: Cell::new(false),
+                ran: RefCell::default(),
+            }
+        }
+        fn ran(&self) -> Vec<Run> {
+            self.ran.take()
+        }
+    }
+
+    impl Runner for Bound {
+        fn gestures(&self) -> Lookup {
+            match &self.gestures {
+                _ if self.busy.get() => Lookup::Busy,
+                Some(gestures) => Lookup::Bound(gestures.clone()),
+                None => Lookup::Off,
+            }
+        }
+        fn run(&self, run: &Run) -> bool {
+            self.ran.borrow_mut().push(run.clone());
+            !matches!(run, Run::Command(text) if text == "unknown")
+        }
+    }
+
+    const ALT: Modifiers = keys(false, false, true, false);
+
+    #[test]
+    fn a_bound_wheel_notch_runs_its_command_once_and_is_swallowed() {
+        let bound = Bound::new(&[("Alt+WheelDown", "next"), ("Alt+WheelUp", "previous")]);
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        assert!(bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        assert!(bindings.wheel(&bound, ALT, true, -1.0, false, now));
+        assert_eq!(
+            bound.ran(),
+            [Run::Command("next".into()), Run::Command("previous".into())]
+        );
+    }
+
+    #[test]
+    fn smooth_scrolling_steps_per_distance_and_swallows_the_partial_movement() {
+        let bound = Bound::new(&[("Alt+WheelRight", "workspace-next")]);
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        assert!(bindings.wheel(&bound, ALT, false, 0.5, true, now));
+        assert!(bound.ran().is_empty());
+        assert!(bindings.wheel(&bound, ALT, false, 2.6, true, now));
+        assert_eq!(bound.ran().len(), 3);
+    }
+
+    #[test]
+    fn an_unbound_scroll_or_click_passes_through_to_the_app() {
+        let bound = Bound::new(&[("Alt+WheelDown", "next"), ("Alt+MiddleClick", "unknown")]);
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        assert!(!bindings.wheel(&bound, NONE, true, 1.0, false, now));
+        assert!(!bindings.wheel(&bound, CONTROL_OPTION, true, 1.0, false, now));
+        assert!(!bindings.wheel(&bound, ALT, true, -1.0, false, now));
+        assert!(!bindings.button(&bound, ALT, Trigger::Button4, true));
+        assert!(!bindings.button(&bound, ALT, Trigger::MiddleClick, true));
+        assert!(!bindings.button(&bound, ALT, Trigger::MiddleClick, false));
+        let off = Bound {
+            gestures: None,
+            busy: Cell::new(false),
+            ran: RefCell::default(),
+        };
+        assert!(!bindings.wheel(&off, ALT, true, 1.0, false, now));
+        // A command Nimble doesn't know is never bound, so its click passes.
+        assert!(bound.ran().is_empty());
+    }
+
+    #[test]
+    fn a_bound_button_runs_on_the_press_and_swallows_its_release_even_with_the_key_let_go() {
+        let bound = Bound::new(&[("Alt+Button4", "workspace-previous")]);
+        let mut bindings = Bindings::default();
+        assert!(bindings.button(&bound, ALT, Trigger::Button4, true));
+        assert!(bindings.button(&bound, NONE, Trigger::Button4, false));
+        assert!(!bindings.button(&bound, NONE, Trigger::Button4, false));
+        assert_eq!(bound.ran(), [Run::Command("workspace-previous".into())]);
+    }
+
+    #[test]
+    fn a_busy_manager_keeps_the_last_bindings_until_tiling_turns_off() {
+        let mut bound = Bound::new(&[
+            ("Alt+WheelDown", "next"),
+            ("Alt+MiddleClick", "toggle-float"),
+        ]);
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        bound.busy.set(true);
+        assert!(!bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        bound.busy.set(false);
+        assert!(bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        bound.busy.set(true);
+        assert!(bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        assert!(bindings.button(&bound, ALT, Trigger::MiddleClick, true));
+        assert_eq!(bound.ran().len(), 3);
+        bound.busy.set(false);
+        bound.gestures = None;
+        assert!(!bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        bound.busy.set(true);
+        assert!(!bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        assert!(bound.ran().is_empty());
+    }
+
+    #[test]
+    fn momentum_after_the_fingers_lift_takes_no_step_but_stays_away_from_the_app() {
+        let bound = Bound::new(&[("Alt+WheelDown", "next")]);
+        let mut bindings = Bindings::default();
+        assert!(bindings.momentum(&bound, ALT, true, 3.0));
+        assert!(!bindings.momentum(&bound, ALT, true, -3.0));
+        assert!(!bindings.momentum(&bound, NONE, true, 3.0));
+        assert!(bound.ran().is_empty());
     }
 }

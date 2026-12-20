@@ -1,11 +1,13 @@
 //! Catches a move-key drag on Windows with a low-level mouse hook. The hook
 //! swallows the presses, so the app under the pointer sees no click and
 //! opens no context menu, and hands them to a worker thread that moves the
-//! window, as the hook must answer quickly.
+//! window, as the hook must answer quickly. The same hook runs wheel and
+//! button bindings while a modifier is held.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     sync::{Once, OnceLock, mpsc},
+    time::Instant,
 };
 
 use windows::Win32::{
@@ -22,8 +24,9 @@ use windows::Win32::{
             CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetMessageW, GetSystemMetrics,
             GetWindowThreadProcessId, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, LLMHF_INJECTED, MSG,
             MSLLHOOKSTRUCT, SM_SWAPBUTTON, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL,
-            WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
-            WindowFromPoint,
+            WHEEL_DELTA, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
+            WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+            WM_XBUTTONDOWN, WM_XBUTTONUP, WindowFromPoint,
         },
     },
 };
@@ -31,7 +34,8 @@ use windows::Win32::{
 use super::{
     TilingConfig, WindowHandle,
     drag::Windows,
-    pointer::{self, Button, Coalesced, Events, Gesture, ModifierDrag, Surface},
+    gestures::Trigger,
+    pointer::{self, Bindings, Button, Coalesced, Events, Gesture, Live, ModifierDrag, Surface},
     tree::Rect,
     win32,
     win32_desktop::{Post, hwnd, id_of, move_outer, outer_frame, visible_frame},
@@ -48,6 +52,8 @@ enum Event {
     Motion((i32, i32)),
     Escape,
     Release,
+    /// A binding ran with `Alt` or the Windows key held.
+    Mask,
 }
 
 impl Coalesced for Event {
@@ -60,6 +66,7 @@ static EVENTS: OnceLock<mpsc::Sender<Event>> = OnceLock::new();
 
 thread_local! {
     static PRESSED: Cell<Option<Button>> = const { Cell::new(None) };
+    static BINDINGS: RefCell<Bindings> = RefCell::new(Bindings::default());
 }
 
 fn down(key: VIRTUAL_KEY) -> bool {
@@ -153,11 +160,73 @@ fn button(message: u32) -> Option<(Button, bool)> {
     ))
 }
 
+/// Runs a wheel or button binding; whether the hook swallows the message.
+fn bound(message: u32, data: u32, events: &mpsc::Sender<Event>) -> bool {
+    let high = (data >> 16) as u16;
+    let delta = high as i16;
+    // A precise touchpad or a free-spinning wheel sends part of a notch.
+    let smooth = i32::from(delta) % WHEEL_DELTA as i32 != 0;
+    let notch = f64::from(WHEEL_DELTA);
+    let delta = f64::from(delta);
+    let runner = Live(Platform::Windows);
+    let swallowed = BINDINGS.with_borrow_mut(|bindings| match message {
+        WM_MOUSEWHEEL => bindings.wheel(
+            &runner,
+            held(),
+            true,
+            -delta / notch,
+            smooth,
+            Instant::now(),
+        ),
+        WM_MOUSEHWHEEL => bindings.wheel(
+            &runner,
+            held(),
+            false,
+            delta / notch,
+            smooth,
+            Instant::now(),
+        ),
+        WM_MBUTTONDOWN | WM_MBUTTONUP => bindings.button(
+            &runner,
+            held(),
+            Trigger::MiddleClick,
+            message == WM_MBUTTONDOWN,
+        ),
+        WM_XBUTTONDOWN | WM_XBUTTONUP => {
+            let trigger = match high {
+                1 => Trigger::Button4,
+                2 => Trigger::Button5,
+                _ => return false,
+            };
+            bindings.button(&runner, held(), trigger, message == WM_XBUTTONDOWN)
+        }
+        _ => false,
+    });
+    if swallowed {
+        let keys = held();
+        if keys.alt || keys.command {
+            let _ = events.send(Event::Mask);
+        }
+    }
+    swallowed
+}
+
 /// Whether the hook swallows the message.
-fn handle(message: u32, at: (i32, i32)) -> bool {
+fn handle(message: u32, data: u32, at: (i32, i32)) -> bool {
     let Some(events) = EVENTS.get() else {
         return false;
     };
+    if matches!(
+        message,
+        WM_MOUSEWHEEL
+            | WM_MOUSEHWHEEL
+            | WM_MBUTTONDOWN
+            | WM_MBUTTONUP
+            | WM_XBUTTONDOWN
+            | WM_XBUTTONUP
+    ) {
+        return bound(message, data, events);
+    }
     let pressed = PRESSED.get();
     if message == WM_MOUSEMOVE {
         if pressed.is_some() {
@@ -219,7 +288,9 @@ unsafe extern "system" fn keyboard(action: i32, message: WPARAM, details: LPARAM
 unsafe extern "system" fn callback(action: i32, message: WPARAM, details: LPARAM) -> LRESULT {
     if action == HC_ACTION as i32 {
         let event = unsafe { *(details.0 as *const MSLLHOOKSTRUCT) };
-        if event.flags & LLMHF_INJECTED == 0 && handle(message.0 as u32, (event.pt.x, event.pt.y)) {
+        if event.flags & LLMHF_INJECTED == 0
+            && handle(message.0 as u32, event.mouseData, (event.pt.x, event.pt.y))
+        {
             return LRESULT(1);
         }
     }
@@ -288,6 +359,7 @@ fn follow(mut events: Events<Event>) {
             Event::Escape => drag.escape(&Windows, &Win32, || {
                 config.modifier_drag_keys(Platform::Windows, keys)
             }),
+            Event::Mask => tap_mask_key(),
             Event::Release => {
                 if keys.alt || keys.command {
                     tap_mask_key();

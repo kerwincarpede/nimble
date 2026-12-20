@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { HostContext } from "../app/platform";
@@ -58,6 +58,37 @@ describe("Mouse and trackpad", () => {
   it("explains that Wayland moves windows its own way", () => {
     page({ platform: "linux", wayland: true });
     expect(screen.getByRole("combobox", { name: "Move key" })).toBeDisabled();
-    expect(screen.getByText(/Not available on Wayland yet/)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Move and resize" })).getByText(/Not available on Wayland yet/)).toBeInTheDocument();
+    const wheel = screen.getByRole("region", { name: "Wheel and buttons" });
+    expect(wheel).toHaveTextContent("Bind the wheel to nimble commands in your compositor");
+    expect(wheel).toHaveTextContent("Workspace bar only");
+    expect(wheel).not.toHaveTextContent("Everywhere");
+  });
+
+  it("lists the Mac's wheel bindings and saves the command picked for one", async () => {
+    const user = userEvent.setup();
+    const { saved } = page({ tiling: { gestures: { "Alt+MiddleClick": { run: "open -a Terminal" } } } });
+    const card = screen.getByRole("region", { name: "Wheel and buttons" });
+    const list = within(card).getByRole("list", { name: "Wheel and button bindings" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    expect(list).toHaveTextContent("Runs a command");
+    const down = within(card).getByRole("combobox", { name: "⌃ ⌥ Wheel down runs" });
+    expect(down).toHaveTextContent("Next window");
+    await choose(user, down, "Next Workspace");
+    expect(saved().gestures).toEqual({ "Alt+MiddleClick": { run: "open -a Terminal" }, "Control+Alt+WheelDown": "workspace-next" });
+  });
+
+  it("starts with no wheel bindings on Windows and says how to add one", () => {
+    page({ platform: "windows" });
+    const card = screen.getByRole("region", { name: "Wheel and buttons" });
+    expect(card).toHaveTextContent("None yet");
+    expect(card).toHaveTextContent("Scroll over the Workspace bar");
+  });
+
+  it("lists a default once when the user spells its keys another way", () => {
+    page({ tiling: { gestures: { "Ctrl+Option+WheelDown": "workspace-next" } } });
+    const list = screen.getByRole("list", { name: "Wheel and button bindings" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(list).getByRole("combobox", { name: "⌃ ⌥ Wheel down runs" })).toHaveTextContent("Next Workspace");
   });
 });

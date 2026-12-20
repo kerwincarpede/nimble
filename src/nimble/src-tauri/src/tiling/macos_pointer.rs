@@ -1,11 +1,13 @@
 //! Catches a move-key drag on macOS with an event tap. The tap swallows the
 //! presses, so the app under the pointer sees no click, and hands them to a
 //! worker thread that moves the window through Accessibility, as the tap
-//! must answer quickly.
+//! must answer quickly. The same tap runs wheel and button bindings while a
+//! modifier is held.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     sync::{Once, mpsc},
+    time::Instant,
 };
 
 use core_foundation::base::CFType;
@@ -17,7 +19,8 @@ use core_graphics::event::{
 use super::{
     TilingConfig, WindowHandle,
     drag::Windows,
-    pointer::{self, Button, Coalesced, Events, Gesture, ModifierDrag, Surface},
+    gestures::Trigger,
+    pointer::{self, Bindings, Button, Coalesced, Events, Gesture, Live, ModifierDrag, Surface},
     tree::Rect,
     watch::named_modifiers,
     zones::Modifiers,
@@ -25,6 +28,14 @@ use super::{
 use crate::runtime::action::Platform;
 
 const ESCAPE: i64 = 53;
+
+/// How far smooth scrolling from a trackpad or a free-spinning wheel
+/// travels, in points, for one step.
+const POINTS_PER_STEP: f64 = 60.0;
+
+/// `kCGScrollWheelEventMomentumPhase`: non-zero while a trackpad swipe
+/// coasts on after the fingers lift.
+const MOMENTUM_PHASE: u32 = 123;
 
 enum Event {
     Press(Gesture, (i32, i32), Box<TilingConfig>),
@@ -81,7 +92,51 @@ fn button(event_type: CGEventType) -> Option<Button> {
     }
 }
 
+fn other_button(event: &core_graphics::event::CGEvent) -> Option<Trigger> {
+    match event.get_integer_value_field(EventField::MOUSE_EVENT_BUTTON_NUMBER) {
+        2 => Some(Trigger::MiddleClick),
+        3 => Some(Trigger::Button4),
+        4 => Some(Trigger::Button5),
+        _ => None,
+    }
+}
+
+/// Runs a wheel binding; whether the tap swallows the event.
+fn wheel(bindings: &RefCell<Bindings>, event: &core_graphics::event::CGEvent) -> bool {
+    let held = named_modifiers(event.get_flags().bits());
+    if held == Modifiers::default() {
+        return false;
+    }
+    let smooth = event.get_integer_value_field(EventField::SCROLL_WHEEL_EVENT_IS_CONTINUOUS) != 0;
+    // macOS counts up and left as positive.
+    let (vertical, horizontal) = if smooth {
+        (
+            -event.get_double_value_field(EventField::SCROLL_WHEEL_EVENT_POINT_DELTA_AXIS_1)
+                / POINTS_PER_STEP,
+            -event.get_double_value_field(EventField::SCROLL_WHEEL_EVENT_POINT_DELTA_AXIS_2)
+                / POINTS_PER_STEP,
+        )
+    } else {
+        (
+            -event.get_integer_value_field(EventField::SCROLL_WHEEL_EVENT_DELTA_AXIS_1) as f64,
+            -event.get_integer_value_field(EventField::SCROLL_WHEEL_EVENT_DELTA_AXIS_2) as f64,
+        )
+    };
+    let runner = Live(Platform::Macos);
+    let mut bindings = bindings.borrow_mut();
+    if event.get_integer_value_field(MOMENTUM_PHASE) != 0 {
+        let up_down = bindings.momentum(&runner, held, true, vertical);
+        let sideways = bindings.momentum(&runner, held, false, horizontal);
+        return up_down || sideways;
+    }
+    let now = Instant::now();
+    let up_down = bindings.wheel(&runner, held, true, vertical, smooth, now);
+    let sideways = bindings.wheel(&runner, held, false, horizontal, smooth, now);
+    up_down || sideways
+}
+
 fn tap(sender: &mpsc::Sender<Event>) {
+    let bindings = RefCell::new(Bindings::default());
     loop {
         let pressed = Cell::new(None::<Button>);
         let disabled = Cell::new(false);
@@ -97,6 +152,9 @@ fn tap(sender: &mpsc::Sender<Event>) {
                 CGEventType::RightMouseDragged,
                 CGEventType::RightMouseUp,
                 CGEventType::KeyDown,
+                CGEventType::ScrollWheel,
+                CGEventType::OtherMouseDown,
+                CGEventType::OtherMouseUp,
             ],
             |_, event_type, event| {
                 if matches!(
@@ -110,6 +168,31 @@ fn tap(sender: &mpsc::Sender<Event>) {
                         )
                     };
                     return CallbackResult::Keep;
+                }
+                match event_type {
+                    CGEventType::ScrollWheel => {
+                        return if wheel(&bindings, event) {
+                            CallbackResult::Drop
+                        } else {
+                            CallbackResult::Keep
+                        };
+                    }
+                    CGEventType::OtherMouseDown | CGEventType::OtherMouseUp => {
+                        let swallowed = other_button(event).is_some_and(|trigger| {
+                            bindings.borrow_mut().button(
+                                &Live(Platform::Macos),
+                                named_modifiers(event.get_flags().bits()),
+                                trigger,
+                                matches!(event_type, CGEventType::OtherMouseDown),
+                            )
+                        });
+                        return if swallowed {
+                            CallbackResult::Drop
+                        } else {
+                            CallbackResult::Keep
+                        };
+                    }
+                    _ => {}
                 }
                 let held = named_modifiers(event.get_flags().bits());
                 let at = event.location();

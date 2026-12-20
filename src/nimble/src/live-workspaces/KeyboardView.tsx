@@ -53,7 +53,7 @@ function short(key: BoundKey | SkippedKey): string {
 }
 
 function groupClass(key: BoundKey | SkippedKey): string {
-  return `g-${{ Windows: "windows", Workspaces: "workspaces", Displays: "displays", "Layouts & modes": "layouts", "Service mode": "layouts", Other: "other" }[key.group]}`;
+  return `g-${{ Windows: "windows", Workspaces: "workspaces", Displays: "displays", "Layouts & modes": "layouts", "Service mode": "layouts", Mouse: "other", Other: "other" }[key.group]}`;
 }
 
 export default function KeyboardView({ plan, modifier, platform, layout }: {

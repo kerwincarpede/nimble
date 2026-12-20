@@ -63,6 +63,20 @@ hl.bind("ALT + SHIFT + 1", hl.dsp.exec_cmd("nimble workspace-send-and-follow mai
 hl.bind("ALT + T", hl.dsp.exec_cmd("nimble cycle-layout"))
 ```
 
+Nimble's [wheel and button bindings](/nimble/config-reference/#wheel-and-buttons) don't work on Wayland yet, so bind the wheel in your config the same way. These step through Workspaces with `Alt` and the wheel:
+
+```sh
+# ~/.config/sway/config
+bindsym --whole-window Mod1+button4 exec nimble workspace-previous
+bindsym --whole-window Mod1+button5 exec nimble workspace-next
+```
+
+```lua
+-- ~/.config/hypr/hyprland.lua
+hl.bind("ALT + mouse_up", hl.dsp.exec_cmd("nimble workspace-previous"))
+hl.bind("ALT + mouse_down", hl.dsp.exec_cmd("nimble workspace-next"))
+```
+
 ## Privacy
 
 Nimble talks to your desktop over a socket or message bus on your own computer, for the session you're signed in to. It never uses the network for this.
