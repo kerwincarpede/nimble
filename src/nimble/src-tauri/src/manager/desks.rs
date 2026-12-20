@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::tiling::{
-    DeskView, Move, Observed, Rect, Screen, WindowId, display_of, rules::named_display, screen_for,
+    DeskView, Membership, Move, Observed, Rect, Screen, WindowId, display_of, rules::named_display,
+    screen_for,
 };
 use serde_json::{Value, json};
 
@@ -71,7 +72,7 @@ pub(super) enum ParkedSend {
 #[derive(Default, Clone)]
 pub(super) struct Desks {
     pub config: Config,
-    members: BTreeMap<WindowId, String>,
+    members: Membership,
     active: BTreeMap<String, Vec<String>>,
     previous_screens: Vec<Screen>,
     current: String,
@@ -805,7 +806,7 @@ impl Desks {
         if !removing && let Some(new) = target {
             super::desk_config::rename_live_id(old, new);
         }
-        self.members.retain(|id, name| {
+        self.members.make_mut().retain(|id, name| {
             if name != old {
                 return true;
             }
@@ -889,7 +890,7 @@ impl Desks {
         };
         let moved = current_display(&config)
             .is_some_and(|display| Some(display) != current_display(&self.config));
-        for (id, name) in &self.members {
+        for (id, name) in self.members.iter() {
             let display = |config: &Config| {
                 config
                     .named
@@ -1276,7 +1277,7 @@ impl Desks {
 
     pub fn follow(&mut self, screens: &[Screen], windows: &[Observed]) -> Vec<Move> {
         if screens != self.previous_screens {
-            for (id, name) in &self.members {
+            for (id, name) in self.members.iter() {
                 let Some(desk) = self.config.index(name).map(|i| &self.config.named[i]) else {
                     continue;
                 };
@@ -1435,6 +1436,33 @@ mod tests {
                 ("Review", Some("ext"), false, true, 0),
             ]
         );
+    }
+
+    #[test]
+    fn switching_reuses_membership_until_a_window_moves_or_closes() {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        desks.assign(1, "1");
+        desks.assign(2, "2");
+        desks.select("1", &screens);
+        let before = desks.view(&screens);
+        desks.prune(Some(BTreeSet::from([1, 2])));
+        desks.observe_with_mode(&[], None, &screens, false, &BTreeSet::new());
+        desks.select("2", &screens);
+        let switched = desks.view(&screens);
+        assert_ne!(before.selected, switched.selected);
+        assert!(std::ptr::eq(&before.members[&1], &switched.members[&1]));
+
+        desks.assign(1, "2");
+        let moved = desks.view(&screens);
+        assert_eq!(switched.members[&1], "1");
+        assert_eq!(moved.members[&1], "2");
+        desks.prune(Some(BTreeSet::from([1])));
+        assert_eq!(moved.members[&2], "2");
+        assert!(!desks.view(&screens).members.contains_key(&2));
     }
 
     #[test]

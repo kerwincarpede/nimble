@@ -182,8 +182,55 @@ pub struct Move {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Membership(Arc<BTreeMap<WindowId, String>>);
+
+impl std::ops::Deref for Membership {
+    type Target = BTreeMap<WindowId, String>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl FromIterator<(WindowId, String)> for Membership {
+    fn from_iter<I: IntoIterator<Item = (WindowId, String)>>(iter: I) -> Self {
+        Self(Arc::new(iter.into_iter().collect()))
+    }
+}
+
+impl<const N: usize> From<[(WindowId, String); N]> for Membership {
+    fn from(entries: [(WindowId, String); N]) -> Self {
+        entries.into_iter().collect()
+    }
+}
+
+impl Membership {
+    pub(crate) fn make_mut(&mut self) -> &mut BTreeMap<WindowId, String> {
+        Arc::make_mut(&mut self.0)
+    }
+
+    pub(crate) fn insert(&mut self, id: WindowId, name: String) {
+        if self.get(&id) != Some(&name) {
+            self.make_mut().insert(id, name);
+        }
+    }
+
+    pub(crate) fn remove(&mut self, id: &WindowId) {
+        if self.contains_key(id) {
+            self.make_mut().remove(id);
+        }
+    }
+
+    pub(crate) fn retain(&mut self, keep: impl Fn(&WindowId, &String) -> bool) {
+        if !self.iter().all(|(id, name)| keep(id, name)) {
+            self.make_mut().retain(|id, name| keep(id, name));
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeskView {
-    pub members: BTreeMap<WindowId, String>,
+    pub members: Membership,
     pub displays: BTreeMap<String, String>,
     pub selected: BTreeMap<String, String>,
     pub layouts: BTreeMap<String, tree::Mode>,
@@ -207,7 +254,7 @@ fn rename_values<'a>(names: impl IntoIterator<Item = &'a mut String>, old: &str,
 
 impl DeskView {
     fn rename(&mut self, old: &str, new: &str) {
-        rename_values(self.members.values_mut(), old, new);
+        rename_values(self.members.make_mut().values_mut(), old, new);
         rename_values(self.selected.values_mut(), old, new);
         rename_key(&mut self.displays, old, new);
         rename_key(&mut self.layouts, old, new);
@@ -3116,7 +3163,7 @@ pub struct Tiler {
     desktop: Box<dyn Desktop>,
     active: bool,
     pub(crate) observed: Vec<Observed>,
-    tiled_now: BTreeSet<WindowId>,
+    tiled_now: Vec<WindowId>,
     parked_frames: BTreeMap<WindowId, (Rect, Rect)>,
     settled_until: Option<std::time::Instant>,
     returning: Option<Returning>,
@@ -3153,7 +3200,7 @@ impl Tiler {
             desktop,
             active: false,
             observed: Vec::new(),
-            tiled_now: BTreeSet::new(),
+            tiled_now: Vec::new(),
             parked_frames: BTreeMap::new(),
             settled_until: None,
             returning: None,
@@ -3608,7 +3655,13 @@ impl Tiler {
     }
 
     pub(crate) fn just_tiled(&self, id: WindowId) -> bool {
-        self.tiled_now.contains(&id)
+        self.tiled_now.binary_search(&id).is_ok()
+    }
+
+    fn record_tiles(&mut self, moves: &[Move]) {
+        debug_assert!(moves.is_sorted_by_key(|m| m.id));
+        self.tiled_now.clear();
+        self.tiled_now.extend(moves.iter().map(|m| m.id));
     }
 
     pub(crate) fn tiled(&self) -> usize {
@@ -3686,14 +3739,15 @@ impl Tiler {
         let moves = self.engine.step(screens, &windows, config);
         self.desktop.apply(&moves);
         self.raise_centre();
+        let mut remaining = windows.iter();
         let in_place = moves.iter().all(|movement| {
-            windows
-                .iter()
-                .any(|window| window.id == movement.id && window.frame == movement.frame)
+            let matches =
+                |window: &Observed| window.id == movement.id && window.frame == movement.frame;
+            remaining.any(matches) || windows.iter().any(matches)
         });
         self.settled_until = (in_place && self.desktop.stale().is_empty())
             .then(|| std::time::Instant::now() + SETTLED_SAMPLE);
-        self.tiled_now = moves.iter().map(|m| m.id).collect();
+        self.record_tiles(&moves);
         self.observed = windows;
     }
 
@@ -4892,7 +4946,7 @@ impl Tiler {
                 }
                 let moves = self.engine.step(screens, &windows, config);
                 self.apply_moves(&moves, config);
-                self.tiled_now = moves.iter().map(|m| m.id).collect();
+                self.record_tiles(&moves);
                 self.observed = windows;
                 Ok(self.engine.tiled())
             }
@@ -6402,6 +6456,29 @@ mod tests {
         assert_eq!(frame(&windows, 2), rect(960, 0, 640, 500));
         let key = engine.trees.keys().next().unwrap().clone();
         assert_eq!(engine.main_areas[&key].size, None);
+    }
+
+    #[test]
+    fn a_retile_can_reuse_a_reordered_sample_only_if_every_frame_matches() {
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        state.lock().unwrap().windows.reverse();
+        tiler.engine.invalidate();
+        tiler.retile(&screens, Some(&config)).unwrap();
+        assert!((1..=3).all(|id| tiler.just_tiled(id)));
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().scans, 1);
+        assert!(!(1..=3).any(|id| tiler.just_tiled(id)));
+
+        state.lock().unwrap().windows[0].frame.x += 50;
+        tiler.engine.invalidate();
+        tiler.retile(&screens, Some(&config)).unwrap();
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        assert_eq!(state.lock().unwrap().scans, 3);
     }
 
     #[test]
