@@ -31,6 +31,7 @@ Under `[settings]`:
 | `keyboard` | The keyboard drawn in the Leader Cuts keyboard map: `"laptop"`, `"sixty"`, `"sixty-five"`, `"seventy-five"`, `"tenkeyless"`, `"ninety-six"` or `"full"`, and on a Mac also `"macbook"`, `"magic"` or `"magic-numpad"` | `"magic-numpad"` on a Mac, `"full"` elsewhere |
 | `workspaceDisplays` | The display each Workspace belongs to, by Workspace ID or name: `{ writing = "Studio Display" }`. A display is its ID, its name or `"built-in"`. | None |
 | `knownDisplays` | Display names by ID, which Nimble keeps so it can name a display while it's unplugged. See [Known displays](/nimble/config-files/#known-displays). | Written by Nimble |
+| `displaySets` | Each remembered set of displays, most recently connected first, up to 20: its `id`, its `displays` (ID and name), an optional `name`, the `bench` to run when it connects and `workspaces` (each Workspace's display with this set, by Workspace ID). What each display showed and the Workspace that had focus are not configuration: Nimble keeps them in `display-sets.json` in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things), beside the saved tiling layout. See [Dock at a desk](/nimble/workspaces/#dock-at-a-desk). | Written by Nimble |
 
 ### The leader menu
 

@@ -28,10 +28,10 @@ impl DisplaySettings {
         let settings = store.reread_namespace(SETTINGS).ok().flatten();
         Self {
             known: sorted(names_in(settings.as_ref())),
-            workspace_displays: settings
-                .as_ref()
-                .and_then(|settings| settings.get(crate::manager::DESK_DISPLAYS))
-                .cloned(),
+            workspace_displays: super::display_sets::resolve(
+                settings.as_ref(),
+                super::display_sets::connected_set().as_deref(),
+            ),
         }
     }
 }
@@ -63,7 +63,7 @@ fn usable(text: &str) -> Option<&str> {
         .then_some(text)
 }
 
-fn connected(displays: &Value) -> Vec<(String, String)> {
+pub(crate) fn connected(displays: &Value) -> Vec<(String, String)> {
     displays
         .as_array()
         .into_iter()

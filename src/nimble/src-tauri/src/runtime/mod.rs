@@ -1,6 +1,7 @@
 pub mod action;
 pub mod code_editor;
 pub mod config;
+pub mod display_sets;
 pub mod executor;
 pub mod key_layout;
 pub mod known_displays;
@@ -36,6 +37,8 @@ pub struct RuntimeState {
     inner: Mutex<ConfigStore>,
     watch: Mutex<Option<watch::ConfigWatch>>,
     known_displays: Mutex<known_displays::Noted>,
+    connected_set: Mutex<Vec<String>>,
+    selections: display_sets::Selections,
     retry_pending: AtomicBool,
 }
 
@@ -189,11 +192,15 @@ impl RuntimeState {
         let folder = config::read_location(&app_config, default);
         let _ = std::fs::remove_file(app_data.join(RETIRED_TRUST_FILE));
         let store = ConfigStore::new(folder).with_local(&workspace_data);
+        let selections =
+            display_sets::Selections::open(workspace_data.join(display_sets::SELECTIONS_FILE));
         let state = Self {
             inner: Mutex::new(store.clone()),
             workspace_data,
             watch: Mutex::new(None),
             known_displays: Mutex::new(known_displays::Noted::default()),
+            connected_set: Mutex::new(Vec::new()),
+            selections,
             retry_pending: AtomicBool::new(false),
             app_config,
             app_data,
@@ -264,6 +271,74 @@ impl RuntimeState {
         }
     }
 
+    /// Notes the set the connected displays make, returning it when it
+    /// differs from the last set noted.
+    pub(crate) fn note_display_set(&self, displays: &Value) -> Option<display_sets::Arrival> {
+        let mut live = known_displays::connected(displays);
+        live.sort();
+        let ids: Vec<String> = live.iter().map(|(id, _)| id.clone()).collect();
+        let mut last = self.connected_set.lock().unwrap_or_else(|p| p.into_inner());
+        // A display that only reports a new name is the same set, not one connecting again.
+        if ids.is_empty() || *last == ids {
+            return None;
+        }
+        let store = self.store();
+        if store.check_upgraded().is_err() {
+            return None;
+        }
+        match display_sets::connect(&store, &live) {
+            Ok(mut arrival) => {
+                *last = ids;
+                self.prune_selections();
+                let selection = self.selections.get(&arrival.set.id);
+                arrival.set.shown = selection.shown;
+                arrival.set.focused = selection.focused;
+                Some(arrival)
+            }
+            Err(error) => {
+                eprintln!("Nimble could not save the set of displays: {error}");
+                None
+            }
+        }
+    }
+
+    /// Each Workspace's display with the connected set of displays.
+    pub(crate) fn workspace_displays(&self) -> Option<Value> {
+        let settings = self
+            .store()
+            .reread_namespace(settings::SETTINGS)
+            .ok()
+            .flatten();
+        display_sets::resolve(settings.as_ref(), display_sets::connected_set().as_deref())
+    }
+
+    /// Saves what the displays of the set `id` show and the focused Workspace
+    /// in the local data folder. The disk write runs on its own thread.
+    pub(crate) fn remember_selection(
+        &self,
+        id: &str,
+        shown: &std::collections::BTreeMap<String, String>,
+        focused: &str,
+    ) -> bool {
+        self.selections.remember(id, shown, focused)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn flush_selections(&self) {
+        self.selections.flush();
+    }
+
+    /// Drops what forgotten sets showed.
+    pub(crate) fn prune_selections(&self) {
+        let sets = self.display_sets();
+        let keep: Vec<&str> = sets.iter().map(|set| set.id.as_str()).collect();
+        self.selections.retain(&keep);
+    }
+
+    pub(crate) fn display_sets(&self) -> Vec<display_sets::DisplaySet> {
+        display_sets::list(&self.store())
+    }
+
     pub(crate) fn known_displays(&self) -> Vec<known_displays::KnownDisplay> {
         known_displays::Noted::list(&self.store())
     }
@@ -286,7 +361,11 @@ impl RuntimeState {
             .known_displays
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        noted.forget(&store, id).map_err(|e| e.to_string())
+        let sets = display_sets::forget_display(&store, id).map_err(|e| e.to_string())?;
+        if sets {
+            self.prune_selections();
+        }
+        Ok(noted.forget(&store, id).map_err(|e| e.to_string())? || sets)
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, ConfigStore> {

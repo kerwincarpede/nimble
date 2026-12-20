@@ -26,6 +26,7 @@ import ManagementStrip from "./ManagementStrip";
 import { mouseSummary } from "./mouse";
 import DesktopMap, { type DesktopMapProps } from "./map/DesktopMap";
 import { displayLayout } from "./map/layout";
+import DisplaySetLine from "./DisplaySetLine";
 import { awayDisplays, forgetRule, noteDisplays, type NotConnected } from "./map/remembered";
 import { DISPLAY_BAR_ID, DISPLAYS, focusOn, GUIDE_ID, pageKey, plural, TITLE_ID, type Page } from "./page";
 import { usePageFit } from "./pageFit";
@@ -447,9 +448,12 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const many = status.displays.length + shownAway.length > 1;
     const sub = many && [plural(status.displays.length, "display"), status.displays.length > 1 && mainDisplay && `${mainDisplay.name} is main`, shownAway.length > 0 && `${shownAway.length} not connected`].filter(Boolean).join(" · ");
     const name = display?.name ?? gone?.name;
+    const displaySet = status.displaySet;
     return (
       <div className="wp-page wp-map-page">
         <PageHead key="head" title="Displays" sub={sub} saveStatus={saveStatus} />
+        {displaySet && <DisplaySetLine key={displaySet.id} set={displaySet} benches={snapshot.benches} disabled={saving}
+          onChange={(change) => void manage({ displaySet: { id: displaySet.id, ...change } })} />}
         {map(selected)}
         {guiding && <SetupChecklist steps={steps} canCreate={editable} onOpen={goTo} onCreate={create}
           onHide={() => { setGuideHidden(true); setHideGuide(true); setGuideOpened(false); requestAnimationFrame(() => focusOn(TITLE_ID)); }} />}

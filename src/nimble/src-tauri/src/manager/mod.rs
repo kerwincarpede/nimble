@@ -265,6 +265,7 @@ use crate::tiling::{
     isolation::{Isolation, Topology},
 };
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex};
 
 /// What Nimble needs before it can see and move windows here: GNOME Wayland
@@ -529,6 +530,21 @@ struct TickConfig {
 
 type TickConfigReader = Box<dyn Fn(bool) -> TickConfig + Send + Sync>;
 
+/// What each display of a set showed, by display ID, and the focused Workspace.
+type ShownSaver = Box<dyn Fn(&str, &BTreeMap<String, String>, &str) + Send + Sync>;
+
+/// A set that left: its ID, what each display showed and the focused Workspace.
+type LeftSet = (String, BTreeMap<String, String>, String);
+
+/// Reads the set of displays that just connected, and saves what each display
+/// of a set showed and the focused Workspace, by Workspace ID.
+struct DisplaySetHooks {
+    arrived: Box<dyn Fn() -> Option<crate::runtime::display_sets::Arrival> + Send + Sync>,
+    save: ShownSaver,
+    /// The connected set and what was last saved for it.
+    saved: Mutex<Option<LeftSet>>,
+}
+
 type ChoiceWriter = Box<dyn Fn(bool) + Send + Sync>;
 /// Saves a Workspace edit, as the Workspaces page does, and applies it.
 type WorkspaceEditor = Box<dyn Fn(&Manager, &editor::Edit) -> Result<(), String> + Send + Sync>;
@@ -548,6 +564,7 @@ struct Manager {
     last_good_tiling: Option<TilingReader>,
     known_displays: Option<KnownDisplaysReader>,
     tick_config: Option<TickConfigReader>,
+    display_sets: Option<DisplaySetHooks>,
     tiling_read: std::sync::atomic::AtomicBool,
     run_bench: BenchRunner,
     events: std::sync::OnceLock<std::sync::mpsc::Sender<Event>>,
@@ -653,6 +670,7 @@ impl Manager {
             last_good_tiling: None,
             known_displays: None,
             tick_config: None,
+            display_sets: None,
             tiling_read: Default::default(),
             run_bench: Box::new(
                 |_, _| Err("Bench actions are unavailable in this session.".into()),
@@ -813,6 +831,19 @@ impl Manager {
         + 'static,
     ) -> Self {
         self.known_displays = Some(Box::new(known_displays));
+        self
+    }
+
+    fn with_display_sets(
+        mut self,
+        arrived: impl Fn() -> Option<crate::runtime::display_sets::Arrival> + Send + Sync + 'static,
+        save: impl Fn(&str, &BTreeMap<String, String>, &str) + Send + Sync + 'static,
+    ) -> Self {
+        self.display_sets = Some(DisplaySetHooks {
+            arrived: Box::new(arrived),
+            save: Box::new(save),
+            saved: Mutex::new(None),
+        });
         self
     }
 
@@ -1643,10 +1674,27 @@ impl Manager {
         };
         let before = native_topology();
         let next = observe();
+        let arrival = self
+            .display_sets
+            .as_ref()
+            .and_then(|hooks| (hooks.arrived)());
+        // A set that just connected changes each Workspace's display, so read them again.
+        let config = if arrival.is_some() {
+            (self.read_desks)()
+        } else {
+            config
+        };
         let observed_topology =
             before.filter(|topology| native_topology().as_ref() == Some(topology));
+        let mut left = None;
+        let mut now = None;
         self.update(|state| {
             let before_desk = state.desks.focus().0.to_owned();
+            left = arrival.as_ref().and_then(|arrival| {
+                let set = arrival.left.clone()?;
+                let (shown, focused) = state.desks.shown_ids(state.screens());
+                Some((set, shown, focused))
+            });
             let mut changed = next != state.observation;
             let displays_changed = state.set_observation(next);
             state.observed_topology = observed_topology;
@@ -1680,6 +1728,12 @@ impl Manager {
             if displays_changed {
                 state.desks.reconcile_selection(&screens);
             }
+            if let Some(arrival) = arrival.as_ref().filter(|arrival| arrival.known) {
+                let set = &arrival.set;
+                state.desks.restore_ids(&screens, &set.shown, &set.focused);
+                state.reselect_current = true;
+                changed = true;
+            }
             let after_desk = state.desks.focus().0.to_owned();
             if before_desk != after_desk {
                 if state.tiling() {
@@ -1699,6 +1753,9 @@ impl Manager {
                 Self::check_isolation(state, &mut tiler, &screens);
             }
             changed |= after_refresh(state, &mut tiler);
+            if !state.desks.config.named.is_empty() && !screens.is_empty() {
+                now = Some(state.desks.shown_ids(&screens));
+            }
             changed
                 || before
                     != (
@@ -1708,6 +1765,51 @@ impl Manager {
                         state.pending_exclusion_releases.clone(),
                     )
         });
+        drop(observe);
+        self.after_display_set(arrival, left, now);
+    }
+
+    /// Saves what the set that left showed, and what the connected set shows
+    /// whenever it changes, then runs the Bench of a known set that connected
+    /// while Nimble runs. A set found at startup runs none.
+    fn after_display_set(
+        &self,
+        arrival: Option<crate::runtime::display_sets::Arrival>,
+        left: Option<LeftSet>,
+        now: Option<(BTreeMap<String, String>, String)>,
+    ) {
+        let Some(hooks) = &self.display_sets else {
+            return;
+        };
+        if let Some((set, shown, focused)) = left {
+            (hooks.save)(&set, &shown, &focused);
+        }
+        {
+            let mut saved = hooks.saved.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(arrival) = &arrival {
+                *saved = Some((
+                    arrival.set.id.clone(),
+                    arrival.set.shown.clone(),
+                    arrival.set.focused.clone(),
+                ));
+            }
+            if let (Some((set, shown, focused)), Some((now_shown, now_focused))) =
+                (saved.as_mut(), now)
+                && (*shown != now_shown || *focused != now_focused)
+            {
+                (hooks.save)(set, &now_shown, &now_focused);
+                *shown = now_shown;
+                *focused = now_focused;
+            }
+        }
+        if let Some(arrival) = arrival
+            && arrival.known
+            && arrival.left.is_some()
+            && !arrival.set.bench.is_empty()
+            && let Err(error) = self.bench_command("bench-switch", Some(&arrival.set.bench))
+        {
+            eprintln!("Nimble could not run the Bench for these displays: {error}");
+        }
     }
     fn manage_at_launch(
         &self,
@@ -3683,9 +3785,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         let read_desks = move || {
             use tauri::Manager as _;
             let runtime = config_app.state::<crate::runtime::RuntimeState>();
-            read_workspaces(&runtime, &runtime.store(), || {
-                runtime.setting(DESK_DISPLAYS)
-            })
+            read_workspaces(&runtime, &runtime.store(), || runtime.workspace_displays())
         };
         let tick_app = app.clone();
         let tick_config = move |with_workspaces: bool| {
@@ -3705,14 +3805,35 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         let last_good_app = app.clone();
         let last_good_tiling = move || tiling_settings(&last_good_app, TilingRead::LastGood);
         let observe_app = app.clone();
+        let observed_set: std::sync::Arc<Mutex<Option<crate::runtime::display_sets::Arrival>>> =
+            std::sync::Arc::new(Mutex::new(None));
+        let arrived_set = observed_set.clone();
         let observe = move || {
             use tauri::Manager as _;
             let observation =
                 crate::workspace::manager_observation(&observe_app, support.management);
-            observe_app
-                .state::<crate::runtime::RuntimeState>()
-                .note_displays(&observation.displays);
+            let runtime = observe_app.state::<crate::runtime::RuntimeState>();
+            runtime.note_displays(&observation.displays);
+            if let Some(arrival) = runtime.note_display_set(&observation.displays) {
+                let mut slot = observed_set.lock().unwrap_or_else(|p| p.into_inner());
+                // A set that came and went before a refresh read it still saves for the first one left.
+                let left = slot.take().and_then(|earlier| earlier.left);
+                *slot = Some(crate::runtime::display_sets::Arrival {
+                    left: left.or(arrival.left.clone()),
+                    ..arrival
+                });
+            }
             observation
+        };
+        let arrived = move || arrived_set.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let save_app = app.clone();
+        // Selection changes with every switch, so it goes to the local data
+        // folder on a writer thread, never to settings.toml.
+        let save_shown = move |set: &str, shown: &BTreeMap<String, String>, focused: &str| {
+            use tauri::Manager as _;
+            save_app
+                .state::<crate::runtime::RuntimeState>()
+                .remember_selection(set, shown, focused);
         };
         let bench_app = app.clone();
         let run_bench = move |command: &str, target: Option<&str>| {
@@ -3731,6 +3852,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                 .with_last_good_tiling(last_good_tiling)
                 .with_bench(run_bench)
                 .with_known_displays(known_displays)
+                .with_display_sets(arrived, save_shown)
                 .with_tick_config(tick_config)
                 .with_conflict_check(crate::workspace::window_manager_conflict);
         {
@@ -3793,7 +3915,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                 if let Ok(value) = store.read_namespace("desks")
                     && let Ok(config) = desks::Config::parse(runtime.desks(&store, value).as_ref())
                 {
-                    let displays = runtime.setting(DESK_DISPLAYS);
+                    let displays = runtime.workspace_displays();
                     desk_config::remember_live_ids(&config.named);
                     state.desks.config = config.with_displays(displays.as_ref());
                 }
@@ -7040,6 +7162,178 @@ mod tests {
                 }
             }
         }
+    }
+
+    type Saves = Arc<Mutex<Vec<LeftSet>>>;
+
+    fn set_manager(
+        arrivals: &Arc<Mutex<Option<crate::runtime::display_sets::Arrival>>>,
+        benches: &Arc<Mutex<Vec<String>>>,
+        saves: &Saves,
+    ) -> Manager {
+        let (arrived, ran, saved) = (arrivals.clone(), benches.clone(), saves.clone());
+        Manager::with_config(
+            || Observation {
+                displays: two_displays(),
+                ..observation()
+            },
+            || {
+                desks::Config::parse(Some(&json!({"named": [
+                    {"name": "Code", "id": "code", "display": "ext"},
+                    {"name": "Notes", "id": "notes", "display": "int"},
+                    {"name": "Mail", "id": "mail", "display": "ext"},
+                ]})))
+                .map(|config| {
+                    config
+                        .with_displays(Some(&json!({"code": "ext", "notes": "int", "mail": "ext"})))
+                })
+            },
+            Box::new(TestDesktop),
+        )
+        .with_bench(move |command, target| {
+            ran.lock()
+                .unwrap()
+                .push(format!("{command} {}", target.unwrap_or_default()));
+            Ok(())
+        })
+        .with_display_sets(
+            move || arrived.lock().unwrap().take(),
+            move |set, shown, focused| {
+                saved
+                    .lock()
+                    .unwrap()
+                    .push((set.into(), shown.clone(), focused.into()));
+            },
+        )
+    }
+
+    fn shown_by_name(manager: &Manager) -> (BTreeMap<String, String>, String) {
+        let state = manager.state.lock().unwrap();
+        let screens = state.screens().to_vec();
+        (
+            state.desks.shown_on(&screens),
+            state.desks.focus().0.to_owned(),
+        )
+    }
+
+    #[test]
+    fn a_known_set_of_displays_shows_what_it_last_showed_then_runs_its_bench() {
+        use crate::runtime::display_sets::{Arrival, DisplaySet};
+        let arrivals = Arc::new(Mutex::new(None));
+        let benches: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let saves: Saves = Arc::new(Mutex::new(Vec::new()));
+        let manager = set_manager(&arrivals, &benches, &saves);
+        let office = DisplaySet {
+            id: "ext+int".into(),
+            bench: "Desk".into(),
+            shown: BTreeMap::from([("ext".into(), "mail".into())]),
+            focused: "notes".into(),
+            ..DisplaySet::default()
+        };
+
+        // At startup a known set restores what it showed, by Workspace ID, but runs no Bench.
+        *arrivals.lock().unwrap() = Some(Arrival {
+            set: office.clone(),
+            known: true,
+            left: None,
+        });
+        manager.refresh();
+        let (on, focused) = shown_by_name(&manager);
+        assert_eq!(on.get("ext").map(String::as_str), Some("Mail"));
+        assert_eq!(on.get("int").map(String::as_str), Some("Notes"));
+        assert_eq!(focused, "Notes");
+        assert!(benches.lock().unwrap().is_empty());
+
+        // A set that connects while Nimble runs saves the one that left, then runs its Bench.
+        saves.lock().unwrap().clear();
+        *arrivals.lock().unwrap() = Some(Arrival {
+            set: DisplaySet {
+                shown: BTreeMap::from([("ext".into(), "code".into())]),
+                focused: "code".into(),
+                ..office.clone()
+            },
+            known: true,
+            left: Some("int".into()),
+        });
+        manager.refresh();
+        assert_eq!(shown_by_name(&manager).1, "Code");
+        assert_eq!(*benches.lock().unwrap(), ["bench-switch Desk"]);
+        let saved = saves.lock().unwrap().clone();
+        assert_eq!(saved[0].0, "int");
+        assert_eq!(saved[0].1.get("ext").map(String::as_str), Some("mail"));
+        assert_eq!(saved[0].2, "notes");
+
+        // A new set restores nothing and runs no Bench.
+        *arrivals.lock().unwrap() = Some(Arrival {
+            set: DisplaySet {
+                id: "int".into(),
+                bench: "Desk".into(),
+                ..DisplaySet::default()
+            },
+            known: false,
+            left: Some("ext+int".into()),
+        });
+        manager.refresh();
+        assert_eq!(benches.lock().unwrap().len(), 1);
+        assert_eq!(shown_by_name(&manager).1, "Code");
+    }
+
+    #[test]
+    fn a_set_that_stays_connected_saves_each_new_selection_for_a_restart() {
+        use crate::runtime::display_sets::{Arrival, DisplaySet};
+        let arrivals = Arc::new(Mutex::new(None));
+        let benches = Arc::new(Mutex::new(Vec::new()));
+        let saves: Saves = Arc::new(Mutex::new(Vec::new()));
+        let manager = set_manager(&arrivals, &benches, &saves);
+        let office = DisplaySet {
+            id: "ext+int".into(),
+            shown: BTreeMap::from([("ext".into(), "code".into())]),
+            focused: "code".into(),
+            ..DisplaySet::default()
+        };
+        *arrivals.lock().unwrap() = Some(Arrival {
+            set: office.clone(),
+            known: true,
+            left: None,
+        });
+        manager.refresh();
+
+        // The user shows Mail while the set stays connected.
+        manager.update(|state| {
+            let screens = state.screens().to_vec();
+            let shown = BTreeMap::from([("ext".to_owned(), "Mail".to_owned())]);
+            state.desks.restore_selection(&screens, &shown, "Mail");
+            true
+        });
+        manager.refresh();
+        let count = saves.lock().unwrap().len();
+        manager.refresh();
+        assert_eq!(
+            saves.lock().unwrap().len(),
+            count,
+            "an unchanged selection is not saved again"
+        );
+        let (set, shown, focused) = saves.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(set, "ext+int");
+        assert_eq!(shown.get("ext").map(String::as_str), Some("mail"));
+        assert_eq!(focused, "mail");
+
+        // After a restart the set restores the selection saved while it stayed connected.
+        let restarted = set_manager(&arrivals, &benches, &Arc::new(Mutex::new(Vec::new())));
+        *arrivals.lock().unwrap() = Some(Arrival {
+            set: DisplaySet {
+                shown,
+                focused,
+                ..office
+            },
+            known: true,
+            left: None,
+        });
+        restarted.refresh();
+        let (on, focused) = shown_by_name(&restarted);
+        assert_eq!(on.get("ext").map(String::as_str), Some("Mail"));
+        assert_eq!(focused, "Mail");
+        assert!(benches.lock().unwrap().is_empty());
     }
 
     fn isolated_displays() -> Value {
@@ -10344,6 +10638,154 @@ mod tests {
             run("workspace-move-to-display up"),
             Err("There is no display above.".into())
         );
+    }
+
+    #[test]
+    fn a_switch_saved_for_the_connected_set_leaves_a_display_edit_valid() {
+        use crate::runtime::display_sets;
+        let _serial = display_sets::TEST_SERIAL
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let setup = EditorSetup::new(ISOLATED_TILING, two_windows());
+        let set = setup
+            .runtime
+            .note_display_set(&isolated_displays())
+            .unwrap()
+            .set
+            .id;
+        let store = setup.runtime.store();
+        let page = store.current_revision().unwrap();
+
+        // The user switches Workspaces, and the manager saves the new selection.
+        let shown = BTreeMap::from([("ext".to_owned(), "chat".to_owned())]);
+        assert!(setup.runtime.remember_selection(&set, &shown, "chat"));
+        setup.runtime.flush_selections();
+
+        assert_eq!(store.current_revision().unwrap(), page);
+        editor::commit(
+            Some(&setup.manager),
+            &setup.runtime,
+            &store.folder().display().to_string(),
+            &page,
+            &editor::Edit::Display {
+                name: "Code".into(),
+                display: "int".into(),
+            },
+        )
+        .expect("the page's revision still holds after a switch");
+        let saved = std::fs::read_to_string(
+            setup
+                .runtime
+                .workspace_data()
+                .join(display_sets::SELECTIONS_FILE),
+        )
+        .unwrap();
+        assert!(saved.contains("\"chat\""));
+        let arrival = {
+            let runtime = crate::runtime::RuntimeState::open_in(
+                store.folder().into(),
+                setup.runtime.data_folder().into(),
+                setup.runtime.workspace_data().into(),
+                store.folder(),
+            );
+            display_sets::reset_connected();
+            runtime.note_display_set(&isolated_displays()).unwrap()
+        };
+        assert!(arrival.known);
+        assert_eq!(arrival.set.shown, shown, "a restart reads it back");
+        assert_eq!(arrival.set.focused, "chat");
+        display_sets::reset_connected();
+    }
+
+    #[test]
+    fn a_workspace_edit_keeps_the_display_the_connected_set_remembers() {
+        use crate::runtime::display_sets;
+        let _serial = display_sets::TEST_SERIAL
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let setup = EditorSetup::new(ISOLATED_TILING, two_windows());
+        let connected = setup.runtime.note_display_set(&isolated_displays());
+        assert!(connected.is_some_and(|arrival| !arrival.known));
+        setup
+            .runtime
+            .store()
+            .modify_namespace(crate::runtime::settings::SETTINGS, |current| {
+                let settings = current.get_or_insert_with(|| json!({}));
+                display_sets::remember_workspace(settings, "code", "int");
+            })
+            .unwrap();
+        let display_of = |name: &str| {
+            let state = setup.manager.state.lock().unwrap();
+            let screens = state.screens().to_vec();
+            let summary = state.desks.summary(&screens);
+            summary
+                .into_iter()
+                .find(|row| row.0 == name)
+                .and_then(|row| row.1)
+        };
+
+        setup
+            .edit(editor::Edit::Color {
+                name: "Chat".into(),
+                color: Some("#112233".into()),
+            })
+            .unwrap();
+
+        assert_eq!(display_of("Code").as_deref(), Some("int"));
+        assert_eq!(display_of("Chat").as_deref(), Some("ext"));
+        assert!(
+            setup
+                .runtime
+                .note_display_set(&json!([
+                    {"id": "ext", "name": "HISENSE 55"},
+                    {"id": "int", "name": "Retina"},
+                ]))
+                .is_none(),
+            "a display that only reports a new name is the same set"
+        );
+        display_sets::reset_connected();
+    }
+
+    #[test]
+    fn a_workspace_moved_by_key_is_saved_for_the_connected_set() {
+        use crate::runtime::display_sets;
+        let _serial = display_sets::TEST_SERIAL
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let mut setup = EditorSetup::new(ISOLATED_TILING, two_windows());
+        let set = setup
+            .runtime
+            .note_display_set(&isolated_displays())
+            .unwrap()
+            .set
+            .id;
+        let runtime = setup.runtime.clone();
+        setup.manager.edit_workspace = Some(Box::new(move |manager, edit| {
+            let store = runtime.store();
+            let folder = store.folder().display().to_string();
+            let revision = store.current_revision().unwrap();
+            drop(store);
+            editor::commit(Some(manager), &runtime, &folder, &revision, edit).map(|_| ())
+        }));
+        let mut config = crate::tiling::TilingConfig::default();
+        setup.manager.tile(&mut config, || Ok(Default::default()));
+
+        setup
+            .manager
+            .desk_command(DeskVerb::MoveToDisplay, Some("right"), false)
+            .unwrap();
+
+        let saved = display_sets::list(&setup.runtime.store())
+            .into_iter()
+            .find(|remembered| remembered.id == set)
+            .unwrap();
+        // Saved in the same form as Preferred display, which names the
+        // built-in display rather than its ID.
+        assert_eq!(
+            saved.workspaces.get("code").map(String::as_str),
+            Some("built-in")
+        );
+        display_sets::reset_connected();
     }
 
     #[test]
