@@ -136,7 +136,6 @@ impl<G: Glider> Glides<G> {
 
     /// Sends every gliding window straight to its tile, and waits for them to
     /// land for at most this long.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(super) fn land(&self, within: Duration) {
         if self.gliding().is_empty() {
             return;
