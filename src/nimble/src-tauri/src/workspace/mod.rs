@@ -1214,8 +1214,6 @@ const CUT_START: Duration = Duration::from_secs(20);
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 const FOREGROUND_CHECKS: usize = 5;
 
-/// The windows an app has before a cut opens it.
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 /// The names of the saved Benches, in the order the user keeps them.
 pub(crate) fn bench_names(app: &AppHandle) -> Result<Vec<String>, String> {
     let store = app.state::<RuntimeState>().store();
@@ -1227,6 +1225,8 @@ pub(crate) fn bench_names(app: &AppHandle) -> Result<Vec<String>, String> {
         .collect())
 }
 
+/// The windows an app has before a cut opens it.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn cut_windows(app: &AppHandle, target: &AppId) -> Vec<usize> {
     let Ok(desktop) = layout::Desktop::open(app) else {
         return Vec::new();
