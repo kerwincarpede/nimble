@@ -177,52 +177,17 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
         Subscription(&manager.subscribers)
     });
     manager.refresh();
-    let action = match req.command.as_str() {
-        "restore" | "bring-all-back" => Some(manager.recover(req.command == "bring-all-back")),
-        "bench-switch" | "bench-back" | "bench-reapply" => {
-            Some(manager.bench_command(&req.command, req.target.as_deref()))
-        }
-        _ => desk.map(|verb| {
-            crate::bar::release_keyboard();
-            let result = manager.desk_command(verb, req.target.as_deref(), req.no_wrap);
-            manager.refresh_after_command();
-            result
-        }),
-    };
-    let mut state = manager.state.lock().unwrap();
-    if let Some(action) = crate::tiling::actions::Action::parse(&req.command) {
-        drop(state);
-        let (response, rx) = std::sync::mpsc::channel();
-        let result = manager
-            .events
-            .get()
-            .ok_or("Nimble is still starting. Try again in a moment.")
-            .and_then(|tx| {
-                tx.send(super::Event::Command(action, response))
-                    .map_err(|_| "Nimble is quitting.")?;
-                rx.recv().map_err(|_| "Nimble is quitting.")
-            });
-        let result = match result {
-            Ok(result) => {
-                manager.log_outcome(Source::Cli, action.into(), &result);
-                result
-            }
-            Err(error) => {
-                manager.log_command(Source::Cli, action.into(), Code::Unavailable);
-                Err(error.to_string())
-            }
-        };
+    if let Some(result) = execute(
+        manager,
+        Source::Cli,
+        &req.command,
+        req.target.as_deref(),
+        req.no_wrap,
+    ) {
         let reply = manager.state.lock().unwrap().snapshot();
         return write_outcome(&mut stream, reply, result);
     }
-    if let Some(result) = action {
-        let reply = state.snapshot();
-        drop(state);
-        if let Some(verb) = Verb::from_cli(&req.command) {
-            manager.log_outcome(Source::Cli, verb, &result);
-        }
-        return write_outcome(&mut stream, reply, result);
-    }
+    let mut state = manager.state.lock().unwrap();
     match req.command.as_str() {
         "status" | "snapshot" | "subscribe" => {}
         "quit" => {
@@ -235,26 +200,6 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
             write_json(&mut stream, &json!({"version":1,"quitting":true}))?;
             quit();
             return Ok(());
-        }
-        "enable" | "disable" | "pause" | "resume" => {
-            drop(state);
-            let result = match req.command.as_str() {
-                "enable" => manager.management(true),
-                "disable" => manager.management(false),
-                "pause" => {
-                    manager.pause(true);
-                    Ok(())
-                }
-                _ => {
-                    manager.pause(false);
-                    Ok(())
-                }
-            };
-            if let Some(verb) = Verb::from_cli(&req.command) {
-                manager.log_outcome(Source::Cli, verb, &result);
-            }
-            let reply = manager.state.lock().unwrap().snapshot();
-            return write_outcome(&mut stream, reply, result);
         }
         _ => {
             drop(state);
@@ -275,6 +220,71 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
             .wait_timeout_while(current, Duration::from_secs(30), |s| s.revision == revision)
             .unwrap()
             .0;
+    }
+}
+
+/// Runs a command for the CLI or the menu bar icon, and logs it. Returns
+/// `None` for a command that only reads the state, or one the host does not
+/// run, such as `quit`.
+pub(super) fn execute(
+    manager: &Manager,
+    source: Source,
+    command: &str,
+    target: Option<&str>,
+    no_wrap: bool,
+) -> Option<Result<(), String>> {
+    let desk = crate::tiling::actions::DeskVerb::parse(command);
+    let done = match command {
+        "restore" | "bring-all-back" => manager.recover(command == "bring-all-back"),
+        "bench-switch" | "bench-back" | "bench-reapply" => manager.bench_command(command, target),
+        "enable" => manager.management(true),
+        "disable" => manager.management(false),
+        "pause" | "resume" => {
+            manager.pause(command == "pause");
+            Ok(())
+        }
+        _ => {
+            if let Some(verb) = desk {
+                crate::bar::release_keyboard();
+                let result = manager.desk_command(verb, target, no_wrap);
+                manager.refresh_after_command();
+                result
+            } else {
+                let action = crate::tiling::actions::Action::parse(command)?;
+                return Some(send_action(manager, source, action));
+            }
+        }
+    };
+    if let Some(verb) = Verb::from_cli(command) {
+        manager.log_outcome(source, verb, &done);
+    }
+    Some(done)
+}
+
+fn send_action(
+    manager: &Manager,
+    source: Source,
+    action: crate::tiling::actions::Action,
+) -> Result<(), String> {
+    let (response, rx) = std::sync::mpsc::channel();
+    let result = manager
+        .events
+        .get()
+        .ok_or("Nimble is still starting. Try again in a moment.")
+        .and_then(|tx| {
+            tx.send(super::Event::Command(action, response))
+                .map_err(|_| "Nimble is quitting.")?;
+            rx.recv().map_err(|_| "Nimble is quitting.")
+        });
+    match result {
+        Ok(result) => {
+            manager.log_outcome(source, action.into(), &result);
+            result
+        }
+        Err(error) => {
+            manager.log_command(source, action.into(), Code::Unavailable);
+            Err(error.to_string())
+        }
     }
 }
 

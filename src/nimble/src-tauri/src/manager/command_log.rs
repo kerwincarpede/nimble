@@ -17,6 +17,7 @@ pub(super) enum Source {
     Cli,
     Keyboard,
     Manager,
+    Menu,
 }
 
 #[derive(Clone, Copy, Serialize)]

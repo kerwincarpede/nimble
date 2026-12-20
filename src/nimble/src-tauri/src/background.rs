@@ -1,12 +1,14 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
-use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Runtime, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 
 mod login_preference;
+mod tray_menu;
+
+pub use tray_menu::TrayCommand;
 
 #[cfg(target_os = "macos")]
 mod app_menu;
@@ -41,13 +43,6 @@ pub struct BackgroundStatus {
     pub tray: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrayCommand {
-    Open,
-    Recover,
-    Quit,
-}
-
 pub const MENU_BAR_ICON: &[u8] = include_bytes!("../icons/tray-icon.png");
 
 fn with_tray_icon<R: Runtime>(app: &AppHandle<R>, tray: TrayIconBuilder<R>) -> TrayIconBuilder<R> {
@@ -63,12 +58,7 @@ fn with_tray_icon<R: Runtime>(app: &AppHandle<R>, tray: TrayIconBuilder<R>) -> T
 }
 
 pub fn tray_command(id: &str) -> Option<TrayCommand> {
-    match id {
-        "open" => Some(TrayCommand::Open),
-        "bring-all-back" => Some(TrayCommand::Recover),
-        "quit" => Some(TrayCommand::Quit),
-        _ => None,
-    }
+    TrayCommand::from_id(id)
 }
 
 pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
@@ -142,7 +132,7 @@ pub fn on_second_launch<R: Runtime>(app: &AppHandle<R>, args: &[String]) {
     }
 }
 
-pub fn start<R: Runtime>(app: &AppHandle<R>) {
+pub fn start(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     crate::main_window::watch_app_hiding(app);
     #[cfg(not(target_os = "macos"))]
@@ -153,49 +143,52 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
         }
     }
     let created = (|| -> tauri::Result<()> {
-        let menu = Menu::with_items(
-            app,
-            &[
-                &MenuItem::with_id(app, "open", "Open Nimble", true, None::<&str>)?,
-                &MenuItem::with_id(
-                    app,
-                    "bring-all-back",
-                    "Bring all windows back",
-                    crate::tiling::system_support().management,
-                    None::<&str>,
-                )?,
-                &MenuItem::with_id(app, "quit", "Quit Nimble", true, None::<&str>)?,
-            ],
-        )?;
-        let mut tray = TrayIconBuilder::with_id("nimble")
+        let menu = tray_menu::build(app, &tray_menu::Model::unavailable())?;
+        let mut tray = TrayIconBuilder::with_id(tray_menu::TRAY_ID)
             .tooltip("Nimble")
             .menu(&menu)
-            .on_menu_event(|app, event| match tray_command(event.id.as_ref()) {
-                Some(TrayCommand::Open) => reopen(app),
-                Some(TrayCommand::Recover) => {
-                    let app = app.clone();
-                    std::thread::spawn(move || {
-                        use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-                        if let Err(error) = crate::manager::recover() {
-                            app.dialog()
-                                .message(error)
-                                .title("Bring all windows back")
-                                .kind(MessageDialogKind::Error)
-                                .show(|_| {});
-                        }
-                    });
+            .on_menu_event(|app, event| {
+                if let Some(command) = tray_command(event.id.as_ref()) {
+                    run_tray_command(app, command);
                 }
-                Some(TrayCommand::Quit) => quit(app),
-                None => {}
             });
         tray = with_tray_icon(app, tray);
         tray.build(app)?;
         Ok(())
     })()
     .is_ok();
+    if created {
+        tray_menu::follow(app);
+    }
     app.state::<BackgroundState>()
         .tray
         .store(created, Ordering::Relaxed);
+}
+
+fn run_tray_command(app: &AppHandle, command: TrayCommand) {
+    match command {
+        TrayCommand::Open => reopen(app),
+        TrayCommand::Quit => quit(app),
+        command => {
+            let app = app.clone();
+            // Commands wait for the manager, which may need this thread.
+            std::thread::spawn(move || {
+                use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                let result = match command.cli() {
+                    Some((name, target)) => crate::manager::run_from_menu(name, target),
+                    None => crate::manager::recover(),
+                };
+                tray_menu::update(&app);
+                if let Err(error) = result {
+                    app.dialog()
+                        .message(error)
+                        .title(command.title())
+                        .kind(MessageDialogKind::Error)
+                        .show(|_| {});
+                }
+            });
+        }
+    }
 }
 
 pub async fn status<R: Runtime>(app: &AppHandle<R>) -> BackgroundStatus {
@@ -397,6 +390,11 @@ mod tests {
     fn tray_items_map_to_commands() {
         assert_eq!(tray_command("open"), Some(TrayCommand::Open));
         assert_eq!(tray_command("bring-all-back"), Some(TrayCommand::Recover));
+        assert_eq!(tray_command("pause"), Some(TrayCommand::Pause));
+        assert_eq!(
+            tray_command("workspace:Writing"),
+            Some(TrayCommand::Workspace("Writing".into()))
+        );
         assert_eq!(tray_command("quit"), Some(TrayCommand::Quit));
         assert_eq!(tray_command("other"), None);
     }
