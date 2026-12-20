@@ -9,6 +9,7 @@ import type { InstalledApp, PendingExclusionRelease, RuleChange } from "../works
 import { useInstalledApps } from "../workspace/apps";
 import AddRuleDialog, { type RuleWorkspace } from "./AddRuleDialog";
 import BuiltInExclusions from "./BuiltInExclusions";
+import ReturnReopenedApps from "./ReturnReopenedApps";
 import ManualId from "./ManualId";
 import { plural } from "./page";
 import { PageHead } from "./PageParts";
@@ -230,7 +231,7 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
   onRetry: () => void;
   onCode: () => void;
 }) {
-  const { rules, error, saving, save, switchBuiltIn, reload } = state;
+  const { rules, error, saving, save, switchBuiltIn, switchReturnReopened, reload } = state;
   const apps = useInstalledApps();
   const [filter, setFilter] = useState<RuleFilter>("all");
   const [text, setText] = useState("");
@@ -278,6 +279,9 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
   };
   const switchExclusion = async (id: string, on: boolean, label: string) => {
     if (await switchBuiltIn(id, on)) setAnnouncement(`${label}: ${on ? "excluded by default" : "no longer excluded by default"}.`);
+  };
+  const switchReopened = async (on: boolean) => {
+    if (await switchReturnReopened(on)) setAnnouncement(on ? "Reopened apps return to their Workspace." : "Reopened apps open on the Workspace you are on.");
   };
   const describe = (rule: RuleChange, name = rule.label ?? "The app") => {
     if (rule.rule === "useWorkspaceLayout") return `Removed the rule for ${name}. It uses the Workspace layout.`;
@@ -388,6 +392,7 @@ export default function AppRulesPanel({ state, platform, workspaces, fromWindow,
             {MATCHES[platform]} Rules for other computers’ apps in the same file are kept and shown when you use Nimble there.
             {others > 0 && ` ${plural(others, "rule")} here ${others === 1 ? "is" : "are"} for another computer.`}
           </p>
+          <ReturnReopenedApps on={rules.returnReopenedApps} disabled={!!rules.problem || saving} onSwitch={(on) => void switchReopened(on)} />
           <BuiltInExclusions groups={rules.builtInExclusions} disabled={!!rules.problem}
             onSwitch={(id, on, label) => void switchExclusion(id, on, label)} />
         </>

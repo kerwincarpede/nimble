@@ -426,6 +426,7 @@ mod tests {
             "float",
             "exclude",
             "builtInExclusions",
+            "returnReopenedApps",
             "shortcuts",
             "hooks",
             "desks",

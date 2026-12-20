@@ -101,6 +101,11 @@ pub enum WorkspaceRequest {
         id: String,
         on: bool,
     },
+    SaveReturnReopenedApps {
+        folder: String,
+        based_on: String,
+        on: bool,
+    },
     LastApp,
     Activate {
         profile_id: String,
@@ -151,6 +156,7 @@ struct AppRulesSnapshot {
     float: Vec<crate::tiling::AppRule>,
     exclude: Vec<crate::tiling::AppRule>,
     built_in_exclusions: Vec<crate::tiling::built_in::BuiltInGroup>,
+    return_reopened_apps: bool,
     pending_releases: Vec<crate::tiling::PendingExclusionRelease>,
     problems: Vec<String>,
 }
@@ -201,6 +207,7 @@ fn app_rules(
         problem,
         problems,
         built_in_exclusions: tiling.built_in_exclusions.listed_for(Platform::current()),
+        return_reopened_apps: tiling.return_reopened_apps,
         float: tiling.app_rules(crate::tiling::Manage::Float),
         exclude: tiling.app_rules(crate::tiling::Manage::Exclude),
         pending_releases: pending,
@@ -354,6 +361,29 @@ pub async fn workspace_request(app: AppHandle, request: WorkspaceRequest) -> Res
                     |store| {
                         save_rules(store, &based_on, |raw| {
                             crate::tiling::built_in::switch(raw, &id, on)
+                        })?;
+                        app_rules(store, crate::manager::pending_exclusion_releases())
+                    },
+                )
+            })
+            .await?;
+            announce_change(&app, &rules.revision);
+            crate::manager::rules_changed();
+            Ok(json!(rules))
+        }
+        WorkspaceRequest::SaveReturnReopenedApps {
+            folder,
+            based_on,
+            on,
+        } => {
+            let handle = app.clone();
+            let rules = blocking(move || {
+                in_current_folder(
+                    || handle.state::<RuntimeState>().store(),
+                    &folder,
+                    |store| {
+                        save_rules(store, &based_on, |raw| {
+                            crate::tiling::rule_edit::switch_return_reopened_apps(raw, on)
                         })?;
                         app_rules(store, crate::manager::pending_exclusion_releases())
                     },

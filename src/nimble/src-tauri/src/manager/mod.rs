@@ -2,6 +2,7 @@ mod command_log;
 pub(crate) mod desk_config;
 mod desks;
 pub(crate) mod editor;
+mod reopen;
 mod zone_edit;
 
 pub use crate::tiling::rules::{PendingExclusionRelease, ReleaseState};
@@ -3552,6 +3553,9 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
             state.workspace_edit_pending = runtime.store().has_workspace_edit();
             state.tiling_unread = true;
             state.isolation = Isolation::open(Ok(path));
+            state
+                .desks
+                .open_reopen_memory(runtime.workspace_data().join("reopen-memory.json"));
         }
         {
             use tauri::Manager as _;

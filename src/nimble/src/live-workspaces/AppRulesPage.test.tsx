@@ -74,7 +74,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
   platform?: Platform;
   loadError?: string;
 } = {}) {
-  let rules: AppRulesSnapshot = { folder: "/test/nimble", revision: "r1", problem, float, exclude, builtInExclusions: EXCLUSIONS, pendingReleases: pending, problems };
+  let rules: AppRulesSnapshot = { folder: "/test/nimble", revision: "r1", problem, float, exclude, builtInExclusions: EXCLUSIONS, returnReopenedApps: true, pendingReleases: pending, problems };
   let fail: string | null = null;
   const status: ManagementStatus = managing
     ? { ownership: "manager", enabled: true, paused: false, permission: true, workspaceMode: "isolated", displays: [builtin], workspaces: [], pendingExclusionReleases: pending }
@@ -85,6 +85,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
   };
   const changes: RuleChange[] = [];
   const switches: { id: string; on: boolean }[] = [];
+  const reopened: boolean[] = [];
   const edits: WorkspaceEdit[] = [];
   const manages: Management[] = [];
   const calls = mockCommands({
@@ -125,12 +126,19 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
           rules = { ...rules, builtInExclusions: switched(rules.builtInExclusions, request.id, request.on), revision: `${rules.revision}+` };
           snapshot = { ...snapshot, revision: rules.revision };
           return rules;
+        case "saveReturnReopenedApps":
+          if (fail) throw fail;
+          expect(request.basedOn).toBe(snapshot.revision);
+          reopened.push(request.on);
+          rules = { ...rules, returnReopenedApps: request.on, revision: `${rules.revision}+` };
+          snapshot = { ...snapshot, revision: rules.revision };
+          return rules;
         default: return [];
       }
     },
   });
   return {
-    calls, changes, switches, edits, manages,
+    calls, changes, switches, reopened, edits, manages,
     fail: (error: string | null) => { fail = error; },
     external: (next: Partial<AppRulesSnapshot>) => {
       rules = { ...rules, ...next, revision: "outside" };
@@ -706,6 +714,28 @@ describe("App rules", () => {
     await user.click(fixed);
     expect(await screen.findByRole("alert")).toHaveTextContent("The file changed outside Nimble.");
     expect(fixed).toBeChecked();
+  });
+
+  it("switches Return reopened apps to their Workspace off and on again", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    const reopen = await screen.findByRole("switch", { name: "Return reopened apps to their Workspace" });
+    expect(reopen).toBeChecked();
+    expect(reopen).toHaveAccessibleDescription(/opens its window on the Workspace its last window closed on/);
+    await user.click(reopen);
+    await waitFor(() => expect(reopen).not.toBeChecked());
+    expect(screen.getByText("Reopened apps open on the Workspace you are on.")).toBeInTheDocument();
+    await user.click(reopen);
+    await waitFor(() => expect(reopen).toBeChecked());
+    expect(fake.reopened).toEqual([false, true]);
+  });
+
+  it("locks Return reopened apps to their Workspace while the configuration is broken", async () => {
+    const user = userEvent.setup();
+    backend({ problem: "The file is broken." });
+    await openRules(user);
+    expect(await screen.findByRole("switch", { name: "Return reopened apps to their Workspace" })).toBeDisabled();
   });
 
   it("locks the built-in exclusions while the configuration is broken", async () => {

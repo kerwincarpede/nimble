@@ -374,8 +374,38 @@ const PLACEMENT_KEYS: [&str; 6] = [
     "minHeight",
 ];
 
+/// Switches **Return reopened apps to their Workspace**: `returnReopenedApps`
+/// under `[tiling]`, left out while it is on, as it is by default.
+pub fn switch_return_reopened_apps(namespace: Option<Value>, on: bool) -> Result<Value, String> {
+    let mut namespace = namespace.unwrap_or_else(|| serde_json::json!({}));
+    let fields = namespace
+        .as_object_mut()
+        .ok_or("The tiling settings are not a table.")?;
+    if on {
+        fields.remove("returnReopenedApps");
+    } else {
+        fields.insert("returnReopenedApps".into(), Value::Bool(false));
+    }
+    super::rules::TilingConfig::from_namespace(Some(&namespace)).map_err(|error| {
+        format!("{error} Fix the configuration in your editor, then change the switch.")
+    })?;
+    Ok(namespace)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn return_reopened_apps_is_saved_only_while_it_is_off() {
+        let off = super::switch_return_reopened_apps(Some(serde_json::json!({"inner": 4})), false)
+            .unwrap();
+        assert_eq!(
+            off,
+            serde_json::json!({"inner": 4, "returnReopenedApps": false})
+        );
+        let on = super::switch_return_reopened_apps(Some(off), true).unwrap();
+        assert_eq!(on, serde_json::json!({"inner": 4}));
+    }
+
     use super::*;
     use crate::runtime::action::Platform;
 

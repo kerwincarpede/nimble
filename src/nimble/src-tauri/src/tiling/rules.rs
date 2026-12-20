@@ -818,6 +818,9 @@ pub struct TilingConfig {
     pub float: Vec<AppRule>,
     pub exclude: Vec<AppRule>,
     pub rules: Vec<WindowRule>,
+    /// Whether an app opened again opens its window on the Workspace its
+    /// closed window was on.
+    pub return_reopened_apps: bool,
     pub built_in_exclusions: BuiltInExclusions,
     pub shortcuts: ShortcutConfig,
     pub hooks: HookConfig,
@@ -844,6 +847,7 @@ impl Default for TilingConfig {
             float: Vec::new(),
             exclude: Vec::new(),
             rules: Vec::new(),
+            return_reopened_apps: true,
             built_in_exclusions: BuiltInExclusions::default(),
             shortcuts: ShortcutConfig::default(),
             hooks: HookConfig::default(),
