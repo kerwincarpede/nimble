@@ -50,6 +50,8 @@ When you change something in the app, Nimble writes it to the file that defines 
 
 Nimble used to keep separate `tiling.toml`, `leaders.toml` and `benches.toml` files beside `settings.toml`. It now adds them to `settings.toml`'s `include` list when it starts, so nothing moves, and keeps a copy of the earlier `settings.toml` in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things). A `workspaces.toml` from an older setup still holds Bench recipes. Keep only one of `benches.toml` and `workspaces.toml` in the folder.
 
+Older `[[tiling.float]]` and `[[tiling.exclude]]` app rules keep working. When you change one on the **App rules** page, Nimble moves it to [`[[tiling.rules]]`](/nimble/config-reference/#app-rules).
+
 ## Edit or back up your setup
 
 Nimble watches `settings.toml` and every file it includes, and reloads them when they change.

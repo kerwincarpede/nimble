@@ -4,7 +4,7 @@ import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { AppPicker, AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
-import { workspace, type AppRule, type InstalledApp, type RuleChange } from "../workspace/api";
+import { workspace, type AppRule, type InstalledApp, type OpenWindow, type RuleChange, type WindowKind } from "../workspace/api";
 import { installedApps } from "../workspace/apps";
 import { appIdText } from "../workspace/profile";
 import ManualId from "./ManualId";
@@ -33,6 +33,42 @@ const MANUAL_LABEL: Record<Platform, string> = {
   linux: "Can’t find it? Enter its desktop entry ID or window class",
 };
 
+const KINDS: { value: WindowKind | ""; label: string }[] = [
+  { value: "", label: "Any kind" },
+  { value: "normal", label: "Normal" },
+  { value: "dialog", label: "Dialog" },
+  { value: "fixed-size", label: "Fixed size" },
+];
+
+/** A browser regex that previews a Rust `titleRegex`, turning leading
+ *  inline flags such as `(?i)` into its flags, or null when the browser
+ *  can't read it. Nimble checks the pattern itself when the rule is saved. */
+function previewPattern(text: string): RegExp | null {
+  const inline = /^\(\?([ims]+)\)/.exec(text);
+  try {
+    return inline ? new RegExp(text.slice(inline[0].length), `u${inline[1]}`) : new RegExp(text, "u");
+  } catch {
+    return null;
+  }
+}
+
+/** The open windows of the picked app whose titles match what's typed, or
+ *  why the pattern can't be checked. */
+function matchingWindows(windows: OpenWindow[], apps: AppRule[], title: string, pattern: boolean): OpenWindow[] | string {
+  const keys = new Set(apps.map((app) => JSON.stringify(app)));
+  const text = title.trim();
+  let test: (title: string) => boolean = () => true;
+  if (text && pattern) {
+    const regex = previewPattern(text);
+    if (!regex) return "Nimble checks this pattern when you add the rule, so the open windows it matches can’t be listed here.";
+    test = (title) => regex.test(title);
+  } else if (text) {
+    const lower = text.toLowerCase();
+    test = (title) => title.toLowerCase().includes(lower);
+  }
+  return windows.filter((window) => keys.has(JSON.stringify(ruleForApp(window.app))) && test(window.title));
+}
+
 interface Picked {
   label: string;
   ids: AppRule[];
@@ -57,6 +93,21 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
   const [picked, setPicked] = useState<Picked | null>(null);
   const [choice, setChoice] = useState<RuleKind | null>(null);
   const [manual, setManual] = useState(false);
+  const [title, setTitle] = useState("");
+  const [pattern, setPattern] = useState(false);
+  const [kind, setKind] = useState<WindowKind | "">("");
+  const [open, setOpen] = useState<OpenWindow[]>([]);
+  const pickedApps = picked !== null;
+  useEffect(() => {
+    if (!pickedApps) return;
+    let current = true;
+    workspace({ kind: "openWindows" })
+      .then((found) => { if (current) setOpen(found?.windows ?? []); })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [pickedApps]);
   useEffect(() => {
     let current = true;
     workspace({ kind: "lastApp" }).then((app) => current && setLast(app)).catch(() => {});
@@ -124,8 +175,18 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
   }
 
   const add = () => {
-    if (choice) onSave({ label: picked.label, apps: picked.ids, rule: PLACEMENT[choice] });
+    if (!choice) return;
+    const text = title.trim();
+    onSave({
+      label: picked.label, apps: picked.ids, rule: PLACEMENT[choice],
+      ...(text ? pattern ? { titleRegex: text } : { title: text } : {}),
+      ...(kind ? { kind } : {}),
+    });
   };
+  const matches = matchingWindows(open, picked.ids, title, pattern);
+  // The open windows come front first, so the first of the app's is the one used last.
+  const lastWindow = (matchingWindows(open, picked.ids, "", false) as OpenWindow[]).find((window) => window.title.trim() !== "");
+  const narrowed = title.trim() !== "" || kind !== "";
   return (
     <Dialog title={`Rule for ${picked.label}`} eyebrow="Add rule" onClose={() => { if (!saving) onClose(); }} scrimCloses={!saving} className="ar-dialog"
       footer={<>
@@ -136,6 +197,36 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
       </>}>
       <div className="dlg-body ar-add">
         <p className="ws-muted mono">{picked.ids.map(ruleIdText).join(" · ")}</p>
+        <fieldset className="ar-match">
+          <legend>Which of its windows?</legend>
+          <label htmlFor={`${ids}-title`}>Window title</label>
+          <input id={`${ids}-title`} type="text" className="input" value={title} placeholder="Any title" spellCheck={false}
+            onChange={(event) => setTitle(event.target.value)} />
+          {lastWindow && title.trim() === "" && (
+            <button type="button" className="ws-link ar-fill" onClick={() => {
+              setTitle(lastWindow.title);
+              setPattern(false);
+            }}>Use the title of the {picked.label} window you used last: “{lastWindow.title}”</button>
+          )}
+          <label className="ar-check">
+            <input type="checkbox" checked={pattern} onChange={(event) => setPattern(event.target.checked)} />
+            Match as pattern
+          </label>
+          <label htmlFor={`${ids}-kind`}>Window kind</label>
+          <select id={`${ids}-kind`} className="input" value={kind} onChange={(event) => setKind(event.target.value as WindowKind | "")}>
+            {KINDS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          {narrowed && (typeof matches === "string"
+            ? <p className="ws-muted" role="status">{matches}</p>
+            : (
+              <section aria-label="Open windows it matches">
+                <p className="ws-muted" role="status">
+                  {matches.length === 0 ? "No open window matches yet." : `Matches ${matches.length} open ${matches.length === 1 ? "window" : "windows"}${kind ? ", whatever their kind" : ""}.`}
+                </p>
+                {matches.length > 0 && <ul className="ar-windows">{matches.map((window) => <li key={window.id}>{window.title || "Untitled"}</li>)}</ul>}
+              </section>
+            ))}
+        </fieldset>
         <fieldset className="ar-cards">
           <legend>What should Nimble do with {picked.label}?</legend>
           {(["float", "exclude"] as const).map((option) => (

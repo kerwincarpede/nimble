@@ -1897,6 +1897,7 @@ impl Manager {
             &state.tiling_config,
             &state.desks.config.overlay,
         ));
+        tiler.set_dialog_rules(&state.tiling_config);
         for (id, desk) in tiler.take_reassigned() {
             state.desks.assign(id, &desk);
         }
@@ -2522,6 +2523,7 @@ impl Manager {
             }
             let config = state.tiling_config.clone();
             tiler.set_overlay(&state.desks.config.overlay);
+            tiler.set_dialog_rules(&config);
             if sweep && !restrict_sweep && rules_read {
                 tiler.collect_stranded(&screens, &config)?;
             }
@@ -2821,6 +2823,7 @@ impl Manager {
         }
         let overlay = overlay_in_force(&state.tiling_config, &state.desks.config.overlay);
         tiler.set_overlay(overlay);
+        tiler.set_dialog_rules(&state.tiling_config);
         tiler.set_desks(state.desks.view(&screens));
         let config = effective_ref(config, overlay, &screens, known);
         let command = Command::Tick {
@@ -2948,6 +2951,7 @@ impl Manager {
         let view = state.desks.view(&displays);
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_overlay(&overlay);
+        tiler.set_dialog_rules(config);
         tiler.set_desks(view);
         let known = self.known_displays_at(&state);
         let config = effective_ref(config, &overlay, &displays, &known);

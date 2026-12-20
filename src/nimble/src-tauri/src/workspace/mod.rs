@@ -195,8 +195,8 @@ fn app_rules(
         problem,
         problems: tiling.rule_problems(),
         built_in_exclusions: tiling.built_in_exclusions.listed_for(Platform::current()),
-        float: tiling.float,
-        exclude: tiling.exclude,
+        float: tiling.app_rules(crate::tiling::Manage::Float),
+        exclude: tiling.app_rules(crate::tiling::Manage::Exclude),
         pending_releases: pending,
     })
 }

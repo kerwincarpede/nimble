@@ -2529,6 +2529,7 @@ dependencies = [
  "png",
  "proptest",
  "raw-window-handle",
+ "regex",
  "reqwest",
  "rustls",
  "schemars 1.2.3",

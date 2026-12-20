@@ -114,6 +114,11 @@
 .ar-choices legend, .ar-cards legend, .ar-ids h4 { margin: 0 0 6px; padding: 0; font-weight: 600; color: var(--ink-2); font-size: 1em; }
 .ar-cards { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .ar-cards legend { grid-column: 1 / -1; }
+.ar-match { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.ar-match legend { margin: 0 0 6px; padding: 0; font-weight: 600; color: var(--ink-2); font-size: 1em; }
+.ar-match .ar-check { display: flex; gap: 8px; align-items: center; }
+.ar-match .ar-fill { justify-self: start; text-align: left; }
+.ar-windows { margin: 0; padding-left: 1.2em; max-height: 8em; overflow: auto; }
 .ar-choice, .ar-card { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); cursor: pointer; }
 .ar-choice > span, .ar-card > span { display: grid; gap: 2px; }
 .ar-choice small, .ar-card small { color: var(--ink-3); }
