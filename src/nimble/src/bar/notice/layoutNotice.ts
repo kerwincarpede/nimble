@@ -1,4 +1,5 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
+import { LAYOUTS_PER_ROW } from "../../live-workspaces/scrolling";
 import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../api";
 import type { NotchOutline } from "../notchPath";
 
@@ -9,8 +10,13 @@ const CLOSE_MS = 140;
 const CAMERA_CLEARANCE = 16;
 const HANG_FLARE = 9;
 const CORNER = { drop: 13, all: 18 } as const;
-const BODY_HEIGHT = { drop: 36, all: 62 } as const;
+const BODY_HEIGHT = { drop: 36, all: 112 } as const;
 const ROW_HEIGHT = 32;
+
+/** Where the marker sits over the layout at `index` in the notice that shows every layout. */
+export function markerAt(index: number): string {
+  return `translate(${(index % LAYOUTS_PER_ROW) * 100}%, ${Math.floor(index / LAYOUTS_PER_ROW) * 100}%)`;
+}
 
 export function noticeTiming(speed: number): { open: number; close: number } {
   return { open: Math.round(OPEN_MS * speed), close: Math.round(CLOSE_MS * speed) };
@@ -28,6 +34,8 @@ const OVERLAPS: readonly WorkspaceLayout[] = ["accordion", "scrolling"];
 
 const MINI_WINDOWS: Record<WorkspaceLayout, readonly [Box, Box, Box]> = {
   tiles: [[0, 0, 15, 21], [17, 0, 15, 9.5], [17, 11.5, 15, 9.5]],
+  split: [[0, 0, 15, 21], [17, 0, 15, 9.5], [17, 11.5, 6.5, 9.5]],
+  "main-and-stack": [[0, 0, 19, 21], [21, 0, 11, 9.5], [21, 11.5, 11, 9.5]],
   accordion: [[10, 0, 22, 21], [5, 0, 22, 21], [0, 0, 22, 21]],
   scrolling: [[5, 0, 22, 21], [28.5, 0, 22, 21], [0, 0, 22, 21]],
   zones: [[2, 2, 5.6, 17], [13.2, 2, 5.6, 17], [24.4, 2, 5.6, 17]],

@@ -272,13 +272,16 @@ fn scrolling_focus(criterion: &mut Criterion) {
 }
 
 /// Moves focus right and back in a layout where the fast path either works
-/// from stored targets (Zones) or must read every window after the move
-/// (Accordion), so each pair of steps ends where it started.
+/// from stored targets (Zones, Split, Main and stack) or must read every
+/// window after the move (Accordion), so each pair of steps ends where it
+/// started.
 fn layout_focus(criterion: &mut Criterion) {
     let screens = [screen()];
     for (name, layout) in [
         ("zones-focus-move", Mode::Zones),
         ("accordion-focus-move", Mode::Accordion),
+        ("split-focus-move", Mode::Split),
+        ("main-and-stack-focus-move", Mode::MainAndStack),
     ] {
         let config = TilingConfig {
             layout,

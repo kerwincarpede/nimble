@@ -165,6 +165,7 @@ pub struct DisplayRule {
     pub layout: Option<Mode>,
     pub zone_layout: Option<String>,
     pub scrolling: DisplayScrolling,
+    pub main_and_stack: super::main_stack::DisplayMainAndStack,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -815,6 +816,7 @@ pub struct TilingConfig {
     pub gestures: std::collections::BTreeMap<String, ShortcutValue>,
     pub accordion_padding: i32,
     pub scrolling: ScrollingConfig,
+    pub main_and_stack: super::main_stack::MainAndStackConfig,
     pub animation: AnimationConfig,
     pub displays: Vec<DisplayRule>,
     pub float: Vec<AppRule>,
@@ -846,6 +848,7 @@ impl Default for TilingConfig {
             gestures: std::collections::BTreeMap::new(),
             accordion_padding: 30,
             scrolling: ScrollingConfig::default(),
+            main_and_stack: super::main_stack::MainAndStackConfig::default(),
             animation: AnimationConfig::default(),
             displays: Vec::new(),
             float: Vec::new(),
@@ -1294,6 +1297,23 @@ impl TilingConfig {
             .map(|step| order[(at + step) % order.len()])
             .find(|mode| self.cycle_layouts.contains(mode))
             .unwrap_or(current)
+    }
+
+    /// The Main and stack settings for a display, with its own side and size.
+    pub fn main_and_stack_for(
+        &self,
+        id: &str,
+        name: &str,
+    ) -> super::main_stack::MainAndStackConfig {
+        let mut settings = self.main_and_stack.clone();
+        if let Some(rule) = self.rule(id, name) {
+            settings.side = rule.main_and_stack.side.unwrap_or(settings.side);
+            settings.size = rule.main_and_stack.size.unwrap_or(settings.size);
+        }
+        settings.size = settings
+            .size
+            .clamp(super::main_stack::LEAST_SIZE, super::main_stack::MOST_SIZE);
+        settings
     }
 
     pub fn peek_for(&self, id: &str, name: &str) -> Peek {

@@ -100,7 +100,10 @@ Run these after `nimble`, as in `nimble focus left`, or give them a key. **In Ke
 | `previous`, `next` | **Previous window**, **Next window** | Focus the window before or after, in layout order. |
 | `resize grow`, `resize shrink` | **Grow**, **Shrink** | Make the window 50 points bigger or smaller (pixels on Windows and Linux). Repeats while you hold the key. |
 | `balance` | **Even out sizes** | Make the tiles equal again. |
-| `flatten` | **Flatten the layout** | Put every window back in one row. |
+| `flatten` | **Flatten the layout** | Put every window back in one row. In Split or Main and stack, rebuild the automatic arrangement. |
+| `rotate-split` | **Rotate split** | Turn the focused window's split between side by side and top and bottom, in Split and in Tiles groups. |
+| `make-main` | **Make main** | In Main and stack, swap the focused window with the first main window, or a main window with the top of the stack. |
+| `more-in-main`, `fewer-in-main` | **More in main**, **Fewer in main** | In Main and stack, put one more or one fewer window in the main area. |
 | `toggle-layout` | **Tiles or Accordion** | Switch the focused group between Tiles and Accordion. Leaves Scrolling and Zones alone. |
 | `cycle-layout` | **Cycle Workspace layout** | Move the Workspace to the next layout in [`cycleLayouts`](/nimble/config-reference/#layouts-and-spacing). |
 | `choose-layout` | **Choose Workspace layout** | Open the layouts on the Workspace bar. |
@@ -123,7 +126,7 @@ Run these after `nimble`, as in `nimble focus left`, or give them a key. **In Ke
 | --- | --- | --- |
 | `focus-display next`, `previous`, `left` or `right` | **Focus next display** and so on | Move focus to another display. |
 | `send-to-display next`, `previous`, `left` or `right` | **Send to next display and follow** and so on | Send the window to another display and follow it. On a display with no Workspace, the window floats until you send it back. |
-| `layout tiles`, `accordion`, `scrolling`, `zones` or `float` | **Tiles** and so on | Use that layout on the Workspace. |
+| `layout tiles`, `split`, `main-and-stack`, `accordion`, `scrolling`, `zones` or `float` | **Tiles** and so on | Use that layout on the Workspace. |
 | `column take-in`, `column take-out` | **Take into column**, **Take out of column** | In Scrolling, pull the next window into the column or push one out. |
 | `column cycle-width` | **Cycle widths** | Step the main window through half, two-thirds and the width in your settings. |
 | `column maximise`, `column centre` | **Maximise column**, **Centre column** | Fill the display with the column, or bring it back to the middle. |

@@ -95,6 +95,11 @@ impl Orientation {
 pub enum Mode {
     #[default]
     Tiles,
+    /// Each new window halves the focused tile.
+    Split,
+    /// Large main windows beside a stack of the rest.
+    #[serde(rename = "main-and-stack")]
+    MainAndStack,
     Accordion,
     Scrolling,
     Zones,
@@ -106,8 +111,10 @@ impl Mode {
     /// The layouts a new setup cycles through.
     pub const CYCLE: [Self; 4] = [Self::Tiles, Self::Accordion, Self::Scrolling, Self::Zones];
     /// Every layout, in cycle order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Tiles,
+        Self::Split,
+        Self::MainAndStack,
         Self::Accordion,
         Self::Scrolling,
         Self::Zones,
@@ -743,7 +750,7 @@ fn each_child_area(
     mut visit: impl FnMut(&Child, Rect),
 ) {
     match container.mode {
-        Mode::Tiles | Mode::Zones | Mode::Float => {
+        Mode::Tiles | Mode::Split | Mode::MainAndStack | Mode::Zones | Mode::Float => {
             let (length, gap) = match orientation {
                 Orientation::Horizontal => (area.width, inner.horizontal),
                 Orientation::Vertical => (area.height, inner.vertical),

@@ -103,6 +103,16 @@ pub const CASES: &[(&str, Case)] = &[
     ("Workspace layouts", workspace_layouts),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
+        "three windows land in their Split tiles",
+        split_three_windows,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
+        "four windows land in the main area and the stack",
+        main_and_stack_four_windows,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
         "the pointer follows a window focused by a key",
         pointer_follows_focus,
     ),
@@ -1150,6 +1160,167 @@ fn workspace_layouts() -> Result<(), String> {
         }))
     })
     .map_err(|error| frames_note(&system, error, Some(tiles)))
+}
+
+/// How far a tile may sit from where the layout puts it: the Workspaces'
+/// 8-pixel gaps, display scaling and Windows' invisible borders.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const LAYOUT_SLACK: i32 = 40;
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn near(value: i32, wanted: i32) -> bool {
+    value.abs_diff(wanted) <= LAYOUT_SLACK as u32
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn frames_of(system: &System, count: usize) -> Result<Vec<Frame>, String> {
+    (1..=count).map(|number| require(system, number)).collect()
+}
+
+/// The windows' frames once they have settled, read in window order.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn settled_layout(
+    system: &System,
+    count: usize,
+    what: &str,
+    fits: impl Fn(&[Frame]) -> bool,
+) -> Result<Vec<Frame>, String> {
+    settled(what, || {
+        let frames = frames_of(system, count)?;
+        Ok(fits(&frames).then_some(frames))
+    })
+    .map_err(|error| format!("{error} Windows now: {:?}.", frames_of(system, count)))
+}
+
+/// Split as a spiral: one window down the left half, the other two one
+/// above the other in the right half. Windows may open in any order, so any
+/// window may take any tile.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn split_spiral(frames: &[Frame], area: Frame) -> bool {
+    let mut frames = frames.to_vec();
+    frames.sort_by_key(|frame| (frame.x, frame.y));
+    let [left, top, bottom] = frames[..] else {
+        return false;
+    };
+    let middle = area.x + area.width / 2;
+    near(left.x, area.x)
+        && near(left.width, area.width / 2)
+        && near(left.height, area.height)
+        && [top, bottom].iter().all(|frame| {
+            near(frame.x, middle)
+                && near(frame.width, area.width / 2)
+                && near(frame.height, area.height / 2)
+        })
+        && near(top.y, area.y)
+        && near(bottom.y, area.y + area.height / 2)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn split_three_windows() -> Result<(), String> {
+    let system = System::open()?;
+    #[cfg(target_os = "linux")]
+    wait_until("windows from earlier cases close", || {
+        Ok(system.window_count() == 0)
+    })?;
+    let mut nimble = Nimble::start_managed()?;
+    let area = nimble.work_area()?;
+    let _windows = nimble.open_windows(&system, 3)?;
+    nimble.keeps_tiling(3)?;
+    nimble.cli(&["layout", "split"])?;
+    settled_layout(
+        &system,
+        3,
+        "Split halves the windows into a spiral",
+        |frames| split_spiral(frames, area),
+    )?;
+    nimble.keeps_tiling(3)
+}
+
+/// Main and stack with one main window at 60%: the main window fills the
+/// main area on the side Auto picks for the display, and the other windows
+/// stay inside the stack beside it, as tiles or as an Accordion.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn main_and_stack_layout(frames: &[Frame], area: Frame) -> bool {
+    let Some(main) = frames
+        .iter()
+        .copied()
+        .max_by_key(|frame| frame.width * frame.height)
+    else {
+        return false;
+    };
+    let stack: Vec<Frame> = frames.iter().copied().filter(|f| *f != main).collect();
+    if stack.len() + 1 != frames.len() {
+        return false;
+    }
+    let inside = |frame: &Frame, region: Frame| {
+        frame.x + LAYOUT_SLACK >= region.x
+            && frame.y + LAYOUT_SLACK >= region.y
+            && frame.x + frame.width <= region.x + region.width + LAYOUT_SLACK
+            && frame.y + frame.height <= region.y + region.height + LAYOUT_SLACK
+    };
+    if area.width >= area.height * 2 {
+        let side = area.width / 5;
+        return near(main.x, area.x + side)
+            && near(main.width, area.width * 3 / 5)
+            && near(main.height, area.height)
+            && stack.iter().all(|frame| {
+                frame.x + frame.width <= main.x + LAYOUT_SLACK
+                    || frame.x + LAYOUT_SLACK >= main.x + main.width
+            });
+    }
+    let (main_area, stack_area) = if area.width >= area.height {
+        let length = area.width * 3 / 5;
+        (
+            Frame {
+                width: length,
+                ..area
+            },
+            Frame {
+                x: area.x + length,
+                width: area.width - length,
+                ..area
+            },
+        )
+    } else {
+        let length = area.height * 3 / 5;
+        (
+            Frame {
+                height: length,
+                ..area
+            },
+            Frame {
+                y: area.y + length,
+                height: area.height - length,
+                ..area
+            },
+        )
+    };
+    near(main.x, main_area.x)
+        && near(main.y, main_area.y)
+        && near(main.width, main_area.width)
+        && near(main.height, main_area.height)
+        && stack.iter().all(|frame| inside(frame, stack_area))
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn main_and_stack_four_windows() -> Result<(), String> {
+    let system = System::open()?;
+    #[cfg(target_os = "linux")]
+    wait_until("windows from earlier cases close", || {
+        Ok(system.window_count() == 0)
+    })?;
+    let mut nimble = Nimble::start_managed()?;
+    let area = nimble.work_area()?;
+    let _windows = nimble.open_windows(&system, 4)?;
+    nimble.keeps_tiling(4)?;
+    nimble.cli(&["layout", "main-and-stack"])?;
+    settled_layout(
+        &system,
+        4,
+        "one window takes the main area and three stack beside it",
+        |frames| main_and_stack_layout(frames, area),
+    )?;
+    nimble.keeps_tiling(4)
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

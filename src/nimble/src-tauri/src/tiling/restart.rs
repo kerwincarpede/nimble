@@ -40,6 +40,8 @@ pub(crate) struct Snapshot {
     workspace_modes: BTreeMap<String, Mode>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     scrolling_amounts: BTreeMap<String, Peek>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    main_areas: BTreeMap<String, super::main_stack::MainArea>,
     pub(crate) selected: BTreeMap<String, String>,
     pub(crate) current: String,
 }
@@ -173,6 +175,7 @@ impl Tiler {
             zone_assignments: engine.zone_assignments.clone(),
             workspace_modes: engine.workspace_modes.clone(),
             scrolling_amounts: engine.strips.peeks.clone(),
+            main_areas: engine.main_areas.clone(),
             selected: desks.selected,
             current: current.into(),
         };
@@ -297,6 +300,7 @@ impl Snapshot {
             }
         }
         engine.config = Some(config.clone());
+        engine.main_areas = self.main_areas.clone();
         engine.workspace_modes = self
             .workspace_modes
             .into_iter()

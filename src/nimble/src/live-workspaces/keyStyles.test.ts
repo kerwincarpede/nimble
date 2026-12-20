@@ -85,7 +85,7 @@ describe("key styles", () => {
     for (const style of TILING_STYLES) {
       const service = Object.fromEntries(styleKeys(pick(style), context("macos")).filter((key) => key.group === "Service mode").map((key) => [key.chord, key.command]));
       expect(service).toMatchObject({
-        T: "layout tiles", A: "layout accordion", S: "layout scrolling", Z: "layout zones", R: "balance", F: "flatten",
+        T: "layout tiles", D: "layout split", M: "layout main-and-stack", A: "layout accordion", S: "layout scrolling", Z: "layout zones", R: "balance", F: "flatten",
         Backspace: "close-others", P: "pause", Minus: "resize shrink --stay", Equal: "resize grow --stay",
         [style === "nimble" ? "I" : "K"]: "join up",
       });
@@ -176,7 +176,7 @@ describe("key styles", () => {
       "workspace-back": "Switches windows of one app", "focus-display next": "Opens your Main menu", service: "Your keyboard has no key for this",
     });
     const inside = plan.skipped.filter((key) => key.group === "Service mode");
-    expect(inside).toHaveLength(14);
+    expect(inside).toHaveLength(16);
     expect(new Set(inside.map(({ reason }) => reason))).toEqual(new Set(["Service mode has no key"]));
   });
 

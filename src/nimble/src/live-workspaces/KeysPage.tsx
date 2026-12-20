@@ -160,7 +160,7 @@ function PlanTable({ title, plan, platform }: { title: string; plan: Planned[]; 
 
 const RECORD_FOR_MS = 14_000;
 const OWN_SHOWN = 8;
-const LAYOUT_NAMES: Record<WorkspaceLayout, string> = { tiles: "Tiles", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones", float: "Float" };
+const LAYOUT_NAMES: Record<WorkspaceLayout, string> = { tiles: "Tiles", split: "Split", "main-and-stack": "Main and stack", accordion: "Accordion", scrolling: "Scrolling", zones: "Zones", float: "Float" };
 
 export default function KeysPage({ snapshot, disabled, save, saveStatus }: SetupProps) {
   const host = useHost();

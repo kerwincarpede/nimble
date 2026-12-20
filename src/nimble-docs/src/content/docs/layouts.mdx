@@ -18,12 +18,35 @@ import Walkthrough from '../../components/Walkthrough.astro';
 | Layout | What it does | Good for |
 | --- | --- | --- |
 | **Tiles** | Shows every window side by side in one row, or one column on a portrait display. | Two to four windows |
+| **[Split](#split)** | Opens each new window in half of the one you're using. | Windows that arrange themselves |
+| **[Main and stack](#main-and-stack)** | Shows large main windows beside a stack of the rest. | One main window among many |
 | **Accordion** | Puts one window in front, with the edges of the others showing. | Small screens |
 | **[Scrolling](#scroll-through-windows)** | Keeps one window in the centre, with its neighbours showing at each side. | Focusing on one window among many |
 | **[Zones](/nimble/zones/)** | Fills numbered areas that you draw. | Wide monitors |
 | **[Float](#leave-a-display-or-workspace-alone)** | Leaves every window where you put it. | A display or Workspace you arrange yourself |
 
-Press `⌥ /` (`Alt+/` on Windows and Linux) for the next layout, or `⌥ T` with the Vim or Scrolling [key style](/nimble/workspace-shortcuts/#the-keys-in-each-style). To go straight to one, press `⌥ ⇧ ;` and then `T`, `A`, `S` or `Z`. You can also click the current Workspace on the bar and pick one; the Workspace keeps it until you choose another or **Use default layout**. To pick from the keyboard, see [Use the bar from the keyboard](/nimble/workspace-bar/#use-the-bar-from-the-keyboard).
+Press `⌥ /` (`Alt+/` on Windows and Linux) for the next layout, or `⌥ T` with the Vim or Scrolling [key style](/nimble/workspace-shortcuts/#the-keys-in-each-style). To go straight to one, press `⌥ ⇧ ;` and then `T`, `D` (Split), `M` (Main and stack), `A`, `S` or `Z`. You can also click the current Workspace on the bar and pick one; the Workspace keeps it until you choose another or **Use default layout**. To pick from the keyboard, see [Use the bar from the keyboard](/nimble/workspace-bar/#use-the-bar-from-the-keyboard).
+
+## Split
+
+In **Split**, a new window opens after the focused one and takes half of its tile, side by side on a wide tile and top and bottom on a tall one. When you switch to Split, the windows are arranged as a spiral in their current order. **Flatten the layout** arranges them as a spiral again, and **Even out sizes** halves every split.
+
+**Rotate split** (`rotate-split`) turns the focused window's split between side by side and top and bottom. It works in Split and in groups in Tiles.
+
+No tile gets smaller than 400 by 300 points (pixels on Windows and Linux), or an app rule's minimum size. When a half would be smaller, the new window joins the focused one in an Accordion group instead.
+
+## Main and stack
+
+In **Main and stack**, one main window takes 60% of the display and the rest stack evenly beside it. New windows join the top of the stack. When the stack's windows would be smaller than 400 by 300 points, the stack becomes an Accordion.
+
+- **Make main** (`make-main`) swaps the focused window with the first main window, or a main window with the top of the stack.
+- **More in main** (`more-in-main`) and **Fewer in main** (`fewer-in-main`) change how many windows are main, from one to all but one. Each Workspace keeps its own count, even after a restart.
+- **Grow** and **Shrink** on a main window, or dragging the edge of the main area, change the Workspace's main size, from 20% to 80%. **Even out sizes** goes back to the setting.
+- **Move** swaps a window with its neighbour, and **Flatten the layout** rebuilds the arrangement.
+
+These actions start without keys. Give them keys in **Keys**, under **Layouts**.
+
+Set **Main side**, **Main size**, **Stack** and **New window** with **Configure…** on Main and stack in **Layout and spacing**, which previews them on your display, an ultrawide one or a portrait one, or under `[tiling.mainAndStack]` in [the configuration](/nimble/config-reference/#main-and-stack). **Main side** starts as **Auto**: centred on a display at least twice as wide as tall, with stacks on both sides, on the left on other landscape displays, and at the top on portrait ones. A display can have its own side and size: set them under **Main area** in its **Layout** card on **Displays**, or with `side` and `size` in its display entry.
 
 ## Move a window
 
@@ -154,7 +177,7 @@ On a display that is taller than it is wide, the strip scrolls up and down, so u
 
 Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. Choosing **Zones** opens the [zone editor](/nimble/zones/). **Configure…** on **Accordion** sets the **Offset**, how much of the windows behind peeks out: 30 points to begin with, up to a quarter of the display.
 
-Under **Include when you cycle layouts**, turn a layout off to leave it out of **Cycle Workspace layout**. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Accordion, Scrolling, Zones, Float. Float starts turned off. You can still choose a layout you left out anywhere else.
+Under **Include when you cycle layouts**, turn a layout off to leave it out of **Cycle Workspace layout**. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Split, Main and stack, Accordion, Scrolling, Zones, Float. Split, Main and stack and Float start turned off. You can still choose a layout you left out anywhere else.
 
 To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, turn on **Own gaps** to give the display its own.
 
