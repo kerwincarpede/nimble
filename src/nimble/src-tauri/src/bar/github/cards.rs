@@ -11,7 +11,8 @@ const FRAGMENT: &str = "fragment Card on Repository { nameWithOwner url pushedAt
 defaultBranchRef { name target { ... on Commit { history(first: 10) { nodes { oid url \
 statusCheckRollup { state contexts(first: 30) { pageInfo { hasNextPage } nodes { \
 ... on CheckRun { name conclusion completedAt url checkSuite { workflowRun { url workflow { name } } } } \
-... on StatusContext { context state createdAt targetUrl } } } } } } } } } \
+... on StatusContext { context state createdAt targetUrl } } } } \
+checkSuites(first: 20) { nodes { status workflowRun { databaseId } } } } } } } } \
 pullRequests(states: [OPEN], first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount \
 pageInfo { hasNextPage } nodes { number url isDraft viewerDidAuthor statusCheckRollup { state } \
 reviewRequests(first: 20) { pageInfo { hasNextPage } nodes { requestedReviewer { ... on User { login } } } } } } \
@@ -69,6 +70,7 @@ pub(super) struct Card {
     pub pushed_at: Option<i64>,
     pub branch: Option<String>,
     pub commits: Vec<Commit>,
+    pub building: bool,
     pub broken_since: Option<i64>,
     pub broken_at_least: bool,
     pub failing: Option<Failing>,
@@ -177,6 +179,25 @@ fn failing(head: &Value) -> Option<Failing> {
     })
 }
 
+/// Whether a workflow run for the commit is queued or running. GitHub leaves the
+/// status rollup empty until a run's first job starts, and keeps a failed job's
+/// colour while the rest of the run goes on, so the rollup alone misses both. A
+/// suite without a run belongs to an app that may never report, and a run
+/// waiting for someone to approve a deployment is not building.
+fn building(commit: &Value) -> bool {
+    commit["checkSuites"]["nodes"]
+        .as_array()
+        .is_some_and(|suites| {
+            suites.iter().any(|suite| {
+                !suite["workflowRun"].is_null()
+                    && matches!(
+                        suite["status"].as_str(),
+                        Some("QUEUED" | "IN_PROGRESS" | "PENDING" | "REQUESTED")
+                    )
+            })
+        })
+}
+
 fn broken(history: &[Value]) -> (Option<i64>, bool) {
     let run: Vec<&Value> = history
         .iter()
@@ -251,10 +272,12 @@ pub(super) fn card(repository: &Value, login: Option<&str>) -> Option<Card> {
                 Some(Commit {
                     oid: text(&commit["oid"])?,
                     url: text(&commit["url"])?,
-                    check: check(&commit["statusCheckRollup"]["state"]),
+                    check: check(&commit["statusCheckRollup"]["state"])
+                        .or(building(commit).then_some(Check::Running)),
                 })
             })
             .collect(),
+        building: history.iter().any(building),
         broken_since,
         broken_at_least,
         failing: history.first().and_then(|head| {
@@ -402,6 +425,52 @@ pub(super) mod tests {
             (card.issues, card.assigned, card.partial),
             (24, Some(3), false)
         );
+    }
+
+    fn suites(states: &[(&str, bool)]) -> Value {
+        let nodes: Vec<Value> = states
+            .iter()
+            .map(|&(status, run)| {
+                json!({"status": status, "workflowRun": run.then(|| json!({"databaseId": 1}))})
+            })
+            .collect();
+        json!({"nodes": nodes})
+    }
+
+    #[test]
+    fn a_queued_or_running_workflow_marks_the_branch_building() {
+        let mut queued = commit("c3", None, json!(null));
+        queued["checkSuites"] = suites(&[("QUEUED", false), ("PENDING", true)]);
+        let mut failing = commit("c2", Some("FAILURE"), failed_run("2026-12-16T09:00:00Z"));
+        failing["checkSuites"] = suites(&[("IN_PROGRESS", true), ("COMPLETED", true)]);
+        let building = card(
+            &repository(vec![queued, failing], json!({"totalCount": 0, "nodes": []})),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            building
+                .commits
+                .iter()
+                .map(|commit| commit.check)
+                .collect::<Vec<_>>(),
+            [Some(Check::Failed), Some(Check::Running)],
+            "a waiting run counts before its jobs start; a failed job keeps its colour"
+        );
+        assert!(building.building);
+
+        let mut idle = commit("c1", None, json!(null));
+        idle["checkSuites"] = suites(&[("QUEUED", false), ("WAITING", true), ("COMPLETED", true)]);
+        let idle = card(
+            &repository(vec![idle], json!({"totalCount": 0, "nodes": []})),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            idle.commits[0].check, None,
+            "an app suite without a run, or a run waiting for approval, is not a build"
+        );
+        assert!(!idle.building);
     }
 
     #[test]

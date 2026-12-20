@@ -28,6 +28,24 @@ export function health(reading: GithubReading | null): GithubTone {
   return heads.includes("failed") ? "failed" : heads.includes("running") ? "running" : null;
 }
 
+/** Whether a workflow run is queued or running on any watched default branch. */
+export function building(reading: GithubReading | null): boolean {
+  return cards(reading).some((card) => Boolean(card.building));
+}
+
+/** Open pull requests across every loaded repository, drafts included. */
+export function openPullRequests(reading: GithubReading | null): number {
+  return cards(reading).reduce((total, card) => total + card.pullRequests, 0);
+}
+
+/** The number next to the mark, or null when there is nothing worth counting. */
+export function markCount(reading: GithubReading | null): number | null {
+  if (reading?.status !== "ready") return null;
+  if (reading.count === "pullRequests") return openPullRequests(reading) || null;
+  const { count, partial } = needsYou(reading);
+  return !partial && count > 0 ? count : null;
+}
+
 export function failingYours(card: GithubCard) {
   return card.yours.filter((pr) => pr.check === "failed");
 }
@@ -97,9 +115,14 @@ export function capsuleLabel(reading: GithubReading | null, now: number): string
     if (reading?.stale) return "GitHub: Out of date · Couldn’t reach GitHub";
     return "GitHub: Checking…";
   }
-  const { count, partial } = needsYou(reading);
   const tone = health(reading);
-  const build = tone === "failed" ? "Broken build" : tone === "running" ? "Building" : "Passing";
+  const build = tone === "failed" ? (building(reading) ? "Broken build · Building" : "Broken build")
+    : tone === "running" || building(reading) ? "Building" : "Passing";
+  if (reading?.count === "pullRequests") {
+    const open = openPullRequests(reading);
+    return `GitHub: ${build} · ${open ? plural(open, "open pull request") : "No open pull requests"}`;
+  }
+  const { count, partial } = needsYou(reading);
   const need = partial ? "Some pull requests are missing" : count ? `${saved(reading, now) ? "Last count" : "Needs you"} · ${count}` : "Nothing needs you";
   return `GitHub: ${build} · ${need}`;
 }

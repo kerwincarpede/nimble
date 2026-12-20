@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type GithubCheck = "passed" | "running" | "failed";
 export type GithubStatus = "empty" | "missing" | "signedOut" | "ready";
+export type GithubCount = "needsYou" | "pullRequests";
+export type GithubBuildAnimation = "sheen" | "breathe" | "spinner" | "orbit" | "off";
 export type GithubProblem = "format" | "notFound" | "noAccess" | "missing" | "signedOut" | "unavailable";
 
 export interface GithubCommit {
@@ -28,6 +30,8 @@ export interface GithubCard {
   pushedAt: number | null;
   branch: string | null;
   commits: GithubCommit[];
+  /** A workflow run is queued or running on any of the recent commits. */
+  building?: boolean;
   brokenSince: number | null;
   brokenAtLeast: boolean;
   failing: GithubFailing | null;
@@ -53,6 +57,10 @@ export interface GithubReading {
   retryAt?: number | null;
   stale?: boolean;
   checking?: boolean;
+  /** The number shown next to the mark: what needs you, or open pull requests. */
+  count?: GithubCount;
+  /** How the mark moves while a build runs; missing means orbit. */
+  buildAnimation?: GithubBuildAnimation;
   repositories?: GithubEntry[];
 }
 

@@ -1,14 +1,32 @@
-import type { GithubProblem } from "./github/api";
+import type { SegmentOption } from "../app/controls";
+import type { GithubBuildAnimation, GithubCount, GithubProblem } from "./github/api";
 
 export const GITHUB_INTERVALS = [1, 2, 5, 10, 15, 30];
+export const GITHUB_COUNTS: SegmentOption<GithubCount>[] = [
+  { value: "needsYou", label: "Needs you" },
+  { value: "pullRequests", label: "Pull requests" },
+];
 
-export type GithubSettings = { repositories: string[]; intervalMinutes: number };
+export const GITHUB_BUILD_ANIMATIONS: { value: GithubBuildAnimation; label: string }[] = [
+  { value: "orbit", label: "Orbit ring" },
+  { value: "sheen", label: "Sheen" },
+  { value: "breathe", label: "Breathe" },
+  { value: "spinner", label: "Spinner badge" },
+  { value: "off", label: "Off" },
+];
+
+export type GithubSettings = { repositories: string[]; intervalMinutes: number; count: GithubCount; buildAnimation: GithubBuildAnimation };
 
 export function githubSettings(value: unknown): GithubSettings {
   const stored = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const repositories = Array.isArray(stored.repositories) ? stored.repositories.filter((name): name is string => typeof name === "string") : [];
   const interval = stored.intervalMinutes;
-  return { repositories, intervalMinutes: typeof interval === "number" && GITHUB_INTERVALS.includes(interval) ? interval : 5 };
+  return {
+    repositories,
+    intervalMinutes: typeof interval === "number" && GITHUB_INTERVALS.includes(interval) ? interval : 5,
+    count: stored.count === "pullRequests" ? "pullRequests" : "needsYou",
+    buildAnimation: GITHUB_BUILD_ANIMATIONS.find(({ value }) => value === stored.buildAnimation)?.value ?? "orbit",
+  };
 }
 
 export const PROBLEM_TEXT: Record<GithubProblem | "duplicate", string> = {
