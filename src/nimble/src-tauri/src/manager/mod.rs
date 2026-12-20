@@ -10747,6 +10747,48 @@ mod tests {
     }
 
     #[test]
+    fn a_workspace_moved_by_key_is_saved_for_the_connected_set() {
+        use crate::runtime::display_sets;
+        let _serial = display_sets::TEST_SERIAL
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let mut setup = EditorSetup::new(ISOLATED_TILING, two_windows());
+        let set = setup
+            .runtime
+            .note_display_set(&isolated_displays())
+            .unwrap()
+            .set
+            .id;
+        let runtime = setup.runtime.clone();
+        setup.manager.edit_workspace = Some(Box::new(move |manager, edit| {
+            let store = runtime.store();
+            let folder = store.folder().display().to_string();
+            let revision = store.current_revision().unwrap();
+            drop(store);
+            editor::commit(Some(manager), &runtime, &folder, &revision, edit).map(|_| ())
+        }));
+        let mut config = crate::tiling::TilingConfig::default();
+        setup.manager.tile(&mut config, || Ok(Default::default()));
+
+        setup
+            .manager
+            .desk_command(DeskVerb::MoveToDisplay, Some("right"), false)
+            .unwrap();
+
+        let saved = display_sets::list(&setup.runtime.store())
+            .into_iter()
+            .find(|remembered| remembered.id == set)
+            .unwrap();
+        // Saved in the same form as Preferred display, which names the
+        // built-in display rather than its ID.
+        assert_eq!(
+            saved.workspaces.get("code").map(String::as_str),
+            Some("built-in")
+        );
+        display_sets::reset_connected();
+    }
+
+    #[test]
     fn workspace_edits_remap_live_state_and_recover_parked_windows_before_removal() {
         let setup = EditorSetup::new(ISOLATED_TILING, two_windows());
         let mut config = crate::tiling::TilingConfig::default();
