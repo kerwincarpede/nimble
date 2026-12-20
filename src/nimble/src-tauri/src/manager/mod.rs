@@ -4682,6 +4682,17 @@ pub(crate) fn switch_for_opens_on(reference: &str) -> Result<(), String> {
     manager.switch_for_opens_on(reference)
 }
 
+pub(crate) fn expect_cut_launch(app: &crate::runtime::action::AppId) -> Option<std::time::Instant> {
+    let mut state = MANAGER.get()?.state.lock().unwrap();
+    (state.ownership() == Ownership::Manager).then(|| state.desks.expect_launch(app.clone()))
+}
+
+pub(crate) fn cancel_cut_launch(at: std::time::Instant) {
+    if let Some(manager) = MANAGER.get() {
+        manager.state.lock().unwrap().desks.cancel_launch(at);
+    }
+}
+
 fn while_moving(mut act: impl FnMut() -> Result<(), String>) -> Result<(), String> {
     let mut result = act();
     for _ in 1..BENCH_ATTEMPTS {

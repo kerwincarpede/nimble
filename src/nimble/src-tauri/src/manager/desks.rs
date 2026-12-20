@@ -96,6 +96,8 @@ pub(super) struct Desks {
 /// checked for deleted ones.
 #[derive(Default, Clone)]
 struct Reopen {
+    launches: Vec<Launch>,
+    opened: BTreeSet<WindowId>,
     memory: std::sync::Arc<super::reopen::Memory>,
     on: bool,
     ready: bool,
@@ -118,6 +120,30 @@ struct Fresh {
     title: String,
     sent: bool,
     desk: Option<String>,
+}
+
+#[derive(Clone)]
+struct Launch {
+    app: crate::runtime::action::AppId,
+    at: std::time::Instant,
+}
+
+impl Launch {
+    fn matches(&self, window: &Observed) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            let crate::runtime::action::AppId::BundleId { id } = &self.app else {
+                return false;
+            };
+            super::LeaderApp::Bundle(id).owns(window)
+        }
+        #[cfg(not(target_os = "macos"))]
+        super::LeaderApp::Local {
+            app: &self.app,
+            windows: &[],
+        }
+        .owns(window)
+    }
 }
 
 const REHOME_ATTEMPTS: u8 = 3;
@@ -283,6 +309,39 @@ impl Desks {
         }
     }
 
+    pub fn expect_launch(&mut self, app: crate::runtime::action::AppId) -> std::time::Instant {
+        let at = std::time::Instant::now();
+        self.reopen.launches.retain(|launch| launch.app != app);
+        self.reopen.launches.push(Launch { app, at });
+        at
+    }
+
+    pub fn cancel_launch(&mut self, at: std::time::Instant) {
+        self.reopen.launches.retain(|launch| launch.at != at);
+    }
+
+    fn match_launches(&mut self, windows: &[Observed]) {
+        self.reopen
+            .launches
+            .retain(|launch| launch.at.elapsed() < std::time::Duration::from_secs(20));
+        if self.reopen.launches.is_empty() {
+            return;
+        }
+        for window in windows {
+            if !self.members.contains_key(&window.id)
+                && !self.reopen.opened.contains(&window.id)
+                && let Some(index) = self
+                    .reopen
+                    .launches
+                    .iter()
+                    .position(|launch| launch.matches(window))
+            {
+                self.reopen.launches.remove(index);
+                self.reopen.opened.insert(window.id);
+            }
+        }
+    }
+
     pub fn pause_reopen(&mut self) {
         self.reopen.ready = false;
     }
@@ -290,6 +349,7 @@ impl Desks {
     pub fn prune(&mut self, live: Option<BTreeSet<WindowId>>) {
         if let Some(live) = live {
             self.remember_closed(&live);
+            self.reopen.opened.retain(|id| live.contains(id));
             self.members.retain(|id, _| live.contains(id));
             for history in self.last.values_mut() {
                 history.retain(|id| live.contains(id));
@@ -339,6 +399,9 @@ impl Desks {
         if !self.reopen.on || !self.reopen.ready {
             return None;
         }
+        if self.reopen.opened.contains(&window.id) {
+            return None;
+        }
         let (app, title) = self.reopen.seen.get(&window.id)?;
         if windows.iter().any(|other| {
             other.id != window.id
@@ -380,6 +443,7 @@ impl Desks {
     ) {
         self.reopen.on = config.return_reopened_apps;
         if self.reopen.on {
+            self.match_launches(windows);
             for w in windows {
                 let title = super::reopen::title_hash(&w.traits.title);
                 match self.reopen.seen.get_mut(&w.id) {
@@ -399,6 +463,8 @@ impl Desks {
             }
         } else {
             self.reopen.seen.clear();
+            self.reopen.opened.clear();
+            self.reopen.launches.clear();
         }
         self.places = config.rules.iter().any(|rule| rule.workspace.is_some())
             || (self.reopen.on && self.reopen.ready);
@@ -1454,6 +1520,35 @@ mod tests {
         tick(&mut desks, &[titled(5, "Mail", "Inbox")], &config);
         assert_eq!(desks.view(&screens()).members[&5], "4");
         assert_eq!(desks.take_sent_away(), [(5, "4".to_owned())]);
+    }
+
+    #[test]
+    fn opens_on_beats_reopen_memory_only_for_the_launched_app() {
+        let config = reopen_config(json!([]));
+        let mut desks = mail_closed_on("4", &config);
+        let mut mail = titled(5, "Mail", "Starting");
+        #[cfg(target_os = "macos")]
+        let app = {
+            mail.bundle_id = Some("mail".into());
+            crate::runtime::action::AppId::BundleId { id: "mail".into() }
+        };
+        #[cfg(not(target_os = "macos"))]
+        let app = crate::runtime::action::AppId::DesktopId { id: "mail".into() };
+        mail.app_ids.push(app.clone());
+        std::sync::Arc::make_mut(&mut desks.reopen.memory).remember(
+            super::super::reopen::app_key(mail.app()),
+            "4".into(),
+            super::super::reopen::title_hash("Inbox"),
+            super::super::reopen::now(),
+        );
+        desks.expect_launch(app);
+        tick(&mut desks, &[titled(6, "Mail", "Inbox")], &config);
+        assert_eq!(desks.member(6), Some("4"));
+        tick(&mut desks, std::slice::from_ref(&mail), &config);
+        assert_eq!(desks.member(5), Some("1"));
+        mail.traits.title = "Inbox".into();
+        tick(&mut desks, &[mail], &config);
+        assert_eq!(desks.member(5), Some("1"));
     }
 
     #[test]

@@ -64,6 +64,14 @@ fn clamp_into(frame: Rect, (x, y): (i32, i32)) -> (i32, i32) {
 }
 
 impl Follow {
+    pub fn before_focus_key(&mut self, id: WindowId) {
+        if self.focus != Some(Focus::Window(id)) {
+            self.focus = Some(Focus::Window(id));
+            self.unfollowed = None;
+            self.nimble_focused = None;
+        }
+    }
+
     pub fn pointer_caused(&mut self, now: Instant) {
         self.pointer_caused_until = Some(now + POINTER_CAUSED);
     }
