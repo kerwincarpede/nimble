@@ -37,7 +37,7 @@ pub struct RuntimeState {
     inner: Mutex<ConfigStore>,
     watch: Mutex<Option<watch::ConfigWatch>>,
     known_displays: Mutex<known_displays::Noted>,
-    connected_set: Mutex<Vec<(String, String)>>,
+    connected_set: Mutex<Vec<String>>,
     retry_pending: AtomicBool,
 }
 
@@ -272,8 +272,10 @@ impl RuntimeState {
     pub(crate) fn note_display_set(&self, displays: &Value) -> Option<display_sets::Arrival> {
         let mut live = known_displays::connected(displays);
         live.sort();
+        let ids: Vec<String> = live.iter().map(|(id, _)| id.clone()).collect();
         let mut last = self.connected_set.lock().unwrap_or_else(|p| p.into_inner());
-        if live.is_empty() || *last == live {
+        // A display that only reports a new name is the same set, not one connecting again.
+        if ids.is_empty() || *last == ids {
             return None;
         }
         let store = self.store();
@@ -282,7 +284,7 @@ impl RuntimeState {
         }
         match display_sets::connect(&store, &live) {
             Ok(arrival) => {
-                *last = live;
+                *last = ids;
                 Some(arrival)
             }
             Err(error) => {

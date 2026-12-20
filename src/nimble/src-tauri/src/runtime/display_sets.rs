@@ -40,10 +40,10 @@ pub struct DisplaySet {
     /// Workspace ID to the display it uses with this set.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub workspaces: BTreeMap<String, String>,
-    /// Display ID to the Workspace it showed last.
+    /// Display ID to the ID of the Workspace it showed last.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub shown: BTreeMap<String, String>,
-    /// The Workspace that had focus last.
+    /// The ID of the Workspace that had focus last.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub focused: String,
 }
@@ -314,6 +314,10 @@ pub fn list(store: &ConfigStore) -> Vec<DisplaySet> {
     read(store.read_namespace(SETTINGS).ok().flatten().as_ref())
 }
 
+/// Tests that use the connected set, which the process shares, run one at a time.
+#[cfg(test)]
+pub(crate) static TEST_SERIAL: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 pub(crate) fn reset_connected() {
     set_connected(None);
@@ -349,9 +353,7 @@ mod tests {
             .unwrap();
     }
 
-    // The connected set is shared by the process, so the tests that use it
-    // run one at a time.
-    static SERIAL: Mutex<()> = Mutex::new(());
+    use super::TEST_SERIAL as SERIAL;
 
     #[test]
     fn two_sets_keep_their_own_workspace_displays_and_preferred_display_fills_the_rest() {

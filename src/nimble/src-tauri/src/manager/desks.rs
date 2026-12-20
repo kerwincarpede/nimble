@@ -1029,6 +1029,51 @@ impl Desks {
             .collect()
     }
 
+    fn id_of(&self, name: &str) -> Option<String> {
+        let desk = &self.config.named[self.config.index(name)?];
+        Some(if desk.id.is_empty() {
+            desk.name.clone()
+        } else {
+            desk.id.clone()
+        })
+    }
+
+    fn name_of(&self, id: &str) -> Option<&str> {
+        self.config
+            .named
+            .iter()
+            .find(|desk| desk.id == id)
+            .or_else(|| self.config.named.iter().find(|desk| desk.name == id))
+            .map(|desk| desk.name.as_str())
+    }
+
+    /// What each display shows and the focused Workspace, by Workspace ID, so
+    /// a rename keeps them.
+    pub fn shown_ids(&self, screens: &[Screen]) -> (BTreeMap<String, String>, String) {
+        let shown = self
+            .shown_on(screens)
+            .into_iter()
+            .filter_map(|(screen, name)| Some((screen, self.id_of(&name)?)))
+            .collect();
+        let focused = self.id_of(self.current()).unwrap_or_default();
+        (shown, focused)
+    }
+
+    /// Shows and focuses what [`Self::shown_ids`] saved.
+    pub fn restore_ids(
+        &mut self,
+        screens: &[Screen],
+        shown: &BTreeMap<String, String>,
+        focused: &str,
+    ) {
+        let selected = shown
+            .iter()
+            .filter_map(|(screen, id)| Some((screen.clone(), self.name_of(id)?.to_owned())))
+            .collect();
+        let current = self.name_of(focused).unwrap_or_default().to_owned();
+        self.restore_selection(screens, &selected, &current);
+    }
+
     pub fn is_selected(&self, desk: &str, screens: &[Screen]) -> bool {
         self.config
             .index(desk)

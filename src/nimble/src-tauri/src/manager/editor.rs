@@ -1088,12 +1088,13 @@ pub(super) fn commit(
             manager.action_results.remove_action(name, *trigger, *index);
         }
         let settings = store.read_namespace("settings").ok().flatten();
-        let overrides = settings
-            .as_ref()
-            .and_then(|value| value.get(super::DESK_DISPLAYS));
+        let overrides = crate::runtime::display_sets::resolve(
+            settings.as_ref(),
+            crate::runtime::display_sets::connected_set().as_deref(),
+        );
         state.reselect_current |= state
             .desks
-            .replace_config(config.with_displays(overrides), &screens);
+            .replace_config(config.with_displays(overrides.as_ref()), &screens);
         if matches!(edit, Edit::Remove { .. }) {
             let current = state.desks.focus().0.to_owned();
             if state.tiling() {

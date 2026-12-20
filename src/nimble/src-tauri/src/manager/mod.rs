@@ -537,10 +537,12 @@ type ShownSaver = Box<dyn Fn(&str, &BTreeMap<String, String>, &str) + Send + Syn
 type LeftSet = (String, BTreeMap<String, String>, String);
 
 /// Reads the set of displays that just connected, and saves what each display
-/// of a set that is leaving showed.
+/// of a set showed and the focused Workspace, by Workspace ID.
 struct DisplaySetHooks {
     arrived: Box<dyn Fn() -> Option<crate::runtime::display_sets::Arrival> + Send + Sync>,
-    leaving: ShownSaver,
+    save: ShownSaver,
+    /// The connected set and what was last saved for it.
+    saved: Mutex<Option<LeftSet>>,
 }
 
 type ChoiceWriter = Box<dyn Fn(bool) + Send + Sync>;
@@ -835,11 +837,12 @@ impl Manager {
     fn with_display_sets(
         mut self,
         arrived: impl Fn() -> Option<crate::runtime::display_sets::Arrival> + Send + Sync + 'static,
-        leaving: impl Fn(&str, &BTreeMap<String, String>, &str) + Send + Sync + 'static,
+        save: impl Fn(&str, &BTreeMap<String, String>, &str) + Send + Sync + 'static,
     ) -> Self {
         self.display_sets = Some(DisplaySetHooks {
             arrived: Box::new(arrived),
-            leaving: Box::new(leaving),
+            save: Box::new(save),
+            saved: Mutex::new(None),
         });
         self
     }
@@ -1684,12 +1687,13 @@ impl Manager {
         let observed_topology =
             before.filter(|topology| native_topology().as_ref() == Some(topology));
         let mut left = None;
+        let mut now = None;
         self.update(|state| {
             let before_desk = state.desks.focus().0.to_owned();
             left = arrival.as_ref().and_then(|arrival| {
                 let set = arrival.left.clone()?;
-                let screens = state.screens();
-                Some((set, state.desks.shown_on(screens), before_desk.clone()))
+                let (shown, focused) = state.desks.shown_ids(state.screens());
+                Some((set, shown, focused))
             });
             let mut changed = next != state.observation;
             let displays_changed = state.set_observation(next);
@@ -1726,9 +1730,7 @@ impl Manager {
             }
             if let Some(arrival) = arrival.as_ref().filter(|arrival| arrival.known) {
                 let set = &arrival.set;
-                state
-                    .desks
-                    .restore_selection(&screens, &set.shown, &set.focused);
+                state.desks.restore_ids(&screens, &set.shown, &set.focused);
                 state.reselect_current = true;
                 changed = true;
             }
@@ -1751,6 +1753,9 @@ impl Manager {
                 Self::check_isolation(state, &mut tiler, &screens);
             }
             changed |= after_refresh(state, &mut tiler);
+            if !state.desks.config.named.is_empty() && !screens.is_empty() {
+                now = Some(state.desks.shown_ids(&screens));
+            }
             changed
                 || before
                     != (
@@ -1761,21 +1766,41 @@ impl Manager {
                     )
         });
         drop(observe);
-        self.after_display_set(arrival, left);
+        self.after_display_set(arrival, left, now);
     }
 
-    /// Saves what the set that left showed, then runs the Bench of a known set
-    /// that connected while Nimble runs. A set found at startup runs none.
+    /// Saves what the set that left showed, and what the connected set shows
+    /// whenever it changes, then runs the Bench of a known set that connected
+    /// while Nimble runs. A set found at startup runs none.
     fn after_display_set(
         &self,
         arrival: Option<crate::runtime::display_sets::Arrival>,
         left: Option<LeftSet>,
+        now: Option<(BTreeMap<String, String>, String)>,
     ) {
         let Some(hooks) = &self.display_sets else {
             return;
         };
         if let Some((set, shown, focused)) = left {
-            (hooks.leaving)(&set, &shown, &focused);
+            (hooks.save)(&set, &shown, &focused);
+        }
+        {
+            let mut saved = hooks.saved.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(arrival) = &arrival {
+                *saved = Some((
+                    arrival.set.id.clone(),
+                    arrival.set.shown.clone(),
+                    arrival.set.focused.clone(),
+                ));
+            }
+            if let (Some((set, shown, focused)), Some((now_shown, now_focused))) =
+                (saved.as_mut(), now)
+                && (*shown != now_shown || *focused != now_focused)
+            {
+                (hooks.save)(set, &now_shown, &now_focused);
+                *shown = now_shown;
+                *focused = now_focused;
+            }
         }
         if let Some(arrival) = arrival
             && arrival.known
@@ -3801,10 +3826,10 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
             observation
         };
         let arrived = move || arrived_set.lock().unwrap_or_else(|p| p.into_inner()).take();
-        let leaving_app = app.clone();
-        let leaving = move |set: &str, shown: &BTreeMap<String, String>, focused: &str| {
+        let save_app = app.clone();
+        let save_shown = move |set: &str, shown: &BTreeMap<String, String>, focused: &str| {
             use tauri::Manager as _;
-            let store = leaving_app.state::<crate::runtime::RuntimeState>().store();
+            let store = save_app.state::<crate::runtime::RuntimeState>().store();
             if let Err(error) =
                 crate::runtime::display_sets::remember_shown(&store, set, shown, focused)
             {
@@ -3828,7 +3853,7 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
                 .with_last_good_tiling(last_good_tiling)
                 .with_bench(run_bench)
                 .with_known_displays(known_displays)
-                .with_display_sets(arrived, leaving)
+                .with_display_sets(arrived, save_shown)
                 .with_tick_config(tick_config)
                 .with_conflict_check(crate::workspace::window_manager_conflict);
         {
@@ -7140,25 +7165,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_known_set_of_displays_shows_what_it_last_showed_then_runs_its_bench() {
-        use crate::runtime::display_sets::{Arrival, DisplaySet};
-        let arrivals: Arc<Mutex<Option<Arrival>>> = Arc::new(Mutex::new(None));
-        let benches: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-        let left: Arc<Mutex<Vec<LeftSet>>> = Arc::new(Mutex::new(Vec::new()));
-        let (arrived, ran, saved) = (arrivals.clone(), benches.clone(), left.clone());
-        let manager = Manager::with_config(
+    type Saves = Arc<Mutex<Vec<LeftSet>>>;
+
+    fn set_manager(
+        arrivals: &Arc<Mutex<Option<crate::runtime::display_sets::Arrival>>>,
+        benches: &Arc<Mutex<Vec<String>>>,
+        saves: &Saves,
+    ) -> Manager {
+        let (arrived, ran, saved) = (arrivals.clone(), benches.clone(), saves.clone());
+        Manager::with_config(
             || Observation {
                 displays: two_displays(),
                 ..observation()
             },
             || {
-                Ok(serde_json::from_value(json!({"named": [
-                    {"name": "Code", "display": "ext"},
-                    {"name": "Notes", "display": "int"},
-                    {"name": "Mail", "display": "ext"},
-                ]}))
-                .unwrap())
+                desks::Config::parse(Some(&json!({"named": [
+                    {"name": "Code", "id": "code", "display": "ext"},
+                    {"name": "Notes", "id": "notes", "display": "int"},
+                    {"name": "Mail", "id": "mail", "display": "ext"},
+                ]})))
+                .map(|config| {
+                    config
+                        .with_displays(Some(&json!({"code": "ext", "notes": "int", "mail": "ext"})))
+                })
             },
             Box::new(TestDesktop),
         )
@@ -7176,55 +7205,64 @@ mod tests {
                     .unwrap()
                     .push((set.into(), shown.clone(), focused.into()));
             },
-        );
+        )
+    }
+
+    fn shown_by_name(manager: &Manager) -> (BTreeMap<String, String>, String) {
+        let state = manager.state.lock().unwrap();
+        let screens = state.screens().to_vec();
+        (
+            state.desks.shown_on(&screens),
+            state.desks.focus().0.to_owned(),
+        )
+    }
+
+    #[test]
+    fn a_known_set_of_displays_shows_what_it_last_showed_then_runs_its_bench() {
+        use crate::runtime::display_sets::{Arrival, DisplaySet};
+        let arrivals = Arc::new(Mutex::new(None));
+        let benches: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let saves: Saves = Arc::new(Mutex::new(Vec::new()));
+        let manager = set_manager(&arrivals, &benches, &saves);
         let office = DisplaySet {
             id: "ext+int".into(),
             bench: "Desk".into(),
-            shown: BTreeMap::from([("ext".into(), "Mail".into())]),
-            focused: "Notes".into(),
+            shown: BTreeMap::from([("ext".into(), "mail".into())]),
+            focused: "notes".into(),
             ..DisplaySet::default()
         };
-        let shown = |manager: &Manager| {
-            let state = manager.state.lock().unwrap();
-            let screens = state.screens().to_vec();
-            (
-                state.desks.shown_on(&screens),
-                state.desks.focus().0.to_owned(),
-            )
-        };
 
-        // At startup a known set restores what it showed but runs no Bench.
+        // At startup a known set restores what it showed, by Workspace ID, but runs no Bench.
         *arrivals.lock().unwrap() = Some(Arrival {
             set: office.clone(),
             known: true,
             left: None,
         });
         manager.refresh();
-        let (on, focused) = shown(&manager);
+        let (on, focused) = shown_by_name(&manager);
         assert_eq!(on.get("ext").map(String::as_str), Some("Mail"));
         assert_eq!(on.get("int").map(String::as_str), Some("Notes"));
         assert_eq!(focused, "Notes");
         assert!(benches.lock().unwrap().is_empty());
-        assert!(left.lock().unwrap().is_empty());
 
         // A set that connects while Nimble runs saves the one that left, then runs its Bench.
+        saves.lock().unwrap().clear();
         *arrivals.lock().unwrap() = Some(Arrival {
             set: DisplaySet {
-                shown: BTreeMap::from([("ext".into(), "Code".into())]),
-                focused: "Code".into(),
+                shown: BTreeMap::from([("ext".into(), "code".into())]),
+                focused: "code".into(),
                 ..office.clone()
             },
             known: true,
             left: Some("int".into()),
         });
         manager.refresh();
-        assert_eq!(shown(&manager).1, "Code");
+        assert_eq!(shown_by_name(&manager).1, "Code");
         assert_eq!(*benches.lock().unwrap(), ["bench-switch Desk"]);
-        let saved = left.lock().unwrap().clone();
-        assert_eq!(saved.len(), 1);
+        let saved = saves.lock().unwrap().clone();
         assert_eq!(saved[0].0, "int");
-        assert_eq!(saved[0].1.get("ext").map(String::as_str), Some("Mail"));
-        assert_eq!(saved[0].2, "Notes");
+        assert_eq!(saved[0].1.get("ext").map(String::as_str), Some("mail"));
+        assert_eq!(saved[0].2, "notes");
 
         // A new set restores nothing and runs no Bench.
         *arrivals.lock().unwrap() = Some(Arrival {
@@ -7238,7 +7276,65 @@ mod tests {
         });
         manager.refresh();
         assert_eq!(benches.lock().unwrap().len(), 1);
-        assert_eq!(shown(&manager).1, "Code");
+        assert_eq!(shown_by_name(&manager).1, "Code");
+    }
+
+    #[test]
+    fn a_set_that_stays_connected_saves_each_new_selection_for_a_restart() {
+        use crate::runtime::display_sets::{Arrival, DisplaySet};
+        let arrivals = Arc::new(Mutex::new(None));
+        let benches = Arc::new(Mutex::new(Vec::new()));
+        let saves: Saves = Arc::new(Mutex::new(Vec::new()));
+        let manager = set_manager(&arrivals, &benches, &saves);
+        let office = DisplaySet {
+            id: "ext+int".into(),
+            shown: BTreeMap::from([("ext".into(), "code".into())]),
+            focused: "code".into(),
+            ..DisplaySet::default()
+        };
+        *arrivals.lock().unwrap() = Some(Arrival {
+            set: office.clone(),
+            known: true,
+            left: None,
+        });
+        manager.refresh();
+
+        // The user shows Mail while the set stays connected.
+        manager.update(|state| {
+            let screens = state.screens().to_vec();
+            let shown = BTreeMap::from([("ext".to_owned(), "Mail".to_owned())]);
+            state.desks.restore_selection(&screens, &shown, "Mail");
+            true
+        });
+        manager.refresh();
+        let count = saves.lock().unwrap().len();
+        manager.refresh();
+        assert_eq!(
+            saves.lock().unwrap().len(),
+            count,
+            "an unchanged selection is not saved again"
+        );
+        let (set, shown, focused) = saves.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(set, "ext+int");
+        assert_eq!(shown.get("ext").map(String::as_str), Some("mail"));
+        assert_eq!(focused, "mail");
+
+        // After a restart the set restores the selection saved while it stayed connected.
+        let restarted = set_manager(&arrivals, &benches, &Arc::new(Mutex::new(Vec::new())));
+        *arrivals.lock().unwrap() = Some(Arrival {
+            set: DisplaySet {
+                shown,
+                focused,
+                ..office
+            },
+            known: true,
+            left: None,
+        });
+        restarted.refresh();
+        let (on, focused) = shown_by_name(&restarted);
+        assert_eq!(on.get("ext").map(String::as_str), Some("Mail"));
+        assert_eq!(focused, "Mail");
+        assert!(benches.lock().unwrap().is_empty());
     }
 
     fn isolated_displays() -> Value {
@@ -10543,6 +10639,55 @@ mod tests {
             run("workspace-move-to-display up"),
             Err("There is no display above.".into())
         );
+    }
+
+    #[test]
+    fn a_workspace_edit_keeps_the_display_the_connected_set_remembers() {
+        use crate::runtime::display_sets;
+        let _serial = display_sets::TEST_SERIAL
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let setup = EditorSetup::new(ISOLATED_TILING, two_windows());
+        let connected = setup.runtime.note_display_set(&isolated_displays());
+        assert!(connected.is_some_and(|arrival| !arrival.known));
+        setup
+            .runtime
+            .store()
+            .modify_namespace(crate::runtime::settings::SETTINGS, |current| {
+                let settings = current.get_or_insert_with(|| json!({}));
+                display_sets::remember_workspace(settings, "code", "int");
+            })
+            .unwrap();
+        let display_of = |name: &str| {
+            let state = setup.manager.state.lock().unwrap();
+            let screens = state.screens().to_vec();
+            let summary = state.desks.summary(&screens);
+            summary
+                .into_iter()
+                .find(|row| row.0 == name)
+                .and_then(|row| row.1)
+        };
+
+        setup
+            .edit(editor::Edit::Color {
+                name: "Chat".into(),
+                color: Some("#112233".into()),
+            })
+            .unwrap();
+
+        assert_eq!(display_of("Code").as_deref(), Some("int"));
+        assert_eq!(display_of("Chat").as_deref(), Some("ext"));
+        assert!(
+            setup
+                .runtime
+                .note_display_set(&json!([
+                    {"id": "ext", "name": "HISENSE 55"},
+                    {"id": "int", "name": "Retina"},
+                ]))
+                .is_none(),
+            "a display that only reports a new name is the same set"
+        );
+        display_sets::reset_connected();
     }
 
     #[test]
