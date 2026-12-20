@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
+    convert::Infallible,
     ffi::c_void,
     time::{Duration, Instant},
 };
@@ -14,6 +15,7 @@ use core_graphics::geometry::{CGPoint, CGSize};
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
 
+use crate::backoff::{self, Rest, SystemClock};
 use crate::highlight::{LayoutChange, begin_layout_change};
 
 use super::animation::AnimationConfig;
@@ -474,6 +476,12 @@ const APP_TIMEOUT: f32 = 0.1;
 const READ_TIME: Duration = Duration::from_millis(500);
 const PATIENT_TIMEOUT: f32 = 1.0;
 const PATIENT_TIME: Duration = Duration::from_secs(1);
+/// How long a Bench waits for windows to stop moving before it switches Workspaces.
+const SETTLE: Rest = Rest {
+    hold: Duration::from_millis(60),
+    limit: Duration::from_millis(600),
+    poll: Duration::from_millis(15),
+};
 const ACCESSIBILITY: &str = "Allow Nimble in System Settings → Privacy & Security → Accessibility.";
 
 struct Known<E = CFType> {
@@ -1996,6 +2004,20 @@ impl Desktop for AxDesktop {
     fn isolation_window_visible(&self, identity: &Identity, topology: &Topology) -> bool {
         server_window_frame(identity.number, Some(identity.pid))
             .is_some_and(|frame| !super::isolation::hidden(frame, topology))
+    }
+
+    fn settle(&mut self) -> Result<bool, String> {
+        self.glide.land(SETTLE.limit);
+        let elements: Vec<CFType> = self
+            .known
+            .values()
+            .map(|known| known.element.clone())
+            .collect();
+        let frames = || -> Result<Vec<Option<Rect>>, Infallible> {
+            Ok(elements.iter().map(window_frame).collect())
+        };
+        let Ok(()) = backoff::wait_still(&SystemClock, &SETTLE, frames);
+        Ok(true)
     }
 
     fn complete_windows(&mut self) -> Result<Vec<Observed>, String> {

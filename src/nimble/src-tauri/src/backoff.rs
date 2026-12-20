@@ -1,3 +1,6 @@
+// macOS uses only the settle wait; the polling helpers serve Linux and Windows.
+#![cfg_attr(target_os = "macos", allow(dead_code))]
+
 use std::time::{Duration, Instant};
 
 pub(crate) const FIRST_STEP: Duration = Duration::from_millis(2);
