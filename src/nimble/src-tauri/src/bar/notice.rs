@@ -183,6 +183,7 @@ mod tests {
             previous: Mode::Tiles,
             layout: Mode::Tiles,
             zone_layout_name: None,
+            cycle: Vec::new(),
             sent: None,
             step: Some("Undid Move left".into()),
         };

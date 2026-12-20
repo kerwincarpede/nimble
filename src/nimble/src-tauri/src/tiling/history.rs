@@ -471,6 +471,7 @@ impl Tiler {
             previous,
             layout,
             zone_layout_name: None,
+            cycle: config.cycle_layouts.clone(),
             sent: None,
             step: Some(match way {
                 Way::Undo => format!("Undid {name}"),
