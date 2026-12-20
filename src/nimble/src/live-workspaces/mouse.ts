@@ -25,3 +25,25 @@ export function mouseSummary(tiling: TilingSettings | null | undefined, status: 
   if (pointerUnavailable(status) || followsFocus(tiling) === "off") return `Move key: ${key}`;
   return key === "Off" ? "Pointer follows focus" : `${key} · Pointer follows`;
 }
+
+export const DEFAULT_FOCUS_DELAY = 150;
+export const MAX_FOCUS_DELAY = 1000;
+
+export function focusFollows(tiling: TilingSettings | null | undefined): boolean {
+  return tiling?.pointer?.focusFollows === true;
+}
+
+export function focusDelay(tiling: TilingSettings | null | undefined): number {
+  const delay = tiling?.pointer?.delay;
+  return typeof delay === "number" ? Math.min(Math.max(delay, 0), MAX_FOCUS_DELAY) : DEFAULT_FOCUS_DELAY;
+}
+
+/** Each Wayland desktop's own focus-follows-mouse setting, as one line to copy. */
+export function desktopFocusSetting(compositor: "sway" | "kde" | "hyprland" | undefined): { where: string; line: string } {
+  switch (compositor) {
+    case "sway": return { where: "Add this line to your Sway config:", line: "focus_follows_mouse yes" };
+    case "hyprland": return { where: "Add this line to your Hyprland config:", line: "input:follow_mouse = 1" };
+    case "kde": return { where: "Run this, or choose Focus follows mouse in Window Behaviour in KDE Plasma’s settings:", line: "kwriteconfig6 --file kwinrc --group Windows --key FocusPolicy FocusFollowsMouse" };
+    default: return { where: "Run this to make GNOME focus the window under the pointer:", line: "gsettings set org.gnome.desktop.wm.preferences focus-mode 'sloppy'" };
+  }
+}

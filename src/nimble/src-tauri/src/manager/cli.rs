@@ -407,6 +407,14 @@ pub(super) const COMMANDS: &[Command] = &[
     )
     .detail("It works while window management is off."),
     command(
+        "toggle-pointer-focus",
+        "[on|off]",
+        "Turn focus following the pointer on or off, and save the change.",
+        Windows,
+        Window,
+    )
+    .detail("Without on or off, it switches it. On Wayland, your desktop decides."),
+    command(
         "show-keys",
         "",
         "Show every key Nimble uses.",

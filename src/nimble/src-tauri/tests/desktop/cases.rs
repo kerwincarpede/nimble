@@ -108,6 +108,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
+        "focus follows the pointer into another window",
+        focus_follows_pointer,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
         "a fixed-size window opens without being tiled",
         fixed_size_window,
     ),
@@ -1316,6 +1321,43 @@ fn pointer_follows_focus() -> Result<(), String> {
             Err(format!("The pointer is at {at:?}, not {spot:?}."))
         }
     })
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn focus_follows_pointer() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_tiling("pointer = { focusFollows = true, delay = 150 }\n", false)?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    settled("two windows share the display", || tiled(&system))
+        .map_err(|error| frames_note(&system, error, None))?;
+    let (first, second) = (require(&system, 1)?, require(&system, 2)?);
+    let middle = |frame: Frame| (frame.x + frame.width / 2, frame.y + frame.height / 2);
+    let focused_on = |what: &str, want: String| {
+        wait_until(what, || {
+            let focused = system.focused()?;
+            if focused == want {
+                Ok(true)
+            } else {
+                Err(format!("{focused} has focus, not {want}."))
+            }
+        })
+    };
+    system.point_at(middle(first))?;
+    system.focus(&title(1))?;
+    focused_on("window 1 has focus", title(1))?;
+    system.point_at(middle(second))?;
+    focused_on("window 2 takes focus from the pointer", title(2))?;
+    system.focus(&title(1))?;
+    focused_on("a key gives window 1 focus again", title(1))?;
+    system.point_at((middle(second).0 + 10, middle(second).1 + 10))?;
+    std::thread::sleep(Duration::from_millis(500));
+    if system.focused()? != title(1) {
+        return Err("Moving inside window 2 took focus without crossing into it.".into());
+    }
+    system.point_at(middle(first))?;
+    std::thread::sleep(Duration::from_millis(100));
+    system.point_at(middle(second))?;
+    focused_on("crossing back into window 2 focuses it", title(2))
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

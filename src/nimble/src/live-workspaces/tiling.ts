@@ -38,6 +38,8 @@ export interface PointerSettings {
   desktopMoveDragModifier?: DesktopMoveDragModifier;
   swipes?: boolean;
   followsFocus?: FollowsFocus;
+  focusFollows?: boolean;
+  delay?: number;
 }
 
 export type Easing = "ease-out" | "ease-in-out" | "linear";

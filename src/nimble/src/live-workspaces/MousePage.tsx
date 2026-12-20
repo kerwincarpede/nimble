@@ -1,13 +1,32 @@
 import { useId } from "react";
-import { useHost } from "../app/platform";
+import { useHost, waylandKeys } from "../app/platform";
 import Dropdown from "../app/Dropdown";
 import { Switch } from "../app/controls";
-import { FOLLOWS_FOCUS, followsFocus, pointerUnavailable } from "./mouse";
+import { useToast } from "../app/toast";
+import { DEFAULT_FOCUS_DELAY, desktopFocusSetting, FOLLOWS_FOCUS, focusDelay, focusFollows, followsFocus, MAX_FOCUS_DELAY, pointerUnavailable } from "./mouse";
 import { Card, PageHead, SettingRow, SettingRows } from "./PageParts";
-import type { SetupProps } from "./SetupControls";
+import { NumberField, type SetupProps } from "./SetupControls";
 import { DESKTOP_KEYS, MAC_KEYS, moveKeyText } from "./moveKeys";
 import { GESTURE_COMMANDS, gestureBindings, gestureLabel, isSwipe, type GestureBinding } from "./gestures";
 import { NO_LAYOUT, chordCaps } from "./keyStyles";
+import type { PointerSettings } from "./tiling";
+
+function DesktopFocus() {
+  const host = useHost();
+  const toast = useToast();
+  const { where, line } = desktopFocusSetting(host.compositor?.code);
+  const copy = () => {
+    const failed = () => toast("Couldn’t copy the line", "warn");
+    if (!navigator.clipboard) return failed();
+    void navigator.clipboard.writeText(line).then(() => toast("Line copied"), failed);
+  };
+  return <>
+    <SettingRow title="Focus follows the pointer" hint={`Your desktop decides which window the pointer focuses. ${where}`} />
+    <SettingRow title={<code className="wp-copy-line">{line}</code>}>
+      <button type="button" className="btn sm" aria-label="Copy the desktop’s focus setting" onClick={copy}>Copy</button>
+    </SettingRow>
+  </>;
+}
 
 function listClashes(names: string[]): string {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -26,7 +45,8 @@ function resizeHint(macos: boolean, value: string): string {
 }
 
 export default function MousePage({ snapshot, disabled, save, saveStatus }: SetupProps) {
-  const { platform, wayland } = useHost();
+  const host = useHost();
+  const { platform, wayland } = host;
   const macos = platform === "macos";
   const pointer = snapshot.tiling?.pointer;
   const value = macos ? pointer?.moveDragModifier ?? "control-option" : pointer?.desktopMoveDragModifier ?? "off";
@@ -46,13 +66,14 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
   const followHint = followUnavailable ? undefined
     : disabled ? <span id={followId}>Fix the configuration first.</span>
     : FOLLOWS_FOCUS.find((choice) => choice.value === follows)?.hint;
+  const setPointer = (change: PointerSettings) => void save((current) => ({ ...current, pointer: { ...current.pointer, ...change } }));
   const follow = (next: string) => {
     const choice = FOLLOWS_FOCUS.find((option) => option.value === next)?.value;
-    if (choice) void save((current) => ({ ...current, pointer: { ...current.pointer, followsFocus: choice } }));
+    if (choice) setPointer({ followsFocus: choice });
   };
-  const turnSwipes = (on: boolean) => {
-    void save((current) => ({ ...current, pointer: { ...current.pointer, swipes: on } }));
-  };
+  const hoverFocus = focusFollows(snapshot.tiling);
+  const desktopFocus = waylandKeys(host);
+  const turnSwipes = (on: boolean) => setPointer({ swipes: on });
   const bindingList = (label: string, list: GestureBinding[]) => (
     <SettingRows label={label}>
       {list.map(({ chord, value }) => {
@@ -88,7 +109,7 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
   return (
     <div className="wp-page">
       <PageHead title="Mouse and trackpad" scope="Everywhere" saveStatus={saveStatus}
-        sub="Move and resize windows without reaching for the title bar, and choose how the pointer keeps up with the focus." />
+        sub="Move and resize windows without reaching for the title bar, and choose how the pointer and the focus keep up with each other." />
       <Card id="ws-move-resize" title="Move and resize" note={macos ? "This Mac" : "Windows and Linux"}>
         <p className="ws-muted">{moveUnavailable ?? "Hold a key and drag anywhere in a window to move it."}</p>
         <SettingRows>
@@ -119,14 +140,25 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
         {clashes.length > 0 && <p className="ws-warn" role="status">{macos ? "macOS" : platform === "windows" ? "Windows" : "Your desktop"} also runs {listClashes(clashes)} with the same fingers. {clashHelp(platform)}</p>}
       </Card>
       <Card id="ws-pointer" title="Pointer" note="Everywhere">
-        <p className="ws-muted" id={followUnavailable ? followId : undefined}>{followUnavailable ?? "Bring the pointer to the window that takes the focus."}</p>
+        <p className="ws-muted" id={followUnavailable ? followId : undefined}>{followUnavailable ?? "Bring the pointer to the window that takes the focus, or let the window under the pointer take it."}</p>
         <SettingRows>
           <SettingRow title="Move the pointer with focus" hint={followHint}>
             <Dropdown id="ws-follows-focus" label="Move the pointer with focus" className="sm" options={FOLLOWS_FOCUS.map(({ value, label }) => ({ value, label }))} value={follows}
               disabled={disabled || !!followUnavailable} describedBy={disabled || followUnavailable ? followId : undefined} onChange={follow} />
           </SettingRow>
+          {desktopFocus ? <DesktopFocus /> : <>
+            <SettingRow title="Focus follows the pointer" hint="The window the pointer moves into takes focus after the wait.">
+              <Switch label="Focus follows the pointer" checked={hoverFocus} disabled={disabled} onChange={(on) => setPointer({ focusFollows: on })} />
+            </SettingRow>
+            {hoverFocus && <SettingRow title="Wait before focusing" hint="From 0 to 1000 ms.">
+              <NumberField label="Wait before focusing" hideLabel unit="ms" max={MAX_FOCUS_DELAY} placeholder={DEFAULT_FOCUS_DELAY}
+                value={focusDelay(snapshot.tiling)} disabled={disabled}
+                onCommit={(delay) => setPointer({ delay: delay ?? DEFAULT_FOCUS_DELAY })} />
+            </SettingRow>}
+          </>}
         </SettingRows>
         {!followUnavailable && <p className="ws-muted">A click, the Workspace bar and a held button leave the pointer where it is, and it doesn’t move when it’s already over the window. It goes back to where it last left that window, or to the window’s centre.</p>}
+        {!desktopFocus && hoverFocus && <p className="ws-muted">Focus stays put while you type or hold a button, over the desktop or a gap, and over a window another one partly covers or that runs off its display.</p>}
       </Card>
     </div>
   );

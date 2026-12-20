@@ -2630,6 +2630,23 @@ pub trait Desktop: Send {
     fn move_pointer(&self, _: (i32, i32)) -> Result<(), String> {
         Err(pointer::STUCK.into())
     }
+    /// Whether Nimble moves focus with the pointer here. Wayland desktops
+    /// decide that themselves.
+    fn focus_follows_pointer(&self) -> bool {
+        false
+    }
+    /// A keyboard key is down now, or on macOS went down in the last half
+    /// second. Read on every pointer check, so the hold after typing in any
+    /// app runs from the last time a key was seen down.
+    fn key_down(&self) -> bool {
+        false
+    }
+    /// What the desktop says holds focus with the pointer at `at`: an app
+    /// menu, popup or Nimble window under the pointer. Read only while a
+    /// crossing waits.
+    fn pointer_holds(&self, _at: (i32, i32)) -> pointer::Holds {
+        pointer::Holds::default()
+    }
     fn reports_release(&self) -> bool {
         false
     }
@@ -2839,6 +2856,7 @@ pub struct Tiler {
     returning: Option<Returning>,
     tick_focus: Option<Option<WindowId>>,
     pointer: pointer::Follow,
+    hover: pointer::Hover,
     titles: std::sync::Mutex<title_latch::TitleLatch>,
     dialog_rules: DialogRules,
 }
@@ -2875,6 +2893,7 @@ impl Tiler {
             returning: None,
             tick_focus: None,
             pointer: pointer::Follow::default(),
+            hover: pointer::Hover::default(),
             titles: std::sync::Mutex::default(),
             dialog_rules: DialogRules::default(),
         }
@@ -3499,7 +3518,66 @@ impl Tiler {
             eprintln!("Nimble could not move the pointer. {error}");
             return None;
         }
+        self.hover.settle(Some(target));
         Some(target)
+    }
+
+    pub(crate) fn hovers(&self) -> bool {
+        self.desktop.focus_follows_pointer()
+    }
+
+    /// Only windows on a shown Workspace can take focus or cover another:
+    /// on Windows and X11 a hidden Workspace's windows stay listed, minimised
+    /// where they were.
+    pub(crate) fn refresh_hover(&mut self, screens: &[Screen]) {
+        let engine = &self.engine;
+        self.hover.refresh_shown(screens, &self.observed, |window| {
+            !engine.parked.contains(&window.id)
+                && engine
+                    .desks
+                    .members
+                    .get(&window.id)
+                    .is_none_or(|desk| engine.desks.shown(desk))
+        });
+    }
+
+    /// Reads the pointer once and focuses the window it crossed into once it
+    /// has stayed there for the wait.
+    pub(crate) fn hover(
+        &mut self,
+        config: &pointer::PointerConfig,
+        holds: pointer::Holds,
+        now: std::time::Instant,
+    ) -> Option<WindowId> {
+        let focused = self.engine.focus;
+        self.hover.keys_seen(self.desktop.key_down(), now);
+        if let Some(at) = self.desktop.pointer() {
+            self.hover.moved(at, false, focused, now);
+        }
+        if !self.hover.waiting() {
+            return None;
+        }
+        let seen = self
+            .hover
+            .at()
+            .map(|at| self.desktop.pointer_holds(at))
+            .unwrap_or_default();
+        let holds = pointer::Holds {
+            button: holds.button || self.desktop.button_down(),
+            key: holds.key || seen.key,
+            surface: holds.surface || seen.surface,
+        };
+        let id = self.hover.due(config.wait(), holds, focused, now)?;
+        self.pointer.pointer_caused(now);
+        if let Err(error) = self.desktop.focus(id) {
+            eprintln!("Nimble could not focus the window under the pointer. {error}");
+            return None;
+        }
+        Some(id)
+    }
+
+    pub(crate) fn key_pressed(&mut self) {
+        self.hover.key_pressed(std::time::Instant::now());
     }
 
     pub(crate) fn pointer_caused(&mut self) {
@@ -11004,6 +11082,13 @@ mod tests {
             self.moved.lock().unwrap().push(at);
             Ok(())
         }
+        fn focus(&self, id: WindowId) -> Result<(), String> {
+            *self.focused.lock().unwrap() = id;
+            Ok(())
+        }
+        fn focus_follows_pointer(&self) -> bool {
+            true
+        }
     }
 
     type Moved = Arc<Mutex<Vec<(i32, i32)>>>;
@@ -11063,5 +11148,127 @@ mod tests {
         *focused.lock().unwrap() = 2;
         tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
         assert!(moved.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_window_the_pointer_crosses_into_takes_focus_after_the_wait() {
+        let (mut tiler, focused, _) = pointing(true);
+        let pointer = Arc::new(Mutex::new((10, 10)));
+        tiler.desktop = Box::new(Pointing {
+            windows: vec![
+                window(1, "Editor", rect(0, 0, 100, 100)),
+                window(2, "Browser", rect(100, 0, 100, 100)),
+            ],
+            focused: focused.clone(),
+            pointer: pointer.clone(),
+            moved: Arc::default(),
+            moves: true,
+        });
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let config = pointer::PointerConfig {
+            focus_follows: true,
+            ..pointer::PointerConfig::default()
+        };
+        let start = std::time::Instant::now();
+        let hover = |tiler: &mut Tiler, after: u64| {
+            tiler.hover(
+                &config,
+                pointer::Holds::default(),
+                start + std::time::Duration::from_millis(after),
+            )
+        };
+        let tile = |tiler: &mut Tiler| {
+            tick_and_follow(tiler, pointer::FollowsFocus::Off);
+            tiler.refresh_hover(&screens);
+        };
+        tile(&mut tiler);
+        tile(&mut tiler);
+        assert_eq!(
+            tiler
+                .observed
+                .iter()
+                .map(|window| window.frame)
+                .collect::<Vec<_>>(),
+            [rect(0, 0, 500, 500), rect(500, 0, 500, 500)]
+        );
+        let (first, second) = (rect(0, 0, 500, 500), rect(500, 0, 500, 500));
+        assert_eq!(hover(&mut tiler, 0), None);
+        *pointer.lock().unwrap() = second.centre();
+        assert_eq!(hover(&mut tiler, 10), None);
+        assert_eq!(hover(&mut tiler, 100), None);
+        assert_eq!(hover(&mut tiler, 170), Some(2));
+        assert_eq!(*focused.lock().unwrap(), 2);
+        assert!(
+            tiler
+                .pointer
+                .caused_by_pointer(start + std::time::Duration::from_millis(170))
+        );
+        tile(&mut tiler);
+
+        *focused.lock().unwrap() = 1;
+        tile(&mut tiler);
+        *pointer.lock().unwrap() = (second.centre().0 + 5, second.centre().1);
+        assert_eq!(hover(&mut tiler, 400), None);
+        assert_eq!(hover(&mut tiler, 600), None);
+        *pointer.lock().unwrap() = first.centre();
+        assert_eq!(hover(&mut tiler, 700), None);
+        *pointer.lock().unwrap() = second.centre();
+        assert_eq!(hover(&mut tiler, 710), None);
+        assert_eq!(hover(&mut tiler, 900), Some(2));
+    }
+
+    #[test]
+    fn a_hidden_workspaces_windows_neither_cover_nor_take_focus() {
+        let (mut tiler, focused, _) = pointing(true);
+        let pointer = Arc::new(Mutex::new((10, 10)));
+        tiler.desktop = Box::new(Pointing {
+            windows: vec![
+                window(1, "Editor", rect(0, 0, 100, 100)),
+                window(2, "Browser", rect(100, 0, 100, 100)),
+                window(3, "Mail", rect(300, 100, 400, 300)),
+            ],
+            focused: focused.clone(),
+            pointer: pointer.clone(),
+            moved: Arc::default(),
+            moves: true,
+        });
+        tiler.set_desks(desks(
+            &[(1, "Code"), (2, "Code"), (3, "Mail")],
+            &[("Code", "A"), ("Mail", "A")],
+            &[("A", "Code")],
+        ));
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let config = pointer::PointerConfig {
+            focus_follows: true,
+            ..pointer::PointerConfig::default()
+        };
+        let start = std::time::Instant::now();
+        let hover = |tiler: &mut Tiler, after: u64| {
+            tiler.hover(
+                &config,
+                pointer::Holds::default(),
+                start + std::time::Duration::from_millis(after),
+            )
+        };
+        for _ in 0..2 {
+            tick_and_follow(&mut tiler, pointer::FollowsFocus::Off);
+            tiler.refresh_hover(&screens);
+        }
+        let frame = |id: WindowId| {
+            tiler
+                .observed
+                .iter()
+                .find(|window| window.id == id)
+                .map(|window| window.frame)
+                .unwrap()
+        };
+        let (first, second, hidden) = (frame(1), frame(2), frame(3));
+        assert!(hidden.overlap(first) > 0 && hidden.overlap(second) > 0);
+        *pointer.lock().unwrap() = first.centre();
+        assert_eq!(hover(&mut tiler, 0), None);
+        *pointer.lock().unwrap() = second.centre();
+        assert_eq!(hover(&mut tiler, 10), None);
+        assert_eq!(hover(&mut tiler, 170), Some(2));
+        assert_eq!(*focused.lock().unwrap(), 2);
     }
 }

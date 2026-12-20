@@ -3,16 +3,19 @@
 //! `x11_pointer`) catches the presses and hands them to a [`ModifierDrag`].
 
 mod follow;
+mod hover;
 
 pub(crate) use follow::STUCK;
 pub use follow::{Focus, Follow, FollowsFocus, Seen};
+pub(crate) use hover::DESKTOP_DECIDES;
+pub use hover::{DEFAULT_DELAY_MS, Holds, Hover, MAX_DELAY_MS, with_focus_follows};
 
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -80,7 +83,7 @@ pub enum DesktopMoveDragModifier {
     AltShift,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct PointerConfig {
     pub move_drag_modifier: MoveDragModifier,
@@ -88,6 +91,24 @@ pub struct PointerConfig {
     /// Three- and four-finger swipes run their `[tiling.gestures]` bindings.
     pub swipes: bool,
     pub follows_focus: FollowsFocus,
+    /// Focus follows the pointer into the window it rests in.
+    pub focus_follows: bool,
+    /// Milliseconds the pointer rests in a window before it takes focus.
+    #[schemars(range(min = 0, max = 1000))]
+    pub delay: u32,
+}
+
+impl Default for PointerConfig {
+    fn default() -> Self {
+        Self {
+            move_drag_modifier: MoveDragModifier::default(),
+            desktop_move_drag_modifier: DesktopMoveDragModifier::default(),
+            swipes: false,
+            follows_focus: FollowsFocus::Off,
+            focus_follows: false,
+            delay: DEFAULT_DELAY_MS,
+        }
+    }
 }
 
 const fn keys(shift: bool, control: bool, alt: bool, command: bool) -> Modifiers {
@@ -186,6 +207,11 @@ pub(crate) enum Gesture {
 }
 
 impl PointerConfig {
+    /// How long the pointer rests in a window before focus follows it.
+    pub fn wait(&self) -> Duration {
+        Duration::from_millis(u64::from(self.delay.min(MAX_DELAY_MS)))
+    }
+
     pub(crate) fn move_key(&self, platform: Platform) -> Option<Modifiers> {
         match platform {
             Platform::Macos => self.move_drag_modifier.keys(),

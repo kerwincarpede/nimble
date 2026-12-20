@@ -240,3 +240,4 @@
 .wp-card .wp-rows-label > small { font-size: 12px; }
 .wp-rows-row > :last-child:not(.wp-rows-label) { margin-inline-start: auto; }
 .wp-card .wp-rows-row > .ws-muted { font-size: 13px; text-align: end; }
+.wp-rows-title > .wp-copy-line { display: block; overflow-wrap: anywhere; font-size: 12px; font-weight: 400; }

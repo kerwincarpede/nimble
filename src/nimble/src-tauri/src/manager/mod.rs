@@ -3066,6 +3066,9 @@ impl Manager {
         if let Some(focused) = tick_focus {
             Self::follow_pointer(state, tiler, focused, false);
         }
+        if Self::hovering_with(state, tiler) {
+            tiler.refresh_hover(state.screens());
+        }
         #[cfg(any(target_os = "macos", test))]
         Self::note_focus(state, tiler, topology.is_some(), tick_focus.flatten());
         let changed = pointer_changed
@@ -3137,8 +3140,78 @@ impl Manager {
             return;
         }
         let mut tiler = self.tiler.lock().unwrap();
+        tiler.key_pressed();
         let focused = tiler.focused();
         Self::follow_pointer(&state, &mut tiler, focused, true);
+        if Self::hovering_with(&state, &tiler) {
+            tiler.refresh_hover(state.screens());
+        }
+    }
+
+    /// Focus follows the pointer only while Nimble manages windows, keys
+    /// aren't held by the front app, and the desktop leaves it to Nimble.
+    fn hovering_with(state: &State, tiler: &Tiler) -> bool {
+        state.tiling_config.pointer.focus_follows
+            && state.keys_active(std::time::Instant::now())
+            && tiler.hovers()
+    }
+
+    fn hovering(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        Self::hovering_with(&state, &self.tiler.lock().unwrap())
+    }
+
+    /// One light pointer check between full ticks. `nimble` is whether one
+    /// of Nimble's own windows has focus.
+    fn hover_check(&self, nimble: bool) {
+        let state = self.state.lock().unwrap();
+        let mut tiler = self.tiler.lock().unwrap();
+        if !Self::hovering_with(&state, &tiler) {
+            return;
+        }
+        let config = state.tiling_config.pointer.clone();
+        tiler.hover(
+            &config,
+            crate::tiling::pointer::Holds {
+                surface: nimble,
+                ..Default::default()
+            },
+            std::time::Instant::now(),
+        );
+    }
+
+    /// Saves focus following the pointer in `[tiling.pointer]`; the
+    /// configuration reloads from there.
+    fn toggle_pointer_focus(
+        &self,
+        app: &tauri::AppHandle,
+        choice: Option<bool>,
+    ) -> Result<(), String> {
+        if !self.tiler.lock().unwrap().hovers() {
+            return Err(crate::tiling::pointer::DESKTOP_DECIDES.into());
+        }
+        let current = self
+            .state
+            .lock()
+            .unwrap()
+            .tiling_config
+            .pointer
+            .focus_follows;
+        let on = choice.unwrap_or(!current);
+        use tauri::Manager as _;
+        let runtime = app
+            .try_state::<crate::runtime::RuntimeState>()
+            .ok_or("Nimble is starting.")?;
+        runtime
+            .store()
+            .modify_namespace("tiling", |tiling| {
+                *tiling = Some(crate::tiling::pointer::with_focus_follows(
+                    tiling.take(),
+                    on,
+                ));
+            })
+            .map(|_| ())
+            .map_err(|error| format!("Nimble couldn't save focus following the pointer. {error}"))
     }
 
     fn pointer_caused(&self) {
@@ -3146,7 +3219,8 @@ impl Manager {
     }
 
     fn next_check(&self) -> std::time::Duration {
-        if self.tiler.lock().unwrap().watches_button() {
+        let watches = self.tiler.lock().unwrap().watches_button();
+        if watches || self.hovering() {
             RELEASE_CHECK
         } else {
             TICK
@@ -3954,6 +4028,8 @@ const MAX_INPUTS_BEFORE_DUE_TICK: usize = 8;
 
 const TICK: std::time::Duration = std::time::Duration::from_secs(1);
 const RELEASE_CHECK: std::time::Duration = std::time::Duration::from_millis(40);
+/// How often the pointer is read while focus follows it.
+const HOVER_CHECK: std::time::Duration = std::time::Duration::from_millis(25);
 const MAX_TICK_DEFER: std::time::Duration = std::time::Duration::from_millis(150);
 
 enum LoopStep {
@@ -4197,6 +4273,11 @@ fn run_loop(
                 queue.tick_at = Instant::now() + RELEASE_CHECK;
                 continue;
             }
+            LoopStep::Tick if !woken && Instant::now() < full_tick_at && manager.hovering() => {
+                manager.hover_check(crate::main_window::focused(app));
+                queue.tick_at = Instant::now() + HOVER_CHECK;
+                continue;
+            }
             LoopStep::Tick => {
                 full_tick_at = Instant::now() + TICK;
                 let refresh = manager
@@ -4310,6 +4391,7 @@ fn run_loop(
             Action::ToggleDisplayAwake => crate::bar::device::toggle_display_awake(app),
             Action::ToggleNimble => crate::main_window::toggle(app),
             Action::ShowKeys => crate::main_window::show_keys(app),
+            Action::TogglePointerFocus(choice) => manager.toggle_pointer_focus(app, choice),
             Action::RuleFromWindow => match manager.rule_source() {
                 Some(source) => crate::main_window::rule_from_window(app, &source),
                 None => Err("No window has focus to make a rule from.".into()),

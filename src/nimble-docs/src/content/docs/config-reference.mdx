@@ -283,6 +283,7 @@ desktopMoveDragModifier = "off"
 | `desktopMoveDragModifier` | The same for Windows and Linux: `"alt"`, `"super"`, `"alt-shift"` or `"off"`. It starts off because many apps use `Alt`-drag. With `"alt-shift"`, only right-drag resizes. | `"off"` |
 | `swipes` | Run [swipe bindings](#swipes) with three and four fingers | `false` |
 | `followsFocus` | Move the [pointer with focus](#pointer) | `"off"` |
+| `focusFollows` and `delay` | Let the [window under the pointer take focus](#pointer) | `false` and `150` |
 
 ### Wheel and buttons
 
@@ -341,11 +342,15 @@ A swipe runs a `bar-panel` command once, however long it is. A swipe down only c
 ```toml
 [tiling.pointer]
 followsFocus = "off"
+focusFollows = false
+delay = 150
 ```
 
 | Key | Values | Starts as |
 | --- | --- | --- |
 | `followsFocus` | When the pointer follows a focus change it didn't cause: `"off"`, `"display"` when focus lands on another display, or `"window"` after every one. It's **Move the pointer with focus** on [**Mouse and trackpad**](/nimble/mouse-and-trackpad/). | `"off"` |
+| `focusFollows` | Whether the window the pointer moves into takes focus, on macOS, Windows and Linux with X11. It's **Focus follows the pointer**. | `false` |
+| `delay` | How long the pointer stays in a window before it takes focus, from 0 to 1000 milliseconds. It's **Wait before focusing**. | `150` |
 
 ### Scrolling
 

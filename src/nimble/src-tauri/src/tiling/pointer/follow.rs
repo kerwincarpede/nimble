@@ -46,7 +46,7 @@ pub struct Follow {
     unfollowed: Option<Option<Focus>>,
 }
 
-fn whole_display(screen: &Screen) -> Rect {
+pub(super) fn whole_display(screen: &Screen) -> Rect {
     screen.bounds.unwrap_or(screen.work_area)
 }
 
