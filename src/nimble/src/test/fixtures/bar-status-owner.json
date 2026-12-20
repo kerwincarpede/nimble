@@ -2707,7 +2707,13 @@
       ]
     }
   ],
-  "showPercentages": true,
   "theme": "monolith",
-  "topOnly": false
+  "topOnly": false,
+  "widgetPercentages": {
+    "ai": true,
+    "battery": true,
+    "cpu": true,
+    "memory": true,
+    "volume": true
+  }
 }

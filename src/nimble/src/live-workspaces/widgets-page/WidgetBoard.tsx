@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSS
 import { Grip, Icon } from "../../app/icons";
 import { useFlip } from "../../app/motion";
 import type { BarDisplayStatus, CapsuleId, CapsuleZone, WhatShows } from "../../bar/api";
-import { widgetById } from "../../bar/widgets";
+import { hasDialog, widgetById } from "../../bar/widgets";
 import { settledRows } from "../../workspace/rowPositions";
 import { columnsOf, moved, neighbour, ordinal, sameOrder, zonesOf, type Column } from "../bar-page/arrangement";
 import { listed } from "../bar-page/words";
@@ -117,7 +117,7 @@ export default function WidgetBoard({ display, capsules, displays = [], preview,
   preview?: ReactNode;
   onArrange: (list: WhatShows[]) => void;
   onShowOn?: (capsule: CapsuleId, display: string | null) => void;
-  onConfigure: (capsule: "ai" | "github") => void;
+  onConfigure: (capsule: CapsuleId) => void;
 }) {
   const id = useId();
   const board = useRef<HTMLDivElement>(null);
@@ -293,7 +293,7 @@ export default function WidgetBoard({ display, capsules, displays = [], preview,
   };
   const actions = (capsule: CapsuleId) => (
     <span className="wd-acts">
-      {widgetById(capsule).configurable && <button type="button" className="btn sm wd-configure" aria-label={`Configure ${name(capsule)}`} title="Configure…" onClick={() => onConfigure(capsule as "ai" | "github")}><Icon name="gear" /><span>Configure…</span></button>}
+      {hasDialog(widgetById(capsule)) && <button type="button" className="btn sm wd-configure" aria-label={`Configure ${name(capsule)}`} title="Configure…" onClick={() => onConfigure(capsule)}><Icon name="gear" /><span>Configure…</span></button>}
       <button type="button" className="icon-btn wd-hide" data-control={`hide-${capsule}`} aria-label={`Hide ${name(capsule)}`} title={`Hide ${name(capsule)}`} onClick={() => show(capsule, false)}><Icon name="x" /></button>
     </span>
   );
@@ -344,7 +344,7 @@ export default function WidgetBoard({ display, capsules, displays = [], preview,
             <button type="button" className="btn sm" data-control={`show-${row.id}`} aria-label={`Show ${name(row.id)}`} title={row.onlyOn ? `Shows only on ${row.onlyOn.name}` : undefined} onClick={() => show(row.id, true)}>
               <Icon name="plus" />{name(row.id)}
             </button>
-            {widgetById(row.id).configurable && <button type="button" className="icon-btn" aria-label={`Configure ${name(row.id)}`} title="Configure…" onClick={() => onConfigure(row.id as "ai" | "github")}><Icon name="gear" /></button>}
+            {hasDialog(widgetById(row.id)) && <button type="button" className="icon-btn" aria-label={`Configure ${name(row.id)}`} title="Configure…" onClick={() => onConfigure(row.id)}><Icon name="gear" /></button>}
           </Fragment>)}
           <span>{hidden.length ? "Drag a widget here to hide it." : "Everything is shown. Drag a widget here to hide it."}</span>
         </section>

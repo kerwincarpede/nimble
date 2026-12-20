@@ -1,9 +1,9 @@
 ---
 title: Widgets
-description: Arrange the widgets in the Workspace bar on each display, and set up AI usage and GitHub for every display.
+description: Arrange the widgets in the Workspace bar on each display, and set up each widget for every display.
 ---
 
-<p class="lead">Widgets are what the Workspace bar shows: the Workspaces, the front app, the clock and readings such as CPU, battery, AI usage and GitHub. Each display has its own; AI usage and GitHub are set up once for every display.</p>
+<p class="lead">Widgets are what the Workspace bar shows: the Workspaces, the front app, the clock and readings such as CPU, battery, AI usage and GitHub. Each display has its own; each widget's settings, such as AI usage's accounts, apply on every display.</p>
 
 Open **Workspaces → Widgets**. It comes after **Themes** in the sidebar, and its line says how many widgets show on your main display and which of AI usage and GitHub you set up. Select a display on the map to arrange its widgets below it. **Configure…** on a widget sets it up for every display. Changes save as you make them. **Open Widgets** on a display's **Workspace bar** card, on the Displays page, opens this page with that display selected, and **Configure…** in a bar panel opens it with that widget's settings.
 
@@ -16,7 +16,7 @@ Select a display on the map, and its widgets show below it, under **Widgets on**
 - Drag a widget to move it. You can also click its handle to choose where it goes, or focus the handle and press the arrow keys.
 - Choose **✕** beside a widget, or drag it to **Not shown**, to hide it. Choose it under **Not shown** to show it again.
 - At the top of a display with a notch, **Centre** is the space on either side of it. Monolith, Ember, Halo, Dynamic Capsule and Orchid always draw the Workspaces there, half on each side. A widget above **Workspaces** in the column sits to the left of the notch, and one below sits to the right. Overdrive keeps its Workspaces on the left unless you move them to **Centre**. Without Workspaces in the column, the first half of its widgets sit to the left and the rest to the right.
-- **AI usage** says **Uses the network**, and **Configure…** beside it opens its [settings](/nimble/bar-ai-usage/#add-accounts). Windows doesn't have this widget.
+- **AI usage** says **Uses the network**. Windows doesn't have this widget.
 
 The heading says **Changed** when a display differs from the theme, and the map says it under that display. Choose **Use Monolith's widgets**, or your theme's name, to go back to the theme's own.
 
@@ -31,16 +31,22 @@ The widget's row says **Only on** and the display's name, or **From** and the na
 
 On macOS the main display is the one with the menu bar. On Windows and Linux it's the primary display, or the first one when none is marked.
 
-## Set up AI usage and GitHub
+## Set up a widget
 
-Choose **Configure…** beside **AI usage** or **GitHub** on the board to open that widget's settings in one dialog. While the widget is under **Not shown**, the gear beside it does the same. See [AI usage](/nimble/bar-ai-usage/#add-accounts) and [GitHub](/nimble/bar-github/#add-repositories). The settings apply on every display, so the widget shows the same accounts or repositories wherever it shows.
+Choose **Configure…** beside a widget on the board to open its dialog. While the widget is under **Not shown**, the gear beside it does the same. What you set there applies on every display. Widgets with nothing to set, such as the clock, have no **Configure…**.
 
-## Hide the percentages
+- **AI usage** lists your accounts and how the bar shows them. See [AI usage](/nimble/bar-ai-usage/#add-accounts).
+- **GitHub** lists your repositories. See [GitHub](/nimble/bar-github/#add-repositories).
+- **CPU**, **Memory**, **AI usage**, **Battery** and **Volume** each have a **Percentages** switch.
 
-Turn off **Show percentages** to take the % numbers out of the bar on every display. Each reading then shows [the same icon as in Halo](/nimble/themes/#halos-icons), in the theme's own colours, and **AI usage** shows rings, even when you chose **Numbers**. Overdrive keeps its meters for CPU, memory and AI usage, without the numbers. The numbers stay in each reading's panel, its tooltip and its label for screen readers. The clock and the front app don't change.
+<span id="hide-the-percentages"></span>
 
-Halo never shows numbers in the bar, so its switch is greyed out. Nimble keeps your choice for the other themes.
+## Hide a widget's percentage
+
+Turn off **Show percentages** in a widget's dialog to take its % number out of the bar on every display. The widget then shows [the same icon as in Halo](/nimble/themes/#halos-icons), in the theme's own colours, and **AI usage** shows rings, even when you chose **Numbers**. Overdrive keeps its meters for CPU, memory and AI usage, without the numbers. The number stays in the widget's panel, its tooltip and its label for screen readers. Once every one of them hides its number, Network, Bluetooth, Teams and GitHub switch to Halo's icons too, to match.
+
+Each widget starts from the single **Show percentages** switch that earlier versions had, so the bar looks the same until you change one. Halo never shows numbers in the bar, so its switches are greyed out. Nimble keeps your choices for the other themes.
 
 ## Undo a change
 
-**Undo** appears beside **Widgets on** and the display's name after you change that display's widgets, and beside **Percentages** after you turn it on or off. It steps back through your changes one at a time, until you leave the page.
+**Undo** appears beside **Widgets on** and the display's name after you change that display's widgets. It steps back through your changes one at a time, until you leave the page. In a widget's dialog, **Undo** beside **Percentages** puts the switch back as it was when you opened the dialog.

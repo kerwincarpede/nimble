@@ -1017,7 +1017,7 @@ pub(in crate::bar) fn test_panel(id: &str, shown: bool, bottom: i32) -> (String,
         shape: test_shape(Layout::Full),
         kind: "external",
         drawn_notch: false,
-        show_percentages: true,
+        hidden_percentages: Vec::new(),
     };
     (
         label(id),
@@ -1689,7 +1689,7 @@ mod tests {
             shape: test_shape(Layout::RailLeft),
             kind: "external",
             drawn_notch: false,
-            show_percentages: true,
+            hidden_percentages: Vec::new(),
         };
         let mut tab = rail.clone();
         tab.layout = Layout::NotchTab.name();
@@ -1776,7 +1776,7 @@ mod tests {
                 shape: test_shape(layout),
                 kind: "external",
                 drawn_notch: false,
-                show_percentages: true,
+                hidden_percentages: Vec::new(),
             };
         let mut registry = Registry::default();
         registry.panels.insert(

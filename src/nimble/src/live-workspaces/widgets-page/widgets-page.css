@@ -56,6 +56,7 @@
 .wd-tray .icon-btn .i { width: 14px; height: 14px; }
 
 .dlg.wg-setup-dialog { width: min(520px, 100%); }
+.wg-setup-dialog .wg-dialog-rows:not(:first-child) { margin-top: 18px; }
 
 @container wd-col (max-width: 290px) {
   .wd-configure { width: 26px; height: 26px; padding: 0; border-color: transparent; background: transparent; color: var(--ink-3); }

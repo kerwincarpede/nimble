@@ -29,7 +29,8 @@ export interface BarDisplay {
   fallback?: string;
   /** The bar draws a notch at the top of a display without one; the notch sizes describe it. */
   drawnNotch?: boolean;
-  showPercentages?: boolean;
+  /** The number widgets whose % numbers are hidden; missing while every one shows them. */
+  hiddenPercentages?: CapsuleId[];
 }
 
 export interface BarShape {
@@ -345,7 +346,8 @@ export interface BarSettingsStatus {
   enabled: boolean;
   menuBarAutoHide: boolean;
   layoutNotice: LayoutNoticeSettings;
-  showPercentages: boolean;
+  /** Whether each number widget shows its % number, for every display. */
+  widgetPercentages: Partial<Record<CapsuleId, boolean>>;
   /** This desktop places bars only at the top (GNOME). */
   topOnly: boolean;
   /** The gallery: shipped presets first, then files by file name. */
@@ -461,7 +463,8 @@ export interface BarSettingsRequest {
   enabled?: boolean;
   openMenuBarSettings?: boolean;
   layoutNotice?: LayoutNoticeSettings;
-  showPercentages?: boolean;
+  /** Shows or hides one number widget's % number on every display. */
+  widgetPercentages?: { widget: CapsuleId; shown: boolean };
   /** Deletes a disconnected display's saved bar settings. */
   forget?: string;
   display?: BarDisplayRequest;

@@ -1,28 +1,31 @@
 import { useId, type CSSProperties } from "react";
 import { Switch } from "../../app/controls";
-import type { BarPreview } from "../../bar/api";
+import { Icon } from "../../app/icons";
+import type { BarPreview, CapsuleId } from "../../bar/api";
 import { presetStyle } from "../../bar/presetStyle";
 import type { Theme } from "../../bar/themes/themes";
+import { widgetById } from "../../bar/widgets";
 import { UndoButton } from "../themes-page/SectionHead";
 import SettingRow from "../themes-page/SettingRow";
 import type { Undo } from "../themes-page/useChanges";
 
-function PercentagesPicture({ on, bar }: { on: boolean; bar?: BarPreview }) {
+const SAMPLE: Partial<Record<CapsuleId, number>> = { cpu: 18, memory: 62, ai: 64, battery: 82, volume: 60 };
+
+function PercentagesPicture({ widget, on, bar }: { widget: CapsuleId; on: boolean; bar?: BarPreview }) {
   const { style, data } = presetStyle(bar?.display.preset);
   return (
     <span className="tp-pic tp-bar-pic tp-percent-pic" aria-hidden="true" style={style as CSSProperties} data-themed={data["data-skin"] ? true : undefined}>
       <i>
-        <svg viewBox="0 0 24 24">
-          <rect x="2.5" y="7" width="16.6" height="10" rx="2.8" fill="none" stroke="currentColor" strokeWidth="1.7" />
-          <path d="M21 10.8v2.4M5.7 9.8v4.4M9.1 9.8v4.4M12.5 9.8v4.4" stroke="currentColor" strokeWidth="2.2" />
-        </svg>
-        {on && <span>82%</span>}
+        <Icon name={widgetById(widget).icon} />
+        {on && <span>{SAMPLE[widget] ?? 50}%</span>}
       </i>
     </span>
   );
 }
 
-export default function PercentagesRow({ shown, theme, bar, undo, onChange }: {
+/** One number widget's Percentages switch, in its dialog on the Widgets page. */
+export default function PercentagesRow({ widget, shown, theme, bar, undo, onChange }: {
+  widget: CapsuleId;
   shown: boolean;
   theme: Theme | null;
   bar?: BarPreview;
@@ -31,9 +34,9 @@ export default function PercentagesRow({ shown, theme, bar, undo, onChange }: {
 }) {
   const line = useId();
   const never = theme?.capsuleValues === "hover";
-  const text = never ? `${theme.name} shows no numbers in the bar.` : shown ? "Numbers beside the icons" : "Icons and rings only. Panels keep the numbers.";
+  const text = never ? `${theme.name} shows no numbers in the bar.` : shown ? "The number shows beside the icon on every display." : "Just the icon on every display. Its panel keeps the number.";
   return (
-    <SettingRow title="Percentages" line={<span id={line}>{text}</span>} picture={<PercentagesPicture on={shown && !never} bar={bar} />}>
+    <SettingRow title="Percentages" line={<span id={line}>{text}</span>} picture={<PercentagesPicture widget={widget} on={shown && !never} bar={bar} />}>
       {undo && !never && <UndoButton undo={undo} />}
       <Switch label="Show percentages" checked={shown} disabled={never} describedBy={line} onChange={onChange} />
     </SettingRow>

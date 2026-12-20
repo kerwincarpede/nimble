@@ -1,6 +1,6 @@
 import { Fragment, memo, useMemo, useRef, type CSSProperties, type PointerEventHandler, type ReactNode, type Ref, type WheelEvent } from "react";
 import { Icon } from "../app/icons";
-import type { BarDisplay, BarState } from "./api";
+import type { BarDisplay, BarState, CapsuleId } from "./api";
 import { NotchBenchProgress } from "./bench/NotchBenchProgress";
 import type { BenchNotchState } from "./bench/useBenchNotch";
 import { LayoutAnnouncement, LayoutNoticeCard } from "./notice/LayoutNoticeCard";
@@ -16,7 +16,7 @@ import { GithubWidget } from "./github/GithubWidget";
 import { SystemWidget } from "./system/SystemWidget";
 import { ManagementOff, WorkspaceButton, type WorkspaceButtonProps } from "./WorkspaceButtons";
 import { limitSlots, sameSlot, splitSlots, steppedWorkspace, wheelSteps, workspaceSlots, type WheelTravel } from "./workspaces";
-import { widgetGroups } from "./widgets";
+import { PERCENTAGE_WIDGETS, widgetGroups } from "./widgets";
 import { capsuleGroups } from "./capsules";
 import { capsuleRow, presetValues } from "./preset";
 import { barPresetStyle, presetStyle } from "./presetStyle";
@@ -46,6 +46,7 @@ export interface BarFaceActions {
 }
 
 const ignore = () => {};
+const NO_WIDGETS: readonly CapsuleId[] = [];
 
 const NO_ACTIONS: BarFaceActions = {
   cpu: ignore, memory: ignore, aiUsage: ignore, battery: ignore, volume: ignore, clock: ignore, network: ignore, bluetooth: ignore, teams: ignore, github: ignore,
@@ -154,7 +155,11 @@ export function BarFace({
   const capsuleLayout = display.layout === "capsules" || display.layout === "bottom" || notchTab;
   const theme = themeOf(look.data["data-skin"]);
   const glyphs = theme?.capsuleValues === "hover";
-  const stateIcons = glyphs || display.showPercentages === false;
+  const hiddenPercentages = display.hiddenPercentages ?? NO_WIDGETS;
+  // Each number widget draws its icon while its own percentages are hidden; icon-only widgets
+  // match them once every number widget's are hidden.
+  const iconFor = (id: CapsuleId) => glyphs || hiddenPercentages.includes(id);
+  const stateIcons = glyphs || PERCENTAGE_WIDGETS.every((id) => hiddenPercentages.includes(id));
   const segments = theme?.bar.segments === true;
   const problem = failure && (
     <span className="bar-error" role="alert" title={failure}><Icon name="warn" /> <span className={rail ? "visually-hidden" : "bar-error-text"}>{failure}</span></span>
@@ -164,19 +169,19 @@ export function BarFace({
     if (id === "cpu" || id === "memory") {
       return (
         <SystemWidget key={id} kind={id}
-          iconOnly={id === "memory" && display.narrow} glyph={stateIcons} segments={segments} still={still} expanded={panel?.id === id}
+          iconOnly={id === "memory" && display.narrow} glyph={iconFor(id)} segments={segments} still={still} expanded={panel?.id === id}
           onClick={actions[id]} />
       );
     }
     if (id === "ai") {
       return (
-        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={stateIcons} segments={segments}
+        <AiUsageWidget key={id} expanded={panel?.id === "aiUsage"} glyph={iconFor(id)} segments={segments}
           most={look.data["data-skin"] ? (rail ? 1 : display.narrow ? 2 : 4) : undefined} onClick={actions.aiUsage} />
       );
     }
     if (id === "battery" || id === "volume" || id === "clock") {
       return <DeviceWidget key={id} kind={id} date={glyphs ? "none" : display.narrow || rail || display.shape?.length === "fit" ? "short" : "full"}
-        stacked={rail && !glyphs} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions[id]} />;
+        stacked={rail && !glyphs} glyph={id !== "clock" ? iconFor(id) : stateIcons} expanded={panel?.id === id} onOpen={actions[id]} />;
     }
     if (id === "network") {
       return <NetworkWidget key={id} glyph={stateIcons} expanded={panel?.id === id} onOpen={actions.network} />;

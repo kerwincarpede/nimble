@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CAPSULE_ICON, CAPSULE_NAME } from "../live-workspaces/bar-page/words";
+import owner from "../test/fixtures/bar-status-owner.json";
 import {
+  PERCENTAGE_WIDGETS,
   WIDGETS,
+  hasDialog,
   WIDGET_SAMPLES,
   arrangeWidgets,
   panelTitle,
@@ -61,5 +64,12 @@ describe("widget slots", () => {
     expect(panelTitle("github")).toBe("GitHub");
     expect(WIDGET_SAMPLES.github.status).toBe("ready");
     expect(WIDGET_SAMPLES.device.clock?.time).toBe("9:41");
+  });
+});
+
+describe("percentages", () => {
+  it("gives the same widgets a Percentages switch as the backend saves one for", () => {
+    expect([...PERCENTAGE_WIDGETS].sort()).toEqual(Object.keys(owner.widgetPercentages).sort());
+    expect(PERCENTAGE_WIDGETS.every((id) => hasDialog(widgetById(id)))).toBe(true);
   });
 });

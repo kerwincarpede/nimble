@@ -4,10 +4,11 @@ import { applyCss } from "../test/css";
 import type { AiUsage } from "./ai-usage/api";
 import { AiUsageReadings } from "./ai-usage/AiUsageWidget";
 import { usage } from "./ai-usage/fixtures";
-import type { BarShape, BarState } from "./api";
+import type { BarShape, BarState, CapsuleId } from "./api";
 import { BarFace } from "./BarFace";
 import { DEFAULT_PRESET, storedPreset, type StoredPreset } from "./preset";
 import { SampleReadings } from "./SampleReadings";
+import { PERCENTAGE_WIDGETS } from "./widgets";
 
 afterEach(cleanup);
 
@@ -28,7 +29,9 @@ const PLACES: [string, BarShape["side"], boolean][] = [
   ["along the bottom", "bottom", false],
 ];
 
-function barState(look: Partial<StoredPreset>, side: BarShape["side"], narrow: boolean, showPercentages?: boolean): BarState {
+/** `false` hides every number widget's percentages, as the old single setting did; a list hides just those. */
+function barState(look: Partial<StoredPreset>, side: BarShape["side"], narrow: boolean, shown?: boolean | CapsuleId[]): BarState {
+  const hiddenPercentages = shown === false ? [...PERCENTAGE_WIDGETS] : Array.isArray(shown) ? shown : undefined;
   const shape: BarShape = {
     side, length: "floating", thickness: 30, margin: 8, radius: 10, align: "centre", finish: "plain",
     start: ["frontApp", "ai"], centre: ["workspaces"], end: ["cpu", "memory", "battery", "volume", "network", "bluetooth", "clock"],
@@ -37,7 +40,7 @@ function barState(look: Partial<StoredPreset>, side: BarShape["side"], narrow: b
     revision: 1, platform: "macos", panel: null,
     frontApp: { pid: 7, name: "Ghostty", bundleId: null, icon: null },
     display: {
-      id: "local", notchWidth: 0, notchHeight: 0, notchOffset: 0, narrow, shape, showPercentages,
+      id: "local", notchWidth: 0, notchHeight: 0, notchOffset: 0, narrow, shape, hiddenPercentages,
       layout: side === "left" ? "rail-left" : side === "right" ? "rail-right" : side === "bottom" ? "bottom" : "capsules",
       widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
       preset: { ...storedPreset(DEFAULT_PRESET), ...look },
@@ -122,6 +125,18 @@ describe("percentages in the bar", () => {
       }
       expectConnectionIcons(bar, !shown);
     }
+  });
+
+  it.each(THEMES)("hides only the chosen widgets' numbers under %s, and keeps the icon-only widgets' own icons", (_, look) => {
+    const bar = draw(barState(look, "top", false, ["cpu", "battery"]));
+    const numbers = look.skin !== "halo";
+    for (const [name, glyph] of READINGS) {
+      const reading = within(bar).getByRole("button", { name });
+      const hidden = glyph === "cpu" || glyph === "battery" || !numbers;
+      if (glyph !== "ring") expect(reading.querySelector(`.bar-state-icon.bar-glyph-${glyph}`) !== null, glyph).toBe(hidden);
+      expect(reading.textContent!.includes("%"), glyph).toBe(!hidden);
+    }
+    expectConnectionIcons(bar, !numbers);
   });
 
   it.each(PLACES)("draws Teams as a state icon only while percentages are hidden or the theme has none %s", (_, side, narrow) => {

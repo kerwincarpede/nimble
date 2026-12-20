@@ -152,38 +152,87 @@ describe("setting up widgets", () => {
     expect(within(await board(MACBOOK.name)).getByRole("button", { name: "Configure AI usage" })).toHaveFocus();
   });
 
-  it("hides the percentages on every display, keeps that on reopening, and undoes it", async () => {
+  it("hides one widget's percentage from its dialog on every display, keeps that on reopening, and undoes a visit in one step", async () => {
     const user = userEvent.setup();
     const bar = barBackend(ownerSetup());
     const view = openWorkspaces({ kind: "widgets" });
-    await board(MACBOOK.name);
+    const panel = await board(MACBOOK.name);
     const toggle = () => within(row("Percentages")).getByRole("switch", { name: "Show percentages" });
+    await user.click(within(panel).getByRole("button", { name: "Configure CPU" }));
+    const dialog = screen.getByRole("dialog", { name: "CPU" });
     expect(toggle()).toBeChecked();
     await user.click(toggle());
-    expect(await screen.findByText("The bar shows icons without percentages.")).toBeInTheDocument();
-    expect(sent(bar)).toEqual([{ showPercentages: false }]);
-    for (const each of map().querySelectorAll("main.workspace-bar")) expect(each.textContent).not.toMatch(/\d%/);
+    expect(await screen.findByText("CPU shows its icon without a percentage.")).toBeInTheDocument();
+    expect(sent(bar)).toEqual([{ widgetPercentages: { widget: "cpu", shown: false } }]);
+    for (const each of map().querySelectorAll("main.workspace-bar")) {
+      const reading = (name: RegExp) => within(each as HTMLElement).queryByRole("button", { name, hidden: true });
+      expect(reading(/^CPU: /)?.textContent ?? "").not.toContain("%");
+      if (reading(/^Battery: /)) expect(reading(/^Battery: /)!.textContent).toContain("%");
+    }
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(within(panel).getByRole("button", { name: "Configure CPU" })).toHaveFocus();
 
     view.unmount();
     openWorkspaces({ kind: "widgets" });
-    await board(MACBOOK.name);
+    const again = await board(MACBOOK.name);
+    await user.click(within(again).getByRole("button", { name: "Configure Battery" }));
+    expect(toggle()).toBeChecked();
+    await user.click(within(screen.getByRole("dialog", { name: "Battery" })).getByRole("button", { name: "Done" }));
+    await user.click(within(again).getByRole("button", { name: "Configure CPU" }));
     expect(toggle()).not.toBeChecked();
     await user.click(toggle());
+    await user.click(toggle());
+    await user.click(toggle());
+    await waitFor(() => expect(bar.setup().widgetPercentages).toEqual({ cpu: true }));
     await user.click(within(row("Percentages")).getByRole("button", { name: "Undo percentages change" }));
-    await waitFor(() => expect(bar.setup().showPercentages).toBe(false));
+    await waitFor(() => expect(bar.setup().widgetPercentages).toEqual({ cpu: false }));
     expect(toggle()).not.toBeChecked();
+    expect(within(row("Percentages")).queryByRole("button", { name: /^Undo/ })).toBeNull();
   });
 
-  it("greys out the percentages under a theme that shows none", async () => {
+  it("starts every widget from the old single Percentages setting and keeps it for the widgets left alone", async () => {
+    const user = userEvent.setup();
+    const bar = barBackend({ ...ownerSetup(), showPercentages: false });
+    openWorkspaces({ kind: "widgets" });
+    const panel = await board(MACBOOK.name);
+    const toggle = () => within(row("Percentages")).getByRole("switch", { name: "Show percentages" });
+    for (const widget of ["CPU", "Memory", "Battery", "Volume"]) {
+      await user.click(within(panel).getByRole("button", { name: `Configure ${widget}` }));
+      expect(toggle()).not.toBeChecked();
+      await user.click(within(screen.getByRole("dialog", { name: widget })).getByRole("button", { name: "Done" }));
+    }
+    await user.click(within(panel).getByRole("button", { name: "Configure Battery" }));
+    await user.click(toggle());
+    await waitFor(() => expect(bar.setup().widgetPercentages).toEqual({ battery: true }));
+    expect(bar.setup().showPercentages).toBe(false);
+  });
+
+  it("gives only the widgets with settings a dialog, and AI usage's has its accounts and its percentages", async () => {
+    const user = userEvent.setup();
+    barBackend(ownerSetup());
+    openWorkspaces({ kind: "widgets" });
+    const panel = await board(MACBOOK.name);
+    for (const widget of ["Clock", "Front app", "Workspaces"]) expect(within(panel).queryByRole("button", { name: `Configure ${widget}` })).toBeNull();
+    const notShown = within(panel).getByRole("region", { name: "Not shown" });
+    expect(within(notShown).queryByRole("button", { name: "Configure Network" })).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Configure AI usage" }));
+    const dialog = screen.getByRole("dialog", { name: "AI usage" });
+    expect(within(dialog).getByRole("switch", { name: "Show percentages" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await user.click(within(notShown).getByRole("button", { name: "Configure GitHub" }));
+    expect(within(screen.getByRole("dialog", { name: "GitHub" })).queryByRole("switch", { name: "Show percentages" })).toBeNull();
+  });
+
+  it("greys out a widget's percentages under a theme that shows none", async () => {
     const user = userEvent.setup();
     const bar = barBackend({ ...ownerSetup(), theme: "halo" });
     openWorkspaces({ kind: "widgets" });
-    await board(MACBOOK.name);
+    await user.click(within(await board(MACBOOK.name)).getByRole("button", { name: "Configure Volume" }));
     const toggle = within(row("Percentages")).getByRole("switch", { name: "Show percentages" });
     expect(toggle).toBeDisabled();
     expect(toggle).toHaveAccessibleDescription("Halo shows no numbers in the bar.");
     await user.click(toggle);
-    expect(bar.requests.filter((request) => request.showPercentages !== undefined)).toEqual([]);
+    expect(bar.requests.filter((request) => request.widgetPercentages !== undefined)).toEqual([]);
   });
 });
 

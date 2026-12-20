@@ -235,9 +235,10 @@ pub(crate) struct Display {
     /// The bar draws a notch at the top of this display, which has none.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     drawn_notch: bool,
-    /// Left out while the % numbers show, as they do until they are hidden.
-    #[serde(skip_serializing_if = "std::clone::Clone::clone")]
-    show_percentages: bool,
+    /// The number widgets whose % numbers are hidden; left out while every
+    /// one shows them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    hidden_percentages: Vec<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

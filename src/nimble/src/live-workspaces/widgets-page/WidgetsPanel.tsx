@@ -8,7 +8,6 @@ import BarStrip from "../themes-page/BarStrip";
 import { UndoButton } from "../themes-page/SectionHead";
 import type { Undo } from "../themes-page/useChanges";
 import WidgetBoard, { type ShowOnChoice } from "./WidgetBoard";
-import type { WidgetSetup } from "../page";
 import "./widgets-page.css";
 
 const RAIL: Size = [88, 610];
@@ -41,7 +40,7 @@ export default function WidgetsPanel({ display, themeName, capsules, displays, u
   onArrange: (widgets: Widgets) => void;
   onShowOn?: (capsule: CapsuleId, display: string | null) => void;
   onReset: () => void;
-  onConfigure: (widget: WidgetSetup) => void;
+  onConfigure: (widget: CapsuleId) => void;
 }) {
   const showing = display.bars.length > 0;
   const side = sideways(display);
@@ -65,7 +64,7 @@ export default function WidgetsPanel({ display, themeName, capsules, displays, u
       {!showing && <p className="wd-no-bar">The bar isn’t showing on {display.name} now.</p>}
       {showing && !side && <BarStrip size={display.size} bars={display.bars} />}
       <WidgetBoard display={display} capsules={capsules} displays={displays} onShowOn={onShowOn} preview={showing && side ? <Rail display={display} /> : undefined}
-        onArrange={arrange} onConfigure={(capsule) => onConfigure(capsule === "ai" ? "aiUsage" : "github")} />
+        onArrange={arrange} onConfigure={onConfigure} />
     </section>
   );
 }

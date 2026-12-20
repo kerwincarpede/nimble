@@ -15,6 +15,7 @@ import { HistoryChart } from "../system/HistoryChart";
 import { SystemReadings } from "../system/SystemWidget";
 import palettes from "./palettes.json";
 import { THEMES } from "./themes";
+import { PERCENTAGE_WIDGETS } from "../widgets";
 
 afterEach(cleanup);
 
@@ -33,7 +34,7 @@ function overdrive({ side = "top", notch = 0, percentages = true }: { side?: Bar
     platform: "macos",
     display: {
       id: "local", notchWidth: notch ? 185 : 0, notchHeight: notch, notchOffset: 0,
-      layout: rail ? `rail-${side}` : side === "bottom" ? "bottom" : "full", narrow: false, shape, showPercentages: percentages,
+      layout: rail ? `rail-${side}` : side === "bottom" ? "bottom" : "full", narrow: false, shape, hiddenPercentages: percentages ? undefined : [...PERCENTAGE_WIDGETS],
       widgets: [...shape.start, ...shape.centre, ...shape.end].map((id) => ({ id, enabled: true })),
       preset: { ...storedPreset({ ...DEFAULT_PRESET, cur: "pill", curFill: "accent", effects: "snap" }), skin: "overdrive" },
     },

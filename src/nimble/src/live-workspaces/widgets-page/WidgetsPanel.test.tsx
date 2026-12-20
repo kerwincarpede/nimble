@@ -52,7 +52,7 @@ function start(initial = display(), capsules = ALL, { answers = true } = {}) {
 }
 
 const column = (name: string) => screen.getByRole("region", { name });
-const shownIn = (name: string) => within(within(column(name)).getByRole("list")).getAllByRole("listitem").map((item) => item.textContent);
+const shownIn = (name: string) => within(within(column(name)).getByRole("list")).getAllByRole("listitem").map((item) => item.querySelector(".wd-name > span")?.textContent ?? item.textContent);
 const grip = (name: string) => screen.getByRole("button", { name: `Move ${name}` });
 const placed = (widgets: Widgets) => widgets.map(({ id, zone }) => zone ? `${id}:${zone}` : id);
 
@@ -116,7 +116,7 @@ describe("a display's widgets", () => {
     const user = userEvent.setup();
     const { onConfigure } = start();
     await user.click(within(column("Not shown")).getByRole("button", { name: "Configure AI usage" }));
-    expect(onConfigure).toHaveBeenCalledWith("aiUsage");
+    expect(onConfigure).toHaveBeenCalledWith("ai");
   });
 
   it("asks for AI usage's settings from a shown widget", async () => {
@@ -124,7 +124,7 @@ describe("a display's widgets", () => {
     const { onConfigure } = start(display(HOME.map((entry) => ({ ...entry, enabled: true }))));
     expect(column("Left")).toHaveTextContent("Uses the network");
     await user.click(screen.getByRole("button", { name: "Configure AI usage" }));
-    expect(onConfigure).toHaveBeenCalledWith("aiUsage");
+    expect(onConfigure).toHaveBeenCalledWith("ai");
   });
 });
 

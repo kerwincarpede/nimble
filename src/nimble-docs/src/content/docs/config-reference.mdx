@@ -164,6 +164,7 @@ ignore = ["com.example.videos"]
 [settings.bar]
 enabled = true
 showPercentages = true
+widgetPercentages = { cpu = false, battery = true }
 layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 
 [settings.bar.displays.studio]
@@ -176,7 +177,8 @@ widgets = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", e
 | Key | Values | Starts as |
 | --- | --- | --- |
 | `enabled` | `true` shows the bar | `false` |
-| `showPercentages` | `true` shows the % numbers in the bar. Off, readings are icons and rings. Halo never shows them. | `true` |
+| `showPercentages` | The starting choice for each widget's **Show percentages**, until you change that widget's own | `true` |
+| `widgetPercentages` | For `cpu`, `memory`, `ai`, `battery` and `volume`: `true` shows the widget's % number in the bar, `false` shows only its icon or ring. Halo never shows them. **Show percentages** in the widget's dialog | `showPercentages` |
 | `layoutNotice.enabled` | `true` shows [layout changes](/nimble/workspace-bar/#layout-changes) in the bar | `true` |
 | `layoutNotice.style` | `"drop"`, `"bar"` or `"all"`, which shows every layout | `"drop"` |
 | `layoutNotice.stayMs` | 500 to 5000 milliseconds | `1200` |
