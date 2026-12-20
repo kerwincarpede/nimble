@@ -6717,6 +6717,58 @@ mod tests {
     }
 
     #[test]
+    fn undo_puts_a_window_dropped_in_a_zone_back_in_its_zone() {
+        use actions::Action;
+        let config = TilingConfig {
+            layout: tree::Mode::Zones,
+            zone_layout: Some("thirds".into()),
+            ..no_gaps()
+        };
+        let (state, mut tiler, screens) = navigation(&config);
+        settle_history(&mut tiler, &screens, &config);
+        let zoned = tiler.engine.zone_assignments["A"].clone();
+        let arranged = all_frames(&state);
+        let point = (800, 250);
+        let target = tiler.engine.targets(1, &screens, &config, point).unwrap();
+        let placement = target.placement.unwrap();
+        let zone = placement.zone.clone();
+        assert_ne!(Some(&zone), zoned.get(&1));
+        let frame = frame_of(&state, 1);
+        let mut drop = tiler
+            .engine
+            .drag_at(
+                1,
+                Rect {
+                    x: point.0 - 100,
+                    ..frame
+                },
+                point,
+                |_| None,
+            )
+            .unwrap();
+        drop.gesture = placement::Gesture::Place(placement);
+        tiler.engine.dropped = Some(drop);
+        tiler.begin_drop(&screens);
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.zone_assignments["A"][&1], zone);
+        assert_ne!(all_frames(&state), arranged);
+        assert_eq!(tiler.engine.history.counts("A"), (1, 0));
+
+        tiler.action(Action::Undo, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.zone_assignments["A"], zoned);
+        assert_eq!(all_frames(&state), arranged);
+        assert_eq!(
+            tiler.take_layout_change().and_then(|change| change.step),
+            Some("Undid Drop in zone".into())
+        );
+
+        tiler.action(Action::Redo, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(tiler.engine.zone_assignments["A"][&1], zone);
+    }
+
+    #[test]
     fn snap_close_others_reload_and_focus_record_no_step() {
         use actions::{Action, Direction};
         for action in [
