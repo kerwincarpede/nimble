@@ -27,7 +27,7 @@ export default defineConfig({
 				{ label: 'Start here', items: ['get-started', 'install', 'setup', 'platforms', 'compositors', 'gnome', 'aerospace-yabai', 'hyprland-niri', 'settings', 'updates'] },
 				{ label: 'Leader Cuts', items: [{ label: 'Overview', slug: 'leader-cuts' }, 'leader-menu', 'hyper-key', 'wayland-keyboard-helper'] },
 				{ label: 'Benches', items: [{ label: 'Overview', slug: 'benches' }, 'place-windows'] },
-				{ label: 'Workspaces', items: [{ label: 'Overview', slug: 'workspaces' }, 'workspace-shortcuts', 'layouts', 'zones', 'snap-windows', 'workspace-rules', { label: 'Workspace bar', items: [{ label: 'Overview', slug: 'workspace-bar' }, { label: 'Readings', slug: 'bar-readings' }, { label: 'GitHub', slug: 'bar-github' }, { label: 'AI usage', slug: 'bar-ai-usage' }] }] },
+				{ label: 'Workspaces', items: [{ label: 'Overview', slug: 'workspaces' }, 'workspace-shortcuts', 'layouts', 'zones', 'snap-windows', 'workspace-rules', 'mouse-and-trackpad', { label: 'Workspace bar', items: [{ label: 'Overview', slug: 'workspace-bar' }, { label: 'Readings', slug: 'bar-readings' }, { label: 'GitHub', slug: 'bar-github' }, { label: 'AI usage', slug: 'bar-ai-usage' }] }] },
 				{ label: 'Themes', items: [{ label: 'Overview', slug: 'themes' }, 'focus-highlight'] },
 				{ label: 'Reference', items: ['troubleshooting', 'config-files', 'config-reference', 'commands', 'privacy'] },
 			],

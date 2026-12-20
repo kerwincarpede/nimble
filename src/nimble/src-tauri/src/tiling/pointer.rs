@@ -2,6 +2,11 @@
 //! is held. The system's pointer source (`macos_pointer`, `win32_pointer`,
 //! `x11_pointer`) catches the presses and hands them to a [`ModifierDrag`].
 
+mod follow;
+
+pub(crate) use follow::STUCK;
+pub use follow::{Focus, Follow, FollowsFocus, Seen};
+
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -82,6 +87,7 @@ pub struct PointerConfig {
     pub desktop_move_drag_modifier: DesktopMoveDragModifier,
     /// Three- and four-finger swipes run their `[tiling.gestures]` bindings.
     pub swipes: bool,
+    pub follows_focus: FollowsFocus,
 }
 
 const fn keys(shift: bool, control: bool, alt: bool, command: bool) -> Modifiers {

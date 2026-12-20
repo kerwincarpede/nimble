@@ -218,6 +218,10 @@ impl Shell {
         self.call("ButtonHeld", &())
     }
 
+    pub fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        self.call("MovePointer", &(x, y))
+    }
+
     /// The lock screen is up.
     pub fn locked(&self) -> Result<bool, String> {
         self.call("Locked", &())
@@ -339,6 +343,12 @@ impl Compositor for Shell {
     }
     fn button_held(&self) -> Result<bool, String> {
         Shell::button_held(self)
+    }
+    fn pointer_moves(&self) -> Result<bool, String> {
+        Ok(super::moves_pointer(self.version()?))
+    }
+    fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
+        Shell::move_pointer(self, at)
     }
     fn locked(&self) -> Result<bool, String> {
         Shell::locked(self)

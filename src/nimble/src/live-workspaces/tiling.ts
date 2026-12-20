@@ -37,9 +37,12 @@ export interface PointerSettings {
   moveDragModifier?: MoveDragModifier;
   desktopMoveDragModifier?: DesktopMoveDragModifier;
   swipes?: boolean;
+  followsFocus?: FollowsFocus;
 }
 
 export type Easing = "ease-out" | "ease-in-out" | "linear";
+
+export type FollowsFocus = "off" | "display" | "window";
 
 export interface TilingSettings extends ZoneSettings {
   zoneLayouts?: ZoneLayout[];

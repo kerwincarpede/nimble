@@ -422,6 +422,7 @@ mod tests {
             "cycleLayouts",
             "scrolling",
             "animation",
+            "pointer",
             "displays",
             "float",
             "exclude",
@@ -456,6 +457,12 @@ mod tests {
             assert!(scrolling["properties"].get(field).is_some(), "{field}");
         }
         assert_eq!(scrolling["properties"]["duration"]["maximum"], 500);
+        let pointer = &tiling["$defs"]["PointerConfig"];
+        assert!(pointer["properties"].get("followsFocus").is_some());
+        let choices = tiling["$defs"]["FollowsFocus"].to_string();
+        for choice in ["off", "display", "window"] {
+            assert!(choices.contains(&format!("\"{choice}\"")), "{choice}");
+        }
         assert_eq!(tiling["$defs"]["PeekInput"]["anyOf"][0]["maximum"], 40);
         assert_eq!(
             tiling["properties"]["inner"]["$ref"],

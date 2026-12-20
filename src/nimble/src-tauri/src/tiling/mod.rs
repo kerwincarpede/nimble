@@ -8,7 +8,7 @@ pub mod gestures;
 mod glide;
 pub(crate) mod isolation;
 pub(crate) mod placement;
-pub(crate) mod pointer;
+pub mod pointer;
 pub(crate) mod restart;
 pub mod rule_edit;
 pub mod rules;
@@ -2624,6 +2624,12 @@ pub trait Desktop: Send {
     fn button_down(&self) -> bool {
         false
     }
+    fn pointer_moves(&self) -> Result<(), String> {
+        Err(pointer::STUCK.into())
+    }
+    fn move_pointer(&self, _: (i32, i32)) -> Result<(), String> {
+        Err(pointer::STUCK.into())
+    }
     fn reports_release(&self) -> bool {
         false
     }
@@ -2832,6 +2838,7 @@ pub struct Tiler {
     settled_until: Option<std::time::Instant>,
     returning: Option<Returning>,
     tick_focus: Option<Option<WindowId>>,
+    pointer: pointer::Follow,
     titles: std::sync::Mutex<title_latch::TitleLatch>,
     dialog_rules: DialogRules,
 }
@@ -2867,6 +2874,7 @@ impl Tiler {
             settled_until: None,
             returning: None,
             tick_focus: None,
+            pointer: pointer::Follow::default(),
             titles: std::sync::Mutex::default(),
             dialog_rules: DialogRules::default(),
         }
@@ -3464,6 +3472,43 @@ impl Tiler {
         let windows = self.desktop.windows()?;
         self.observed = self.logical_windows(windows)?;
         Ok(self.focused())
+    }
+
+    pub(crate) fn follow_pointer(
+        &mut self,
+        mode: pointer::FollowsFocus,
+        focus: Option<pointer::Focus>,
+        screens: &[Screen],
+    ) -> Option<(i32, i32)> {
+        let seen = pointer::Seen {
+            focus,
+            screens,
+            windows: &self.observed,
+        };
+        let desktop = &self.desktop;
+        let target = self.pointer.step(
+            mode,
+            &seen,
+            |id| desktop.live_frame(id).ok(),
+            || desktop.pointer(),
+            || desktop.button_down(),
+            std::time::Instant::now(),
+        )?;
+        desktop.pointer_moves().ok()?;
+        if let Err(error) = desktop.move_pointer(target) {
+            eprintln!("Nimble could not move the pointer. {error}");
+            return None;
+        }
+        Some(target)
+    }
+
+    pub(crate) fn pointer_caused(&mut self) {
+        self.pointer.pointer_caused(std::time::Instant::now());
+    }
+
+    pub(crate) fn nimble_focused(&mut self, focus: Option<pointer::Focus>) {
+        self.pointer
+            .nimble_focused(focus, std::time::Instant::now());
     }
 
     pub(crate) fn engine_focus(&self) -> Option<WindowId> {
@@ -10917,5 +10962,106 @@ mod tests {
                 .drop_zone(1, rect(30, 0, 500, 500), 750, 250)
                 .is_some()
         );
+    }
+
+    struct Pointing {
+        windows: Vec<Observed>,
+        focused: Arc<Mutex<WindowId>>,
+        pointer: Arc<Mutex<(i32, i32)>>,
+        moved: Arc<Mutex<Vec<(i32, i32)>>>,
+        moves: bool,
+    }
+
+    impl Desktop for Pointing {
+        fn windows(&mut self) -> Result<Vec<Observed>, String> {
+            Ok(self.windows.clone())
+        }
+        fn apply(&mut self, moves: &[Move]) {
+            settle(&mut self.windows, moves);
+        }
+        fn focused(&self) -> Result<WindowId, String> {
+            Ok(*self.focused.lock().unwrap())
+        }
+        fn live_frame(&self, id: WindowId) -> Result<Rect, String> {
+            self.windows
+                .iter()
+                .find(|window| window.id == id)
+                .map(|window| window.frame)
+                .ok_or_else(|| "The window closed.".into())
+        }
+        fn pointer(&self) -> Option<(i32, i32)> {
+            Some(*self.pointer.lock().unwrap())
+        }
+        fn pointer_moves(&self) -> Result<(), String> {
+            if self.moves {
+                Ok(())
+            } else {
+                Err(pointer::STUCK.into())
+            }
+        }
+        fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
+            *self.pointer.lock().unwrap() = at;
+            self.moved.lock().unwrap().push(at);
+            Ok(())
+        }
+    }
+
+    type Moved = Arc<Mutex<Vec<(i32, i32)>>>;
+
+    fn pointing(moves: bool) -> (Tiler, Arc<Mutex<WindowId>>, Moved) {
+        let focused = Arc::new(Mutex::new(1));
+        let moved = Arc::new(Mutex::new(Vec::new()));
+        let tiler = Tiler::new(Box::new(Pointing {
+            windows: vec![
+                window(1, "Editor", rect(0, 0, 100, 100)),
+                window(2, "Browser", rect(100, 0, 100, 100)),
+            ],
+            focused: focused.clone(),
+            pointer: Arc::new(Mutex::new((10, 10))),
+            moved: moved.clone(),
+            moves,
+        }));
+        (tiler, focused, moved)
+    }
+
+    fn tick_and_follow(tiler: &mut Tiler, mode: pointer::FollowsFocus) {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let config = no_gaps();
+        tiler
+            .run(Command::Tick { active: true }, &screens, &config)
+            .unwrap();
+        let focus = tiler.tick_focus().flatten().map(pointer::Focus::Window);
+        tiler.follow_pointer(mode, focus, &screens);
+    }
+
+    #[test]
+    fn a_window_focused_by_a_key_brings_the_pointer_to_its_tile() {
+        let (mut tiler, focused, moved) = pointing(true);
+        tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
+        assert!(moved.lock().unwrap().is_empty());
+        *focused.lock().unwrap() = 2;
+        tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
+        assert_eq!(*moved.lock().unwrap(), [(750, 250)]);
+        tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
+        assert_eq!(moved.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_bar_click_leaves_the_pointer_where_it_is() {
+        let (mut tiler, focused, moved) = pointing(true);
+        tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
+        tiler.pointer_caused();
+        *focused.lock().unwrap() = 2;
+        tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
+        assert!(moved.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_desktop_that_cannot_move_the_pointer_is_left_alone() {
+        let (mut tiler, focused, moved) = pointing(false);
+        tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
+        *focused.lock().unwrap() = 2;
+        tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
+        assert!(moved.lock().unwrap().is_empty());
     }
 }

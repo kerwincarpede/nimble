@@ -14,6 +14,10 @@ pub const CASES: &[(&str, Case)] = &[
         on_hyprland(wayland::layouts)
     }),
     (
+        "Hyprland: the pointer follows a window focused by a key",
+        || on_hyprland(wayland::pointer_follows_focus),
+    ),
+    (
         "Hyprland: Scrolling keeps four windows in their places",
         || on_hyprland(|shell| wayland::scrolling(shell, capture, second_display)),
     ),
@@ -157,6 +161,18 @@ fn special(client: &Value) -> bool {
 }
 
 impl Shell for Hyprland {
+    fn pointer(&self) -> Result<(i32, i32), String> {
+        let answer: Value = serde_json::from_str(&hyprctl(&["-j", "cursorpos"])?)
+            .map_err(|error| format!("hyprctl sent an unreadable cursor position. {error}"))?;
+        let read = |axis: &str| {
+            answer[axis]
+                .as_f64()
+                .map(|value| value.round() as i32)
+                .ok_or_else(|| format!("hyprctl sent no {axis}: {answer}"))
+        };
+        Ok((read("x")?, read("y")?))
+    }
+
     fn windows(&self) -> Result<Vec<Seen>, String> {
         let active: Value = serde_json::from_str(&hyprctl(&["-j", "activewindow"])?)
             .map_err(|error| error.to_string())?;

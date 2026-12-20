@@ -68,7 +68,8 @@ export type HookName = "workspaceChanged" | "focusChanged";
 
 export interface ManagementStatus {
   ownership: "unsupported" | "disabled" | "permissionRequired" | "conflict" | "workspaceRecipe" | "manager";
-  capabilities?: Partial<Record<"management" | "layout" | "drag" | "animation" | "automation", boolean>>;
+  capabilities?: Partial<Record<"management" | "layout" | "drag" | "animation" | "automation" | "pointer", boolean>>;
+  pointerUnavailable?: string | null;
   enabled?: boolean;
   paused?: boolean;
   permission?: boolean | null;

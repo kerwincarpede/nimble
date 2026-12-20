@@ -21,6 +21,7 @@ pub(crate) const SUPPORT: Support = Support {
     automation: true,
 };
 
+const GNOME_POINTER: &str = "Update Nimble’s GNOME extension in Settings → Permissions, then sign out and in again to move the pointer.";
 const SETTLING: Duration = Duration::from_secs(2);
 const SETTLE: Rest = Rest {
     hold: Duration::from_millis(60),
@@ -85,6 +86,7 @@ pub(crate) struct WaylandDesktop {
     released: bool,
     clock: Box<dyn Clock>,
     app: Option<tauri::AppHandle>,
+    moves_pointer: Mutex<Option<bool>>,
     dialog_rules: crate::tiling::DialogRules,
     /// Each dialog's title from its first
     /// [`SETTLE`](crate::tiling::title_latch::SETTLE), so a later title
@@ -103,6 +105,7 @@ impl Default for WaylandDesktop {
             released: false,
             clock: Box::new(SystemClock),
             app: None,
+            moves_pointer: Mutex::default(),
             dialog_rules: Default::default(),
             dialog_titles: Mutex::default(),
         }
@@ -357,6 +360,26 @@ impl Desktop for WaylandDesktop {
 
     fn pointer(&self) -> Option<(i32, i32)> {
         self.compositor().ok()?.pointer().ok()
+    }
+
+    fn pointer_moves(&self) -> Result<(), String> {
+        let compositor = self.compositor()?;
+        let mut known = self.moves_pointer.lock().unwrap_or_else(|p| p.into_inner());
+        let moves = match *known {
+            Some(moves) => moves,
+            None => *known.insert(compositor.pointer_moves()?),
+        };
+        if moves {
+            return Ok(());
+        }
+        Err(match compositor.session() {
+            super::Session::Gnome => GNOME_POINTER.into(),
+            session => format!("{} doesn't let apps move the pointer.", session.name()),
+        })
+    }
+
+    fn move_pointer(&self, at: (i32, i32)) -> Result<(), String> {
+        self.compositor()?.move_pointer(at)
     }
 
     fn button_down(&self) -> bool {

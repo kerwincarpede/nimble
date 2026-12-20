@@ -799,7 +799,10 @@ pub(crate) fn switch_workspace(name: &str) -> Result<(), String> {
     let manager = super::MANAGER
         .get()
         .ok_or("Window management is starting.")?;
-    switch_workspace_on(manager, name)
+    manager.pointer_caused();
+    let switched = switch_workspace_on(manager, name);
+    manager.follow_pointer_after_command();
+    switched
 }
 
 fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {

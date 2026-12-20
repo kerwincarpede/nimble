@@ -320,6 +320,19 @@ def main() -> int:
         mouse.press(False)
         print("ok: Nimble knows when a mouse button is held")
 
+        spot = (area["x"] + area["width"] // 3, area["y"] + area["height"] // 3)
+        # The pointer starts in the top-left corner, held by the hot corner's
+        # pressure barrier, which the first move alone does not get past.
+        start = nimble.call("Pointer")
+        nimble.call("MovePointer", "(ii)", *spot)
+        try:
+            wait("the pointer Nimble moved", lambda: nimble.call("Pointer") == spot)
+        except AssertionError as error:
+            raise AssertionError(
+                f"{error} It was at {start}, Nimble moved it to {spot}, and it is at {nimble.call('Pointer')}."
+            ) from None
+        print("ok: Nimble moves the pointer")
+
         # Highlight: Nimble sends #rrggbbaa. The extension fails the call when
         # St's theme node reads the border as transparent, so success means
         # the border is drawn.

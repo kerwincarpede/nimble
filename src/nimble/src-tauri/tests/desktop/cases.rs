@@ -103,6 +103,11 @@ pub const CASES: &[(&str, Case)] = &[
     ("Workspace layouts", workspace_layouts),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
+        "the pointer follows a window focused by a key",
+        pointer_follows_focus,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
         "a fixed-size window opens without being tiled",
         fixed_size_window,
     ),
@@ -1182,7 +1187,7 @@ fn notice_is_on_screen(system: &System, nimble: &mut Nimble, says: &str) -> Resu
     for part in [2, 5, 8] {
         let x = window[0] + card[0] + (card[2] - card[0]) * part / 10;
         let seen = image.pixel(x, y);
-        if !seen.is_some_and(|seen| distance(seen) <= 263 - u16::from(alpha)) {
+        if seen.is_none_or(|seen| distance(seen) > 263 - u16::from(alpha)) {
             return Err(format!(
                 "The notice is cut off: the screen has {seen:?} at {x}, {y}, not {notice}. The bar is {bar}."
             ));
@@ -1266,6 +1271,51 @@ fn scrolling_unfocused_window() -> Result<(), String> {
     let nimble = Nimble::start_managed_scrolling()?;
     let windows = nimble.open_windows(&system, 1)?;
     scrolling::unfocused_window(&system, nimble, &windows, TOLERANCE)
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn pointer_follows_focus() -> Result<(), String> {
+    let system = System::open()?;
+    let nimble = Nimble::start_tiling("pointer = { followsFocus = \"window\" }\n", false)?;
+    let _windows = nimble.open_windows(&system, 2)?;
+    settled("two windows share the display", || tiled(&system))
+        .map_err(|error| frames_note(&system, error, None))?;
+    let (first, second) = (require(&system, 1)?, require(&system, 2)?);
+    let inside = |frame: Frame, (x, y): (i32, i32)| {
+        (frame.x..frame.x + frame.width).contains(&x)
+            && (frame.y..frame.y + frame.height).contains(&y)
+    };
+    let pointer_in = |what: &str, frame: Frame| {
+        wait_until(what, || {
+            let at = system.pointer()?;
+            if inside(frame, at) {
+                Ok(true)
+            } else {
+                Err(format!("The pointer is at {at:?}, outside {frame:?}."))
+            }
+        })
+    };
+    system.focus(&title(1))?;
+    pointer_in("the pointer comes to window 1", first)?;
+    let spot = (first.x + 40, first.y + 40);
+    system.point_at(spot)?;
+    std::thread::sleep(Duration::from_millis(300));
+    let (there, back) = if first.x < second.x {
+        ("right", "left")
+    } else {
+        ("left", "right")
+    };
+    nimble.cli(&["focus", there])?;
+    pointer_in("the pointer follows the focus to window 2", second)?;
+    nimble.cli(&["focus", back])?;
+    wait_until("the pointer returns to where it left window 1", || {
+        let at = system.pointer()?;
+        if at.0.abs_diff(spot.0) <= TOLERANCE && at.1.abs_diff(spot.1) <= TOLERANCE {
+            Ok(true)
+        } else {
+            Err(format!("The pointer is at {at:?}, not {spot:?}."))
+        }
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

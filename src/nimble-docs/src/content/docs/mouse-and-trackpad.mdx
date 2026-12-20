@@ -1,0 +1,44 @@
+---
+title: Mouse and trackpad
+description: Move and resize windows from anywhere inside them, run commands from the wheel and swipes, and bring the pointer along when the focus moves.
+---
+
+<p class="lead">Move windows without reaching for the title bar, run commands from the wheel and the trackpad, and keep the pointer with the focus.</p>
+
+**Workspaces → Mouse and trackpad** has four cards:
+
+- **Move and resize** picks the move key. Hold it and drag anywhere in a window to move it, or right-drag to resize it. See [Move and resize](/nimble/config-reference/#move-and-resize).
+- **Wheel and buttons** lists what a held key and the wheel, middle, back or forward button run. See [Wheel and buttons](/nimble/config-reference/#wheel-and-buttons).
+- **Swipes** turns on three- and four-finger swipes and lists what each runs. See [Swipes](/nimble/config-reference/#swipes).
+- **Pointer** moves the pointer with focus, below.
+
+Each card has a line under its title saying what it does, then its settings. Where a card isn't available on your system, that line says why and its settings are off.
+
+[Which systems have each one](/nimble/platforms/).
+
+## Move the pointer with focus
+
+<p class="only">macOS, Windows, and Linux with X11, Sway, Hyprland or GNOME</p>
+
+Open **Workspaces → Mouse and trackpad** and choose under **Move the pointer with focus** on the **Pointer** card:
+
+- **Never** leaves the pointer where you put it. This is where it starts.
+- **To another display** moves it only when the focus lands on a window on another display, or when a set of displays you used earlier, since Nimble started, comes back. With no window focused there, it goes to the middle of that display.
+- **Always** moves it after every focus change the pointer didn't cause: a key, a command, a switcher pick, a window that opens or closes, or a Bench.
+
+The pointer goes back to where it last left that window, or to the window's centre. It stays put when it's already over the focused window, when you click, when you use the Workspace bar, and while a mouse button is held. It moves only while Nimble manages windows and isn't paused.
+
+The same choice is `followsFocus` in [`[tiling.pointer]`](/nimble/config-reference/#pointer). Changes apply straight away.
+
+## Where it works
+
+| System | Moves the pointer |
+| --- | --- |
+| macOS, Windows and Linux with X11 | Yes |
+| Sway and Hyprland | Yes |
+| GNOME | With Nimble's GNOME extension version 5 or later. Update it in **Settings → Permissions**, then sign out and in again. |
+| KDE Plasma on Wayland | No. KDE Plasma doesn't let apps move the pointer, so the choices are off with the reason. |
+
+Sway doesn't tell Nimble where the pointer is, so there the pointer moves only after focus changes Nimble makes itself: keys, commands and Benches. A click, Sway's own focus following the mouse, or a window that opens or closes leaves it where it is. **To another display** follows the display of the window that had focus.
+
+On Sway, when a set of displays you've used before comes back, the pointer moves there only if it happens right after a Nimble command.

@@ -46,8 +46,9 @@ use windows::{
                 PostMessageW, SET_WINDOW_POS_FLAGS, SM_CXBORDER, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
                 SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS,
                 SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-                SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION, WS_CHILD,
-                WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_THICKFRAME,
+                SetCursorPos, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_CLOSE, WS_CAPTION,
+                WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX,
+                WS_THICKFRAME,
             },
         },
     },
@@ -509,6 +510,15 @@ impl Desktop for Win32Desktop {
         let mut point = POINT::default();
         unsafe { GetCursorPos(&raw mut point) }.ok()?;
         Some((point.x, point.y))
+    }
+
+    fn pointer_moves(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn move_pointer(&self, (x, y): (i32, i32)) -> Result<(), String> {
+        unsafe { SetCursorPos(x, y) }
+            .map_err(|error| format!("Windows refused to move the pointer. {error}"))
     }
 
     fn button_down(&self) -> bool {
