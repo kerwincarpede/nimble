@@ -112,8 +112,8 @@ impl From<Action> for Verb {
             Action::ShowKeys => Self::ShowKeys,
             Action::TogglePointerFocus(_) => Self::TogglePointerFocus,
             Action::RuleFromWindow => Self::RuleFromWindow,
-            Action::Undo => Self::Undo,
-            Action::Redo => Self::Redo,
+            Action::Undo(_) => Self::Undo,
+            Action::Redo(_) => Self::Redo,
         }
     }
 }

@@ -3429,8 +3429,8 @@ impl Manager {
                     Action::Layout
                         | Action::CycleLayout
                         | Action::SetLayout(_)
-                        | Action::Undo
-                        | Action::Redo
+                        | Action::Undo(_)
+                        | Action::Redo(_)
                 )
             {
                 save_layout(&mut tiler, &state, &displays, " after a shortcut");
@@ -4690,6 +4690,35 @@ pub(crate) fn set_bar_workspace_layout(
         .set_bar_workspace_layout(workspace, mode)
 }
 
+impl Manager {
+    /// The status with each Workspace's undo and redo steps.
+    fn with_steps(&self, mut status: Value) -> Value {
+        add_steps(&self.tiler.lock().unwrap(), &mut status);
+        status
+    }
+}
+
+/// Adds each Workspace's undo and redo steps, by name and the next one
+/// first, to the status rows and their legacy `desks` copy.
+fn add_steps(tiler: &crate::tiling::Tiler, status: &mut Value) {
+    let Some(status) = status.as_object_mut() else {
+        return;
+    };
+    let rows = status
+        .iter_mut()
+        .filter(|(field, _)| *field == "workspaces" || *field == "desks")
+        .filter_map(|(_, rows)| rows.as_array_mut())
+        .flatten();
+    for row in rows {
+        let Some(name) = row["name"].as_str() else {
+            continue;
+        };
+        let steps = tiler.step_names(name);
+        row["undoSteps"] = json!(steps.undo_steps);
+        row["redoSteps"] = json!(steps.redo_steps);
+    }
+}
+
 struct HiddenWindow {
     id: crate::tiling::WindowId,
     home: String,
@@ -4803,10 +4832,21 @@ pub(crate) fn tiling_config() -> Option<crate::tiling::TilingConfig> {
 }
 
 pub(crate) fn track_drag(moved: Option<&crate::tiling::WindowHandle>) -> bool {
-    MANAGER
-        .get()
-        .and_then(|manager| manager.tiler.try_lock().ok())
-        .is_some_and(|mut tiler| tiler.track_drag(moved))
+    let Some(manager) = MANAGER.get() else {
+        return false;
+    };
+    // A busy state only skips the pickup snapshot: the drop then starts its
+    // undo step from the release instead.
+    let screens = manager
+        .state
+        .try_lock()
+        .ok()
+        .map(|state| state.screens().to_vec());
+    manager
+        .tiler
+        .try_lock()
+        .ok()
+        .is_some_and(|mut tiler| tiler.track_drag(moved, screens.as_deref()))
 }
 
 pub(crate) fn record_drop(modifiers: crate::tiling::zones::Modifiers, previewed_zones: bool) {

@@ -431,11 +431,11 @@ fn drag_preview(criterion: &mut Criterion) {
                 state.windows[0].frame.x += 300;
                 state.windows[0].frame.y += 300;
             }
-            assert!(tiler.track_drag(None), "{name} follows the window");
+            assert!(tiler.track_drag(None, None), "{name} follows the window");
             assert!(tiler.drag_preview(&screens, modifiers).is_some(), "{name}");
             group.bench_function(BenchmarkId::from_parameter(count), |b| {
                 b.iter(|| {
-                    tiler.track_drag(None);
+                    tiler.track_drag(None, None);
                     tiler.drag_preview(black_box(&screens), black_box(modifiers))
                 });
             });

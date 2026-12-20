@@ -1218,6 +1218,7 @@ fn status(app: &AppHandle) -> Value {
                 }
             }
         }
+        super::add_steps(&tiler, &mut status);
         status["actionResults"] = manager
             .action_results
             .snapshot_for(&state.desks.config.named);

@@ -12,6 +12,7 @@ pub(crate) const STEPS: usize = 50;
 const JOIN_WITHIN: Duration = Duration::from_secs(1);
 pub(crate) const NOTHING_TO_UNDO: &str = "Nothing to undo on this Workspace.";
 pub(crate) const NOTHING_TO_REDO: &str = "Nothing to redo on this Workspace.";
+pub(crate) const RESIZE_BY_HAND: &str = "Resize by hand";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Snapshot {
@@ -44,6 +45,11 @@ pub(crate) struct History {
     workspaces: BTreeMap<String, Steps>,
     bench: Option<BenchRun>,
     drag: Option<(String, BTreeMap<String, Snapshot>)>,
+    /// Every Workspace as it was when the dragged window was picked up.
+    pickup: Option<BTreeMap<String, Snapshot>>,
+    /// Each Workspace as it was before a tile's edge, dragged by hand,
+    /// resized it in this pass.
+    resized: BTreeMap<String, Snapshot>,
 }
 
 #[derive(Debug)]
@@ -51,6 +57,13 @@ struct BenchRun {
     name: String,
     before: BTreeMap<String, Snapshot>,
     finished: bool,
+}
+
+/// A Workspace's steps by name, the next one to take first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct StepNames {
+    pub undo_steps: Vec<String>,
+    pub redo_steps: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +131,32 @@ impl History {
         }
     }
 
+    /// The Workspace's undo and redo steps by name, the next one to take first.
+    pub(crate) fn names(&self, key: &str) -> StepNames {
+        self.workspaces
+            .get(key)
+            .map(|steps| StepNames {
+                undo_steps: steps
+                    .undo
+                    .iter()
+                    .rev()
+                    .map(|step| step.name.clone())
+                    .collect(),
+                redo_steps: steps
+                    .redo
+                    .iter()
+                    .rev()
+                    .map(|step| step.name.clone())
+                    .collect(),
+            })
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn dragging(&self) -> bool {
+        self.pickup.is_some() || self.drag.is_some()
+    }
+
     #[cfg(test)]
     pub(crate) fn counts(&self, key: &str) -> (usize, usize) {
         self.workspaces
@@ -156,8 +195,8 @@ pub(crate) fn records(action: Action) -> bool {
             | Action::ShowKeys
             | Action::TogglePointerFocus(_)
             | Action::RuleFromWindow
-            | Action::Undo
-            | Action::Redo
+            | Action::Undo(_)
+            | Action::Redo(_)
             | Action::Snap(_)
     )
 }
@@ -227,8 +266,7 @@ pub(super) fn drop_name(
         (super::placement::Gesture::Cancel, _) => return None,
         (super::placement::Gesture::Place(_), _) => "Drop in zone",
         (_, Some(hit)) if hit.zone == super::dropzone::Zone::Swap => "Swap windows",
-        (_, Some(_)) => "Insert window",
-        (_, None) => "Resize by hand",
+        (_, _) => "Insert window",
     })
 }
 
@@ -412,6 +450,90 @@ impl Engine {
         self.zone_placement_changed = true;
     }
 
+    /// Keeps every Workspace as it is when a window is first picked up, so
+    /// the drop's step starts from before the drag.
+    pub(super) fn pick_up(&mut self, screens: &[Screen]) {
+        if self.history.pickup.is_none() {
+            self.history.pickup = Some(self.snapshots(screens));
+        }
+    }
+
+    pub(super) fn forget_drag(&mut self) {
+        self.history.pickup = None;
+        self.history.drag = None;
+    }
+
+    /// Names the drop's step and keeps every Workspace as it was before the
+    /// drag; [`Self::end_drop`] records it once the drop is placed.
+    pub(super) fn begin_drop(&mut self, screens: &[Screen]) {
+        let pickup = self.history.pickup.take();
+        let Some(name) = self
+            .dropped
+            .as_ref()
+            .and_then(|drop| drop_name(&drop.gesture, drop.hit))
+        else {
+            return;
+        };
+        let before = pickup.unwrap_or_else(|| self.snapshots(screens));
+        self.history.drag = Some((name.to_owned(), before));
+    }
+
+    pub(super) fn end_drop(&mut self, screens: &[Screen]) {
+        if self.dropped.is_none()
+            && let Some((name, before)) = self.history.drag.take()
+        {
+            self.record_all(&name, before, screens);
+        }
+    }
+
+    /// Takes up to `count` steps and names them for the notice, such as
+    /// "Undid Move left" or "Undid 3 steps back to Swap windows".
+    pub(crate) fn step_many(
+        &mut self,
+        key: &str,
+        way: Way,
+        count: u8,
+        screens: &[Screen],
+    ) -> Result<String, String> {
+        let first = self.step_back(key, way, screens)?;
+        let mut taken = 1;
+        let mut last = first.clone();
+        while taken < count {
+            let Ok(name) = self.step_back(key, way, screens) else {
+                break;
+            };
+            last = name;
+            taken += 1;
+        }
+        Ok(match (way, taken) {
+            (Way::Undo, 1) => format!("Undid {first}"),
+            (Way::Redo, 1) => format!("Redid {first}"),
+            (Way::Undo, _) => format!("Undid {taken} steps back to {last}"),
+            (Way::Redo, _) => format!("Redid {taken} steps up to {last}"),
+        })
+    }
+
+    /// Keeps the Workspace as it is before a hand resize changes it, once per
+    /// pass.
+    pub(super) fn note_hand_resize(&mut self, key: &str, screens: &[Screen]) {
+        if !self.history.resized.contains_key(key) {
+            let before = self.snapshot(key, screens);
+            self.history.resized.insert(key.to_owned(), before);
+        }
+    }
+
+    pub(super) fn record_hand_resizes(&mut self, screens: &[Screen]) {
+        if self.history.resized.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        for (key, before) in std::mem::take(&mut self.history.resized) {
+            let after = self.snapshot(&key, screens);
+            self.history
+                .record(&key, RESIZE_BY_HAND.into(), before, after, None, now);
+        }
+    }
+
     pub(crate) fn step_back(
         &mut self,
         key: &str,
@@ -438,6 +560,7 @@ impl Tiler {
     pub(crate) fn step_history(
         &mut self,
         way: Way,
+        count: u8,
         screens: &[Screen],
         config: &TilingConfig,
     ) -> Result<(), String> {
@@ -462,28 +585,43 @@ impl Tiler {
                 Some(self.engine.desks.tree_for(None, &display))
             })
             .ok_or("Focus a window first.")?;
-        let previous = self.engine.current_mode(screens, config, &key);
-        let name = self.engine.step_back(&key, way, screens)?;
-        let layout = self.engine.current_mode(screens, config, &key);
-        if let Some(mode) = self.engine.workspace_modes.get(&key).copied() {
-            self.engine.update_tree_mode(&key, mode);
+        self.step_key(&key, way, count, screens, observed, config)?;
+        if let Some(id) = focused {
+            let _ = self.desktop.focus(id);
+        }
+        Ok(())
+    }
+
+    /// The Workspace's undo and redo steps by name, the next one first.
+    pub(crate) fn step_names(&self, key: &str) -> StepNames {
+        self.engine.history.names(key)
+    }
+
+    fn step_key(
+        &mut self,
+        key: &str,
+        way: Way,
+        count: u8,
+        screens: &[Screen],
+        observed: Vec<super::Observed>,
+        config: &TilingConfig,
+    ) -> Result<(), String> {
+        let previous = self.engine.current_mode(screens, config, key);
+        let step = self.engine.step_many(key, way, count.max(1), screens)?;
+        let layout = self.engine.current_mode(screens, config, key);
+        if let Some(mode) = self.engine.workspace_modes.get(key).copied() {
+            self.engine.update_tree_mode(key, mode);
         }
         self.engine.layout_change = Some(super::LayoutChange {
-            display: self.engine.desks.display(&key).to_owned(),
+            display: self.engine.desks.display(key).to_owned(),
             previous,
             layout,
             zone_layout_name: None,
             cycle: config.cycle_layouts.clone(),
             sent: None,
-            step: Some(match way {
-                Way::Undo => format!("Undid {name}"),
-                Way::Redo => format!("Redid {name}"),
-            }),
+            step: Some(step),
         });
         self.finish_action(screens, observed, config);
-        if let Some(id) = focused {
-            let _ = self.desktop.focus(id);
-        }
         Ok(())
     }
 
@@ -566,23 +704,7 @@ impl Tiler {
         {
             self.engine.record_all(&bench.name, bench.before, screens);
         }
-        if self.engine.dropped.is_none()
-            && let Some((name, before)) = self.engine.history.drag.take()
-        {
-            self.engine.record_all(&name, before, screens);
-        }
-    }
-
-    pub(crate) fn begin_drop(&mut self, screens: &[Screen]) {
-        let Some(name) = self
-            .engine
-            .dropped
-            .as_ref()
-            .and_then(|drop| drop_name(&drop.gesture, drop.hit))
-        else {
-            return;
-        };
-        self.engine.history.drag = Some((name.to_owned(), self.engine.snapshots(screens)));
+        self.engine.end_drop(screens);
     }
 
     pub(crate) fn forget_history_of_gone(&mut self, desks: &super::DeskView) {

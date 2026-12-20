@@ -101,8 +101,10 @@ pub enum Action {
     ShowKeys,
     TogglePointerFocus(Option<bool>),
     RuleFromWindow,
-    Undo,
-    Redo,
+    /// Undo this many layout changes on the Workspace, from 1 to 50.
+    Undo(u8),
+    /// Redo this many layout changes on the Workspace, from 1 to 50.
+    Redo(u8),
 }
 
 pub const WINDOW_VERBS: [&str; 10] = [
@@ -157,8 +159,8 @@ impl Action {
             "show-keys" => ShowKeys,
             "toggle-pointer-focus" => TogglePointerFocus(None),
             "rule-from-window" => RuleFromWindow,
-            "undo" => Undo,
-            "redo" => Redo,
+            "undo" => Undo(1),
+            "redo" => Redo(1),
             "layout tiles" => SetLayout(Mode::Tiles),
             "layout split" => SetLayout(Mode::Split),
             "layout main-and-stack" => SetLayout(Mode::MainAndStack),
@@ -174,6 +176,8 @@ impl Action {
                     "send-to-display" => return Toward::parse(dir).map(SendToDisplay),
                     "column" => return self::Column::parse(dir).map(Column),
                     "snap" => return self::Snap::parse(dir).map(Snap),
+                    "undo" => return steps(dir).map(Undo),
+                    "redo" => return steps(dir).map(Redo),
                     "toggle-pointer-focus" => {
                         return match dir {
                             "on" => Some(TogglePointerFocus(Some(true))),
@@ -199,6 +203,13 @@ impl Action {
             }
         })
     }
+}
+
+/// How many layout changes `undo 3` or `redo 3` steps: 1 up to the history's 50.
+fn steps(text: &str) -> Option<u8> {
+    text.parse::<u8>()
+        .ok()
+        .filter(|count| (1..=super::history::STEPS as u8).contains(count))
 }
 
 pub const DESK_COMMANDS: [&str; 11] = [
