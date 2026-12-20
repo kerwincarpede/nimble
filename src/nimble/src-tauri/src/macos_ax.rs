@@ -27,6 +27,12 @@ unsafe extern "C" {
     pub(crate) fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
     pub(crate) fn AXUIElementCreateSystemWide() -> CFTypeRef;
     pub(crate) fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+    pub(crate) fn AXUIElementCopyElementAtPosition(
+        application: CFTypeRef,
+        x: f32,
+        y: f32,
+        element: *mut CFTypeRef,
+    ) -> i32;
     pub(crate) fn AXUIElementGetTypeID() -> CFTypeID;
     pub(crate) fn AXUIElementGetPid(element: CFTypeRef, pid: *mut i32) -> i32;
     pub(crate) fn AXUIElementSetMessagingTimeout(element: CFTypeRef, seconds: f32) -> i32;

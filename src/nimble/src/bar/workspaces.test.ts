@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { sameSlot, workspaceSlots } from "./workspaces";
+import { WHEEL_STEP_PX, sameSlot, steppedWorkspace, wheelSteps, workspaceSlots } from "./workspaces";
 
 const row = (name: string, displayId: string, position: number) =>
   ({ name, displayId, showing: false, windows: 1, position });
@@ -21,4 +21,27 @@ it("treats a slot as the same until its Workspace or its place on the display ch
   expect(sameSlot(web, { ...web, number: "9" })).toBe(false);
   expect(sameSlot(web, { ...web, current: true })).toBe(false);
   expect(sameSlot(web, { ...web, showingElsewhere: true })).toBe(false);
+});
+
+it("steps once per wheel notch, or per distance of smooth scrolling, and starts over on a turn or a rest", () => {
+  const travel = { travelled: 0, at: 0 };
+  expect(wheelSteps(travel, { deltaX: 0, deltaY: 120, deltaMode: 0 }, 1000)).toBe(1);
+  expect(wheelSteps(travel, { deltaX: 0, deltaY: -3, deltaMode: 1 }, 1010)).toBe(-1);
+  const half = WHEEL_STEP_PX / 2;
+  expect(wheelSteps(travel, { deltaX: half, deltaY: 0, deltaMode: 0 }, 1020)).toBe(0);
+  expect(wheelSteps(travel, { deltaX: half + 1, deltaY: 0, deltaMode: 0 }, 1030)).toBe(1);
+  expect(wheelSteps(travel, { deltaX: -half, deltaY: 0, deltaMode: 0 }, 1040)).toBe(0);
+  expect(wheelSteps(travel, { deltaX: -half, deltaY: 0, deltaMode: 0 }, 2000)).toBe(0);
+  expect(wheelSteps(travel, { deltaX: 0, deltaY: 0, deltaMode: 0 }, 2010)).toBe(0);
+});
+
+it("steps from the current Workspace among the slots given and stops at the ends", () => {
+  const rows = ["1", "2", "3"].map((name, index) => ({ name, displayId: "local", showing: index === 1, windows: 1 }));
+  const slots = workspaceSlots(rows, "local");
+  expect(steppedWorkspace(slots, 1)).toBe("3");
+  expect(steppedWorkspace(slots, -5)).toBe("1");
+  expect(steppedWorkspace(slots, 0)).toBeNull();
+  expect(steppedWorkspace([], 1)).toBeNull();
+  const last = workspaceSlots(rows.map((row, index) => ({ ...row, showing: index === 2 })), "local");
+  expect(steppedWorkspace(last, 1)).toBeNull();
 });

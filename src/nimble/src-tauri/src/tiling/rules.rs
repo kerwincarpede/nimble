@@ -720,6 +720,8 @@ pub struct TilingConfig {
     pub zone_layouts: Vec<ZoneLayout>,
     pub zone_drag_modifier: super::zones::DragModifier,
     pub desktop_zone_drag_modifier: super::zones::DesktopDragModifier,
+    pub pointer: super::pointer::PointerConfig,
+    pub gestures: std::collections::BTreeMap<String, ShortcutValue>,
     pub accordion_padding: i32,
     pub scrolling: ScrollingConfig,
     pub animation: AnimationConfig,
@@ -746,6 +748,8 @@ impl Default for TilingConfig {
             zone_layouts: Vec::new(),
             zone_drag_modifier: super::zones::DragModifier::default(),
             desktop_zone_drag_modifier: super::zones::DesktopDragModifier::default(),
+            pointer: super::pointer::PointerConfig::default(),
+            gestures: std::collections::BTreeMap::new(),
             accordion_padding: 30,
             scrolling: ScrollingConfig::default(),
             animation: AnimationConfig::default(),
@@ -843,6 +847,7 @@ impl TilingConfig {
         config.exclude = tables.pop().unwrap_or_default();
         config.float = tables.pop().unwrap_or_default();
         config.rules = window_rules;
+        problems.extend(super::gestures::problems(&config.gestures));
         config.problems = problems;
         config.shortcuts.validate_workspace_layer()?;
         Ok(config)
