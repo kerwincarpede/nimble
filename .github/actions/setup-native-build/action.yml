@@ -4,12 +4,12 @@ inputs:
   cache:
     description: >-
       Rust cache to use. main.yml's jobs save them: linux (Checks),
-      linux-desktop (both Linux desktop jobs), windows, macos, bench and
-      installers.
+      linux-desktop (the Linux desktop jobs), windows (Rust tests),
+      windows-desktop, macos and installers. performance.yml saves bench.
     required: true
   save-cache:
     description: >-
-      Save the Rust cache when the job succeeds. Only main.yml's jobs save. A
+      Save the Rust cache when the job succeeds. Only runs on main save. A
       failed job never saves, or an early failure would store the old cache
       under a new key that no later build replaces.
     default: 'false'
