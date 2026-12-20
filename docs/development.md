@@ -307,7 +307,7 @@ On a manual run with `macos`, select **Prove the macOS layout check rejects over
 | Job | Runs on | What it does |
 | --- | --- | --- |
 | Benchmarks | Ubuntu 24.04 | Runs the [benchmarks](#performance-checks) on both versions with [`compare_benchmarks.py`](../.github/scripts/compare_benchmarks.py) and uploads `benchmark-report`. When one is slower, it runs both again and counts only the benchmarks that are slower both times. On `main` it opens an issue for a slower benchmark, once per benchmark and version compared with |
-| macOS | macOS (Apple silicon) | Times 90 interleaved Workspace switches on normal builds of both versions, and fails when the median is over 25% and over 25 ms slower and a rank test gives noise less than a 1% chance of explaining it. Then it captures the bar, Overview panel, zone preview and highlight on test builds of both. Nothing compares the screenshots automatically. Uploads `macos-performance-report` |
+| macOS | macOS (Apple silicon) | Times 90 interleaved Workspace switches on normal builds of both versions, and fails when the median is over 25% and over 25 ms slower and a rank test gives noise less than a 1% chance of explaining it. Then it captures the bar, Overview panel, zone preview and highlight on test builds of both. Nothing compares the screenshots automatically, and one that times out does not fail the job. Uploads `macos-performance-report` |
 
 ```sh
 gh workflow run performance.yml                                   # main with Stable
