@@ -8,6 +8,9 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
+    // The longest page journeys take 2 to 5 seconds on an idle machine, and a
+    // coverage run on a busy one stretches them past the 5-second default.
+    testTimeout: 15_000,
     benchmark: { include: ["benchmarks/**/*.bench.{ts,tsx}"] },
     coverage: {
       provider: "v8",
