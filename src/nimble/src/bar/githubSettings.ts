@@ -8,10 +8,10 @@ export const GITHUB_COUNTS: SegmentOption<GithubCount>[] = [
 ];
 
 export const GITHUB_BUILD_ANIMATIONS: { value: GithubBuildAnimation; label: string }[] = [
+  { value: "orbit", label: "Orbit ring" },
   { value: "sheen", label: "Sheen" },
   { value: "breathe", label: "Breathe" },
   { value: "spinner", label: "Spinner badge" },
-  { value: "orbit", label: "Orbit ring" },
   { value: "off", label: "Off" },
 ];
 
@@ -25,7 +25,7 @@ export function githubSettings(value: unknown): GithubSettings {
     repositories,
     intervalMinutes: typeof interval === "number" && GITHUB_INTERVALS.includes(interval) ? interval : 5,
     count: stored.count === "pullRequests" ? "pullRequests" : "needsYou",
-    buildAnimation: GITHUB_BUILD_ANIMATIONS.find(({ value }) => value === stored.buildAnimation)?.value ?? "sheen",
+    buildAnimation: GITHUB_BUILD_ANIMATIONS.find(({ value }) => value === stored.buildAnimation)?.value ?? "orbit",
   };
 }
 

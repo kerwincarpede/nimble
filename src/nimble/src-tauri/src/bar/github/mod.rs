@@ -42,13 +42,13 @@ pub struct GithubSettings {
 #[serde(rename_all = "camelCase")]
 pub enum GithubBuildAnimation {
     /// A soft highlight sweeps across the mark.
-    #[default]
     Sheen,
     /// The mark fades and comes back.
     Breathe,
     /// A small spinning arc in the badge corner.
     Spinner,
     /// A thin arc circles the mark.
+    #[default]
     Orbit,
     /// The mark stays still.
     Off,
@@ -73,7 +73,7 @@ impl Default for GithubSettings {
             repositories: Vec::new(),
             interval_minutes: 5,
             count: GithubCount::NeedsYou,
-            build_animation: GithubBuildAnimation::Sheen,
+            build_animation: GithubBuildAnimation::Orbit,
         }
     }
 }
@@ -724,14 +724,14 @@ mod tests {
         assert_eq!(defaults, GithubSettings::default());
         assert_eq!(defaults.interval_minutes, 5);
         assert_eq!(defaults.count, GithubCount::NeedsYou);
-        assert_eq!(defaults.build_animation, GithubBuildAnimation::Sheen);
+        assert_eq!(defaults.build_animation, GithubBuildAnimation::Orbit);
         let saved: GithubSettings = serde_json::from_value(json!({
             "repositories": ["northwind/relay", "kerwincarpede/nimble"], "intervalMinutes": 15,
-            "count": "pullRequests", "buildAnimation": "orbit"
+            "count": "pullRequests", "buildAnimation": "sheen"
         }))
         .unwrap();
         assert_eq!(saved.count, GithubCount::PullRequests);
-        assert_eq!(saved.build_animation, GithubBuildAnimation::Orbit);
+        assert_eq!(saved.build_animation, GithubBuildAnimation::Sheen);
         assert_eq!(
             saved.repositories,
             ["northwind/relay", "kerwincarpede/nimble"]

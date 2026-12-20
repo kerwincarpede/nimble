@@ -61,7 +61,7 @@ export interface GithubReading {
   checking?: boolean;
   /** The number shown next to the mark: what needs you, or open pull requests. */
   count?: GithubCount;
-  /** How the mark moves while a build runs; missing means sheen. */
+  /** How the mark moves while a build runs; missing means orbit. */
   buildAnimation?: GithubBuildAnimation;
   repositories?: GithubEntry[];
 }

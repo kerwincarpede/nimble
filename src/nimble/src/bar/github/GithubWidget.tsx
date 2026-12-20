@@ -16,7 +16,7 @@ export const GithubWidget = memo(function GithubWidget({ glyph = false, expanded
   const now = useNow(given);
   if (!reading) return null;
   const count = markCount(reading);
-  const motion = reading.status === "ready" && building(reading) ? reading.buildAnimation ?? "sheen" : "off";
+  const motion = reading.status === "ready" && building(reading) ? reading.buildAnimation ?? "orbit" : "off";
   const tone = reading.status === "ready" ? health(reading) : null;
   const label = capsuleLabel(reading, now);
   return (
