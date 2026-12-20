@@ -15,6 +15,7 @@ pub mod rules;
 pub mod scrolling;
 pub mod snap;
 mod strip;
+pub(crate) mod swipe_clashes;
 pub mod tree;
 pub(crate) mod zone_overlay;
 pub mod zones;
@@ -23,9 +24,16 @@ pub mod zones;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub(crate) fn start_pointer() {
     #[cfg(target_os = "macos")]
-    macos_pointer::start();
+    {
+        macos_pointer::start();
+        macos_touch::start();
+    }
     #[cfg(windows)]
-    win32_pointer::start();
+    {
+        win32_pointer::start();
+        // Stand-in until the Raw Input touchpad reader lands.
+        pointer::set_swipes_unavailable(Some(pointer::NO_WINDOWS_SWIPES));
+    }
     #[cfg(target_os = "linux")]
     x11_pointer::start();
 }
@@ -34,6 +42,8 @@ pub(crate) fn start_pointer() {
 pub(crate) mod macos;
 #[cfg(target_os = "macos")]
 mod macos_pointer;
+#[cfg(target_os = "macos")]
+mod macos_touch;
 #[cfg(target_os = "macos")]
 pub(crate) mod watch;
 #[cfg(any(windows, test))]

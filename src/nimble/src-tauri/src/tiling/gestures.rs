@@ -33,10 +33,18 @@ pub enum Trigger {
     MiddleClick,
     Button4,
     Button5,
+    Swipe3Left,
+    Swipe3Right,
+    Swipe3Up,
+    Swipe3Down,
+    Swipe4Left,
+    Swipe4Right,
+    Swipe4Up,
+    Swipe4Down,
 }
 
 impl Trigger {
-    const ALL: [(&'static str, Self); 7] = [
+    const ALL: [(&'static str, Self); 15] = [
         ("WheelUp", Self::WheelUp),
         ("WheelDown", Self::WheelDown),
         ("WheelLeft", Self::WheelLeft),
@@ -44,6 +52,14 @@ impl Trigger {
         ("MiddleClick", Self::MiddleClick),
         ("Button4", Self::Button4),
         ("Button5", Self::Button5),
+        ("Swipe3Left", Self::Swipe3Left),
+        ("Swipe3Right", Self::Swipe3Right),
+        ("Swipe3Up", Self::Swipe3Up),
+        ("Swipe3Down", Self::Swipe3Down),
+        ("Swipe4Left", Self::Swipe4Left),
+        ("Swipe4Right", Self::Swipe4Right),
+        ("Swipe4Up", Self::Swipe4Up),
+        ("Swipe4Down", Self::Swipe4Down),
     ];
 
     fn parse(text: &str) -> Option<Self> {
@@ -60,6 +76,73 @@ impl Trigger {
             Self::WheelUp | Self::WheelDown | Self::WheelLeft | Self::WheelRight
         )
     }
+
+    /// Whether it is a three- or four-finger swipe, which takes no held key.
+    #[must_use]
+    pub const fn swipe(self) -> bool {
+        matches!(
+            self,
+            Self::Swipe3Left
+                | Self::Swipe3Right
+                | Self::Swipe3Up
+                | Self::Swipe3Down
+                | Self::Swipe4Left
+                | Self::Swipe4Right
+                | Self::Swipe4Up
+                | Self::Swipe4Down
+        )
+    }
+
+    /// Whether a swipe down, which runs a `bar-panel` command only to close
+    /// its open panel, so it never opens one.
+    #[must_use]
+    pub const fn closes(self) -> bool {
+        matches!(self, Self::Swipe3Down | Self::Swipe4Down)
+    }
+
+    /// What a swipe may do with a bar panel: down only closes one, and any
+    /// other way only opens one.
+    #[must_use]
+    pub const fn panel_way(self) -> PanelWay {
+        if self.closes() {
+            PanelWay::Close
+        } else {
+            PanelWay::Open
+        }
+    }
+
+    /// The swipe of this many fingers this way, if Nimble reads it.
+    #[must_use]
+    pub const fn of_swipe(fingers: usize, toward: Toward) -> Option<Self> {
+        Some(match (fingers, toward) {
+            (3, Toward::Left) => Self::Swipe3Left,
+            (3, Toward::Right) => Self::Swipe3Right,
+            (3, Toward::Up) => Self::Swipe3Up,
+            (3, Toward::Down) => Self::Swipe3Down,
+            (4, Toward::Left) => Self::Swipe4Left,
+            (4, Toward::Right) => Self::Swipe4Right,
+            (4, Toward::Up) => Self::Swipe4Up,
+            (4, Toward::Down) => Self::Swipe4Down,
+            _ => return None,
+        })
+    }
+}
+
+/// Whether a swipe's `bar-panel` command may only open its panel or only
+/// close it, as running it toggles the panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelWay {
+    Open,
+    Close,
+}
+
+/// The way the fingers move in a swipe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Toward {
+    Left,
+    Right,
+    Up,
+    Down,
 }
 
 /// The bindings as the pointer source reads them.
@@ -102,7 +185,7 @@ impl Chord {
                 _ if trigger.is_none() => {
                     trigger = Some(Trigger::parse(part).ok_or_else(|| {
                         format!(
-                            "{text}: name the wheel or a button: WheelUp, WheelDown, WheelLeft, WheelRight, MiddleClick, Button4 or Button5."
+                            "{text}: name the wheel, a button or a swipe: WheelUp, WheelDown, WheelLeft, WheelRight, MiddleClick, Button4, Button5, or Swipe3 or Swipe4 with Left, Right, Up or Down."
                         )
                     })?);
                 }
@@ -110,6 +193,13 @@ impl Chord {
             }
         }
         let trigger = trigger.ok_or_else(|| format!("{text}: name the wheel or a button."))?;
+        if trigger.swipe() {
+            return if keys == Modifiers::default() {
+                Ok(Self { keys, trigger })
+            } else {
+                Err(format!("{text}: a swipe takes no held key."))
+            };
+        }
         if keys == Modifiers::default() {
             return Err(format!("{text} needs a modifier, such as Alt."));
         }
@@ -124,18 +214,52 @@ pub enum Run {
     Shell(String),
 }
 
+impl Run {
+    /// Whether it opens or closes a bar panel, such as `bar-panel overview`,
+    /// which a swipe runs at most once.
+    #[must_use]
+    pub fn toggles_panel(&self) -> bool {
+        matches!(self, Self::Command(text) if text.starts_with("bar-panel "))
+    }
+}
+
 /// The bindings Nimble sets up for you: on a Mac, `⌃ ⌥` with the wheel
-/// steps through windows, like the move key it shares.
+/// steps through windows, like the move key it shares. Swipes, used only
+/// while `[tiling.pointer] swipes` is on, follow the fingers: three
+/// sideways step windows, four sideways step Workspaces, and four up and
+/// down open and close the overview where the bar can take the keyboard.
 #[must_use]
 pub const fn defaults(platform: Platform) -> &'static [(&'static str, &'static str)] {
     match platform {
         Platform::Macos => &[
             ("Control+Alt+WheelUp", "previous"),
             ("Control+Alt+WheelDown", "next"),
+            ("Swipe3Left", "next"),
+            ("Swipe3Right", "previous"),
+            ("Swipe4Left", "workspace-next"),
+            ("Swipe4Right", "workspace-previous"),
+            ("Swipe4Up", OVERVIEW),
+            ("Swipe4Down", OVERVIEW),
         ],
-        Platform::Windows | Platform::Linux => &[],
+        Platform::Linux => &[
+            ("Swipe3Left", "next"),
+            ("Swipe3Right", "previous"),
+            ("Swipe4Left", "workspace-next"),
+            ("Swipe4Right", "workspace-previous"),
+            ("Swipe4Up", OVERVIEW),
+            ("Swipe4Down", OVERVIEW),
+        ],
+        // The bar can't take the keyboard on Windows, so the overview waits.
+        Platform::Windows => &[
+            ("Swipe3Left", "next"),
+            ("Swipe3Right", "previous"),
+            ("Swipe4Left", "workspace-next"),
+            ("Swipe4Right", "workspace-previous"),
+        ],
     }
 }
+
+const OVERVIEW: &str = "bar-panel overview";
 
 /// The bindings one system acts on, read from `[tiling.gestures]` with the
 /// defaults it leaves alone.
@@ -189,9 +313,21 @@ impl Gestures {
             .map(|(_, run)| run)
     }
 
-    /// Every bound chord, so a grab can take it.
+    /// The command a swipe runs, if any.
+    #[must_use]
+    pub fn swipe(&self, trigger: Trigger) -> Option<&Run> {
+        self.bound
+            .iter()
+            .find(|(chord, _)| chord.trigger == trigger && chord.keys == Modifiers::default())
+            .map(|(_, run)| run)
+    }
+
+    /// Every bound wheel and button chord, so a grab can take it.
     pub fn chords(&self) -> impl Iterator<Item = Chord> + '_ {
-        self.bound.iter().map(|(chord, _)| *chord)
+        self.bound
+            .iter()
+            .map(|(chord, _)| *chord)
+            .filter(|chord| !chord.trigger.swipe())
     }
 
     #[must_use]
@@ -319,6 +455,98 @@ pub const fn wheel_trigger(vertical: bool, toward_end: bool) -> Trigger {
     }
 }
 
+/// How far the fingers travel along a swipe, in steps, before it picks
+/// sideways or up and down.
+const SWIPE_AXIS: f64 = 0.25;
+
+/// Turns three- and four-finger touch frames into swipe steps. A source
+/// reports where the fingers' middle is, in steps of its set distance with
+/// y growing downward. A long swipe takes one step per distance travelled.
+/// Fewer than three fingers are ignored; a swipe is cancelled when the
+/// finger count changes after it has started moving or a button goes down,
+/// and stays cancelled until the fingers lift.
+#[derive(Debug, Default)]
+pub struct SwipeSteps {
+    fingers: usize,
+    start: (f64, f64),
+    vertical: Option<bool>,
+    taken: i64,
+    cancelled: bool,
+}
+
+impl SwipeSteps {
+    /// One touch frame. Returns the swipe to run and how many steps.
+    pub fn frame(
+        &mut self,
+        fingers: usize,
+        at: (f64, f64),
+        button: bool,
+    ) -> Option<(Trigger, u32)> {
+        if fingers < 3 {
+            *self = Self::default();
+            return None;
+        }
+        if button {
+            self.cancelled = true;
+        }
+        if self.cancelled {
+            return None;
+        }
+        if fingers != self.fingers {
+            if self.vertical.is_some() {
+                self.cancelled = true;
+                return None;
+            }
+            // Fingers rarely land at once: start over until it moves.
+            self.fingers = fingers;
+            self.start = at;
+            return None;
+        }
+        let moved = (at.0 - self.start.0, at.1 - self.start.1);
+        let vertical = match self.vertical {
+            Some(vertical) => vertical,
+            None if moved.0.abs().max(moved.1.abs()) >= SWIPE_AXIS => {
+                let vertical = moved.1.abs() > moved.0.abs();
+                self.vertical = Some(vertical);
+                vertical
+            }
+            None => return None,
+        };
+        let along = if vertical { moved.1 } else { moved.0 };
+        let reached = along.trunc() as i64;
+        let steps = reached - self.taken;
+        if steps == 0 {
+            return None;
+        }
+        self.taken = reached;
+        let toward = match (vertical, steps > 0) {
+            (false, false) => Toward::Left,
+            (false, true) => Toward::Right,
+            (true, false) => Toward::Up,
+            (true, true) => Toward::Down,
+        };
+        let trigger = Trigger::of_swipe(fingers, toward)?;
+        Some((
+            trigger,
+            u32::try_from(steps.unsigned_abs()).unwrap_or(u32::MAX),
+        ))
+    }
+
+    /// Cancels the swipe under way, as a button went down, until the
+    /// fingers lift.
+    pub fn cancel(&mut self) {
+        if self.touching() {
+            self.cancelled = true;
+        }
+    }
+
+    /// Whether a swipe of three or more fingers is under way.
+    #[must_use]
+    pub const fn touching(&self) -> bool {
+        self.fingers >= 3
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,7 +583,9 @@ mod tests {
             Some(&Run::Command("previous".into()))
         );
         for platform in [Platform::Windows, Platform::Linux] {
-            assert!(Gestures::new(&BTreeMap::new(), platform).is_empty());
+            let gestures = Gestures::new(&BTreeMap::new(), platform);
+            assert_eq!(gestures.chords().count(), 0);
+            assert_eq!(gestures.command(CONTROL_ALT, Trigger::WheelDown), None);
         }
         let changed = Gestures::new(
             &table(&[
@@ -465,5 +695,113 @@ mod tests {
         assert_eq!(wheel_trigger(false, false), Trigger::WheelLeft);
         assert!(Trigger::WheelLeft.wheel());
         assert!(!Trigger::MiddleClick.wheel());
+    }
+
+    #[test]
+    fn swipes_follow_the_fingers_and_four_up_opens_the_overview_where_the_bar_takes_keys() {
+        for platform in [Platform::Macos, Platform::Linux, Platform::Windows] {
+            let gestures = Gestures::new(&BTreeMap::new(), platform);
+            assert_eq!(
+                gestures.swipe(Trigger::Swipe3Left),
+                Some(&Run::Command("next".into()))
+            );
+            assert_eq!(
+                gestures.swipe(Trigger::Swipe4Right),
+                Some(&Run::Command("workspace-previous".into()))
+            );
+            let overview = gestures.swipe(Trigger::Swipe4Up);
+            assert_eq!(overview.is_some(), platform != Platform::Windows);
+            assert_eq!(gestures.swipe(Trigger::Swipe4Down), overview);
+            assert_eq!(gestures.swipe(Trigger::Swipe3Up), None);
+        }
+        assert!(Trigger::Swipe4Down.closes() && !Trigger::Swipe4Up.closes());
+    }
+
+    #[test]
+    fn a_swipe_takes_no_held_key_and_can_be_changed_or_turned_off() {
+        assert!(Chord::parse("Alt+Swipe3Left").is_err());
+        assert!(Chord::parse("WheelDown").is_err());
+        let changed = Gestures::new(
+            &table(&[
+                ("swipe3up", "toggle-float".into()),
+                ("Swipe3Left", OFF.into()),
+            ]),
+            Platform::Linux,
+        );
+        assert_eq!(
+            changed.swipe(Trigger::Swipe3Up),
+            Some(&Run::Command("toggle-float".into()))
+        );
+        assert_eq!(changed.swipe(Trigger::Swipe3Left), None);
+        assert_eq!(changed.command(ALT, Trigger::Swipe3Up), None);
+        assert!(problems(&table(&[("Swipe3Up", "next".into())])).is_empty());
+    }
+
+    #[test]
+    fn a_swipe_steps_once_per_distance_and_a_long_one_takes_more() {
+        let mut swipe = SwipeSteps::default();
+        assert_eq!(swipe.frame(3, (0.0, 0.0), false), None);
+        assert_eq!(swipe.frame(3, (-0.6, 0.1), false), None);
+        assert_eq!(
+            swipe.frame(3, (-1.1, 0.2), false),
+            Some((Trigger::Swipe3Left, 1))
+        );
+        assert_eq!(swipe.frame(3, (-1.9, 0.9), false), None, "keeps its axis");
+        assert_eq!(
+            swipe.frame(3, (-4.2, 0.9), false),
+            Some((Trigger::Swipe3Left, 3))
+        );
+        assert_eq!(
+            swipe.frame(3, (-2.5, 0.9), false),
+            Some((Trigger::Swipe3Right, 2)),
+            "coming back steps back"
+        );
+        assert_eq!(swipe.frame(0, (0.0, 0.0), false), None);
+        assert_eq!(swipe.frame(4, (0.0, 0.0), false), None);
+        assert_eq!(
+            swipe.frame(4, (0.1, -1.0), false),
+            Some((Trigger::Swipe4Up, 1))
+        );
+    }
+
+    #[test]
+    fn fewer_than_three_fingers_are_ignored_and_a_fourth_may_land_late() {
+        let mut swipe = SwipeSteps::default();
+        assert_eq!(swipe.frame(2, (0.0, 0.0), false), None);
+        assert_eq!(swipe.frame(2, (3.0, 0.0), false), None);
+        assert!(!swipe.touching());
+        assert_eq!(swipe.frame(3, (0.0, 0.0), false), None);
+        assert_eq!(swipe.frame(4, (0.1, 0.0), false), None);
+        assert_eq!(
+            swipe.frame(4, (1.2, 0.0), false),
+            Some((Trigger::Swipe4Right, 1))
+        );
+    }
+
+    #[test]
+    fn a_finger_change_or_a_button_cancels_the_swipe_until_the_fingers_lift() {
+        let mut swipe = SwipeSteps::default();
+        swipe.frame(3, (0.0, 0.0), false);
+        swipe.frame(3, (0.5, 0.0), false);
+        assert_eq!(swipe.frame(4, (1.5, 0.0), false), None);
+        assert_eq!(swipe.frame(4, (3.5, 0.0), false), None);
+        assert_eq!(swipe.frame(3, (5.5, 0.0), false), None);
+        swipe.frame(1, (0.0, 0.0), false);
+        swipe.frame(3, (0.0, 0.0), false);
+        assert_eq!(swipe.frame(3, (0.0, 0.3), true), None);
+        assert_eq!(swipe.frame(3, (0.0, 2.0), false), None);
+        swipe.frame(0, (0.0, 0.0), false);
+        swipe.frame(3, (0.0, 0.0), false);
+        assert_eq!(
+            swipe.frame(3, (0.0, 1.0), false),
+            Some((Trigger::Swipe3Down, 1))
+        );
+    }
+
+    #[test]
+    fn five_fingers_run_nothing() {
+        let mut swipe = SwipeSteps::default();
+        swipe.frame(5, (0.0, 0.0), false);
+        assert_eq!(swipe.frame(5, (2.0, 0.0), false), None);
     }
 }

@@ -17,7 +17,10 @@ use crate::runtime::action::Platform;
 use super::{
     WindowHandle,
     drag::{Host, Reading, Session},
-    gestures::{Gestures, Lookup, Run, Trigger, WheelSteps, wheel_event, wheel_trigger},
+    gestures::{
+        Gestures, Lookup, PanelWay, Run, SwipeSteps, Trigger, WheelSteps, wheel_event,
+        wheel_trigger,
+    },
     tree::Rect,
     zones::Modifiers,
 };
@@ -77,6 +80,8 @@ pub enum DesktopMoveDragModifier {
 pub struct PointerConfig {
     pub move_drag_modifier: MoveDragModifier,
     pub desktop_move_drag_modifier: DesktopMoveDragModifier,
+    /// Three- and four-finger swipes run their `[tiling.gestures]` bindings.
+    pub swipes: bool,
 }
 
 const fn keys(shift: bool, control: bool, alt: bool, command: bool) -> Modifiers {
@@ -458,6 +463,16 @@ pub(crate) trait Runner {
     fn gestures(&self) -> Lookup;
     /// Runs a binding; whether Nimble knows its command.
     fn run(&self, run: &Run) -> bool;
+    /// Runs a swipe's binding. A `bar-panel` command comes with the one
+    /// way it may go, so it only opens or only closes its panel.
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
+    fn swipe(&self, run: &Run, panel: Option<PanelWay>) -> bool {
+        let _ = panel;
+        self.run(run)
+    }
 }
 
 /// The running app's bindings.
@@ -472,8 +487,104 @@ impl Runner for Live {
         crate::manager::tiling_gestures(self.0)
     }
     fn run(&self, run: &Run) -> bool {
-        crate::manager::run_gesture(run)
+        crate::manager::run_gesture(run, None)
     }
+    fn swipe(&self, run: &Run, panel: Option<PanelWay>) -> bool {
+        crate::manager::run_gesture(run, panel)
+    }
+}
+
+/// Swipes for one touch source, read only while `[tiling.pointer] swipes`
+/// is on. A frame asks for the bindings only when a swipe takes a step.
+#[cfg_attr(
+    not(any(test, target_os = "macos", target_os = "linux")),
+    allow(dead_code)
+)]
+#[derive(Default)]
+pub(crate) struct Swipes {
+    steps: SwipeSteps,
+    /// The last bindings read, kept while the manager is busy.
+    last: Option<Gestures>,
+    /// Whether this swipe already ran a `bar-panel` command, which toggles
+    /// its panel, so a long swipe doesn't open and close it again.
+    ran_panel: bool,
+}
+
+impl Swipes {
+    /// One touch frame: how many fingers touch, where their middle is in
+    /// steps with y growing downward, and whether a button is down.
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
+    pub(crate) fn frame(
+        &mut self,
+        runner: &impl Runner,
+        fingers: usize,
+        at: (f64, f64),
+        button: bool,
+    ) {
+        let stepped = self.steps.frame(fingers, at, button);
+        if !self.steps.touching() {
+            self.ran_panel = false;
+        }
+        let Some((trigger, count)) = stepped else {
+            return;
+        };
+        let Some(gestures) = refresh(&mut self.last, runner) else {
+            return;
+        };
+        let Some(run) = gestures.swipe(trigger) else {
+            return;
+        };
+        if run.toggles_panel() {
+            if !std::mem::replace(&mut self.ran_panel, true) {
+                runner.swipe(run, Some(trigger.panel_way()));
+            }
+            return;
+        }
+        for _ in 0..count {
+            runner.swipe(run, None);
+        }
+    }
+
+    /// Cancels the swipe under way, as a button went down.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn cancel(&mut self) {
+        self.steps.cancel();
+    }
+}
+
+/// Why Windows shows no swipes yet: its Raw Input touchpad reader is still
+/// to come.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) const NO_WINDOWS_SWIPES: &str = "Nimble can't read swipes on Windows yet.";
+
+/// Where a touch source reads whether swipes are on and reports what stops
+/// it, shown on **Mouse and trackpad**.
+static SWIPES_UNAVAILABLE: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+/// Why this system can't read swipes, once its touch source has tried.
+pub(crate) fn swipes_unavailable() -> Option<&'static str> {
+    *SWIPES_UNAVAILABLE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg_attr(
+    not(any(target_os = "macos", windows, target_os = "linux")),
+    allow(dead_code)
+)]
+pub(crate) fn set_swipes_unavailable(reason: Option<&'static str>) {
+    *SWIPES_UNAVAILABLE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = reason;
+}
+
+/// Whether swipes are on, while Nimble arranges windows.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn swipes_on() -> bool {
+    crate::manager::tiling_config().is_some_and(|config| config.pointer.swipes)
 }
 
 /// Wheel and button bindings for one pointer source. It looks at an event
@@ -981,6 +1092,7 @@ mod tests {
         gestures: Option<Gestures>,
         busy: Cell<bool>,
         ran: RefCell<Vec<Run>>,
+        ways: RefCell<Vec<Option<PanelWay>>>,
     }
 
     impl Bound {
@@ -993,6 +1105,7 @@ mod tests {
                 gestures: Some(Gestures::new(&table, Platform::Linux)),
                 busy: Cell::new(false),
                 ran: RefCell::default(),
+                ways: RefCell::default(),
             }
         }
         fn ran(&self) -> Vec<Run> {
@@ -1011,6 +1124,10 @@ mod tests {
         fn run(&self, run: &Run) -> bool {
             self.ran.borrow_mut().push(run.clone());
             !matches!(run, Run::Command(text) if text == "unknown")
+        }
+        fn swipe(&self, run: &Run, panel: Option<PanelWay>) -> bool {
+            self.ways.borrow_mut().push(panel);
+            self.run(run)
         }
     }
 
@@ -1055,6 +1172,7 @@ mod tests {
             gestures: None,
             busy: Cell::new(false),
             ran: RefCell::default(),
+            ways: RefCell::default(),
         };
         assert!(!bindings.wheel(&off, ALT, true, 1.0, false, now));
         // A command Nimble doesn't know is never bound, so its click passes.
@@ -1102,6 +1220,71 @@ mod tests {
         assert!(bindings.momentum(&bound, ALT, true, 3.0));
         assert!(!bindings.momentum(&bound, ALT, true, -3.0));
         assert!(!bindings.momentum(&bound, NONE, true, 3.0));
+        assert!(bound.ran().is_empty());
+    }
+
+    #[test]
+    fn a_long_four_finger_swipe_steps_workspaces_once_per_distance() {
+        let bound = Bound::new(&[]);
+        let mut swipes = Swipes::default();
+        for at in [0.0, -0.4, -1.2, -2.1, -3.0] {
+            swipes.frame(&bound, 4, (at, 0.0), false);
+        }
+        assert_eq!(bound.ran(), vec![Run::Command("workspace-next".into()); 3]);
+        swipes.frame(&bound, 0, (0.0, 0.0), false);
+        for at in [0.0, 0.5, 1.5] {
+            swipes.frame(&bound, 2, (at, 0.0), false);
+        }
+        assert!(bound.ran().is_empty(), "two fingers scroll the app");
+    }
+
+    #[test]
+    fn a_swipe_with_nothing_bound_runs_nothing() {
+        let bound = Bound::new(&[("Swipe3Right", "off")]);
+        let mut swipes = Swipes::default();
+        for at in [0.0, 0.5, 1.5] {
+            swipes.frame(&bound, 3, (at, 0.0), false);
+        }
+        assert!(bound.ran().is_empty());
+    }
+
+    #[test]
+    fn swipes_start_off() {
+        assert!(!PointerConfig::default().swipes);
+        let config: PointerConfig =
+            serde_json::from_value(serde_json::json!({ "swipes": true })).unwrap();
+        assert!(config.swipes);
+    }
+
+    #[test]
+    fn a_long_four_finger_swipe_up_opens_the_overview_once() {
+        let bound = Bound::new(&[]);
+        let mut swipes = Swipes::default();
+        for at in [0.0, -0.5, -1.2, -2.4, -3.6] {
+            swipes.frame(&bound, 4, (0.0, at), false);
+        }
+        assert_eq!(bound.ran(), [Run::Command("bar-panel overview".into())]);
+        assert_eq!(bound.ways.take(), [Some(PanelWay::Open)]);
+        swipes.frame(&bound, 0, (0.0, 0.0), false);
+        for at in [0.0, 0.5, 1.2, 2.4] {
+            swipes.frame(&bound, 4, (0.0, at), false);
+        }
+        assert_eq!(bound.ran(), [Run::Command("bar-panel overview".into())]);
+        assert_eq!(
+            bound.ways.take(),
+            [Some(PanelWay::Close)],
+            "down only closes"
+        );
+    }
+
+    #[test]
+    fn a_button_cancels_the_swipe_under_way() {
+        let bound = Bound::new(&[]);
+        let mut swipes = Swipes::default();
+        swipes.frame(&bound, 3, (0.0, 0.0), false);
+        swipes.frame(&bound, 3, (0.5, 0.0), false);
+        swipes.cancel();
+        swipes.frame(&bound, 3, (2.5, 0.0), false);
         assert!(bound.ran().is_empty());
     }
 }

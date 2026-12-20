@@ -91,4 +91,55 @@ describe("Mouse and trackpad", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
     expect(within(list).getByRole("combobox", { name: "⌃ ⌥ Wheel down runs" })).toHaveTextContent("Next Workspace");
   });
+
+  it("starts swipes off and turns them on", async () => {
+    const user = userEvent.setup();
+    const { saved } = page({ tiling: { pointer: { moveDragModifier: "option" } } });
+    const card = screen.getByRole("region", { name: "Swipes" });
+    const swipes = within(card).getByRole("switch", { name: "Swipe with three and four fingers" });
+    expect(swipes).toHaveAttribute("aria-checked", "false");
+    expect(within(card).queryByRole("list")).not.toBeInTheDocument();
+    await user.click(swipes);
+    expect(saved().pointer).toEqual({ moveDragModifier: "option", swipes: true });
+  });
+
+  it("lists the swipes with their commands and saves the one picked", async () => {
+    const user = userEvent.setup();
+    const { saved } = page({ tiling: { pointer: { swipes: true } } });
+    const list = within(screen.getByRole("region", { name: "Swipes" })).getByRole("list", { name: "Swipe bindings" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(list).getByRole("combobox", { name: "3 fingers left runs" })).toHaveTextContent("Next window");
+    const up = within(list).getByRole("combobox", { name: "4 fingers up runs" });
+    expect(up).toHaveTextContent("Workspaces overview");
+    await choose(user, up, "Off");
+    expect(saved().gestures).toEqual({ Swipe4Up: "off" });
+  });
+
+  it("leaves the overview off four fingers on Windows", () => {
+    page({ platform: "windows", tiling: { pointer: { swipes: true } } });
+    const list = screen.getByRole("list", { name: "Swipe bindings" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+    expect(list).not.toHaveTextContent("4 fingers up");
+  });
+
+  it("names the Mac gestures that also fire with a swipe", () => {
+    page({ tiling: { pointer: { swipes: true } }, status: { swipeClashes: ["three-finger drag", "four-finger Mission Control and App Exposé"] } });
+    expect(within(screen.getByRole("region", { name: "Swipes" })).getByRole("status"))
+      .toHaveTextContent("macOS also runs three-finger drag and four-finger Mission Control and App Exposé with the same fingers. Turn them off in System Settings");
+  });
+
+  it("says when the system can't read swipes", () => {
+    page({ platform: "linux", tiling: { pointer: { swipes: true } }, status: { swipesUnavailable: "This X server can't report swipes." } });
+    expect(screen.getByRole("region", { name: "Swipes" })).toHaveTextContent("This X server can't report swipes.");
+    page({ platform: "linux", wayland: true });
+    expect(screen.getAllByRole("switch", { name: "Swipe with three and four fingers" })[1]).toBeDisabled();
+  });
+
+  it("names no clashes on a system that can't read swipes", () => {
+    page({ platform: "windows", tiling: { pointer: { swipes: true } },
+      status: { swipesUnavailable: "Nimble can't read swipes on Windows yet.", swipeClashes: ["Windows' three-finger swipes"] } });
+    const card = screen.getByRole("region", { name: "Swipes" });
+    expect(card).toHaveTextContent("Nimble can't read swipes on Windows yet.");
+    expect(within(card).queryByRole("status")).not.toBeInTheDocument();
+  });
 });

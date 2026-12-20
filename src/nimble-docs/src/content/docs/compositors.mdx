@@ -77,6 +77,26 @@ hl.bind("ALT + mouse_up", hl.dsp.exec_cmd("nimble workspace-previous"))
 hl.bind("ALT + mouse_down", hl.dsp.exec_cmd("nimble workspace-next"))
 ```
 
+Nimble's [swipes](/nimble/config-reference/#swipes) don't work on Wayland yet either. Bind them in your config so content follows your fingers, as Nimble's do:
+
+```sh
+# ~/.config/sway/config
+bindgesture swipe:3:left exec nimble next
+bindgesture swipe:3:right exec nimble previous
+bindgesture swipe:4:left exec nimble workspace-next
+bindgesture swipe:4:right exec nimble workspace-previous
+```
+
+Hyprland binds swipes with its `gesture` keyword, in `hyprland.conf` or a file it sources:
+
+```ini
+# ~/.config/hypr/hyprland.conf
+gesture = 3, left, dispatcher, exec, nimble next
+gesture = 3, right, dispatcher, exec, nimble previous
+gesture = 4, left, dispatcher, exec, nimble workspace-next
+gesture = 4, right, dispatcher, exec, nimble workspace-previous
+```
+
 ## Privacy
 
 Nimble talks to your desktop over a socket or message bus on your own computer, for the session you're signed in to. It never uses the network for this.

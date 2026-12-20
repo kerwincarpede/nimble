@@ -246,8 +246,13 @@ pub(crate) enum DeskOutcome {
 enum Event {
     Key(u32, bool),
     Command(Action, std::sync::mpsc::Sender<Result<(), String>>),
-    /// A wheel or button binding the pointer source caught.
-    Gesture(shortcuts::Binding),
+    /// A wheel, button or swipe binding a pointer source caught, and for a
+    /// swipe's `bar-panel` command, whether it may only open or only close
+    /// its panel.
+    Gesture(
+        shortcuts::Binding,
+        Option<crate::tiling::gestures::PanelWay>,
+    ),
     Wake,
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     BarChanged,
@@ -493,6 +498,13 @@ impl State {
         }
         if crate::tiling::pointer::refused() {
             snapshot["moveDragRefused"] = json!(true);
+        }
+        if let Some(reason) = crate::tiling::pointer::swipes_unavailable() {
+            snapshot["swipesUnavailable"] = json!(reason);
+        }
+        let clashes = crate::tiling::swipe_clashes::clashes();
+        if !clashes.is_empty() {
+            snapshot["swipeClashes"] = json!(clashes);
         }
         snapshot
     }
@@ -3730,7 +3742,7 @@ impl LoopQueue {
             Event::BarChanged => {
                 self.bar_dirty = true;
             }
-            event @ (Event::Key(_, _) | Event::Command(_, _) | Event::Gesture(_)) => {
+            event @ (Event::Key(_, _) | Event::Command(_, _) | Event::Gesture(..)) => {
                 self.inputs.push_back(event);
             }
         }
@@ -3986,7 +3998,12 @@ fn run_loop(
             LoopStep::Input(Event::Key(id, pressed)) => {
                 (key_loop.keys.key(id, pressed, Instant::now()), None)
             }
-            LoopStep::Input(Event::Gesture(binding)) => (Some(binding), None),
+            LoopStep::Input(Event::Gesture(binding, way))
+                if !gesture_runs(&binding, way, |panel| crate::bar::panel_open(app, panel)) =>
+            {
+                continue;
+            }
+            LoopStep::Input(Event::Gesture(binding, _)) => (Some(binding), None),
             LoopStep::Input(_) => continue,
             LoopStep::Repeat => (
                 key_loop.keys.repeat(Instant::now()).map(Binding::Window),
@@ -4166,16 +4183,36 @@ pub(crate) fn tiling() -> Option<bool> {
     manager.state.try_lock().ok().map(|state| state.tiling())
 }
 
-/// Runs a wheel or button binding on the key loop, as its key would. Returns
-/// whether Nimble knows the command, so the source swallows only those.
-pub(crate) fn run_gesture(run: &crate::tiling::gestures::Run) -> bool {
+/// Whether a caught binding runs: a swipe's `bar-panel` command toggles its
+/// panel, so it runs only when that goes the swipe's way.
+fn gesture_runs(
+    binding: &shortcuts::Binding,
+    way: Option<crate::tiling::gestures::PanelWay>,
+    open: impl Fn(&str) -> bool,
+) -> bool {
+    match (binding, way) {
+        (shortcuts::Binding::Window(Action::BarPanel(panel)), Some(way)) => {
+            open(panel) == (way == crate::tiling::gestures::PanelWay::Close)
+        }
+        _ => true,
+    }
+}
+
+/// Runs a wheel, button or swipe binding on the key loop, as its key would.
+/// With `panel`, a `bar-panel` command runs only to open or only to close
+/// its panel. Returns whether Nimble knows the command, so the source
+/// swallows only those.
+pub(crate) fn run_gesture(
+    run: &crate::tiling::gestures::Run,
+    panel: Option<crate::tiling::gestures::PanelWay>,
+) -> bool {
     let Some(binding) = shortcuts::gesture_binding(run) else {
         return false;
     };
     MANAGER
         .get()
         .and_then(|manager| manager.events.get())
-        .is_some_and(|events| events.send(Event::Gesture(binding)).is_ok())
+        .is_some_and(|events| events.send(Event::Gesture(binding, panel)).is_ok())
 }
 
 /// The wheel and button bindings while Nimble arranges windows, or `None`
@@ -4684,6 +4721,24 @@ pub(crate) fn recover_before_exit(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_swipe_opens_or_closes_a_bar_panel_only_its_own_way() {
+        use crate::tiling::gestures::PanelWay;
+        let overview = super::shortcuts::Binding::Window(super::Action::BarPanel("overview"));
+        let shut = |_: &str| false;
+        let shown = |panel: &str| panel == "overview";
+        assert!(super::gesture_runs(&overview, Some(PanelWay::Open), shut));
+        assert!(!super::gesture_runs(&overview, Some(PanelWay::Open), shown));
+        assert!(super::gesture_runs(&overview, Some(PanelWay::Close), shown));
+        assert!(!super::gesture_runs(&overview, Some(PanelWay::Close), shut));
+        assert!(
+            super::gesture_runs(&overview, None, shown),
+            "a key or wheel toggles it"
+        );
+        let next = super::shortcuts::Binding::Window(super::Action::Next);
+        assert!(super::gesture_runs(&next, Some(PanelWay::Close), shut));
+    }
+
     use super::*;
     use std::{sync::Arc, time::Duration};
 
