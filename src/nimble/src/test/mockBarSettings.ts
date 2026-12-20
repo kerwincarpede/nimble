@@ -155,6 +155,7 @@ export interface FakeBarSettings {
   capsules?: CapsuleId[];
   aiConfigured?: boolean;
   cannotShow?: boolean;
+  widgetDisplays?: Partial<Record<CapsuleId, string>>;
 }
 
 const TOP_ONLY = "This desktop shows the Workspace bar only at the top.";
@@ -345,7 +346,14 @@ function displayStatus(setup: FakeBarSettings, display: FakeDisplay): FakeDispla
   const position = positionOf(style, display);
   const side = sideOf(setup, display, position);
   const atNotch = !!cameraOf(display, side);
-  const shows = whatShows(display, style, atNotch, setup.capsules, setup.aiConfigured);
+  const kept = (rows: FakeWhatShows[]) => rows.map((row): FakeWhatShows => {
+    const value = setup.widgetDisplays?.[row.id];
+    if (!value) return row;
+    const own = setup.displays.find((other) => other.id === value || other.name === value);
+    const shows = own ?? setup.displays.find((other) => other.main) ?? setup.displays[0];
+    return { ...row, enabled: shows?.id === display.id, onlyOn: { value, name: own?.name ?? value, ...(own && { id: own.id }) } };
+  });
+  const shows = kept(whatShows(display, style, atNotch, setup.capsules, setup.aiConfigured));
   const placed = (rows: FakeWhatShows[]) => rows.filter((entry) => entry.enabled).map(({ id, zone }) => `${id}:${zone}`).join();
   const defaults = whatShows(undefined, style, atNotch, setup.capsules, setup.aiConfigured);
   return {
@@ -430,7 +438,12 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
   if (request.showPercentages !== undefined) next.showPercentages = request.showPercentages;
   if (request.forget) next.kept = next.kept.filter((id) => id !== request.forget);
   if (request.display) {
-    const { id, position, widgets, resetWidgets, notch } = request.display;
+    const { id, position, widgets, resetWidgets, notch, widgetDisplay } = request.display;
+    if (widgetDisplay) {
+      const others = Object.fromEntries(Object.entries(setup.widgetDisplays ?? {}).filter(([widget]) => widget !== widgetDisplay.widget));
+      const value = widgetDisplay.display && (setup.displays.find((display) => display.id === widgetDisplay.display)?.name ?? widgetDisplay.display);
+      next.widgetDisplays = value ? { ...others, [widgetDisplay.widget]: value } : others;
+    }
     next.displays = next.displays.map((display) => display.id !== id ? display : {
       ...display,
       ...(position && { position }),

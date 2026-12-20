@@ -399,6 +399,16 @@ export interface WhatShows {
   saved?: CapsuleZone;
   /** Where it may sit under this preset on this display: always the start and the end. */
   zones?: CapsuleZone[];
+  /** The one display it shows on; while that display is unplugged, it shows on the main display. */
+  onlyOn?: WidgetOnlyOn;
+}
+
+export interface WidgetOnlyOn {
+  /** As saved: the display's name, or its ID when another connected display shares the name. */
+  value: string;
+  name: string;
+  /** The connected display it shows on, absent while that display is unplugged. */
+  id?: string;
 }
 
 export interface PresetProblem {
@@ -440,6 +450,8 @@ export interface BarDisplayRequest {
   /** Clears the list, so the theme's own capsules apply. */
   resetWidgets?: boolean;
   notch?: NotchChoice;
+  /** Keeps a widget to one display (a connected display's ID), or null for every display. */
+  widgetDisplay?: { widget: CapsuleId; display: string | null };
 }
 
 export interface BarSettingsRequest {

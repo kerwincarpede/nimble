@@ -36,16 +36,25 @@ interface Refocus {
   control: "grip" | "hide" | "show";
 }
 
+interface MenuItem {
+  label: string;
+  key: string;
+  disabled?: boolean;
+  checked?: boolean;
+  divide?: boolean;
+  run: () => void;
+}
+
 function MoveMenu({ label, items, onClose }: {
   label: string;
-  items: { label: string; key: string; disabled?: boolean; run: () => void }[];
+  items: MenuItem[];
   onClose: (refocus: boolean) => void;
 }) {
   const popup = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
   useEffect(() => {
-    (popup.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:enabled') ?? popup.current)?.focus({ preventScroll: true });
+    (popup.current?.querySelector<HTMLButtonElement>('[role^="menuitem"]:enabled') ?? popup.current)?.focus({ preventScroll: true });
     popup.current?.scrollIntoView?.({ block: "nearest" });
     const outside = (event: globalThis.PointerEvent) => {
       if (event.target instanceof Node && !popup.current?.parentElement?.contains(event.target)) close.current(false);
@@ -62,7 +71,7 @@ function MoveMenu({ label, items, onClose }: {
     }
     if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const choices = [...(popup.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled') ?? [])];
+    const choices = [...(popup.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:enabled') ?? [])];
     if (!choices.length) return;
     const index = choices.indexOf(document.activeElement as HTMLButtonElement);
     const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1
@@ -71,29 +80,43 @@ function MoveMenu({ label, items, onClose }: {
   };
   return (
     <div ref={popup} className="pop wd-move-menu" role="menu" aria-label={label} tabIndex={-1} onKeyDown={onKeyDown}>
-      {items.map((item) => <button key={item.label} type="button" role="menuitem" tabIndex={-1} disabled={item.disabled}
+      {items.map((item) => <button key={item.label} type="button" role={item.checked === undefined ? "menuitem" : "menuitemradio"} aria-checked={item.checked}
+        tabIndex={-1} disabled={item.disabled} data-divide={item.divide || undefined}
         onClick={() => { onClose(true); item.run(); }}>
-        {item.label}<small aria-hidden="true">{item.key}</small>
+        {item.label}<small aria-hidden="true">{item.checked ? "✓" : item.key}</small>
       </button>)}
     </div>
   );
 }
 
-function WidgetName({ id }: { id: CapsuleId }) {
+function whereItShows(row: WhatShows): string | undefined {
+  if (!row.onlyOn) return undefined;
+  return row.onlyOn.id ? `Only on ${row.onlyOn.name}` : `From ${row.onlyOn.name}, not connected`;
+}
+
+function WidgetName({ id, where }: { id: CapsuleId; where?: string }) {
   const widget = widgetById(id);
+  const words = [widget.words, where].filter(Boolean).join(" · ");
   return (
     <>
       <span className="wd-icon" aria-hidden="true"><Icon name={widget.icon} /></span>
-      <span className="wd-name"><span>{widget.label}</span>{widget.words && <small>{widget.words}</small>}</span>
+      <span className="wd-name"><span>{widget.label}</span>{words && <small>{words}</small>}</span>
     </>
   );
 }
 
-export default function WidgetBoard({ display, capsules, preview, onArrange, onConfigure }: {
+export interface ShowOnChoice {
+  id: string;
+  name: string;
+}
+
+export default function WidgetBoard({ display, capsules, displays = [], preview, onArrange, onShowOn, onConfigure }: {
   display: BarDisplayStatus;
   capsules: CapsuleId[];
+  displays?: ShowOnChoice[];
   preview?: ReactNode;
   onArrange: (list: WhatShows[]) => void;
+  onShowOn?: (capsule: CapsuleId, display: string | null) => void;
   onConfigure: (capsule: "ai" | "github") => void;
 }) {
   const id = useId();
@@ -235,6 +258,21 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
     else place(current.id, current.over, current.index);
   };
 
+  const showOn = (row: WhatShows, target: ShowOnChoice | null) => {
+    onShowOn?.(row.id, target?.id ?? null);
+    say(target ? `${name(row.id)} shows only on ${target.name}.` : `${name(row.id)} shows on every display.`);
+  };
+  const showOnItems = (row: WhatShows): MenuItem[] => {
+    if (!onShowOn || (displays.length < 2 && !row.onlyOn)) return [];
+    const away = row.onlyOn && !row.onlyOn.id ? [{ id: row.onlyOn.value, name: `${row.onlyOn.name} (not connected)` }] : [];
+    return [
+      { label: "Show on every display", key: "", checked: !row.onlyOn, divide: true, run: () => { if (row.onlyOn) showOn(row, null); } },
+      ...[...displays, ...away].map((target) => {
+        const current = row.onlyOn?.id ? target.id === row.onlyOn.id : target.id === row.onlyOn?.value;
+        return { label: `Show only on ${target.name}`, key: "", checked: current, run: () => { if (!current) showOn(row, target); } };
+      }),
+    ];
+  };
   const menuFor = (column: Column, row: WhatShows) => {
     const at = column.rows.indexOf(row);
     const left = neighbour(columns, row, -1);
@@ -245,6 +283,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
       ...columns.filter((entry) => entry.zone !== column.zone && zonesOf(row).includes(entry.zone)).map((entry) => ({
         label: `Move to ${entry.label}`, key: entry === left ? "←" : entry === right ? "→" : "", run: () => across(row.id, entry),
       })),
+      ...showOnItems(row),
     ];
   };
   const closeMenu = (refocusGrip: boolean) => {
@@ -288,7 +327,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
                         }}><Grip /></button>
                       {menu === row.id && <MoveMenu label={`Move ${name(row.id)}`} items={menuFor(column, row)} onClose={closeMenu} />}
                     </span>
-                    <WidgetName id={row.id} />
+                    <WidgetName id={row.id} where={whereItShows(row)} />
                     {actions(row.id)}
                   </li>
                 ))}
@@ -302,7 +341,7 @@ export default function WidgetBoard({ display, capsules, preview, onArrange, onC
         <section className="wd-tray" data-place="tray" aria-labelledby={`${id}-tray`} data-over={drag?.over === "tray" || undefined}>
           <h3 id={`${id}-tray`}>Not shown</h3>
           {hidden.map((row) => <Fragment key={row.id}>
-            <button type="button" className="btn sm" data-control={`show-${row.id}`} aria-label={`Show ${name(row.id)}`} onClick={() => show(row.id, true)}>
+            <button type="button" className="btn sm" data-control={`show-${row.id}`} aria-label={`Show ${name(row.id)}`} title={row.onlyOn ? `Shows only on ${row.onlyOn.name}` : undefined} onClick={() => show(row.id, true)}>
               <Icon name="plus" />{name(row.id)}
             </button>
             {widgetById(row.id).configurable && <button type="button" className="icon-btn" aria-label={`Configure ${name(row.id)}`} title="Configure…" onClick={() => onConfigure(row.id as "ai" | "github")}><Icon name="gear" /></button>}

@@ -10,6 +10,7 @@ use super::notice::LayoutNoticeSettings;
 use super::preset::Preset;
 use super::styles::{self, Style};
 use super::theme::{self, FocusChange, PaletteChange, Source, ThemeFocus, ThemeSettings};
+use super::widget_displays::{self, Connected, Homes, OnlyOn};
 use crate::runtime::known_displays::display_label;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
@@ -23,6 +24,12 @@ pub struct BarSettings {
     pub layout_notice: LayoutNoticeSettings,
     /// Shows the % numbers in the bar; off, its readings are icons and rings.
     pub show_percentages: bool,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_names"
+    )]
+    #[schemars(with = "Option<BTreeMap<String, String>>")]
+    pub widget_displays: Option<BTreeMap<String, String>>,
     #[serde(skip_serializing_if = "Rules::is_default")]
     #[schemars(skip)]
     pub rules: Rules,
@@ -40,6 +47,7 @@ impl Default for BarSettings {
             presets: BTreeMap::new(),
             layout_notice: LayoutNoticeSettings::default(),
             show_percentages: true,
+            widget_displays: None,
             rules: Rules::default(),
             top_only: false,
         }
@@ -117,6 +125,23 @@ where
         .into_iter()
         .filter_map(|item| serde_json::from_value(item).ok())
         .collect())
+}
+
+fn lenient_names<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<BTreeMap<String, String>>, D::Error> {
+    Ok(match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::Object(names) => Some(
+            names
+                .into_iter()
+                .filter_map(|(widget, display)| match display {
+                    serde_json::Value::String(display) => Some((widget, display)),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        _ => None,
+    })
 }
 
 fn lenient_text<'de, D: serde::Deserializer<'de>>(
@@ -294,6 +319,8 @@ pub struct Shows {
     pub saved: Option<styles::Zone>,
     /// Where it may sit under this preset on this display.
     pub zones: Vec<styles::Zone>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only_on: Option<OnlyOn>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
@@ -445,6 +472,7 @@ fn file_shows(
                             },
                             saved: saved_zone(widgets, id),
                             zones: zones(id),
+                            only_on: None,
                         },
                         given,
                     });
@@ -471,6 +499,7 @@ fn file_shows(
                     },
                     saved: saved_zone(widgets, id),
                     zones: zones(id),
+                    only_on: None,
                 },
                 given,
             };
@@ -509,6 +538,7 @@ fn style_shows(
                     saved: widget.zone,
                     id: widget.id,
                     enabled: widget.enabled,
+                    only_on: None,
                 },
                 given,
             }
@@ -517,12 +547,30 @@ fn style_shows(
     in_bar_order(listed)
 }
 
+pub(super) fn own_widgets(
+    widgets: &[WidgetSetting],
+    source: Source<'_>,
+    ai_configured: bool,
+    homes: &Homes,
+    display: &str,
+) -> Vec<WidgetSetting> {
+    if homes.is_empty() {
+        return widgets.to_vec();
+    }
+    let listed = match source {
+        Source::Shipped(style) if widgets.is_empty() => what_shows(&[], style, ai_configured),
+        _ => widgets.to_vec(),
+    };
+    homes.apply(listed, display)
+}
+
 pub(super) fn describe(
     choice: &DisplaySettings,
     saved: &BarSettings,
     catalogue: &Catalogue,
     place: &Place,
     ai_configured: bool,
+    (homes, display): (&Homes, &str),
 ) -> Described {
     let kind = display_kind(place.built_in, place.notched);
     let Resolved { source, position } = resolve_display(choice, kind, place.size, saved, catalogue);
@@ -538,18 +586,23 @@ pub(super) fn describe(
     };
     let at_notch = side == super::geometry::Side::Top && choice.notch.shows_one(place.notched);
     let own = choice.widgets.as_slice();
-    let (zones, what_shows, defaults) = match source {
+    let homed = own_widgets(own, source, ai_configured, homes, display);
+    let theme_widgets = own_widgets(&[], source, ai_configured, homes, display);
+    let (zones, mut what_shows, defaults) = match source {
         Source::Shipped(style) => (
             style.zones.to_vec(),
-            style_shows(own, style, ai_configured, at_notch),
-            style_shows(&[], style, ai_configured, at_notch),
+            style_shows(&homed, style, ai_configured, at_notch),
+            style_shows(&theme_widgets, style, ai_configured, at_notch),
         ),
         Source::File(entry) => (
             styles::ZONES.to_vec(),
-            file_shows(entry, own, source.around_notch(), side, at_notch),
-            file_shows(entry, &[], source.around_notch(), side, at_notch),
+            file_shows(entry, &homed, source.around_notch(), side, at_notch),
+            file_shows(entry, &theme_widgets, source.around_notch(), side, at_notch),
         ),
     };
+    for shown in &mut what_shows {
+        shown.only_on = homes.only_on(&shown.id).cloned();
+    }
     let differs = !own.is_empty() && enabled_places(&what_shows) != enabled_places(&defaults);
     Described {
         kind: display_kind_name(kind, place.size),
@@ -796,6 +849,14 @@ pub struct DisplayChange {
     position: Option<String>,
     reset_widgets: Option<bool>,
     notch: Option<NotchChoice>,
+    widget_display: Option<WidgetDisplay>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetDisplay {
+    widget: String,
+    display: Option<String>,
 }
 
 #[derive(Default)]
@@ -808,6 +869,7 @@ struct Change {
     show_percentages: Option<bool>,
     forget: Option<String>,
     display: Option<DisplayChange>,
+    main: Option<String>,
 }
 
 impl Change {
@@ -849,10 +911,136 @@ impl BarSettings {
             self.show_percentages = show_percentages;
         }
         if let Some(display) = change.display {
-            self.change_connected(display, connected)?;
+            self.change_connected(display, connected, change.main.as_deref())?;
         }
         if let Some(id) = &change.forget {
-            self.displays.remove(id);
+            self.forget(id, connected, change.main.as_deref());
+        }
+        Ok(())
+    }
+
+    fn forget(&mut self, id: &str, connected: &[(String, String, bool)], main: Option<&str>) {
+        use crate::runtime::known_displays::display_label;
+        let label = self
+            .displays
+            .remove(id)
+            .and_then(|choice| choice.name)
+            .map(|name| display_label(&name))
+            .filter(|label| !label.is_empty())
+            .filter(|label| {
+                !self.displays.values().any(|choice| {
+                    choice
+                        .name
+                        .as_deref()
+                        .is_some_and(|name| display_label(name) == *label)
+                })
+            });
+        let belongs = |value: &str| {
+            value == id
+                || label
+                    .as_deref()
+                    .is_some_and(|label| display_label(value) == label)
+        };
+        let Some(kept) = self.widget_displays.as_mut() else {
+            return;
+        };
+        match main.map(|main| widget_displays::value_for(main, connected)) {
+            Some(main) => {
+                for value in kept.values_mut().filter(|value| belongs(value)) {
+                    value.clone_from(&main);
+                }
+            }
+            None => kept.retain(|_, value| !belongs(value)),
+        }
+    }
+
+    fn connected_with<'a>(
+        connected: &'a [(String, String, bool)],
+        main: Option<&str>,
+    ) -> Vec<Connected<'a>> {
+        connected
+            .iter()
+            .map(|(id, name, _)| Connected {
+                id,
+                name,
+                main: main == Some(id.as_str()),
+            })
+            .collect()
+    }
+
+    fn keep_widget_displays(
+        &mut self,
+        id: &str,
+        widgets: &mut [WidgetSetting],
+        connected: &[(String, String, bool)],
+        main: Option<&str>,
+    ) {
+        let homes = Homes::of(self, &Self::connected_with(connected, main));
+        if homes.is_empty() {
+            return;
+        }
+        let before = self.choice(id, connected).widgets;
+        let mut freed = Vec::new();
+        for widget in widgets.iter_mut() {
+            let Some(here) = homes.shows_on(&widget.id, id) else {
+                continue;
+            };
+            if widget.enabled == here {
+                let own = homes
+                    .only_on(&widget.id)
+                    .is_some_and(|only| only.id.as_deref() == Some(id));
+                widget.enabled = before
+                    .iter()
+                    .find(|saved| saved.id == widget.id)
+                    .map_or(own, |saved| saved.enabled);
+            } else {
+                freed.push(widget.id.clone());
+            }
+        }
+        if let Some(kept) = self.widget_displays.as_mut() {
+            for widget in freed {
+                kept.remove(&widget);
+            }
+        }
+    }
+
+    fn choose_widget_display(
+        &mut self,
+        change: WidgetDisplay,
+        connected: &[(String, String, bool)],
+    ) -> Result<(), String> {
+        if !styles::CAPSULES.contains(&change.widget.as_str()) {
+            return Err("Nimble doesn’t know that widget.".into());
+        }
+        let kept = self.widget_displays.get_or_insert_with(BTreeMap::new);
+        match change.display.filter(|display| !display.trim().is_empty()) {
+            Some(display) => {
+                kept.insert(
+                    change.widget,
+                    widget_displays::value_for(&display, connected),
+                );
+            }
+            None => {
+                kept.remove(&change.widget);
+                for choice in self
+                    .displays
+                    .values_mut()
+                    .filter(|choice| !choice.widgets.is_empty())
+                {
+                    match choice
+                        .widgets
+                        .iter_mut()
+                        .find(|widget| widget.id == change.widget)
+                    {
+                        Some(widget) => widget.enabled = true,
+                        None => choice.widgets.push(WidgetSetting {
+                            id: change.widget.clone(),
+                            enabled: true,
+                            zone: None,
+                        }),
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -896,13 +1084,22 @@ impl BarSettings {
 
     fn change_connected(
         &mut self,
-        change: DisplayChange,
+        mut change: DisplayChange,
         connected: &[(String, String, bool)],
+        main: Option<&str>,
     ) -> Result<(), String> {
         if let Some(position) = &change.position
             && styles::parse_position(position).is_none()
         {
             return Err("Choose top, bottom, left, right or outer side.".into());
+        }
+        if let Some(choice) = change.widget_display.take() {
+            self.choose_widget_display(choice, connected)?;
+        }
+        if let Some(widgets) = change.widgets.as_mut()
+            && connected.iter().any(|(id, _, _)| id == &change.id)
+        {
+            self.keep_widget_displays(&change.id, widgets, connected, main);
         }
         let Some((_, name, _)) = connected.iter().find(|(id, _, _)| id == &change.id) else {
             // A display that is not connected keeps its saved settings, which
@@ -968,6 +1165,9 @@ pub(super) fn load(app: &tauri::AppHandle) -> BarSettings {
                 choice.name.get_or_insert(known.name);
             }
         }
+    }
+    if settings.widget_displays.is_none() {
+        settings.widget_displays = Some(widget_displays::from_lists(&settings.displays));
     }
     settings
 }
@@ -1069,7 +1269,7 @@ pub(crate) async fn bar_settings(
         return Err("Open Nimble Settings to change the Workspace bar.".into());
     }
     let app = window.app_handle().clone();
-    let change = Change {
+    let mut change = Change {
         theme,
         palette,
         focus,
@@ -1078,6 +1278,7 @@ pub(crate) async fn bar_settings(
         show_percentages,
         forget,
         display,
+        main: None,
     };
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(not(target_os = "macos"))]
@@ -1107,6 +1308,17 @@ pub(crate) async fn bar_settings(
             crate::runtime::reveal_folder(&bar_presets::folder(&folder))?;
         }
         settle_theme(&app);
+        let desk = shows_bar
+            .then(|| super::current_desk(&app))
+            .flatten()
+            .filter(|desk| !desk.areas.is_empty())
+            .or_else(super::registry::last_desk);
+        change.main = desk.as_ref().and_then(|desk| {
+            desk.areas
+                .iter()
+                .find(|area| area.primary)
+                .map(|area| area.id.clone())
+        });
         if change.asks() {
             let mut settings = load(&app);
             settings.accept(change, &connected, &bar_presets::current())?;
@@ -1116,11 +1328,6 @@ pub(crate) async fn bar_settings(
             )?;
             crate::runtime::announce_change(&app, &revision);
         }
-        let desk = shows_bar
-            .then(|| super::current_desk(&app))
-            .flatten()
-            .filter(|desk| !desk.areas.is_empty())
-            .or_else(super::registry::last_desk);
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         let ai_configured = super::ai_usage::configured(&app);
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -1180,13 +1387,35 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
     let kept = saved.kept(&ids);
     let previews = previews(inputs);
     let theme = saved.theme.source(catalogue).id();
+    let main_of = |id: &str| {
+        showing.iter().any(|shown| shown.id == id && shown.main)
+            || desk.is_some_and(|desk| desk.areas.iter().any(|area| area.id == id && area.primary))
+    };
+    let homes = Homes::of(
+        saved,
+        &connected
+            .iter()
+            .map(|(id, name, _)| Connected {
+                id,
+                name,
+                main: main_of(id),
+            })
+            .collect::<Vec<_>>(),
+    );
     let displays = connected
         .iter()
         .map(|(id, name, notched)| {
             let shown = showing.iter().find(|shown| &shown.id == id);
             let place = place_of(id, *notched, desk, showing);
             let choice = saved.choice(id, connected);
-            let described = describe(&choice, saved, catalogue, &place, ai_configured);
+            let described = describe(
+                &choice,
+                saved,
+                catalogue,
+                &place,
+                ai_configured,
+                (&homes, id),
+            );
             let previews: BTreeMap<String, Vec<BarPreview>> = previews
                 .iter()
                 .map(|(theme, screens)| {
@@ -1212,10 +1441,7 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
                     .first()
                     .and_then(|bar| bar.display.fallback.clone())
                     .or_else(|| shown.and_then(|shown| shown.fallback.clone())),
-                main: shown.is_some_and(|shown| shown.main)
-                    || desk.is_some_and(|desk| {
-                        desk.areas.iter().any(|area| &area.id == id && area.primary)
-                    }),
+                main: main_of(id),
                 built_in: place.built_in,
                 size: [place.size.0, place.size.1],
                 kind: described.kind,
@@ -1253,9 +1479,9 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
 #[cfg(test)]
 mod tests {
     use super::{
-        BarSettings, Change, Described, DisplayChange, DisplayKind, DisplaySettings, NotchChoice,
-        WidgetSetting, bar_presets, describe, place_of, preset_summaries, resolve_display,
-        style_shows, what_shows, with_ai_default,
+        BTreeMap, BarSettings, Change, Connected, Described, DisplayChange, DisplayKind,
+        DisplaySettings, Homes, NotchChoice, OnlyOn, WidgetSetting, bar_presets, describe,
+        place_of, preset_summaries, resolve_display, style_shows, what_shows, with_ai_default,
     };
     use crate::bar::bar_presets::{Catalogue, Edge, Entry};
     use crate::bar::styles;
@@ -1494,12 +1720,25 @@ mod tests {
             .map(|area| (area.id.clone(), area.name.clone(), area.notch_height > 0.0))
             .collect();
         let place = place_of(id, false, Some(desk), &[]);
+        let homes = Homes::of(
+            bar,
+            &desk
+                .areas
+                .iter()
+                .map(|area| Connected {
+                    id: &area.id,
+                    name: &area.name,
+                    main: area.primary,
+                })
+                .collect::<Vec<_>>(),
+        );
         describe(
             &bar.choice(id, &connected),
             bar,
             &Catalogue::default(),
             &place,
             true,
+            (&homes, id),
         )
     }
 
@@ -1794,7 +2033,150 @@ mod tests {
 
     fn send(bar: &mut BarSettings, request: serde_json::Value) -> Result<(), String> {
         let change: DisplayChange = serde_json::from_value(request).unwrap();
-        bar.change_connected(change, &connected())
+        bar.change_connected(change, &connected(), None)
+    }
+
+    fn readings_on_the_hisense() -> BarSettings {
+        let mut bar = owner_bar();
+        bar.displays.get_mut(MACBOOK).unwrap().widgets = vec![
+            WidgetSetting {
+                id: "workspaces".into(),
+                enabled: true,
+                zone: None,
+            },
+            WidgetSetting {
+                id: "cpu".into(),
+                enabled: false,
+                zone: None,
+            },
+        ];
+        bar.displays.get_mut(HISENSE).unwrap().widgets = vec![WidgetSetting {
+            id: "cpu".into(),
+            enabled: true,
+            zone: None,
+        }];
+        bar
+    }
+
+    fn cpu_on(bar: &BarSettings, id: &str) -> Option<bool> {
+        bar.displays[id]
+            .widgets
+            .iter()
+            .find(|widget| widget.id == "cpu")
+            .map(|widget| widget.enabled)
+    }
+
+    #[test]
+    fn a_widget_kept_to_a_display_is_saved_by_name_and_every_display_shows_it_again() {
+        let mut bar = readings_on_the_hisense();
+        let only_hisense =
+            json!({ "id": MACBOOK, "widgetDisplay": { "widget": "cpu", "display": HISENSE } });
+        send(&mut bar, only_hisense).unwrap();
+        assert_eq!(
+            bar.widget_displays,
+            Some(BTreeMap::from([("cpu".into(), "HISENSE".into())]))
+        );
+        let mut desk = owner_desk();
+        for area in &mut desk.areas {
+            if let Some((_, name, _)) = connected().into_iter().find(|(id, _, _)| *id == area.id) {
+                area.name = name;
+            }
+        }
+        let on_laptop = described(&bar, MACBOOK, &desk);
+        let cpu = on_laptop
+            .what_shows
+            .iter()
+            .find(|shown| shown.id == "cpu")
+            .unwrap();
+        assert!(!cpu.enabled);
+        assert_eq!(
+            cpu.only_on,
+            Some(OnlyOn {
+                value: "HISENSE".into(),
+                name: "HISENSE".into(),
+                id: Some(HISENSE.into()),
+            })
+        );
+
+        let every = json!({ "id": MACBOOK, "widgetDisplay": { "widget": "cpu", "display": null } });
+        send(&mut bar, every).unwrap();
+        assert_eq!(bar.widget_displays, Some(BTreeMap::new()));
+        assert_eq!(cpu_on(&bar, MACBOOK), Some(true));
+        assert_eq!(cpu_on(&bar, HISENSE), Some(true));
+
+        let unknown =
+            json!({ "id": MACBOOK, "widgetDisplay": { "widget": "weather", "display": null } });
+        assert_eq!(
+            send(&mut bar, unknown).unwrap_err(),
+            "Nimble doesn’t know that widget."
+        );
+    }
+
+    #[test]
+    fn arranging_keeps_each_display_s_own_list_and_hiding_a_kept_widget_where_it_shows_frees_it() {
+        let mut bar = readings_on_the_hisense();
+        bar.widget_displays = Some(BTreeMap::from([("cpu".into(), "HISENSE".into())]));
+        let laptop_only = [(
+            MACBOOK.to_owned(),
+            "Built-in Retina Display".to_owned(),
+            true,
+        )];
+        let arrange = |bar: &mut BarSettings, cpu: bool| {
+            let change: DisplayChange = serde_json::from_value(json!({
+                "id": MACBOOK,
+                "widgets": [
+                    { "id": "cpu", "enabled": cpu },
+                    { "id": "workspaces", "enabled": true, "zone": "end" }
+                ]
+            }))
+            .unwrap();
+            bar.change_connected(change, &laptop_only, Some(MACBOOK))
+                .unwrap();
+        };
+        arrange(&mut bar, true);
+        assert_eq!(
+            cpu_on(&bar, MACBOOK),
+            Some(false),
+            "the CPU shows on the laptop only while the HISENSE is unplugged"
+        );
+        assert!(bar.widget_displays.as_ref().unwrap().contains_key("cpu"));
+
+        arrange(&mut bar, false);
+        assert_eq!(cpu_on(&bar, MACBOOK), Some(false));
+        assert_eq!(bar.widget_displays, Some(BTreeMap::new()));
+    }
+
+    #[test]
+    fn forgetting_a_display_hands_its_widgets_to_the_main_display() {
+        let forget = |main: Option<&str>| {
+            let mut bar = readings_on_the_hisense();
+            bar.widget_displays = Some(BTreeMap::from([
+                ("cpu".into(), "HISENSE".into()),
+                ("clock".into(), MACBOOK.into()),
+            ]));
+            bar.accept(
+                Change {
+                    forget: Some(HISENSE.into()),
+                    main: main.map(str::to_owned),
+                    ..Change::default()
+                },
+                &connected()[..1],
+                &Catalogue::default(),
+            )
+            .unwrap();
+            bar.widget_displays.unwrap()
+        };
+        assert_eq!(
+            forget(Some(MACBOOK)),
+            BTreeMap::from([
+                ("clock".into(), MACBOOK.into()),
+                ("cpu".into(), "Built-in Retina Display".into())
+            ])
+        );
+        assert_eq!(
+            forget(None),
+            BTreeMap::from([("clock".into(), MACBOOK.into())])
+        );
     }
 
     #[test]
@@ -2345,6 +2727,7 @@ mod tests {
         bar.change_connected(
             change("old", "left"),
             &[("old".into(), "Studio".into(), false)],
+            None,
         )
         .unwrap();
         let screens = [
@@ -2356,7 +2739,7 @@ mod tests {
             bar.choice("new", &screens[..1]).position.as_deref(),
             Some("left")
         );
-        bar.change_connected(change("new", "right"), &screens[..1])
+        bar.change_connected(change("new", "right"), &screens[..1], None)
             .unwrap();
         assert!(!bar.displays.contains_key("old"));
         assert_eq!(
@@ -2364,7 +2747,7 @@ mod tests {
             Some("right")
         );
         assert!(
-            bar.change_connected(change("old", "left"), &screens)
+            bar.change_connected(change("old", "left"), &screens, None)
                 .is_err()
         );
     }
@@ -2380,12 +2763,14 @@ mod tests {
         bar.change_connected(
             pick("macbook", "left"),
             &[("macbook".into(), "MacBook Pro".into(), true)],
+            None,
         )
         .unwrap();
-        bar.change_connected(pick("macbook", "right"), &[]).unwrap();
+        bar.change_connected(pick("macbook", "right"), &[], None)
+            .unwrap();
         assert_eq!(bar.displays["macbook"].position.as_deref(), Some("right"));
         assert!(
-            bar.change_connected(pick("never-seen", "left"), &[])
+            bar.change_connected(pick("never-seen", "left"), &[], None)
                 .is_err()
         );
     }

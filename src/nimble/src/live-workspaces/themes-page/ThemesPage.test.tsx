@@ -639,6 +639,29 @@ describe("what each display shows", () => {
     expect(hidden()).toContain("cpu");
   });
 
+  it("keeps a widget to one display, and the main display shows it while that display is unplugged", async () => {
+    const user = userEvent.setup();
+    const bar = backend(ownerSetup());
+    const view = open({ kind: "themes", display: MACBOOK.id });
+    await themes();
+    await user.click(within(row("Widgets")).getByRole("button", { name: "Arrange widgets" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Move CPU" }));
+    await user.click(within(dialog).getByRole("menuitemradio", { name: "Show only on HISENSE" }));
+    await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({ cpu: "HISENSE" }));
+    expect(await within(dialog).findByRole("button", { name: "Show CPU" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await user.click(undoDisplay(MACBOOK.name));
+    await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({}));
+
+    view.unmount();
+    bar.replace({ ...bar.setup(), displays: [MACBOOK], widgetDisplays: { cpu: "HISENSE" } });
+    open({ kind: "themes", display: MACBOOK.id });
+    await themes();
+    await user.click(within(row("Widgets")).getByRole("button", { name: "Arrange widgets" }));
+    expect(within(screen.getByRole("dialog")).getByText(/From HISENSE, not connected/)).toBeVisible();
+  });
+
   it("leaves the saved side of every other widget alone, and brings it back after a Reset", async () => {
     const user = userEvent.setup();
     const bar = backend({ ...ownerSetup(), displays: [MACBOOK, {

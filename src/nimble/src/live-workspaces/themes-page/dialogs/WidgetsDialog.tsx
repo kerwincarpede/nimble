@@ -8,7 +8,7 @@ import { BarMiniature } from "../../bar-page/BarMiniature";
 import { widgetsOf, type Widgets } from "../../bar-page/arrangement";
 import { fitCanvas, type Size } from "../../bar-page/miniature";
 import BarStrip from "../BarStrip";
-import WidgetBoard from "./WidgetBoard";
+import WidgetBoard, { type ShowOnChoice } from "./WidgetBoard";
 import "./widgets-dialog.css";
 
 const RAIL: Size = [88, 610];
@@ -32,12 +32,14 @@ function Rail({ display }: { display: BarDisplayStatus }) {
 
 export type ConfigureId = "ai" | "github";
 
-export default function WidgetsDialog({ display, themeName, capsules, configure, onArrange, onReset, onClose }: {
+export default function WidgetsDialog({ display, themeName, capsules, displays, configure, onArrange, onShowOn, onReset, onClose }: {
   display: BarDisplayStatus;
   themeName: string;
   capsules: CapsuleId[];
+  displays?: ShowOnChoice[];
   configure?: ConfigureId;
   onArrange: (widgets: Widgets) => void;
+  onShowOn?: (capsule: CapsuleId, display: string | null) => void;
   onReset: () => void;
   onClose: () => void;
 }) {
@@ -71,7 +73,7 @@ export default function WidgetsDialog({ display, themeName, capsules, configure,
         <div className="dlg-body">
           {!showing && <p className="wd-no-bar">The bar isn’t showing on {display.name} now.</p>}
           {showing && !side && <BarStrip size={display.size} bars={display.bars} />}
-          <WidgetBoard display={display} capsules={capsules} preview={showing && side ? <Rail display={display} /> : undefined} onArrange={arrange} onConfigure={setConfiguring} />
+          <WidgetBoard display={display} capsules={capsules} displays={displays} onShowOn={onShowOn} preview={showing && side ? <Rail display={display} /> : undefined} onArrange={arrange} onConfigure={setConfiguring} />
           <p className="visually-hidden" role="status">{undoable ? `${display.name} shows ${themeName}’s widgets again.` : ""}</p>
         </div>
       </Dialog>

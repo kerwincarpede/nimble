@@ -12,6 +12,7 @@ use super::registry::{Desk, display_label_is_bar, has_workspace_tab, label_for};
 use super::settings::{self, BarSettings, NotchChoice, Resolved};
 use super::styles;
 use super::theme::Source;
+use super::widget_displays::{Connected, Homes};
 use super::window::{BarWindows, DisplayArea};
 use super::{Display, WindowSides, Workspaces};
 use crate::tiling::Rect;
@@ -79,6 +80,18 @@ pub(super) fn plan_in(
         .iter()
         .map(|area| (area.id.clone(), rect(area.full)))
         .collect();
+    let homes = Homes::of(
+        saved,
+        &areas
+            .iter()
+            .map(|area| Connected {
+                id: &area.id,
+                name: &area.name,
+                main: area.primary,
+            })
+            .collect::<Vec<_>>(),
+    );
+    let source = saved.theme.source(catalogue);
     let mut all: Vec<Screen> = areas
         .into_iter()
         .flat_map(|area| {
@@ -94,7 +107,9 @@ pub(super) fn plan_in(
                 full_screen,
                 built_in,
             } = area;
-            let choice = saved.choice(&id, &connected);
+            let mut choice = saved.choice(&id, &connected);
+            choice.widgets =
+                settings::own_widgets(&choice.widgets, source, ai_configured, &homes, &id);
             let others: Vec<Rect> = rects
                 .iter()
                 .filter(|(other, _)| other != &id)
@@ -112,7 +127,7 @@ pub(super) fn plan_in(
             let chosen = if primary {
                 chosen
             } else {
-                chosen.away_from_main()
+                chosen.away_from_main(|widget| homes.shows_on(widget, &id) == Some(true))
             };
             let camera = notch_height;
             let (notch_width, notch_height, notch_offset) = if chosen.drawn_notch {
@@ -296,11 +311,11 @@ const READINGS: [&str; 10] = [
 impl Chosen {
     /// This choice on a display that is not the main one: a preset that keeps
     /// readings to the main display drops them from every bar here.
-    pub fn away_from_main(self) -> Self {
+    pub fn away_from_main(self, kept_here: impl Fn(&str) -> bool) -> Self {
         if !self.main_display_readings {
             return self;
         }
-        self.without(|id| READINGS.contains(&id.as_str()))
+        self.without(|id| READINGS.contains(&id.as_str()) && !kept_here(id))
     }
 
     fn without(mut self, reading: impl Fn(&String) -> bool + Copy) -> Self {
@@ -2879,5 +2894,120 @@ style = "all"
         assert!(taken.height < screen.height || taken.width < screen.width);
         assert_eq!(area_for_windows(screen, Some(reservation), system), screen);
         assert_eq!(area_for_windows(screen, None, own), screen);
+    }
+
+    fn the_owner_s_readings_on_the_hisense() -> BarSettings {
+        let text = r#"
+enabled = true
+
+[displays.37D8832A-2D66-02CA-B9F7-8F30A301B230]
+name = "Built-in Retina Display"
+widgets = [{ enabled = true, id = "workspaces" }, { enabled = false, id = "cpu" }, { enabled = false, id = "battery" }, { enabled = true, id = "clock" }]
+
+[displays.151BBE7A-68EF-486A-B31D-04D4DAAE1B2E]
+name = "HISENSE"
+widgets = [{ enabled = true, id = "workspaces" }, { enabled = true, id = "cpu" }, { enabled = true, id = "battery" }, { enabled = true, id = "clock" }]
+
+[widgetDisplays]
+cpu = "HISENSE"
+battery = "HISENSE"
+"#;
+        toml::from_str(text).unwrap()
+    }
+
+    fn showing(screens: &[Screen], widget: &str) -> Vec<String> {
+        screens
+            .iter()
+            .filter(|screen| shown(screen).iter().any(|id| id == widget))
+            .map(|screen| screen.display.id.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_widget_kept_to_one_display_moves_to_the_main_display_while_that_display_is_unplugged() {
+        let saved = the_owner_s_readings_on_the_hisense();
+        let screens = plan(owner_desk(), 982.0, &saved, false, |_, _, _| None);
+        assert_eq!(showing(&screens, "cpu"), [HISENSE]);
+        assert_eq!(showing(&screens, "battery"), [HISENSE]);
+        assert_eq!(
+            showing(&screens, "clock").len(),
+            3,
+            "a widget kept to no display shows on every display"
+        );
+
+        let without_hisense: Vec<DisplayArea> = owner_desk()
+            .into_iter()
+            .filter(|area| area.id != HISENSE)
+            .collect();
+        let screens = plan(without_hisense, 982.0, &saved, false, |_, _, _| None);
+        assert_eq!(showing(&screens, "cpu"), [MACBOOK]);
+        assert_eq!(showing(&screens, "battery"), [MACBOOK]);
+        assert_eq!(
+            shown(screen_of(&screens, MACBOOK))
+                .iter()
+                .filter(|id| ["workspaces", "cpu", "battery", "clock"].contains(&id.as_str()))
+                .collect::<Vec<_>>(),
+            ["workspaces", "cpu", "battery", "clock"],
+            "it takes the main display's own place for it"
+        );
+    }
+
+    #[test]
+    fn a_kept_widget_follows_its_display_by_name_and_the_main_display_when_none_is_marked() {
+        let saved = the_owner_s_readings_on_the_hisense();
+        let renamed: Vec<DisplayArea> = owner_desk()
+            .into_iter()
+            .map(|area| {
+                if area.id == HISENSE {
+                    DisplayArea {
+                        id: "33C82488-6D1D-4C11-9DDC-686BBF39EF77".into(),
+                        ..area
+                    }
+                } else {
+                    area
+                }
+            })
+            .collect();
+        let screens = plan(renamed, 982.0, &saved, false, |_, _, _| None);
+        assert_eq!(
+            showing(&screens, "cpu"),
+            ["33C82488-6D1D-4C11-9DDC-686BBF39EF77"],
+            "the same HISENSE under a new ID"
+        );
+
+        let unmarked: Vec<DisplayArea> = owner_desk()
+            .into_iter()
+            .filter(|area| area.id != HISENSE)
+            .map(|area| DisplayArea {
+                primary: false,
+                ..area
+            })
+            .collect();
+        let first = unmarked[0].id.clone();
+        let screens = plan(unmarked, 982.0, &saved, false, |_, _, _| None);
+        assert_eq!(showing(&screens, "cpu"), [first]);
+    }
+
+    #[test]
+    fn a_kept_widget_shows_on_its_own_display_even_where_a_theme_keeps_readings_to_the_main_one() {
+        let catalogue = file(
+            "quiet",
+            vec![bar_presets::Bar {
+                main_display_readings: true,
+                centre: vec!["workspaces".into()],
+                end: vec!["cpu".into(), "memory".into()],
+                ..bar_presets::Bar::default()
+            }],
+        );
+        let mut saved = the_owner_s_readings_on_the_hisense();
+        saved.theme.id = "quiet".into();
+        let screens = plan_in(owner_desk(), 982.0, &saved, &catalogue, false, |_, _, _| {
+            None
+        });
+        assert_eq!(showing(&screens, "cpu"), [HISENSE]);
+        assert_eq!(showing(&screens, "memory"), [MACBOOK]);
+        let drawn = |id| screen_of(&screens, id).display.shape.clone().unwrap().end;
+        assert!(drawn(HISENSE).contains(&"cpu".to_owned()));
+        assert!(!drawn(MACBOOK).contains(&"cpu".to_owned()));
     }
 }
