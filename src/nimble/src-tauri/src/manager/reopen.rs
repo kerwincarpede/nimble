@@ -18,11 +18,13 @@ const MAX_BYTES: u64 = 2 * 1024 * 1024;
 
 /// One closed window: the Workspace it was on, a hash of its title, and when
 /// it closed, in seconds since 1970.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Closed {
     pub workspace: String,
     pub title: u64,
     pub at: u64,
+    #[serde(default, skip_serializing_if = "crate::tiling::Shape::is_empty")]
+    pub shape: crate::tiling::Shape,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -78,13 +80,28 @@ impl Memory {
     }
 
     /// Notes that an app's window closed on `workspace`.
+    #[cfg(test)]
     pub fn remember(&mut self, app: String, workspace: String, title: u64, at: u64) {
+        self.remember_shaped(app, workspace, title, at, crate::tiling::Shape::default());
+    }
+
+    /// Notes that an app's window closed on `workspace` with this zone, column
+    /// width and floating frame.
+    pub fn remember_shaped(
+        &mut self,
+        app: String,
+        workspace: String,
+        title: u64,
+        at: u64,
+        shape: crate::tiling::Shape,
+    ) {
         let closed = self.apps.entry(app).or_default();
         closed.retain(|entry| entry.title != title);
         closed.push(Closed {
             workspace,
             title,
             at,
+            shape,
         });
         if closed.len() > PER_APP {
             closed.remove(0);
@@ -95,7 +112,14 @@ impl Memory {
 
     /// Where an app's new window goes: where its closed window with the same
     /// title was, else where its most recent one was.
+    #[cfg(test)]
     pub fn recall(&self, app: &str, title: u64, at: u64) -> Option<&str> {
+        self.recall_closed(app, title, at)
+            .map(|entry| entry.workspace.as_str())
+    }
+
+    /// The closed window [`recall`](Self::recall) picks.
+    pub fn recall_closed(&self, app: &str, title: u64, at: u64) -> Option<&Closed> {
         let closed = self.apps.get(app)?;
         let live = |entry: &&Closed| at.saturating_sub(entry.at) < MAX_AGE.as_secs();
         closed
@@ -104,7 +128,6 @@ impl Memory {
             .filter(live)
             .find(|entry| entry.title == title)
             .or_else(|| closed.iter().rev().find(live))
-            .map(|entry| entry.workspace.as_str())
     }
 
     /// Forgets windows on Workspaces that no longer exist.
@@ -214,6 +237,18 @@ mod tests {
             memory.recall(&format!("app-{MAX_APPS}"), 1, 2000),
             Some("2")
         );
+    }
+
+    #[test]
+    fn a_closed_window_s_zone_width_and_frame_come_back_with_it() {
+        let mut memory = Memory::default();
+        let shape = crate::tiling::Shape {
+            zone: Some("halves-2".into()),
+            column: Some(0.6),
+            frame: Some([0.1, 0.2, 0.5, 0.5]),
+        };
+        memory.remember_shaped("app".into(), "2".into(), 1, 100, shape.clone());
+        assert_eq!(memory.recall_closed("app", 1, 200).unwrap().shape, shape);
     }
 
     #[test]

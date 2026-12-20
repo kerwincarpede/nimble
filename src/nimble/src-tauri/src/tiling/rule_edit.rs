@@ -377,7 +377,7 @@ const PLACEMENT_KEYS: [&str; 6] = [
 /// Switches **Return reopened apps to their Workspace**: `returnReopenedApps`
 /// under `[tiling]`, left out while it is on, as it is by default.
 pub fn switch_return_reopened_apps(namespace: Option<Value>, on: bool) -> Result<Value, String> {
-    let mut namespace = namespace.unwrap_or_else(|| serde_json::json!({}));
+    let mut namespace = namespace.unwrap_or_else(|| json!({}));
     let fields = namespace
         .as_object_mut()
         .ok_or("The tiling settings are not a table.")?;
@@ -394,20 +394,16 @@ pub fn switch_return_reopened_apps(namespace: Option<Value>, on: bool) -> Result
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn return_reopened_apps_is_saved_only_while_it_is_off() {
-        let off = super::switch_return_reopened_apps(Some(serde_json::json!({"inner": 4})), false)
-            .unwrap();
-        assert_eq!(
-            off,
-            serde_json::json!({"inner": 4, "returnReopenedApps": false})
-        );
-        let on = super::switch_return_reopened_apps(Some(off), true).unwrap();
-        assert_eq!(on, serde_json::json!({"inner": 4}));
-    }
-
     use super::*;
     use crate::runtime::action::Platform;
+
+    #[test]
+    fn return_reopened_apps_is_saved_only_while_it_is_off() {
+        let off = switch_return_reopened_apps(Some(json!({"inner": 4})), false).unwrap();
+        assert_eq!(off, json!({"inner": 4, "returnReopenedApps": false}));
+        let on = switch_return_reopened_apps(Some(off), true).unwrap();
+        assert_eq!(on, json!({"inner": 4}));
+    }
 
     fn bundle(id: &str) -> AppRule {
         AppRule {

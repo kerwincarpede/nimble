@@ -298,6 +298,36 @@ pub(crate) struct SentWindow {
     pub workspace: String,
 }
 
+/// A window's zone, Scrolling column width as a share of the display, and
+/// floating frame as shares of its display's work area: what reopen memory
+/// gives back to a reopened app's window.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Shape {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<[f64; 4]>,
+}
+
+impl Shape {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.zone.is_none() && self.column.is_none() && self.frame.is_none()
+    }
+
+    fn frame_in(&self, area: Rect) -> Option<Rect> {
+        let [x, y, width, height] = self.frame?;
+        let scale = |share: f64, length: i32| (share * f64::from(length)).round() as i32;
+        Some(Rect {
+            x: area.x + scale(x, area.width),
+            y: area.y + scale(y, area.height),
+            width: scale(width, area.width).max(1),
+            height: scale(height, area.height).max(1),
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Engine {
     trees: BTreeMap<String, Container>,
@@ -336,6 +366,9 @@ pub struct Engine {
     /// The share of the display a rule's `width` gives a window's Scrolling column.
     rule_columns: BTreeMap<WindowId, f64>,
     rule_titles: BTreeMap<WindowId, String>,
+    /// Where reopen memory puts each new window it sends: its zone, column
+    /// width and floating frame.
+    reopen_shapes: BTreeMap<WindowId, Shape>,
     held_move: Option<WindowId>,
     dropped: Option<Drop>,
     button: bool,
@@ -543,6 +576,58 @@ impl Engine {
         self.apps.insert(window.id, app);
     }
 
+    /// The floating frame reopen memory gives a new window, on the display it lands on.
+    fn reopen_frame(&self, id: WindowId, screens: &[Screen], display: &str) -> Option<Rect> {
+        let shape = self.reopen_shapes.get(&id)?;
+        let screen = screens.iter().find(|screen| screen.id == display)?;
+        shape.frame_in(screen.work_area)
+    }
+
+    /// A window's zone, Scrolling column width and floating frame.
+    fn shape_of(&self, id: WindowId, screens: &[Screen]) -> Shape {
+        let key = self
+            .windows
+            .get(&id)
+            .and_then(|tracked| tracked.tree.clone());
+        let zone = key.as_ref().and_then(|key| {
+            self.zone_assignments
+                .get(&**key)
+                .and_then(|assigned| assigned.get(&id).cloned())
+        });
+        let column = key
+            .as_ref()
+            .filter(|key| {
+                self.trees
+                    .get(&***key)
+                    .is_some_and(|tree| tree.mode == tree::Mode::Scrolling)
+                    && self.tree_focus.get(&***key) == Some(&id)
+            })
+            .and_then(|key| self.strips.peeks.get(&**key))
+            .map(|peek| (1.0 - (peek.left + peek.right) / 100.0).clamp(0.1, 1.0))
+            .or_else(|| self.rule_columns.get(&id).copied());
+        let frame = key
+            .is_none()
+            .then(|| self.floating_frames.get(&id))
+            .flatten()
+            .and_then(|frame| {
+                let area = screen_for(screens, *frame).work_area;
+                (area.width > 0 && area.height > 0).then(|| {
+                    let share = |offset: i32, length: i32| f64::from(offset) / f64::from(length);
+                    [
+                        share(frame.x - area.x, area.width),
+                        share(frame.y - area.y, area.height),
+                        share(frame.width, area.width),
+                        share(frame.height, area.height),
+                    ]
+                })
+            });
+        Shape {
+            zone,
+            column,
+            frame,
+        }
+    }
+
     fn forget_saved(&mut self, id: WindowId) {
         self.originals.remove(&id);
         self.apps.remove(&id);
@@ -555,6 +640,7 @@ impl Engine {
         self.rule_minimums.remove(&id);
         self.rule_columns.remove(&id);
         self.rule_titles.remove(&id);
+        self.reopen_shapes.remove(&id);
         self.float_slots.remove(&id);
         self.minimised.slots.remove(&id);
     }
@@ -1286,7 +1372,10 @@ impl Engine {
             {
                 self.rule_titles.insert(id, window.traits.title.clone());
                 let least = rule_minimum(config, app);
-                let column = config.placement_for(app, &[]).column_share();
+                let column = config
+                    .placement_for(app, &[])
+                    .column_share()
+                    .or_else(|| self.reopen_shapes.get(&id).and_then(|shape| shape.column));
                 minimum_changed = self.rule_minimums.get(&id).copied() != least
                     || self.rule_columns.get(&id).copied() != column;
                 match least {
@@ -1367,7 +1456,9 @@ impl Engine {
                         .or_else(|| self.back_on_display(window, screens))
                         .unwrap_or(window.frame);
                     let frame = if new && !overlay && !free {
-                        rule_floating_frame(config, app, screens, landing).unwrap_or(frame)
+                        rule_floating_frame(config, app, screens, landing)
+                            .or_else(|| self.reopen_frame(id, screens, landing))
+                            .unwrap_or(frame)
                     } else {
                         frame
                     };
@@ -1778,6 +1869,18 @@ impl Engine {
             let frames = if let Some(layout) = zone_layout {
                 let orientation = self.orientation(screens, &key);
                 let assigned = self.zone_assignments.entry(key.to_string()).or_default();
+                if !self.reopen_shapes.is_empty() {
+                    for id in tree.windows() {
+                        if !assigned.contains_key(&id)
+                            && let Some(zone) =
+                                self.reopen_shapes.get(&id).and_then(|s| s.zone.clone())
+                            && layout.zones.iter().any(|known| known.id == zone)
+                            && !assigned.values().any(|taken| *taken == zone)
+                        {
+                            assigned.insert(id, zone);
+                        }
+                    }
+                }
                 let prior = previous_focus
                     .as_ref()
                     .filter(|(tree, _)| tree == &key)
@@ -3071,6 +3174,27 @@ impl Tiler {
             }
         }
         apps
+    }
+
+    /// Each window's zone, Scrolling column width and floating frame, for reopen memory.
+    pub(crate) fn shapes(&self, screens: &[Screen]) -> BTreeMap<WindowId, Shape> {
+        self.engine
+            .windows
+            .keys()
+            .map(|&id| (id, self.engine.shape_of(id, screens)))
+            .filter(|(_, shape)| !shape.is_empty())
+            .collect()
+    }
+
+    /// Gives each new window reopen memory sends its zone, column width and
+    /// floating frame. A rule's size comes first.
+    pub(crate) fn reopen_shapes(&mut self, shapes: BTreeMap<WindowId, Shape>) {
+        for (id, shape) in shapes {
+            if let Some(column) = shape.column {
+                self.engine.rule_columns.entry(id).or_insert(column);
+            }
+            self.engine.reopen_shapes.insert(id, shape);
+        }
     }
 
     pub(crate) fn zone_windows(&self, key: &str) -> Option<Vec<(WindowId, &str)>> {

@@ -101,6 +101,8 @@ struct Reopen {
     ready: bool,
     seen: BTreeMap<WindowId, (String, u64)>,
     ids: Vec<String>,
+    shapes: BTreeMap<WindowId, crate::tiling::Shape>,
+    recalled: BTreeMap<WindowId, crate::tiling::Shape>,
 }
 
 /// A window that joined a Workspace in the last
@@ -249,6 +251,30 @@ impl Desks {
         self.reopen.memory = super::reopen::Memory::open(path);
     }
 
+    /// Stops reopen memory sending windows until the next observation: while
+    /// Nimble doesn't manage windows, the windows that open stay where they
+    /// are when it manages them again, as at startup.
+    /// Keeps each window's zone, column width and floating frame, so a closing
+    /// window's go into reopen memory.
+    pub fn note_shapes(
+        &mut self,
+        shapes: impl FnOnce() -> BTreeMap<WindowId, crate::tiling::Shape>,
+    ) {
+        if self.reopen.on {
+            self.reopen.shapes = shapes();
+        }
+    }
+
+    /// The zone, column width and floating frame of each window reopen memory
+    /// sent since the last call.
+    pub fn take_recalled_shapes(&mut self) -> BTreeMap<WindowId, crate::tiling::Shape> {
+        std::mem::take(&mut self.reopen.recalled)
+    }
+
+    pub fn pause_reopen(&mut self) {
+        self.reopen.ready = false;
+    }
+
     pub fn prune(&mut self, live: Option<BTreeSet<WindowId>>) {
         if let Some(live) = live {
             self.remember_closed(&live);
@@ -287,14 +313,21 @@ impl Desks {
             else {
                 continue;
             };
-            self.reopen.memory.remember(app, workspace, title, at);
+            let shape = self.reopen.shapes.remove(&id).unwrap_or_default();
+            self.reopen
+                .memory
+                .remember_shaped(app, workspace, title, at, shape);
         }
     }
 
     /// The Workspace reopen memory sends a new window to: where the app's closed
     /// window with the same title was, else its most recent one, while none of
     /// the app's other windows is on a Workspace.
-    fn recalled(&self, window: &Observed, windows: &[Observed]) -> Option<String> {
+    fn recalled(
+        &self,
+        window: &Observed,
+        windows: &[Observed],
+    ) -> Option<(String, crate::tiling::Shape)> {
         if !self.reopen.on || !self.reopen.ready {
             return None;
         }
@@ -310,11 +343,13 @@ impl Desks {
         }) {
             return None;
         }
-        let workspace = self
+        let closed = self
             .reopen
             .memory
-            .recall(app, *title, super::reopen::now())?;
-        self.config.find(workspace).map(|desk| desk.id.clone())
+            .recall_closed(app, *title, super::reopen::now())?;
+        self.config
+            .find(&closed.workspace)
+            .map(|desk| (desk.id.clone(), closed.shape.clone()))
     }
 
     pub fn update_exclusions(
@@ -370,6 +405,7 @@ impl Desks {
             .iter()
             .map(|desk| desk.id.as_str())
             .collect();
+        let mut recalled = BTreeMap::new();
         self.sent = windows
             .iter()
             .filter(|w| {
@@ -383,12 +419,17 @@ impl Desks {
                 let placement = config.placement_for(w.app(), &ids);
                 match placement.workspace {
                     Some(workspace) => Some((w.id, (workspace, placement.windows))),
-                    None => self
-                        .recalled(w, windows)
-                        .map(|workspace| (w.id, (workspace, crate::tiling::NewWindows::Every))),
+                    None => {
+                        let (workspace, shape) = self.recalled(w, windows)?;
+                        if !shape.is_empty() && !self.members.contains_key(&w.id) {
+                            recalled.insert(w.id, shape);
+                        }
+                        Some((w.id, (workspace, crate::tiling::NewWindows::Every)))
+                    }
                 }
             })
             .collect();
+        self.reopen.recalled.extend(recalled);
     }
 
     /// The Workspace a rule sends a new window to. A rule for the app's first
