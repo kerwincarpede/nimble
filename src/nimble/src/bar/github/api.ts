@@ -10,8 +10,6 @@ export interface GithubCommit {
   oid: string;
   url: string;
   check: GithubCheck | null;
-  /** A workflow run for this commit is queued or running. */
-  building?: boolean;
 }
 
 export interface GithubFailing {

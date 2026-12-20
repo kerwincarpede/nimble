@@ -44,7 +44,6 @@ pub(super) struct Commit {
     pub oid: String,
     pub url: String,
     pub check: Option<Check>,
-    pub building: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -270,13 +269,11 @@ pub(super) fn card(repository: &Value, login: Option<&str>) -> Option<Card> {
             .iter()
             .rev()
             .filter_map(|commit| {
-                let building = building(commit);
                 Some(Commit {
                     oid: text(&commit["oid"])?,
                     url: text(&commit["url"])?,
                     check: check(&commit["statusCheckRollup"]["state"])
-                        .or(building.then_some(Check::Running)),
-                    building,
+                        .or(building(commit).then_some(Check::Running)),
                 })
             })
             .collect(),
@@ -455,9 +452,9 @@ pub(super) mod tests {
             building
                 .commits
                 .iter()
-                .map(|commit| (commit.check, commit.building))
+                .map(|commit| commit.check)
                 .collect::<Vec<_>>(),
-            [(Some(Check::Failed), true), (Some(Check::Running), true)],
+            [Some(Check::Failed), Some(Check::Running)],
             "a waiting run counts before its jobs start; a failed job keeps its colour"
         );
         assert!(building.building);

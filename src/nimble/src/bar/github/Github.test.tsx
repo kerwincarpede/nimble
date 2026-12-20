@@ -100,9 +100,14 @@ describe("GitHub capsule", () => {
   });
 
   it("gives the badge corner to a status badge over the spinner", () => {
-    const { container } = widget(reading({ buildAnimation: "spinner", stale: true, repositories: [{ name: "a/b", card: card({ building: true }) }] }));
-    expect(container.querySelector(".bar-github-badge")).toHaveAttribute("data-badge", "clock");
+    const { container } = widget(reading({ buildAnimation: "spinner", repositories: [{ name: "a/b", card: card({ building: true, partial: true }) }] }));
+    expect(container.querySelector(".bar-github-badge")).toHaveAttribute("data-badge", "alert");
     expect(container.querySelectorAll(".bar-github-spinner")).toHaveLength(0);
+  });
+
+  it("stops animating while it shows saved results, since the build may have finished", () => {
+    widget(reading({ stale: true, repositories: [{ name: "a/b", card: card({ building: true }) }] }));
+    expect(screen.getByRole("button", { name: /Building/ })).not.toHaveAttribute("data-building");
   });
 
   it("keeps the mark still when build animation is off", () => {
