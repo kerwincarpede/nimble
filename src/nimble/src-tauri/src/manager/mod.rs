@@ -2,6 +2,7 @@ mod command_log;
 pub(crate) mod desk_config;
 mod desks;
 pub(crate) mod editor;
+mod reopen;
 mod zone_edit;
 
 pub use crate::tiling::rules::{PendingExclusionRelease, ReleaseState};
@@ -1180,6 +1181,7 @@ impl Manager {
             state.paused &= enable;
             if !enable {
                 state.actions.deactivate();
+                state.desks.pause_reopen();
                 self.check_after_pause(&mut state);
             }
             state.revision += 1;
@@ -2644,6 +2646,7 @@ impl Manager {
         state.requested = false;
         state.paused = false;
         state.actions.deactivate();
+        state.desks.pause_reopen();
         self.remember_choice(false);
         if let Some(runner) = self.action_runner.get() {
             runner.clear_queued();
@@ -2971,6 +2974,7 @@ impl Manager {
                 .restore_selection(&screens, &saved.selected, &saved.current);
             state.actions.rebase(Some(state.desks.focus().0));
         }
+        tiler.set_recall(state.desks.reopen_recall());
         let overlay = overlay_in_force(&state.tiling_config, &state.desks.config.overlay);
         tiler.set_overlay(overlay);
         tiler.set_dialog_rules(&state.tiling_config);
@@ -2998,6 +3002,7 @@ impl Manager {
                 state.desks.prune(known);
                 state.desks.update_exclusions(&tiler.observed, &config);
                 state.desks.update_placements(&tiler.observed, &config);
+                state.desks.note_shapes(|| tiler.shapes(&screens));
                 adopt_reassigned(tiler, &mut state.desks);
                 if tiler.take_zone_placement_changed() {
                     save_layout(tiler, state, &screens, " after dropping a window");
@@ -3032,6 +3037,8 @@ impl Manager {
                 if let Some(topology) = &topology {
                     Self::report_desk_visibility(state, tiler, &screens, topology);
                 }
+            } else if state.ownership() != Ownership::Manager {
+                state.desks.pause_reopen();
             }
             Ok(tiled)
         });
@@ -3569,6 +3576,9 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
             state.workspace_edit_pending = runtime.store().has_workspace_edit();
             state.tiling_unread = true;
             state.isolation = Isolation::open(Ok(path));
+            state
+                .desks
+                .open_reopen_memory(runtime.workspace_data().join("reopen-memory.json"));
         }
         {
             use tauri::Manager as _;
@@ -11322,6 +11332,181 @@ mod tests {
             notices,
             _dir: dir,
         }
+    }
+
+    fn plain_config() -> crate::tiling::TilingConfig {
+        crate::tiling::TilingConfig::from_namespace(Some(&json!({"inner": 0, "outer": 0}))).unwrap()
+    }
+
+    /// Opens a chat window, sends it to Workspace 2 and closes it there.
+    fn chat_closed_on_workspace_2() -> ChatJourney {
+        let journey = chat_journey();
+        let mut config = Default::default();
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state
+                .windows
+                .push(observed_win(3, "test.chat", "Chat", 300, 120, 360, 260));
+            state.focused = Some(3);
+        }
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.retain(|window| window.id != 3);
+            state.focused = Some(1);
+        }
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey
+    }
+
+    fn open_chat(journey: &ChatJourney, id: crate::tiling::WindowId) {
+        journey.desktop.lock().unwrap().windows.push(observed_win(
+            id,
+            "test.chat",
+            "Chat",
+            300,
+            120,
+            360,
+            260,
+        ));
+    }
+
+    #[test]
+    fn a_reopened_app_returns_to_its_workspace_through_the_manager() {
+        let journey = chat_closed_on_workspace_2();
+        let mut config = Default::default();
+        open_chat(&journey, 4);
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        let state = journey.manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        assert_eq!(state.desks.view(&screens).members[&4], "2");
+        assert!(state.isolation.parked_frame(4).is_some());
+    }
+
+    fn floating_chat_config() -> crate::tiling::TilingConfig {
+        crate::tiling::TilingConfig::from_namespace(Some(&json!({
+            "inner": 0,
+            "outer": 0,
+            "rules": [{"bundleId": "test.chat", "manage": "float"}]
+        })))
+        .unwrap()
+    }
+
+    fn chat_frame(journey: &ChatJourney, id: crate::tiling::WindowId) -> crate::tiling::Rect {
+        let state = journey.desktop.lock().unwrap();
+        state.windows.iter().find(|w| w.id == id).unwrap().frame
+    }
+
+    #[test]
+    fn a_reopened_floating_window_opens_where_its_closed_window_was() {
+        let journey = chat_journey();
+        let mut config = Default::default();
+        let tick = |config: &mut _| {
+            for _ in 0..3 {
+                journey.manager.tile(config, || Ok(floating_chat_config()));
+            }
+        };
+        tick(&mut config);
+        open_chat(&journey, 3);
+        journey.desktop.lock().unwrap().focused = Some(3);
+        tick(&mut config);
+        let corner = crate::tiling::Rect {
+            x: 0,
+            y: 20,
+            width: 300,
+            height: 200,
+        };
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.iter_mut().find(|w| w.id == 3).unwrap().frame = corner;
+        }
+        tick(&mut config);
+        assert_eq!(chat_frame(&journey, 3), corner);
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.retain(|window| window.id != 3);
+            state.focused = Some(1);
+        }
+        tick(&mut config);
+        open_chat(&journey, 4);
+        journey.desktop.lock().unwrap().focused = Some(4);
+        tick(&mut config);
+        assert_eq!(chat_frame(&journey, 4), corner);
+    }
+
+    #[test]
+    fn a_floating_window_closed_on_a_hidden_workspace_reopens_there_where_it_was() {
+        let journey = chat_journey();
+        let mut config = Default::default();
+        let tick = |config: &mut _| {
+            for _ in 0..3 {
+                journey.manager.tile(config, || Ok(floating_chat_config()));
+            }
+        };
+        tick(&mut config);
+        open_chat(&journey, 3);
+        journey.desktop.lock().unwrap().focused = Some(3);
+        tick(&mut config);
+        let corner = crate::tiling::Rect {
+            x: 0,
+            y: 20,
+            width: 300,
+            height: 200,
+        };
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.iter_mut().find(|w| w.id == 3).unwrap().frame = corner;
+        }
+        tick(&mut config);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
+        tick(&mut config);
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.retain(|window| window.id != 3);
+            state.focused = Some(1);
+        }
+        tick(&mut config);
+        open_chat(&journey, 4);
+        tick(&mut config);
+        {
+            let state = journey.manager.state.lock().unwrap();
+            let screens = crate::tiling::screens(&isolated_displays());
+            assert_eq!(state.desks.view(&screens).members[&4], "2");
+        }
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        tick(&mut config);
+        assert_eq!(chat_frame(&journey, 4), corner);
+    }
+
+    #[test]
+    fn an_app_opened_while_management_is_off_stays_where_it_is_when_it_comes_back() {
+        let journey = chat_closed_on_workspace_2();
+        let mut config = Default::default();
+        journey.manager.management(false).unwrap();
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        open_chat(&journey, 4);
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.management(true).unwrap();
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        let state = journey.manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        assert_eq!(state.desks.view(&screens).members[&4], "1");
+        assert!(state.isolation.parked_frame(4).is_none());
     }
 
     #[test]

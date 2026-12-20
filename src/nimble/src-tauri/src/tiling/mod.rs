@@ -327,6 +327,66 @@ pub(crate) struct SentWindow {
     pub workspace: String,
 }
 
+/// A window's zone, Scrolling column width as a share of the display, and
+/// floating frame as shares of its display's work area: what reopen memory
+/// gives back to a reopened app's window.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Shape {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<[f64; 4]>,
+}
+
+impl Shape {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.zone.is_none() && self.column.is_none() && self.frame.is_none()
+    }
+
+    fn frame_in(&self, area: Rect) -> Option<Rect> {
+        let [x, y, width, height] = self.frame?;
+        let scale = |share: f64, length: i32| (share * f64::from(length)).round() as i32;
+        Some(Rect {
+            x: area.x + scale(x, area.width),
+            y: area.y + scale(y, area.height),
+            width: scale(width, area.width).max(1),
+            height: scale(height, area.height).max(1),
+        })
+    }
+}
+
+/// Reopen memory as the engine sees it: the zone, column width and floating
+/// frame a new window gets back from its app's closed window, looked up the
+/// first time the engine sees it, before its first layout.
+pub(crate) trait Recall: Send + Sync {
+    /// The shape reopen memory gives `window`, or `None` when it doesn't send
+    /// it: `others` are the windows on screen and `members` the Workspace each
+    /// managed window is on.
+    fn shape(
+        &self,
+        window: &Observed,
+        others: &[&Observed],
+        members: &BTreeMap<WindowId, String>,
+        config: &TilingConfig,
+    ) -> Option<Shape>;
+}
+
+/// The reopen memory the engine looks new windows up in, while it is on.
+#[derive(Clone, Default)]
+pub(crate) struct Recalling(Option<Arc<dyn Recall>>);
+
+impl std::fmt::Debug for Recalling {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "Recalling(on)"
+        } else {
+            "Recalling(off)"
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Engine {
     trees: BTreeMap<String, Container>,
@@ -365,6 +425,10 @@ pub struct Engine {
     /// The share of the display a rule's `width` gives a window's Scrolling column.
     rule_columns: BTreeMap<WindowId, f64>,
     rule_titles: BTreeMap<WindowId, String>,
+    /// Where reopen memory puts each new window it sends: its zone, column
+    /// width and floating frame.
+    reopen_shapes: BTreeMap<WindowId, Shape>,
+    recalling: Recalling,
     held_move: Option<WindowId>,
     dropped: Option<Drop>,
     button: bool,
@@ -572,6 +636,58 @@ impl Engine {
         self.apps.insert(window.id, app);
     }
 
+    /// The floating frame reopen memory gives a new window, on the display it lands on.
+    fn reopen_frame(&self, id: WindowId, screens: &[Screen], display: &str) -> Option<Rect> {
+        let shape = self.reopen_shapes.get(&id)?;
+        let screen = screens.iter().find(|screen| screen.id == display)?;
+        shape.frame_in(screen.work_area)
+    }
+
+    /// A window's zone, Scrolling column width and floating frame.
+    fn shape_of(&self, id: WindowId, screens: &[Screen]) -> Shape {
+        let key = self
+            .windows
+            .get(&id)
+            .and_then(|tracked| tracked.tree.clone());
+        let zone = key.as_ref().and_then(|key| {
+            self.zone_assignments
+                .get(&**key)
+                .and_then(|assigned| assigned.get(&id).cloned())
+        });
+        let column = key
+            .as_ref()
+            .filter(|key| {
+                self.trees
+                    .get(&***key)
+                    .is_some_and(|tree| tree.mode == tree::Mode::Scrolling)
+                    && self.tree_focus.get(&***key) == Some(&id)
+            })
+            .and_then(|key| self.strips.peeks.get(&**key))
+            .map(|peek| (1.0 - (peek.left + peek.right) / 100.0).clamp(0.1, 1.0))
+            .or_else(|| self.rule_columns.get(&id).copied());
+        let frame = key
+            .is_none()
+            .then(|| self.floating_frames.get(&id))
+            .flatten()
+            .and_then(|frame| {
+                let area = screen_for(screens, *frame).work_area;
+                (area.width > 0 && area.height > 0).then(|| {
+                    let share = |offset: i32, length: i32| f64::from(offset) / f64::from(length);
+                    [
+                        share(frame.x - area.x, area.width),
+                        share(frame.y - area.y, area.height),
+                        share(frame.width, area.width),
+                        share(frame.height, area.height),
+                    ]
+                })
+            });
+        Shape {
+            zone,
+            column,
+            frame,
+        }
+    }
+
     fn forget_saved(&mut self, id: WindowId) {
         self.originals.remove(&id);
         self.apps.remove(&id);
@@ -584,6 +700,7 @@ impl Engine {
         self.rule_minimums.remove(&id);
         self.rule_columns.remove(&id);
         self.rule_titles.remove(&id);
+        self.reopen_shapes.remove(&id);
         self.float_slots.remove(&id);
         self.minimised.slots.remove(&id);
     }
@@ -1236,7 +1353,7 @@ impl Engine {
             self.rule_minimums.clear();
             self.rule_columns.clear();
         }
-        for window in ordered {
+        for &window in &ordered {
             let id = window.id;
             let app = window.app();
             let here = screen_for(screens, window.frame).id.as_str();
@@ -1274,6 +1391,16 @@ impl Engine {
             if self.button && new {
                 self.born_held.insert(id);
                 continue;
+            }
+            if new
+                && let Some(recall) = &self.recalling.0
+                && !self.reopen_shapes.contains_key(&id)
+                && let Some(shape) = recall.shape(window, &ordered, &self.desks.members, config)
+            {
+                if let Some(column) = shape.column {
+                    self.rule_columns.entry(id).or_insert(column);
+                }
+                self.reopen_shapes.insert(id, shape);
             }
             let dropped_here = !self.born_held.is_empty() && self.born_held.remove(&id);
             let destination = opening_display.filter(|_| !dropped_here && new);
@@ -1315,7 +1442,10 @@ impl Engine {
             {
                 self.rule_titles.insert(id, window.traits.title.clone());
                 let least = rule_minimum(config, app);
-                let column = config.placement_for(app, &[]).column_share();
+                let column = config
+                    .placement_for(app, &[])
+                    .column_share()
+                    .or_else(|| self.reopen_shapes.get(&id).and_then(|shape| shape.column));
                 minimum_changed = self.rule_minimums.get(&id).copied() != least
                     || self.rule_columns.get(&id).copied() != column;
                 match least {
@@ -1396,7 +1526,9 @@ impl Engine {
                         .or_else(|| self.back_on_display(window, screens))
                         .unwrap_or(window.frame);
                     let frame = if new && !overlay && !free {
-                        rule_floating_frame(config, app, screens, landing).unwrap_or(frame)
+                        rule_floating_frame(config, app, screens, landing)
+                            .or_else(|| self.reopen_frame(id, screens, landing))
+                            .unwrap_or(frame)
                     } else {
                         frame
                     };
@@ -1807,6 +1939,18 @@ impl Engine {
             let frames = if let Some(layout) = zone_layout {
                 let orientation = self.orientation(screens, &key);
                 let assigned = self.zone_assignments.entry(key.to_string()).or_default();
+                if !self.reopen_shapes.is_empty() {
+                    for id in tree.windows() {
+                        if !assigned.contains_key(&id)
+                            && let Some(zone) =
+                                self.reopen_shapes.get(&id).and_then(|s| s.zone.clone())
+                            && layout.zones.iter().any(|known| known.id == zone)
+                            && !assigned.values().any(|taken| *taken == zone)
+                        {
+                            assigned.insert(id, zone);
+                        }
+                    }
+                }
                 let prior = previous_focus
                     .as_ref()
                     .filter(|(tree, _)| tree == &key)
@@ -3100,6 +3244,23 @@ impl Tiler {
             }
         }
         apps
+    }
+
+    /// Each window's zone, Scrolling column width and floating frame, for reopen memory.
+    pub(crate) fn shapes(&self, screens: &[Screen]) -> BTreeMap<WindowId, Shape> {
+        self.engine
+            .windows
+            .keys()
+            .map(|&id| (id, self.engine.shape_of(id, screens)))
+            .filter(|(_, shape)| !shape.is_empty())
+            .collect()
+    }
+
+    /// Hands the engine reopen memory, which it looks each new window up in
+    /// the first time it sees it, so the window's first layout already puts it
+    /// in its zone, column width or floating frame. A rule's size comes first.
+    pub(crate) fn set_recall(&mut self, recall: Option<Arc<dyn Recall>>) {
+        self.engine.recalling = Recalling(recall);
     }
 
     pub(crate) fn zone_windows(&self, key: &str) -> Option<Vec<(WindowId, &str)>> {
@@ -8712,6 +8873,133 @@ mod tests {
         );
         let frames = settle_with_minimums(&mut scenario, &[]);
         assert_eq!(frames[&2], area);
+    }
+
+    /// Reopen memory that gives every new Mail window the shape its closed
+    /// window had.
+    pub(super) struct Remembered(pub(super) Shape);
+
+    impl Recall for Remembered {
+        fn shape(
+            &self,
+            window: &Observed,
+            _: &[&Observed],
+            _: &BTreeMap<WindowId, String>,
+            _: &TilingConfig,
+        ) -> Option<Shape> {
+            (window.app_name == "Mail").then(|| self.0.clone())
+        }
+    }
+
+    pub(super) fn remembered(shape: Shape) -> Recalling {
+        Recalling(Some(Arc::new(Remembered(shape))))
+    }
+
+    #[test]
+    fn a_reopened_floating_window_opens_at_its_closed_window_s_frame() {
+        let area = rect(0, 0, 1000, 500);
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", area, true)],
+            vec![window(1, "Editor", rect(10, 10, 300, 300))],
+            TilingConfig::from_namespace(Some(&serde_json::json!({
+                "inner": 0,
+                "outer": 0,
+                "rules": [{"appName": "Mail", "manage": "float"}]
+            })))
+            .unwrap(),
+        );
+        scenario.engine.recalling = remembered(Shape {
+            frame: Some([0.0, 0.0, 0.4, 0.5]),
+            ..Shape::default()
+        });
+        settle_with_minimums(&mut scenario, &[]);
+        scenario
+            .windows
+            .push(window(2, "Mail", rect(300, 100, 500, 300)));
+        let frames = settle_with_minimums(&mut scenario, &[]);
+        assert_eq!(frames[&2], rect(0, 0, 400, 250));
+        assert_eq!(frames[&1], area);
+    }
+
+    #[test]
+    fn a_rule_size_beats_the_reopened_window_s_frame() {
+        let area = rect(0, 0, 1000, 500);
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", area, true)],
+            vec![window(2, "Mail", rect(20, 10, 300, 300))],
+            TilingConfig::from_namespace(Some(&serde_json::json!({
+                "inner": 0,
+                "outer": 0,
+                "rules": [{"appName": "Mail", "manage": "float", "width": 60, "height": 50}]
+            })))
+            .unwrap(),
+        );
+        scenario.engine.recalling = remembered(Shape {
+            frame: Some([0.0, 0.0, 0.4, 0.5]),
+            ..Shape::default()
+        });
+        let frames = settle_with_minimums(&mut scenario, &[]);
+        assert_eq!(frames[&2], rect(200, 125, 600, 250));
+    }
+
+    #[test]
+    fn a_window_already_open_keeps_its_frame_when_reopen_memory_arrives() {
+        let area = rect(0, 0, 1000, 500);
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Built-in", area, true)],
+            vec![window(2, "Mail", rect(300, 100, 500, 300))],
+            TilingConfig::from_namespace(Some(&serde_json::json!({
+                "inner": 0,
+                "outer": 0,
+                "rules": [{"appName": "Mail", "manage": "float"}]
+            })))
+            .unwrap(),
+        );
+        settle_with_minimums(&mut scenario, &[]);
+        scenario.engine.recalling = remembered(Shape {
+            frame: Some([0.0, 0.0, 0.4, 0.5]),
+            ..Shape::default()
+        });
+        let frames = settle_with_minimums(&mut scenario, &[]);
+        assert_eq!(frames[&2], rect(300, 100, 500, 300));
+    }
+
+    #[test]
+    fn a_reopened_window_goes_back_to_its_closed_window_s_zone() {
+        let config = TilingConfig {
+            layout: tree::Mode::Zones,
+            ..TilingConfig::default()
+        };
+        let screens = vec![screen("A", "Built-in", rect(0, 0, 1200, 800), true)];
+        let mut probe = Scenario::new(
+            screens.clone(),
+            vec![
+                window(1, "Notes", rect(0, 20, 50, 50)),
+                window(2, "Editor", rect(50, 20, 50, 50)),
+            ],
+            config.clone(),
+        );
+        settle_with_minimums(&mut probe, &[]);
+        let right = probe.engine.zone_assignments["A"][&2].clone();
+        assert_ne!(probe.engine.zone_assignments["A"][&1], right);
+        let mut scenario = Scenario::new(screens, Vec::new(), config);
+        scenario.engine.recalling = remembered(Shape {
+            zone: Some(right.clone()),
+            ..Shape::default()
+        });
+        settle_with_minimums(&mut scenario, &[]);
+        scenario
+            .windows
+            .push(window(3, "Mail", rect(100, 20, 50, 50)));
+        let frames = settle_with_minimums(&mut scenario, &[]);
+        assert_eq!(scenario.engine.zone_assignments["A"][&3], right);
+        assert_eq!(frames[&3], rect(604, 10, 586, 780));
+        scenario
+            .windows
+            .push(window(4, "Editor", rect(100, 20, 50, 50)));
+        let frames = settle_with_minimums(&mut scenario, &[]);
+        assert_eq!(frames[&3], rect(604, 10, 586, 780));
+        assert_eq!(frames[&4], rect(10, 10, 586, 780));
     }
 
     #[test]

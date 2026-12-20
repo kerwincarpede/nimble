@@ -87,6 +87,24 @@ pub(super) struct Desks {
     fresh: BTreeMap<WindowId, Fresh>,
     away: Vec<(WindowId, String)>,
     to_hide: BTreeSet<WindowId>,
+    reopen: Reopen,
+}
+
+/// Reopen memory and what it needs between ticks: whether it is on, whether the
+/// windows open when Nimble started have been seen, so only later windows are
+/// sent, each window's app and title hash, and the Workspace IDs it last
+/// checked for deleted ones.
+#[derive(Default, Clone)]
+struct Reopen {
+    memory: std::sync::Arc<super::reopen::Memory>,
+    on: bool,
+    ready: bool,
+    seen: BTreeMap<WindowId, (String, u64)>,
+    ids: Vec<String>,
+    shapes: BTreeMap<WindowId, crate::tiling::Shape>,
+    /// What the engine looks new windows up in, made again when the memory
+    /// or the Workspaces change.
+    recall: Option<std::sync::Arc<dyn crate::tiling::Recall>>,
 }
 
 /// A window that joined a Workspace in the last
@@ -230,8 +248,48 @@ impl Desks {
         history.push(name.into());
     }
 
+    /// Reads and saves reopen memory at `path`.
+    pub fn open_reopen_memory(&mut self, path: std::path::PathBuf) {
+        self.reopen.memory = std::sync::Arc::new(super::reopen::Memory::open(path));
+        self.reopen.recall = None;
+    }
+
+    /// Reopen memory for the engine to look up each new window in before its
+    /// first layout, while reopen memory may send windows.
+    pub fn reopen_recall(&mut self) -> Option<std::sync::Arc<dyn crate::tiling::Recall>> {
+        if !self.reopen.on || !self.reopen.ready {
+            return None;
+        }
+        if self.reopen.recall.is_none() {
+            self.reopen.recall = Some(std::sync::Arc::new(super::reopen::Recall {
+                memory: self.reopen.memory.clone(),
+                ids: self.config.named.iter().map(|d| d.id.clone()).collect(),
+            }));
+        }
+        self.reopen.recall.clone()
+    }
+
+    /// Stops reopen memory sending windows until the next observation: while
+    /// Nimble doesn't manage windows, the windows that open stay where they
+    /// are when it manages them again, as at startup.
+    /// Keeps each window's zone, column width and floating frame, so a closing
+    /// window's go into reopen memory.
+    pub fn note_shapes(
+        &mut self,
+        shapes: impl FnOnce() -> BTreeMap<WindowId, crate::tiling::Shape>,
+    ) {
+        if self.reopen.on {
+            self.reopen.shapes = shapes();
+        }
+    }
+
+    pub fn pause_reopen(&mut self) {
+        self.reopen.ready = false;
+    }
+
     pub fn prune(&mut self, live: Option<BTreeSet<WindowId>>) {
         if let Some(live) = live {
+            self.remember_closed(&live);
             self.members.retain(|id, _| live.contains(id));
             for history in self.last.values_mut() {
                 history.retain(|id| live.contains(id));
@@ -239,6 +297,67 @@ impl Desks {
             self.last.retain(|_, history| !history.is_empty());
             self.pending.retain(|id, _| live.contains(id));
         }
+    }
+
+    /// Notes in reopen memory the Workspace of each window that closed.
+    fn remember_closed(&mut self, live: &BTreeSet<WindowId>) {
+        if !self.reopen.on {
+            self.reopen.seen.retain(|id, _| live.contains(id));
+            return;
+        }
+        let closed: Vec<WindowId> = self
+            .reopen
+            .seen
+            .keys()
+            .filter(|id| !live.contains(id))
+            .copied()
+            .collect();
+        let at = super::reopen::now();
+        for id in closed {
+            let Some((app, title)) = self.reopen.seen.remove(&id) else {
+                continue;
+            };
+            let Some(workspace) = self
+                .members
+                .get(&id)
+                .and_then(|name| self.config.index(name))
+                .map(|index| self.config.named[index].id.clone())
+            else {
+                continue;
+            };
+            let shape = self.reopen.shapes.remove(&id).unwrap_or_default();
+            self.reopen.recall = None;
+            std::sync::Arc::make_mut(&mut self.reopen.memory)
+                .remember_shaped(app, workspace, title, at, shape);
+        }
+    }
+
+    /// The Workspace reopen memory sends a new window to: where the app's closed
+    /// window with the same title was, else its most recent one, while none of
+    /// the app's other windows is on a Workspace.
+    fn recalled(&self, window: &Observed, windows: &[Observed]) -> Option<String> {
+        if !self.reopen.on || !self.reopen.ready {
+            return None;
+        }
+        let (app, title) = self.reopen.seen.get(&window.id)?;
+        if windows.iter().any(|other| {
+            other.id != window.id
+                && self.members.contains_key(&other.id)
+                && self
+                    .reopen
+                    .seen
+                    .get(&other.id)
+                    .is_some_and(|(other_app, _)| other_app == app)
+        }) {
+            return None;
+        }
+        let closed = self
+            .reopen
+            .memory
+            .recall_closed(app, *title, super::reopen::now())?;
+        self.config
+            .find(&closed.workspace)
+            .map(|desk| desk.id.clone())
     }
 
     pub fn update_exclusions(
@@ -259,7 +378,30 @@ impl Desks {
         windows: &[Observed],
         config: &crate::tiling::TilingConfig,
     ) {
-        self.places = config.rules.iter().any(|rule| rule.workspace.is_some());
+        self.reopen.on = config.return_reopened_apps;
+        if self.reopen.on {
+            for w in windows {
+                let title = super::reopen::title_hash(&w.traits.title);
+                match self.reopen.seen.get_mut(&w.id) {
+                    Some(seen) => seen.1 = title,
+                    None => {
+                        let app = super::reopen::app_key(w.app());
+                        self.reopen.seen.insert(w.id, (app, title));
+                    }
+                }
+            }
+            let ids: Vec<String> = self.config.named.iter().map(|d| d.id.clone()).collect();
+            if ids != self.reopen.ids {
+                self.reopen.recall = None;
+                std::sync::Arc::make_mut(&mut self.reopen.memory)
+                    .forget_missing(|id| ids.iter().any(|known| known == id));
+                self.reopen.ids = ids;
+            }
+        } else {
+            self.reopen.seen.clear();
+        }
+        self.places = config.rules.iter().any(|rule| rule.workspace.is_some())
+            || (self.reopen.on && self.reopen.ready);
         if !self.places {
             self.sent.clear();
             self.fresh.clear();
@@ -282,7 +424,13 @@ impl Desks {
             })
             .filter_map(|w| {
                 let placement = config.placement_for(w.app(), &ids);
-                Some((w.id, (placement.workspace?, placement.windows)))
+                match placement.workspace {
+                    Some(workspace) => Some((w.id, (workspace, placement.windows))),
+                    None => {
+                        let workspace = self.recalled(w, windows)?;
+                        Some((w.id, (workspace, crate::tiling::NewWindows::Every)))
+                    }
+                }
             })
             .collect();
     }
@@ -425,6 +573,7 @@ impl Desks {
                 self.to_hide.insert(id);
             }
         }
+        self.reopen.ready = true;
     }
 
     /// The windows a rule sent to a Workspace that isn't showing and that are still to be
@@ -1254,6 +1403,187 @@ mod tests {
         );
         assert_eq!(desks.view(&screens).members[&9], "7");
         assert_eq!(desks.focus(), ("7", Some(9)));
+    }
+
+    fn reopen_config(rules: serde_json::Value) -> crate::tiling::TilingConfig {
+        crate::tiling::TilingConfig::from_namespace(Some(&json!({ "rules": rules }))).unwrap()
+    }
+
+    /// One tick: what the manager does with the windows it sees.
+    fn tick(desks: &mut Desks, windows: &[Observed], config: &crate::tiling::TilingConfig) {
+        let screens = screens();
+        desks.prune(Some(windows.iter().map(|w| w.id).collect()));
+        desks.update_placements(windows, config);
+        desks.observe_with_mode(windows, None, &screens, true, &BTreeSet::new());
+    }
+
+    fn titled(id: WindowId, name: &str, title: &str) -> Observed {
+        let mut window = window(id, name, 10 * i32::try_from(id).unwrap());
+        window.traits.title = title.into();
+        window
+    }
+
+    /// Opens Mail on Workspace 1 when Nimble starts, moves it to `desk`, then closes it.
+    fn mail_closed_on(desk: &str, config: &crate::tiling::TilingConfig) -> Desks {
+        let screens = screens();
+        let mut desks = Desks {
+            config: Config::legacy(),
+            ..Desks::default()
+        };
+        let mail = titled(2, "Mail", "Inbox");
+        tick(&mut desks, std::slice::from_ref(&mail), config);
+        assert_eq!(desks.view(&screens).members[&2], "1");
+        desks
+            .switch(
+                "desk-send",
+                Some(desk),
+                false,
+                std::slice::from_ref(&mail),
+                Some(2),
+                &screens,
+            )
+            .unwrap();
+        tick(&mut desks, &[], config);
+        desks
+    }
+
+    #[test]
+    fn a_reopened_app_returns_to_the_workspace_its_window_closed_on() {
+        let config = reopen_config(json!([]));
+        let mut desks = mail_closed_on("4", &config);
+        tick(&mut desks, &[titled(5, "Mail", "Inbox")], &config);
+        assert_eq!(desks.view(&screens()).members[&5], "4");
+        assert_eq!(desks.take_sent_away(), [(5, "4".to_owned())]);
+    }
+
+    #[test]
+    fn windows_open_when_nimble_starts_stay_where_they_are() {
+        let config = reopen_config(json!([]));
+        let mail = mail_closed_on("4", &config);
+        let mut desks = Desks {
+            config: Config::legacy(),
+            reopen: Reopen {
+                memory: mail.reopen.memory.clone(),
+                ..Reopen::default()
+            },
+            ..Desks::default()
+        };
+        tick(&mut desks, &[titled(5, "Mail", "Inbox")], &config);
+        assert_eq!(desks.view(&screens()).members[&5], "1");
+    }
+
+    #[test]
+    fn a_window_with_the_closed_window_s_title_returns_to_its_workspace() {
+        let config = reopen_config(json!([]));
+        let screens = screens();
+        let mut desks = mail_closed_on("4", &config);
+        let calendar = titled(3, "Mail", "Calendar");
+        tick(&mut desks, std::slice::from_ref(&calendar), &config);
+        assert_eq!(desks.view(&screens).members[&3], "4");
+        desks
+            .switch(
+                "desk-send",
+                Some("6"),
+                false,
+                std::slice::from_ref(&calendar),
+                Some(3),
+                &screens,
+            )
+            .unwrap();
+        tick(&mut desks, &[], &config);
+        tick(&mut desks, &[titled(7, "Mail", "Inbox")], &config);
+        assert_eq!(desks.view(&screens).members[&7], "4");
+        tick(&mut desks, &[], &config);
+        tick(&mut desks, &[titled(8, "Mail", "Drafts")], &config);
+        assert_eq!(desks.view(&screens).members[&8], "4");
+    }
+
+    #[test]
+    fn a_new_window_of_an_app_already_open_opens_where_you_are() {
+        let config = reopen_config(json!([]));
+        let mut desks = mail_closed_on("4", &config);
+        let windows = [titled(5, "Mail", "Inbox")];
+        tick(&mut desks, &windows, &config);
+        let windows = [titled(5, "Mail", "Inbox"), titled(6, "Mail", "Inbox")];
+        tick(&mut desks, &windows, &config);
+        assert_eq!(desks.view(&screens()).members[&6], "1");
+    }
+
+    #[test]
+    fn a_rule_and_a_bench_place_a_window_before_reopen_memory() {
+        let plain = reopen_config(json!([]));
+        let rule = reopen_config(json!([{"appName": "Mail", "manage": "tile", "workspace": "3"}]));
+        let mut desks = mail_closed_on("4", &plain);
+        tick(&mut desks, &[titled(5, "Mail", "Inbox")], &rule);
+        assert_eq!(desks.view(&screens()).members[&5], "3");
+
+        let mut desks = mail_closed_on("4", &plain);
+        let windows = [titled(5, "Mail", "Inbox")];
+        desks.update_placements(&windows, &plain);
+        desks.observe_with_mode(&windows, None, &screens(), true, &BTreeSet::from([5]));
+        assert!(!desks.view(&screens()).members.contains_key(&5));
+    }
+
+    #[test]
+    fn switching_return_reopened_apps_off_opens_windows_where_you_are() {
+        let config = reopen_config(json!([]));
+        let mut desks = mail_closed_on("4", &config);
+        let off = crate::tiling::TilingConfig::from_namespace(Some(&json!({
+            "returnReopenedApps": false
+        })))
+        .unwrap();
+        tick(&mut desks, &[titled(5, "Mail", "Inbox")], &off);
+        assert_eq!(desks.view(&screens()).members[&5], "1");
+    }
+
+    #[test]
+    fn a_deleted_workspace_is_forgotten() {
+        let config = reopen_config(json!([]));
+        let mut desks = mail_closed_on("4", &config);
+        desks.config.named.retain(|desk| desk.id != "4");
+        tick(&mut desks, &[], &config);
+        desks.config = Config::legacy();
+        tick(&mut desks, &[titled(5, "Mail", "Inbox")], &config);
+        assert_eq!(desks.view(&screens()).members[&5], "1");
+    }
+
+    #[test]
+    fn reopen_memory_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("reopen-memory.json");
+        let config = reopen_config(json!([]));
+        let started = || {
+            let mut desks = Desks {
+                config: Config::legacy(),
+                ..Desks::default()
+            };
+            desks.open_reopen_memory(path.clone());
+            desks
+        };
+        let screens = screens();
+        let mut desks = started();
+        tick(&mut desks, &[], &config);
+        let mail = titled(2, "Mail", "Inbox");
+        tick(&mut desks, std::slice::from_ref(&mail), &config);
+        assert_eq!(desks.view(&screens).members[&2], "1");
+        desks
+            .switch(
+                "desk-send",
+                Some("4"),
+                false,
+                std::slice::from_ref(&mail),
+                Some(2),
+                &screens,
+            )
+            .unwrap();
+        tick(&mut desks, &[], &config);
+        drop(desks);
+
+        let mut restarted = started();
+        tick(&mut restarted, &[], &config);
+        tick(&mut restarted, &[titled(9, "Mail", "Inbox")], &config);
+        assert_eq!(restarted.view(&screens).members[&9], "4");
+        assert!(!std::fs::read_to_string(path).unwrap().contains("Inbox"));
     }
 
     #[test]

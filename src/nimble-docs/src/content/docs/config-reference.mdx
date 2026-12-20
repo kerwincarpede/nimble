@@ -480,6 +480,15 @@ windows = "first"
 
 When a sent window takes focus as it opens, Nimble shows its Workspace. Otherwise the Workspace bar names where it went, and choosing that notice brings the window to the Workspace you are on. Each setting comes from the most specific rule that sets it, the first one listed among equal rules. A Bench or an **Opens on** Workspace places its windows before rules do. A `workspace` that names no Workspace shows as a problem on the **App rules** page, and Nimble places those windows as if the rule had none. To start a rule from a window, run [`rule-from-window`](/nimble/commands/#window-commands).
 
+### Reopened apps
+
+```toml
+[tiling]
+returnReopenedApps = false
+```
+
+`returnReopenedApps` is `true` unless you set it, so an app you open again opens its window on the Workspace [its last window closed on](/nimble/workspace-rules/#return-reopened-apps). Set it to `false` to open new windows where you are. The **Return reopened apps to their Workspace** switch on the **App rules** page changes it.
+
 ## Workspaces
 
 ```toml
