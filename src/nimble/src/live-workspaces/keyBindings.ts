@@ -15,7 +15,7 @@ export const WINDOW_COMMANDS = [
   "join left", "join down", "join up", "join right",
   "previous", "next", "resize shrink", "resize grow", "balance",
   "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus",
-  "toggle-display-awake", "toggle-nimble", "show-keys", "service",
+  "toggle-display-awake", "toggle-nimble", "show-keys", "rule-from-window", "service",
   "toggle-pointer-focus", "toggle-pointer-focus on", "toggle-pointer-focus off",
   "focus-display next", "focus-display previous", "focus-display left", "focus-display right",
   "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right",
@@ -49,7 +49,7 @@ export const WINDOW_NAMES: Record<WindowCommand, string> = {
   balance: "Even out sizes", "toggle-layout": "Tiles or Accordion", "toggle-float": "Float or tile",
   "toggle-fullscreen": "Fill the display", flatten: "Flatten the layout", "close-others": "Close other windows",
   "bar-focus": "Focus the Workspace bar", "toggle-display-awake": "Keep the display awake",
-  "toggle-nimble": "Show or hide Nimble", "show-keys": "Show your keys", service: "Service mode",
+  "toggle-nimble": "Show or hide Nimble", "show-keys": "Show your keys", "rule-from-window": "New rule from this window", service: "Service mode",
   "toggle-pointer-focus": "Focus follows the pointer", "toggle-pointer-focus on": "Focus follows the pointer: on",
   "toggle-pointer-focus off": "Focus follows the pointer: off",
   "focus-display next": "Focus next display", "focus-display previous": "Focus previous display",
@@ -79,7 +79,7 @@ export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
   "toggle-pointer-focus on": "Saves the change; on Wayland your desktop decides",
   "toggle-pointer-focus off": "Saves the change; on Wayland your desktop decides",
   "toggle-nimble": "Works with management off",
-  "show-keys": "Works with management off", service: "The next key runs a service mode command",
+  "show-keys": "Works with management off", "rule-from-window": "Opens Add rule, filled from the focused window", service: "The next key runs a service mode command",
   "column cycle-width": "Half, two-thirds, then your setting", "snap restore": "Back to where it was before Snap",
 };
 
@@ -315,7 +315,7 @@ const WINDOW_WORDS: Record<string, string> = {
   "toggle-display-awake": "keeps the display awake or lets it sleep", "toggle-nimble": "shows or hides Nimble",
   "toggle-pointer-focus": "turns focus following the pointer on or off",
   "toggle-pointer-focus on": "turns on focus following the pointer", "toggle-pointer-focus off": "turns off focus following the pointer",
-  "show-keys": "shows your keys", pause: "pauses window management",
+  "show-keys": "shows your keys", "rule-from-window": "opens Add rule for the focused window", pause: "pauses window management",
   "column take-in": "takes a window into the column", "column take-out": "takes the window out of the column",
   "column cycle-width": "changes the column width", "column maximise": "makes the column fill the display", "column centre": "centres the column",
 };

@@ -147,6 +147,11 @@ export function barSetWorkspaceLayout(workspace: string, layout: WorkspaceLayout
   return invoke("bar_set_workspace_layout", { workspace, layout });
 }
 
+/** Brings a window a rule sent elsewhere to the Workspace you are on. */
+export function barBringWindow(id: number): Promise<void> {
+  return invoke("bar_bring_window", { id });
+}
+
 export function barSwitchWorkspace(workspace: string): Promise<void> {
   return invoke("bar_switch_workspace", { workspace });
 }
@@ -217,12 +222,21 @@ export const BAR_LAYOUT_EVENT = "bar://layout-changed";
 
 export type LayoutNoticeStyle = "drop" | "bar" | "all";
 
+/** A new window a rule sent to a Workspace that isn't showing. */
+export interface SentWindow {
+  window: number;
+  app: string;
+  workspace: string;
+}
+
 export interface LayoutNotice {
   previous: WorkspaceLayout;
   layout: WorkspaceLayout;
   zoneLayoutName: string | null;
   style: LayoutNoticeStyle;
   stayMs: number;
+  /** Set when the notice names where a window went instead of a layout. */
+  sent?: SentWindow;
 }
 
 export interface LayoutNoticeSettings {

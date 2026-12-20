@@ -2,6 +2,7 @@ mod command_log;
 pub(crate) mod desk_config;
 mod desks;
 pub(crate) mod editor;
+mod reopen;
 mod zone_edit;
 
 pub use crate::tiling::rules::{PendingExclusionRelease, ReleaseState};
@@ -875,6 +876,100 @@ impl Manager {
         }
     }
 
+    /// Names, on the bar of the display you are on, each new window a rule
+    /// sent to a Workspace that isn't showing and that did not take focus.
+    fn announce_sent_away(&self) {
+        let mut state = self.state.lock().unwrap();
+        let away = state.desks.take_sent_away();
+        if away.is_empty() {
+            return;
+        }
+        let screens = state.screens().to_vec();
+        let view = state.desks.view(&screens);
+        let here = state.desks.focus().0;
+        let Some(display) = view.displays.get(here).cloned() else {
+            return;
+        };
+        let layout = view.layouts.get(here).copied().unwrap_or_default();
+        let tiler = self.tiler.lock().unwrap();
+        let changes: Vec<_> = away
+            .into_iter()
+            .map(|(window, workspace)| crate::tiling::LayoutChange {
+                display: display.clone(),
+                previous: layout,
+                layout,
+                zone_layout_name: None,
+                sent: Some(crate::tiling::SentWindow {
+                    window,
+                    app: tiler
+                        .observed
+                        .iter()
+                        .find(|w| w.id == window)
+                        .map_or_else(|| "A window".to_owned(), |w| w.app_name.clone()),
+                    workspace,
+                }),
+            })
+            .collect();
+        drop((tiler, state));
+        for change in changes {
+            (self.layout_announcer)(change);
+        }
+    }
+
+    /// Moves a window a rule sent elsewhere to the Workspace you are on, and
+    /// focuses it: what choosing the bar's notice does.
+    /// Brings a window a rule sent away to the current Workspace and focuses it. A window
+    /// hidden in a Workspace on another display first joins the Workspace that display shows,
+    /// as a Bench does, so it can cross displays.
+    fn bring_window_here(&self, id: crate::tiling::WindowId) -> Result<(), String> {
+        let here = self.state.lock().unwrap().desks.focus().0.to_owned();
+        let elsewhere = self.hidden_window(|_| Ok(id)).filter(|hidden| {
+            let state = self.state.lock().unwrap();
+            let sent = state.desks.parked_send(hidden.id, &here, state.screens());
+            matches!(sent, desks::ParkedSend::Elsewhere(_))
+        });
+        if let Some(hidden) = &elsewhere {
+            self.move_bench_window(hidden.id, &hidden.shown)?;
+        }
+        let brought = self.desk_action(DeskVerb::SendAndFollow, Some(&here), false, |_| {
+            Ok(Some(id))
+        });
+        if let (Err(error), Some(hidden)) = (&brought, &elsewhere)
+            && let Err(back) = self.move_bench_window(hidden.id, &hidden.home)
+        {
+            return Err(format!(
+                "{error} Nimble could not put the window back in Workspace '{}'. {back}",
+                hidden.home
+            ));
+        }
+        brought?;
+        self.tiler.lock().unwrap().focus(id)
+    }
+
+    /// The focused window, read before Nimble's window takes focus, for
+    /// **New rule from this window**: its app, title and kind, and the rules
+    /// that placed it.
+    fn rule_source(&self) -> Option<RuleSource> {
+        let config = self.state.lock().unwrap().tiling_config.clone();
+        let tiler = self.tiler.lock().unwrap();
+        let id = tiler.focused()?;
+        let window = tiler.observed.iter().find(|window| window.id == id)?;
+        let traits = &window.traits;
+        let kind = if traits.dialog {
+            crate::tiling::WindowKind::Dialog
+        } else if traits.fixed_size {
+            crate::tiling::WindowKind::FixedSize
+        } else {
+            crate::tiling::WindowKind::Normal
+        };
+        Some(RuleSource {
+            app_name: window.app_name.clone(),
+            title: traits.title.clone(),
+            kind,
+            placed_by: config.describe_matches(window.app()),
+        })
+    }
+
     fn notify_changed(&self) {
         self.changed.notify_all();
         crate::highlight::notify_context_changed();
@@ -1092,6 +1187,7 @@ impl Manager {
             state.paused &= enable;
             if !enable {
                 state.actions.deactivate();
+                state.desks.pause_reopen();
                 self.check_after_pause(&mut state);
             }
             state.revision += 1;
@@ -1343,6 +1439,65 @@ impl Manager {
         }
         state.isolation_reason = reason;
         topology
+    }
+
+    /// Hides each new window a rule sent to a Workspace that isn't showing, in the tick
+    /// that sent it, as `desk-send` does: a window on another display moves onto the
+    /// display that Workspace is on, so it comes back there. A window that moved while
+    /// hiding is tried again on the next tick.
+    fn hide_sent_away(
+        state: &mut State,
+        tiler: &mut Tiler,
+        screens: &[crate::tiling::Screen],
+        topology: &Topology,
+        config: &crate::tiling::TilingConfig,
+    ) {
+        let isolation = &state.isolation;
+        let sent = state.desks.sent_to_hide(&tiler.observed, screens, |id| {
+            isolation.parked_frame(id).is_some()
+        });
+        if sent.is_empty() {
+            return;
+        }
+        let mut by_display = std::collections::BTreeMap::<String, Vec<_>>::new();
+        for (id, display, movement) in sent {
+            by_display.entry(display).or_default().push((id, movement));
+        }
+        let candidates = tiler.isolation_candidates(config);
+        let view = state.desks.view(screens);
+        for (display, windows) in by_display {
+            if !windows
+                .iter()
+                .any(|(id, _)| candidates.iter().any(|window| window.id == *id))
+            {
+                continue;
+            }
+            let transfers = windows
+                .iter()
+                .filter_map(|(_, movement)| *movement)
+                .collect::<Vec<_>>();
+            let result = state.isolation.switch(
+                tiler.desktop(),
+                crate::tiling::isolation::Switch {
+                    selection_only: false,
+                    topology: topology.clone(),
+                    screens,
+                    view: &view,
+                    windows: &candidates,
+                    display: &display,
+                    transfers: &transfers,
+                    unparked_transfers: &[],
+                },
+            );
+            tiler.set_parked(&state.isolation);
+            if let Err(error) = result
+                && !crate::tiling::isolation::window_moved(&error)
+            {
+                state.isolation.decline(error.clone());
+                state.isolation_reason = Some(error);
+                return;
+            }
+        }
     }
 
     fn report_desk_visibility(
@@ -1904,9 +2059,8 @@ impl Manager {
             &state.tiling_config,
             &state.desks.config.overlay,
         ));
-        for (id, desk) in tiler.take_reassigned() {
-            state.desks.assign(id, &desk);
-        }
+        tiler.set_dialog_rules(&state.tiling_config);
+        adopt_reassigned(&mut tiler, &mut state.desks);
         let sent = identify(&mut tiler)?;
         if sent.is_some_and(|id| state.isolation.parked_frame(id).is_some()) {
             let id = sent.expect("a parked window was identified");
@@ -1955,6 +2109,7 @@ impl Manager {
         }
         desks.prune(known_windows);
         desks.update_exclusions(&tiler.observed, &effective_config);
+        desks.update_placements(&tiler.observed, &effective_config);
         desks.set_laid_out(tiler.windows_in_strips());
         let focused = tiler.focused();
         if bench
@@ -2182,9 +2337,7 @@ impl Manager {
         if let Some(topology) = &topology {
             Self::report_desk_visibility(&mut state, &mut tiler, &screens, topology);
         }
-        for (id, desk) in tiler.take_reassigned() {
-            state.desks.assign(id, &desk);
-        }
+        adopt_reassigned(&mut tiler, &mut state.desks);
         if confirmed_focus {
             Self::sample_window_app_for(&mut state, &mut tiler, focused);
         } else {
@@ -2307,9 +2460,7 @@ impl Manager {
         }
         let screens = state.screens().to_vec();
         let mut tiler = self.tiler.lock().unwrap();
-        for (id, desk) in tiler.take_reassigned() {
-            state.desks.assign(id, &desk);
-        }
+        adopt_reassigned(&mut tiler, &mut state.desks);
         let topology = Self::check_isolation(&mut state, &mut tiler, &screens);
         if state.recovery_pending() {
             return Err(
@@ -2335,6 +2486,7 @@ impl Manager {
             } = &mut *state;
             desks.prune(tiler.known_ids());
             desks.update_exclusions(&tiler.observed, tiling_config);
+            desks.update_placements(&tiler.observed, tiling_config);
             desks.observe_with_mode(
                 &tiler.observed,
                 tiler.focused(),
@@ -2501,6 +2653,7 @@ impl Manager {
         state.requested = false;
         state.paused = false;
         state.actions.deactivate();
+        state.desks.pause_reopen();
         self.remember_choice(false);
         if let Some(runner) = self.action_runner.get() {
             runner.clear_queued();
@@ -2529,6 +2682,7 @@ impl Manager {
             }
             let config = state.tiling_config.clone();
             tiler.set_overlay(&state.desks.config.overlay);
+            tiler.set_dialog_rules(&config);
             if sweep && !restrict_sweep && rules_read {
                 tiler.collect_stranded(&screens, &config)?;
             }
@@ -2681,6 +2835,7 @@ impl Manager {
             });
         }
         self.announce_layout(layout_change);
+        self.announce_sent_away();
         #[cfg(any(target_os = "macos", test))]
         self.follow_focus();
         self.rehide_after_resume();
@@ -2826,8 +2981,10 @@ impl Manager {
                 .restore_selection(&screens, &saved.selected, &saved.current);
             state.actions.rebase(Some(state.desks.focus().0));
         }
+        tiler.set_recall(state.desks.reopen_recall());
         let overlay = overlay_in_force(&state.tiling_config, &state.desks.config.overlay);
         tiler.set_overlay(overlay);
+        tiler.set_dialog_rules(&state.tiling_config);
         tiler.set_desks(state.desks.view(&screens));
         let config = effective_ref(config, overlay, &screens, known);
         let command = Command::Tick {
@@ -2851,9 +3008,9 @@ impl Manager {
                 }
                 state.desks.prune(known);
                 state.desks.update_exclusions(&tiler.observed, &config);
-                for (id, desk) in tiler.take_reassigned() {
-                    state.desks.assign(id, &desk);
-                }
+                state.desks.update_placements(&tiler.observed, &config);
+                state.desks.note_shapes(|| tiler.shapes(&screens));
+                adopt_reassigned(tiler, &mut state.desks);
                 if tiler.take_zone_placement_changed() {
                     save_layout(tiler, state, &screens, " after dropping a window");
                 }
@@ -2869,6 +3026,11 @@ impl Manager {
                     topology.is_some(),
                     &tiler.held_newcomers(),
                 );
+                if !state.paused
+                    && let Some(topology) = &topology
+                {
+                    Self::hide_sent_away(state, tiler, &screens, topology, &config);
+                }
                 if !state.paused {
                     state.desks.set_laid_out(tiler.windows_in_strips());
                     let mut moves = state
@@ -2882,6 +3044,8 @@ impl Manager {
                 if let Some(topology) = &topology {
                     Self::report_desk_visibility(state, tiler, &screens, topology);
                 }
+            } else if state.ownership() != Ownership::Manager {
+                state.desks.pause_reopen();
             }
             Ok(tiled)
         });
@@ -3087,6 +3251,7 @@ impl Manager {
         let view = state.desks.view(&displays);
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_overlay(&overlay);
+        tiler.set_dialog_rules(config);
         tiler.set_desks(view);
         let known = self.known_displays_at(&state);
         let config = effective_ref(config, &overlay, &displays, &known);
@@ -3331,6 +3496,29 @@ fn overlay_in_force<'a>(config: &crate::tiling::TilingConfig, overlay: &'a str) 
     }
 }
 
+/// Hands the tiler's Workspace changes to the Workspaces. A Workspace a restart restored is kept
+/// as it is, so a rule only sends windows that have no Workspace yet.
+/// What **New rule from this window** fills **Add rule** with.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RuleSource {
+    pub app_name: String,
+    pub title: String,
+    pub kind: crate::tiling::WindowKind,
+    pub placed_by: Vec<String>,
+}
+
+fn adopt_reassigned(tiler: &mut Tiler, desks: &mut desks::Desks) {
+    let restored = tiler.take_restored();
+    for (id, desk) in tiler.take_reassigned() {
+        if restored.contains(&id) {
+            desks.assign(id, &desk);
+        } else {
+            desks.adopt(id, &desk, &tiler.observed);
+        }
+    }
+}
+
 fn save_layout(tiler: &mut Tiler, state: &State, screens: &[crate::tiling::Screen], after: &str) {
     if let Err(error) =
         tiler.save_restart(screens, state.desks.view(screens), state.desks.focus().0)
@@ -3527,6 +3715,9 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
             state.workspace_edit_pending = runtime.store().has_workspace_edit();
             state.tiling_unread = true;
             state.isolation = Isolation::open(Ok(path));
+            state
+                .desks
+                .open_reopen_memory(runtime.workspace_data().join("reopen-memory.json"));
         }
         {
             use tauri::Manager as _;
@@ -4201,6 +4392,10 @@ fn run_loop(
             Action::ToggleNimble => crate::main_window::toggle(app),
             Action::ShowKeys => crate::main_window::show_keys(app),
             Action::TogglePointerFocus(choice) => manager.toggle_pointer_focus(app, choice),
+            Action::RuleFromWindow => match manager.rule_source() {
+                Some(source) => crate::main_window::rule_from_window(app, &source),
+                None => Err("No window has focus to make a rule from.".into()),
+            },
             Action::Snap(snap) => {
                 crate::bar::release_keyboard();
                 manager.snap(snap)
@@ -4766,6 +4961,12 @@ pub(crate) fn workspace_id(reference: &str) -> String {
             Some(state.desks.config.find(reference)?.id.clone())
         })
         .unwrap_or_else(|| reference.to_owned())
+}
+
+pub(crate) fn bring_window_here(id: crate::tiling::WindowId) -> Result<(), String> {
+    let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
+    manager.refresh();
+    manager.bring_window_here(id)
 }
 
 pub(crate) fn select_bench_desk(desk: &str) -> Result<(), String> {
@@ -11224,6 +11425,515 @@ mod tests {
                 .contains(frame_in(&desktop, 3).x, frame_in(&desktop, 3).y)
         );
         assert_eq!(frame_in(&desktop, 2), other_tile);
+    }
+
+    fn chat_rule_config() -> crate::tiling::TilingConfig {
+        crate::tiling::TilingConfig::from_namespace(Some(&json!({
+            "inner": 0,
+            "outer": 0,
+            "rules": [{"bundleId": "test.chat", "manage": "tile", "workspace": "2"}]
+        })))
+        .unwrap()
+    }
+
+    struct ChatJourney {
+        desktop: Arc<Mutex<IsolatedDesktopState>>,
+        manager: Manager,
+        notices: Arc<Mutex<Vec<crate::tiling::LayoutChange>>>,
+        _dir: tempfile::TempDir,
+    }
+
+    fn chat_journey() -> ChatJourney {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+            minimised: None,
+            windows: vec![observed_win(1, "test.editor", "Editor", 180, 120, 360, 260)],
+            hidden_or_protected: Default::default(),
+            focused: Some(1),
+            raised: Vec::new(),
+            closed: Vec::new(),
+            topology: isolated_topology(),
+            stale: Default::default(),
+            unavailable: Default::default(),
+            permission_lost: false,
+            fresh_snapshot: true,
+            refuse_parking: None,
+            written: Vec::new(),
+            scans: 0,
+            away: false,
+            motion: Motion::default(),
+        }));
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let mut manager =
+            isolated_manager(desktop.clone(), obs, dir.path().join("desk-recovery.json"));
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let seen = notices.clone();
+        manager.layout_announcer = Box::new(move |change| seen.lock().unwrap().push(change));
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        ChatJourney {
+            desktop,
+            manager,
+            notices,
+            _dir: dir,
+        }
+    }
+
+    fn plain_config() -> crate::tiling::TilingConfig {
+        crate::tiling::TilingConfig::from_namespace(Some(&json!({"inner": 0, "outer": 0}))).unwrap()
+    }
+
+    /// Opens a chat window, sends it to Workspace 2 and closes it there.
+    fn chat_closed_on_workspace_2() -> ChatJourney {
+        let journey = chat_journey();
+        let mut config = Default::default();
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state
+                .windows
+                .push(observed_win(3, "test.chat", "Chat", 300, 120, 360, 260));
+            state.focused = Some(3);
+        }
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.retain(|window| window.id != 3);
+            state.focused = Some(1);
+        }
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey
+    }
+
+    fn open_chat(journey: &ChatJourney, id: crate::tiling::WindowId) {
+        journey.desktop.lock().unwrap().windows.push(observed_win(
+            id,
+            "test.chat",
+            "Chat",
+            300,
+            120,
+            360,
+            260,
+        ));
+    }
+
+    #[test]
+    fn a_reopened_app_returns_to_its_workspace_through_the_manager() {
+        let journey = chat_closed_on_workspace_2();
+        let mut config = Default::default();
+        open_chat(&journey, 4);
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        let state = journey.manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        assert_eq!(state.desks.view(&screens).members[&4], "2");
+        assert!(state.isolation.parked_frame(4).is_some());
+    }
+
+    fn floating_chat_config() -> crate::tiling::TilingConfig {
+        crate::tiling::TilingConfig::from_namespace(Some(&json!({
+            "inner": 0,
+            "outer": 0,
+            "rules": [{"bundleId": "test.chat", "manage": "float"}]
+        })))
+        .unwrap()
+    }
+
+    fn chat_frame(journey: &ChatJourney, id: crate::tiling::WindowId) -> crate::tiling::Rect {
+        let state = journey.desktop.lock().unwrap();
+        state.windows.iter().find(|w| w.id == id).unwrap().frame
+    }
+
+    #[test]
+    fn a_reopened_floating_window_opens_where_its_closed_window_was() {
+        let journey = chat_journey();
+        let mut config = Default::default();
+        let tick = |config: &mut _| {
+            for _ in 0..3 {
+                journey.manager.tile(config, || Ok(floating_chat_config()));
+            }
+        };
+        tick(&mut config);
+        open_chat(&journey, 3);
+        journey.desktop.lock().unwrap().focused = Some(3);
+        tick(&mut config);
+        let corner = crate::tiling::Rect {
+            x: 0,
+            y: 20,
+            width: 300,
+            height: 200,
+        };
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.iter_mut().find(|w| w.id == 3).unwrap().frame = corner;
+        }
+        tick(&mut config);
+        assert_eq!(chat_frame(&journey, 3), corner);
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.retain(|window| window.id != 3);
+            state.focused = Some(1);
+        }
+        tick(&mut config);
+        open_chat(&journey, 4);
+        journey.desktop.lock().unwrap().focused = Some(4);
+        tick(&mut config);
+        assert_eq!(chat_frame(&journey, 4), corner);
+    }
+
+    #[test]
+    fn a_floating_window_closed_on_a_hidden_workspace_reopens_there_where_it_was() {
+        let journey = chat_journey();
+        let mut config = Default::default();
+        let tick = |config: &mut _| {
+            for _ in 0..3 {
+                journey.manager.tile(config, || Ok(floating_chat_config()));
+            }
+        };
+        tick(&mut config);
+        open_chat(&journey, 3);
+        journey.desktop.lock().unwrap().focused = Some(3);
+        tick(&mut config);
+        let corner = crate::tiling::Rect {
+            x: 0,
+            y: 20,
+            width: 300,
+            height: 200,
+        };
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.iter_mut().find(|w| w.id == 3).unwrap().frame = corner;
+        }
+        tick(&mut config);
+        journey
+            .manager
+            .desk_command(DeskVerb::Send, Some("2"), false)
+            .unwrap();
+        tick(&mut config);
+        {
+            let mut state = journey.desktop.lock().unwrap();
+            state.windows.retain(|window| window.id != 3);
+            state.focused = Some(1);
+        }
+        tick(&mut config);
+        open_chat(&journey, 4);
+        tick(&mut config);
+        {
+            let state = journey.manager.state.lock().unwrap();
+            let screens = crate::tiling::screens(&isolated_displays());
+            assert_eq!(state.desks.view(&screens).members[&4], "2");
+        }
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        tick(&mut config);
+        assert_eq!(chat_frame(&journey, 4), corner);
+    }
+
+    #[test]
+    fn an_app_opened_while_management_is_off_stays_where_it_is_when_it_comes_back() {
+        let journey = chat_closed_on_workspace_2();
+        let mut config = Default::default();
+        journey.manager.management(false).unwrap();
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        open_chat(&journey, 4);
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.management(true).unwrap();
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        journey.manager.tile(&mut config, || Ok(plain_config()));
+        let state = journey.manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        assert_eq!(state.desks.view(&screens).members[&4], "1");
+        assert!(state.isolation.parked_frame(4).is_none());
+    }
+
+    #[test]
+    fn a_rule_sends_a_new_window_that_opens_without_focus_and_the_bar_names_where() {
+        let ChatJourney {
+            desktop,
+            manager,
+            notices,
+            _dir,
+        } = chat_journey();
+        desktop.lock().unwrap().windows.push(observed_win(
+            3,
+            "test.chat",
+            "Chat",
+            300,
+            120,
+            360,
+            260,
+        ));
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        assert_sent_and_hidden(&desktop, &manager, "2");
+
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        let view = state.desks.view(&screens);
+        assert_eq!(view.members[&3], "2");
+        assert_eq!(view.members[&1], "1");
+        assert_eq!(state.desks.focus(), ("1", Some(1)));
+        assert_eq!(frame_in(&desktop, 1), screens[0].work_area);
+        let sent: Vec<_> = notices
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|change| change.sent.clone())
+            .collect();
+        assert_eq!(
+            sent,
+            [crate::tiling::SentWindow {
+                window: 3,
+                app: "Chat".into(),
+                workspace: "2".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_first_window_rule_sends_only_the_app_s_first_window_through_the_manager() {
+        let ChatJourney {
+            desktop,
+            manager,
+            _dir,
+            ..
+        } = chat_journey();
+        let first = || {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({
+                "inner": 0,
+                "outer": 0,
+                "rules": [{
+                    "bundleId": "test.chat", "manage": "tile", "workspace": "2", "windows": "first"
+                }]
+            })))
+            .unwrap()
+        };
+        let open = |id| {
+            desktop.lock().unwrap().windows.push(observed_win(
+                id,
+                "test.chat",
+                "Chat",
+                300,
+                120,
+                360,
+                260,
+            ));
+        };
+        let mut config = Default::default();
+        open(3);
+        manager.tile(&mut config, || Ok(first()));
+        manager.tile(&mut config, || Ok(first()));
+        open(4);
+        manager.tile(&mut config, || Ok(first()));
+        manager.tile(&mut config, || Ok(first()));
+
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        let view = state.desks.view(&screens);
+        assert_eq!(view.members[&3], "2");
+        assert_eq!(view.members[&4], "1");
+    }
+
+    #[test]
+    fn a_rule_sent_window_that_takes_focus_as_it_opens_shows_its_workspace() {
+        let ChatJourney {
+            desktop,
+            manager,
+            notices,
+            _dir,
+        } = chat_journey();
+        {
+            let mut state = desktop.lock().unwrap();
+            state
+                .windows
+                .push(observed_win(3, "test.chat", "Chat", 300, 120, 360, 260));
+            state.focused = Some(3);
+        }
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        assert_eq!(state.desks.view(&screens).members[&3], "2");
+        assert_eq!(state.desks.focus(), ("2", Some(3)));
+        assert!(
+            notices
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|change| change.sent.is_none())
+        );
+    }
+
+    fn chat_rule_to(desk: &str) -> crate::tiling::TilingConfig {
+        crate::tiling::TilingConfig::from_namespace(Some(&json!({
+            "inner": 0,
+            "outer": 0,
+            "rules": [{"bundleId": "test.chat", "manage": "tile", "workspace": desk}]
+        })))
+        .unwrap()
+    }
+
+    /// Opens a chat window without focus that a rule sends to `desk`, then chooses the
+    /// bar's notice to bring it here.
+    fn bring_back_a_window_sent_to(desk: &str) -> (Arc<Mutex<IsolatedDesktopState>>, Manager) {
+        let ChatJourney {
+            desktop, manager, ..
+        } = chat_journey();
+        desktop.lock().unwrap().windows.push(observed_win(
+            3,
+            "test.chat",
+            "Chat",
+            300,
+            120,
+            360,
+            260,
+        ));
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_to(desk)));
+        manager.tile(&mut config, || Ok(chat_rule_to(desk)));
+        assert_sent_and_hidden(&desktop, &manager, desk);
+        manager.bring_window_here(3).unwrap();
+        manager.tile(&mut config, || Ok(chat_rule_to(desk)));
+        (desktop, manager)
+    }
+
+    /// The rule's tick put window 3 on `desk` and Workspace isolation hid it there, with
+    /// nothing left showing on the Workspace you are on.
+    fn assert_sent_and_hidden(
+        desktop: &Arc<Mutex<IsolatedDesktopState>>,
+        manager: &Manager,
+        desk: &str,
+    ) {
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        assert_eq!(state.desks.view(&screens).members[&3], desk);
+        assert!(state.isolation.parked_frame(3).is_some());
+        assert!(crate::tiling::isolation::hidden(
+            frame_in(desktop, 3),
+            &isolated_topology()
+        ));
+        assert_eq!(state.isolation_reason, None);
+        assert_eq!(state.isolation_visibility, None);
+    }
+
+    fn assert_brought_here(desktop: &Arc<Mutex<IsolatedDesktopState>>, manager: &Manager) {
+        let state = manager.state.lock().unwrap();
+        let screens = crate::tiling::screens(&isolated_displays());
+        assert_eq!(state.desks.view(&screens).members[&3], "1");
+        assert!(state.isolation.parked_frame(3).is_none());
+        assert_eq!(state.desks.focus(), ("1", Some(3)));
+        assert_eq!(desktop.lock().unwrap().focused, Some(3));
+        assert!(frame_in(desktop, 3).x < 1000);
+    }
+
+    #[test]
+    fn a_new_rule_from_this_window_reads_the_focused_window_and_the_rule_that_placed_it() {
+        let ChatJourney {
+            desktop, manager, ..
+        } = chat_journey();
+        {
+            let mut state = desktop.lock().unwrap();
+            state
+                .windows
+                .push(observed_win(3, "test.chat", "Chat", 300, 120, 360, 260));
+            state.focused = Some(3);
+        }
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        let source = manager.rule_source().unwrap();
+        assert_eq!(source.app_name, "Chat");
+        assert_eq!(source.kind, crate::tiling::WindowKind::Normal);
+        assert_eq!(
+            source.placed_by,
+            ["[[tiling.rules]] rule 1: tiles it, sends it to Workspace `2`"]
+        );
+    }
+
+    #[test]
+    fn choosing_the_notice_brings_a_window_from_a_hidden_workspace_on_this_display() {
+        let (desktop, manager) = bring_back_a_window_sent_to("2");
+        assert_brought_here(&desktop, &manager);
+    }
+
+    #[test]
+    fn choosing_the_notice_brings_a_window_from_a_hidden_workspace_on_another_display() {
+        let (desktop, manager) = bring_back_a_window_sent_to("7");
+        assert_brought_here(&desktop, &manager);
+    }
+
+    #[test]
+    fn a_restart_keeps_the_workspace_a_user_moved_a_rule_sent_window_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = dir.path().join("tiling-layout.json");
+        let journal = dir.path().join("desk-recovery.json");
+        let ChatJourney {
+            desktop,
+            manager,
+            _dir,
+            ..
+        } = chat_journey();
+        manager.tiler.lock().unwrap().restart =
+            crate::tiling::restart::Restart::open(layout.clone());
+        {
+            let mut state = desktop.lock().unwrap();
+            state
+                .windows
+                .push(observed_win(3, "test.chat", "Chat", 300, 120, 360, 260));
+            state.focused = Some(3);
+        }
+        let mut config = Default::default();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        manager
+            .desk_command(DeskVerb::SendAndFollow, Some("1"), false)
+            .unwrap();
+        manager.tile(&mut config, || Ok(chat_rule_config()));
+        let screens = crate::tiling::screens(&isolated_displays());
+        {
+            let state = manager.state.lock().unwrap();
+            assert_eq!(state.desks.view(&screens).members[&3], "1");
+            let mut tiler = manager.tiler.lock().unwrap();
+            super::save_layout(&mut tiler, &state, &screens, "");
+        }
+        drop(manager);
+        assert!(layout.exists());
+
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let mut restarted = isolated_manager(desktop.clone(), obs, journal);
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let seen = notices.clone();
+        restarted.layout_announcer = Box::new(move |change| seen.lock().unwrap().push(change));
+        restarted.tiler.lock().unwrap().restart = crate::tiling::restart::Restart::open(layout);
+        restarted.tile(&mut config, || Ok(chat_rule_config()));
+        restarted.tile(&mut config, || Ok(chat_rule_config()));
+
+        let state = restarted.state.lock().unwrap();
+        assert_eq!(state.desks.view(&screens).members[&3], "1");
+        assert!(
+            notices
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|change| change.sent.is_none())
+        );
     }
 
     #[test]

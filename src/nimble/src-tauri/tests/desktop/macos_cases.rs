@@ -26,6 +26,10 @@ pub const CASES: &[(&str, Case)] = &[
         "Scrolling keeps four windows in their places",
         scrolling_four_windows,
     ),
+    (
+        "a title rule floats only the window it names",
+        title_rule_window,
+    ),
     ("drag swap insert and zones", drag_swap_insert_and_zones),
     (
         "recovery after force quit and bring all back",
@@ -92,8 +96,29 @@ fn write_base_config(home: &Path, bar_enabled: bool, extra_leaders: &str) -> Res
 }
 
 fn start_managed(bar_enabled: bool, extra_leaders: &str) -> Result<(System, Nimble), String> {
+    start_managed_with_tiling(bar_enabled, extra_leaders, "")
+}
+
+/// Like [`start_managed`], adding `extra_tiling` to the end of `tiling.toml`.
+fn start_managed_with_tiling(
+    bar_enabled: bool,
+    extra_leaders: &str,
+    extra_tiling: &str,
+) -> Result<(System, Nimble), String> {
     let home = allocate_home()?;
     write_base_config(&home, bar_enabled, extra_leaders)?;
+    if !extra_tiling.is_empty() {
+        let tiling = home.join(".config").join("nimble").join("tiling.toml");
+        let base = fs::read_to_string(&tiling).map_err(|error| error.to_string())?;
+        fs::write(
+            &tiling,
+            format!(
+                "{base}
+{extra_tiling}"
+            ),
+        )
+        .map_err(|error| error.to_string())?;
+    }
     start_managed_in(home)
 }
 
@@ -1003,6 +1028,31 @@ fn scrolling_four_windows() -> Result<(), String> {
     scrolling::four_windows(&system, nimble, TOLERANCE, |name| {
         Ok(is_parked(require_frame(&system, name)?, bounds))
     })
+}
+
+/// A rule that names a title floats that window and leaves the app's other
+/// windows tiled.
+fn title_rule_window() -> Result<(), String> {
+    let (system, nimble) = start_managed_with_tiling(
+        false,
+        "",
+        &format!(
+            "[[rules]]\ntitleRegex = \"^{}$\"\nmanage = \"float\"\n",
+            title(3)
+        ),
+    )?;
+    let windows = nimble.open_windows(&system, 2)?;
+    nimble.keeps_tiling(2)?;
+    windows.tell("open")?;
+    wait_until("the window the rule names opens", || {
+        Ok(system.frame(&title(3))?.is_some())
+    })?;
+    nimble.keeps_tiling(2)?;
+    windows.tell("open")?;
+    wait_until("a fourth window opens", || {
+        Ok(system.frame(&title(4))?.is_some())
+    })?;
+    nimble.keeps_tiling(3)
 }
 
 fn wait_dragged(system: &System, name: &str, from: Frame, to_x: i32) -> Result<(), String> {

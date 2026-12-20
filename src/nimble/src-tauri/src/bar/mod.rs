@@ -545,6 +545,18 @@ pub(crate) async fn bar_set_workspace_layout(
     .map_err(|error| error.to_string())?
 }
 
+/// Brings a window the bar's notice named here: the window a rule sent to
+/// another Workspace.
+#[tauri::command]
+pub(crate) async fn bar_bring_window(window: WebviewWindow, id: u64) -> Result<(), String> {
+    if registry::snapshot(window.app_handle(), window.label()).is_none() {
+        return Err(no_bar());
+    }
+    tauri::async_runtime::spawn_blocking(move || crate::manager::bring_window_here(id))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub(crate) async fn bar_switch_workspace(
     window: WebviewWindow,

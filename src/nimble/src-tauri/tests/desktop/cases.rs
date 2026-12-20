@@ -118,6 +118,11 @@ pub const CASES: &[(&str, Case)] = &[
     ),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     (
+        "a title rule floats only the window it names",
+        title_rule_window,
+    ),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    (
         "Scrolling keeps four windows in their places",
         scrolling_four_windows,
     ),
@@ -1010,6 +1015,33 @@ fn fixed_size_window() -> Result<(), String> {
             "The fixed-size window opened at {opened:?} and moved to {now:?}."
         ))
     }
+}
+
+/// A rule that names a title floats that window and leaves the app's other
+/// windows tiled.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn title_rule_window() -> Result<(), String> {
+    let system = System::open()?;
+    #[cfg(target_os = "linux")]
+    wait_until("windows from earlier cases close", || {
+        Ok(system.window_count() == 0)
+    })?;
+    let nimble = Nimble::start_managed_with_rules(&format!(
+        "[[rules]]\ntitleRegex = \"^{}$\"\nmanage = \"float\"\n",
+        title(3)
+    ))?;
+    let windows = nimble.open_windows(&system, 2)?;
+    nimble.keeps_tiling(2)?;
+    windows.tell("open")?;
+    wait_until("the window the rule names opens", || {
+        Ok(system.frame(&title(3))?.is_some())
+    })?;
+    nimble.keeps_tiling(2)?;
+    windows.tell("open")?;
+    wait_until("a fourth window opens", || {
+        Ok(system.frame(&title(4))?.is_some())
+    })?;
+    nimble.keeps_tiling(3)
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

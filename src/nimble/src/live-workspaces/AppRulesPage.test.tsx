@@ -21,6 +21,16 @@ const APPS: InstalledApp[] = [
   { name: "Calculator", app: { kind: "bundleId", id: "com.apple.calculator" } },
 ];
 
+const openWindow = (id: string, app: string, title: string) => ({
+  id, app: { kind: "bundleId" as const, id: app }, appName: APPS.find((known) => known.app.kind === "bundleId" && known.app.id === app)?.name ?? "", title, displayId: "d", rect: { x: 0, y: 0, width: 50, height: 50 },
+});
+const OPEN = [
+  openWindow("window-1", "com.jetbrains.rider", "Settings"),
+  openWindow("window-2", "com.jetbrains.rider", "Plugin Settings"),
+  openWindow("window-3", "com.jetbrains.rider", "nimble – main.rs"),
+  openWindow("window-4", "com.grabit.app", "Settings"),
+];
+
 const FINDER = "com.apple.finder";
 const UNKNOWN = "com.example.unknown";
 const bundleRequests = (calls: CommandCall[]) => calls.filter((call) => call.cmd === "workspace_request"
@@ -52,7 +62,8 @@ function apply(rules: AppRulesSnapshot, change: RuleChange): AppRulesSnapshot {
   return { ...next, revision: `${rules.revision}+` };
 }
 
-function backend({ float = [], exclude = [], pending = [], problem = null, problems = [], last = APPS[0], managing = false, platform = "macos", loadError }: {
+function backend({ float = [], exclude = [], pending = [], problem = null, problems = [], last = APPS[0], managing = false, platform = "macos", loadError, workspaces = [] }: {
+  workspaces?: WorkspaceSnapshot["workspaces"];
   float?: AppRule[];
   exclude?: AppRule[];
   pending?: PendingExclusionRelease[];
@@ -63,17 +74,18 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
   platform?: Platform;
   loadError?: string;
 } = {}) {
-  let rules: AppRulesSnapshot = { folder: "/test/nimble", revision: "r1", problem, float, exclude, builtInExclusions: EXCLUSIONS, pendingReleases: pending, problems };
+  let rules: AppRulesSnapshot = { folder: "/test/nimble", revision: "r1", problem, float, exclude, builtInExclusions: EXCLUSIONS, returnReopenedApps: true, pendingReleases: pending, problems };
   let fail: string | null = null;
   const status: ManagementStatus = managing
     ? { ownership: "manager", enabled: true, paused: false, permission: true, workspaceMode: "isolated", displays: [builtin], workspaces: [], pendingExclusionReleases: pending }
     : { ownership: "disabled", permission: true, displays: [builtin] };
   let snapshot: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
-    overlay: "OpenWhispr", workspaces: [], status, tiling: null, leaderKeys: [],
+    overlay: "OpenWhispr", workspaces, status, tiling: null, leaderKeys: [],
   };
   const changes: RuleChange[] = [];
   const switches: { id: string; on: boolean }[] = [];
+  const reopened: boolean[] = [];
   const edits: WorkspaceEdit[] = [];
   const manages: Management[] = [];
   const calls = mockCommands({
@@ -99,6 +111,7 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
           if (loadError) throw loadError;
           return rules;
         case "lastApp": return last;
+        case "openWindows": return { available: true, reason: null, displays: [], windows: OPEN };
         case "saveAppRule":
           if (fail) throw fail;
           expect(request.basedOn).toBe(snapshot.revision);
@@ -113,12 +126,19 @@ function backend({ float = [], exclude = [], pending = [], problem = null, probl
           rules = { ...rules, builtInExclusions: switched(rules.builtInExclusions, request.id, request.on), revision: `${rules.revision}+` };
           snapshot = { ...snapshot, revision: rules.revision };
           return rules;
+        case "saveReturnReopenedApps":
+          if (fail) throw fail;
+          expect(request.basedOn).toBe(snapshot.revision);
+          reopened.push(request.on);
+          rules = { ...rules, returnReopenedApps: request.on, revision: `${rules.revision}+` };
+          snapshot = { ...snapshot, revision: rules.revision };
+          return rules;
         default: return [];
       }
     },
   });
   return {
-    calls, changes, switches, edits, manages,
+    calls, changes, switches, reopened, edits, manages,
     fail: (error: string | null) => { fail = error; },
     external: (next: Partial<AppRulesSnapshot>) => {
       rules = { ...rules, ...next, revision: "outside" };
@@ -246,7 +266,7 @@ describe("App rules", () => {
     const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
     await user.click(within(rule).getByText("What each rule means"));
     expect(within(rule).getByText("Exclude from management takes priority over Float on its Workspace and saved Bench placements.")).toBeVisible();
-    expect(within(rule).getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual(["float", "exclude"]);
+    expect(within(rule).getAllByRole("radio").map((radio) => radio.getAttribute("value"))).toEqual(["layout", "float", "exclude"]);
     expect(within(rule).getByRole("button", { name: "Add rule" })).toBeDisabled();
     expect(within(rule).getByText("Applies within a second. No window moves until management is on.")).toBeInTheDocument();
     await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
@@ -256,6 +276,140 @@ describe("App rules", () => {
     expect(fake.changes).toEqual([{ label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace" }]);
     await waitFor(() => expect(ruleButton("Rider")).toHaveFocus());
     expect(screen.getByText("Rider: Floats.")).toBeInTheDocument();
+  });
+
+  it("adds a title pattern and kind, listing the open windows they match as you type", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add rule" });
+    await user.click(await within(dialog).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    expect(within(rule).queryByRole("region", { name: "Open windows it matches" })).not.toBeInTheDocument();
+    await user.type(within(rule).getByRole("textbox", { name: "Window title" }), "settings");
+    const matches = await within(rule).findByRole("region", { name: "Open windows it matches" });
+    await waitFor(() => expect(within(matches).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Settings", "Plugin Settings"]));
+    expect(within(matches).getByText("Matches 2 open windows.")).toBeVisible();
+
+    await user.click(within(rule).getByRole("checkbox", { name: "Match as pattern" }));
+    await replaceText(user, within(rule).getByRole("textbox", { name: "Window title" }), "(?i)^sett");
+    expect(within(within(rule).getByRole("region", { name: "Open windows it matches" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Settings"]);
+    await replaceText(user, within(rule).getByRole("textbox", { name: "Window title" }), "(?x)^Sett");
+    expect(within(rule).getByText(/Nimble checks this pattern when you add the rule/)).toBeVisible();
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    expect(within(rule).getByRole("button", { name: "Add rule" })).toBeEnabled();
+    await replaceText(user, within(rule).getByRole("textbox", { name: "Window title" }), "^Sett");
+    expect(within(within(rule).getByRole("region", { name: "Open windows it matches" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Settings"]);
+
+    await user.selectOptions(within(rule).getByRole("combobox", { name: "Window kind" }), "Dialog");
+    expect(within(rule).getByText("Matches 1 open window, whatever their kind.")).toBeVisible();
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", titleRegex: "^Sett", kind: "dialog",
+    }]);
+    expect(screen.getByText("Rider dialog windows with titles matching ^Sett: Floats. Other Rider windows keep their rule. "
+      + "This rule isn’t listed here: open the configuration to change or remove it under [[tiling.rules]].")).toBeInTheDocument();
+  });
+
+  it("adds a rule that sends the first window to a Workspace at a size and minimum size", async () => {
+    const user = userEvent.setup();
+    const chat = { id: "chat", name: "Chat", color: null, display: "", enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const fake = backend({ workspaces: [chat] });
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add rule" });
+    await user.click(await within(dialog).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    const first = within(rule).getByRole("checkbox", { name: "Only the first window" });
+    expect(first).toBeDisabled();
+    await user.selectOptions(within(rule).getByRole("combobox", { name: "Workspace" }), "Chat");
+    await user.click(first);
+    const size = within(rule).getByRole("group", { name: "Size" });
+    await user.type(within(size).getByRole("spinbutton", { name: "Width, percent of the display" }), "60");
+    await user.type(within(size).getByRole("spinbutton", { name: "Height, percent of the display" }), "70");
+    expect(within(rule).getByRole("group", { name: "Column width" })).toHaveTextContent("60% in Scrolling");
+    const minimum = within(rule).getByRole("group", { name: "Minimum size" });
+    await user.type(within(minimum).getByRole("spinbutton", { name: "Minimum width, points" }), "600");
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace",
+      workspace: "chat", windows: "first", width: 60, height: 70, minWidth: 600,
+    }]);
+  });
+
+  it("adds a tiled rule that sends an app to its Workspace", async () => {
+    const user = userEvent.setup();
+    const chat = { id: "chat", name: "Chat", color: null, display: "", enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const fake = backend({ workspaces: [chat] });
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await within(await screen.findByRole("dialog", { name: "Add rule" })).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.click(within(rule).getByRole("radio", { name: /Tile in the Workspace layout/ }));
+    expect(within(rule).getByRole("button", { name: "Add rule" })).toBeDisabled();
+    expect(within(rule).getByText("Choose a Workspace or a size above, so the rule has something to do.")).toBeVisible();
+    await user.selectOptions(within(rule).getByRole("combobox", { name: "Workspace" }), "Chat");
+    await user.type(within(rule).getByRole("spinbutton", { name: "Minimum width, points" }), "600");
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "useWorkspaceLayout", workspace: "chat", minWidth: 600,
+    }]);
+  });
+
+  it("turns off where and how big for an excluded app, and saves none of it", async () => {
+    const user = userEvent.setup();
+    const chat = { id: "chat", name: "Chat", color: null, display: "", enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const fake = backend({ workspaces: [chat] });
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await within(await screen.findByRole("dialog", { name: "Add rule" })).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.selectOptions(within(rule).getByRole("combobox", { name: "Workspace" }), "Chat");
+    await user.click(within(rule).getByRole("radio", { name: /Exclude from management/ }));
+    expect(within(rule).getByRole("combobox", { name: "Workspace" })).toBeDisabled();
+    expect(within(rule).getByText("Nimble never moves or sizes an excluded window.")).toBeVisible();
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fake.changes).toEqual([{ label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "excludeFromManagement" }]);
+  });
+
+  it("opens Add rule from the focused window, saying what placed it", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    const from = { appName: "Rider", title: "Plugin Settings", kind: "dialog" as const, placedBy: ["[[tiling.rules]] rule 1: floats it"] };
+    render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><WorkspacesPage start={{ kind: "rules", from }} request={1} /></HostContext.Provider>);
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    expect(within(rule).getByRole("textbox", { name: "Window title" })).toHaveValue("Plugin Settings");
+    expect(within(rule).getByRole("combobox", { name: "Window kind" })).toHaveValue("dialog");
+    expect(within(within(rule).getByRole("region", { name: "What placed this window" })).getByRole("listitem")).toHaveTextContent("[[tiling.rules]] rule 1: floats it");
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", title: "Plugin Settings", kind: "dialog",
+    }]);
+  });
+
+  it("fills Window title from the window used last", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    await user.click(await within(await screen.findByRole("dialog", { name: "Add rule" })).findByRole("button", { name: "Choose Rider" }));
+    const rule = await screen.findByRole("dialog", { name: "Rule for Rider" });
+    await user.click(await within(rule).findByRole("button", { name: "Use the title of the Rider window you used last: “Settings”" }));
+    expect(within(rule).getByRole("textbox", { name: "Window title" })).toHaveValue("Settings");
+    await user.click(within(rule).getByRole("radio", { name: /Float on its Workspace/ }));
+    await user.click(within(rule).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(fake.changes).toEqual([{
+      label: "Rider", apps: [{ bundleId: "com.jetbrains.rider" }], rule: "floatOnWorkspace", title: "Settings",
+    }]));
+    expect(screen.getByText(/^Rider windows titled Settings: Floats\./)).toBeInTheDocument();
   });
 
   it("searches installed apps with the keyboard and shows the rule each already has", async () => {
@@ -560,6 +714,28 @@ describe("App rules", () => {
     await user.click(fixed);
     expect(await screen.findByRole("alert")).toHaveTextContent("The file changed outside Nimble.");
     expect(fixed).toBeChecked();
+  });
+
+  it("switches Return reopened apps to their Workspace off and on again", async () => {
+    const user = userEvent.setup();
+    const fake = backend();
+    await openRules(user);
+    const reopen = await screen.findByRole("switch", { name: "Return reopened apps to their Workspace" });
+    expect(reopen).toBeChecked();
+    expect(reopen).toHaveAccessibleDescription(/opens its window on the Workspace its last window closed on/);
+    await user.click(reopen);
+    await waitFor(() => expect(reopen).not.toBeChecked());
+    expect(screen.getByText("Reopened apps open on the Workspace you are on.")).toBeInTheDocument();
+    await user.click(reopen);
+    await waitFor(() => expect(reopen).toBeChecked());
+    expect(fake.reopened).toEqual([false, true]);
+  });
+
+  it("locks Return reopened apps to their Workspace while the configuration is broken", async () => {
+    const user = userEvent.setup();
+    backend({ problem: "The file is broken." });
+    await openRules(user);
+    expect(await screen.findByRole("switch", { name: "Return reopened apps to their Workspace" })).toBeDisabled();
   });
 
   it("locks the built-in exclusions while the configuration is broken", async () => {

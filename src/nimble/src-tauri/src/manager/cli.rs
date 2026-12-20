@@ -423,6 +423,13 @@ pub(super) const COMMANDS: &[Command] = &[
     )
     .detail("It works while window management is off."),
     command(
+        "rule-from-window",
+        "",
+        "Open Add rule for the focused window, and list what placed it.",
+        Windows,
+        Window,
+    ),
+    command(
         "reload",
         "",
         "Read the configuration again.",

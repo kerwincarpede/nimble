@@ -940,6 +940,15 @@ fn app_rules_save_on_the_current_file_keep_its_spelling_and_refuse_stale_or_brok
         apps: vec![rider()],
         rule,
         remove: Vec::new(),
+        title: None,
+        title_regex: None,
+        kind: None,
+        workspace: None,
+        windows: None,
+        width: None,
+        height: None,
+        min_width: None,
+        min_height: None,
     };
     let before = app_rules(&store, Vec::new()).unwrap();
     assert_eq!(before.problem, None);

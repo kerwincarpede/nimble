@@ -50,6 +50,12 @@ When you change something in the app, Nimble writes it to the file that defines 
 
 Nimble used to keep separate `tiling.toml`, `leaders.toml` and `benches.toml` files beside `settings.toml`. It now adds them to `settings.toml`'s `include` list when it starts, so nothing moves, and keeps a copy of the earlier `settings.toml` in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things). A `workspaces.toml` from an older setup still holds Bench recipes. Keep only one of `benches.toml` and `workspaces.toml` in the folder.
 
+Older `[[tiling.float]]` and `[[tiling.exclude]]` app rules keep working. When you change one on the **App rules** page, Nimble moves it to [`[[tiling.rules]]`](/nimble/config-reference/#app-rules).
+
+A rule from **Add rule** or **New rule from this window** that matches a title or kind, or that sends or sizes windows with [`workspace`, `windows`, `width`, `height`, `minWidth` or `minHeight`](/nimble/config-reference/#send-and-size-windows), goes into `[[tiling.rules]]` in the file that holds your tiling settings.
+
+The **Return reopened apps to their Workspace** switch is saved as [`returnReopenedApps`](/nimble/config-reference/#reopened-apps) under `[tiling]` only while it is off. Where reopened apps go is not configuration: Nimble keeps it in `reopen-memory.json` in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things), with window titles only as hashes. Delete that file to make Nimble forget it.
+
 ## Edit or back up your setup
 
 Nimble watches `settings.toml` and every file it includes, and reloads them when they change.

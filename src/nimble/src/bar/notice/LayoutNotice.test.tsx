@@ -2,6 +2,7 @@ import { barShape } from "../../test/barShape";
 import { emit } from "@tauri-apps/api/event";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands } from "../../test/mockCommands";
 import BarWindow from "../BarWindow";
@@ -172,5 +173,31 @@ describe("layout notice", () => {
     await openBar("rail-left");
     await change();
     expect(notice()).toBeNull();
+  });
+
+  it("names where a rule sent a new window, and choosing it brings the window here", async () => {
+    const calls = mockCommands({ bar_state: () => state(), bar_notice_expand: () => null, bar_bring_window: () => null });
+    render(<BarWindow />);
+    await pass(0);
+    await change({ layout: "tiles", sent: { window: 7, app: "Slack", workspace: "Chat" }, stayMs: 4000 });
+    expect(screen.getByRole("status")).toHaveTextContent("Slack went to Chat");
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Slack went to Chat" }));
+    expect(calls.filter(({ cmd }) => cmd === "bar_bring_window").map(({ payload }) => payload)).toEqual([{ id: 7 }]);
+  });
+
+  it("says why it could not bring a sent window here", async () => {
+    mockCommands({
+      bar_state: () => state(), bar_notice_expand: () => null,
+      bar_bring_window: () => { throw "The window closed."; },
+    });
+    render(<BarWindow />);
+    await pass(0);
+    await change({ layout: "tiles", sent: { window: 7, app: "Slack", workspace: "Chat" }, stayMs: 4000 });
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Slack went to Chat" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The window closed.");
   });
 });

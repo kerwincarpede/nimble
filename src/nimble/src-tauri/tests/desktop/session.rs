@@ -738,6 +738,12 @@ impl Nimble {
         Self::managed("", &format!("{settings}{WORKSPACES}"), reduced_motion, &[])
     }
 
+    /// Starts Nimble managing two Workspaces with `[[rules]]` entries
+    /// added to `tiling.toml`.
+    pub fn start_managed_with_rules(rules: &str) -> Result<Self, String> {
+        Self::managed("", &format!("{WORKSPACES}\n{rules}"), false, &[])
+    }
+
     /// Starts Nimble managing two Workspaces in Scrolling.
     pub fn start_managed_scrolling() -> Result<Self, String> {
         Self::managed("", &scrolling(), false, &[])
@@ -1105,7 +1111,6 @@ impl Nimble {
         })
     }
 
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     pub fn keeps_tiling(&self, count: usize) -> Result<(), String> {
         const LONGER_THAN_A_CHECK: Duration = Duration::from_secs(2);
         let mut since: Option<Instant> = None;

@@ -49,6 +49,7 @@ pub(super) enum Verb {
     Snap,
     ShowKeys,
     TogglePointerFocus,
+    RuleFromWindow,
     WorkspaceSwitch,
     WorkspaceNext,
     WorkspacePrevious,
@@ -97,6 +98,7 @@ impl From<Action> for Verb {
             Action::Snap(_) => Self::Snap,
             Action::ShowKeys => Self::ShowKeys,
             Action::TogglePointerFocus(_) => Self::TogglePointerFocus,
+            Action::RuleFromWindow => Self::RuleFromWindow,
         }
     }
 }

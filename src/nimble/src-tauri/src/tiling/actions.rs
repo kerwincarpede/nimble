@@ -81,6 +81,7 @@ pub enum Action {
     Snap(Snap),
     ShowKeys,
     TogglePointerFocus(Option<bool>),
+    RuleFromWindow,
 }
 
 pub const WINDOW_VERBS: [&str; 10] = [
@@ -130,6 +131,7 @@ impl Action {
             "toggle-nimble" => ToggleNimble,
             "show-keys" => ShowKeys,
             "toggle-pointer-focus" => TogglePointerFocus(None),
+            "rule-from-window" => RuleFromWindow,
             "layout tiles" => SetLayout(Mode::Tiles),
             "layout accordion" => SetLayout(Mode::Accordion),
             "layout scrolling" => SetLayout(Mode::Scrolling),
@@ -1010,6 +1012,7 @@ mod tests {
             Some(Action::Snap(_))
         ));
         assert_eq!(Action::parse("show-keys"), Some(ShowKeys));
+        assert_eq!(Action::parse("rule-from-window"), Some(RuleFromWindow));
         for unknown in [
             "focus-display up",
             "layout grid",
