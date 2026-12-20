@@ -4182,6 +4182,14 @@ impl Tiler {
         }
         let focused_window = self.settled_focus(&mut observed, screens, config)?;
         let id = focused_window.id;
+        if config.pointer.follows_focus != pointer::FollowsFocus::Off
+            && matches!(
+                action,
+                actions::Action::Focus(_) | actions::Action::Next | actions::Action::Previous
+            )
+        {
+            self.pointer.before_focus_key(id);
+        }
         let _accordion_focus_change;
         if action == CloseOthers {
             let Some(own) = self.engine.windows.get(&id).and_then(|w| w.tree.clone()) else {
@@ -4392,6 +4400,9 @@ impl Tiler {
         config: &TilingConfig,
     ) -> Option<Result<(), String>> {
         let id = self.desktop.focused().ok()?;
+        if config.pointer.follows_focus != pointer::FollowsFocus::Off {
+            self.pointer.before_focus_key(id);
+        }
         let stale = self.desktop.stale();
         if !self.engine.shown(id, Shown::Fresh(&stale)) {
             return None;
@@ -11129,6 +11140,30 @@ mod tests {
         assert_eq!(*moved.lock().unwrap(), [(750, 250)]);
         tick_and_follow(&mut tiler, pointer::FollowsFocus::Window);
         assert_eq!(moved.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_key_returns_to_the_last_sampled_window_before_the_next_tick() {
+        let (mut tiler, focused, moved) = pointing(true);
+        let screens = [screen("A", "Built-in", rect(0, 0, 1000, 500), true)];
+        let mut config = no_gaps();
+        config.pointer.follows_focus = pointer::FollowsFocus::Window;
+        *focused.lock().unwrap() = 2;
+        tick_and_follow(&mut tiler, config.pointer.follows_focus);
+        tick_and_follow(&mut tiler, config.pointer.follows_focus);
+        *focused.lock().unwrap() = 1;
+        tiler
+            .action(
+                actions::Action::Focus(actions::Direction::Right),
+                &screens,
+                &config,
+            )
+            .unwrap();
+        assert_eq!(*focused.lock().unwrap(), 2);
+        let focus = Some(pointer::Focus::Window(2));
+        tiler.nimble_focused(focus.clone());
+        tiler.follow_pointer(config.pointer.follows_focus, focus, &screens);
+        assert_eq!(*moved.lock().unwrap(), [(750, 250)]);
     }
 
     #[test]
