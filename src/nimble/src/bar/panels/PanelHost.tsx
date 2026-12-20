@@ -1,7 +1,7 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
 import type { Platform } from "../../runtime/types";
 import { Suspense, lazy, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { barPanelFit, barPanelPlace, type BarLayout, type BarPanel, type BarPanelId, type HistoryWay } from "../api";
+import { barPanelFit, barPanelPlace, type BarLayout, type BarPanel, type BarPanelId } from "../api";
 import { PanelHeader } from "./PanelHeader";
 import { PanelTitleContext } from "./titleContext";
 import { MOTION_EVENT, PANEL_MOVING, movePanelFromLast, rememberPanel } from "../barMotion";
@@ -20,7 +20,6 @@ export interface PanelHostProps {
   onSwitch: (name: string) => void;
   focusLayout?: boolean;
   onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
-  onStep?: (name: string, way: HistoryWay, count: number) => void;
   /** The display's theme, when it has one; the six original themes pass nothing. */
   theme?: ThemeId | null;
   island?: boolean;
@@ -203,10 +202,10 @@ export function PanelFrame({ panel, layout, trigger: openedBy, title: heading, s
 }
 
 const OverviewPanel = lazy(() => import("./Overview").then(({ Overview, LayoutKey }) => ({
-  default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, onStep, focusLayout, theme, island }: PanelHostProps) => (
+  default: ({ panel, displayId, platform, layout, trigger, onSwitch, onLayout, focusLayout, theme, island }: PanelHostProps) => (
     <PanelFrame panel={panel} layout={layout} trigger={trigger} island={island} title={panelTitle(panel.id)} showHeader
       headerEnd={theme && <LayoutKey chord={panel.overview?.layoutChord ?? null} platform={platform ?? "macos"} />}>
-      <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} onStep={onStep} focusLayout={focusLayout} />
+      <Overview data={panel.overview} displayId={displayId} platform={platform} onSwitch={onSwitch} onLayout={onLayout} focusLayout={focusLayout} />
     </PanelFrame>
   ),
 })));

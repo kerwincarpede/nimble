@@ -60,15 +60,13 @@ struct BenchRun {
 }
 
 /// A Workspace's steps by name, the next one to take first.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct StepNames {
     pub undo_steps: Vec<String>,
     pub redo_steps: Vec<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Way {
     Undo,
     Redo,
@@ -592,30 +590,6 @@ impl Tiler {
             let _ = self.desktop.focus(id);
         }
         Ok(())
-    }
-
-    /// Undoes or redoes steps on the Workspace the overview shows, which
-    /// leaves focus where it is.
-    pub(crate) fn step_workspace_history(
-        &mut self,
-        screens: &[Screen],
-        config: &TilingConfig,
-        key: &str,
-        way: Way,
-        count: u8,
-    ) -> Result<(), String> {
-        if !self.active || self.restart.pending.is_some() {
-            return Err("Wait for the Workspace layout to restore, then try again.".into());
-        }
-        if !self.engine.desks.is_desk(key) || !self.engine.desks.shown(key) {
-            return Err("Switch to this Workspace before undoing its changes.".into());
-        }
-        self.settled_until = None;
-        let observed = self.desktop.windows()?;
-        let observed = self.logical_windows(observed)?;
-        self.engine.focus = self.focused();
-        self.apply_action_layout(screens, &observed, config);
-        self.step_key(key, way, count, screens, observed, config)
     }
 
     /// The Workspace's undo and redo steps by name, the next one first.

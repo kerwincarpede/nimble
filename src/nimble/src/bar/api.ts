@@ -142,17 +142,6 @@ export interface BarOverviewWorkspace {
   layout?: WorkspaceLayout;
   zoneLayoutName?: string | null;
   layoutOverride?: boolean;
-  /** Undo steps by name, the next one to undo first. */
-  undoSteps?: string[];
-  /** Redo steps by name, the next one to redo first. */
-  redoSteps?: string[];
-}
-
-export type HistoryWay = "undo" | "redo";
-
-/** Undoes or redoes `count` layout changes on the Workspace the overview shows. */
-export function barStepWorkspaceHistory(workspace: string, way: HistoryWay, count: number): Promise<void> {
-  return invoke("bar_step_workspace_history", { workspace, way, count });
 }
 
 export function barSetWorkspaceLayout(workspace: string, layout: WorkspaceLayout | null): Promise<void> {

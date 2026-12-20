@@ -166,7 +166,6 @@ pub fn run() {
             bar::bar_open_workspaces,
             bar::bar_open_benches,
             bar::bar_set_workspace_layout,
-            bar::bar_step_workspace_history,
             bar::bar_switch_workspace,
             bar::bar_bring_window,
             bar::bar_open_page,

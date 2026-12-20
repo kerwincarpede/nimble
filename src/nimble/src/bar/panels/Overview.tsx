@@ -1,10 +1,10 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
 import { LAYOUT_ORDER, LAYOUTS_PER_ROW } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { keyLabel } from "../../app/keys";
 import type { Platform } from "../../runtime/types";
-import type { BarOverview, BarOverviewWorkspace, HistoryWay } from "../api";
+import type { BarOverview, BarOverviewWorkspace } from "../api";
 import { silhouette } from "./silhouette";
 import "./overview.css";
 
@@ -126,89 +126,9 @@ function LayoutGlyph({ layout }: { layout: WorkspaceLayout }) {
   );
 }
 
-const WAYS: Record<HistoryWay, string> = { undo: "Undo", redo: "Redo" };
-
-/** Undo or Redo with its next step's name, and a list of every step to jump straight to one. */
-function StepButton({ workspace, way, steps, onStep }: {
-  workspace: string;
-  way: HistoryWay;
-  steps: string[];
-  onStep: (name: string, way: HistoryWay, count: number) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const list = useId();
-  const root = useRef<HTMLDivElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const verb = WAYS[way];
-  const next = steps[0];
-  const shut = steps.length < 2;
-  const shown = open && !shut;
-  useEffect(() => {
-    if (shown) root.current?.querySelector<HTMLButtonElement>("[role='menuitem']")?.focus({ preventScroll: true });
-  }, [shown]);
-  const take = (count: number) => {
-    setOpen(false);
-    onStep(workspace, way, count);
-  };
-  const close = () => {
-    setOpen(false);
-    toggle.current?.focus({ preventScroll: true });
-  };
-  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[role='menuitem']"));
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    const move = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    } else if (move && items.length) {
-      event.preventDefault();
-      event.stopPropagation();
-      items[(at + move + items.length) % items.length].focus({ preventScroll: true });
-    } else if (event.key === "Home" || event.key === "End") {
-      event.preventDefault();
-      items[event.key === "Home" ? 0 : items.length - 1]?.focus({ preventScroll: true });
-    }
-  };
-  return (
-    <div ref={root} className="bar-overview-step" data-way={way}>
-      <button type="button" className="bar-overview-step-take" disabled={!next} onClick={() => take(1)}>
-        {next ? `${verb} ${next}` : verb}
-      </button>
-      <button ref={toggle} type="button" className="bar-overview-step-more" aria-label={`${verb} steps`} aria-haspopup="menu"
-        aria-expanded={shown} aria-controls={shown ? list : undefined} disabled={shut} onClick={() => setOpen(!shown)}>
-        <svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
-      </button>
-      {shown && (
-        <div id={list} role="menu" aria-label={`${verb} steps`} className="bar-overview-step-list" onKeyDown={keys}>
-          {steps.map((step, index) => (
-            <button key={`${index}-${step}`} type="button" role="menuitem" tabIndex={-1} onClick={() => take(index + 1)}>
-              {step}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function StepButtons({ workspace, onStep }: {
-  workspace: BarOverviewWorkspace;
-  onStep: (name: string, way: HistoryWay, count: number) => void;
-}) {
-  return (
-    <div role="group" aria-label={`Undo and redo for ${workspace.name}`} className="bar-overview-steps">
-      <StepButton workspace={workspace.name} way="undo" steps={workspace.undoSteps ?? []} onStep={onStep} />
-      <StepButton workspace={workspace.name} way="redo" steps={workspace.redoSteps ?? []} onStep={onStep} />
-    </div>
-  );
-}
-
-function CurrentLayout({ workspace, onLayout, onStep }: {
+function CurrentLayout({ workspace, onLayout }: {
   workspace: BarOverviewWorkspace;
   onLayout: (name: string, layout: WorkspaceLayout | null) => void;
-  onStep?: (name: string, way: HistoryWay, count: number) => void;
 }) {
   const options = useRef<HTMLDivElement>(null);
   const returning = useRef(false);
@@ -235,7 +155,6 @@ function CurrentLayout({ workspace, onLayout, onStep }: {
         <span role="status">{[zoneName, workspace.layoutOverride ? null : "Default layout"].filter(Boolean).join(" · ")}</span>
         {workspace.layoutOverride && <button type="button" onClick={restoreDefault}>Use default layout</button>}
       </div>
-      {onStep && <StepButtons workspace={workspace} onStep={onStep} />}
     </div>
   );
 }
@@ -247,15 +166,13 @@ export function LayoutKey({ chord, platform }: { chord: string | null; platform:
   return <span className="bar-overview-layout-key" title="Choose Workspace layout">Layout <kbd>{key}</kbd></span>;
 }
 
-export function Overview({ data, displayId, platform = "macos", onSwitch, onLayout, onStep, focusLayout }: {
+export function Overview({ data, displayId, platform = "macos", onSwitch, onLayout, focusLayout }: {
   data: BarOverview | null;
   displayId: string;
   platform?: Platform;
   onSwitch: (name: string) => void;
   focusLayout?: boolean;
   onLayout?: (name: string, layout: WorkspaceLayout | null) => void;
-  /** Undoes or redoes this many steps on the Workspace. */
-  onStep?: (name: string, way: HistoryWay, count: number) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const ready = Boolean(data);
@@ -276,7 +193,7 @@ export function Overview({ data, displayId, platform = "macos", onSwitch, onLayo
 
   return (
     <div ref={root} className="bar-overview" onKeyDown={navigate}>
-      {current?.layout && onLayout && <CurrentLayout workspace={current} onLayout={onLayout} onStep={onStep} />}
+      {current?.layout && onLayout && <CurrentLayout workspace={current} onLayout={onLayout} />}
       {displays.map((display) => (
         <section key={display.id} aria-label={display.name}>
           <h3>{display.name}</h3>

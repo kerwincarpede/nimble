@@ -1096,10 +1096,7 @@ impl Manager {
                 }
             };
             let layout = tiler.workspace_mode(screens, config, &row.name);
-            let steps = tiler.step_names(&row.name);
             display.workspaces.push(OverviewWorkspace {
-                undo_steps: steps.undo_steps,
-                redo_steps: steps.redo_steps,
                 layout,
                 zone_layout_name: (layout == crate::tiling::tree::Mode::Zones)
                     .then(|| tiler.workspace_zone_name(screens, config, &row.name)),
@@ -1141,44 +1138,6 @@ impl Manager {
         let mut tiler = self.tiler.lock().unwrap();
         tiler.set_desks(state.desks.view(&screens));
         tiler.change_workspace_mode(&screens, &config, workspace, mode)?;
-        let change = tiler.take_layout_change();
-        state.tiled = tiler.tiled();
-        save_layout(&mut tiler, &state, &screens, "");
-        state.revision += 1;
-        drop((tiler, state));
-        self.finish(Finish {
-            announce: change,
-            wake: true,
-        });
-        Ok(())
-    }
-
-    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
-    fn step_bar_workspace_history(
-        &self,
-        workspace: &str,
-        way: crate::tiling::history::Way,
-        count: u8,
-    ) -> Result<(), String> {
-        let known = self.known_displays();
-        let mut state = self.state.lock().unwrap();
-        if state.workspace_edit_pending && state.ownership() == Ownership::Manager && !state.paused
-        {
-            return Err(EDIT_PENDING.into());
-        }
-        if !state.tiling() {
-            return Err("Turn on and resume window management first.".into());
-        }
-        let screens = state.screens().to_vec();
-        let config = effective(
-            &state.tiling_config,
-            &state.desks.config.overlay,
-            &screens,
-            &known,
-        );
-        let mut tiler = self.tiler.lock().unwrap();
-        tiler.set_desks(state.desks.view(&screens));
-        tiler.step_workspace_history(&screens, &config, workspace, way, count)?;
         let change = tiler.take_layout_change();
         state.tiled = tiler.tiled();
         save_layout(&mut tiler, &state, &screens, "");
@@ -4731,17 +4690,6 @@ pub(crate) fn set_bar_workspace_layout(
         .set_bar_workspace_layout(workspace, mode)
 }
 
-pub(crate) fn step_bar_workspace_history(
-    workspace: &str,
-    way: crate::tiling::history::Way,
-    count: u8,
-) -> Result<(), String> {
-    MANAGER
-        .get()
-        .ok_or("Window management is unavailable.")?
-        .step_bar_workspace_history(workspace, way, count)
-}
-
 impl Manager {
     /// The status with each Workspace's undo and redo steps.
     fn with_steps(&self, mut status: Value) -> Value {
@@ -6348,7 +6296,6 @@ mod tests {
         assert_eq!(code.chord.as_deref(), Some("Alt+2"));
         assert!(code.showing);
         assert_eq!(code.windows, 1);
-        assert!(code.undo_steps.is_empty() && code.redo_steps.is_empty());
         assert_eq!(empty.name, "Empty");
         assert!(!empty.showing);
         assert!(empty.chord.is_none());

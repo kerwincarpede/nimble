@@ -1,6 +1,5 @@
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mockCommands } from "../../test/mockCommands";
 import { AiUsageReadings } from "../ai-usage/AiUsageWidget";
@@ -130,56 +129,4 @@ it.each([
   expect(screen.getByRole("status")).toHaveTextContent(status, { normalizeWhitespace: true });
   if (!status) expect(screen.getByRole("status")).toBeEmptyDOMElement();
   expect(screen.queryByRole("button", { name: "Use default layout" }) !== null).toBe(restore);
-});
-
-it("names the next Undo and Redo step and jumps straight to a step chosen from its list", async () => {
-  mockCommands({ bar_panel_fit: () => null });
-  const user = userEvent.setup();
-  const onStep = vi.fn();
-  const overview = {
-    displays: [{ id: "local", name: "Retina", workspaces: [{
-      name: "Code", showing: true, windows: 3, chord: null, layout: "tiles" as const,
-      undoSteps: ["Move left", "Swap windows", "Join right"], redoSteps: [],
-    }] }],
-  };
-  render(
-    <PanelHost panel={{ ...panel, id: "overview", overview }} displayId="local" layout="capsules" platform="macos" trigger={null}
-      onSwitch={() => {}} onLayout={() => {}} onStep={onStep} theme="ember" />,
-  );
-  const steps = await screen.findByRole("group", { name: "Undo and redo for Code" });
-  expect(within(steps).getByRole("button", { name: "Redo" })).toBeDisabled();
-  expect(within(steps).getByRole("button", { name: "Redo steps" })).toBeDisabled();
-
-  await user.click(within(steps).getByRole("button", { name: "Undo Move left" }));
-  expect(onStep).toHaveBeenLastCalledWith("Code", "undo", 1);
-
-  const more = within(steps).getByRole("button", { name: "Undo steps" });
-  await user.click(more);
-  expect(more).toHaveAttribute("aria-expanded", "true");
-  const list = within(steps).getByRole("menu", { name: "Undo steps" });
-  expect(within(list).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Move left", "Swap windows", "Join right"]);
-  expect(within(list).getByRole("menuitem", { name: "Move left" })).toHaveFocus();
-  await user.keyboard("{ArrowDown}");
-  expect(within(list).getByRole("menuitem", { name: "Swap windows" })).toHaveFocus();
-  await user.keyboard("{Enter}");
-  expect(onStep).toHaveBeenLastCalledWith("Code", "undo", 2);
-  expect(within(steps).queryByRole("menu")).toBeNull();
-
-  await user.click(more);
-  await user.keyboard("{Escape}");
-  expect(within(steps).queryByRole("menu")).toBeNull();
-  expect(more).toHaveFocus();
-});
-
-it("leaves the Undo and Redo buttons out where the overview cannot step a Workspace", async () => {
-  mockCommands({ bar_panel_fit: () => null });
-  const overview = {
-    displays: [{ id: "local", name: "Retina", workspaces: [{ name: "Code", showing: true, windows: 1, chord: null, layout: "tiles" as const }] }],
-  };
-  render(
-    <PanelHost panel={{ ...panel, id: "overview", overview }} displayId="local" layout="capsules" platform="macos" trigger={null}
-      onSwitch={() => {}} onLayout={() => {}} theme="ember" />,
-  );
-  await screen.findByRole("group", { name: "Layout for Code" });
-  expect(screen.queryByRole("group", { name: "Undo and redo for Code" })).toBeNull();
 });

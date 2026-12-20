@@ -43,7 +43,6 @@ type Commands = {
   bar_panel_open: (args: { id: BarPanelId; hover?: boolean }) => null;
   bar_panel_close: () => null;
   bar_set_workspace_layout: (args: { workspace: string; layout: "tiles" | "accordion" | "scrolling" | "zones" | null }) => null;
-  bar_step_workspace_history: (args: { workspace: string; way: "undo" | "redo"; count: number }) => null;
   bar_switch_workspace: (args: { workspace: string }) => null;
   bar_panel_fit: (args: { session: number; height: number; phase?: "grow" | "settled"; seq?: number }) => null;
   bar_island_draw: (args: { session: number; seq: number; rects: [number, number, number, number][] }) => null;
