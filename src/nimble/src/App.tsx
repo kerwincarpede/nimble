@@ -187,7 +187,7 @@ function App() {
     }, { target: "main" });
     const stopPage = listen<string | null>(BAR_OPEN_PAGE_EVENT, ({ payload }) => {
       setSettings(null);
-      openPage({ kind: "themes", open: payload === "github" ? "github" : "aiUsage" });
+      openPage({ kind: "widgets", open: payload === "github" ? "github" : "aiUsage" });
     }, { target: "main" });
     return () => {
       void stop.then((unlisten) => unlisten()).catch(() => {});

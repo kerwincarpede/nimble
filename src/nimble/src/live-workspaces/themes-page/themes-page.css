@@ -1,4 +1,4 @@
-.wp-page.tp-page { gap: 14px; max-width: 1180px; }
+.wp-page.tp-page { gap: 14px; }
 .tp-page > .notice { align-items: center; margin: 0; }
 .tp-page > .notice > .i { flex: none; margin-top: 0; }
 .tp-page > .notice > .btn { flex: none; margin-inline-start: auto; }

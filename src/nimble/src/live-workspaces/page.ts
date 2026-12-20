@@ -1,13 +1,17 @@
 import type { RuleSource } from "../runtime/api";
 
-export type SharedPage = "layout" | "themes" | "keys" | "rules" | "events" | "mouse";
+export type SharedPage = "layout" | "themes" | "widgets" | "keys" | "rules" | "events" | "mouse";
 
 export type Page =
   | { kind: "displays"; display: string | null; part?: "bar" }
   | { kind: "workspace"; workspace: string; index: number }
-  | { kind: Exclude<SharedPage, "themes" | "rules"> }
+  | { kind: Exclude<SharedPage, "themes" | "widgets" | "rules"> }
   | { kind: "rules"; from?: RuleSource }
-  | { kind: "themes"; display?: string; open?: "aiUsage" | "github" };
+  | { kind: "themes"; display?: string }
+  | { kind: "widgets"; display?: string; open?: WidgetSetup };
+
+/** A widget with its own settings, set up once for every display. */
+export type WidgetSetup = "aiUsage" | "github";
 
 export const DISPLAYS: Page = { kind: "displays", display: null };
 

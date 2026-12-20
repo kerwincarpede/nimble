@@ -135,7 +135,10 @@ export function DisplayBarCard({ display, bar, flash, onOpen }: {
   const status = bar.status;
   const settings = status?.displays.find((entry) => entry.id === display.id);
   const glow = flash > 0 && <i key={flash} className="wp-flash" aria-hidden="true" />;
-  const open = <div><button type="button" className="btn" onClick={() => onOpen({ kind: "themes", display: display.id })}>Open Themes</button></div>;
+  const open = <div className="wp-card-tools">
+    <button type="button" className="btn" onClick={() => onOpen({ kind: "themes", display: display.id })}>Open Themes</button>
+    <button type="button" className="btn" onClick={() => onOpen({ kind: "widgets", display: display.id })}>Open Widgets</button>
+  </div>;
   if (status && !status.enabled) return (
     <Card id={DISPLAY_BAR_ID} title="Workspace bar" level={3}>
       {glow}

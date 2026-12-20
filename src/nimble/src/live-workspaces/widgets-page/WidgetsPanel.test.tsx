@@ -2,11 +2,11 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { ToastProvider } from "../../../app/toasts";
-import type { BarDisplayStatus, BarPreview, BarSide, CapsuleId, CapsuleZone, WhatShows } from "../../../bar/api";
-import { mockCommands } from "../../../test/mockCommands";
-import type { Widgets } from "../../bar-page/arrangement";
-import WidgetsDialog from "./WidgetsDialog";
+import { ToastProvider } from "../../app/toasts";
+import type { BarDisplayStatus, BarPreview, BarSide, CapsuleId, CapsuleZone, WhatShows } from "../../bar/api";
+import { mockCommands } from "../../test/mockCommands";
+import type { Widgets } from "../bar-page/arrangement";
+import WidgetsPanel from "./WidgetsPanel";
 
 const ALL: CapsuleId[] = ["frontApp", "workspaces", "cpu", "memory", "ai", "battery", "volume", "clock"];
 const ZONES: CapsuleZone[] = ["start", "centre", "end"];
@@ -31,10 +31,10 @@ function start(initial = display(), capsules = ALL, { answers = true } = {}) {
   mockCommands({});
   const sent: Widgets[] = [];
   const onReset = vi.fn();
-  const onClose = vi.fn();
+  const onConfigure = vi.fn();
   function Page() {
     const [shown, setShown] = useState(initial);
-    return <WidgetsDialog display={shown} themeName="Ember" capsules={capsules} onClose={onClose}
+    return <WidgetsPanel display={shown} themeName="Ember" capsules={capsules} onConfigure={onConfigure}
       onArrange={(widgets) => {
         sent.push(widgets);
         setShown((current) => ({
@@ -48,7 +48,7 @@ function start(initial = display(), capsules = ALL, { answers = true } = {}) {
       onReset={() => { onReset(); setShown((current) => ({ ...current, whatShows: HOME, whatShowsDiffers: false })); }} />;
   }
   render(<ToastProvider><Page /></ToastProvider>);
-  return { sent, onReset, onClose, last: () => sent[sent.length - 1] };
+  return { sent, onReset, onConfigure, last: () => sent[sent.length - 1] };
 }
 
 const column = (name: string) => screen.getByRole("region", { name });
@@ -65,7 +65,7 @@ function layOut(places: Record<string, [left: number, top: number]>) {
 describe("a display's widgets", () => {
   it("shows a column for each side, and the hidden widgets this system has in a tray", () => {
     start(display([...HOME, row("volume", "end", false)]), ALL.filter((id) => id !== "volume"));
-    expect(screen.getByRole("dialog", { name: "Widgets on Studio" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Widgets on Studio" })).toBeInTheDocument();
     expect([shownIn("Left"), shownIn("Centre"), shownIn("Right")]).toEqual([["Front app"], ["Workspaces"], ["CPU", "Battery", "Clock"]]);
     expect(within(column("Not shown")).getAllByRole("button").map((button) => button.textContent)).toEqual(["AI usage", ""]);
     expect(screen.queryByRole("button", { name: "Use Ember’s widgets" })).toBeNull();
@@ -101,48 +101,30 @@ describe("a display's widgets", () => {
     expect(screen.getByText("Battery shown in Right, second of 3.")).toBeInTheDocument();
   });
 
-  it("goes back to the theme's widgets, and undoes that", async () => {
+  it("goes back to the theme's widgets and keeps the keyboard in the board", async () => {
     const user = userEvent.setup();
-    const { onReset, last, onClose } = start(display([{ ...row("clock", "start"), saved: "start" }, ...HOME.slice(0, 5)], { whatShowsDiffers: true }));
+    const { onReset } = start(display([{ ...row("clock", "start"), saved: "start" }, ...HOME.slice(0, 5)], { whatShowsDiffers: true }));
+    expect(screen.getByRole("region", { name: "Widgets on Studio" })).toHaveTextContent("Changed");
     await user.click(screen.getByRole("button", { name: "Use Ember’s widgets" }));
     expect(onReset).toHaveBeenCalledOnce();
     expect(shownIn("Right")).toEqual(["CPU", "Battery", "Clock"]);
-    expect(screen.getByText("Studio shows Ember’s widgets again.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Undo using Ember’s widgets" }));
-    expect(placed(last())).toEqual(["clock:start", "frontApp", "ai", "workspaces", "cpu", "battery"]);
-    expect(shownIn("Left")).toEqual(["Clock", "Front app"]);
-    await user.click(screen.getByRole("button", { name: "Done" }));
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it("keeps the keyboard in the dialog when Undo goes before the backend answers", async () => {
-    const user = userEvent.setup();
-    const { onClose } = start(display([{ ...row("clock", "start"), saved: "start" }, ...HOME.slice(0, 5)], { whatShowsDiffers: true }), ALL, { answers: false });
-    await user.click(screen.getByRole("button", { name: "Use Ember’s widgets" }));
-    await user.keyboard("{Enter}");
     expect(screen.queryByRole("button", { name: /Ember’s widgets/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
-    await user.keyboard("{Escape}");
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.getByRole("region", { name: "Widgets on Studio" })).toHaveFocus();
   });
 
-  it("reaches AI usage's settings while its widget is hidden", async () => {
+  it("asks for AI usage's settings while its widget is hidden", async () => {
     const user = userEvent.setup();
-    start();
+    const { onConfigure } = start();
     await user.click(within(column("Not shown")).getByRole("button", { name: "Configure AI usage" }));
-    expect(screen.getByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
+    expect(onConfigure).toHaveBeenCalledWith("aiUsage");
   });
 
-  it("opens AI usage's settings over the dialog and comes back", async () => {
+  it("asks for AI usage's settings from a shown widget", async () => {
     const user = userEvent.setup();
-    const { onClose } = start(display(HOME.map((entry) => ({ ...entry, enabled: true }))));
+    const { onConfigure } = start(display(HOME.map((entry) => ({ ...entry, enabled: true }))));
     expect(column("Left")).toHaveTextContent("Uses the network");
     await user.click(screen.getByRole("button", { name: "Configure AI usage" }));
-    expect(screen.getByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "AI usage" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Configure AI usage" })).toHaveFocus();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onConfigure).toHaveBeenCalledWith("aiUsage");
   });
 });
 
@@ -169,7 +151,7 @@ describe("moving widgets", () => {
 
   it("moves one from its menu, which closes alone on Escape", async () => {
     const user = userEvent.setup();
-    const { onClose } = start();
+    const { onConfigure } = start();
     await user.click(grip("Clock"));
     const menu = () => screen.getByRole("menu", { name: "Move Clock" });
     expect(within(menu()).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Move up↑", "Move down↓", "Move to Left", "Move to Centre←"]);
@@ -183,7 +165,7 @@ describe("moving widgets", () => {
     await user.click(grip("Clock"));
     await user.keyboard("{End}{Enter}");
     expect(shownIn("Centre")).toEqual(["Workspaces", "Clock"]);
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onConfigure).not.toHaveBeenCalled();
   });
 
   it("drags one by its row to another side, and to the tray to hide it", async () => {
@@ -227,7 +209,7 @@ describe("moving widgets", () => {
 
   it("leaves everything alone when a drag is cancelled with Escape or goes where the widget can't", async () => {
     const user = userEvent.setup();
-    const { sent, onClose } = start(display([...HOME.slice(0, 5), row("clock", "end", true, ["start", "end"])]));
+    const { sent, onConfigure } = start(display([...HOME.slice(0, 5), row("clock", "end", true, ["start", "end"])]));
     layOut({ Left: [0, 0], Centre: [210, 0], Right: [420, 0], "Not shown": [0, 320] });
     const drag = { keys: "[MouseLeft>]", target: grip("Clock"), coords: { clientX: 430, clientY: 50 } };
     await user.pointer([drag, { target: grip("Clock"), coords: { clientX: 50, clientY: 50 } }]);
@@ -237,7 +219,7 @@ describe("moving widgets", () => {
     expect(column("Centre")).toHaveAttribute("data-refuse");
     await user.pointer({ keys: "[/MouseLeft]", target: grip("Clock") });
     expect(sent).toEqual([]);
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onConfigure).not.toHaveBeenCalled();
   });
 });
 
@@ -277,12 +259,12 @@ describe("a bar with fewer places", () => {
 
   it("closes a menu with nowhere to move to", async () => {
     const user = userEvent.setup();
-    const { onClose } = start(notched());
+    const { onConfigure } = start(notched());
     await user.click(grip("Workspaces"));
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
     expect(grip("Workspaces")).toHaveFocus();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onConfigure).not.toHaveBeenCalled();
   });
 
   it("changes only the order when the theme has one place", async () => {
@@ -303,8 +285,8 @@ describe("the display a widget shows on", () => {
 
   function open(onShowOn = vi.fn()) {
     mockCommands({});
-    render(<ToastProvider><WidgetsDialog display={display(KEPT, { name: "Built-in Retina Display" })} themeName="Ember" capsules={ALL}
-      displays={DISPLAYS} onArrange={vi.fn()} onShowOn={onShowOn} onReset={vi.fn()} onClose={vi.fn()} /></ToastProvider>);
+    render(<ToastProvider><WidgetsPanel display={display(KEPT, { name: "Built-in Retina Display" })} themeName="Ember" capsules={ALL}
+      displays={DISPLAYS} onArrange={vi.fn()} onShowOn={onShowOn} onReset={vi.fn()} onConfigure={vi.fn()} /></ToastProvider>);
     return onShowOn;
   }
   const choices = (name: string) => within(screen.getByRole("menu", { name: `Move ${name}` })).getAllByRole("menuitemradio");

@@ -1,13 +1,13 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { Grip, Icon } from "../../../app/icons";
-import { useFlip } from "../../../app/motion";
-import type { BarDisplayStatus, CapsuleId, CapsuleZone, WhatShows } from "../../../bar/api";
-import { widgetById } from "../../../bar/widgets";
-import { settledRows } from "../../../workspace/rowPositions";
-import { columnsOf, moved, neighbour, ordinal, sameOrder, zonesOf, type Column } from "../../bar-page/arrangement";
-import { listed } from "../../bar-page/words";
-import Said from "../Said";
-import { useSaid } from "../useSaid";
+import { Grip, Icon } from "../../app/icons";
+import { useFlip } from "../../app/motion";
+import type { BarDisplayStatus, CapsuleId, CapsuleZone, WhatShows } from "../../bar/api";
+import { widgetById } from "../../bar/widgets";
+import { settledRows } from "../../workspace/rowPositions";
+import { columnsOf, moved, neighbour, ordinal, sameOrder, zonesOf, type Column } from "../bar-page/arrangement";
+import { listed } from "../bar-page/words";
+import Said from "../themes-page/Said";
+import { useSaid } from "../themes-page/useSaid";
 
 const DRAG_START = 4;
 const name = (id: CapsuleId) => widgetById(id).label;

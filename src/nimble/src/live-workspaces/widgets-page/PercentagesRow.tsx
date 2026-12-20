@@ -3,9 +3,9 @@ import { Switch } from "../../app/controls";
 import type { BarPreview } from "../../bar/api";
 import { presetStyle } from "../../bar/presetStyle";
 import type { Theme } from "../../bar/themes/themes";
-import { UndoButton } from "./SectionHead";
-import SettingRow from "./SettingRow";
-import type { Undo } from "./useChanges";
+import { UndoButton } from "../themes-page/SectionHead";
+import SettingRow from "../themes-page/SettingRow";
+import type { Undo } from "../themes-page/useChanges";
 
 function PercentagesPicture({ on, bar }: { on: boolean; bar?: BarPreview }) {
   const { style, data } = presetStyle(bar?.display.preset);

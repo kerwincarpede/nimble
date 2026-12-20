@@ -1,54 +1,22 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HostContext, type Host } from "../../app/platform";
-import { ToastProvider } from "../../app/toasts";
-import { usage } from "../../bar/ai-usage/fixtures";
+import type { Host } from "../../app/platform";
 import { THEMES } from "../../bar/themes/themes";
 import { resetSettings, setting } from "../../runtime/settingStore";
 import {
-  HISENSE, MACBOOK, mapDisplays, mockBarSettings, ownerSetup, STUDIO, threeDisplaySetup, topOnlySetup, type FakeBarSettings,
+  HISENSE, MACBOOK, ownerSetup, STUDIO, threeDisplaySetup, topOnlySetup,
 } from "../../test/mockBarSettings";
-import { mockCommands } from "../../test/mockCommands";
-import type { HighlightSupport } from "../../focus/highlight";
-import type { WorkspaceSnapshot } from "../api";
+import { barBackend, NO_BAR, openWorkspaces, type FakeBar } from "../../test/barPages";
 import type { Page } from "../page";
-import WorkspacesPage from "../WorkspacesPage";
 
-const MAC: Host = { platform: "macos", wayland: false };
-const NO_BAR: Host = { platform: "linux", wayland: true, bar: { showsBar: false, menuBar: false, reservesSpace: false } };
 const SHIPPED = Object.keys(THEMES).length;
 const TWELVE = Array.from({ length: 12 - SHIPPED }, (_, index) => ({ id: `theme-${index + SHIPPED + 1}`, name: `Theme ${index + SHIPPED + 1}` }));
 
-function snapshotOf(setup: FakeBarSettings): WorkspaceSnapshot {
-  return {
-    folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
-    workspaces: [], tiling: { layout: "tiles" }, leaderKeys: [],
-    status: { ownership: "manager", enabled: true, permission: true, displays: mapDisplays(setup) },
-  };
-}
+const backend = barBackend;
+const open = (start: Page = { kind: "themes" }, host?: Host) => openWorkspaces(start, host);
 
-function backend(setup: FakeBarSettings, { refuse, support }: { refuse?: string; support?: HighlightSupport } = {}) {
-  const bar = mockBarSettings(setup);
-  const snapshot = snapshotOf(setup);
-  mockCommands({
-    live_workspace_request: ({ request }) => request.kind === "status" ? snapshot.status : snapshot,
-    bar_settings: (request) => {
-      if (refuse && Object.values(request).some((value) => value !== undefined)) throw refuse;
-      return bar.handler(request);
-    },
-    highlight_request: () => (support ?? { backend: "macos", compositor: null, composited: true }) as never,
-    runtime_request: () => ({ revision: "r1" }) as never,
-    ai_usage: () => usage(),
-  });
-  return bar;
-}
-
-function open(start: Page = { kind: "themes" }, host: Host = MAC) {
-  return render(<HostContext.Provider value={host}><ToastProvider><WorkspacesPage start={start} /></ToastProvider></HostContext.Provider>);
-}
-
-type Bar = ReturnType<typeof backend>;
+type Bar = FakeBar;
 
 const themes = () => screen.findByRole("radiogroup", { name: "Theme" });
 const theme = async (name: string) => within(await themes()).getByRole("radio", { name });
@@ -414,61 +382,10 @@ describe("the bar on every display", () => {
     expect(screen.getByRole("switch", { name: "Show the Workspace bar" })).not.toBeChecked();
     expect(map()).toHaveTextContent("No bar");
     expect(marks()).toHaveLength(2);
-    expect(within(row("Widgets")).getByRole("button", { name: "Arrange widgets" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Turn on" }));
     await waitFor(() => expect(bar.setup().enabled).toBe(true));
     expect(screen.getByRole("heading", { name: "Themes", level: 1 })).toHaveFocus();
     expect(screen.getByRole("switch", { name: "Show the Workspace bar" })).toBeChecked();
-  });
-
-  it("hides the percentages on every display and theme preview, keeps that on reopening, and undoes it", async () => {
-    const user = userEvent.setup();
-    const bar = backend(ownerSetup());
-    const view = open();
-    await themes();
-    const bars = () => [...map().querySelectorAll("main.workspace-bar")];
-    const allShow = (shown: boolean) => {
-      expect(bars()).toHaveLength(2);
-      for (const each of bars()) expect(/\d%/.test(each.textContent ?? "")).toBe(shown);
-    };
-    const toggle = () => within(row("Percentages")).getByRole("switch", { name: "Show percentages" });
-    expect(toggle()).toBeChecked();
-    allShow(true);
-    await user.click(toggle());
-    expect(await screen.findByText("The bar shows icons without percentages.")).toBeInTheDocument();
-    expect(sent(bar)).toEqual([{ showPercentages: false }]);
-    expect(toggle()).not.toBeChecked();
-    allShow(false);
-    await user.hover(await theme("Ember"));
-    expect(bars().map((each) => each.getAttribute("data-skin"))).toEqual(["ember", "ember"]);
-    allShow(false);
-
-    view.unmount();
-    open();
-    await themes();
-    expect(toggle()).not.toBeChecked();
-    await user.click(toggle());
-    expect(await screen.findByText("The bar shows percentages.")).toBeInTheDocument();
-    await user.click(within(row("Percentages")).getByRole("button", { name: "Undo percentages change" }));
-    await waitFor(() => expect(bar.setup().showPercentages).toBe(false));
-    expect(toggle()).not.toBeChecked();
-    expect(within(row("Percentages")).queryByRole("button", { name: /^Undo/ })).toBeNull();
-  });
-
-  it("greys out the percentages under Halo, which shows none, and keeps the choice for other themes", async () => {
-    const user = userEvent.setup();
-    const bar = backend(ownerSetup());
-    open();
-    await user.click(await theme("Halo"));
-    const toggle = () => screen.getByRole("switch", { name: "Show percentages" });
-    expect(toggle()).toBeDisabled();
-    expect(toggle()).toBeChecked();
-    expect(toggle()).toHaveAccessibleDescription("Halo shows no numbers in the bar.");
-    await user.click(toggle());
-    expect(bar.requests.filter((request) => request.showPercentages !== undefined)).toEqual([]);
-    await user.click(await theme("Ember"));
-    expect(toggle()).toBeEnabled();
-    expect(toggle()).toBeChecked();
   });
 
   it("sums up layout changes, and picks their style and how long they stay in a dialog", async () => {
@@ -557,7 +474,6 @@ describe("what each display shows", () => {
     await waitFor(() => expect(fake(bar, HISENSE.id).position).toBe("right"));
     expect(fake(bar, MACBOOK.id).position).toBeUndefined();
     expect(map()).toHaveTextContent(`${HISENSE.name}Right`);
-    expect(row("Widgets")).toHaveTextContent("Top, Middle, Bottom");
     await user.click(await pick(MACBOOK.name));
     expect(within(part("What each display shows")).queryByRole("button", { name: /^Undo/ })).toBeNull();
     await user.click(await pick(HISENSE.name));
@@ -574,7 +490,6 @@ describe("what each display shows", () => {
     await waitFor(() => expect(fake(bar, HISENSE.id).notch).toBe("notch"));
     expect(row("Notch")).toHaveTextContent("Draws a notch and keeps the middle clear.");
     expect(map()).toHaveTextContent(`${HISENSE.name}Top · notch`);
-    expect(row("Widgets")).toHaveTextContent("Left, Centre, Right");
     await user.click(within(row("Position")).getByRole("radio", { name: "Bottom" }));
     await waitFor(() => expect(row("Notch")).toHaveTextContent("Only for a bar at the top."));
     for (const choice of within(row("Notch")).getAllByRole("radio")) expect(choice).toBeDisabled();
@@ -592,118 +507,6 @@ describe("what each display shows", () => {
     await waitFor(() => expect(fake(bar, MACBOOK.id).notch).toBeUndefined());
   });
 
-  it("hides a widget on one display from the dialog, resets it, and brings the change back", async () => {
-    const user = userEvent.setup();
-    const bar = backend(ownerSetup());
-    open({ kind: "themes", display: HISENSE.id });
-    await themes();
-    expect(row("Widgets")).not.toHaveTextContent("Changed");
-    const shown = Number(/(\d+) shown/.exec(row("Widgets").textContent)![1]);
-    const arrange = within(row("Widgets")).getByRole("button", { name: "Arrange widgets" });
-    await user.click(arrange);
-    const dialog = screen.getByRole("dialog", { name: `Widgets on ${HISENSE.name}` });
-    expect(part("What each display shows")).not.toContainElement(dialog);
-    await user.click(within(dialog).getByRole("button", { name: "Hide CPU" }));
-    await waitFor(() => expect(fake(bar, HISENSE.id).widgets?.find(({ id }) => id === "cpu")).toMatchObject({ enabled: false }));
-    await user.click(within(dialog).getByRole("button", { name: "Done" }));
-    expect(arrange).toHaveFocus();
-    expect(row("Widgets")).toHaveTextContent(`${shown - 1} shown`);
-    expect(row("Widgets")).toHaveTextContent("Changed");
-    expect(fake(bar, MACBOOK.id).widgets?.every(({ enabled }) => enabled)).toBe(true);
-
-    await user.click(within(row("Widgets")).getByRole("button", { name: "Reset widgets" }));
-    await waitFor(() => expect(fake(bar, HISENSE.id).widgets).toBeUndefined());
-    expect(row("Widgets")).toHaveTextContent(`${shown} shown`);
-    await user.click(undoDisplay(HISENSE.name));
-    await waitFor(() => expect(row("Widgets")).toHaveTextContent(`${shown - 1} shown`));
-  });
-
-  it("undoes only the last of two dialog visits, even after another display was picked in between", async () => {
-    const user = userEvent.setup();
-    const bar = backend(ownerSetup());
-    open({ kind: "themes", display: HISENSE.id });
-    await themes();
-    const hide = async (name: string) => {
-      await user.click(within(row("Widgets")).getByRole("button", { name: "Arrange widgets" }));
-      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: `Hide ${name}` }));
-      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
-    };
-    const hidden = () => fake(bar, HISENSE.id).widgets?.filter(({ enabled }) => !enabled).map(({ id }) => id);
-    await hide("CPU");
-    await user.click(await pick(MACBOOK.name));
-    await user.click(await pick(HISENSE.name));
-    await hide("Clock");
-    await waitFor(() => expect(hidden()).toEqual(expect.arrayContaining(["cpu", "clock"])));
-    await user.click(undoDisplay(HISENSE.name));
-    await waitFor(() => expect(hidden()).not.toContain("clock"));
-    expect(hidden()).toContain("cpu");
-  });
-
-  it("keeps a widget to one display, and the main display shows it while that display is unplugged", async () => {
-    const user = userEvent.setup();
-    const bar = backend(ownerSetup());
-    const view = open({ kind: "themes", display: MACBOOK.id });
-    await themes();
-    await user.click(within(row("Widgets")).getByRole("button", { name: "Arrange widgets" }));
-    const dialog = screen.getByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Move CPU" }));
-    await user.click(within(dialog).getByRole("menuitemradio", { name: "Show only on HISENSE" }));
-    await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({ cpu: "HISENSE" }));
-    expect(await within(dialog).findByRole("button", { name: "Show CPU" })).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Done" }));
-    await user.click(undoDisplay(MACBOOK.name));
-    await waitFor(() => expect(bar.setup().widgetDisplays).toEqual({}));
-
-    view.unmount();
-    bar.replace({ ...bar.setup(), displays: [MACBOOK], widgetDisplays: { cpu: "HISENSE" } });
-    open({ kind: "themes", display: MACBOOK.id });
-    await themes();
-    await user.click(within(row("Widgets")).getByRole("button", { name: "Arrange widgets" }));
-    expect(within(screen.getByRole("dialog")).getByText(/From HISENSE, not connected/)).toBeVisible();
-  });
-
-  it("leaves the saved side of every other widget alone, and brings it back after a Reset", async () => {
-    const user = userEvent.setup();
-    const bar = backend({ ...ownerSetup(), displays: [MACBOOK, {
-      ...HISENSE, notch: "notch", widgets: [{ id: "frontApp", enabled: true }, { id: "battery", enabled: true, zone: "start" }, { id: "clock", enabled: true, zone: "centre" }],
-    }] });
-    open({ kind: "themes", display: HISENSE.id });
-    await themes();
-    const sides = () => Object.fromEntries((fake(bar, HISENSE.id).widgets ?? []).flatMap(({ id, zone }) => zone ? [[id, zone]] : []));
-    const arrange = () => user.click(within(row("Widgets")).getByRole("button", { name: "Arrange widgets" }));
-    await arrange();
-    const dialog = screen.getByRole("dialog");
-    expect(within(within(dialog).getByRole("region", { name: "Centre" })).getByText("Clock")).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Hide CPU" }));
-    await waitFor(() => expect(fake(bar, HISENSE.id).widgets).toContainEqual({ id: "cpu", enabled: false }));
-    expect(sides()).toEqual({ battery: "start", clock: "centre" });
-
-    within(dialog).getByRole("button", { name: "Move Battery" }).focus();
-    await user.keyboard("{ArrowRight}");
-    await waitFor(() => expect(sides()).toEqual({ battery: "centre", clock: "centre" }));
-    await user.click(within(dialog).getByRole("button", { name: "Done" }));
-    await user.click(undoDisplay(HISENSE.name));
-    await waitFor(() => expect(sides()).toEqual({ battery: "start", clock: "centre" }));
-
-    await arrange();
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Use Monolith’s widgets" }));
-    await waitFor(() => expect(fake(bar, HISENSE.id).widgets).toBeUndefined());
-    await user.click(await within(screen.getByRole("dialog")).findByRole("button", { name: "Undo using Monolith’s widgets" }));
-    await waitFor(() => expect(sides()).toEqual({ battery: "start", clock: "centre" }));
-  });
-
-  it("brings back a saved side that makes no difference on this display", async () => {
-    const user = userEvent.setup();
-    const bar = backend({ ...ownerSetup(), displays: [MACBOOK, { ...HISENSE, notch: "notch", widgets: [{ id: "clock", enabled: true, zone: "centre" }] }] });
-    open({ kind: "themes", display: HISENSE.id });
-    await themes();
-    await user.click(within(row("Widgets")).getByRole("button", { name: "Arrange widgets" }));
-    await user.click(screen.getByRole("button", { name: "Hide Clock" }));
-    await user.click(screen.getByRole("button", { name: "Done" }));
-    await user.click(undoDisplay(HISENSE.name));
-    await waitFor(() => expect(fake(bar, HISENSE.id).widgets).toContainEqual({ id: "clock", enabled: true, zone: "centre" }));
-  });
-
   it("offers no Undo for the notch choice already in use", async () => {
     const user = userEvent.setup();
     const bar = backend(ownerSetup());
@@ -714,28 +517,13 @@ describe("what each display shows", () => {
     expect(within(part("What each display shows")).queryByRole("button", { name: /^Undo/ })).toBeNull();
   });
 
-  it("opens AI usage's settings when the bar asks, over the display's widgets", async () => {
-    const user = userEvent.setup();
-    backend(ownerSetup());
-    open({ kind: "themes", open: "aiUsage" });
-    expect(await screen.findByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    const widgets = screen.getByRole("dialog", { name: `Widgets on ${MACBOOK.name}` });
-    expect(widgets).toContainElement(document.activeElement as HTMLElement);
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await user.click(await pick(HISENSE.name));
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("keeps a display's position, notch and widgets when the theme changes", async () => {
+  it("keeps a display's position when the theme changes", async () => {
     const user = userEvent.setup();
     backend({ ...ownerSetup(), displays: [MACBOOK, { ...HISENSE, position: "bottom", widgets: [{ id: "clock", enabled: true, zone: "start" }, { id: "cpu", enabled: false }] }] });
     open({ kind: "themes", display: HISENSE.id });
     await user.click(await theme("Ember"));
     await screen.findByText("Every display uses Ember.");
     expect(within(row("Position")).getByRole("radio", { name: "Bottom" })).toBeChecked();
-    expect(row("Widgets")).toHaveTextContent("Changed");
   });
 });
 

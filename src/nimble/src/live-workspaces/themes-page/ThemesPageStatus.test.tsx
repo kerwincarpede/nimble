@@ -9,12 +9,13 @@ import { resetSettings } from "../../runtime/settingStore";
 import owner from "../../test/fixtures/bar-status-owner.json";
 import { mockCommands } from "../../test/mockCommands";
 import type { WorkspaceSnapshot } from "../api";
+import type { Page } from "../page";
 import WorkspacesPage from "../WorkspacesPage";
 
 const STATUS = owner as unknown as BarSettingsStatus;
 const [MACBOOK, HISENSE] = STATUS.displays;
 
-function serve() {
+function serve(start: Page = { kind: "themes" }) {
   const snapshot: WorkspaceSnapshot = {
     folder: "/n", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "",
     workspaces: [], tiling: { layout: "tiles" }, leaderKeys: [],
@@ -32,7 +33,7 @@ function serve() {
     runtime_request: () => ({ revision: "r1" }) as never,
     ai_usage: () => usage(),
   });
-  return render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage start={{ kind: "themes" }} /></ToastProvider></HostContext.Provider>);
+  return render(<HostContext.Provider value={{ platform: "macos", wayland: false }}><ToastProvider><WorkspacesPage start={start} /></ToastProvider></HostContext.Provider>);
 }
 
 describe("the Themes page with the backend's status for a MacBook and an external display", () => {
@@ -56,15 +57,23 @@ describe("the Themes page with the backend's status for a MacBook and an externa
     expect(screen.getByRole("group", { name: "Window focus" })).toHaveTextContent("Frame");
     expect(within(screen.getByRole("region", { name: "Your displays" })).getAllByTestId("map-focus")).toHaveLength(2);
 
-    const widgets = screen.getByRole("group", { name: "Widgets" });
-    const count = (display: typeof MACBOOK) => `${display.whatShows.filter(({ enabled }) => enabled).length} shown`;
-    expect(widgets).toHaveTextContent(count(MACBOOK));
-    expect(widgets).toHaveTextContent("Left, Centre, Right");
     expect(screen.getByRole("group", { name: "Notch" })).toHaveTextContent(`Found a notch on ${MACBOOK.name}.`);
 
     await user.click(within(screen.getByRole("radiogroup", { name: "Display" })).getByRole("radio", { name: HISENSE.name }));
-    expect(screen.getByRole("group", { name: "Widgets" })).toHaveTextContent(count(HISENSE));
-    expect(screen.getByRole("group", { name: "Widgets" })).toHaveTextContent("Left, Centre, Right");
     expect(screen.getByRole("group", { name: "Notch" })).toHaveTextContent(`No notch found on ${HISENSE.name}.`);
+  });
+
+  it("shows each display's widgets on the Widgets page", async () => {
+    const user = userEvent.setup();
+    serve({ kind: "widgets" });
+    const count = (display: typeof MACBOOK) => `${display.whatShows.filter((row) => row.enabled && STATUS.capsules.includes(row.id)).length} shown`;
+    const board = await screen.findByRole("region", { name: `Widgets on ${MACBOOK.name}` });
+    expect(board).toHaveTextContent(count(MACBOOK));
+    expect(board).toHaveTextContent("Left, Centre, Right");
+
+    await user.click(within(screen.getByRole("region", { name: "Your displays" })).getByRole("button", { name: HISENSE.name }));
+    const other = await screen.findByRole("region", { name: `Widgets on ${HISENSE.name}` });
+    expect(other).toHaveTextContent(count(HISENSE));
+    expect(other).toHaveTextContent("Left, Centre, Right");
   });
 });
