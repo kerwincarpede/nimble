@@ -1,37 +1,99 @@
+//! Moving and resizing a window from anywhere inside it while the move key
+//! is held. The system's pointer source (`macos_pointer`, `win32_pointer`,
+//! `x11_pointer`) catches the presses and hands them to a [`ModifierDrag`].
+
+mod follow;
+mod hover;
+
+pub(crate) use follow::STUCK;
+pub use follow::{Focus, Follow, FollowsFocus, Seen};
+pub(crate) use hover::DESKTOP_DECIDES;
+pub use hover::{DEFAULT_DELAY_MS, Holds, Hover, MAX_DELAY_MS, with_focus_follows};
+
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use super::{Observed, Screen, tree::Rect, tree::WindowId};
+use crate::runtime::action::Platform;
 
-pub(crate) const STUCK: &str = "This desktop doesn't let Nimble move the pointer.";
-pub(crate) const DESKTOP_DECIDES: &str =
-    "Your desktop decides whether focus follows the pointer. Set it in the desktop's own settings.";
+use super::{
+    WindowHandle,
+    drag::{Host, Reading, Session},
+    gestures::{
+        Gestures, Lookup, PanelWay, Run, SwipeSteps, Trigger, WheelSteps, wheel_event,
+        wheel_trigger,
+    },
+    tree::Rect,
+    zones::Modifiers,
+};
 
-const POINTER_CAUSED: Duration = Duration::from_secs(1);
-const REMEMBERED_SETS: usize = 8;
+const SMALLEST: i32 = 64;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum FollowsFocus {
-    #[default]
-    Off,
-    Display,
-    Window,
+static DRAGGING: AtomicBool = AtomicBool::new(false);
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a move-key drag holds a window, so the title-bar drag watch
+/// leaves the moves it causes alone.
+pub(crate) fn dragging() -> bool {
+    DRAGGING.load(Ordering::Acquire)
 }
 
-pub const DEFAULT_DELAY_MS: u32 = 150;
-pub const MAX_DELAY_MS: u32 = 1000;
-const KEY_HOLD: Duration = Duration::from_millis(500);
+pub(crate) fn set_dragging(dragging: bool) {
+    DRAGGING.store(dragging, Ordering::Release);
+}
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+/// Whether the desktop refused the move key's grab, so it moves windows
+/// its own way. Shown on **Mouse and trackpad**.
+pub(crate) fn refused() -> bool {
+    REFUSED.load(Ordering::Acquire)
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn set_refused(refused: bool) {
+    REFUSED.store(refused, Ordering::Release);
+}
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum MoveDragModifier {
+    #[default]
+    ControlOption,
+    CommandOption,
+    Option,
+    Off,
+}
+
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum DesktopMoveDragModifier {
+    #[default]
+    Off,
+    Alt,
+    Super,
+    AltShift,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct PointerConfig {
+    pub move_drag_modifier: MoveDragModifier,
+    pub desktop_move_drag_modifier: DesktopMoveDragModifier,
+    /// Three- and four-finger swipes run their `[tiling.gestures]` bindings.
+    pub swipes: bool,
     pub follows_focus: FollowsFocus,
+    /// Focus follows the pointer into the window it rests in.
     pub focus_follows: bool,
+    /// Milliseconds the pointer rests in a window before it takes focus.
     #[schemars(range(min = 0, max = 1000))]
     pub delay: u32,
 }
@@ -39,6 +101,9 @@ pub struct PointerConfig {
 impl Default for PointerConfig {
     fn default() -> Self {
         Self {
+            move_drag_modifier: MoveDragModifier::default(),
+            desktop_move_drag_modifier: DesktopMoveDragModifier::default(),
+            swipes: false,
             follows_focus: FollowsFocus::Off,
             focus_follows: false,
             delay: DEFAULT_DELAY_MS,
@@ -46,964 +111,1212 @@ impl Default for PointerConfig {
     }
 }
 
-impl PointerConfig {
-    pub fn wait(&self) -> Duration {
-        Duration::from_millis(u64::from(self.delay.min(MAX_DELAY_MS)))
+const fn keys(shift: bool, control: bool, alt: bool, command: bool) -> Modifiers {
+    Modifiers {
+        shift,
+        control,
+        alt,
+        command,
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Focus {
-    Window(WindowId),
-    Display(String),
+impl MoveDragModifier {
+    fn keys(self) -> Option<Modifiers> {
+        match self {
+            Self::ControlOption => Some(keys(false, true, true, false)),
+            Self::CommandOption => Some(keys(false, false, true, true)),
+            Self::Option => Some(keys(false, false, true, false)),
+            Self::Off => None,
+        }
+    }
 }
 
-pub struct Seen<'a> {
-    pub focus: Option<Focus>,
-    pub screens: &'a [Screen],
-    pub windows: &'a [Observed],
+impl DesktopMoveDragModifier {
+    fn keys(self) -> Option<Modifiers> {
+        match self {
+            Self::Off => None,
+            Self::Alt => Some(keys(false, false, true, false)),
+            Self::Super => Some(keys(false, false, false, true)),
+            Self::AltShift => Some(keys(true, false, true, false)),
+        }
+    }
 }
 
-#[derive(Debug, Default)]
-pub struct Follow {
-    focus: Option<Focus>,
-    spots: BTreeMap<WindowId, (i32, i32)>,
-    shown: BTreeSet<String>,
-    sets: Vec<BTreeSet<String>>,
-    pointer_caused_until: Option<Instant>,
-    nimble_focused: Option<(Focus, Instant)>,
-    unfollowed: Option<Option<Focus>>,
+fn contains(held: Modifiers, wanted: Modifiers) -> bool {
+    (held.shift || !wanted.shift)
+        && (held.control || !wanted.control)
+        && (held.alt || !wanted.alt)
+        && (held.command || !wanted.command)
 }
 
-fn whole_display(screen: &Screen) -> Rect {
-    screen.bounds.unwrap_or(screen.work_area)
-}
-
-fn display_at(screens: &[Screen], (x, y): (i32, i32)) -> Option<&Screen> {
-    screens
-        .iter()
-        .find(|screen| whole_display(screen).contains(x, y))
-}
-
-fn clamp_into(frame: Rect, (x, y): (i32, i32)) -> (i32, i32) {
-    (
-        x.clamp(frame.x, frame.x + (frame.width - 1).max(0)),
-        y.clamp(frame.y, frame.y + (frame.height - 1).max(0)),
+fn without(held: Modifiers, taken: Modifiers) -> Modifiers {
+    keys(
+        held.shift && !taken.shift,
+        held.control && !taken.control,
+        held.alt && !taken.alt,
+        held.command && !taken.command,
     )
 }
 
-impl Follow {
-    pub fn pointer_caused(&mut self, now: Instant) {
-        self.pointer_caused_until = Some(now + POINTER_CAUSED);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Button {
+    Primary,
+    Secondary,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Corner {
+    pub left: bool,
+    pub top: bool,
+}
+
+impl Corner {
+    pub(crate) fn nearest(frame: Rect, (x, y): (i32, i32)) -> Self {
+        Self {
+            left: 2 * (x - frame.x) < frame.width,
+            top: 2 * (y - frame.y) < frame.height,
+        }
     }
 
-    /// Marks `focus` as the one focus change Nimble just made. It counts for
-    /// that change only, and for at most a second, so a click or a desktop's
-    /// own focus change soon after is never taken for Nimble's.
-    pub fn nimble_focused(&mut self, focus: Option<Focus>, now: Instant) {
-        let Some(focus) = focus else {
+    fn resize(self, start: Rect, (dx, dy): (i32, i32)) -> Rect {
+        let (x, width) = stretch(start.x, start.width, dx, self.left);
+        let (y, height) = stretch(start.y, start.height, dy, self.top);
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
+fn stretch(origin: i32, length: i32, by: i32, leading: bool) -> (i32, i32) {
+    let smallest = SMALLEST.min(length);
+    if leading {
+        let stretched = (length - by).max(smallest);
+        (origin + length - stretched, stretched)
+    } else {
+        (origin, (length + by).max(smallest))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gesture {
+    Move,
+    Resize,
+}
+
+impl PointerConfig {
+    /// How long the pointer rests in a window before focus follows it.
+    pub fn wait(&self) -> Duration {
+        Duration::from_millis(u64::from(self.delay.min(MAX_DELAY_MS)))
+    }
+
+    pub(crate) fn move_key(&self, platform: Platform) -> Option<Modifiers> {
+        match platform {
+            Platform::Macos => self.move_drag_modifier.keys(),
+            Platform::Windows | Platform::Linux => self.desktop_move_drag_modifier.keys(),
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn watches(&self, platform: Platform, held: Modifiers) -> bool {
+        self.move_key(platform)
+            .is_some_and(|wanted| contains(held, wanted))
+    }
+
+    pub(crate) fn gesture(
+        &self,
+        platform: Platform,
+        button: Button,
+        held: Modifiers,
+    ) -> Option<Gesture> {
+        let wanted = self.move_key(platform)?;
+        if !contains(held, wanted) {
+            return None;
+        }
+        let extra = without(held, wanted);
+        match button {
+            Button::Secondary => Some(Gesture::Resize),
+            Button::Primary if extra.shift => Some(Gesture::Resize),
+            Button::Primary => Some(Gesture::Move),
+        }
+    }
+}
+
+impl super::TilingConfig {
+    pub(crate) fn modifier_drag_keys(&self, platform: Platform, held: Modifiers) -> Modifiers {
+        let Some(wanted) = self
+            .pointer
+            .move_key(platform)
+            .filter(|wanted| contains(held, *wanted))
+        else {
+            return held;
+        };
+        match self.zone_key(platform) {
+            Some(zone) if contains(wanted, zone) => zone,
+            _ => without(held, wanted),
+        }
+    }
+}
+
+/// An event from a pointer source; motions may be skipped for a later one.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) trait Coalesced {
+    fn motion(&self) -> bool;
+}
+
+/// A pointer source's events, read by the thread that moves the window.
+/// A drag moves the window far more often than the window can follow, so
+/// only the latest of several waiting motions is kept. X11 reads its own
+/// event queue instead.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) struct Events<E> {
+    receiver: mpsc::Receiver<E>,
+    pending: Option<E>,
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+impl<E: Coalesced> Events<E> {
+    pub(crate) fn new(receiver: mpsc::Receiver<E>) -> Self {
+        Self {
+            receiver,
+            pending: None,
+        }
+    }
+
+    pub(crate) fn next(&mut self) -> Option<E> {
+        let mut event = match self.pending.take() {
+            Some(event) => event,
+            None => self.receiver.recv().ok()?,
+        };
+        while event.motion() {
+            let Ok(later) = self.receiver.try_recv() else {
+                break;
+            };
+            if later.motion() {
+                event = later;
+            } else {
+                self.pending = Some(later);
+                break;
+            }
+        }
+        Some(event)
+    }
+}
+
+/// A button grab for the move key, on a desktop that hands drags to the
+/// client that grabs them first.
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+pub(crate) trait Grab {
+    /// Whether the desktop gave Nimble the move key's drags. The move key
+    /// with the zone key held too is taken where the desktop allows it.
+    fn take(&self, keys: Modifiers, zone: Option<Modifiers>) -> bool;
+    fn release(&self);
+}
+
+/// The move key, and the zone key held with it, that Nimble holds a grab
+/// for, or tried to.
+#[derive(Default)]
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+pub(crate) struct Grabbed(Option<(Modifiers, Option<Modifiers>)>);
+
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+impl Grabbed {
+    /// Follows a changed move key. Returns whether the desktop refused the
+    /// new one, which is then left to it, or `None` when nothing changed.
+    pub(crate) fn follow(
+        &mut self,
+        grab: &impl Grab,
+        wanted: Option<Modifiers>,
+        zone: Option<Modifiers>,
+    ) -> Option<bool> {
+        let wanted = wanted.map(|keys| (keys, zone));
+        if wanted == self.0 {
+            return None;
+        }
+        if self.0.is_some() {
+            grab.release();
+        }
+        self.0 = wanted;
+        let refused = wanted.is_some_and(|(keys, zone)| !grab.take(keys, zone));
+        if refused {
+            grab.release();
+        }
+        Some(refused)
+    }
+}
+
+pub(crate) trait Surface {
+    fn frame(&self, window: &WindowHandle) -> Option<Rect>;
+    fn set_frame(&self, window: &WindowHandle, frame: Rect);
+    fn settled(&self);
+}
+
+struct Held {
+    window: WindowHandle,
+    gesture: Gesture,
+    corner: Corner,
+    start: Rect,
+    grabbed: (i32, i32),
+    moved: bool,
+    cancelled: bool,
+}
+
+impl Held {
+    fn frame(&self, pointer: (i32, i32)) -> Rect {
+        let by = (pointer.0 - self.grabbed.0, pointer.1 - self.grabbed.1);
+        match self.gesture {
+            Gesture::Move => Rect {
+                x: self.start.x + by.0,
+                y: self.start.y + by.1,
+                ..self.start
+            },
+            Gesture::Resize => self.corner.resize(self.start, by),
+        }
+    }
+
+    fn reading(&self, down: bool) -> Reading {
+        Reading {
+            down,
+            moved: self.moved,
+            window: Some(self.window.clone()),
+            cancelled: self.cancelled,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ModifierDrag {
+    held: Option<Held>,
+    session: Session,
+}
+
+impl ModifierDrag {
+    pub(crate) fn active(&self) -> bool {
+        self.held.is_some()
+    }
+
+    pub(crate) fn press(
+        &mut self,
+        surface: &impl Surface,
+        gesture: Gesture,
+        window: WindowHandle,
+        pointer: (i32, i32),
+    ) -> bool {
+        let Some(start) = surface.frame(&window) else {
+            return false;
+        };
+        self.held = Some(Held {
+            corner: Corner::nearest(start, pointer),
+            window,
+            gesture,
+            start,
+            grabbed: pointer,
+            moved: false,
+            cancelled: false,
+        });
+        true
+    }
+
+    pub(crate) fn motion(
+        &mut self,
+        host: &impl Host,
+        surface: &impl Surface,
+        pointer: (i32, i32),
+        held: impl Fn() -> Modifiers,
+    ) {
+        let Some(state) = &mut self.held else {
             return;
         };
-        if self.focus.as_ref() == Some(&focus)
-            && let Some(previous) = self.unfollowed.take()
-        {
-            self.focus = previous;
+        if !state.cancelled {
+            let frame = state.frame(pointer);
+            state.moved |= frame != state.start;
+            if state.moved {
+                surface.set_frame(&state.window, frame);
+            }
         }
-        self.nimble_focused = Some((focus, now + POINTER_CAUSED));
-    }
-
-    fn focused_by_nimble(&mut self, focus: &Focus, now: Instant) -> bool {
-        self.nimble_focused
-            .take()
-            .is_some_and(|(stamped, until)| stamped == *focus && now < until)
-    }
-
-    pub fn caused_by_pointer(&self, now: Instant) -> bool {
-        self.pointer_caused_until.is_some_and(|until| now < until)
-    }
-
-    fn frame_of(seen: &Seen<'_>, focus: &Focus) -> Option<Rect> {
-        match focus {
-            Focus::Window(id) => seen
-                .windows
-                .iter()
-                .find(|window| window.id == *id)
-                .map(|window| window.frame),
-            Focus::Display(id) => seen
-                .screens
-                .iter()
-                .find(|screen| screen.id == *id)
-                .map(|screen| screen.work_area),
+        if state.gesture == Gesture::Move {
+            self.session.step(host, &state.reading(true), held);
         }
     }
 
-    fn displays_returned(&mut self, screens: &[Screen]) -> bool {
-        let shown: BTreeSet<String> = screens.iter().map(|screen| screen.id.clone()).collect();
-        if shown == self.shown {
+    pub(crate) fn escape(
+        &mut self,
+        host: &impl Host,
+        surface: &impl Surface,
+        held: impl Fn() -> Modifiers,
+    ) {
+        let Some(state) = &mut self.held else {
+            return;
+        };
+        if state.cancelled {
+            return;
+        }
+        state.cancelled = true;
+        if state.moved {
+            surface.set_frame(&state.window, state.start);
+        }
+        if state.gesture == Gesture::Move {
+            self.session.step(host, &state.reading(true), held);
+        }
+    }
+
+    pub(crate) fn release(
+        &mut self,
+        host: &impl Host,
+        surface: &impl Surface,
+        held: impl Fn() -> Modifiers,
+    ) -> bool {
+        let Some(state) = self.held.take() else {
+            return false;
+        };
+        if state.gesture == Gesture::Move {
+            self.session.step(host, &state.reading(false), held);
+        }
+        if state.moved {
+            surface.settled();
+        }
+        true
+    }
+
+    pub(crate) fn cancel(&mut self, host: &impl Host, surface: &impl Surface) {
+        if let Some(state) = self.held.take() {
+            if state.moved && !state.cancelled {
+                surface.set_frame(&state.window, state.start);
+            }
+            self.session.cancel(host);
+        }
+    }
+}
+
+/// Where wheel and button bindings come from and go to.
+pub(crate) trait Runner {
+    fn gestures(&self) -> Lookup;
+    /// Runs a binding; whether Nimble knows its command.
+    fn run(&self, run: &Run) -> bool;
+    /// Runs a swipe's binding. A `bar-panel` command comes with the one
+    /// way it may go, so it only opens or only closes its panel.
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
+    fn swipe(&self, run: &Run, panel: Option<PanelWay>) -> bool {
+        let _ = panel;
+        self.run(run)
+    }
+}
+
+/// The running app's bindings.
+#[cfg_attr(
+    not(any(target_os = "macos", windows, target_os = "linux")),
+    allow(dead_code)
+)]
+pub(crate) struct Live(pub Platform);
+
+impl Runner for Live {
+    fn gestures(&self) -> Lookup {
+        crate::manager::tiling_gestures(self.0)
+    }
+    fn run(&self, run: &Run) -> bool {
+        crate::manager::run_gesture(run, None)
+    }
+    fn swipe(&self, run: &Run, panel: Option<PanelWay>) -> bool {
+        crate::manager::run_gesture(run, panel)
+    }
+}
+
+/// Swipes for one touch source, read only while `[tiling.pointer] swipes`
+/// is on. A frame asks for the bindings only when a swipe takes a step.
+#[cfg_attr(
+    not(any(test, target_os = "macos", target_os = "linux")),
+    allow(dead_code)
+)]
+#[derive(Default)]
+pub(crate) struct Swipes {
+    steps: SwipeSteps,
+    /// The last bindings read, kept while the manager is busy.
+    last: Option<Gestures>,
+    /// Whether this swipe already ran a `bar-panel` command, which toggles
+    /// its panel, so a long swipe doesn't open and close it again.
+    ran_panel: bool,
+}
+
+impl Swipes {
+    /// One touch frame: how many fingers touch, where their middle is in
+    /// steps with y growing downward, and whether a button is down.
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
+    pub(crate) fn frame(
+        &mut self,
+        runner: &impl Runner,
+        fingers: usize,
+        at: (f64, f64),
+        button: bool,
+    ) {
+        let stepped = self.steps.frame(fingers, at, button);
+        if !self.steps.touching() {
+            self.ran_panel = false;
+        }
+        let Some((trigger, count)) = stepped else {
+            return;
+        };
+        let Some(gestures) = refresh(&mut self.last, runner) else {
+            return;
+        };
+        let Some(run) = gestures.swipe(trigger) else {
+            return;
+        };
+        if run.toggles_panel() {
+            if !std::mem::replace(&mut self.ran_panel, true) {
+                runner.swipe(run, Some(trigger.panel_way()));
+            }
+            return;
+        }
+        for _ in 0..count {
+            runner.swipe(run, None);
+        }
+    }
+
+    /// Cancels the swipe under way, as a button went down.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn cancel(&mut self) {
+        self.steps.cancel();
+    }
+}
+
+/// Why Windows shows no swipes yet: its Raw Input touchpad reader is still
+/// to come.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) const NO_WINDOWS_SWIPES: &str = "Nimble can't read swipes on Windows yet.";
+
+/// Where a touch source reads whether swipes are on and reports what stops
+/// it, shown on **Mouse and trackpad**.
+static SWIPES_UNAVAILABLE: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+/// Why this system can't read swipes, once its touch source has tried.
+pub(crate) fn swipes_unavailable() -> Option<&'static str> {
+    *SWIPES_UNAVAILABLE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg_attr(
+    not(any(target_os = "macos", windows, target_os = "linux")),
+    allow(dead_code)
+)]
+pub(crate) fn set_swipes_unavailable(reason: Option<&'static str>) {
+    *SWIPES_UNAVAILABLE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = reason;
+}
+
+/// Whether swipes are on, while Nimble arranges windows.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn swipes_on() -> bool {
+    crate::manager::tiling_config().is_some_and(|config| config.pointer.swipes)
+}
+
+/// Wheel and button bindings for one pointer source. It looks at an event
+/// only while a modifier is held, and swallows only the ones bound to a
+/// command, with the release of a swallowed press.
+#[derive(Default)]
+pub(crate) struct Bindings {
+    vertical: WheelSteps,
+    horizontal: WheelSteps,
+    pressed: Vec<Trigger>,
+    /// The last bindings read. While the manager is busy running the last
+    /// step's command, the next notch still runs with these.
+    last: Option<Gestures>,
+}
+
+fn refresh<'a>(last: &'a mut Option<Gestures>, runner: &impl Runner) -> Option<&'a Gestures> {
+    match runner.gestures() {
+        Lookup::Bound(gestures) => *last = Some(gestures),
+        Lookup::Off => *last = None,
+        Lookup::Busy => {}
+    }
+    last.as_ref()
+}
+
+impl Bindings {
+    /// A wheel event in the momentum that follows a trackpad swipe once
+    /// the fingers lift. It takes no step, but a bound one is swallowed so
+    /// the app under the pointer doesn't scroll on instead.
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    pub(crate) fn momentum(
+        &mut self,
+        runner: &impl Runner,
+        held: Modifiers,
+        vertical: bool,
+        by: f64,
+    ) -> bool {
+        if held == Modifiers::default() || by == 0.0 {
             return false;
         }
-        let first = self.shown.is_empty();
-        let returned = !first && self.sets.contains(&shown);
-        if !shown.is_empty() && !self.sets.contains(&shown) {
-            if self.sets.len() == REMEMBERED_SETS {
-                self.sets.remove(0);
-            }
-            self.sets.push(shown.clone());
-        }
-        self.shown = shown;
-        returned
+        refresh(&mut self.last, runner).is_some_and(|gestures| {
+            gestures
+                .command(held, wheel_trigger(vertical, by > 0.0))
+                .is_some()
+        })
     }
 
-    fn remember_spot(&mut self, seen: &Seen<'_>, left: Option<&Focus>, at: Option<(i32, i32)>) {
-        let (Some(Focus::Window(id)), Some((x, y))) = (left, at) else {
-            return;
+    /// A wheel event: `by` is in notches, positive down or right. Returns
+    /// whether to swallow it. Smooth scrolling under the step distance is
+    /// swallowed too, so the app under the pointer doesn't scroll by half.
+    pub(crate) fn wheel(
+        &mut self,
+        runner: &impl Runner,
+        held: Modifiers,
+        vertical: bool,
+        by: f64,
+        smooth: bool,
+        now: Instant,
+    ) -> bool {
+        if held == Modifiers::default() || by == 0.0 {
+            return false;
+        }
+        let Some(gestures) = refresh(&mut self.last, runner) else {
+            return false;
         };
-        if let Some(frame) = Self::frame_of(seen, &Focus::Window(*id))
-            && frame.contains(x, y)
-        {
-            self.spots.insert(*id, (x - frame.x, y - frame.y));
-        }
-    }
-
-    fn spot(&self, focus: &Focus, frame: Rect) -> (i32, i32) {
-        match focus {
-            Focus::Window(id) => self.spots.get(id).map_or_else(
-                || frame.centre(),
-                |(x, y)| clamp_into(frame, (frame.x + x, frame.y + y)),
-            ),
-            Focus::Display(_) => frame.centre(),
-        }
-    }
-
-    pub fn step(
-        &mut self,
-        mode: FollowsFocus,
-        seen: &Seen<'_>,
-        live: impl FnOnce(WindowId) -> Option<Rect>,
-        pointer: impl FnOnce() -> Option<(i32, i32)>,
-        button_down: impl FnOnce() -> bool,
-        now: Instant,
-    ) -> Option<(i32, i32)> {
-        let returned = self.displays_returned(seen.screens);
-        if seen.focus == self.focus && !returned {
-            return None;
-        }
-        let focus = seen.focus.clone()?;
-        if mode == FollowsFocus::Off {
-            self.focus = Some(focus);
-            return None;
-        }
-        let at = pointer();
-        if self.focus.as_ref() != Some(&focus) {
-            let left = self.focus.clone();
-            self.remember_spot(seen, left.as_ref(), at);
-            self.spots
-                .retain(|id, _| seen.windows.iter().any(|window| window.id == *id));
-        }
-        let frame = match focus {
-            Focus::Window(id) => live(id),
-            Focus::Display(_) => None,
-        }
-        .or_else(|| Self::frame_of(seen, &focus))?;
-        let previous = self.focus.replace(focus.clone());
-        self.unfollowed = None;
-        let by_nimble = self.focused_by_nimble(&focus, now);
-        if previous.is_none() || self.caused_by_pointer(now) || button_down() {
-            return None;
-        }
-        match at {
-            Some((x, y)) if frame.contains(x, y) => return None,
-            None if !by_nimble => {
-                self.unfollowed = Some(previous);
-                return None;
-            }
-            _ => {}
-        }
-        if mode == FollowsFocus::Display && !returned {
-            let target = super::display_of(seen.screens, frame).map(|screen| &screen.id);
-            let from = match at {
-                Some(at) => display_at(seen.screens, at).map(|screen| &screen.id),
-                None => previous
-                    .as_ref()
-                    .and_then(|focus| Self::frame_of(seen, focus))
-                    .and_then(|frame| super::display_of(seen.screens, frame))
-                    .map(|screen| &screen.id),
-            };
-            if target.is_some() && target == from {
-                return None;
-            }
-        }
-        Some(self.spot(&focus, frame))
-    }
-}
-
-/// The tiling table with `[tiling.pointer] focusFollows` set, keeping
-/// everything else.
-pub fn with_focus_follows(tiling: Option<serde_json::Value>, on: bool) -> serde_json::Value {
-    let mut tiling = match tiling {
-        Some(serde_json::Value::Object(fields)) => fields,
-        _ => serde_json::Map::new(),
-    };
-    let pointer = tiling
-        .entry("pointer")
-        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-    if !pointer.is_object() {
-        *pointer = serde_json::Value::Object(serde_json::Map::new());
-    }
-    if let Some(pointer) = pointer.as_object_mut() {
-        pointer.insert("focusFollows".into(), serde_json::Value::Bool(on));
-    }
-    serde_json::Value::Object(tiling)
-}
-
-/// What keeps focus where it is while the pointer moves.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Holds {
-    pub button: bool,
-    pub key: bool,
-    pub surface: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Target {
-    id: WindowId,
-    frame: Rect,
-    takes_focus: bool,
-}
-
-/// Focus that follows the pointer. The window list is read only when the
-/// windows change, so each pointer motion is one walk over cached frames.
-#[derive(Debug, Default)]
-pub struct Hover {
-    targets: Vec<Target>,
-    last: Option<(i32, i32)>,
-    over: Option<WindowId>,
-    pending: Option<(WindowId, Instant)>,
-    key_until: Option<Instant>,
-}
-
-/// A window takes focus from the pointer only when it sits wholly on one
-/// display and no other window overlaps it, so Accordion's back windows,
-/// Scrolling's side windows and anything under a floating window are left
-/// to a click.
-fn takes_focus(window: &Observed, screens: &[Screen], windows: &[&Observed]) -> bool {
-    let frame = window.frame;
-    frame.width > 0
-        && frame.height > 0
-        && screens
-            .iter()
-            .any(|screen| whole_display(screen).shared(frame) == frame)
-        && !windows
-            .iter()
-            .any(|other| other.id != window.id && other.frame.overlap(frame) > 0)
-}
-
-impl Hover {
-    /// Takes the windows as they are now. A window that moved or switched
-    /// under a still pointer becomes the one it is over without taking focus.
-    pub fn refresh(&mut self, screens: &[Screen], windows: &[Observed]) {
-        self.refresh_shown(screens, windows, |_| true);
-    }
-
-    /// Like `refresh`, taking only the windows `shown` keeps: a window on a
-    /// hidden Workspace neither takes focus nor covers another.
-    pub fn refresh_shown(
-        &mut self,
-        screens: &[Screen],
-        windows: &[Observed],
-        shown: impl Fn(&Observed) -> bool,
-    ) {
-        let shown: Vec<&Observed> = windows.iter().filter(|window| shown(window)).collect();
-        self.targets = shown
-            .iter()
-            .map(|window| Target {
-                id: window.id,
-                frame: window.frame,
-                takes_focus: takes_focus(window, screens, &shown),
-            })
-            .collect();
-        self.settle(self.last);
-    }
-
-    /// The pointer is at `at` without the user moving it, such as after
-    /// Nimble moved it.
-    pub fn settle(&mut self, at: Option<(i32, i32)>) {
-        self.last = at;
-        self.over = at.and_then(|at| self.under(at)).map(|target| target.id);
-        if self.pending.is_some_and(|(id, _)| self.over != Some(id)) {
-            self.pending = None;
-        }
-    }
-
-    fn under(&self, (x, y): (i32, i32)) -> Option<Target> {
-        self.targets
-            .iter()
-            .find(|target| target.frame.contains(x, y))
-            .copied()
-    }
-
-    pub fn key_pressed(&mut self, now: Instant) {
-        self.key_until = Some(now + KEY_HOLD);
-    }
-
-    /// One look at the keyboard on a pointer check. A key seen down holds
-    /// focus for half a second after the last check that saw it.
-    pub fn keys_seen(&mut self, down: bool, now: Instant) {
-        if down {
-            self.key_pressed(now);
-        }
-    }
-
-    /// Real pointer motion to `at`. Injected events don't count.
-    pub fn moved(
-        &mut self,
-        at: (i32, i32),
-        injected: bool,
-        focused: Option<WindowId>,
-        now: Instant,
-    ) {
-        if injected || self.last == Some(at) {
-            return;
-        }
-        self.last = Some(at);
-        let under = self.under(at);
-        let id = under.map(|target| target.id);
-        if id == self.over {
-            return;
-        }
-        self.over = id;
-        self.pending = match under {
-            Some(target) if target.takes_focus && Some(target.id) != focused => {
-                Some((target.id, now))
-            }
-            _ => None,
+        let steps = if vertical {
+            &mut self.vertical
+        } else {
+            &mut self.horizontal
         };
+        let Some((run, count)) = wheel_event(gestures, steps, held, (vertical, by), smooth, now)
+        else {
+            return false;
+        };
+        let mut swallowed = true;
+        for _ in 0..count {
+            swallowed &= runner.run(run);
+        }
+        swallowed
     }
 
-    pub fn at(&self) -> Option<(i32, i32)> {
-        self.last
-    }
-
-    pub fn waiting(&self) -> bool {
-        self.pending.is_some()
-    }
-
-    /// The window to focus once the pointer has stayed in it for `wait`.
-    /// Anything holding focus drops the crossing.
-    pub fn due(
+    /// A button press or release. Returns whether to swallow it.
+    pub(crate) fn button(
         &mut self,
-        wait: Duration,
-        holds: Holds,
-        focused: Option<WindowId>,
-        now: Instant,
-    ) -> Option<WindowId> {
-        let (id, since) = self.pending?;
-        let typing = self.key_until.is_some_and(|until| now < until);
-        if Some(id) == focused || holds.button || holds.key || holds.surface || typing {
-            self.pending = None;
-            return None;
+        runner: &impl Runner,
+        held: Modifiers,
+        trigger: Trigger,
+        pressed: bool,
+    ) -> bool {
+        if !pressed {
+            let before = self.pressed.len();
+            self.pressed.retain(|down| *down != trigger);
+            return self.pressed.len() != before;
         }
-        if now.duration_since(since) < wait {
-            return None;
+        if held == Modifiers::default() {
+            return false;
         }
-        self.pending = None;
-        Some(id)
+        let Some(gestures) = refresh(&mut self.last, runner) else {
+            return false;
+        };
+        let ran = gestures
+            .command(held, trigger)
+            .is_some_and(|run| runner.run(run));
+        if ran {
+            self.pressed.push(trigger);
+        }
+        ran
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tiling::tests::{rect, screen, window};
+    use std::cell::{Cell, RefCell};
 
+    const TILE: Rect = Rect {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600,
+    };
+    const NONE: Modifiers = keys(false, false, false, false);
+    const CONTROL_OPTION: Modifiers = keys(false, true, true, false);
+    const CONTROL_OPTION_COMMAND: Modifiers = keys(false, true, true, true);
+    const COMMAND: Modifiers = keys(false, false, false, true);
+
+    #[derive(Debug, PartialEq)]
+    enum Call {
+        Preview(Option<Modifiers>),
+        Drop(Modifiers, bool),
+        Frame(Rect),
+        Settled,
+    }
+
+    #[derive(Default)]
     struct Desk {
-        follow: Follow,
-        screens: Vec<Screen>,
-        windows: Vec<Observed>,
-        pointer: Option<(i32, i32)>,
-        button: bool,
-        now: Instant,
+        frame: Cell<Option<Rect>>,
+        calls: RefCell<Vec<Call>>,
     }
 
     impl Desk {
-        fn new(screens: Vec<Screen>, windows: Vec<Observed>) -> Self {
-            Self {
-                follow: Follow::default(),
-                screens,
-                windows,
-                pointer: Some((5, 5)),
-                button: false,
-                now: Instant::now(),
-            }
+        fn tiled() -> Self {
+            let desk = Self::default();
+            desk.frame.set(Some(TILE));
+            desk
         }
-
-        fn focus(&mut self, mode: FollowsFocus, focus: Option<Focus>) -> Option<(i32, i32)> {
-            let seen = Seen {
-                focus,
-                screens: &self.screens,
-                windows: &self.windows,
-            };
-            let pointer = self.pointer;
-            let button = self.button;
-            let moved = self
-                .follow
-                .step(mode, &seen, |_| None, || pointer, || button, self.now);
-            if moved.is_some() {
-                self.pointer = moved;
-            }
-            moved
+        fn calls(&self) -> Vec<Call> {
+            self.calls.take()
+        }
+        fn frames(&self) -> Vec<Rect> {
+            self.calls()
+                .into_iter()
+                .filter_map(|call| match call {
+                    Call::Frame(frame) => Some(frame),
+                    _ => None,
+                })
+                .collect()
         }
     }
 
-    fn two_displays() -> Desk {
-        Desk::new(
-            vec![
-                screen("A", "Left", rect(0, 0, 1000, 800), true),
-                screen("B", "Right", rect(1000, 0, 1000, 800), false),
-            ],
-            vec![
-                window(1, "Editor", rect(0, 0, 500, 800)),
-                window(2, "Browser", rect(500, 0, 500, 800)),
-                window(3, "Mail", rect(1000, 0, 1000, 800)),
-            ],
-        )
+    impl Host for Desk {
+        fn track(&self, _: Option<&WindowHandle>) -> bool {
+            false
+        }
+        fn zone_key_held(&self, modifiers: Modifiers) -> Option<bool> {
+            Some(TilingConfigFixture::config().zone_key_held(Platform::Macos, modifiers))
+        }
+        fn preview(&self, modifiers: Option<Modifiers>) {
+            self.calls.borrow_mut().push(Call::Preview(modifiers));
+        }
+        fn drop(&self, modifiers: Modifiers, previewed_zones: bool) {
+            self.calls
+                .borrow_mut()
+                .push(Call::Drop(modifiers, previewed_zones));
+        }
+    }
+
+    impl Surface for Desk {
+        fn frame(&self, _: &WindowHandle) -> Option<Rect> {
+            self.frame.get()
+        }
+        fn set_frame(&self, _: &WindowHandle, frame: Rect) {
+            self.frame.set(Some(frame));
+            self.calls.borrow_mut().push(Call::Frame(frame));
+        }
+        fn settled(&self) {
+            self.calls.borrow_mut().push(Call::Settled);
+        }
+    }
+
+    struct TilingConfigFixture;
+
+    impl TilingConfigFixture {
+        fn config() -> super::super::TilingConfig {
+            super::super::TilingConfig::default()
+        }
+    }
+
+    fn keys_for(held: Modifiers) -> impl Fn() -> Modifiers {
+        move || TilingConfigFixture::config().modifier_drag_keys(Platform::Macos, held)
+    }
+
+    fn start(desk: &Desk, button: Button, held: Modifiers, at: (i32, i32)) -> ModifierDrag {
+        let gesture = TilingConfigFixture::config()
+            .pointer
+            .gesture(Platform::Macos, button, held)
+            .expect("the move key starts a drag");
+        let mut drag = ModifierDrag::default();
+        assert!(drag.press(desk, gesture, WindowHandle::new(1_u32), at));
+        drag
     }
 
     #[test]
-    fn the_pointer_table_reads_each_choice_and_refuses_others() {
-        let read = |value: serde_json::Value| {
-            crate::tiling::TilingConfig::from_namespace(Some(&value))
-                .map(|config| config.pointer.follows_focus)
-        };
-        assert_eq!(read(serde_json::json!({})), Ok(FollowsFocus::Off));
+    fn a_move_key_drag_carries_a_tiled_window_and_drops_it_like_a_title_bar_drag() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (400, 300), keys_for(CONTROL_OPTION));
+        assert_eq!(desk.calls(), []);
+        drag.motion(&desk, &desk, (900, 350), keys_for(CONTROL_OPTION));
         assert_eq!(
-            read(serde_json::json!({"pointer": {"followsFocus": "display"}})),
-            Ok(FollowsFocus::Display)
+            desk.calls(),
+            [
+                Call::Frame(Rect {
+                    x: 500,
+                    y: 50,
+                    ..TILE
+                }),
+                Call::Preview(Some(NONE)),
+            ]
         );
+        assert!(drag.release(&desk, &desk, keys_for(NONE)));
         assert_eq!(
-            read(serde_json::json!({"pointer": {"followsFocus": "window"}})),
-            Ok(FollowsFocus::Window)
+            desk.calls(),
+            [Call::Drop(NONE, false), Call::Preview(None), Call::Settled]
         );
-        assert!(read(serde_json::json!({"pointer": {"followsFocus": "always"}})).is_err());
-        assert!(read(serde_json::json!({"pointer": {"follows": "window"}})).is_err());
+        assert!(!drag.active());
     }
 
     #[test]
-    fn off_never_moves_the_pointer() {
-        let mut desk = two_displays();
-        assert_eq!(desk.focus(FollowsFocus::Off, Some(Focus::Window(1))), None);
-        assert_eq!(desk.focus(FollowsFocus::Off, Some(Focus::Window(3))), None);
-        assert_eq!(desk.pointer, Some((5, 5)));
-    }
-
-    #[test]
-    fn always_brings_the_pointer_to_the_centre_of_each_window_that_takes_focus() {
-        let mut desk = two_displays();
+    fn holding_the_zone_key_with_the_move_key_drops_in_zones() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION_COMMAND, (10, 10));
+        drag.motion(&desk, &desk, (300, 200), keys_for(CONTROL_OPTION_COMMAND));
+        drag.release(&desk, &desk, keys_for(NONE));
         assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
-            None
-        );
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(2))),
-            Some((750, 400))
-        );
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
-            Some((1500, 400))
-        );
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
-            None
-        );
-    }
-
-    #[test]
-    fn the_pointer_stays_put_when_it_is_already_inside_the_focused_window() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
-        desk.pointer = Some((620, 30));
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(2))),
-            None
-        );
-        assert_eq!(desk.pointer, Some((620, 30)));
-    }
-
-    #[test]
-    fn to_another_display_moves_only_when_focus_crosses_displays() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Display, Some(Focus::Window(1)));
-        desk.pointer = Some((900, 700));
-        assert_eq!(
-            desk.focus(FollowsFocus::Display, Some(Focus::Window(2))),
-            None
-        );
-        assert_eq!(
-            desk.focus(FollowsFocus::Display, Some(Focus::Window(3))),
-            Some((1500, 400))
-        );
-        assert_eq!(
-            desk.focus(FollowsFocus::Display, Some(Focus::Window(1))),
-            Some((250, 400))
-        );
-    }
-
-    #[test]
-    fn to_another_display_goes_to_its_centre_when_no_window_there_has_focus() {
-        let mut desk = two_displays();
-        desk.windows.retain(|window| window.id != 3);
-        desk.focus(FollowsFocus::Display, Some(Focus::Window(1)));
-        assert_eq!(
-            desk.focus(FollowsFocus::Display, Some(Focus::Display("B".into()))),
-            Some((1500, 400))
+            desk.calls()[1..],
+            [
+                Call::Preview(Some(COMMAND)),
+                Call::Drop(COMMAND, true),
+                Call::Preview(None),
+                Call::Settled,
+            ]
         );
     }
 
     #[test]
-    fn without_a_readable_pointer_the_display_of_the_last_focus_decides() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Display, Some(Focus::Window(1)));
-        desk.pointer = None;
-        let seen = Seen {
-            focus: Some(Focus::Window(2)),
-            screens: &desk.screens,
-            windows: &desk.windows,
-        };
-        desk.follow.nimble_focused(Some(Focus::Window(2)), desk.now);
-        let step = |follow: &mut Follow, seen: &Seen<'_>| {
-            follow.step(
-                FollowsFocus::Display,
-                seen,
-                |_| None,
-                || None,
-                || false,
-                desk.now,
+    fn a_move_key_that_holds_the_zone_key_drops_in_zones() {
+        use super::super::zones::{DesktopDragModifier, DragModifier};
+        let alt = keys(false, false, true, false);
+        let shift = keys(true, false, false, false);
+        let mut config = TilingConfigFixture::config();
+        config.pointer.desktop_move_drag_modifier = DesktopMoveDragModifier::Alt;
+        config.desktop_zone_drag_modifier = DesktopDragModifier::Alt;
+        assert!(config.zone_key_held(
+            Platform::Windows,
+            config.modifier_drag_keys(Platform::Windows, alt)
+        ));
+        config.desktop_zone_drag_modifier = DesktopDragModifier::Control;
+        assert_eq!(config.modifier_drag_keys(Platform::Windows, alt), NONE);
+        config.pointer.desktop_move_drag_modifier = DesktopMoveDragModifier::AltShift;
+        config.desktop_zone_drag_modifier = DesktopDragModifier::Shift;
+        let held = config.modifier_drag_keys(Platform::Linux, keys(true, false, true, false));
+        assert_eq!(held, shift);
+        assert!(config.zone_key_held(Platform::Linux, held));
+        config.pointer.move_drag_modifier = MoveDragModifier::CommandOption;
+        let held = config.modifier_drag_keys(Platform::Macos, keys(false, false, true, true));
+        assert_eq!(held, COMMAND);
+        assert!(config.zone_key_held(Platform::Macos, held));
+        config.pointer.move_drag_modifier = MoveDragModifier::ControlOption;
+        config.zone_drag_modifier = DragModifier::Control;
+        assert!(config.zone_key_held(
+            Platform::Macos,
+            config.modifier_drag_keys(Platform::Macos, CONTROL_OPTION)
+        ));
+    }
+
+    #[test]
+    fn a_shift_drag_resizes_from_the_corner_nearest_the_pointer() {
+        let desk = Desk::tiled();
+        let shifted = keys(true, true, true, false);
+        let mut drag = start(&desk, Button::Primary, shifted, (100, 80));
+        drag.motion(&desk, &desk, (150, 20), keys_for(shifted));
+        assert!(drag.release(&desk, &desk, keys_for(NONE)));
+        assert_eq!(
+            desk.calls(),
+            [
+                Call::Frame(Rect {
+                    x: 50,
+                    y: -60,
+                    width: 750,
+                    height: 660,
+                }),
+                Call::Settled,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_right_drag_resizes_and_never_shrinks_below_a_usable_size() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Secondary, CONTROL_OPTION, (700, 500));
+        drag.motion(&desk, &desk, (750, 560), keys_for(CONTROL_OPTION));
+        drag.motion(&desk, &desk, (-2000, -2000), keys_for(CONTROL_OPTION));
+        drag.release(&desk, &desk, keys_for(NONE));
+        assert_eq!(
+            desk.frames(),
+            [
+                Rect {
+                    width: 850,
+                    height: 660,
+                    ..TILE
+                },
+                Rect {
+                    width: SMALLEST,
+                    height: SMALLEST,
+                    ..TILE
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn escape_puts_the_window_back_and_cancels_the_drop() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (600, 300), keys_for(CONTROL_OPTION));
+        desk.calls();
+        drag.escape(&desk, &desk, keys_for(CONTROL_OPTION));
+        drag.motion(&desk, &desk, (900, 300), keys_for(CONTROL_OPTION));
+        drag.release(&desk, &desk, keys_for(NONE));
+        assert_eq!(
+            desk.calls(),
+            [
+                Call::Frame(TILE),
+                Call::Preview(None),
+                Call::Drop(NONE, true),
+                Call::Preview(None),
+                Call::Settled,
+            ]
+        );
+        assert_eq!(desk.frame.get(), Some(TILE));
+    }
+
+    #[test]
+    fn escape_with_the_pointer_still_then_a_release_puts_the_window_back() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (900, 300), keys_for(CONTROL_OPTION));
+        desk.calls();
+        drag.escape(&desk, &desk, keys_for(CONTROL_OPTION));
+        drag.release(&desk, &desk, keys_for(CONTROL_OPTION));
+        assert_eq!(
+            desk.calls(),
+            [
+                Call::Frame(TILE),
+                Call::Preview(None),
+                Call::Drop(NONE, true),
+                Call::Preview(None),
+                Call::Settled,
+            ]
+        );
+        assert_eq!(desk.frame.get(), Some(TILE));
+    }
+
+    #[test]
+    fn a_lost_drag_puts_the_window_back_and_previews_nothing() {
+        let desk = Desk::tiled();
+        let mut drag = start(&desk, Button::Primary, CONTROL_OPTION, (400, 300));
+        drag.motion(&desk, &desk, (600, 300), keys_for(CONTROL_OPTION));
+        desk.calls();
+        drag.cancel(&desk, &desk);
+        assert_eq!(desk.calls(), [Call::Frame(TILE), Call::Preview(None)]);
+        assert!(!drag.release(&desk, &desk, keys_for(NONE)));
+    }
+
+    #[test]
+    fn a_window_without_a_frame_is_left_to_the_app() {
+        let desk = Desk::default();
+        let mut drag = ModifierDrag::default();
+        assert!(!drag.press(&desk, Gesture::Move, WindowHandle::new(1_u32), (0, 0)));
+        assert!(!drag.active());
+    }
+
+    #[test]
+    fn each_system_reads_its_own_move_key_and_starts_off_away_from_the_mac() {
+        let config = PointerConfig::default();
+        assert!(config.watches(Platform::Macos, CONTROL_OPTION));
+        assert!(!config.watches(Platform::Macos, keys(false, false, true, false)));
+        for platform in [Platform::Windows, Platform::Linux] {
+            assert_eq!(config.move_key(platform), None);
+            assert_eq!(
+                config.gesture(platform, Button::Primary, keys(false, false, true, false)),
+                None
+            );
+        }
+        let config: super::super::TilingConfig = serde_json::from_value(serde_json::json!({
+            "pointer": {"moveDragModifier": "off", "desktopMoveDragModifier": "alt-shift"}
+        }))
+        .unwrap();
+        assert_eq!(config.pointer.move_key(Platform::Macos), None);
+        let alt_shift = keys(true, false, true, false);
+        assert_eq!(
+            config
+                .pointer
+                .gesture(Platform::Linux, Button::Primary, alt_shift),
+            Some(Gesture::Move)
+        );
+        assert_eq!(
+            config
+                .pointer
+                .gesture(Platform::Windows, Button::Secondary, alt_shift),
+            Some(Gesture::Resize)
+        );
+        assert!(
+            serde_json::from_value::<PointerConfig>(
+                serde_json::json!({"moveDragModifier": "hyper"})
             )
-        };
-        assert_eq!(step(&mut desk.follow, &seen), None);
-        let seen = Seen {
-            focus: Some(Focus::Window(3)),
-            ..seen
-        };
-        desk.follow.nimble_focused(Some(Focus::Window(3)), desk.now);
-        assert_eq!(step(&mut desk.follow, &seen), Some((1500, 400)));
-    }
-
-    #[test]
-    fn the_pointer_returns_to_where_it_last_left_a_window() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
-        desk.pointer = Some((120, 640));
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(3)));
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
-            Some((120, 640))
-        );
-        desk.windows[0].frame = rect(0, 0, 100, 300);
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(3)));
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
-            Some((99, 299))
+            .is_err()
         );
     }
 
-    #[test]
-    fn a_closed_window_forgets_its_spot() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
-        desk.pointer = Some((120, 640));
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(3)));
-        let reopened = desk.windows.remove(0);
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(2)));
-        desk.windows.insert(0, reopened);
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
-            Some((250, 400))
-        );
+    #[derive(Debug, PartialEq)]
+    enum Seen {
+        Motion(i32),
+        Release,
     }
 
-    #[test]
-    fn a_bar_click_or_a_held_button_leaves_the_pointer_alone() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
-        desk.pointer = Some((1500, 2));
-        desk.follow.pointer_caused(desk.now);
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(2))),
-            None
-        );
-        desk.now += POINTER_CAUSED;
-        desk.button = true;
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
-            None
-        );
-        desk.button = false;
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(2))),
-            Some((750, 400))
-        );
-    }
-
-    #[test]
-    fn a_known_set_of_displays_returning_brings_the_pointer_to_the_focus() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Display, Some(Focus::Window(1)));
-        let right = desk.screens.pop().unwrap();
-        desk.pointer = Some((700, 300));
-        assert_eq!(
-            desk.focus(FollowsFocus::Display, Some(Focus::Window(1))),
-            None
-        );
-        desk.screens.push(right);
-        assert_eq!(
-            desk.focus(FollowsFocus::Display, Some(Focus::Window(1))),
-            Some((250, 400))
-        );
-    }
-
-    #[test]
-    fn a_new_set_of_displays_leaves_the_pointer_alone() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Display, Some(Focus::Window(1)));
-        desk.pointer = Some((2500, 300));
-        desk.screens
-            .push(screen("C", "Far", rect(2000, 0, 1000, 800), false));
-        assert_eq!(
-            desk.focus(FollowsFocus::Display, Some(Focus::Window(1))),
-            None
-        );
-    }
-
-    #[test]
-    fn a_window_not_seen_yet_is_followed_once_it_is() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(9))),
-            None
-        );
-        desk.windows
-            .push(window(9, "Notes", rect(1000, 400, 1000, 400)));
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(9))),
-            Some((1500, 600))
-        );
-    }
-
-    #[test]
-    fn without_a_readable_pointer_only_focus_nimble_moved_brings_the_pointer() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
-        desk.pointer = None;
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(2))),
-            None
-        );
-        desk.pointer = None;
-        desk.follow.nimble_focused(Some(Focus::Window(3)), desk.now);
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
-            Some((1500, 400))
-        );
-        desk.pointer = None;
-        desk.follow.nimble_focused(Some(Focus::Window(1)), desk.now);
-        desk.now += POINTER_CAUSED;
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
-            None
-        );
-    }
-
-    #[test]
-    fn without_a_readable_pointer_a_focus_change_soon_after_nimbles_stays_put() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
-        desk.pointer = None;
-        desk.follow.nimble_focused(Some(Focus::Window(2)), desk.now);
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(2))),
-            Some((750, 400))
-        );
-        desk.pointer = None;
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
-            None
-        );
-        desk.pointer = None;
-        desk.follow.nimble_focused(Some(Focus::Window(3)), desk.now);
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(1))),
-            None
-        );
-    }
-
-    #[test]
-    fn without_a_readable_pointer_nimbles_focus_seen_first_by_a_tick_is_still_followed() {
-        let mut desk = two_displays();
-        desk.focus(FollowsFocus::Window, Some(Focus::Window(1)));
-        desk.pointer = None;
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
-            None
-        );
-        desk.follow.nimble_focused(Some(Focus::Window(3)), desk.now);
-        desk.pointer = None;
-        assert_eq!(
-            desk.focus(FollowsFocus::Window, Some(Focus::Window(3))),
-            Some((1500, 400))
-        );
-    }
-
-    struct Pointing {
-        hover: Hover,
-        screens: Vec<Screen>,
-        windows: Vec<Observed>,
-        focused: Option<WindowId>,
-        now: Instant,
-        holds: Holds,
-    }
-
-    const WAIT: Duration = Duration::from_millis(150);
-
-    impl Pointing {
-        fn new(windows: Vec<Observed>) -> Self {
-            let mut pointing = Self {
-                hover: Hover::default(),
-                screens: vec![screen("A", "Left", rect(0, 0, 1000, 800), true)],
-                windows,
-                focused: Some(1),
-                now: Instant::now(),
-                holds: Holds::default(),
-            };
-            pointing.refresh();
-            pointing
-        }
-
-        fn tiles() -> Self {
-            Self::new(vec![
-                window(1, "Editor", rect(0, 0, 500, 800)),
-                window(2, "Browser", rect(500, 0, 500, 800)),
-            ])
-        }
-
-        fn refresh(&mut self) {
-            self.hover.refresh(&self.screens, &self.windows);
-        }
-
-        fn point(&mut self, at: (i32, i32)) {
-            self.hover.moved(at, false, self.focused, self.now);
-        }
-
-        fn wait(&mut self, by: Duration) -> Option<WindowId> {
-            self.now += by;
-            let focus = self.hover.due(WAIT, self.holds, self.focused, self.now);
-            if focus.is_some() {
-                self.focused = focus;
-            }
-            focus
+    impl Coalesced for Seen {
+        fn motion(&self) -> bool {
+            matches!(self, Self::Motion(_))
         }
     }
 
     #[test]
-    fn the_pointer_table_reads_focus_following_and_its_wait() {
-        let read = |value: serde_json::Value| {
-            crate::tiling::TilingConfig::from_namespace(Some(&value)).map(|config| config.pointer)
-        };
-        let start = read(serde_json::json!({})).unwrap();
-        assert!(!start.focus_follows);
-        assert_eq!(start.wait(), Duration::from_millis(150));
-        let set = read(serde_json::json!({"pointer": {"focusFollows": true, "delay": 0}})).unwrap();
-        assert!(set.focus_follows);
-        assert_eq!(set.wait(), Duration::ZERO);
-        let long = read(serde_json::json!({"pointer": {"delay": 5000}})).unwrap();
-        assert_eq!(long.wait(), Duration::from_millis(1000));
-        assert!(read(serde_json::json!({"pointer": {"delay": -1}})).is_err());
-    }
-
-    #[test]
-    fn the_toggle_command_saves_focus_following_and_keeps_the_rest() {
-        use crate::tiling::actions::Action;
-        assert_eq!(
-            Action::parse("toggle-pointer-focus"),
-            Some(Action::TogglePointerFocus(None))
-        );
-        assert_eq!(
-            Action::parse("toggle-pointer-focus on"),
-            Some(Action::TogglePointerFocus(Some(true)))
-        );
-        assert_eq!(
-            Action::parse("toggle-pointer-focus off"),
-            Some(Action::TogglePointerFocus(Some(false)))
-        );
-        assert_eq!(Action::parse("toggle-pointer-focus maybe"), None);
-        let saved = with_focus_follows(
-            Some(serde_json::json!({"layout": "tiles", "pointer": {"delay": 300}})),
-            true,
-        );
-        assert_eq!(
-            saved,
-            serde_json::json!({"layout": "tiles", "pointer": {"delay": 300, "focusFollows": true}})
-        );
-        assert_eq!(
-            with_focus_follows(None, false),
-            serde_json::json!({"pointer": {"focusFollows": false}})
-        );
-    }
-
-    #[test]
-    fn crossing_into_another_window_focuses_it_after_the_wait() {
-        let mut desk = Pointing::tiles();
-        desk.point((100, 100));
-        desk.point((600, 100));
-        assert_eq!(desk.wait(Duration::from_millis(100)), None);
-        assert_eq!(desk.wait(Duration::from_millis(50)), Some(2));
-        desk.point((700, 300));
-        assert_eq!(desk.wait(WAIT), None);
-    }
-
-    #[test]
-    fn leaving_before_the_wait_ends_keeps_focus() {
-        let mut desk = Pointing::tiles();
-        desk.point((100, 100));
-        desk.point((600, 100));
-        desk.wait(Duration::from_millis(100));
-        desk.point((100, 100));
-        assert_eq!(desk.wait(WAIT), None);
-        assert_eq!(desk.focused, Some(1));
-    }
-
-    #[test]
-    fn the_desktop_or_a_gap_keeps_focus() {
-        let mut desk = Pointing::new(vec![
-            window(1, "Editor", rect(0, 0, 480, 800)),
-            window(2, "Browser", rect(520, 0, 480, 800)),
-        ]);
-        desk.focused = Some(2);
-        desk.point((600, 100));
-        desk.point((500, 100));
-        assert_eq!(desk.wait(WAIT), None);
-        assert_eq!(desk.focused, Some(2));
-    }
-
-    #[test]
-    fn crossing_back_after_a_key_moved_focus_focuses_the_window_again() {
-        let mut desk = Pointing::tiles();
-        desk.point((100, 100));
-        desk.focused = Some(2);
-        desk.point((120, 140));
-        assert_eq!(desk.wait(WAIT), None);
-        desk.point((600, 140));
-        desk.point((100, 140));
-        assert_eq!(desk.wait(WAIT), Some(1));
-    }
-
-    #[test]
-    fn a_window_switching_under_a_still_pointer_keeps_focus() {
-        let mut desk = Pointing::tiles();
-        desk.point((100, 100));
-        desk.windows[0].frame = rect(500, 0, 500, 800);
-        desk.windows[1].frame = rect(0, 0, 500, 800);
-        desk.refresh();
-        assert_eq!(desk.wait(WAIT), None);
-        desk.point((110, 100));
-        assert_eq!(desk.wait(WAIT), None);
-        assert_eq!(desk.focused, Some(1));
-    }
-
-    #[test]
-    fn nimble_moving_the_pointer_and_injected_events_keep_focus() {
-        let mut desk = Pointing::tiles();
-        desk.point((100, 100));
-        desk.hover.settle(Some((750, 400)));
-        assert_eq!(desk.wait(WAIT), None);
-        desk.hover.moved((100, 100), true, desk.focused, desk.now);
-        desk.hover.moved((760, 400), true, desk.focused, desk.now);
-        assert_eq!(desk.wait(WAIT), None);
-        assert_eq!(desk.focused, Some(1));
-    }
-
-    #[test]
-    fn a_held_button_a_key_or_a_nimble_surface_keeps_focus() {
-        for hold in [
-            Holds {
-                button: true,
-                ..Holds::default()
-            },
-            Holds {
-                key: true,
-                ..Holds::default()
-            },
-            Holds {
-                surface: true,
-                ..Holds::default()
-            },
+    fn waiting_motions_are_skipped_for_the_latest_but_a_release_is_never_lost() {
+        let (sender, receiver) = mpsc::channel();
+        let mut events = Events::new(receiver);
+        for event in [
+            Seen::Motion(1),
+            Seen::Motion(2),
+            Seen::Release,
+            Seen::Motion(3),
         ] {
-            let mut desk = Pointing::tiles();
-            desk.point((100, 100));
-            desk.point((600, 100));
-            desk.holds = hold;
-            assert_eq!(desk.wait(WAIT), None, "{hold:?}");
-            desk.holds = Holds::default();
-            desk.point((610, 100));
-            assert_eq!(desk.wait(WAIT), None, "{hold:?}");
+            sender.send(event).unwrap();
+        }
+        assert_eq!(events.next(), Some(Seen::Motion(2)));
+        assert_eq!(events.next(), Some(Seen::Release));
+        assert_eq!(events.next(), Some(Seen::Motion(3)));
+        drop(sender);
+        assert_eq!(events.next(), None);
+    }
+
+    #[derive(Default)]
+    struct Desktop {
+        held_by_another: Option<Modifiers>,
+        calls: RefCell<Vec<&'static str>>,
+    }
+
+    impl Grab for Desktop {
+        fn take(&self, keys: Modifiers, _: Option<Modifiers>) -> bool {
+            self.calls.borrow_mut().push("take");
+            self.held_by_another != Some(keys)
+        }
+        fn release(&self) {
+            self.calls.borrow_mut().push("release");
         }
     }
 
     #[test]
-    fn focus_holds_for_half_a_second_after_a_key_press() {
-        let mut desk = Pointing::tiles();
-        desk.point((100, 100));
-        desk.hover.key_pressed(desk.now);
-        desk.point((600, 100));
-        assert_eq!(desk.wait(WAIT), None);
-        desk.now += KEY_HOLD;
-        desk.point((100, 100));
-        desk.point((600, 100));
-        assert_eq!(desk.wait(WAIT), Some(2));
+    fn a_refused_grab_leaves_the_drag_to_the_desktop_until_the_key_changes() {
+        let alt = keys(false, false, true, false);
+        let desktop = Desktop {
+            held_by_another: Some(alt),
+            ..Desktop::default()
+        };
+        let mut grabbed = Grabbed::default();
+        assert_eq!(grabbed.follow(&desktop, None, None), None);
+        assert_eq!(grabbed.follow(&desktop, Some(alt), None), Some(true));
+        assert_eq!(desktop.calls.take(), ["take", "release"]);
+        assert_eq!(grabbed.follow(&desktop, Some(alt), None), None);
+        assert!(desktop.calls.take().is_empty());
+        let super_key = keys(false, false, false, true);
+        assert_eq!(grabbed.follow(&desktop, Some(super_key), None), Some(false));
+        assert_eq!(desktop.calls.take(), ["release", "take"]);
+        let control = keys(false, true, false, false);
+        assert_eq!(
+            grabbed.follow(&desktop, Some(super_key), Some(control)),
+            Some(false)
+        );
+        assert_eq!(desktop.calls.take(), ["release", "take"]);
+        assert_eq!(grabbed.follow(&desktop, None, Some(control)), Some(false));
+        assert_eq!(desktop.calls.take(), ["release"]);
+    }
+
+    struct Bound {
+        gestures: Option<Gestures>,
+        busy: Cell<bool>,
+        ran: RefCell<Vec<Run>>,
+        ways: RefCell<Vec<Option<PanelWay>>>,
+    }
+
+    impl Bound {
+        fn new(entries: &[(&str, &str)]) -> Self {
+            let table = entries
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).into()))
+                .collect();
+            Self {
+                gestures: Some(Gestures::new(&table, Platform::Linux)),
+                busy: Cell::new(false),
+                ran: RefCell::default(),
+                ways: RefCell::default(),
+            }
+        }
+        fn ran(&self) -> Vec<Run> {
+            self.ran.take()
+        }
+    }
+
+    impl Runner for Bound {
+        fn gestures(&self) -> Lookup {
+            match &self.gestures {
+                _ if self.busy.get() => Lookup::Busy,
+                Some(gestures) => Lookup::Bound(gestures.clone()),
+                None => Lookup::Off,
+            }
+        }
+        fn run(&self, run: &Run) -> bool {
+            self.ran.borrow_mut().push(run.clone());
+            !matches!(run, Run::Command(text) if text == "unknown")
+        }
+        fn swipe(&self, run: &Run, panel: Option<PanelWay>) -> bool {
+            self.ways.borrow_mut().push(panel);
+            self.run(run)
+        }
+    }
+
+    const ALT: Modifiers = keys(false, false, true, false);
+
+    #[test]
+    fn a_bound_wheel_notch_runs_its_command_once_and_is_swallowed() {
+        let bound = Bound::new(&[("Alt+WheelDown", "next"), ("Alt+WheelUp", "previous")]);
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        assert!(bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        assert!(bindings.wheel(&bound, ALT, true, -1.0, false, now));
+        assert_eq!(
+            bound.ran(),
+            [Run::Command("next".into()), Run::Command("previous".into())]
+        );
     }
 
     #[test]
-    fn focus_holds_for_half_a_second_after_a_key_last_seen_down_in_any_app() {
-        let mut desk = Pointing::tiles();
-        desk.point((100, 100));
-        desk.hover.keys_seen(true, desk.now);
-        desk.now += Duration::from_millis(25);
-        desk.hover.keys_seen(false, desk.now);
-        desk.now += Duration::from_millis(200);
-        desk.hover.keys_seen(false, desk.now);
-        desk.point((600, 100));
-        assert_eq!(desk.wait(WAIT), None);
-        desk.hover.keys_seen(false, desk.now);
-        desk.now += KEY_HOLD;
-        desk.point((100, 100));
-        desk.point((600, 100));
-        assert_eq!(desk.wait(WAIT), Some(2));
+    fn smooth_scrolling_steps_per_distance_and_swallows_the_partial_movement() {
+        let bound = Bound::new(&[("Alt+WheelRight", "workspace-next")]);
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        assert!(bindings.wheel(&bound, ALT, false, 0.5, true, now));
+        assert!(bound.ran().is_empty());
+        assert!(bindings.wheel(&bound, ALT, false, 2.6, true, now));
+        assert_eq!(bound.ran().len(), 3);
     }
 
     #[test]
-    fn covered_and_partly_off_display_windows_wait_for_a_click() {
-        let mut desk = Pointing::new(vec![
-            window(1, "Editor", rect(0, 0, 500, 800)),
-            window(2, "Back", rect(500, 0, 500, 800)),
-            window(3, "Front", rect(530, 30, 440, 740)),
-            window(4, "Side", rect(-200, 0, 150, 800)),
+    fn an_unbound_scroll_or_click_passes_through_to_the_app() {
+        let bound = Bound::new(&[("Alt+WheelDown", "next"), ("Alt+MiddleClick", "unknown")]);
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        assert!(!bindings.wheel(&bound, NONE, true, 1.0, false, now));
+        assert!(!bindings.wheel(&bound, CONTROL_OPTION, true, 1.0, false, now));
+        assert!(!bindings.wheel(&bound, ALT, true, -1.0, false, now));
+        assert!(!bindings.button(&bound, ALT, Trigger::Button4, true));
+        assert!(!bindings.button(&bound, ALT, Trigger::MiddleClick, true));
+        assert!(!bindings.button(&bound, ALT, Trigger::MiddleClick, false));
+        let off = Bound {
+            gestures: None,
+            busy: Cell::new(false),
+            ran: RefCell::default(),
+            ways: RefCell::default(),
+        };
+        assert!(!bindings.wheel(&off, ALT, true, 1.0, false, now));
+        // A command Nimble doesn't know is never bound, so its click passes.
+        assert!(bound.ran().is_empty());
+    }
+
+    #[test]
+    fn a_bound_button_runs_on_the_press_and_swallows_its_release_even_with_the_key_let_go() {
+        let bound = Bound::new(&[("Alt+Button4", "workspace-previous")]);
+        let mut bindings = Bindings::default();
+        assert!(bindings.button(&bound, ALT, Trigger::Button4, true));
+        assert!(bindings.button(&bound, NONE, Trigger::Button4, false));
+        assert!(!bindings.button(&bound, NONE, Trigger::Button4, false));
+        assert_eq!(bound.ran(), [Run::Command("workspace-previous".into())]);
+    }
+
+    #[test]
+    fn a_busy_manager_keeps_the_last_bindings_until_tiling_turns_off() {
+        let mut bound = Bound::new(&[
+            ("Alt+WheelDown", "next"),
+            ("Alt+MiddleClick", "toggle-float"),
         ]);
-        desk.screens = vec![
-            screen("A", "Left", rect(0, 0, 1000, 800), true),
-            screen("B", "Right", rect(-1000, 0, 1000, 800), false),
-        ];
-        desk.windows[3].frame = rect(-100, 0, 300, 800);
-        desk.windows[0].frame = rect(200, 0, 300, 800);
-        desk.refresh();
-        desk.point((300, 100));
-        desk.point((510, 10));
-        assert_eq!(desk.wait(WAIT), None);
-        desk.point((600, 100));
-        assert_eq!(desk.wait(WAIT), None);
-        desk.point((300, 100));
-        desk.point((-50, 100));
-        assert_eq!(desk.wait(WAIT), None);
-        assert_eq!(desk.focused, Some(1));
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        bound.busy.set(true);
+        assert!(!bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        bound.busy.set(false);
+        assert!(bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        bound.busy.set(true);
+        assert!(bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        assert!(bindings.button(&bound, ALT, Trigger::MiddleClick, true));
+        assert_eq!(bound.ran().len(), 3);
+        bound.busy.set(false);
+        bound.gestures = None;
+        assert!(!bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        bound.busy.set(true);
+        assert!(!bindings.wheel(&bound, ALT, true, 1.0, false, now));
+        assert!(bound.ran().is_empty());
+    }
+
+    #[test]
+    fn momentum_after_the_fingers_lift_takes_no_step_but_stays_away_from_the_app() {
+        let bound = Bound::new(&[("Alt+WheelDown", "next")]);
+        let mut bindings = Bindings::default();
+        assert!(bindings.momentum(&bound, ALT, true, 3.0));
+        assert!(!bindings.momentum(&bound, ALT, true, -3.0));
+        assert!(!bindings.momentum(&bound, NONE, true, 3.0));
+        assert!(bound.ran().is_empty());
+    }
+
+    #[test]
+    fn a_long_four_finger_swipe_steps_workspaces_once_per_distance() {
+        let bound = Bound::new(&[]);
+        let mut swipes = Swipes::default();
+        for at in [0.0, -0.4, -1.2, -2.1, -3.0] {
+            swipes.frame(&bound, 4, (at, 0.0), false);
+        }
+        assert_eq!(bound.ran(), vec![Run::Command("workspace-next".into()); 3]);
+        swipes.frame(&bound, 0, (0.0, 0.0), false);
+        for at in [0.0, 0.5, 1.5] {
+            swipes.frame(&bound, 2, (at, 0.0), false);
+        }
+        assert!(bound.ran().is_empty(), "two fingers scroll the app");
+    }
+
+    #[test]
+    fn a_swipe_with_nothing_bound_runs_nothing() {
+        let bound = Bound::new(&[("Swipe3Right", "off")]);
+        let mut swipes = Swipes::default();
+        for at in [0.0, 0.5, 1.5] {
+            swipes.frame(&bound, 3, (at, 0.0), false);
+        }
+        assert!(bound.ran().is_empty());
+    }
+
+    #[test]
+    fn swipes_start_off() {
+        assert!(!PointerConfig::default().swipes);
+        let config: PointerConfig =
+            serde_json::from_value(serde_json::json!({ "swipes": true })).unwrap();
+        assert!(config.swipes);
+    }
+
+    #[test]
+    fn a_long_four_finger_swipe_up_opens_the_overview_once() {
+        let bound = Bound::new(&[]);
+        let mut swipes = Swipes::default();
+        for at in [0.0, -0.5, -1.2, -2.4, -3.6] {
+            swipes.frame(&bound, 4, (0.0, at), false);
+        }
+        assert_eq!(bound.ran(), [Run::Command("bar-panel overview".into())]);
+        assert_eq!(bound.ways.take(), [Some(PanelWay::Open)]);
+        swipes.frame(&bound, 0, (0.0, 0.0), false);
+        for at in [0.0, 0.5, 1.2, 2.4] {
+            swipes.frame(&bound, 4, (0.0, at), false);
+        }
+        assert_eq!(bound.ran(), [Run::Command("bar-panel overview".into())]);
+        assert_eq!(
+            bound.ways.take(),
+            [Some(PanelWay::Close)],
+            "down only closes"
+        );
+    }
+
+    #[test]
+    fn a_button_cancels_the_swipe_under_way() {
+        let bound = Bound::new(&[]);
+        let mut swipes = Swipes::default();
+        swipes.frame(&bound, 3, (0.0, 0.0), false);
+        swipes.frame(&bound, 3, (0.5, 0.0), false);
+        swipes.cancel();
+        swipes.frame(&bound, 3, (2.5, 0.0), false);
+        assert!(bound.ran().is_empty());
     }
 }

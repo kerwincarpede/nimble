@@ -230,6 +230,11 @@
   .wp-flash { animation: none; box-shadow: 0 0 0 1px var(--accent); }
   .nv { transition: none; }
 }
+.ws-wheel-bindings { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.ws-wheel-bindings > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 40px; padding: 4px 0; border-top: 1px solid var(--line); }
+.ws-wheel-bindings > li:first-child { border-top: 0; }
+.ws-wheel-chord { color: var(--ink); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ws-wheel-bindings > li > .ws-muted { font-size: 13px; text-align: end; }
 
 .wp-copy-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .wp-copy-line code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }

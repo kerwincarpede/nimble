@@ -49,8 +49,10 @@ const GEOMETRY: *mut c_void = ptr::null_mut();
 const LIFECYCLE: *mut c_void = ptr::without_provenance_mut(1);
 const DESTROYED: *mut c_void = ptr::without_provenance_mut(2);
 
+/// Whether a button is down. The move key's event tap swallows the press,
+/// so a move-key drag counts too.
 pub(crate) fn button_down() -> bool {
-    unsafe { CGEventSourceButtonState(0, 0) }
+    super::pointer::dragging() || unsafe { CGEventSourceButtonState(0, 0) }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -233,7 +235,7 @@ pub(crate) fn start(wanted: impl Fn() -> bool + Send + 'static) {
     });
 }
 
-fn named_modifiers(flags: u64) -> Modifiers {
+pub(super) fn named_modifiers(flags: u64) -> Modifiers {
     Modifiers {
         shift: flags & (1 << 17) != 0,
         control: flags & (1 << 18) != 0,
@@ -292,7 +294,10 @@ fn run(wanted: &dyn Fn() -> bool) {
             window: moved.map(WindowHandle::new),
             cancelled: false,
         };
-        if session.step(&Windows, &reading, held_modifiers) {
+        // A move-key drag writes the window's position while the button is
+        // down, which looks like a title-bar drag with the move key held.
+        // The move-key drag runs its own session.
+        if !super::pointer::dragging() && session.step(&Windows, &reading, held_modifiers) {
             settling.drop_recorded(Instant::now());
         }
         if settling.ready(Instant::now(), down) {

@@ -183,6 +183,25 @@ describe("Workspace bar", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("steps through only this display's Workspaces with the wheel over them, a notch at a time", async () => {
+    const state = displayState(5, false);
+    const rows = state.workspaces.rows.map((row) => (row.name === "4" ? { ...row, showing: false } : row));
+    const calls = mockCommands({ bar_state: () => ({ ...state, workspaces: { ...state.workspaces, rows } }), bar_switch_workspace: () => null });
+    render(<BarWindow />);
+    const workspaces = await screen.findByRole("navigation", { name: "Workspaces" });
+    const switched = () => calls.filter((call) => call.cmd === "bar_switch_workspace").map((call) => call.payload);
+    fireEvent.wheel(workspaces, { deltaY: -100, deltaMode: 0 });
+    await waitFor(() => expect(switched()).toEqual([{ workspace: "4" }]));
+    const onFour = rows.map((row) => ({ ...row, showing: row.name === "4" || row.name === "2" }));
+    await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 2, workspaces: { ...state.workspaces, rows: onFour } }));
+    // Workspace 3 is on the external display, so this bar stops at 4.
+    fireEvent.wheel(workspaces, { deltaY: -100, deltaMode: 0, timeStamp: 1000 });
+    fireEvent.wheel(workspaces, { deltaX: -30, deltaMode: 0, timeStamp: 2000 });
+    expect(switched()).toEqual([{ workspace: "4" }]);
+    fireEvent.wheel(workspaces, { deltaY: 100, deltaMode: 0, timeStamp: 3000 });
+    await waitFor(() => expect(switched()).toEqual([{ workspace: "4" }, { workspace: "Code" }]));
+  });
+
   it("switches using the manager and follows its pushed states in the full bar", async () => {
     const user = userEvent.setup();
     const state = displayState(3, false);
