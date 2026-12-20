@@ -2,12 +2,15 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type GithubCheck = "passed" | "running" | "failed";
 export type GithubStatus = "empty" | "missing" | "signedOut" | "ready";
+export type GithubCount = "needsYou" | "pullRequests";
 export type GithubProblem = "format" | "notFound" | "noAccess" | "missing" | "signedOut" | "unavailable";
 
 export interface GithubCommit {
   oid: string;
   url: string;
   check: GithubCheck | null;
+  /** A workflow run for this commit is queued or running. */
+  building?: boolean;
 }
 
 export interface GithubFailing {
@@ -28,6 +31,8 @@ export interface GithubCard {
   pushedAt: number | null;
   branch: string | null;
   commits: GithubCommit[];
+  /** A workflow run is queued or running on any of the recent commits. */
+  building?: boolean;
   brokenSince: number | null;
   brokenAtLeast: boolean;
   failing: GithubFailing | null;
@@ -53,6 +58,8 @@ export interface GithubReading {
   retryAt?: number | null;
   stale?: boolean;
   checking?: boolean;
+  /** The number shown next to the mark: what needs you, or open pull requests. */
+  count?: GithubCount;
   repositories?: GithubEntry[];
 }
 

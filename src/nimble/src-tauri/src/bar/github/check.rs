@@ -3,8 +3,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::GithubSettings;
 use super::cards::{self, Entry};
+use super::{GithubCount, GithubSettings};
 use crate::bar::ai_usage::providers::Error as CliError;
 use crate::bar::ai_usage::providers::transport::{
     MAX_RESPONSE, Machine, capture, connection_error,
@@ -50,6 +50,7 @@ pub(super) struct Snapshot {
     retry_at: Option<i64>,
     stale: bool,
     checking: bool,
+    count: GithubCount,
     repositories: Vec<Entry>,
 }
 
@@ -92,9 +93,11 @@ impl Schedule {
 
     pub fn plan(&mut self, settings: &GithubSettings, refresh: bool, now: i64) -> Option<Plan> {
         let names = &settings.repositories;
+        self.shown.count = settings.count;
         if names.is_empty() {
             self.shown = Snapshot {
                 login: self.shown.login.take(),
+                count: settings.count,
                 ..Snapshot::default()
             };
             self.checked.clear();
@@ -138,6 +141,7 @@ impl Schedule {
                     retry_at: None,
                     stale: false,
                     checking: false,
+                    count: self.shown.count,
                     repositories: entries,
                 };
             }
@@ -148,6 +152,7 @@ impl Schedule {
                     } else {
                         Status::SignedOut
                     },
+                    count: self.shown.count,
                     ..Snapshot::default()
                 };
             }
@@ -391,6 +396,7 @@ mod tests {
         GithubSettings {
             repositories: names.iter().map(|&name| name.to_owned()).collect(),
             interval_minutes: minutes,
+            ..GithubSettings::default()
         }
     }
 
@@ -409,6 +415,26 @@ mod tests {
             login: "me".into(),
             entries: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_reading_carries_the_chosen_count_through_every_outcome() {
+        let mut schedule = Schedule::default();
+        let mut chosen = settings(&["a/one"], 5);
+        chosen.count = GithubCount::PullRequests;
+        let plan = schedule.plan(&chosen, false, 0).expect("first check");
+        schedule.finish(&plan, loaded(), 0);
+        assert_eq!(schedule.snapshot().count, GithubCount::PullRequests);
+        let plan = schedule.plan(&chosen, true, 60).expect("refresh");
+        schedule.finish(&plan, Outcome::SignedOut, 60);
+        assert_eq!(schedule.snapshot().count, GithubCount::PullRequests);
+        chosen.count = GithubCount::NeedsYou;
+        assert_eq!(schedule.plan(&chosen, false, 61), None);
+        assert_eq!(
+            schedule.snapshot().count,
+            GithubCount::NeedsYou,
+            "changes without a check"
+        );
     }
 
     #[test]

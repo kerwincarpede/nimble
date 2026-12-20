@@ -15,3 +15,6 @@
 .workspace-bar.bar-preset.bar-rail .bar-cap .bar-github.bar-device-widget { height: auto; padding: 7px 0; gap: 6px; }
 .workspace-bar.bar-preset[data-skin="halo"].bar-rail .bar-cap .bar-github.bar-device-widget { padding: 8px 0; }
 .bar-github:hover .bar-github-symbol { filter: brightness(.91); }
+/* A queued or running build breathes the mark, not its badge; Reduce motion in motion.css stills it. */
+.bar-github[data-building] .bar-github-mark { animation: bar-github-building 2.4s ease-in-out infinite; }
+@keyframes bar-github-building { 50% { opacity: .45; } }

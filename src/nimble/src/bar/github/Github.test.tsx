@@ -78,6 +78,24 @@ describe("GitHub capsule", () => {
     expect(container.querySelectorAll(".bar-github-badge")).toHaveLength(badge ? 1 : 0);
   });
 
+  it("pulses the mark while a build runs, even on a broken branch", () => {
+    const { unmount } = widget(reading({ repositories: [{ name: "a/b", card: card({ building: true }) }] }));
+    const button = screen.getByRole("button", { name: "GitHub: Broken build · Building · Needs you · 3" });
+    expect(button).toHaveAttribute("data-building");
+    unmount();
+    widget(reading());
+    expect(screen.getByRole("button", { name: /^GitHub: Broken build · Needs you/ })).not.toHaveAttribute("data-building");
+  });
+
+  it("shows open pull requests by the mark when you choose them", () => {
+    const value = reading({ count: "pullRequests" });
+    const { unmount } = widget(value);
+    expect(screen.getByRole("button", { name: "GitHub: Broken build · 12 open pull requests" }).textContent).toBe("12");
+    unmount();
+    widget(reading({ count: "pullRequests", repositories: [{ name: "a/b", card: card({ pullRequests: 0, partial: true }) }] }));
+    expect(screen.getByRole("button", { name: "GitHub: Broken build · No open pull requests" }).textContent).toBe("");
+  });
+
   it("hides the count until truncated pull requests make it reliable", () => {
     widget(reading({ repositories: [{ name: "a/b", card: card({ partial: true }) }] }));
     expect(screen.getByRole("button", { name: /Some pull requests are missing/ }).textContent).toBe("");
@@ -247,5 +265,20 @@ describe("Configure GitHub", () => {
     setup(() => ({ name: "", problem: null }));
     render(<GithubChoices />);
     expect(screen.getByText("5 minutes")).toBeInTheDocument();
+  });
+
+  it("counts what needs you until you choose open pull requests", async () => {
+    const user = userEvent.setup();
+    resetSettings({ github: { repositories: ["a/one"], intervalMinutes: 5 } });
+    const calls = setup(() => ({ name: "", problem: null }));
+    render(<GithubChoices />);
+    const group = screen.getByRole("radiogroup", { name: "Number" });
+    expect(within(group).getByRole("radio", { name: "Needs you" })).toBeChecked();
+    await user.click(within(group).getByRole("radio", { name: "Pull requests" }));
+    const settings = calls.flatMap(({ cmd, payload }) => {
+      const request = cmd === "runtime_request" ? (payload as { request: { kind: string; value?: unknown } }).request : null;
+      return request?.kind === "setSetting" ? [request.value] : [];
+    });
+    expect(last(settings)).toEqual({ repositories: ["a/one"], intervalMinutes: 5, count: "pullRequests" });
   });
 });

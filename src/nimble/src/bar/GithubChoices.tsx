@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import Dialog from "../app/Dialog";
 import Dropdown from "../app/Dropdown";
+import { Segmented } from "../app/controls";
 import FileText from "../app/FileText";
 import { useToast } from "../app/toast";
 import { Icon } from "../app/icons";
@@ -8,8 +9,8 @@ import { RowSplit } from "../live-workspaces/PageParts";
 import { saveSetting, setting, subscribeSettings } from "../runtime/settingStore";
 import { Octicon } from "./github/Octicon";
 import "./github-choices.css";
-import { githubAccount, githubCheckRepository, type GithubAccount } from "./github/api";
-import { GITHUB_INTERVALS, PROBLEM_TEXT, githubSettings, type GithubSettings } from "./githubSettings";
+import { githubAccount, githubCheckRepository, type GithubAccount, type GithubCount } from "./github/api";
+import { GITHUB_COUNTS, GITHUB_INTERVALS, PROBLEM_TEXT, githubSettings, type GithubSettings } from "./githubSettings";
 
 function AddRepository({ taken, onAdd, onClose }: { taken: string[]; onAdd: (name: string) => void; onClose: () => void }) {
   const [text, setText] = useState("");
@@ -64,7 +65,7 @@ function SignIn({ account }: { account: GithubAccount | null }) {
 
 export function GithubChoices() {
   const stored = githubSettings(useSyncExternalStore(subscribeSettings, () => setting("github")));
-  const { repositories, intervalMinutes } = stored;
+  const { repositories, intervalMinutes, count } = stored;
   const account = useAccount();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -99,6 +100,9 @@ export function GithubChoices() {
   return (
     <div className="github-choices">
       <SignIn account={account} />
+      <RowSplit title="Number" hint={count === "needsYou" ? "Reviews you’re asked for and your pull requests with failed checks." : "Every open pull request in your repositories, drafts included."}>
+        <Segmented<GithubCount> label="Number" size="sm" options={GITHUB_COUNTS} value={count} onChange={(next) => save({ count: next })} />
+      </RowSplit>
       <RowSplit title="Check every" hint="Only while a bar shows GitHub.">
         <Dropdown label="Check every" className="fit" value={String(intervalMinutes)} onChange={(minutes) => save({ intervalMinutes: Number(minutes) })}
           options={GITHUB_INTERVALS.map((minutes) => ({ value: String(minutes), label: `${minutes} ${minutes === 1 ? "minute" : "minutes"}` }))} />
