@@ -267,6 +267,74 @@ easing = "ease-out"
 | `duration` | 0 to 500 milliseconds | `180` |
 | `easing` | `"ease-out"`, `"ease-in-out"` or `"linear"` | `"ease-out"` |
 
+### Move and resize
+
+Pick the move key on **Mouse and trackpad**, in the **Move and resize** card, or set it here. Hold it and drag anywhere in a window to move it. A tiled window swaps, inserts or drops in a zone as it does from its title bar, and `Esc` puts it back. Hold the zone key too to drop it in a zone. Right-drag, or add `⇧`, to resize it from the corner nearest the pointer. On X11, when another app already holds the key, Nimble leaves the drag to the desktop and the card says so. Wayland is not supported yet. Under `[tiling.pointer]`:
+
+```toml
+[tiling.pointer]
+moveDragModifier = "control-option"
+desktopMoveDragModifier = "off"
+```
+
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `moveDragModifier` | The move key on a Mac: `"control-option"`, `"command-option"`, `"option"` or `"off"` | `"control-option"` |
+| `desktopMoveDragModifier` | The same for Windows and Linux: `"alt"`, `"super"`, `"alt-shift"` or `"off"`. It starts off because many apps use `Alt`-drag. With `"alt-shift"`, only right-drag resizes. | `"off"` |
+| `swipes` | Run [swipe bindings](#swipes) with three and four fingers | `false` |
+
+### Wheel and buttons
+
+Hold a key and scroll, or press the middle, back or forward button, to run any [command key](#command-keys) command or a shell command of your own. List them on **Mouse and trackpad**, in the **Wheel and buttons** card, or set them here. They work on macOS, Windows and X11; on Sway and Hyprland, [bind the wheel in your own config](/nimble/compositors/#workspace-keys). Under `[tiling.gestures]`:
+
+```toml
+[tiling.gestures]
+"Alt+WheelDown" = "workspace-next"
+"Alt+WheelUp" = "workspace-previous"
+"Alt+MiddleClick" = "toggle-float"
+"Alt+Button4" = { run = "open -a Terminal" }
+"Control+Alt+WheelUp" = "off"
+```
+
+- Name the wheel or button after the modifiers: `WheelUp`, `WheelDown`, `WheelLeft`, `WheelRight`, `MiddleClick`, `Button4` (back) or `Button5` (forward). Each needs a modifier, written as for command keys, and runs only with exactly those modifiers held.
+- Each wheel notch is one step. Smooth scrolling from a trackpad or a free-spinning wheel takes one step per notch's worth of travel.
+- Nimble takes only the scrolls and clicks that run a command; the app under the pointer gets every other one.
+- On a Mac, `Control+Alt+WheelUp` runs `previous` and `Control+Alt+WheelDown` runs `next` until you bind those yourself. Set one to `"off"` to give it back to apps.
+- Nimble names an entry it can't read, or one whose command it doesn't know, and skips it; the rest still work. A trackpad's coasting after your fingers lift takes no steps.
+
+Scrolling over the Workspace bar's Workspaces changes Workspace on that display on every system, with no setting.
+
+### Swipes
+
+Turn on **Swipe with three and four fingers** on **Mouse and trackpad**, in the **Swipes** card, or set `swipes = true` under `[tiling.pointer]`. Swipes start off. They work on macOS, Windows and X11; on Sway and Hyprland, [bind swipes in your own config](/nimble/compositors/#workspace-keys).
+
+```toml
+[tiling.pointer]
+swipes = true
+
+[tiling.gestures]
+"Swipe3Up" = "toggle-float"
+"Swipe4Up" = "off"
+```
+
+- Content follows your fingers: swiping left goes to what is on the right. A long swipe takes one step for each stretch of about a fifth of the trackpad.
+- Name a swipe `Swipe3` or `Swipe4` with `Left`, `Right`, `Up` or `Down`, and bind it in `[tiling.gestures]` to any [command key](#command-keys) command or a shell command, as for the wheel. A swipe takes no held key.
+- A swipe stops when you add or lift a finger part way, or press the trackpad. Nimble ignores fewer than three fingers.
+- Nimble reads the trackpad only while swipes are on, and never takes a swipe from the system, so a system swipe or three-finger drag on the same fingers also fires. The **Swipes** card names each one; turn it off in the system's settings, or turn that swipe off here. On X11, swipes need X.Org 21.1 or later with libinput, and an app that handles swipes itself keeps the ones over it.
+
+Until you bind them yourself, swipes run:
+
+| Swipe | Runs | Where |
+| --- | --- | --- |
+| `Swipe3Left` | `next` | Everywhere |
+| `Swipe3Right` | `previous` | Everywhere |
+| `Swipe4Left` | `workspace-next` | Everywhere |
+| `Swipe4Right` | `workspace-previous` | Everywhere |
+| `Swipe4Up` | `bar-panel overview`, which opens the Workspaces overview | macOS and X11 |
+| `Swipe4Down` | `bar-panel overview`, only to close an open overview | macOS and X11 |
+
+A swipe runs a `bar-panel` command once, however long it is. A swipe down only closes that panel and any other swipe only opens it. Windows starts with four fingers up and down unbound, as the bar can't take the keyboard there.
+
 ### Scrolling
 
 [Scrolling](/nimble/layouts/#scroll-through-windows) has its own table. These are the values it starts with:

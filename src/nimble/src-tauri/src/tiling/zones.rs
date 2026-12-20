@@ -66,6 +66,15 @@ impl Modifiers {
 }
 
 impl DragModifier {
+    pub(crate) fn keys(self) -> Option<Modifiers> {
+        match self {
+            Self::Off => None,
+            Self::Shift => Some(Modifiers::SHIFT),
+            Self::Control => Some(Modifiers::CONTROL),
+            Self::Command => Some(Modifiers::COMMAND),
+        }
+    }
+
     fn held(self, modifiers: Modifiers) -> bool {
         match self {
             Self::Off => false,
@@ -77,6 +86,15 @@ impl DragModifier {
 }
 
 impl DesktopDragModifier {
+    pub(crate) fn keys(self) -> Option<Modifiers> {
+        match self {
+            Self::Off => None,
+            Self::Shift => Some(Modifiers::SHIFT),
+            Self::Control => Some(Modifiers::CONTROL),
+            Self::Alt => Some(Modifiers::ALT),
+        }
+    }
+
     fn held(self, modifiers: Modifiers) -> bool {
         match self {
             Self::Off => false,
@@ -92,6 +110,13 @@ impl super::TilingConfig {
         match platform {
             Platform::Macos => self.zone_drag_modifier.held(modifiers),
             Platform::Windows | Platform::Linux => self.desktop_zone_drag_modifier.held(modifiers),
+        }
+    }
+
+    pub(crate) fn zone_key(&self, platform: Platform) -> Option<Modifiers> {
+        match platform {
+            Platform::Macos => self.zone_drag_modifier.keys(),
+            Platform::Windows | Platform::Linux => self.desktop_zone_drag_modifier.keys(),
         }
     }
 }
