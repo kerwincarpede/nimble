@@ -7,6 +7,7 @@ pub mod dropzone;
 mod glide;
 pub(crate) mod isolation;
 pub(crate) mod placement;
+pub(crate) mod pointer;
 pub(crate) mod restart;
 pub mod rule_edit;
 pub mod rules;
@@ -17,8 +18,21 @@ pub mod tree;
 pub(crate) mod zone_overlay;
 pub mod zones;
 
+/// Starts catching move-key drags where this system can.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub(crate) fn start_pointer() {
+    #[cfg(target_os = "macos")]
+    macos_pointer::start();
+    #[cfg(windows)]
+    win32_pointer::start();
+    #[cfg(target_os = "linux")]
+    x11_pointer::start();
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
+#[cfg(target_os = "macos")]
+mod macos_pointer;
 #[cfg(target_os = "macos")]
 pub(crate) mod watch;
 #[cfg(any(windows, test))]
@@ -30,6 +44,8 @@ mod win32_drag;
 #[cfg(windows)]
 mod win32_glide;
 #[cfg(windows)]
+mod win32_pointer;
+#[cfg(windows)]
 pub(crate) mod win32_watch;
 #[cfg(any(target_os = "linux", test))]
 pub(crate) mod x11;
@@ -37,6 +53,8 @@ pub(crate) mod x11;
 pub(crate) mod x11_desktop;
 #[cfg(target_os = "linux")]
 mod x11_glide;
+#[cfg(target_os = "linux")]
+mod x11_pointer;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11_watch;
 

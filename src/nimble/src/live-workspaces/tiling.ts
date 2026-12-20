@@ -30,12 +30,21 @@ export interface DisplayRule extends ZoneSettings {
   [field: string]: unknown;
 }
 
+export type MoveDragModifier = "control-option" | "command-option" | "option" | "off";
+export type DesktopMoveDragModifier = "off" | "alt" | "super" | "alt-shift";
+
+export interface PointerSettings {
+  moveDragModifier?: MoveDragModifier;
+  desktopMoveDragModifier?: DesktopMoveDragModifier;
+}
+
 export type Easing = "ease-out" | "ease-in-out" | "linear";
 
 export interface TilingSettings extends ZoneSettings {
   zoneLayouts?: ZoneLayout[];
   zoneDragModifier?: "off" | "shift" | "control" | "command";
   desktopZoneDragModifier?: "off" | "shift" | "control" | "alt";
+  pointer?: PointerSettings;
   inner?: InnerGap;
   outer?: OuterGap;
   accordionPadding?: number;

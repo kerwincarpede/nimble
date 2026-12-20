@@ -85,6 +85,7 @@ export interface ManagementStatus {
   workspaceError?: string | null;
   loginManagementReason?: string;
   hooks?: Partial<Record<HookName, HookResult>>;
+  moveDragRefused?: boolean;
   pendingExclusionReleases?: PendingExclusionRelease[];
   displays: (WorkspaceDisplay & { builtIn?: boolean; availableArea?: WorkspaceDisplay["workArea"]; systemBottomInset?: number })[];
   workspaces?: WorkspaceState[];

@@ -267,6 +267,21 @@ easing = "ease-out"
 | `duration` | 0 to 500 milliseconds | `180` |
 | `easing` | `"ease-out"`, `"ease-in-out"` or `"linear"` | `"ease-out"` |
 
+### Move and resize
+
+Pick the move key on **Mouse and trackpad**, in the **Move and resize** card, or set it here. Hold it and drag anywhere in a window to move it. A tiled window swaps, inserts or drops in a zone as it does from its title bar, and `Esc` puts it back. Hold the zone key too to drop it in a zone. Right-drag, or add `⇧`, to resize it from the corner nearest the pointer. On X11, when another app already holds the key, Nimble leaves the drag to the desktop and the card says so. Wayland is not supported yet. Under `[tiling.pointer]`:
+
+```toml
+[tiling.pointer]
+moveDragModifier = "control-option"
+desktopMoveDragModifier = "off"
+```
+
+| Key | Values | Starts as |
+| --- | --- | --- |
+| `moveDragModifier` | The move key on a Mac: `"control-option"`, `"command-option"`, `"option"` or `"off"` | `"control-option"` |
+| `desktopMoveDragModifier` | The same for Windows and Linux: `"alt"`, `"super"`, `"alt-shift"` or `"off"`. It starts off because many apps use `Alt`-drag. With `"alt-shift"`, only right-drag resizes. | `"off"` |
+
 ### Scrolling
 
 [Scrolling](/nimble/layouts/#scroll-through-windows) has its own table. These are the values it starts with:

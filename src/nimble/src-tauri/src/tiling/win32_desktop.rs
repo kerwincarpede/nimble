@@ -510,9 +510,11 @@ impl Desktop for Win32Desktop {
     }
 
     fn button_down(&self) -> bool {
-        [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
-            .into_iter()
-            .any(|button| unsafe { GetAsyncKeyState(i32::from(button.0)) } < 0)
+        // The move key's hook swallows the press, so the keys never see it.
+        super::pointer::dragging()
+            || [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+                .into_iter()
+                .any(|button| unsafe { GetAsyncKeyState(i32::from(button.0)) } < 0)
     }
 
     fn window_number(&self, id: WindowId) -> Option<u32> {

@@ -271,6 +271,10 @@ impl super::Tiler {
             .map(|(rect, zone, order)| DropPreview::Tile(rect, zone, order))
     }
 
+    pub(crate) fn config(&self) -> Option<&super::TilingConfig> {
+        self.engine.config.as_ref()
+    }
+
     pub(crate) fn zone_key_held(&self, modifiers: Modifiers) -> bool {
         self.engine
             .config
