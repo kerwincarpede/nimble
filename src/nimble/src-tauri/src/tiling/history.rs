@@ -1,0 +1,534 @@
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::time::{Duration, Instant};
+
+use super::actions::{Action, Direction};
+use super::main_stack::MainArea;
+use super::scrolling::Peek;
+use super::tree::{Container, Mode, Orientation, WindowId};
+use super::zones::Assignments;
+use super::{Engine, Screen, Tiler, TilingConfig};
+
+pub(crate) const STEPS: usize = 50;
+const JOIN_WITHIN: Duration = Duration::from_secs(1);
+pub(crate) const NOTHING_TO_UNDO: &str = "Nothing to undo on this Workspace.";
+pub(crate) const NOTHING_TO_REDO: &str = "Nothing to redo on this Workspace.";
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Snapshot {
+    tree: Option<Container>,
+    mode: Option<Mode>,
+    main_area: Option<MainArea>,
+    zones: Option<Assignments>,
+    fullscreen: Option<WindowId>,
+    floats: BTreeMap<WindowId, bool>,
+    peek: Option<Peek>,
+}
+
+#[derive(Clone, Debug)]
+struct Step {
+    name: String,
+    before: Snapshot,
+    after: Snapshot,
+    joins: Option<(Action, WindowId)>,
+    at: Instant,
+}
+
+#[derive(Debug, Default)]
+struct Steps {
+    undo: VecDeque<Step>,
+    redo: Vec<Step>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct History {
+    workspaces: BTreeMap<String, Steps>,
+    bench: Option<(String, BTreeMap<String, Snapshot>)>,
+    drag: Option<(String, BTreeMap<String, Snapshot>)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    Undo,
+    Redo,
+}
+
+impl History {
+    pub(crate) fn record(
+        &mut self,
+        key: &str,
+        name: String,
+        before: Snapshot,
+        after: Snapshot,
+        joins: Option<(Action, WindowId)>,
+        at: Instant,
+    ) {
+        if before == after {
+            return;
+        }
+        let steps = self.workspaces.entry(key.to_owned()).or_default();
+        steps.redo.clear();
+        if let Some(joins) = joins
+            && let Some(last) = steps.undo.back_mut()
+            && last.joins == Some(joins)
+            && at.saturating_duration_since(last.at) < JOIN_WITHIN
+        {
+            last.after = after;
+            last.at = at;
+            return;
+        }
+        if steps.undo.len() == STEPS {
+            steps.undo.pop_front();
+        }
+        steps.undo.push_back(Step {
+            name,
+            before,
+            after,
+            joins,
+            at,
+        });
+    }
+
+    fn take(&mut self, key: &str, way: Way) -> Option<Step> {
+        let steps = self.workspaces.get_mut(key)?;
+        match way {
+            Way::Undo => steps.undo.pop_back(),
+            Way::Redo => steps.redo.pop(),
+        }
+    }
+
+    fn put_back(&mut self, key: &str, way: Way, mut step: Step, now: Snapshot) {
+        let steps = self.workspaces.entry(key.to_owned()).or_default();
+        step.joins = None;
+        match way {
+            Way::Undo => {
+                step.after = now;
+                steps.redo.push(step);
+            }
+            Way::Redo => {
+                step.before = now;
+                steps.undo.push_back(step);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn counts(&self, key: &str) -> (usize, usize) {
+        self.workspaces
+            .get(key)
+            .map_or((0, 0), |steps| (steps.undo.len(), steps.redo.len()))
+    }
+
+    pub(crate) fn rename(&mut self, old: &str, new: &str) {
+        super::rename_key(&mut self.workspaces, old, new);
+    }
+
+    pub(crate) fn forget(&mut self, key: &str) {
+        self.workspaces.remove(key);
+    }
+
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &str> {
+        self.workspaces.keys().map(String::as_str)
+    }
+}
+
+pub(crate) fn records(action: Action) -> bool {
+    !matches!(
+        action,
+        Action::Focus(_)
+            | Action::Next
+            | Action::Previous
+            | Action::CloseOthers
+            | Action::Reload
+            | Action::Service
+            | Action::BarFocus
+            | Action::BarPanel(_)
+            | Action::ChooseLayout
+            | Action::ToggleDisplayAwake
+            | Action::ToggleNimble
+            | Action::FocusDisplay(_)
+            | Action::ShowKeys
+            | Action::TogglePointerFocus(_)
+            | Action::RuleFromWindow
+            | Action::Undo
+            | Action::Redo
+            | Action::Snap(_)
+    )
+}
+
+fn direction(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Left => "left",
+        Direction::Down => "down",
+        Direction::Up => "up",
+        Direction::Right => "right",
+    }
+}
+
+pub(crate) fn step_name(action: Action) -> String {
+    use super::actions::{Column, Toward};
+    let toward = |toward: Toward| match toward {
+        Toward::Previous => "previous display",
+        Toward::Next => "next display",
+        Toward::Left => "display left",
+        Toward::Right => "display right",
+    };
+    match action {
+        Action::Move(way) => format!("Move {}", direction(way)),
+        Action::Join(way) => format!("Join {}", direction(way)),
+        Action::Grow => "Grow".into(),
+        Action::Shrink => "Shrink".into(),
+        Action::Balance => "Even out sizes".into(),
+        Action::Flatten => "Flatten the layout".into(),
+        Action::RotateSplit => "Rotate split".into(),
+        Action::MakeMain => "Make main".into(),
+        Action::MoreInMain => "More in main".into(),
+        Action::FewerInMain => "Fewer in main".into(),
+        Action::Layout => "Tiles or Accordion".into(),
+        Action::Float => "Float or tile".into(),
+        Action::Fullscreen => "Fill the display".into(),
+        Action::CycleLayout => "Cycle Workspace layout".into(),
+        Action::SetLayout(mode) => match mode {
+            Mode::Tiles => "Tiles",
+            Mode::Split => "Split",
+            Mode::MainAndStack => "Main and stack",
+            Mode::Accordion => "Accordion",
+            Mode::Scrolling => "Scrolling",
+            Mode::Zones => "Zones",
+            Mode::Float => "Float",
+        }
+        .into(),
+        Action::SendToDisplay(way) => format!("Send to {}", toward(way)),
+        Action::Column(Column::TakeIn) => "Take into column".into(),
+        Action::Column(Column::TakeOut) => "Take out of column".into(),
+        Action::Column(Column::CycleWidth) => "Cycle widths".into(),
+        Action::Column(Column::Maximise) => "Maximise column".into(),
+        Action::Column(Column::Centre) => "Centre column".into(),
+        _ => "Layout change".into(),
+    }
+}
+
+pub(crate) fn joins(action: Action) -> bool {
+    matches!(action, Action::Grow | Action::Shrink)
+}
+
+impl Engine {
+    pub(crate) fn snapshot(&self, key: &str) -> Snapshot {
+        let floats = self
+            .float_overrides
+            .iter()
+            .filter(|(id, _)| {
+                self.windows.get(id).is_some_and(|tracked| {
+                    tracked.tree.as_deref() == Some(key) || tracked.member.as_deref() == Some(key)
+                })
+            })
+            .map(|(id, floats)| (*id, *floats))
+            .collect();
+        Snapshot {
+            tree: self.trees.get(key).cloned(),
+            mode: self.workspace_modes.get(key).copied(),
+            main_area: self.main_areas.get(key).copied(),
+            zones: self.zone_assignments.get(key).cloned(),
+            fullscreen: self.fullscreen.get(key).copied(),
+            floats,
+            peek: self.strips.peeks.get(key).copied(),
+        }
+    }
+
+    fn snapshots(&self) -> BTreeMap<String, Snapshot> {
+        self.workspace_keys()
+            .into_iter()
+            .map(|key| {
+                let snapshot = self.snapshot(&key);
+                (key, snapshot)
+            })
+            .collect()
+    }
+
+    fn record_all(&mut self, (name, mut before): (String, BTreeMap<String, Snapshot>)) {
+        let now = Instant::now();
+        for key in self.workspace_keys() {
+            let after = self.snapshot(&key);
+            let before = before.remove(&key).unwrap_or_default();
+            self.history
+                .record(&key, name.clone(), before, after, None, now);
+        }
+    }
+
+    fn workspace_keys(&self) -> BTreeSet<String> {
+        self.trees
+            .keys()
+            .chain(self.workspace_modes.keys())
+            .chain(self.desks.displays.keys())
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn history_key(&self, id: WindowId, screens: &[Screen]) -> Option<String> {
+        let tracked = self.windows.get(&id)?;
+        if let Some(tree) = &tracked.tree {
+            return Some(tree.to_string());
+        }
+        let display = super::display_of(screens, tracked.last).map(|screen| screen.id.as_str());
+        let here = display.or_else(|| screens.first().map(|screen| screen.id.as_str()))?;
+        Some(self.desks.tree_for(tracked.member.as_deref(), here))
+    }
+
+    fn restore_snapshot(&mut self, key: &str, snapshot: Snapshot) {
+        let live: BTreeSet<WindowId> = self
+            .trees
+            .get(key)
+            .map(Container::windows)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let floating_here: BTreeSet<WindowId> = self
+            .windows
+            .iter()
+            .filter(|(_, tracked)| tracked.tree.is_none() && tracked.member.as_deref() == Some(key))
+            .map(|(id, _)| *id)
+            .collect();
+        let orientation = self
+            .trees
+            .get(key)
+            .and_then(|tree| tree.orientation)
+            .unwrap_or(Orientation::Horizontal);
+        let gone: Vec<WindowId> = snapshot
+            .floats
+            .keys()
+            .copied()
+            .filter(|id| !self.windows.contains_key(id))
+            .collect();
+        let mut floats = snapshot.floats;
+        for id in gone {
+            floats.remove(&id);
+        }
+        if let Some(mut tree) = snapshot.tree {
+            let kept: Vec<WindowId> = tree.windows();
+            for id in &kept {
+                let tiled_now = live.contains(id);
+                let back_from_float = floating_here.contains(id) && floats.get(id) != Some(&true);
+                if !tiled_now && !back_from_float {
+                    tree.remove(*id, orientation);
+                }
+            }
+            for id in &live {
+                if floats.get(id) == Some(&true) {
+                    tree.remove(*id, orientation);
+                } else if !tree.holds(*id) {
+                    tree.insert(*id);
+                }
+            }
+            for id in tree.windows() {
+                if floating_here.contains(&id) {
+                    self.float_overrides.remove(&id);
+                    if let Some(tracked) = self.windows.get_mut(&id) {
+                        tracked.tree = Some(key.into());
+                    }
+                }
+            }
+            if tree.children.is_empty() && live.is_empty() {
+                self.trees.remove(key);
+            } else {
+                self.trees.insert(key.to_owned(), tree);
+            }
+        }
+        for (id, floats) in floats {
+            self.float_overrides.insert(id, floats);
+        }
+        match snapshot.mode {
+            Some(mode) => {
+                self.workspace_modes.insert(key.to_owned(), mode);
+            }
+            None => {
+                self.workspace_modes.remove(key);
+            }
+        }
+        match snapshot.main_area {
+            Some(area) => {
+                self.main_areas.insert(key.to_owned(), area);
+            }
+            None => {
+                self.main_areas.remove(key);
+            }
+        }
+        match snapshot.zones {
+            Some(mut zones) => {
+                zones.retain(|id, _| self.windows.contains_key(id));
+                self.zone_assignments.insert(key.to_owned(), zones);
+            }
+            None => {
+                self.zone_assignments.remove(key);
+            }
+        }
+        match snapshot
+            .fullscreen
+            .filter(|id| self.trees.get(key).is_some_and(|tree| tree.holds(*id)))
+        {
+            Some(id) => {
+                self.fullscreen.insert(key.to_owned(), id);
+            }
+            None => {
+                self.fullscreen.remove(key);
+            }
+        }
+        if let Some(peek) = snapshot.peek {
+            self.strips.peeks.insert(key.to_owned(), peek);
+        }
+        if let Some(tree) = self.trees.get(key) {
+            for id in tree.windows() {
+                if let Some(tracked) = self.windows.get_mut(&id) {
+                    tracked.unsettle();
+                }
+            }
+        }
+        self.areas.remove(key);
+        self.zone_placement_changed = true;
+    }
+
+    pub(crate) fn step_back(&mut self, key: &str, way: Way) -> Result<String, String> {
+        let step = self.history.take(key, way).ok_or(match way {
+            Way::Undo => NOTHING_TO_UNDO,
+            Way::Redo => NOTHING_TO_REDO,
+        })?;
+        let now = self.snapshot(key);
+        let target = match way {
+            Way::Undo => step.before.clone(),
+            Way::Redo => step.after.clone(),
+        };
+        self.restore_snapshot(key, target);
+        let name = step.name.clone();
+        self.history.put_back(key, way, step, now);
+        Ok(name)
+    }
+}
+
+impl Tiler {
+    pub(crate) fn step_history(
+        &mut self,
+        way: Way,
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Result<(), String> {
+        if screens.is_empty() {
+            return Err("No displays available.".into());
+        }
+        self.check_returned()?;
+        self.settled_until = None;
+        let observed = self.desktop.windows()?;
+        let observed = self.logical_windows(observed)?;
+        let focused = self.desktop.focused().ok();
+        self.engine.focus = focused;
+        self.apply_action_layout(screens, &observed, config);
+        let key = focused
+            .and_then(|id| self.engine.history_key(id, screens))
+            .or_else(|| {
+                let display = self
+                    .engine
+                    .focus_display
+                    .clone()
+                    .or_else(|| Some(screens[0].id.clone()))?;
+                Some(self.engine.desks.tree_for(None, &display))
+            })
+            .ok_or("Focus a window first.")?;
+        let previous = self.engine.current_mode(screens, config, &key);
+        let name = self.engine.step_back(&key, way)?;
+        let layout = self.engine.current_mode(screens, config, &key);
+        if let Some(mode) = self.engine.workspace_modes.get(&key).copied() {
+            self.engine.update_tree_mode(&key, mode);
+        }
+        self.engine.layout_change = Some(super::LayoutChange {
+            display: self.engine.desks.display(&key).to_owned(),
+            previous,
+            layout,
+            zone_layout_name: None,
+            sent: None,
+            step: Some(match way {
+                Way::Undo => format!("Undid {name}"),
+                Way::Redo => format!("Redid {name}"),
+            }),
+        });
+        self.finish_action(screens, observed, config);
+        if let Some(id) = focused {
+            let _ = self.desktop.focus(id);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn recorded_action(
+        &mut self,
+        action: Action,
+        screens: &[Screen],
+        run: impl FnOnce(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !records(action) {
+            return run(self);
+        }
+        let focused = self.desktop.focused().ok();
+        let key = focused.and_then(|id| self.engine.history_key(id, screens));
+        let before = key.as_deref().map(|key| self.engine.snapshot(key));
+        let result = run(self);
+        if result.is_ok()
+            && let (Some(key), Some(before)) = (key, before)
+        {
+            let after = self.engine.snapshot(&key);
+            let joining = joins(action)
+                .then_some(())
+                .zip(focused)
+                .map(|((), id)| (action, id));
+            self.engine.history.record(
+                &key,
+                step_name(action),
+                before,
+                after,
+                joining,
+                Instant::now(),
+            );
+        }
+        result
+    }
+
+    pub(crate) fn begin_bench(&mut self, name: &str) {
+        self.engine.history.bench = Some((name.to_owned(), self.engine.snapshots()));
+    }
+
+    pub(crate) fn end_bench(&mut self) {
+        if let Some(bench) = self.engine.history.bench.take() {
+            self.engine.record_all(bench);
+        }
+    }
+
+    pub(crate) fn begin_drop(&mut self) {
+        let Some(drop) = &self.engine.dropped else {
+            return;
+        };
+        let name = match (&drop.gesture, drop.hit) {
+            (super::placement::Gesture::Cancel, _) => return,
+            (super::placement::Gesture::Place(_), _) => "Drop in zone",
+            (_, Some(hit)) if hit.zone == super::dropzone::Zone::Swap => "Swap windows",
+            (_, Some(_)) => "Insert window",
+            (_, None) => "Resize by hand",
+        };
+        self.engine.history.drag = Some((name.to_owned(), self.engine.snapshots()));
+    }
+
+    pub(crate) fn end_drop(&mut self) {
+        if self.engine.dropped.is_none()
+            && let Some(drag) = self.engine.history.drag.take()
+        {
+            self.engine.record_all(drag);
+        }
+    }
+
+    pub(crate) fn forget_history_of_gone(&mut self, desks: &super::DeskView) {
+        let gone: Vec<String> = self
+            .engine
+            .history
+            .keys()
+            .filter(|key| self.engine.desks.is_desk(key) && !desks.is_desk(key))
+            .map(str::to_owned)
+            .collect();
+        for key in gone {
+            self.engine.history.forget(&key);
+        }
+    }
+}

@@ -6,6 +6,7 @@ pub(crate) mod drag;
 pub mod dropzone;
 pub mod gestures;
 mod glide;
+pub(crate) mod history;
 pub(crate) mod isolation;
 pub mod main_stack;
 pub(crate) mod placement;
@@ -375,6 +376,7 @@ pub(crate) struct LayoutChange {
     /// A window a rule sent to a Workspace that isn't showing: the notice
     /// names where it went instead of a layout.
     pub sent: Option<SentWindow>,
+    pub step: Option<String>,
 }
 
 /// A new window a rule sent to a hidden Workspace, as the bar's notice names it.
@@ -515,6 +517,7 @@ pub struct Engine {
     /// comes back when they do, unless another window was tiled there first.
     /// A Scrolling strip keeps its centred window with it.
     away: BTreeMap<String, (Container, Option<WindowId>)>,
+    history: history::History,
 }
 
 #[derive(Debug)]
@@ -809,6 +812,7 @@ impl Engine {
         rename_key(&mut self.active_zones, old, new);
         rename_key(&mut self.fullscreen, old, new);
         rename_key(&mut self.away, old, new);
+        self.history.rename(old, new);
         rename_values(self.zone_floats.values_mut().flatten(), old, new);
         rename_values(self.reassigned.values_mut(), old, new);
         rename_values(
@@ -943,6 +947,7 @@ impl Engine {
                     .then(|| self.zone_layout_for(screens, config, key).name),
                 cycle: config.cycle_layouts.clone(),
                 sent: None,
+                step: None,
             });
         }
     }
@@ -3639,6 +3644,7 @@ impl Tiler {
     }
 
     pub fn set_desks(&mut self, mut desks: DeskView) {
+        self.forget_history_of_gone(&desks);
         for (id, desk) in &self.engine.reassigned {
             desks.members.insert(*id, desk.clone());
         }
@@ -4029,6 +4035,7 @@ impl Tiler {
             })
             .flatten();
         self.engine.held_move = None;
+        self.begin_drop();
     }
 
     pub(crate) fn focus(&self, id: WindowId) -> Result<(), String> {
@@ -4376,6 +4383,14 @@ impl Tiler {
         screens: &[Screen],
         config: &TilingConfig,
     ) -> Result<(), String> {
+        let way = match action {
+            actions::Action::Undo => Some(history::Way::Undo),
+            actions::Action::Redo => Some(history::Way::Redo),
+            _ => None,
+        };
+        if let Some(way) = way {
+            return self.step_history(way, screens, config);
+        }
         // Only set once a key has crossed onto an empty display, so the
         // usual key pays for one check of an empty option.
         if self.key_display.is_some()
@@ -4383,7 +4398,9 @@ impl Tiler {
         {
             return result;
         }
-        let result = self.action_on_display(action, screens, config);
+        let result = self.recorded_action(action, screens, |tiler| {
+            tiler.action_on_display(action, screens, config)
+        });
         if let actions::Action::Focus(direction) | actions::Action::Move(direction) = action
             && result.as_ref().is_err_and(|error| actions::at_edge(error))
             && let Some(crossed) = self.across_displays(action, direction, screens, config)
@@ -5078,6 +5095,7 @@ impl Tiler {
                 let moves = self.engine.step(screens, &windows, config);
                 self.apply_moves(&moves, config);
                 self.record_tiles(&moves);
+                self.end_drop();
                 self.observed = windows;
                 Ok(self.engine.tiled())
             }
@@ -6395,6 +6413,162 @@ mod tests {
         state.windows.iter().find(|w| w.id == id).unwrap().frame
     }
 
+    fn settle_history(tiler: &mut Tiler, screens: &[Screen], config: &TilingConfig) {
+        for _ in 0..2 {
+            tiler
+                .run(Command::Tick { active: true }, screens, config)
+                .unwrap();
+        }
+    }
+
+    fn all_frames(state: &Arc<Mutex<Navigation>>) -> Vec<(WindowId, Rect)> {
+        let state = state.lock().unwrap();
+        state.windows.iter().map(|w| (w.id, w.frame)).collect()
+    }
+
+    #[test]
+    fn undo_and_redo_step_a_move_back_and_forward_with_a_notice() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        let arranged = all_frames(&state);
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        let moved = all_frames(&state);
+        assert_ne!(moved, arranged);
+
+        tiler.action(Action::Undo, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(all_frames(&state), arranged);
+        assert_eq!(
+            tiler.take_layout_change().and_then(|change| change.step),
+            Some("Undid Move right".into())
+        );
+        assert_eq!(state.lock().unwrap().focused, 1);
+        assert_eq!(
+            tiler.action(Action::Undo, &screens, &config),
+            Err(history::NOTHING_TO_UNDO.into())
+        );
+
+        tiler.action(Action::Redo, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(all_frames(&state), moved);
+        assert_eq!(
+            tiler.take_layout_change().and_then(|change| change.step),
+            Some("Redid Move right".into())
+        );
+        assert_eq!(
+            tiler.action(Action::Redo, &screens, &config),
+            Err(history::NOTHING_TO_REDO.into())
+        );
+    }
+
+    #[test]
+    fn a_new_change_clears_redo_and_focus_moves_record_nothing() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (_state, mut tiler, screens) = navigation(&config);
+        let key = tiler.engine.trees.keys().next().unwrap().clone();
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        tiler.action(Action::Undo, &screens, &config).unwrap();
+        assert_eq!(tiler.engine.history.counts(&key), (0, 1));
+        let _ = tiler.action(Action::Focus(Direction::Right), &screens, &config);
+        assert_eq!(tiler.engine.history.counts(&key), (0, 1));
+        tiler.action(Action::Flatten, &screens, &config).ok();
+        tiler
+            .action(Action::RotateSplit, &screens, &config)
+            .unwrap();
+        assert_eq!(tiler.engine.history.counts(&key).1, 0);
+    }
+
+    #[test]
+    fn grow_presses_within_a_second_join_one_step_and_history_keeps_fifty() {
+        use actions::{Action, Direction};
+        let config = main_and_stack(60);
+        let (state, mut tiler, screens) = navigation(&config);
+        let key = tiler.engine.trees.keys().next().unwrap().clone();
+        let before = frame_of(&state, 1).width;
+        for _ in 0..3 {
+            tiler.action(Action::Grow, &screens, &config).unwrap();
+        }
+        assert_eq!(tiler.engine.history.counts(&key), (1, 0));
+        tiler.action(Action::Undo, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(frame_of(&state, 1).width, before);
+
+        let config = no_gaps();
+        settle_history(&mut tiler, &screens, &config);
+        for turn in 0..60 {
+            let direction = if turn % 2 == 0 {
+                Direction::Right
+            } else {
+                Direction::Left
+            };
+            tiler
+                .action(Action::Move(direction), &screens, &config)
+                .ok();
+        }
+        assert_eq!(tiler.engine.history.counts(&key).0, history::STEPS);
+    }
+
+    #[test]
+    fn a_bench_run_is_one_step_named_after_the_bench() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        let key = tiler.engine.trees.keys().next().unwrap().clone();
+        let arranged = all_frames(&state);
+        tiler.begin_bench("Writing");
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        tiler.end_bench();
+        assert_eq!(tiler.engine.history.counts(&key), (3, 0));
+        tiler.action(Action::Undo, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(all_frames(&state), arranged);
+        assert_eq!(
+            tiler.take_layout_change().and_then(|change| change.step),
+            Some("Undid Writing".into())
+        );
+    }
+
+    #[test]
+    fn undo_restores_against_the_windows_open_now() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        {
+            let mut state = state.lock().unwrap();
+            state.windows.retain(|w| w.id != 3);
+            state
+                .windows
+                .push(window(4, "Editor", rect(40, 10, 300, 300)));
+        }
+        settle_history(&mut tiler, &screens, &config);
+        tiler.action(Action::Undo, &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        let key = tiler.engine.trees.keys().next().unwrap().clone();
+        let tiled = tiler.engine.trees[&key].windows();
+        assert!(!tiled.contains(&3), "{tiled:?}");
+        assert!(tiled.contains(&4), "{tiled:?}");
+        let frames = all_frames(&state);
+        for (_, frame) in &frames {
+            assert!(frame.width < 900, "{frames:?}");
+        }
+    }
+
     #[test]
     fn grow_shrink_and_even_out_change_the_main_size_through_a_layout_pass() {
         use actions::Action;
@@ -7556,6 +7730,7 @@ mod tests {
                     zone_layout_name: (expected == Mode::Zones).then(|| "Halves".into()),
                     cycle: Mode::CYCLE.to_vec(),
                     sent: None,
+                    step: None,
                 })
             );
             previous = expected;
@@ -7644,6 +7819,7 @@ mod tests {
                 zone_layout_name: Some("Halves".into()),
                 cycle: Mode::CYCLE.to_vec(),
                 sent: None,
+                step: None,
             })
         );
         settle(&mut windows, &placements);
@@ -11565,6 +11741,28 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_drop_that_swaps_windows_is_one_step_named_swap_windows() {
+        let (engine, screens, mut windows, config) = pair();
+        let mut tiler = Tiler::new(Box::new(Unsupported));
+        tiler.engine = engine;
+        windows[0].frame = rect(600, 100, 500, 500);
+        tiler.engine.record_drop(1, windows[0].frame, 750, 250);
+        tiler.begin_drop();
+        for _ in 0..2 {
+            let moves = tiler.engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+            tiler.end_drop();
+        }
+        assert_eq!(windows[1].frame, rect(0, 0, 500, 500));
+        assert_eq!(tiler.engine.history.counts("A"), (1, 0));
+        let name = tiler.engine.step_back("A", history::Way::Undo).unwrap();
+        assert_eq!(name, "Swap windows");
+        let moves = tiler.engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        assert_eq!(windows[0].frame, rect(0, 0, 500, 500));
     }
 
     #[test]

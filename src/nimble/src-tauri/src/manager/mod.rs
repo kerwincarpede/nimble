@@ -914,6 +914,7 @@ impl Manager {
                         .map_or_else(|| "A window".to_owned(), |w| w.app_name.to_string()),
                     workspace,
                 }),
+                step: None,
             })
             .collect();
         drop((tiler, state));
@@ -4516,6 +4517,21 @@ impl Drop for Recipe {
 pub(crate) fn bar_changed() {
     if let Some(tx) = MANAGER.get().and_then(|manager| manager.events.get()) {
         let _ = tx.send(Event::BarChanged);
+    }
+}
+
+pub(crate) fn bench_started(name: &str) {
+    if let Some(mut tiler) = MANAGER
+        .get()
+        .and_then(|manager| manager.tiler.try_lock().ok())
+    {
+        tiler.begin_bench(name);
+    }
+}
+
+pub(crate) fn bench_finished() {
+    if let Some(mut tiler) = MANAGER.get().and_then(|manager| manager.tiler.lock().ok()) {
+        tiler.end_bench();
     }
 }
 

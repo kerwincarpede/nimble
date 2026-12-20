@@ -568,6 +568,7 @@ fn finish_run(
     ended: Option<activation::Activation>,
     finished: Box<dyn FnOnce(Option<String>) + Send>,
 ) {
+    crate::manager::bench_finished();
     let Some(ended) = ended else {
         finished(None);
         return;
@@ -622,6 +623,7 @@ fn begin_activate(
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
+    crate::manager::bench_started(&profile.name);
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
@@ -795,6 +797,7 @@ fn begin_switch(
     let run_id = progress.id;
     announce(&app);
     (hooks.started)();
+    crate::manager::bench_started(&profile.name);
     drop(tauri::async_runtime::spawn_blocking(move || {
         let platform = Platform::current();
         let wayland = layout::wayland_for(profile.wayland_command.is_some());
@@ -1034,6 +1037,7 @@ async fn begin_restore(
         let reserved = hold_recipe(&plan, routing);
         announce_blocking(&app);
         (hooks.started)();
+        crate::manager::bench_started(&profile.name);
         let folder_ok = || ensure_folder(&app.state::<RuntimeState>().store(), &folder);
         let check = || run.check(folder_ok);
         let done = run.execute(

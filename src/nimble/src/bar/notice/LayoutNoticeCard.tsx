@@ -21,8 +21,9 @@ interface Props {
 const HANG_OVERLAP = 1;
 const SLEEVE_EDGE = 4;
 
-function noticeLabel({ layout, zoneLayoutName, sent }: LayoutNotice) {
+function noticeLabel({ layout, zoneLayoutName, sent, step }: LayoutNotice) {
   if (sent) return `${sent.app} went to ${sent.workspace}`;
+  if (step) return step;
   const name = layout === "zones" && zoneLayoutName ? `, ${zoneLayoutName}` : "";
   return `Layout: ${layoutTitle(layout)}${name}`;
 }
@@ -206,7 +207,7 @@ export function LayoutNoticeCard(props: Props) {
       </div>
     );
   }
-  const label = (
+  const label = notice.step ? <span key={notice.step} className="bar-notice-label">{notice.step}</span> : (
     <span key={layout} className="bar-notice-label">
       {layoutTitle(layout)}
       {style === "drop" && layout === "zones" && zoneLayoutName && <small>{zoneLayoutName}</small>}
@@ -220,7 +221,7 @@ export function LayoutNoticeCard(props: Props) {
       style={{ "--notice-open": `${timing.open}ms`, "--notice-close": `${timing.close}ms` } as CSSProperties}>
       <div className="bar-notice-skin" />
       <div className="bar-notice-body" aria-hidden="true" style={{ "--notice-columns": columns } as CSSProperties}>
-        {style === "all" ? <>
+        {style === "all" && !notice.step ? <>
           <span className="bar-notice-marker" style={{ transform: markerAt(choices.indexOf(layout), columns) }} />
           {choices.map((choice) => (
             <span key={choice} className="bar-notice-choice" data-current={choice === layout || undefined}>

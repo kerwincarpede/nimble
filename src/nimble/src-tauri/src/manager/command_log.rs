@@ -55,6 +55,8 @@ pub(super) enum Verb {
     ShowKeys,
     TogglePointerFocus,
     RuleFromWindow,
+    Undo,
+    Redo,
     WorkspaceSwitch,
     WorkspaceNext,
     WorkspacePrevious,
@@ -110,6 +112,8 @@ impl From<Action> for Verb {
             Action::ShowKeys => Self::ShowKeys,
             Action::TogglePointerFocus(_) => Self::TogglePointerFocus,
             Action::RuleFromWindow => Self::RuleFromWindow,
+            Action::Undo => Self::Undo,
+            Action::Redo => Self::Redo,
         }
     }
 }

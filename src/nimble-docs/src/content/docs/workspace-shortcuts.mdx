@@ -52,6 +52,7 @@ On Windows and Linux, read `⌥` as `Alt`, `⇧` as `Shift` and `⌃` as `Ctrl`.
 | Even out sizes | `⌥ 0` | `⌥ ⇧ =` | `⌥ ⇧ =` |
 | Float or tile | `⌥ X` | `⌥ ⇧ Space` | `⌥ ⇧ Space` |
 | Fill the display | `⌥ F` | `⌥ ⇧ F` | `⌥ ⇧ F` |
+| Undo or redo a layout change | `⌥ Z` and `⌥ ⇧ Z` | `⌥ Z` and `⌥ ⇧ Z` | `⌥ Z` and `⌥ ⇧ Z` |
 | Tiles or Accordion, for the window's group | `⌥ T` | `⌥ /` | |
 | Next layout | `⌥ /` | `⌥ T` | `⌥ T` |
 | Choose a layout on the bar (macOS, X11 and GNOME) | `⌥ ⇧ T` | `⌥ ⇧ T` | `⌥ ⇧ T` |
@@ -126,6 +127,7 @@ The **Workspaces** card has a **Switch to it** and a **Send window and follow** 
 | **Join left**, **Join right**, **Join up**, **Join down** | Stacks the window with its neighbour. See [Group windows](/nimble/layouts/#group-windows). |
 | **Flatten the layout** | Puts every window back in one row. |
 | **Close other windows** | Closes every other tiled window of this Workspace on this display. It doesn't ask first, though an app may ask about unsaved work. |
+| **Undo layout change**, **Redo layout change** | Steps the Workspace back or forward through its last 50 layout changes. See [Undo a layout change](/nimble/layouts/#undo-a-layout-change). |
 | **Choose Workspace layout** | Opens the layouts on the bar (macOS, X11 and GNOME). |
 | **Show or hide Nimble** | Brings Nimble's window to the front, or puts it away. It works even with window management off. |
 | **Focus follows the pointer** | Turns [focus following the pointer](/nimble/mouse-and-trackpad/#focus-follows-the-pointer) on or off and saves the change. On Wayland, your desktop decides, and it says so. |
@@ -137,6 +139,10 @@ Under the Workspaces' keys, **Same key again** decides what pressing the key of 
 Under **Step through Workspaces**, **At the ends** decides what **Next** does on the last Workspace: **Stop** there, or **Wrap around** to the first.
 
 If you've reordered your Workspaces, **Match digit keys to the order** gives the first one `1`, the second `2` and so on. **Clear Workspace keys…** removes them all.
+
+On Windows, a graphics overlay such as the AMD or NVIDIA one may also use `Alt+Z`. Move either key: give **Undo layout change** another key here, or change the overlay's own shortcut in its settings.
+
+If you set up your keys before **Undo layout change** and **Redo layout change** existed, add them with **Use the suggested window keys…** or give them a key here. A [leader](/nimble/leader-cuts/) menu cut can run `nimble undo` as a command.
 
 ### Suggested keys
 

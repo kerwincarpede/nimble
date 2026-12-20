@@ -96,6 +96,14 @@ For one window that needs to stay put, use the **Float or tile** key, or set an 
 
 To leave every window where you put it and place one at a time, turn window management off and use [Snap keys](/nimble/snap-windows/).
 
+## Undo a layout change
+
+Moved, joined or flattened something by mistake? Press **Undo layout change**, `⌥ Z` in every tiling [key style](/nimble/workspace-shortcuts/#key-styles), or run `nimble undo`. **Redo layout change**, `⌥ ⇧ Z` or `nimble redo`, takes the step again. Each Workspace keeps its last 50 changes to its tiles, layout, sizes, Scrolling columns, zones, floating windows and **Fill the display** until Nimble quits, through Workspace and display changes. Grow or Shrink pressed again on the same window within a second counts as one step, and a whole Bench run counts as one step named after the Bench.
+
+Undo puts the windows open now back where they were: a window closed or sent elsewhere since stays out, and one that arrived since stays, placed as a new window would be. Focus stays on the window you are on. A new change clears what you could redo. Focus moves, Workspace switches, Snap, **Close other windows** and settings don't count as steps.
+
+The bar names each step, such as **Undid Move left**, through its [layout change notices](/nimble/workspace-bar/#layout-changes).
+
 ## Leave a display or Workspace alone
 
 Give a display or a Workspace the **Float** layout and Nimble stops arranging its windows. Every window there behaves like a [floating window](#float-a-window): it stays where you put it, at the size you gave it, and still hides and returns with its Workspace. The focus highlight, Workspace keys and **Send to Workspace** keep working, and the rest of your displays and Workspaces keep their own layouts. Keys that focus, move or resize by direction need a tiled window, so they do nothing there.
