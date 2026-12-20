@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Dialog from "../../app/Dialog";
 import { Icon } from "../../app/icons";
 import { AiUsageChoices } from "../../bar/AiUsageAccounts";
-import type { BarPreview, CapsuleId } from "../../bar/api";
+import type { CapsuleId } from "../../bar/api";
 import { GithubChoices } from "../../bar/GithubChoices";
 import { Octicon } from "../../bar/github/Octicon";
 import { themeOf, type Theme } from "../../bar/themes/themes";
@@ -32,7 +32,6 @@ function returnFocus(widget: CapsuleId) {
 interface Percentages {
   shown: boolean;
   theme: Theme | null;
-  bar?: BarPreview;
   undo?: Undo;
   onChange: (shown: boolean) => void;
 }
@@ -92,8 +91,8 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
     const entry = displays.find((display) => display.id === id);
     return [id, { text: !entry ? "" : on ? `${shownOn(status, id)} shown` : "No bar", tag: on && entry?.whatShowsDiffers ? "Changed" : undefined }];
   }));
-  const sub = many ? "Select a display to arrange its widgets. Configure… on a widget sets it up for every display."
-    : "Arrange the widgets in the bar. Configure… on a widget sets it up.";
+  const sub = many ? "Select a display to arrange its widgets. The gear on a widget sets it up for every display."
+    : "Arrange the widgets in the bar. The gear on a widget sets it up.";
 
   const configure = (widget: CapsuleId) => {
     setVisit(newVisit());
@@ -105,16 +104,15 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
     const { label } = widgetById(widget);
     const part = `percentages ${widget}`;
     return {
-      shown, theme: themeOf(themeBar?.display.preset?.skin ?? status.theme), bar: themeBar, undo: undoOf(part, "percentages change"),
+      shown, theme: themeOf(themeBar?.display.preset?.skin ?? status.theme), undo: undoOf(part, "percentages change"),
       onChange: (next) => void make({
         part, visit, request: { widgetPercentages: { widget, shown: next } }, undo: { widgetPercentages: { widget, shown } },
-        text: next ? `${label} shows its percentage.` : `${label} shows its icon without a percentage.`,
+        text: next ? `${label} shows its percentage.` : `${label} no longer shows its percentage.`,
       }),
     };
   };
   const panel = selected && (() => {
     const { id, name, whatShows, whatShowsDiffers } = selected;
-    const bars = selected.bars.length ? selected.bars : selected.previews[status.theme] ?? [];
     const part = `display ${id}`;
     const back = whatShowsDiffers || whatShows.some((row) => row.saved) ? { widgets: widgetsOf(whatShows) } : { resetWidgets: true };
     const showOn = (capsule: CapsuleId, target: string | null) => {
@@ -127,7 +125,7 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
         text: where ? `${label} shows only on ${where}.` : `${label} shows on every display.`,
       });
     };
-    return <WidgetsPanel key={id} display={{ ...selected, bars }} themeName={themeName} capsules={status.capsules} displays={choices} undo={undoOf(part, `change on ${name}`)}
+    return <WidgetsPanel key={id} display={selected} themeName={themeName} capsules={status.capsules} displays={choices} undo={undoOf(part, `change on ${name}`)}
       onArrange={(widgets) => void make({ part, request: { display: { id, widgets } }, undo: { display: { id, ...back } }, text: `${name}’s widgets changed.` })}
       onShowOn={showOn} onConfigure={configure}
       onReset={() => void make({ part, request: { display: { id, resetWidgets: true } }, undo: { display: { id, ...back } }, text: `${name} shows ${themeName}’s widgets again.` })} />;
