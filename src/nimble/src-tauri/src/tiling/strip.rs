@@ -1721,6 +1721,41 @@ mod tests {
     }
 
     #[test]
+    fn leaving_split_or_main_and_stack_undoes_the_groups_they_made() {
+        use super::super::tree::Mode;
+        for before in [Mode::Split, Mode::MainAndStack] {
+            let mut stage = Stage::new(
+                vec![screen("A", "Wide", rect(0, 0, 2000, 600), true)],
+                4,
+                json!({"zones": "halves"}),
+            );
+            stage.show_desk("Code");
+            let mut change = |mode| {
+                stage
+                    .tiler
+                    .change_workspace_mode(&stage.screens, &stage.config, "Code", Some(mode))
+                    .unwrap();
+                stage.settle();
+                stage.frames()
+            };
+            let row = change(Mode::Tiles);
+            let scrolled = change(Mode::Scrolling);
+            for through in [Mode::Scrolling, Mode::Split, Mode::Accordion] {
+                assert_ne!(change(before), row);
+                let shown = change(through);
+                if through == Mode::Scrolling {
+                    assert_eq!(shown, scrolled, "after {before:?}");
+                }
+                for (id, frame) in change(Mode::Accordion) {
+                    let place = (frame.y, frame.height);
+                    assert_eq!(place, (10, 580), "{id} after {before:?}, {through:?}");
+                }
+                assert_eq!(change(Mode::Tiles), row, "after {before:?}, {through:?}");
+            }
+        }
+    }
+
+    #[test]
     fn choosing_a_layout_by_name_sets_it_and_stays_when_chosen_again() {
         use super::super::tree::Mode;
         let mut stage = Stage::one(3);

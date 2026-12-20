@@ -1,10 +1,10 @@
 import type { LayoutNoticeStyle } from "../api";
+import { noticeBodyHeight } from "./layoutNotice";
 
 const GAP = 6;
 const CARD_RADIUS = 18;
 const NUMBER_EDGE = 1;
 const BAR_INSET = 3;
-const BODY_HEIGHT = { drop: 36, all: 62 } as const;
 
 export interface IslandSpan {
   left: number;
@@ -40,7 +40,7 @@ function within(middle: number, width: number, { bar, margin }: IslandNoticeSpac
   return Math.max(least, Math.min(middle, bar.width - margin - half));
 }
 
-export function islandNotice(style: LayoutNoticeStyle, need: number, space: IslandNoticeSpace): IslandNoticeShape {
+export function islandNotice(style: LayoutNoticeStyle, need: number, space: IslandNoticeSpace, rows = 1): IslandNoticeShape {
   const { workspaces, island, inset, camera, edge } = space;
   const thickness = inset.far - inset.near;
   if (style === "bar") {
@@ -58,7 +58,7 @@ export function islandNotice(style: LayoutNoticeStyle, need: number, space: Isla
       closed: clip(0, width / 2, 0, radius), opened: clip(0, 0, 0, radius),
     };
   }
-  const height = BODY_HEIGHT[style];
+  const height = noticeBodyHeight(style, rows);
   const radius = Math.min(CARD_RADIUS, height / 2);
   const middle = within(camera?.middle ?? (workspaces.left + workspaces.right) / 2, need, space);
   const squeezed = need * 0.1;

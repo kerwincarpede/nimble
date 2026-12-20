@@ -142,7 +142,7 @@
 
 .bar-notice[data-style="all"] .bar-notice-body {
   display: grid;
-  grid-template-columns: repeat(4, 76px);
+  grid-template-columns: repeat(var(--notice-columns), 92px);
   padding: 4px 10px 0;
 }
 
@@ -157,6 +157,7 @@
   color: var(--notice-ink-2);
   font-size: 12px;
   line-height: 13px;
+  white-space: nowrap;
   transition: color var(--notice-close) linear;
 }
 
@@ -168,7 +169,7 @@
   position: absolute;
   top: 4px;
   left: 10px;
-  width: 76px;
+  width: 92px;
   height: 50px;
   border-radius: 11px;
   background: color-mix(in srgb, var(--notice-ink) 14%, var(--notice-bg));

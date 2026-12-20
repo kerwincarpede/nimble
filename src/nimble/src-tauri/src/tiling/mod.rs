@@ -371,6 +371,7 @@ pub(crate) struct LayoutChange {
     pub previous: tree::Mode,
     pub layout: tree::Mode,
     pub zone_layout_name: Option<String>,
+    pub cycle: Vec<tree::Mode>,
     /// A window a rule sent to a Workspace that isn't showing: the notice
     /// names where it went instead of a layout.
     pub sent: Option<SentWindow>,
@@ -940,6 +941,7 @@ impl Engine {
                 layout,
                 zone_layout_name: (layout == tree::Mode::Zones)
                     .then(|| self.zone_layout_for(screens, config, key).name),
+                cycle: config.cycle_layouts.clone(),
                 sent: None,
             });
         }
@@ -1004,6 +1006,18 @@ impl Engine {
                 self.leave_strip(id, key);
             }
         }
+        if let Some(tree) = self
+            .trees
+            .get_mut(key)
+            .filter(|tree| tree.mode != mode && tree.mode.arranges_groups())
+        {
+            let shape = self
+                .main_shapes
+                .remove(key)
+                .filter(|_| tree.mode == tree::Mode::MainAndStack);
+            let windows = main_stack::order(tree, shape.as_ref());
+            tree.arrange_again(&windows);
+        }
         self.regroup_strip(key, mode);
         if let Some(tree) = self.trees.get_mut(key) {
             if tree.mode == tree::Mode::Zones
@@ -1024,8 +1038,7 @@ impl Engine {
             }
             if mode == tree::Mode::MainAndStack && tree.mode != tree::Mode::MainAndStack {
                 let windows = tree.windows();
-                *tree = Container::default();
-                tree.insert_all(&windows);
+                tree.arrange_again(&windows);
                 self.main_shapes.remove(key);
             }
             tree.mode = mode;
@@ -2362,49 +2375,10 @@ impl Engine {
                 .and_then(|window| window.tree.as_deref())
                 .and_then(|key| self.trees.get(key))
                 .filter(|tree| tree.mode != tree::Mode::Zones)
-                .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost))
-                .map(|hit| self.landing(id, hit)),
+                .and_then(|_| dropzone::hit(&self.tiles(), id, x, y, frontmost)),
             gesture: placement::Gesture::Ordinary,
             at: std::time::Instant::now(),
         })
-    }
-
-    /// Points an edge drop at the tile the window gets once inserted there,
-    /// not at the half of the tile it is dropped on.
-    fn landing(&self, id: WindowId, mut hit: dropzone::Hit) -> dropzone::Hit {
-        let dropzone::Zone::Insert(edge) = hit.zone else {
-            return hit;
-        };
-        let Some(to) = self
-            .windows
-            .get(&hit.target)
-            .and_then(|tracked| tracked.tree.as_deref())
-            .filter(|key| !self.scrolls(key))
-        else {
-            return hit;
-        };
-        let (Some(tree), Some((_, area, inner))) = (self.trees.get(to), self.areas.get(to)) else {
-            return hit;
-        };
-        let root = Orientation::automatic(*area);
-        let mut tree = tree.clone();
-        tree.remove(id, root);
-        if !dropzone::insert(&mut tree, root, hit.target, id, edge) {
-            return hit;
-        }
-        tree.normalise(root);
-        let padding = self
-            .config
-            .as_ref()
-            .map_or(0, |config| config.accordion_padding);
-        if let Some((_, frame)) = tree
-            .frames(*area, *inner, padding, Some(id))
-            .into_iter()
-            .find(|(window, _)| *window == id)
-        {
-            hit.rect = frame;
-        }
-        hit
     }
 
     #[cfg(test)]
@@ -7271,6 +7245,7 @@ mod tests {
                     previous,
                     layout: expected,
                     zone_layout_name: (expected == Mode::Zones).then(|| "Halves".into()),
+                    cycle: Mode::CYCLE.to_vec(),
                     sent: None,
                 })
             );
@@ -7358,6 +7333,7 @@ mod tests {
                 previous: Mode::Accordion,
                 layout: Mode::Zones,
                 zone_layout_name: Some("Halves".into()),
+                cycle: Mode::CYCLE.to_vec(),
                 sent: None,
             })
         );
@@ -11688,7 +11664,7 @@ mod tests {
         assert_eq!((hit.target, hit.zone), (2, dropzone::Zone::Swap));
         let left = engine.drop_zone(1, moved, 510, 250).unwrap();
         assert_eq!(left.zone, dropzone::Zone::Insert(dropzone::Edge::Left));
-        assert_eq!(left.rect, rect(0, 0, 500, 500));
+        assert_eq!(left.rect, rect(500, 0, 250, 500));
         assert_eq!(engine.drop_zone(1, rect(0, 0, 700, 500), 600, 250), None);
         assert_eq!(engine.drop_zone(9, moved, 600, 250), None);
     }
@@ -11793,9 +11769,10 @@ mod tests {
     }
 
     #[test]
-    fn the_insert_preview_shows_where_the_window_lands() {
-        let screens = [screen("A", "Built-in", rect(0, 0, 1200, 500), true)];
-        let mut windows: Vec<Observed> = (1..=3)
+    fn the_insert_preview_covers_the_half_of_the_window_you_drop_on() {
+        use dropzone::{Edge, Zone};
+        let screens = [screen("A", "Built-in", rect(0, 0, 2000, 1200), true)];
+        let mut windows: Vec<Observed> = (1..=4)
             .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
             .collect();
         let config = no_gaps();
@@ -11803,22 +11780,22 @@ mod tests {
         let moves = engine.step(&screens, &windows, &config);
         settle(&mut windows, &moves);
         assert!(engine.step(&screens, &windows, &config).is_empty());
-        assert_eq!(windows[0].frame, rect(0, 0, 400, 500));
-        assert_eq!(windows[2].frame, rect(800, 0, 400, 500));
+        assert_eq!(windows[2].frame, rect(1000, 0, 500, 1200));
 
-        // Drag the right window onto the right edge of the left one.
-        windows[2].frame = rect(250, 50, 400, 500);
-        let hit = engine.drop_zone(3, windows[2].frame, 350, 250).unwrap();
+        windows[3].frame = rect(900, 1000, 500, 1200);
+        let shown = |x, y| {
+            let hit = engine.drop_zone(4, windows[3].frame, x, y).unwrap();
+            (hit.target, hit.zone, hit.rect)
+        };
         assert_eq!(
-            (hit.target, hit.zone),
-            (1, dropzone::Zone::Insert(dropzone::Edge::Right))
+            shown(1250, 1100),
+            (3, Zone::Insert(Edge::Bottom), rect(1000, 600, 500, 600))
         );
-        engine.record_drop(3, windows[2].frame, 350, 250);
-        assert!(engine.step(&screens, &windows, &config).is_empty());
-        let moves = engine.step(&screens, &windows, &config);
-        let landed = moves.iter().find(|m| m.id == 3).unwrap().frame;
-        assert_eq!(landed, rect(400, 0, 400, 500));
-        assert_eq!(hit.rect, landed);
+        assert_eq!(
+            shown(1020, 600),
+            (3, Zone::Insert(Edge::Left), rect(1000, 0, 250, 1200))
+        );
+        assert_eq!(shown(1250, 600), (3, Zone::Swap, windows[2].frame));
     }
 
     #[test]

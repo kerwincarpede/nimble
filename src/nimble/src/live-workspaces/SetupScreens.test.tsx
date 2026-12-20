@@ -1002,7 +1002,10 @@ describe("Layout", () => {
     const { saves } = backend({});
     page();
     await open(user, /^Layout and spacing/);
-    const cycle = within(screen.getByRole("group", { name: "Include when you cycle layouts ⌥T" }));
+    const card = within(screen.getByRole("region", { name: "Cycle layouts" }));
+    expect(card.getByText("⌥T")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Default layout" })).queryByRole("switch")).toBeNull();
+    const cycle = within(card.getByRole("group", { name: "Cycle layouts" }));
     expect(cycle.getAllByRole("switch").map((control) => control.parentElement?.textContent)).toEqual(["Tiles", "Split", "Main and stack", "Accordion", "Scrolling", "Zones", "Float"]);
     expect(cycle.getByRole("switch", { name: "Float" })).not.toBeChecked();
     await user.click(cycle.getByRole("switch", { name: "Tiles" }));

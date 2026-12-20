@@ -1,11 +1,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { WorkspaceLayout } from "../../live-workspaces/api";
-import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { barBringWindow, type LayoutNotice } from "../api";
 import { notchPath } from "../notchPath";
 import { islandNotice, type IslandNoticeSpace, type IslandSpan } from "./islandNotice";
-import { markerAt, miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+import { markerAt, miniClip, noticeGrid, noticeLayouts, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 import "./notice.css";
 
 interface Props {
@@ -131,7 +130,7 @@ function drawIsland(card: HTMLElement, need: number, { notice, camera }: Props):
   if (bar?.dataset.length !== "islands") return false;
   const space = islandSpace(bar, camera);
   if (!space) return false;
-  const shape = islandNotice(notice.style, need, space);
+  const shape = islandNotice(notice.style, need, space, noticeGrid(noticeLayouts(notice).length).rows);
   card.dataset.join = "island";
   card.dataset.edge = space.edge;
   card.style.setProperty("--notice-closed", shape.closed);
@@ -146,7 +145,7 @@ function drawIsland(card: HTMLElement, need: number, { notice, camera }: Props):
 
 function drawJoined(card: HTMLElement, need: number, props: Props) {
   const { middle, ...space } = measure(card, props);
-  const shape = noticeShape(props.notice.style, need, space);
+  const shape = noticeShape(props.notice.style, need, space, noticeGrid(noticeLayouts(props.notice).length).rows);
   card.dataset.join = shape.join;
   const rise = shape.join === "hang" ? HANG_OVERLAP : 0;
   const canvas = shape.width + 2 * shape.flare;
@@ -213,15 +212,17 @@ export function LayoutNoticeCard(props: Props) {
       {style === "drop" && layout === "zones" && zoneLayoutName && <small>{zoneLayoutName}</small>}
     </span>
   );
+  const choices = noticeLayouts(notice);
+  const { columns } = noticeGrid(choices.length);
   return (
     <div ref={card} className="bar-notice" role="img" aria-label={noticeLabel(notice)} data-style={style}
       data-camera={camera.width > 0 || undefined}
       style={{ "--notice-open": `${timing.open}ms`, "--notice-close": `${timing.close}ms` } as CSSProperties}>
       <div className="bar-notice-skin" />
-      <div className="bar-notice-body" aria-hidden="true">
+      <div className="bar-notice-body" aria-hidden="true" style={{ "--notice-columns": columns } as CSSProperties}>
         {style === "all" ? <>
-          <span className="bar-notice-marker" style={{ transform: markerAt(LAYOUT_ORDER.indexOf(layout)) }} />
-          {LAYOUT_ORDER.map((choice) => (
+          <span className="bar-notice-marker" style={{ transform: markerAt(choices.indexOf(layout), columns) }} />
+          {choices.map((choice) => (
             <span key={choice} className="bar-notice-choice" data-current={choice === layout || undefined}>
               <Mini layout={choice} />{layoutTitle(choice)}
             </span>

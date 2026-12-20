@@ -29,7 +29,7 @@ Press `⌥ /` (`Alt+/` on Windows and Linux) for the next layout, or `⌥ T` wit
 
 ## Split
 
-In **Split**, a new window opens after the focused one and takes half of its tile, side by side on a wide tile and top and bottom on a tall one. When you switch to Split, the windows are arranged as a spiral in their current order. **Flatten the layout** arranges them as a spiral again, and **Even out sizes** halves every split.
+In **Split**, a new window opens after the focused one and takes half of its tile, side by side on a wide tile and top and bottom on a tall one. When you switch to Split, the windows are arranged as a spiral in their current order. Switching from Split or Main and stack to another layout undoes the groups they made. **Flatten the layout** arranges them as a spiral again, and **Even out sizes** halves every split.
 
 **Rotate split** (`rotate-split`) turns the focused window's split between side by side and top and bottom. It works in Split and in groups in Tiles.
 
@@ -60,7 +60,7 @@ Set **Main side**, **Main size**, **Stack** and **New window** with **Configure�
 - Drag its **border** to resize it. The windows beside it take up the space or make room.
 - On macOS, drag a tab out of a browser onto another display. Nimble waits until you let go, then tiles the new window on the display where you dropped it.
 
-A highlight shows where the window will land before you let go. On Linux without a compositor, the highlight is an outline. With X11 on GNOME and KDE, it can cover the window you're dragging.
+Before you let go, a highlight covers the window you’d swap with, or the half of it where yours would go in. On Linux without a compositor, the highlight is an outline. With X11 on GNOME and KDE, it can cover the window you're dragging.
 
 On Windows, a tiled window you let go at a screen edge goes back to its tile instead of staying snapped. Your Windows Snap settings don't change.
 
@@ -102,7 +102,7 @@ Give a display or a Workspace the **Float** layout and Nimble stops arranging it
 
 - Drag a window from a Float display onto another display and it joins that display's layout. Drag one onto a Float display and it stays where you drop it.
 - Choose another layout and the windows are arranged again. **Float or tile** doesn't tile a window on a Float display or Workspace.
-- Float isn't in **Cycle Workspace layout** until you turn it on under **Include when you cycle layouts**. Choose it from the bar, or with `layout float`.
+- Float isn't in **Cycle Workspace layout** until you turn it on under **Cycle layouts**. Choose it from the bar, or with `layout float`.
 
 To stop arranging windows everywhere for a while, pause window management instead.
 
@@ -173,11 +173,11 @@ On a display that is taller than it is wide, the strip scrolls up and down, so u
 
 ## Set the default
 
-<Shot name="layouts" alt="Layout and spacing, with a choice of Tiles, Accordion, Scrolling, Zones or Float and Tiles selected" />
+<Shot name="layouts" alt="Layout and spacing, with Tiles selected under Default layout and the default gaps under Spacing" />
 
 Open **Workspaces → Layout and spacing** and pick a layout under **Default layout**. The settings on this page are the defaults for every display and Workspace that doesn't set its own. Choosing **Zones** opens the [zone editor](/nimble/zones/). **Configure…** on **Accordion** sets the **Offset**, how much of the windows behind peeks out: 30 points to begin with, up to a quarter of the display.
 
-Under **Include when you cycle layouts**, turn a layout off to leave it out of **Cycle Workspace layout**. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Split, Main and stack, Accordion, Scrolling, Zones, Float. Split, Main and stack and Float start turned off. You can still choose a layout you left out anywhere else.
+Under **Cycle layouts**, turn a layout off to leave it out of **Cycle Workspace layout** and of the [**All layouts**](/nimble/workspace-bar/) notice. One layout always stays in. **Cycle Workspace layout** goes through the rest in order: Tiles, Split, Main and stack, Accordion, Scrolling, Zones, Float. Split, Main and stack and Float start turned off. You can still choose a layout you left out anywhere else.
 
 To change one display, open **Displays** and select it on the map. Under **Layout**, pick one or keep **Use the default**. Under **Gaps**, turn on **Own gaps** to give the display its own.
 

@@ -120,6 +120,10 @@ impl Mode {
         Self::Zones,
         Self::Float,
     ];
+
+    pub(super) fn arranges_groups(self) -> bool {
+        matches!(self, Self::Split | Self::MainAndStack)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -206,6 +210,12 @@ impl Container {
             node: Node::Window(id),
             weight,
         }));
+    }
+
+    pub(super) fn arrange_again(&mut self, ids: &[WindowId]) {
+        self.children.clear();
+        self.orientation = None;
+        self.insert_all(ids);
     }
 
     pub fn insert_beside(&mut self, anchor: WindowId, id: WindowId, after: bool) -> bool {

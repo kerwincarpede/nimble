@@ -456,6 +456,9 @@ impl Container {
     }
 
     pub(super) fn toggle_mode(&mut self) {
+        if self.mode == Mode::Split {
+            self.arrange_again(&self.windows());
+        }
         self.mode = match self.mode {
             Mode::Tiles | Mode::Split => Mode::Accordion,
             Mode::Accordion => Mode::Tiles,
@@ -685,6 +688,22 @@ mod tests {
         assert!(matches!(&tree.children[1].node,Node::Container(c) if c.mode==Mode::Accordion));
         tree.edit(Flatten, 2, AREA, NO_GAPS, 0).unwrap();
         assert_eq!(tree.children.len(), 3);
+    }
+    #[test]
+    fn turning_split_into_an_accordion_undoes_the_halves_it_made() {
+        let mut focused = super::super::split::spiral(&[1, 2, 3], AREA, NO_GAPS);
+        let mut unfocused = focused.clone();
+        focused.edit(Layout, 1, AREA, NO_GAPS, 0).unwrap();
+        unfocused.toggle_mode();
+        for tree in [focused, unfocused] {
+            assert_eq!(tree.mode, Mode::Accordion);
+            assert_eq!(tree.windows(), [1, 2, 3]);
+            assert!(
+                tree.frames(AREA, NO_GAPS, 0, Some(1))
+                    .iter()
+                    .all(|(_, frame)| frame.height == AREA.height)
+            );
+        }
     }
     #[test]
     fn focus_prefers_the_window_beside_over_a_nearer_one_diagonally() {

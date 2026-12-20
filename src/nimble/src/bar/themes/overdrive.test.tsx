@@ -138,7 +138,7 @@ describe("Overdrive", () => {
   });
 
   it("keeps a layout notice by the Workspaces on a notched display, clear of the readings", () => {
-    const notice: LayoutNotice = { previous: "tiles", layout: "accordion", zoneLayoutName: null, style: "bar", stayMs: 1200 };
+    const notice: LayoutNotice = { previous: "tiles", layout: "accordion", zoneLayoutName: null, cycle: ["tiles", "accordion"], style: "bar", stayMs: 1200 };
     const card = () => document.querySelector(".bar-notice")!;
     draw(overdrive({ notch: 32 }), undefined, notice);
     expect(card()).not.toHaveAttribute("data-camera");
@@ -147,6 +147,22 @@ describe("Overdrive", () => {
     ember.display.preset = { ...ember.display.preset!, skin: "ember" };
     draw(ember, undefined, notice);
     expect(card()).toHaveAttribute("data-camera");
+  });
+
+  it.each(["overdrive", "ember"])("leaves room beside the camera for the slant of %s's marker", (skin) => {
+    const removeCss = applyCss("src/bar/bar.css", "src/bar/themes/themes.css", "src/bar/themes/overdrive.css");
+    try {
+      const state = overdrive({ notch: 38 });
+      state.display.preset = { ...state.display.preset!, skin };
+      const bar = draw(state);
+      const slant = (38 / 2) * Math.tan((17 * Math.PI) / 180);
+      const room = (end: string, side: "paddingInlineStart" | "paddingInlineEnd") =>
+        Number.parseFloat(getComputedStyle(bar.querySelector(`.bar-preset-${end}`)!)[side]);
+      expect(room("start", "paddingInlineEnd")).toBeGreaterThan(slant);
+      expect(room("end", "paddingInlineStart")).toBeGreaterThan(slant);
+    } finally {
+      removeCss();
+    }
   });
 
   it("draws a history as thirty columns with the peak marked, newest last", () => {

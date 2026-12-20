@@ -256,6 +256,9 @@
 }
 .workspace-bar.bar-preset[data-skin="overdrive"][data-notch] { --camera-clear: calc(var(--bar-camera-width) / 2 + 14px); }
 .workspace-bar.bar-preset[data-skin="overdrive"][data-notch] .bar-preset-surface > .bar-preset-start { width: calc(50% + var(--bar-camera-offset) - var(--camera-clear)); }
+.workspace-bar.bar-preset[data-skin="overdrive"][data-notch] .bar-preset-surface > :is(.bar-preset-start, .bar-preset-end) { --camera-clear: calc(var(--bar-camera-width) / 2 + 6px); }
+.workspace-bar.bar-preset[data-skin="overdrive"][data-notch] .bar-preset-surface > .bar-preset-start { padding-inline-end: 8px; }
+.workspace-bar.bar-preset[data-skin="overdrive"][data-notch] .bar-preset-surface > .bar-preset-end { padding-inline-start: 8px; }
 
 .workspace-bar.bar-preset[data-skin="overdrive"] {
   --glyph-size: 17px;
