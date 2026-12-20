@@ -178,6 +178,8 @@ pub(crate) fn step_name(action: Action) -> String {
         Toward::Next => "next display",
         Toward::Left => "display left",
         Toward::Right => "display right",
+        Toward::Up => "display up",
+        Toward::Down => "display down",
     };
     match action {
         Action::Move(way) => format!("Move {}", direction(way)),
