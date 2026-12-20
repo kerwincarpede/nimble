@@ -466,6 +466,13 @@ fn no_keyboard(shows_bar: bool) -> &'static str {
     }
 }
 
+/// Whether a bar shows the panel a `bar-panel` command names, such as
+/// `"overview"`.
+pub(crate) fn panel_open(app: &AppHandle, panel: &str) -> bool {
+    serde_json::from_value::<panels::PanelId>(serde_json::Value::String(panel.into()))
+        .is_ok_and(|id| registry::is_panel_open(app, id))
+}
+
 pub(crate) fn release_keyboard() {
     platform::release_keyboard();
 }

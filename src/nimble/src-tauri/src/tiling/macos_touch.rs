@@ -1,0 +1,296 @@
+//! Reads trackpad touches on macOS for swipes. macOS has no public API for
+//! system-wide swipes, so this loads MultitouchSupport at run time, as
+//! SkyLight is, and listens only while `[tiling.pointer] swipes` is on.
+
+use std::{
+    ffi::{CStr, c_void},
+    sync::{Mutex, Once, OnceLock},
+    time::Duration,
+};
+
+use core_foundation::{
+    array::{CFArray, CFArrayRef},
+    base::{CFType, TCFType},
+};
+
+use super::pointer::{self, Live, Swipes};
+use crate::runtime::action::Platform;
+
+/// How often the listener follows the swipes switch.
+const RECHECK: Duration = Duration::from_secs(1);
+
+/// How far the fingers travel, as a share of the trackpad, for one step.
+const STEP: f32 = 0.2;
+
+/// A touch is on the trackpad from making contact until it breaks.
+const MAKE_TOUCH: i32 = 3;
+const BREAK_TOUCH: i32 = 5;
+
+const UNAVAILABLE: &str = "macOS did not let Nimble read the trackpad.";
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Point {
+    x: f32,
+    y: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Vector {
+    position: Point,
+    velocity: Point,
+}
+
+/// One contact in a MultitouchSupport frame.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Touch {
+    frame: i32,
+    timestamp: f64,
+    identifier: i32,
+    state: i32,
+    finger: i32,
+    hand: i32,
+    normalized: Vector,
+    size: f32,
+    zero: i32,
+    angle: f32,
+    major_axis: f32,
+    minor_axis: f32,
+    absolute: Vector,
+    reserved: [i32; 2],
+    density: f32,
+}
+
+type Device = *mut c_void;
+type Callback = unsafe extern "C" fn(Device, *const Touch, i32, f64, i32) -> i32;
+
+struct Calls {
+    devices: unsafe extern "C" fn() -> CFArrayRef,
+    register: unsafe extern "C" fn(Device, Callback),
+    unregister: unsafe extern "C" fn(Device, Callback),
+    start: unsafe extern "C" fn(Device, i32),
+    stop: unsafe extern "C" fn(Device),
+}
+
+fn calls() -> Option<&'static Calls> {
+    static CALLS: OnceLock<Option<Calls>> = OnceLock::new();
+    CALLS
+        .get_or_init(|| {
+            let path =
+                c"/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport";
+            let library =
+                unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
+            if library.is_null() {
+                return None;
+            }
+            let find = |name: &CStr| {
+                let found = unsafe { libc::dlsym(library, name.as_ptr()) };
+                (!found.is_null()).then_some(found)
+            };
+            unsafe {
+                Some(Calls {
+                    devices: std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> CFArrayRef>(
+                        find(c"MTDeviceCreateList")?,
+                    ),
+                    register: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Device, Callback)>(
+                        find(c"MTRegisterContactFrameCallback")?,
+                    ),
+                    unregister: std::mem::transmute::<
+                        *mut c_void,
+                        unsafe extern "C" fn(Device, Callback),
+                    >(find(c"MTUnregisterContactFrameCallback")?),
+                    start: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Device, i32)>(
+                        find(c"MTDeviceStart")?,
+                    ),
+                    stop: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Device)>(find(
+                        c"MTDeviceStop",
+                    )?),
+                })
+            }
+        })
+        .as_ref()
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+}
+
+/// The combined session's button state: a click on the trackpad itself.
+const COMBINED_SESSION: i32 = 0;
+
+fn button_down() -> bool {
+    (0..3).any(|button| unsafe { CGEventSourceButtonState(COMBINED_SESSION, button) })
+}
+
+static SWIPES: Mutex<Option<Swipes>> = Mutex::new(None);
+
+/// The fingers on the trackpad and their middle, in steps with y growing
+/// downward. MultitouchSupport counts y up from the bottom edge.
+fn middle(touches: &[Touch]) -> (usize, (f64, f64)) {
+    let mut count = 0_usize;
+    let (mut x, mut y) = (0.0_f32, 0.0_f32);
+    for touch in touches
+        .iter()
+        .filter(|touch| (MAKE_TOUCH..=BREAK_TOUCH).contains(&touch.state))
+    {
+        count += 1;
+        x += touch.normalized.position.x;
+        y += 1.0 - touch.normalized.position.y;
+    }
+    if count == 0 {
+        return (0, (0.0, 0.0));
+    }
+    let share = count as f32 * STEP;
+    (count, (f64::from(x / share), f64::from(y / share)))
+}
+
+unsafe extern "C" fn frame(_: Device, touches: *const Touch, count: i32, _: f64, _: i32) -> i32 {
+    let touches = match usize::try_from(count) {
+        Ok(count) if count > 0 && !touches.is_null() => unsafe {
+            std::slice::from_raw_parts(touches, count)
+        },
+        _ => &[],
+    };
+    let (fingers, at) = middle(touches);
+    let Ok(mut swipes) = SWIPES.try_lock() else {
+        return 0;
+    };
+    let Some(swipes) = swipes.as_mut() else {
+        return 0;
+    };
+    // Fewer than three contacts cost only the count above.
+    let button = fingers >= 3 && button_down();
+    swipes.frame(&Live(Platform::Macos), fingers, at, button);
+    0
+}
+
+struct Listening {
+    devices: CFArray<CFType>,
+}
+
+impl Listening {
+    fn start(calls: &Calls) -> Option<Self> {
+        let list = unsafe { (calls.devices)() };
+        if list.is_null() {
+            return None;
+        }
+        let devices = unsafe { CFArray::<CFType>::wrap_under_create_rule(list) };
+        if devices.is_empty() {
+            return None;
+        }
+        *SWIPES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Swipes::default());
+        for device in devices.iter() {
+            let device = device.as_CFTypeRef().cast_mut();
+            unsafe {
+                (calls.register)(device, frame);
+                (calls.start)(device, 0);
+            }
+        }
+        Some(Self { devices })
+    }
+
+    fn stop(self, calls: &Calls) {
+        for device in self.devices.iter() {
+            let device = device.as_CFTypeRef().cast_mut();
+            unsafe {
+                (calls.unregister)(device, frame);
+                (calls.stop)(device);
+            }
+        }
+        *SWIPES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
+
+pub(crate) fn start() {
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("nimble-swipes".into())
+            .spawn(follow);
+    });
+}
+
+/// Listens to the trackpads while swipes are on, and stops when they go
+/// off, so no touch is read otherwise.
+fn follow() {
+    let mut listening: Option<Listening> = None;
+    let mut off = 0_u8;
+    loop {
+        // A busy manager reads as off once; stop only when it says so twice.
+        off = if pointer::swipes_on() {
+            0
+        } else {
+            off.saturating_add(1)
+        };
+        let wanted = off < 2 && (listening.is_some() || off == 0);
+        match (&listening, wanted) {
+            (None, true) => {
+                listening = calls().and_then(Listening::start);
+                pointer::set_swipes_unavailable(listening.is_none().then_some(UNAVAILABLE));
+            }
+            (Some(_), false) => {
+                if let (Some(open), Some(calls)) = (listening.take(), calls()) {
+                    open.stop(calls);
+                }
+                pointer::set_swipes_unavailable(None);
+            }
+            _ => {}
+        }
+        std::thread::sleep(RECHECK);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn touch(state: i32, x: f32, y: f32) -> Touch {
+        let point = Point { x, y };
+        let still = Point { x: 0.0, y: 0.0 };
+        Touch {
+            frame: 0,
+            timestamp: 0.0,
+            identifier: 0,
+            state,
+            finger: 0,
+            hand: 0,
+            normalized: Vector {
+                position: point,
+                velocity: still,
+            },
+            size: 0.0,
+            zero: 0,
+            angle: 0.0,
+            major_axis: 0.0,
+            minor_axis: 0.0,
+            absolute: Vector {
+                position: still,
+                velocity: still,
+            },
+            reserved: [0; 2],
+            density: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_frame_counts_the_fingers_touching_and_their_middle_in_steps() {
+        assert_eq!(size_of::<Touch>(), 96);
+        let (fingers, (x, y)) = middle(&[
+            touch(4, 0.2, 0.8),
+            touch(4, 0.4, 0.8),
+            touch(3, 0.6, 0.8),
+            touch(7, 0.9, 0.1),
+        ]);
+        assert_eq!(fingers, 3);
+        assert!((x - 2.0).abs() < 1e-4, "{x}");
+        assert!((y - 1.0).abs() < 1e-4, "{y}");
+        assert_eq!(middle(&[]).0, 0);
+    }
+}
