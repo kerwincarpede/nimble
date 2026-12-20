@@ -1,13 +1,13 @@
+import { useId } from "react";
 import { useHost } from "../app/platform";
 import Dropdown from "../app/Dropdown";
-import { Segmented, Switch } from "../app/controls";
+import { Switch } from "../app/controls";
 import { FOLLOWS_FOCUS, followsFocus, pointerUnavailable } from "./mouse";
 import { Card, PageHead, SettingRow, SettingRows } from "./PageParts";
 import type { SetupProps } from "./SetupControls";
 import { DESKTOP_KEYS, MAC_KEYS, moveKeyText } from "./moveKeys";
 import { GESTURE_COMMANDS, gestureBindings, gestureLabel, isSwipe, type GestureBinding } from "./gestures";
 import { NO_LAYOUT, chordCaps } from "./keyStyles";
-import type { FollowsFocus } from "./tiling";
 
 function listClashes(names: string[]): string {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -42,9 +42,13 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
   const clashes = swipesOn ? snapshot.status.swipeClashes ?? [] : [];
   const followUnavailable = pointerUnavailable(snapshot.status);
   const follows = followUnavailable ? "off" : followsFocus(snapshot.tiling);
-  const followWhy = disabled ? "Fix the configuration first." : followUnavailable;
-  const follow = (next: FollowsFocus) => {
-    void save((current) => ({ ...current, pointer: { ...current.pointer, followsFocus: next } }));
+  const followId = useId();
+  const followHint = followUnavailable ? undefined
+    : disabled ? <span id={followId}>Fix the configuration first.</span>
+    : FOLLOWS_FOCUS.find((choice) => choice.value === follows)?.hint;
+  const follow = (next: string) => {
+    const choice = FOLLOWS_FOCUS.find((option) => option.value === next)?.value;
+    if (choice) void save((current) => ({ ...current, pointer: { ...current.pointer, followsFocus: choice } }));
   };
   const turnSwipes = (on: boolean) => {
     void save((current) => ({ ...current, pointer: { ...current.pointer, swipes: on } }));
@@ -115,11 +119,11 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
         {clashes.length > 0 && <p className="ws-warn" role="status">{macos ? "macOS" : platform === "windows" ? "Windows" : "Your desktop"} also runs {listClashes(clashes)} with the same fingers. {clashHelp(platform)}</p>}
       </Card>
       <Card id="ws-pointer" title="Pointer" note="Everywhere">
-        <p className="ws-muted">{followUnavailable ?? "Bring the pointer to the window that takes the focus."}</p>
+        <p className="ws-muted" id={followUnavailable ? followId : undefined}>{followUnavailable ?? "Bring the pointer to the window that takes the focus."}</p>
         <SettingRows>
-          <SettingRow title="Move the pointer with focus" hint={followUnavailable ? undefined : FOLLOWS_FOCUS.find((choice) => choice.value === follows)?.hint}>
-            <Segmented<FollowsFocus> id="ws-follows-focus" label="Move the pointer with focus" size="sm" value={follows} onChange={follow}
-              options={FOLLOWS_FOCUS.map(({ value, label }) => ({ value, label, disabled: followWhy }))} />
+          <SettingRow title="Move the pointer with focus" hint={followHint}>
+            <Dropdown id="ws-follows-focus" label="Move the pointer with focus" className="sm" options={FOLLOWS_FOCUS.map(({ value, label }) => ({ value, label }))} value={follows}
+              disabled={disabled || !!followUnavailable} describedBy={disabled || followUnavailable ? followId : undefined} onChange={follow} />
           </SettingRow>
         </SettingRows>
         {!followUnavailable && <p className="ws-muted">A click, the Workspace bar and a held button leave the pointer where it is, and it doesn’t move when it’s already over the window. It goes back to where it last left that window, or to the window’s centre.</p>}

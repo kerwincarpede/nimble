@@ -314,6 +314,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
 
   const { tiling, status } = snapshot;
   const macos = platform === "macos";
+  const waylandLinux = platform === "linux" && host.wayland;
   const managed = status.ownership !== "unsupported";
   const editable = !saving && !snapshot.problem;
   const known = noteDisplays(status);
@@ -396,8 +397,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       summary: refused ? `${plural(refused, "key")} held by another app` : status.shortcutError ? "Keys are off" : keyCount ? `${keyCount} set` : "None set" },
     { page: "rules", icon: "exclude", title: "App rules", problem: blockedReleases > 0 || emptyRules > 0,
       summary: blockedReleases ? `${plural(blockedReleases, "window")} not released yet` : emptyRules ? `${plural(emptyRules, "rule matches", "rules match")} nothing` : ruleCount ? plural(ruleCount, "rule") : "No rules" },
-    { page: "mouse", icon: "follow", title: "Mouse and trackpad", problem: !!status.moveDragRefused,
-      summary: mouseSummary(tiling, status, macos) },
+    { page: "mouse", icon: "follow", title: "Mouse and trackpad", problem: !!status.moveDragRefused && !waylandLinux,
+      summary: mouseSummary(tiling, status, macos, waylandLinux) },
     { page: "events", icon: "play", title: "Events", problem: failedHooks > 0, summary: failedHooks ? `${failedHooks} failed` : hookCount ? `${hookCount} set` : "None set" },
   ];
 

@@ -208,15 +208,15 @@ describe("Mouse and trackpad Pointer card", () => {
     expect(entry).not.toHaveTextContent("Pointer follows");
     expect(screen.getByRole("heading", { name: "Mouse and trackpad" })).toBeVisible();
     const pointer = within(screen.getByRole("region", { name: "Pointer" }));
-    const choices = pointer.getByRole("radiogroup", { name: "Move the pointer with focus" });
-    expect(within(choices).getByRole("radio", { name: "Never" })).toBeChecked();
+    const follows = pointer.getByRole("combobox", { name: "Move the pointer with focus" });
+    expect(follows).toHaveTextContent("Never");
     expect(pointer.getByText("The pointer stays where you leave it.")).toBeVisible();
 
-    await user.click(within(choices).getByRole("radio", { name: "Always" }));
+    await choose(user, follows, "Always");
     await waitFor(() => expect(saves).toEqual([{ pointer: { followsFocus: "window" } }]));
     expect(await pointer.findByText(/such as a key, a command or a closing window/)).toBeVisible();
 
-    await user.click(within(choices).getByRole("radio", { name: "To another display" }));
+    await choose(user, pointer.getByRole("combobox", { name: "Move the pointer with focus" }), "To another display");
     await waitFor(() => expect(saves).toHaveLength(2));
     expect(saves[1]).toEqual({ pointer: { followsFocus: "display" } });
 
@@ -224,7 +224,7 @@ describe("Mouse and trackpad Pointer card", () => {
     workspaces();
     const reopened = await openMouse(user);
     expect(reopened).toHaveTextContent("⌃ ⌥ · Pointer follows");
-    expect(screen.getByRole("radio", { name: "To another display" })).toBeChecked();
+    expect(screen.getByRole("combobox", { name: "Move the pointer with focus" })).toHaveTextContent("To another display");
   });
 
   it("keeps the other pointer settings when it saves a choice", async () => {
@@ -232,7 +232,7 @@ describe("Mouse and trackpad Pointer card", () => {
     const { saves } = backend({ tiling: { layout: "accordion", pointer: { followsFocus: "window", moveDragModifier: "option", swipes: true } } });
     workspaces();
     await openMouse(user);
-    await user.click(screen.getByRole("radio", { name: "Never" }));
+    await choose(user, screen.getByRole("combobox", { name: "Move the pointer with focus" }), "Never");
     await waitFor(() => expect(saves).toEqual([{ layout: "accordion", pointer: { followsFocus: "off", moveDragModifier: "option", swipes: true } }]));
   });
 
@@ -243,17 +243,44 @@ describe("Mouse and trackpad Pointer card", () => {
     workspaces("linux", true);
     const entry = await openMouse(user);
     expect(entry).toHaveTextContent("Move key: Off");
-    const pointer = within(screen.getByRole("region", { name: "Pointer" }));
-    expect(screen.getByRole("region", { name: "Pointer" })).toHaveTextContent(reason);
-    expect(screen.getByRole("region", { name: "Pointer" })).not.toHaveTextContent("A click, the Workspace bar");
-    expect(pointer.getByRole("radio", { name: "Never" })).toBeChecked();
-    for (const name of ["Never", "To another display", "Always"]) {
-      const choice = pointer.getByRole("radio", { name });
-      expect(choice).toBeDisabled();
-      expect(choice).toHaveAccessibleDescription(reason);
-    }
-    await user.click(pointer.getByRole("radio", { name: "Always" }));
+    const card = screen.getByRole("region", { name: "Pointer" });
+    expect(card).toHaveTextContent(reason);
+    expect(card).not.toHaveTextContent("A click, the Workspace bar");
+    const follows = within(card).getByRole("combobox", { name: "Move the pointer with focus" });
+    expect(follows).toHaveTextContent("Never");
+    expect(follows).toBeDisabled();
+    expect(follows).toHaveAccessibleDescription(reason);
+    await user.click(follows);
     expect(saves).toEqual([]);
+  });
+
+  it("doesn't claim a move key the page shows as unavailable on Wayland", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { pointer: { desktopMoveDragModifier: "alt" } }, status: { capabilities: { management: true, pointer: false }, pointerUnavailable: "KDE Plasma doesn't let apps move the pointer.", moveDragRefused: true } });
+    workspaces("linux", true);
+    const entry = await openMouse(user);
+    expect(entry).toHaveTextContent("Move key: Off");
+    expect(entry).not.toHaveTextContent("Alt");
+    expect(entry).not.toHaveTextContent("held by the desktop");
+    expect(screen.getByRole("combobox", { name: "Move key" })).toHaveTextContent("Off");
+  });
+
+  it("doesn't say the pointer follows when the desktop can't move it", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { pointer: { followsFocus: "display", desktopMoveDragModifier: "super" } }, status: { capabilities: { management: true, pointer: false } } });
+    workspaces("windows");
+    const entry = await openMouse(user);
+    expect(entry).toHaveTextContent("Move key: Super");
+    expect(entry).not.toHaveTextContent("Pointer follows");
+  });
+
+  it("says the pointer follows on a Wayland desktop that can move it, without a move key", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { pointer: { followsFocus: "window", desktopMoveDragModifier: "alt" } } });
+    workspaces("linux", true);
+    const entry = await openMouse(user);
+    expect(entry).toHaveTextContent("Pointer follows focus");
+    expect(entry).not.toHaveTextContent("Alt");
   });
 
   it("holds the choice while the configuration has a problem", async () => {
@@ -261,6 +288,8 @@ describe("Mouse and trackpad Pointer card", () => {
     backend({ problem: "tiling.toml line 3 is not valid." });
     workspaces();
     await openMouse(user);
-    expect(screen.getByRole("radio", { name: "Always" })).toHaveAccessibleDescription("Fix the configuration first.");
+    const follows = screen.getByRole("combobox", { name: "Move the pointer with focus" });
+    expect(follows).toBeDisabled();
+    expect(follows).toHaveAccessibleDescription("Fix the configuration first.");
   });
 });
