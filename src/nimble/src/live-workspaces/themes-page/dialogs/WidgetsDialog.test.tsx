@@ -296,3 +296,41 @@ describe("a bar with fewer places", () => {
     expect(shownIn("Centre")).toEqual(["Clock", "Front app"]);
   });
 });
+
+describe("the display a widget shows on", () => {
+  const DISPLAYS = [{ id: "1", name: "Built-in Retina Display" }, { id: "2", name: "Studio" }];
+  const KEPT = HOME.map((shows) => shows.id === "cpu" ? { ...shows, onlyOn: { value: "HISENSE", name: "HISENSE" } } : shows);
+
+  function open(onShowOn = vi.fn()) {
+    mockCommands({});
+    render(<ToastProvider><WidgetsDialog display={display(KEPT, { name: "Built-in Retina Display" })} themeName="Ember" capsules={ALL}
+      displays={DISPLAYS} onArrange={vi.fn()} onShowOn={onShowOn} onReset={vi.fn()} onClose={vi.fn()} /></ToastProvider>);
+    return onShowOn;
+  }
+  const choices = (name: string) => within(screen.getByRole("menu", { name: `Move ${name}` })).getAllByRole("menuitemradio");
+
+  it("says a widget came from a display that isn't connected, and shows it on every display again", async () => {
+    const user = userEvent.setup();
+    const onShowOn = open();
+    expect(within(column("Right")).getByText(/From HISENSE, not connected/)).toBeVisible();
+    await user.click(grip("CPU"));
+    expect(choices("CPU").map((item) => [item.textContent, item.getAttribute("aria-checked")])).toEqual([
+      ["Show on every display", "false"],
+      ["Show only on Built-in Retina Display", "false"],
+      ["Show only on Studio", "false"],
+      ["Show only on HISENSE (not connected)✓", "true"],
+    ]);
+    await user.click(screen.getByRole("menuitemradio", { name: "Show on every display" }));
+    expect(onShowOn).toHaveBeenCalledWith("cpu", null);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("keeps a widget to one display from its menu, by keyboard", async () => {
+    const user = userEvent.setup();
+    const onShowOn = open();
+    await user.click(grip("Battery"));
+    expect(choices("Battery")[0]).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{End}{Enter}");
+    expect(onShowOn).toHaveBeenCalledWith("battery", "2");
+  });
+});

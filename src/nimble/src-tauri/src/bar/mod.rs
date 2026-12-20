@@ -49,6 +49,7 @@ pub(crate) mod system;
 pub(crate) mod teams;
 pub(crate) mod theme;
 pub(crate) mod tooltip;
+pub(crate) mod widget_displays;
 pub(crate) mod widgets;
 pub(crate) mod window;
 #[cfg(target_os = "windows")]

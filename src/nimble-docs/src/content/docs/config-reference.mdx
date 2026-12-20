@@ -202,6 +202,19 @@ Nimble finds real notches only on macOS. On a display without one, `"notch"` dra
 
 On a bar laid round a notch, `"centre"` is the space on either side of the notch. Widgets listed before `workspaces` sit to its left and the rest to its right. Monolith, Ember, Halo, Dynamic Capsule and Orchid always draw the Workspaces there. Without Workspaces in the centre, the first half of the widgets sit to the left.
 
+<span id="widget-displays"></span>
+
+`[settings.bar.widgetDisplays]` [keeps a widget to one display](/nimble/themes/#keep-a-widget-to-one-display). Each key is a widget ID and each value is a display's name, or its ID when two connected displays share a name. While that display is unplugged, the widget shows on the main display. It ignores each display's own `enabled` for that widget. A widget left out shows wherever each display's own widgets say.
+
+```toml
+[settings.bar.widgetDisplays]
+cpu = "HISENSE"
+memory = "HISENSE"
+battery = "HISENSE"
+```
+
+Without the table, Nimble starts it from the displays' own widgets: a widget shown on one display and hidden in every other display's list belongs to that display.
+
 ### AI usage
 
 ```toml

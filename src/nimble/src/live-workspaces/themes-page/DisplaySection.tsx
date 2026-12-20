@@ -4,7 +4,8 @@ import { createPortal } from "react-dom";
 import { Segmented } from "../../app/controls";
 import Dropdown from "../../app/Dropdown";
 import { Icon } from "../../app/icons";
-import type { BarDisplayRequest, BarDisplayStatus, BarPosition, BarSettingsStatus, NotchChoice, PresetSummary } from "../../bar/api";
+import type { BarDisplayRequest, BarDisplayStatus, BarPosition, BarSettingsStatus, CapsuleId, NotchChoice, PresetSummary } from "../../bar/api";
+import { widgetById } from "../../bar/widgets";
 import { widgetsOf } from "../bar-page/arrangement";
 import PositionChoice from "../bar-page/PositionChoice";
 import { positionPhrase, presetName, shownPosition, unoffered, zonesText } from "../bar-page/words";
@@ -62,6 +63,15 @@ function Connected({ display, status, theme, arranging, onArranging, onChange }:
   const top = using.side === "top";
   const widgetsBack: DisplayChange = whatShowsDiffers || whatShows.some((row) => row.saved) ? { widgets: widgetsOf(whatShows) } : { resetWidgets: true };
   const reset = (opened?: number) => onChange({ resetWidgets: true }, widgetsBack, `${name} shows ${themeName}’s widgets again.`, opened);
+  const displays = status.displays.map(({ id, name: shown }) => ({ id, name: shown }));
+  const showOn = (capsule: CapsuleId, target: string | null, opened?: number) => {
+    const onlyOn = whatShows.find((row) => row.id === capsule)?.onlyOn;
+    const before = onlyOn ? onlyOn.id ?? onlyOn.value : null;
+    const label = widgetById(capsule).label;
+    const where = target && (displays.find(({ id }) => id === target)?.name ?? target);
+    onChange({ widgetDisplay: { widget: capsule, display: target } }, { widgetDisplay: { widget: capsule, display: before } },
+      where ? `${label} shows only on ${where}.` : `${label} shows on every display.`, opened);
+  };
   return (
     <div className="tp-rows">
       {display.fallback && <p className="notice warn" role="status"><Icon name="warn" /><span>{display.fallback}</span></p>}
@@ -83,8 +93,9 @@ function Connected({ display, status, theme, arranging, onArranging, onChange }:
             if (next !== notch) onChange({ notch: next }, { notch }, `Notch on ${name}: ${NOTCHES.find(({ value }) => value === next)?.label}.`);
           }} />
       </SettingRow>
-      {arranging && createPortal(<WidgetsDialog display={{ ...display, bars }} themeName={themeName} capsules={status.capsules} configure={arranging.configure} onClose={() => onArranging(null)}
-        onArrange={(widgets) => onChange({ widgets }, widgetsBack, `${name}’s widgets changed.`, arranging.visit)} onReset={() => reset(arranging.visit)} />, document.body)}
+      {arranging && createPortal(<WidgetsDialog display={{ ...display, bars }} themeName={themeName} capsules={status.capsules} displays={displays} configure={arranging.configure} onClose={() => onArranging(null)}
+        onArrange={(widgets) => onChange({ widgets }, widgetsBack, `${name}’s widgets changed.`, arranging.visit)}
+        onShowOn={(capsule, target) => showOn(capsule, target, arranging.visit)} onReset={() => reset(arranging.visit)} />, document.body)}
     </div>
   );
 }

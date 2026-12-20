@@ -28,6 +28,9 @@
 .wd-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .wd-col[data-open], .wd-item[data-open] { z-index: 6; }
 .wd-move-menu { min-width: 180px; cursor: default; }
+.wd-move-menu [data-divide] { position: relative; margin-top: 9px; }
+.wd-move-menu [data-divide]::before { content: ""; position: absolute; inset: -5px 6px auto; border-top: 1px solid var(--line); }
+.wd-move-menu [aria-checked="true"] small { color: var(--accent); }
 .wd-item:nth-child(n + 4) .wd-move-menu { top: auto; bottom: calc(100% + 4px); transform-origin: bottom left; }
 .wd-icon { display: grid; flex: none; place-items: center; color: var(--ink-2); }
 .wd-icon .i { width: 15px; height: 15px; }
