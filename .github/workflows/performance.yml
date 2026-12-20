@@ -137,7 +137,8 @@ jobs:
           } > body.md
           gh issue create --title "$title" --label bug --body-file body.md
 
-  # Fails when Workspace switches are slower. Nothing compares the screenshots.
+  # Fails when Workspace switches are slower. Nothing compares the screenshots,
+  # and one that times out does not fail the job.
   macos:
     name: macOS
     if: inputs.platform != 'linux'
@@ -216,6 +217,7 @@ jobs:
       # Runs after a slower timing too, so one run reports both.
       - name: Capture bar, panel, zone preview and highlight on both builds
         if: ${{ !cancelled() && steps.builds.outcome == 'success' }}
+        continue-on-error: true
         run: |
           report="$GITHUB_WORKSPACE/.playwright-mcp/desktop-tests/compare"
           failed=0
