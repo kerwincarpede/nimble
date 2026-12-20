@@ -62,6 +62,10 @@ pub enum Action {
     Shrink,
     Balance,
     Flatten,
+    RotateSplit,
+    MakeMain,
+    MoreInMain,
+    FewerInMain,
     Layout,
     Float,
     Fullscreen,
@@ -118,6 +122,10 @@ impl Action {
             "resize shrink" => Shrink,
             "balance" => Balance,
             "flatten" => Flatten,
+            "rotate-split" => RotateSplit,
+            "make-main" => MakeMain,
+            "more-in-main" => MoreInMain,
+            "fewer-in-main" => FewerInMain,
             "toggle-layout" => Layout,
             "toggle-float" => Float,
             "toggle-fullscreen" => Fullscreen,
@@ -133,6 +141,8 @@ impl Action {
             "toggle-pointer-focus" => TogglePointerFocus(None),
             "rule-from-window" => RuleFromWindow,
             "layout tiles" => SetLayout(Mode::Tiles),
+            "layout split" => SetLayout(Mode::Split),
+            "layout main-and-stack" => SetLayout(Mode::MainAndStack),
             "layout accordion" => SetLayout(Mode::Accordion),
             "layout scrolling" => SetLayout(Mode::Scrolling),
             "layout zones" => SetLayout(Mode::Zones),
@@ -447,8 +457,9 @@ impl Container {
 
     pub(super) fn toggle_mode(&mut self) {
         self.mode = match self.mode {
-            Mode::Tiles => Mode::Accordion,
+            Mode::Tiles | Mode::Split => Mode::Accordion,
             Mode::Accordion => Mode::Tiles,
+            Mode::MainAndStack => Mode::MainAndStack,
             Mode::Scrolling => Mode::Scrolling,
             Mode::Zones => Mode::Zones,
             Mode::Float => Mode::Float,
@@ -576,6 +587,10 @@ impl Container {
                 }
             }
             Balance => self.balance(),
+            Flatten if self.mode == Mode::Split => {
+                let ids: Vec<WindowId> = frames.iter().map(|(w, _)| *w).collect();
+                *self = super::split::spiral(&ids, area, gap);
+            }
             Flatten => {
                 self.children.clear();
                 for (w, _) in frames {
@@ -583,13 +598,19 @@ impl Container {
                 }
                 self.mode = Mode::Tiles;
             }
+            RotateSplit => super::split::rotate(self, id, area)?,
+            MakeMain | MoreInMain | FewerInMain => {
+                return Err("This works in the Main and stack layout.".into());
+            }
             Layout => {
                 let (p, _, _) = self.parent_of(id, orientation).unwrap();
                 p.toggle_mode();
             }
             Grow | Shrink => {
                 let (parent, pos, axis) = self.parent_of(id, orientation).unwrap();
-                if parent.mode != Mode::Tiles || parent.children.len() < 2 {
+                if !matches!(parent.mode, Mode::Tiles | Mode::Split | Mode::MainAndStack)
+                    || parent.children.len() < 2
+                {
                     return Err("Resize needs two adjacent tiles.".into());
                 }
                 let other = if pos + 1 < parent.children.len() {

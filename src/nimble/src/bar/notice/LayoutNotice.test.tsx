@@ -135,7 +135,7 @@ describe("layout notice", () => {
     await openBar(layout);
     await change({ previous: "accordion", layout: "scrolling", style: "all" });
     expect(notice()).toHaveAccessibleName("Layout: Scrolling");
-    expect(notice()).toHaveTextContent("TilesAccordionScrollingZones");
+    expect(notice()).toHaveTextContent("TilesSplitMain and stackAccordionScrollingZones");
     expect(notice()?.querySelector("[data-current]")).toHaveTextContent("Scrolling");
   });
 

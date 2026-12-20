@@ -38,7 +38,7 @@ export const MOST_SHOWN = 40;
 export const DEFAULT_SHOWN = 12;
 export const DEFAULT_SCROLL_MS = 220;
 export const WINDOWS_IN_MAIN: Record<MainZones, number> = { whole: 1, "top-and-bottom": 2, halves: 2, "main-and-two": 3 };
-export const LAYOUT_ORDER: WorkspaceLayout[] = ["tiles", "accordion", "scrolling", "zones", "float"];
+export const LAYOUT_ORDER: WorkspaceLayout[] = ["tiles", "split", "main-and-stack", "accordion", "scrolling", "zones", "float"];
 export const DEFAULT_CYCLE: WorkspaceLayout[] = ["tiles", "accordion", "scrolling", "zones"];
 
 const LEAST_SHOWN = 8;

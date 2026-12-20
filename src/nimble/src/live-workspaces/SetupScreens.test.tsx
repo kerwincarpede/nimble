@@ -953,7 +953,7 @@ describe("Layout", () => {
     page();
     await open(user, /^Layout and spacing/);
     const cycle = within(screen.getByRole("group", { name: "Include when you cycle layouts ⌥T" }));
-    expect(cycle.getAllByRole("switch").map((control) => control.parentElement?.textContent)).toEqual(["Tiles", "Accordion", "Scrolling", "Zones", "Float"]);
+    expect(cycle.getAllByRole("switch").map((control) => control.parentElement?.textContent)).toEqual(["Tiles", "Split", "Main and stack", "Accordion", "Scrolling", "Zones", "Float"]);
     expect(cycle.getByRole("switch", { name: "Float" })).not.toBeChecked();
     await user.click(cycle.getByRole("switch", { name: "Tiles" }));
     await waitFor(() => expect(saves[0]).toEqual({ cycleLayouts: ["accordion", "scrolling", "zones"] }));

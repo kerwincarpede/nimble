@@ -28,6 +28,8 @@ const OVERLAPS: readonly WorkspaceLayout[] = ["accordion", "scrolling"];
 
 const MINI_WINDOWS: Record<WorkspaceLayout, readonly [Box, Box, Box]> = {
   tiles: [[0, 0, 15, 21], [17, 0, 15, 9.5], [17, 11.5, 15, 9.5]],
+  split: [[0, 0, 15, 21], [17, 0, 15, 9.5], [17, 11.5, 6.5, 9.5]],
+  "main-and-stack": [[0, 0, 19, 21], [21, 0, 11, 9.5], [21, 11.5, 11, 9.5]],
   accordion: [[10, 0, 22, 21], [5, 0, 22, 21], [0, 0, 22, 21]],
   scrolling: [[5, 0, 22, 21], [28.5, 0, 22, 21], [0, 0, 22, 21]],
   zones: [[2, 2, 5.6, 17], [13.2, 2, 5.6, 17], [24.4, 2, 5.6, 17]],

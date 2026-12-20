@@ -267,7 +267,7 @@ export function styleKeys(choice: StyleChoice, context: StyleContext): StyleKey[
   if (platform !== "windows") window("Layouts & modes", `${shifted}+T`, "choose-layout", "Choose a layout");
   window("Layouts & modes", `${shifted}+Semicolon`, "service", WINDOW_NAMES.service, [`${shifted}+Quote`, `${shifted}+Backslash`]);
   for (const [key, command, label] of [
-    ["T", "layout tiles"], ["A", "layout accordion"], ["S", "layout scrolling"], ["Z", "layout zones"],
+    ["T", "layout tiles"], ["D", "layout split"], ["M", "layout main-and-stack"], ["A", "layout accordion"], ["S", "layout scrolling"], ["Z", "layout zones"],
     ["R", "balance"], ["F", "flatten", "Flatten"], ["Backspace", "close-others"],
   ] as [string, WindowCommand, string?][]) window("Service mode", key, command, label);
   for (const direction of DIRECTIONS) window("Service mode", directions[direction], `join ${direction}`, `Join group ${direction}`);
@@ -495,7 +495,7 @@ export function boundNow(settings: TilingSettings | null, current: StyleChoice |
 function groupOf(command: string): KeyGroup {
   if (/^(workspace|desk)-/.test(command)) return "Workspaces";
   if (/display /.test(command) || /-display$/.test(command)) return "Displays";
-  if (/^(layout |cycle-layout|choose-layout|service)/.test(command)) return "Layouts & modes";
+  if (/^(layout |cycle-layout|choose-layout|service|rotate-split|make-main|more-in-main|fewer-in-main)/.test(command)) return "Layouts & modes";
   if (/^(focus|move|join|resize|snap|column) /.test(command) || ["previous", "next", "balance", "toggle-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others"].includes(command)) return "Windows";
   return "Other";
 }

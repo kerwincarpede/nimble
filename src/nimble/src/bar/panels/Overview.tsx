@@ -97,6 +97,8 @@ function navigate(event: KeyboardEvent<HTMLDivElement>) {
 
 const LAYOUT_RECTS: Record<WorkspaceLayout, [number, number, number, number][]> = {
   tiles: [[0, 0, 11, 20], [13, 0, 11, 9], [13, 11, 11, 9]],
+  split: [[0, 0, 11, 20], [13, 0, 11, 9], [13, 11, 4.5, 9], [19.5, 11, 4.5, 9]],
+  "main-and-stack": [[0, 0, 14, 20], [16, 0, 8, 6], [16, 7, 8, 6], [16, 14, 8, 6]],
   accordion: [[0, 0, 15, 20], [17, 0, 3, 20], [21, 0, 3, 20]],
   scrolling: [[-4, 0, 10, 20], [8, 0, 10, 20], [20, 0, 10, 20]],
   zones: [[0, 0, 7, 20], [9, 0, 6, 20], [17, 0, 7, 20]],

@@ -7,6 +7,7 @@ pub mod dropzone;
 pub mod gestures;
 mod glide;
 pub(crate) mod isolation;
+pub mod main_stack;
 pub(crate) mod placement;
 pub mod pointer;
 pub(crate) mod restart;
@@ -14,6 +15,7 @@ pub mod rule_edit;
 pub mod rules;
 pub mod scrolling;
 pub mod snap;
+mod split;
 mod strip;
 pub(crate) mod swipe_clashes;
 pub(crate) mod title_latch;
@@ -415,6 +417,10 @@ pub struct Engine {
     seen: BTreeSet<WindowId>,
     reused: BTreeSet<WindowId>,
     tree_focus: BTreeMap<String, WindowId>,
+    /// Each Main and stack tree's main count and size.
+    main_areas: BTreeMap<String, main_stack::MainArea>,
+    /// The side each Main and stack tree was last arranged with.
+    main_sides: BTreeMap<String, main_stack::Side>,
     desks: DeskView,
     reassigned: BTreeMap<WindowId, String>,
     /// Windows whose Workspace a restart restored, so a rule does not send them elsewhere.
@@ -738,6 +744,8 @@ impl Engine {
         rename_key(&mut self.workspace_modes, old, new);
         rename_key(&mut self.trees, old, new);
         rename_key(&mut self.areas, old, new);
+        rename_key(&mut self.main_areas, old, new);
+        rename_key(&mut self.main_sides, old, new);
         rename_key(&mut self.zone_assignments, old, new);
         rename_key(&mut self.tree_focus, old, new);
         rename_key(&mut self.tree_layouts, old, new);
@@ -954,6 +962,16 @@ impl Engine {
                     .collect();
                 tree.reorder_windows(|id| positions.get(assignments.get(&id)?.as_str()).copied());
             }
+            if mode == tree::Mode::Split && tree.mode != tree::Mode::Split {
+                // The next layout arranges the windows as a spiral.
+                tree.orientation = None;
+            }
+            if mode == tree::Mode::MainAndStack && tree.mode != tree::Mode::MainAndStack {
+                let windows = tree.windows();
+                *tree = Container::default();
+                tree.insert_all(&windows);
+                self.main_sides.remove(key);
+            }
             tree.mode = mode;
         }
         self.areas.remove(key);
@@ -995,8 +1013,52 @@ impl Engine {
         if self.join_strip(key, ids) {
             return;
         }
+        let minimum = ids
+            .iter()
+            .chain(self.tree_focus.get(key))
+            .map(|&id| least_size(&self.minimums, Some(&self.rule_minimums), id))
+            .fold((0, 0), |(w, h), (a, b)| (w.max(a), h.max(b)));
         if let Some(tree) = self.trees.get_mut(key) {
+            if tree.mode == tree::Mode::MainAndStack {
+                let mut order = match (self.main_sides.get(key), self.areas.get(key)) {
+                    (Some(&side), Some(&(_, area, _))) => main_stack::order(tree, side, area),
+                    _ => tree.windows(),
+                };
+                let count = self.main_areas.get(key).copied().unwrap_or_default().count;
+                main_stack::join(&mut order, ids, count, config.main_and_stack.new_window);
+                *tree = Container {
+                    mode: tree::Mode::MainAndStack,
+                    ..Container::default()
+                };
+                tree.insert_all(&order);
+                return;
+            }
+            if tree.mode == tree::Mode::Split
+                && let Some(&(_, area, gap)) = self.areas.get(key)
+            {
+                let mut focus = self.tree_focus.get(key).copied();
+                for &id in ids {
+                    split::insert(
+                        tree,
+                        id,
+                        &split::Opening {
+                            area,
+                            gap,
+                            padding: config.accordion_padding,
+                            focus,
+                            minimum,
+                        },
+                    );
+                    focus = Some(id);
+                }
+                return;
+            }
             tree.insert_all(ids);
+            if tree.mode == tree::Mode::Split {
+                // Without a laid-out area yet, the next layout arranges the
+                // whole tree as a spiral again.
+                tree.orientation = None;
+            }
             return;
         }
         self.tree_layouts.entry(key.to_owned()).or_insert(mode);
@@ -1924,6 +1986,47 @@ impl Engine {
             let Some((_, area, inner)) = self.areas.get(&*key) else {
                 continue;
             };
+            if let Some(tree) = self
+                .trees
+                .get_mut(&*key)
+                .filter(|tree| tree.mode == tree::Mode::Split && tree.orientation.is_none())
+            {
+                *tree = split::spiral(&tree.windows(), *area, *inner);
+            }
+            if let Some(tree) = self
+                .trees
+                .get_mut(&*key)
+                .filter(|tree| tree.mode == tree::Mode::MainAndStack)
+            {
+                let display = self.desks.display(&key);
+                let name = screens
+                    .iter()
+                    .find(|screen| screen.id == display)
+                    .map_or("", |screen| screen.name.as_str());
+                let settings = config.main_and_stack_for(display, name);
+                let side = self.main_sides.get(&*key).copied().unwrap_or(settings.side);
+                let main = self.main_areas.entry(key.to_string()).or_default();
+                let size = main.size.unwrap_or(f64::from(settings.size));
+                if let Some(share) = main_stack::main_share(tree, side, *area)
+                    && main_stack::main_count(tree, side, *area).is_some()
+                    && (share - size).abs() > 0.5
+                {
+                    main.size = Some(share);
+                }
+                let order = main_stack::order(tree, side, *area);
+                *tree = main_stack::arrange(
+                    &order,
+                    &main_stack::Arrangement {
+                        side: settings.side,
+                        size: main.size.unwrap_or(f64::from(settings.size)),
+                        stack: settings.stack,
+                        count: main.count,
+                    },
+                    *area,
+                    *inner,
+                );
+                self.main_sides.insert(key.to_string(), settings.side);
+            }
             let minimums = &self.minimums;
             let rule_minimums = &self.rule_minimums;
             let least = |window: WindowId| {
@@ -2352,6 +2455,60 @@ impl Engine {
             .map(|(_, tree)| tree.window_count())
             .sum()
     }
+}
+
+/// Runs a Main and stack action on `tree`, or returns false for the actions
+/// that edit it like any other tree.
+fn main_stack_action(
+    tree: &mut Container,
+    main: &mut main_stack::MainArea,
+    side: Option<main_stack::Side>,
+    action: actions::Action,
+    id: WindowId,
+    area: Rect,
+) -> Result<bool, String> {
+    use actions::Action::{Balance, FewerInMain, Flatten, Grow, MakeMain, MoreInMain, Shrink};
+    let mut order = side.map_or_else(
+        || tree.windows(),
+        |side| main_stack::order(tree, side, area),
+    );
+    let count = main.count.clamp(1, order.len().saturating_sub(1).max(1));
+    let in_main = order
+        .iter()
+        .position(|w| *w == id)
+        .is_some_and(|at| at < count);
+    match action {
+        MakeMain => main_stack::make_main(&mut order, id, count)?,
+        MoreInMain if count + 1 < order.len() => main.count = count + 1,
+        MoreInMain => return Err("Every window but one is already main.".into()),
+        FewerInMain if count > 1 => main.count = count - 1,
+        FewerInMain => return Err("One window is the least in main.".into()),
+        Grow | Shrink if in_main => {
+            let now = main.size.unwrap_or_else(|| {
+                side.and_then(|side| main_stack::main_share(tree, side, area))
+                    .unwrap_or(f64::from(main_stack::DEFAULT_SIZE))
+            });
+            let step = if action == Grow { 5.0 } else { -5.0 };
+            main.size = Some((now + step).clamp(
+                f64::from(main_stack::LEAST_SIZE),
+                f64::from(main_stack::MOST_SIZE),
+            ));
+            return Ok(true);
+        }
+        Balance => {
+            main.size = None;
+            tree.balance();
+            return Ok(true);
+        }
+        Flatten => {}
+        _ => return Ok(false),
+    }
+    *tree = Container {
+        mode: tree::Mode::MainAndStack,
+        ..Container::default()
+    };
+    tree.insert_all(&order);
+    Ok(true)
 }
 
 fn shared_span((a, a_length): (i32, i32), (b, b_length): (i32, i32)) -> i32 {
@@ -4340,6 +4497,15 @@ impl Tiler {
                 .trees
                 .get_mut(&*key)
                 .ok_or("No layout on this display.")?;
+            if tree.mode == tree::Mode::MainAndStack {
+                let side = self.engine.main_sides.get(&*key).copied();
+                let main = self.engine.main_areas.entry(key.to_string()).or_default();
+                if main_stack_action(tree, main, side, action, id, area)? {
+                    self.engine.areas.remove(&*key);
+                    self.finish_action(screens, observed, config);
+                    return Ok(());
+                }
+            }
             match action {
                 Fullscreen => {
                     if self.engine.fullscreen.remove(&*key) != Some(id) {
@@ -4962,6 +5128,134 @@ mod tests {
             prop_assert!(moves.is_empty(), "settled windows moved again: {:?}", moves);
             prop_assert_eq!(next_frames, first_frames);
         }
+    }
+
+    #[test]
+    fn split_arranges_windows_as_a_spiral_and_halves_the_focused_tile_for_a_new_one() {
+        use actions::Action;
+        let screens = [screen("A", "Built-in", rect(0, 0, 1600, 1000), true)];
+        let mut windows: Vec<Observed> = (1..=3)
+            .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+            .collect();
+        let config: TilingConfig =
+            serde_json::from_value(serde_json::json!({"inner": 0, "outer": 0, "layout": "split"}))
+                .unwrap();
+        let mut engine = Engine {
+            focus: Some(1),
+            ..Engine::default()
+        };
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        let frame =
+            |windows: &[Observed], id: WindowId| windows.iter().find(|w| w.id == id).unwrap().frame;
+        assert_eq!(frame(&windows, 1), rect(0, 0, 800, 1000));
+        assert_eq!(frame(&windows, 2), rect(800, 0, 800, 500));
+        assert_eq!(frame(&windows, 3), rect(800, 500, 800, 500));
+
+        engine.focus = Some(1);
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        windows.push(window(4, "Editor", rect(50, 50, 300, 300)));
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        assert_eq!(frame(&windows, 1), rect(0, 0, 800, 500));
+        assert_eq!(frame(&windows, 4), rect(0, 500, 800, 500));
+        assert_eq!(frame(&windows, 2), rect(800, 0, 800, 500));
+
+        let tree = engine.trees.values_mut().next().unwrap();
+        let area = rect(0, 0, 1600, 1000);
+        tree.edit(Action::RotateSplit, 4, area, tree::InnerGaps::all(0), 0)
+            .unwrap();
+        assert_eq!(
+            tree.frames(area, tree::InnerGaps::all(0), 0, None)[0],
+            (1, rect(0, 0, 400, 1000))
+        );
+        tree.edit(Action::Flatten, 4, area, tree::InnerGaps::all(0), 0)
+            .unwrap();
+        assert_eq!(tree.mode, tree::Mode::Split);
+        assert_eq!(tree.windows(), [1, 4, 2, 3]);
+
+        let saved = serde_json::to_string(&*tree).unwrap();
+        let restored: Container = serde_json::from_str(&saved).unwrap();
+        assert_eq!(&restored, &*tree);
+
+        windows.retain(|w| w.id != 4);
+        engine.areas.clear();
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        assert_eq!(frame(&windows, 1), rect(0, 0, 800, 1000));
+    }
+
+    #[test]
+    fn main_and_stack_puts_the_main_window_beside_a_stack_and_keeps_its_settings() {
+        let screens = [screen("A", "Built-in", rect(0, 0, 1600, 1000), true)];
+        let mut windows: Vec<Observed> = (1..=3)
+            .map(|id| window(id, "Editor", rect(10 * id as i32, 10, 300, 300)))
+            .collect();
+        let config: TilingConfig = serde_json::from_value(
+            serde_json::json!({"inner": 0, "outer": 0, "layout": "main-and-stack"}),
+        )
+        .unwrap();
+        let mut engine = Engine {
+            focus: Some(1),
+            ..Engine::default()
+        };
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        let frame =
+            |windows: &[Observed], id: WindowId| windows.iter().find(|w| w.id == id).unwrap().frame;
+        assert_eq!(frame(&windows, 1), rect(0, 0, 960, 1000));
+        assert_eq!(frame(&windows, 2), rect(960, 0, 640, 500));
+
+        windows.push(window(4, "Editor", rect(50, 50, 300, 300)));
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        assert_eq!(frame(&windows, 4), rect(960, 0, 640, 333));
+
+        let key = engine.trees.keys().next().unwrap().clone();
+        let area = rect(0, 0, 1600, 1000);
+        let mut main = engine.main_areas[&key];
+        let side = engine.main_sides.get(&key).copied();
+        let tree = engine.trees.get_mut(&key).unwrap();
+        assert!(
+            main_stack_action(tree, &mut main, side, actions::Action::MakeMain, 4, area).unwrap()
+        );
+        assert_eq!(tree.windows()[0], 4);
+        assert!(
+            main_stack_action(tree, &mut main, side, actions::Action::MoreInMain, 4, area).unwrap()
+        );
+        assert!(main_stack_action(tree, &mut main, side, actions::Action::Grow, 4, area).unwrap());
+        assert_eq!(
+            main,
+            main_stack::MainArea {
+                count: 2,
+                size: Some(65.0)
+            }
+        );
+        assert!(
+            main_stack_action(tree, &mut main, side, actions::Action::FewerInMain, 4, area)
+                .unwrap()
+        );
+        assert!(
+            main_stack_action(tree, &mut main, side, actions::Action::FewerInMain, 4, area)
+                .is_err()
+        );
+        assert!(
+            main_stack_action(tree, &mut main, side, actions::Action::Balance, 4, area).unwrap()
+        );
+        assert_eq!(main.size, None);
+        assert!(!main_stack_action(tree, &mut main, side, actions::Action::Next, 4, area).unwrap());
+
+        let mut saved = main;
+        saved.count = 2;
+        engine.main_areas.insert(key.clone(), saved);
+        let json = serde_json::to_string(&engine.main_areas).unwrap();
+        let back: BTreeMap<String, main_stack::MainArea> = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, engine.main_areas);
+        engine.areas.clear();
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        assert_eq!(frame(&windows, 4), rect(0, 0, 960, 500));
+        assert_eq!(frame(&windows, 1), rect(0, 500, 960, 500));
     }
 
     #[test]

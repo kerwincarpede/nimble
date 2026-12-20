@@ -1131,7 +1131,7 @@ describe("Workspaces overview", () => {
     render(<BarWindow />);
     await user.click(await screen.findByRole("button", { name: "Workspace Code" }));
     const picker = await screen.findByRole("group", { name: "Layout for Code" });
-    expect(within(picker).getAllByRole("button").map((button) => button.textContent)).toEqual(["Tiles", "Accordion", "Scrolling", "Zones", "Float"]);
+    expect(within(picker).getAllByRole("button").map((button) => button.textContent)).toEqual(["Tiles", "Split", "Main and stack", "Accordion", "Scrolling", "Zones", "Float"]);
     const scrolling = within(picker).getByRole("button", { name: "Scrolling", pressed: true });
     const card = screen.getByRole("button", { name: "Code", current: true });
     expect(card).toHaveFocus();
