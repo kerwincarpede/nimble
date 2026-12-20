@@ -86,13 +86,9 @@
 .tp-bar-pic[data-themed] { --pic-surface: var(--theme-dark-surface); --pic-accent: var(--theme-dark-accent); }
 .tp-bar-pic > i { display: grid; place-items: center; height: 10px; border-radius: 3px; background: var(--pic-surface); }
 .tp-bar-pic b { width: 14px; height: 4px; border-radius: 2px; background: var(--pic-accent); }
-.tp-percent-pic > i { display: flex; align-items: center; justify-content: center; gap: 3px; height: 100%; color: var(--pic-accent); font-size: 11px; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
-.tp-percent-pic svg { flex: none; width: 18px; height: 18px; }
 @media (prefers-color-scheme: light) {
   .tp-bar-pic[data-themed] { --pic-surface: var(--theme-light-surface); --pic-accent: var(--theme-light-accent); }
 }
-
-.tp-strip { position: relative; display: grid; place-items: start center; min-width: 0; overflow: hidden; border-radius: 10px; background: linear-gradient(140deg, var(--bar-wall-a), var(--bar-wall-c) 60%, var(--bar-wall-d)); }
 
 [data-fit~="900"] .tp-split[data-split] { grid-template-columns: minmax(0, 1fr); gap: 14px; border-top: 0; }
 [data-fit~="900"] .tp-split[data-split] > .tp-main { padding: 0; border: 0; }

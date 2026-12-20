@@ -162,7 +162,7 @@ describe("setting up widgets", () => {
     const dialog = screen.getByRole("dialog", { name: "CPU" });
     expect(toggle()).toBeChecked();
     await user.click(toggle());
-    expect(await screen.findByText("CPU shows its icon without a percentage.")).toBeInTheDocument();
+    expect(await screen.findByText("CPU no longer shows its percentage.")).toBeInTheDocument();
     expect(sent(bar)).toEqual([{ widgetPercentages: { widget: "cpu", shown: false } }]);
     for (const each of map().querySelectorAll("main.workspace-bar")) {
       const reading = (name: RegExp) => within(each as HTMLElement).queryByRole("button", { name, hidden: true });
@@ -221,6 +221,17 @@ describe("setting up widgets", () => {
     await user.click(within(dialog).getByRole("button", { name: "Done" }));
     await user.click(within(notShown).getByRole("button", { name: "Configure GitHub" }));
     expect(within(screen.getByRole("dialog", { name: "GitHub" })).queryByRole("switch", { name: "Show percentages" })).toBeNull();
+  });
+
+  it("says what a widget's percentage measures, and where the number stays once it is hidden", async () => {
+    const user = userEvent.setup();
+    barBackend(ownerSetup());
+    openWorkspaces({ kind: "widgets" });
+    await user.click(within(await board(MACBOOK.name)).getByRole("button", { name: "Configure AI usage" }));
+    const toggle = within(row("Percentages")).getByRole("switch", { name: "Show percentages" });
+    expect(toggle).toHaveAccessibleDescription("What’s left on your accounts shows as a percentage in the bar on every display.");
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAccessibleDescription("AI usage shows no number in the bar on any display. Its panel still does."));
   });
 
   it("greys out a widget's percentages under a theme that shows none", async () => {

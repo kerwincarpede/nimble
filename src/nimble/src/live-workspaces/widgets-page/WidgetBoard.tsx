@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { Grip, Icon } from "../../app/icons";
 import { useFlip } from "../../app/motion";
 import type { BarDisplayStatus, CapsuleId, CapsuleZone, WhatShows } from "../../bar/api";
@@ -110,11 +110,10 @@ export interface ShowOnChoice {
   name: string;
 }
 
-export default function WidgetBoard({ display, capsules, displays = [], preview, onArrange, onShowOn, onConfigure }: {
+export default function WidgetBoard({ display, capsules, displays = [], onArrange, onShowOn, onConfigure }: {
   display: BarDisplayStatus;
   capsules: CapsuleId[];
   displays?: ShowOnChoice[];
-  preview?: ReactNode;
   onArrange: (list: WhatShows[]) => void;
   onShowOn?: (capsule: CapsuleId, display: string | null) => void;
   onConfigure: (capsule: CapsuleId) => void;
@@ -293,7 +292,7 @@ export default function WidgetBoard({ display, capsules, displays = [], preview,
   };
   const actions = (capsule: CapsuleId) => (
     <span className="wd-acts">
-      {hasDialog(widgetById(capsule)) && <button type="button" className="btn sm wd-configure" aria-label={`Configure ${name(capsule)}`} title="Configure…" onClick={() => onConfigure(capsule)}><Icon name="gear" /><span>Configure…</span></button>}
+      {hasDialog(widgetById(capsule)) && <button type="button" className="icon-btn" aria-label={`Configure ${name(capsule)}`} title={`Configure ${name(capsule)}`} onClick={() => onConfigure(capsule)}><Icon name="gear" /></button>}
       <button type="button" className="icon-btn wd-hide" data-control={`hide-${capsule}`} aria-label={`Hide ${name(capsule)}`} title={`Hide ${name(capsule)}`} onClick={() => show(capsule, false)}><Icon name="x" /></button>
     </span>
   );
@@ -307,7 +306,6 @@ export default function WidgetBoard({ display, capsules, displays = [], preview,
       <div ref={board} role="group" aria-label={`Widgets on ${display.name}`} aria-describedby={`${id}-help`} className={drag ? "wd-area sorting" : "wd-area"}
         onPointerMove={movePointer} onPointerUp={(event) => endPointer(event, true)} onPointerCancel={(event) => endPointer(event, false)}>
         <div className="wd-cols" style={{ "--columns": columns.length } as CSSProperties}>
-          {preview}
           {columns.map((column) => (
             <section key={column.zone} className="wd-col" data-place={column.zone} aria-labelledby={`${id}-${column.zone}`} data-single={single || undefined} data-open={column.rows.some((row) => row.id === menu) || undefined}
               data-refuse={(draggedRow && !zonesOf(draggedRow).includes(column.zone)) || undefined} data-over={drag?.over === column.zone || undefined}>
@@ -344,7 +342,7 @@ export default function WidgetBoard({ display, capsules, displays = [], preview,
             <button type="button" className="btn sm" data-control={`show-${row.id}`} aria-label={`Show ${name(row.id)}`} title={row.onlyOn ? `Shows only on ${row.onlyOn.name}` : undefined} onClick={() => show(row.id, true)}>
               <Icon name="plus" />{name(row.id)}
             </button>
-            {hasDialog(widgetById(row.id)) && <button type="button" className="icon-btn" aria-label={`Configure ${name(row.id)}`} title="Configure…" onClick={() => onConfigure(row.id)}><Icon name="gear" /></button>}
+            {hasDialog(widgetById(row.id)) && <button type="button" className="icon-btn" aria-label={`Configure ${name(row.id)}`} title={`Configure ${name(row.id)}`} onClick={() => onConfigure(row.id)}><Icon name="gear" /></button>}
           </Fragment>)}
           <span>{hidden.length ? "Drag a widget here to hide it." : "Everything is shown. Drag a widget here to hide it."}</span>
         </section>

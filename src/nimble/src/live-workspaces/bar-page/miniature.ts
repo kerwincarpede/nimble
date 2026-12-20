@@ -3,7 +3,7 @@ import type { BarDisplay, BarPreview, BarSide } from "../../bar/api";
 export type Size = [number, number];
 
 export const TILE_ASPECT: Size = [16, 10];
-export const TILE_CANVAS: Size = [720, 450];
+const TILE_CANVAS: Size = [720, 450];
 
 export function edgeOf(display: BarDisplay): BarSide {
   if (display.layout === "rail-left") return "left";
@@ -26,10 +26,10 @@ function along(start: number, length: number, total: number, next: number): [num
   return [Math.min(Math.max(0, middle), next - fits), fits];
 }
 
-/** Redraws bars on a canvas no larger than `limit`: bars that span a side shrink along it, and every bar keeps its thickness and its edge. */
-export function fitCanvas(size: Size, bars: BarPreview[], limit: Size = TILE_CANVAS): { size: Size; bars: BarPreview[] } {
+/** Redraws bars on a canvas no larger than `TILE_CANVAS`: bars that span a side shrink along it, and every bar keeps its thickness and its edge. */
+export function fitCanvas(size: Size, bars: BarPreview[]): { size: Size; bars: BarPreview[] } {
   const [width, height] = size;
-  const next: Size = [Math.min(width, limit[0]), Math.min(height, limit[1])];
+  const next: Size = [Math.min(width, TILE_CANVAS[0]), Math.min(height, TILE_CANVAS[1])];
   if (next[0] === width && next[1] === height) return { size, bars };
   return {
     size: next,

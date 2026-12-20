@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -76,13 +76,10 @@ describe("a display's widgets", () => {
     expect([shownIn("Top"), shownIn("Middle"), shownIn("Bottom")]).toEqual([["Front app"], ["Workspaces"], ["CPU", "Battery", "Clock"]]);
   });
 
-  it("draws the display's real bar, and says when there is none", () => {
+  it("says only when no bar shows on the display", () => {
     start(display(HOME, { bars: [BAR] }));
-    expect(document.querySelector(".workspace-bar")).toBeInTheDocument();
     expect(screen.queryByText(/isn’t showing/)).toBeNull();
-  });
-
-  it("says when no bar shows on the display", () => {
+    cleanup();
     start();
     expect(screen.getByText("The bar isn’t showing on Studio now.")).toBeInTheDocument();
   });
@@ -123,7 +120,10 @@ describe("a display's widgets", () => {
     const user = userEvent.setup();
     const { onConfigure } = start(display(HOME.map((entry) => ({ ...entry, enabled: true }))));
     expect(column("Left")).toHaveTextContent("Uses the network");
-    await user.click(screen.getByRole("button", { name: "Configure AI usage" }));
+    const gear = screen.getByRole("button", { name: "Configure AI usage" });
+    expect(gear).toHaveTextContent("");
+    expect(gear).toHaveAttribute("title", "Configure AI usage");
+    await user.click(gear);
     expect(onConfigure).toHaveBeenCalledWith("ai");
   });
 });
