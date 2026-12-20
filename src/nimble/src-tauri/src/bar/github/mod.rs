@@ -31,6 +31,40 @@ pub struct GithubSettings {
     #[serde(deserialize_with = "check_interval")]
     #[schemars(extend("enum" = [1, 2, 5, 10, 15, 30]))]
     pub interval_minutes: u8,
+    pub count: GithubCount,
+    pub build_animation: GithubBuildAnimation,
+}
+
+/// How the GitHub mark moves while a workflow runs on a default branch.
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum GithubBuildAnimation {
+    /// A soft highlight sweeps across the mark.
+    Sheen,
+    /// The mark fades and comes back.
+    Breathe,
+    /// A small spinning arc in the badge corner.
+    Spinner,
+    /// A thin arc circles the mark.
+    #[default]
+    Orbit,
+    /// The mark stays still.
+    Off,
+}
+
+/// The number the widget shows next to the GitHub mark.
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum GithubCount {
+    /// Pull requests waiting for your review and your pull requests with failed checks.
+    #[default]
+    NeedsYou,
+    /// Every open pull request in the repositories you added.
+    PullRequests,
 }
 
 impl Default for GithubSettings {
@@ -38,6 +72,8 @@ impl Default for GithubSettings {
         Self {
             repositories: Vec::new(),
             interval_minutes: 5,
+            count: GithubCount::NeedsYou,
+            build_animation: GithubBuildAnimation::Orbit,
         }
     }
 }
@@ -389,6 +425,7 @@ mod tests {
                 settings: Mutex::new(GithubSettings {
                     repositories: repositories.iter().map(|name| (*name).to_owned()).collect(),
                     interval_minutes: 5,
+                    ..GithubSettings::default()
                 }),
                 now: AtomicI64::new(1_700_000_000),
                 outcomes: Mutex::new(outcomes.into()),
@@ -686,16 +723,23 @@ mod tests {
         let defaults: GithubSettings = serde_json::from_value(json!({})).unwrap();
         assert_eq!(defaults, GithubSettings::default());
         assert_eq!(defaults.interval_minutes, 5);
+        assert_eq!(defaults.count, GithubCount::NeedsYou);
+        assert_eq!(defaults.build_animation, GithubBuildAnimation::Orbit);
         let saved: GithubSettings = serde_json::from_value(json!({
-            "repositories": ["northwind/relay", "kerwincarpede/nimble"], "intervalMinutes": 15
+            "repositories": ["northwind/relay", "kerwincarpede/nimble"], "intervalMinutes": 15,
+            "count": "pullRequests", "buildAnimation": "sheen"
         }))
         .unwrap();
+        assert_eq!(saved.count, GithubCount::PullRequests);
+        assert_eq!(saved.build_animation, GithubBuildAnimation::Sheen);
         assert_eq!(
             saved.repositories,
             ["northwind/relay", "kerwincarpede/nimble"]
         );
         for invalid in [
             json!({"intervalMinutes": 3}),
+            json!({"count": "issues"}),
+            json!({"buildAnimation": "bounce"}),
             json!({"repositories": ["nimble"]}),
             json!({"repositories": ["https://github.com/kerwincarpede/nimble"]}),
         ] {

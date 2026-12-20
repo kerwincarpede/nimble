@@ -4,6 +4,7 @@ import { keyLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import EditScrolling from "./EditScrolling";
 import AccordionDialog from "./AccordionDialog";
+import MainAndStackDialog from "./MainAndStackDialog";
 import TilesDialog from "./TilesDialog";
 import { chordsFor, DEFAULT_CYCLE_LAYOUT, defaultCycleActive } from "./keyBindings";
 import type { NotConnected } from "./map/remembered";
@@ -43,7 +44,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
   openZones: () => void;
 }) {
   const { platform } = useHost();
-  const [configuring, setConfiguring] = useState<"tiles" | "accordion" | "scrolling" | null>(null);
+  const [configuring, setConfiguring] = useState<"tiles" | "main-and-stack" | "accordion" | "scrolling" | null>(null);
   const { status } = snapshot;
   if (status.ownership === "unsupported") return (
     <div className="wp-page">
@@ -74,6 +75,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
             <LayoutPicker label="Default layout" value={layout} disabled={disabled} onZones={openZones}
               configure={{
                 ...(animates ? { tiles: () => setConfiguring("tiles") } : {}),
+                "main-and-stack": () => setConfiguring("main-and-stack"),
                 accordion: () => setConfiguring("accordion"),
                 ...(mainDisplay ? { scrolling: () => setConfiguring("scrolling") } : {}),
                 zones: openZones,
@@ -90,6 +92,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
         </div>
       </div>
       {configuring === "tiles" && <TilesDialog snapshot={snapshot} disabled={disabled} save={save} onClose={() => setConfiguring(null)} />}
+      {configuring === "main-and-stack" && <MainAndStackDialog snapshot={snapshot} disabled={disabled} save={save} onClose={() => setConfiguring(null)} />}
       {configuring === "accordion" && <AccordionDialog snapshot={snapshot} disabled={disabled} save={save} animates={animates} onClose={() => setConfiguring(null)} />}
       {configuring === "scrolling" && mainDisplay && <EditScrolling tiling={tiling} displays={status.displays} known={displays} own={ownAmounts}
         animated={animates} disabled={disabled} save={save} onClose={() => setConfiguring(null)}

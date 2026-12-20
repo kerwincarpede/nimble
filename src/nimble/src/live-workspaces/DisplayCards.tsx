@@ -10,6 +10,7 @@ import { displayLayout } from "./map/layout";
 import { DISPLAY_BAR_ID, plural, type Page } from "./page";
 import { Card } from "./PageParts";
 import { displayState } from "./presentation";
+import { MAIN_SIDES, mainAndStackSettings, ownMainAndStack, setDisplayMainAndStack, type MainSide } from "./mainAndStack";
 import { ownPeek, scrollingSettings, setDisplayPeek, MOST_SHOWN } from "./scrolling";
 import { PEEK_SIDES, sideName } from "./scrollingText";
 import { NumberField } from "./SetupControls";
@@ -38,6 +39,9 @@ export function DisplayLayoutCard({ display, known, rows, status, tiling, save, 
   const { zones, zoneSource } = resolveZones({ workspace: null, display: display.id }, tiling, rows, known);
   const peek = ownPeek(tiling, display, known);
   const shared = scrollingSettings(tiling).peek;
+  const ownMain = ownMainAndStack(tiling, display, known);
+  const sharedMain = mainAndStackSettings(tiling);
+  const sharedSide = MAIN_SIDES.find(({ value }) => value === sharedMain.side)?.label ?? "Auto";
   const overriding = rows.map((row, index) => ({ row, index })).filter(({ row }) =>
     displayState(row, status).display?.id === display.id && (row.layout || row.displayLayouts?.[display.id]?.layout));
   return (
@@ -64,6 +68,26 @@ export function DisplayLayoutCard({ display, known, rows, status, tiling, save, 
           })}
         </div>
         <small className="ws-muted">How much of each shows. Grey numbers are the default.</small>
+      </div>}
+      {(resolved.layout === "main-and-stack" || ownMain.side !== undefined || ownMain.size !== undefined) && <div className="wp-field" role="group" aria-labelledby="ws-display-main">
+        <span id="ws-display-main">{resolved.layout === "main-and-stack" ? "Main area" : "Main area in Main and stack"}</span>
+        <div className="ws-gap-row">
+          <span className={`ws-number${ownMain.side !== undefined ? " own" : ""}`}>
+            <label htmlFor="ws-display-main-side">Side</label>
+            <select id="ws-display-main-side" className="input" aria-label={`Main side on ${display.name}`} value={ownMain.side ?? ""} disabled={!save}
+              onChange={(event) => {
+                const side = (event.target.value || null) as MainSide | null;
+                save?.((settings) => setDisplayMainAndStack(settings, display, known, "side", side));
+              }}>
+              <option value="">Default ({sharedSide})</option>
+              {MAIN_SIDES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </span>
+          <NumberField label="Size" accessibleName={`Main size on ${display.name}, percent`} unit="%" max={100} optional
+            bold={ownMain.size !== undefined} value={ownMain.size} placeholder={sharedMain.size} disabled={!save}
+            onCommit={(value) => save?.((settings) => setDisplayMainAndStack(settings, display, known, "size", value))} />
+        </div>
+        <small className="ws-muted">Where the main windows sit and how much they take. Grey is the default.</small>
       </div>}
       {overriding.length > 0 && <p className="wp-inherit"><Icon name="info" /><span>
         {overriding.map(({ row, index }, at) => {

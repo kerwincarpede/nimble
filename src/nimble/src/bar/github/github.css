@@ -15,3 +15,15 @@
 .workspace-bar.bar-preset.bar-rail .bar-cap .bar-github.bar-device-widget { height: auto; padding: 7px 0; gap: 6px; }
 .workspace-bar.bar-preset[data-skin="halo"].bar-rail .bar-cap .bar-github.bar-device-widget { padding: 8px 0; }
 .bar-github:hover .bar-github-symbol { filter: brightness(.91); }
+/* A queued or running build moves the mark in the way chosen under Build animation; Reduce motion in motion.css stills them all. */
+.bar-github[data-building="breathe"] .bar-github-mark { animation: bar-github-breathe 2.4s ease-in-out infinite; }
+@keyframes bar-github-breathe { 50% { opacity: .45; } }
+/* Sheen: a lighter copy of the mark shows through a slanted band that crosses it, then rests, so the light stays inside the mark's shape on any theme. */
+.bar-github-sheen { position: absolute; inset: 0; margin: auto; color: color-mix(in srgb, currentColor 30%, #fff); clip-path: polygon(-40% 0, -10% 0, -30% 100%, -60% 100%); animation: bar-github-sheen 2.2s ease-in-out infinite; pointer-events: none; }
+@keyframes bar-github-sheen { 60%, 100% { clip-path: polygon(130% 0, 160% 0, 140% 100%, 110% 100%); } }
+/* Spinner badge: a quarter arc turning in the badge corner, which a status badge takes over. */
+.bar-github-spinner b { width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; border: 1.6px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; animation: bar-github-turn 1s linear infinite; }
+.bar-github[data-building="spinner"] .bar-github-spinner { color: var(--theme-warn, var(--warn)); }
+/* Orbit ring: a thin arc circling the mark. */
+.bar-github-orbit { position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid transparent; border-top-color: currentColor; border-right-color: color-mix(in srgb, currentColor 40%, transparent); animation: bar-github-turn 1.6s linear infinite; pointer-events: none; }
+@keyframes bar-github-turn { to { transform: rotate(360deg); } }

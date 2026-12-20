@@ -1,18 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+import { markerAt, miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 
 const notched: NoticeSpace = { cameraWidth: 180, cameraHeight: 32, centre: { width: 374, bottom: 32, numbers: 374 }, black: true, corner: 12, flare: 10 };
 const flat: NoticeSpace = { cameraWidth: 0, cameraHeight: 0, centre: { width: 180, bottom: 32, numbers: 180 }, black: true, corner: 12, flare: 10 };
 
 describe("layout notice shape", () => {
+  it("shows every layout in rows of four, with the marker over the current one", () => {
+    expect(markerAt(0)).toBe("translate(0%, 0%)");
+    expect(markerAt(2)).toBe("translate(200%, 0%)");
+    expect(markerAt(5)).toBe("translate(100%, 100%)");
+  });
+
   it("hangs under a black extension that is wide enough to hold it", () => {
     expect(noticeShape("drop", 136, notched)).toMatchObject({ join: "hang", top: 32, width: 136, height: 36 });
-    expect(noticeShape("all", 324, notched)).toMatchObject({ join: "hang", top: 32, width: 324, height: 62 });
+    expect(noticeShape("all", 324, notched)).toMatchObject({ join: "hang", top: 32, width: 324, height: 112 });
   });
 
   it("grows as one shape from the screen edge when it is wider than the extension", () => {
     expect(noticeShape("all", 324, flat)).toEqual({
-      join: "slab", top: 0, width: 324, height: 94, corner: 18, flare: 10, bodyTop: 32,
+      join: "slab", top: 0, width: 324, height: 144, corner: 18, flare: 10, bodyTop: 32,
       from: { width: 180, height: 32, corner: 12, flare: 10 },
     });
     expect(noticeShape("drop", 152, flat)).toMatchObject({ join: "slab", top: 0, width: 180 });

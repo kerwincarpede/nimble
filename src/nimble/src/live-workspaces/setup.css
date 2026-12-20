@@ -85,6 +85,11 @@
 .ws-layout-preview i { position: absolute; inset: 5px 51% 5px 5px; background: var(--surface); border: 1px solid var(--ink-3); border-radius: 3px; }
 .ws-layout-preview.tiles i:nth-child(2) { inset: 5px 5px 51% 51%; }
 .ws-layout-preview.tiles i:last-child { inset: 51% 5px 5px 51%; }
+.ws-layout-preview.split i:nth-child(2) { inset: 5px 5px 51% 51%; }
+.ws-layout-preview.split i:last-child { inset: 51% 26% 5px 51%; }
+.ws-layout-preview.main-and-stack i { inset: 5px 41% 5px 5px; }
+.ws-layout-preview.main-and-stack i:nth-child(2) { inset: 5px 5px 51% 60%; }
+.ws-layout-preview.main-and-stack i:last-child { inset: 51% 5px 5px 60%; }
 .ws-layout-preview.accordion i { right: 32%; }
 .ws-layout-preview.accordion i:nth-child(2) { left: 16%; right: 16%; }
 .ws-layout-preview.accordion i:last-child { left: 32%; right: 5px; }

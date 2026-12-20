@@ -16,6 +16,8 @@ export function sameLevel(a: ZoneLevel, b: ZoneLevel): boolean {
 export function layoutTitle(layout: WorkspaceLayout): string {
   switch (layout) {
     case "tiles": return "Tiles";
+    case "split": return "Split";
+    case "main-and-stack": return "Main and stack";
     case "accordion": return "Accordion";
     case "scrolling": return "Scrolling";
     case "zones": return "Zones";

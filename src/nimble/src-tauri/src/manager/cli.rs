@@ -341,6 +341,34 @@ pub(super) const COMMANDS: &[Command] = &[
     ),
     command("flatten", "", "Flatten the layout.", Windows, Window),
     command(
+        "rotate-split",
+        "",
+        "Turn the focused window's split between side by side and top and bottom.",
+        Windows,
+        Window,
+    ),
+    command(
+        "make-main",
+        "",
+        "Swap the focused window with the first main window, or a main window with the top of the stack.",
+        Windows,
+        Window,
+    ),
+    command(
+        "more-in-main",
+        "",
+        "Put one more window in the main area.",
+        Windows,
+        Window,
+    ),
+    command(
+        "fewer-in-main",
+        "",
+        "Put one fewer window in the main area.",
+        Windows,
+        Window,
+    ),
+    command(
         "toggle-layout",
         "",
         "Switch between Tiles and Accordion.",
@@ -456,7 +484,7 @@ pub(super) const COMMANDS: &[Command] = &[
     .short("<direction>"),
     command(
         "layout",
-        "<tiles|accordion|scrolling|zones|float>",
+        "<tiles|split|main-and-stack|accordion|scrolling|zones|float>",
         "Use a layout on this Workspace.",
         Displays,
         Window,

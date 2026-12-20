@@ -78,6 +78,54 @@ describe("GitHub capsule", () => {
     expect(container.querySelectorAll(".bar-github-badge")).toHaveLength(badge ? 1 : 0);
   });
 
+  it("circles the mark with an orbit while a build runs, even on a broken branch", () => {
+    const { container, unmount } = widget(reading({ repositories: [{ name: "a/b", card: card({ building: true }) }] }));
+    const button = screen.getByRole("button", { name: "GitHub: Broken build · Building · Needs you · 3" });
+    expect(button).toHaveAttribute("data-building", "orbit");
+    expect(container.querySelectorAll(".bar-github-orbit")).toHaveLength(1);
+    unmount();
+    widget(reading());
+    expect(screen.getByRole("button", { name: /^GitHub: Broken build · Needs you/ })).not.toHaveAttribute("data-building");
+  });
+
+  it.each([
+    ["breathe", null],
+    ["spinner", ".bar-github-spinner"],
+    ["sheen", ".bar-github-sheen"],
+  ] as const)("draws the %s build animation you chose", (buildAnimation, layer) => {
+    const { container } = widget(reading({ buildAnimation, repositories: [{ name: "a/b", card: card({ building: true }) }] }));
+    expect(screen.getByRole("button", { name: /Building/ })).toHaveAttribute("data-building", buildAnimation);
+    if (layer) expect(container.querySelectorAll(layer)).toHaveLength(1);
+    expect(container.querySelectorAll(".bar-github-orbit")).toHaveLength(0);
+  });
+
+  it("gives the badge corner to a status badge over the spinner", () => {
+    const { container } = widget(reading({ buildAnimation: "spinner", repositories: [{ name: "a/b", card: card({ building: true, partial: true }) }] }));
+    expect(container.querySelector(".bar-github-badge")).toHaveAttribute("data-badge", "alert");
+    expect(container.querySelectorAll(".bar-github-spinner")).toHaveLength(0);
+  });
+
+  it("stops animating while it shows saved results, since the build may have finished", () => {
+    widget(reading({ stale: true, repositories: [{ name: "a/b", card: card({ building: true }) }] }));
+    expect(screen.getByRole("button", { name: /Building/ })).not.toHaveAttribute("data-building");
+  });
+
+  it("keeps the mark still when build animation is off", () => {
+    const { container } = widget(reading({ buildAnimation: "off", repositories: [{ name: "a/b", card: card({ building: true }) }] }));
+    const button = screen.getByRole("button", { name: "GitHub: Broken build · Building · Needs you · 3" });
+    expect(button).not.toHaveAttribute("data-building");
+    expect(container.querySelectorAll(".bar-github-sheen, .bar-github-spinner, .bar-github-orbit")).toHaveLength(0);
+  });
+
+  it("shows open pull requests by the mark when you choose them", () => {
+    const value = reading({ count: "pullRequests" });
+    const { unmount } = widget(value);
+    expect(screen.getByRole("button", { name: "GitHub: Broken build · 12 open pull requests" }).textContent).toBe("12");
+    unmount();
+    widget(reading({ count: "pullRequests", repositories: [{ name: "a/b", card: card({ pullRequests: 0, partial: true }) }] }));
+    expect(screen.getByRole("button", { name: "GitHub: Broken build · No open pull requests" }).textContent).toBe("");
+  });
+
   it("hides the count until truncated pull requests make it reliable", () => {
     widget(reading({ repositories: [{ name: "a/b", card: card({ partial: true }) }] }));
     expect(screen.getByRole("button", { name: /Some pull requests are missing/ }).textContent).toBe("");
@@ -247,5 +295,35 @@ describe("Configure GitHub", () => {
     setup(() => ({ name: "", problem: null }));
     render(<GithubChoices />);
     expect(screen.getByText("5 minutes")).toBeInTheDocument();
+  });
+
+  it("counts what needs you until you choose open pull requests", async () => {
+    const user = userEvent.setup();
+    resetSettings({ github: { repositories: ["a/one"], intervalMinutes: 5 } });
+    const calls = setup(() => ({ name: "", problem: null }));
+    render(<GithubChoices />);
+    const group = screen.getByRole("radiogroup", { name: "Number" });
+    expect(within(group).getByRole("radio", { name: "Needs you" })).toBeChecked();
+    await user.click(within(group).getByRole("radio", { name: "Pull requests" }));
+    const settings = calls.flatMap(({ cmd, payload }) => {
+      const request = cmd === "runtime_request" ? (payload as { request: { kind: string; value?: unknown } }).request : null;
+      return request?.kind === "setSetting" ? [request.value] : [];
+    });
+    expect(last(settings)).toEqual({ repositories: ["a/one"], intervalMinutes: 5, count: "pullRequests", buildAnimation: "orbit" });
+  });
+
+  it("circles running builds with an orbit until you choose another animation or Off", async () => {
+    const user = userEvent.setup();
+    resetSettings({ github: { repositories: ["a/one"], intervalMinutes: 5 } });
+    const calls = setup(() => ({ name: "", problem: null }));
+    render(<GithubChoices />);
+    expect(screen.getByText("Orbit ring")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: "Build animation" }));
+    await user.click(screen.getByRole("option", { name: "Off" }));
+    const settings = calls.flatMap(({ cmd, payload }) => {
+      const request = cmd === "runtime_request" ? (payload as { request: { kind: string; value?: unknown } }).request : null;
+      return request?.kind === "setSetting" ? [request.value] : [];
+    });
+    expect(last(settings)).toMatchObject({ buildAnimation: "off" });
   });
 });

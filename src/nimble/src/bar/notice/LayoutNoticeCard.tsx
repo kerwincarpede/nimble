@@ -5,7 +5,7 @@ import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { barBringWindow, type LayoutNotice } from "../api";
 import { notchPath } from "../notchPath";
 import { islandNotice, type IslandNoticeSpace, type IslandSpan } from "./islandNotice";
-import { miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+import { markerAt, miniClip, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 import "./notice.css";
 
 interface Props {
@@ -220,7 +220,7 @@ export function LayoutNoticeCard(props: Props) {
       <div className="bar-notice-skin" />
       <div className="bar-notice-body" aria-hidden="true">
         {style === "all" ? <>
-          <span className="bar-notice-marker" style={{ transform: `translateX(${LAYOUT_ORDER.indexOf(layout) * 100}%)` }} />
+          <span className="bar-notice-marker" style={{ transform: markerAt(LAYOUT_ORDER.indexOf(layout)) }} />
           {LAYOUT_ORDER.map((choice) => (
             <span key={choice} className="bar-notice-choice" data-current={choice === layout || undefined}>
               <Mini layout={choice} />{layoutTitle(choice)}
