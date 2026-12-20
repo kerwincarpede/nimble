@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, commandPrefix, defaultToggleActive, describe as describeBinding, digitsOutOfOrder, offered,
-  bindDigit, parseDesk, refusedChords, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, windowHint, type KeyCell,
+  bindDigit, parseDesk, refusedChords, setToggle, toggleState, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, windowHint, type KeyCell,
 } from "./keyBindings";
 import type { TilingSettings } from "./tiling";
 
@@ -30,6 +30,25 @@ describe("reading Workspace commands", () => {
     }
   });
 
+  it("reads --toggle only on a switch with a name", () => {
+    expect(parseDesk("workspace-switch --toggle My Code")).toEqual({ prefix: "workspace-", verb: "switch", workspace: "My Code", noWrap: false, toggle: true });
+    expect(parseDesk("workspace-switch --toggle")).toBeNull();
+    expect(parseDesk("workspace-send-and-follow --toggle Mail")?.toggle).toBeUndefined();
+    expect(describeBinding("workspace-switch --toggle Mail")).toBe("switches to Mail, or goes back when already there");
+  });
+
+  it("sets Same key again on every Switch to it key and keeps it for new keys", () => {
+    const settings = keys({ "Alt+1": "workspace-switch Code", "Alt+2": "workspace-switch Mail", "Alt+Shift+1": "workspace-send-and-follow Code" });
+    expect(toggleState(settings)).toBe("stay");
+    const back = setToggle(settings, true);
+    expect(back.shortcuts?.direct).toEqual({ "Alt+1": "workspace-switch --toggle Code", "Alt+2": "workspace-switch --toggle Mail", "Alt+Shift+1": "workspace-send-and-follow Code" });
+    expect(toggleState(back)).toBe("back");
+    expect(bind(back, { kind: "switch", workspace: "Web" }, "Alt+3").shortcuts?.direct?.["Alt+3"]).toBe("workspace-switch --toggle Web");
+    expect(toggleState(keys({ "Alt+1": "workspace-switch --toggle Code", "Alt+2": "workspace-switch Mail" }))).toBe("mixed");
+    expect(toggleState(keys({ "Alt+O": "focus-display next" }))).toBeNull();
+    expect(setToggle(back, false).shortcuts?.direct).toEqual(settings.shortcuts?.direct);
+  });
+
   it("treats every spelling of a chord as one key", () => {
     expect(chordId("Option+KeyJ")).toBe(chordId("Alt+J"));
     expect(chordId("Shift+Alt+Digit1")).toBe(chordId("Alt+Shift+1"));
@@ -45,6 +64,8 @@ describe("reading Workspace commands", () => {
     expect(describeBinding("workspace-send-and-follow Mail")).toBe("sends the window to Mail and follows");
     expect(describeBinding({ run: "open -a Terminal" })).toBe("runs a command");
     expect(describeBinding("toggle-layout")).toBe("switches between Tiles and Accordion");
+    expect(describeBinding("focus-display up")).toBe("focuses the display above");
+    expect(describeBinding("send-to-display down")).toBe("sends the window to the display below");
   });
 });
 

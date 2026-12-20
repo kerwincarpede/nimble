@@ -2,7 +2,7 @@ import type { Platform } from "../runtime/types";
 import type { ShortcutValue, TilingSettings, WorkspaceLayer } from "./tiling";
 
 export type KeyCell =
-  | { kind: "switch" | "send"; workspace: string }
+  | { kind: "switch" | "send" | "bring"; workspace: string }
   | { kind: "previous" | "next" | "back" | "sendPrevious" | "sendNext" }
   | { kind: "window"; command: WindowCommand };
 
@@ -17,8 +17,10 @@ export const WINDOW_COMMANDS = [
   "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "rotate-split", "make-main", "more-in-main", "fewer-in-main", "close-others", "bar-focus",
   "toggle-display-awake", "toggle-nimble", "show-keys", "rule-from-window", "service",
   "toggle-pointer-focus", "toggle-pointer-focus on", "toggle-pointer-focus off",
-  "focus-display next", "focus-display previous", "focus-display left", "focus-display right",
-  "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right",
+  "focus-display next", "focus-display previous", "focus-display left", "focus-display right", "focus-display up", "focus-display down",
+  "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right", "send-to-display up", "send-to-display down",
+  "workspace-move-to-display next", "workspace-move-to-display previous", "workspace-move-to-display left", "workspace-move-to-display right", "workspace-move-to-display up", "workspace-move-to-display down",
+  "workspace-swap-displays next", "workspace-swap-displays previous", "workspace-swap-displays left", "workspace-swap-displays right", "workspace-swap-displays up", "workspace-swap-displays down",
   "layout tiles", "layout split", "layout main-and-stack", "layout accordion", "layout scrolling", "layout zones", "layout float",
   "column take-in", "column take-out", "column cycle-width", "column maximise", "column centre",
   "snap left", "snap right", "snap top", "snap bottom",
@@ -58,6 +60,14 @@ export const WINDOW_NAMES: Record<WindowCommand, string> = {
   "focus-display left": "Focus display left", "focus-display right": "Focus display right",
   "send-to-display next": "Send to next display and follow", "send-to-display previous": "Send to previous display and follow",
   "send-to-display left": "Send to display left", "send-to-display right": "Send to display right",
+  "focus-display up": "Focus display above", "focus-display down": "Focus display below",
+  "send-to-display up": "Send to display above", "send-to-display down": "Send to display below",
+  "workspace-move-to-display next": "Move Workspace to next display", "workspace-move-to-display previous": "Move Workspace to previous display",
+  "workspace-move-to-display left": "Move Workspace to display left", "workspace-move-to-display right": "Move Workspace to display right",
+  "workspace-move-to-display up": "Move Workspace to display above", "workspace-move-to-display down": "Move Workspace to display below",
+  "workspace-swap-displays next": "Swap Workspaces with next display", "workspace-swap-displays previous": "Swap Workspaces with previous display",
+  "workspace-swap-displays left": "Swap Workspaces with display left", "workspace-swap-displays right": "Swap Workspaces with display right",
+  "workspace-swap-displays up": "Swap Workspaces with display above", "workspace-swap-displays down": "Swap Workspaces with display below",
   "layout tiles": "Tiles", "layout split": "Split", "layout main-and-stack": "Main and stack", "layout accordion": "Accordion", "layout scrolling": "Scrolling", "layout zones": "Zones", "layout float": "Float",
   "column take-in": "Take into column", "column take-out": "Take out of column", "column cycle-width": "Cycle widths",
   "column maximise": "Maximise column", "column centre": "Centre column",
@@ -95,9 +105,11 @@ export function windowHint(command: WindowCommand, platform: Platform): string |
 
 export interface DeskBinding {
   prefix: "workspace-" | "desk-";
-  verb: "switch" | "next" | "previous" | "back" | "send" | "send-and-follow" | "send-next" | "send-previous" | "move-all-then-switch";
+  verb: "switch" | "next" | "previous" | "back" | "send" | "send-and-follow" | "send-next" | "send-previous" | "move-all-then-switch" | "move-to-display";
   workspace?: string;
   noWrap: boolean;
+  /** `workspace-switch --toggle`: a second press goes back. */
+  toggle?: boolean;
 }
 
 const NAMED = new Set(["switch", "send", "send-and-follow", "move-all-then-switch"]);
@@ -131,7 +143,13 @@ export function parseDesk(text: string): DeskBinding | null {
   if (!match) return null;
   const verb = match[2] as DeskBinding["verb"];
   const prefix = match[1] as DeskBinding["prefix"];
-  if (NAMED.has(verb)) return rest ? { prefix, verb, workspace: workspaceName(rest), noWrap: false } : null;
+  if (verb === "move-to-display") {
+    const here = /^here\s+(\S.*)$/.exec(rest);
+    return here ? { prefix, verb, workspace: workspaceName(here[1]), noWrap: false } : null;
+  }
+  const toggled = verb === "switch" ? /^--toggle\s+(\S.*)$/.exec(rest) : null;
+  if (toggled) return { prefix, verb, workspace: workspaceName(toggled[1]), noWrap: false, toggle: true };
+  if (NAMED.has(verb)) return rest && rest !== "--toggle" ? { prefix, verb, workspace: workspaceName(rest), noWrap: false } : null;
   if (STEPS.has(verb)) {
     if (!rest) return { prefix, verb, noWrap: false };
     return rest === "--no-wrap" ? { prefix, verb, noWrap: true } : null;
@@ -236,6 +254,8 @@ function fits(cell: Exclude<KeyCell, { kind: "window" }>, binding: DeskBinding):
       return binding.verb === "switch" && binding.workspace === cell.workspace;
     case "send":
       return binding.verb === "send-and-follow" && binding.workspace === cell.workspace;
+    case "bring":
+      return binding.verb === "move-to-display" && binding.workspace === cell.workspace;
     case "sendPrevious":
       return binding.verb === "send-previous";
     case "sendNext":
@@ -276,14 +296,34 @@ export function wrapState(settings: TilingSettings | null, platform: Platform = 
   return steps.some((binding) => binding.noWrap) ? "mixed" : "wrap";
 }
 
-export function commandFor(cell: KeyCell, prefix: DeskBinding["prefix"], stop: boolean): string {
+/** Whether named Workspace keys stay or go back on a second press. */
+export function toggleState(settings: TilingSettings | null, platform: Platform = "macos"): "stay" | "back" | "mixed" | null {
+  const switches = Object.values(directKeys(settings, platform))
+    .map((value) => (typeof value === "string" ? parseDesk(value) : null))
+    .filter((binding): binding is DeskBinding => binding?.verb === "switch");
+  if (!switches.length) return null;
+  if (switches.every((binding) => binding.toggle)) return "back";
+  return switches.some((binding) => binding.toggle) ? "mixed" : "stay";
+}
+
+export function setToggle(settings: TilingSettings | null, back: boolean, platform: Platform = "macos"): TilingSettings {
+  return withDirect(settings, Object.fromEntries(Object.entries(directKeys(settings, platform)).map(([chord, value]) => {
+    const binding = typeof value === "string" ? parseDesk(value) : null;
+    if (binding?.verb !== "switch" || !binding.workspace) return [chord, value];
+    return [chord, `${binding.prefix}switch ${back ? "--toggle " : ""}${workspaceRef(binding.workspace)}`];
+  })));
+}
+
+export function commandFor(cell: KeyCell, prefix: DeskBinding["prefix"], stop: boolean, back = false): string {
   switch (cell.kind) {
     case "window":
       return cell.command;
     case "switch":
-      return `${prefix}switch ${workspaceRef(cell.workspace)}`;
+      return `${prefix}switch ${back ? "--toggle " : ""}${workspaceRef(cell.workspace)}`;
     case "send":
       return `${prefix}send-and-follow ${workspaceRef(cell.workspace)}`;
+    case "bring":
+      return `${prefix}move-to-display here ${workspaceRef(cell.workspace)}`;
     case "back":
       return `${prefix}back`;
     case "sendPrevious":
@@ -330,10 +370,11 @@ export function describe(value: ShortcutValue): string {
   const desk = parseDesk(value);
   if (desk) {
     switch (desk.verb) {
-      case "switch": return `switches to ${desk.workspace}`;
+      case "switch": return desk.toggle ? `switches to ${desk.workspace}, or goes back when already there` : `switches to ${desk.workspace}`;
       case "send": return `sends the window to ${desk.workspace}`;
       case "send-and-follow": return `sends the window to ${desk.workspace} and follows`;
       case "move-all-then-switch": return `moves every window to ${desk.workspace}`;
+      case "move-to-display": return `brings ${desk.workspace} to the focused display`;
       case "next": return "goes to the next Workspace";
       case "previous": return "goes to the previous Workspace";
       case "back": return "goes back to the last Workspace";
@@ -423,19 +464,20 @@ function withDirect(settings: TilingSettings | null, direct: Record<string, Shor
 
 export function bind(settings: TilingSettings | null, cell: KeyCell, chord: string, stop = true, platform: Platform = "macos"): TilingSettings {
   const prefix = commandPrefix(settings, platform);
+  const back = toggleState(settings, platform) === "back";
   const own = new Set(chordsFor(settings, cell, platform));
   const id = chordId(chord);
   const direct: Record<string, ShortcutValue> = {};
   let placed = false;
   for (const [existing, value] of Object.entries(directKeys(settings, platform))) {
     if (chordId(existing) === id) {
-      if (!placed) direct[existing] = commandFor(cell, prefix, keepStop(value, stop));
+      if (!placed) direct[existing] = commandFor(cell, prefix, keepStop(value, stop), back);
       placed = true;
     } else if (!own.has(existing)) {
       direct[existing] = value;
     }
   }
-  if (!placed) direct[chord] = commandFor(cell, prefix, stop);
+  if (!placed) direct[chord] = commandFor(cell, prefix, stop, back);
   return withDirect(settings, direct);
 }
 
@@ -529,6 +571,7 @@ export function applyPlan(settings: TilingSettings | null, plan: Planned[], stop
 
 export function renumber(settings: TilingSettings | null, workspaces: string[], platform: Platform = "macos"): { settings: TilingSettings; skipped: Planned[] } {
   const prefix = commandPrefix(settings, platform);
+  const back = toggleState(settings, platform) === "back";
   const moves: { from: string; to: string; value: string; cell: KeyCell }[] = [];
   workspaces.slice(0, 9).forEach((workspace, index) => {
     for (const kind of ["switch", "send"] as const) {
@@ -539,7 +582,7 @@ export function renumber(settings: TilingSettings | null, workspaces: string[], 
         const digit = /^(?:Digit)?([1-9])$/i.exec(main);
         if (!digit || Number(digit[1]) === index + 1) continue;
         const to = [...parts, /^Digit/i.test(main) ? `Digit${index + 1}` : `${index + 1}`].join("+");
-        moves.push({ from: chord, to, value: commandFor(cell, prefix, true), cell });
+        moves.push({ from: chord, to, value: commandFor(cell, prefix, true, back), cell });
       }
     }
   });

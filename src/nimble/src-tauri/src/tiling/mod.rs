@@ -2756,32 +2756,32 @@ pub(crate) fn display_toward<'a>(
     match toward {
         Toward::Next => return Ok(ordered[(index + 1) % count]),
         Toward::Previous => return Ok(ordered[(index + count - 1) % count]),
-        Toward::Left | Toward::Right => {}
+        Toward::Left | Toward::Right | Toward::Up | Toward::Down => {}
     }
     let (x, y) = ordered[index].bounds().centre();
+    let across = matches!(toward, Toward::Left | Toward::Right);
+    // Above or below means past the middle of this display, so a shorter
+    // display beside it is not taken for one above it.
     ordered
         .into_iter()
         .filter(|screen| {
-            let there = screen.bounds().centre().0;
-            if toward == Toward::Left {
-                there < x
-            } else {
-                there > x
+            let bounds = screen.bounds();
+            match toward {
+                Toward::Left => bounds.centre().0 < x,
+                Toward::Right => bounds.centre().0 > x,
+                Toward::Up => bounds.y + bounds.height <= y,
+                _ => bounds.y >= y,
             }
         })
         .min_by_key(|screen| {
             let (there_x, there_y) = screen.bounds().centre();
-            (i64::from(there_x - x).abs(), i64::from(there_y - y).abs())
+            let (dx, dy) = (i64::from(there_x - x).abs(), i64::from(there_y - y).abs());
+            if across { (dx, dy) } else { (dy, dx) }
         })
-        .ok_or_else(|| {
-            format!(
-                "There is no display to the {}.",
-                if toward == Toward::Left {
-                    "left"
-                } else {
-                    "right"
-                }
-            )
+        .ok_or_else(|| match toward {
+            Toward::Up => "There is no display above.".into(),
+            Toward::Down => "There is no display below.".into(),
+            _ => format!("There is no display to the {}.", toward.word()),
         })
 }
 
@@ -6132,6 +6132,34 @@ mod tests {
             Err("There is no display to the right.".into())
         );
         assert!(display_toward(&screens[..1], "right", Toward::Next).is_err());
+    }
+
+    #[test]
+    fn a_display_command_finds_the_display_above_or_below_from_the_arrangement() {
+        use actions::Toward;
+        let screens = [
+            screen("laptop", "Laptop", rect(200, 1000, 1400, 900), false),
+            screen("main", "Main", rect(0, 0, 1800, 1000), true),
+            screen("side", "Side", rect(1800, -400, 1000, 1800), false),
+        ];
+        let toward = |here, toward| display_toward(&screens, here, toward).map(|s| s.id.as_str());
+        assert_eq!(toward("main", Toward::Down), Ok("laptop"));
+        assert_eq!(toward("laptop", Toward::Up), Ok("main"));
+        assert_eq!(toward("side", Toward::Down), Ok("laptop"));
+        assert_eq!(
+            toward("main", Toward::Up),
+            Err("There is no display above.".into())
+        );
+        assert_eq!(
+            toward("laptop", Toward::Down),
+            Err("There is no display below.".into())
+        );
+        let beside = [
+            screen("tall", "Tall", rect(0, 0, 1000, 800), true),
+            screen("short", "Short", rect(1000, 0, 800, 480), false),
+        ];
+        assert!(display_toward(&beside, "tall", Toward::Up).is_err());
+        assert!(display_toward(&beside, "tall", Toward::Down).is_err());
     }
 
     #[derive(Default)]

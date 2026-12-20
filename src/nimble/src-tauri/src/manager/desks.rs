@@ -171,6 +171,12 @@ impl Desks {
         (self.current(), self.observed_focus)
     }
 
+    /// The display a Workspace shows on now.
+    pub fn display_of<'a>(&self, desk: &str, screens: &'a [Screen]) -> Option<&'a Screen> {
+        let index = self.config.index(desk)?;
+        self.config.named[index].screen(screens)
+    }
+
     pub fn member(&self, id: WindowId) -> Option<&str> {
         self.members.get(&id).map(String::as_str)
     }

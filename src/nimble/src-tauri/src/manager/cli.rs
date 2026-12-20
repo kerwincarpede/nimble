@@ -152,7 +152,7 @@ impl Command {
 }
 
 const DIRECTIONS: &str = "<left|right|up|down>";
-const TOWARD: &str = "<next|previous|left|right>";
+const TOWARD: &str = "<next|previous|left|right|up|down>";
 const NO_WRAP: &str = "Add --no-wrap to stop at the ends instead of going round.";
 
 use Group::*;
@@ -221,12 +221,31 @@ pub(super) const COMMANDS: &[Command] = &[
         App,
     ),
     command(
+        "workspace-move-to-display",
+        "<next|previous|left|right|up|down|here <workspace>>",
+        "Move the focused Workspace to another display, or bring one here.",
+        Workspaces,
+        Workspace,
+    )
+    .short("<direction|here <workspace>>")
+    .aliases(&["desk-move-to-display"]),
+    command(
+        "workspace-swap-displays",
+        TOWARD,
+        "Swap the Workspaces on the focused display and another.",
+        Workspaces,
+        Workspace,
+    )
+    .short("<direction>")
+    .aliases(&["desk-swap-displays"]),
+    command(
         "workspace-switch",
-        "<workspace>",
+        "[--toggle] <workspace>",
         "Switch to a Workspace by its name or ID.",
         Workspaces,
         Workspace,
     )
+    .detail("Add --toggle to go back to the last Workspace when this one already has focus.")
     .aliases(&["desk-switch"]),
     command(
         "workspace-next",
@@ -546,11 +565,12 @@ pub(super) const COMMANDS: &[Command] = &[
 pub(super) enum Request {
     Help(Option<&'static Command>),
     Version,
-    /// A command the app runs, with its name or Bench and its `--no-wrap`.
+    /// A command the app runs, with its name or Bench, its `--no-wrap` and its `--toggle`.
     App {
         command: String,
         target: Option<String>,
         no_wrap: bool,
+        toggle: bool,
     },
     InstallCli(bool),
     Unknown(String),
@@ -587,6 +607,7 @@ pub(super) fn parse(args: &[Option<&str>]) -> Option<Request> {
         command: command.to_owned(),
         target: target.map(str::to_owned),
         no_wrap,
+        toggle: false,
     };
     let request = match (command.kind, rest.as_slice()) {
         (App, []) => app(word, None, false),
@@ -605,7 +626,12 @@ pub(super) fn parse(args: &[Option<&str>]) -> Option<Request> {
         }
         (Workspace, _) => {
             return Some(match DeskCommand::from_args(word, &rest) {
-                Some(desk) => app(desk.command.code(), desk.desk.as_deref(), desk.no_wrap),
+                Some(desk) => Request::App {
+                    command: desk.command.code().to_owned(),
+                    target: desk.desk,
+                    no_wrap: desk.no_wrap,
+                    toggle: desk.toggle,
+                },
                 None => Request::Usage(command),
             });
         }
@@ -742,7 +768,8 @@ fn run(request: Request) -> i32 {
             command,
             target,
             no_wrap,
-        } => endpoint::client(&command, target.as_deref(), no_wrap),
+            toggle,
+        } => endpoint::client(&command, target.as_deref(), no_wrap, toggle),
     };
     match result {
         Ok(()) => 0,
@@ -830,7 +857,8 @@ mod tests {
             Some(Request::App {
                 command: "bench-switch".into(),
                 target: Some("Writing".into()),
-                no_wrap: false
+                no_wrap: false,
+                toggle: false
             })
         );
         assert_eq!(
@@ -838,7 +866,17 @@ mod tests {
             Some(Request::App {
                 command: "desk-send-previous".into(),
                 target: None,
-                no_wrap: true
+                no_wrap: true,
+                toggle: false
+            })
+        );
+        assert_eq!(
+            read(&["workspace-switch", "--toggle", "Code"]),
+            Some(Request::App {
+                command: "desk-switch".into(),
+                target: Some("Code".into()),
+                no_wrap: false,
+                toggle: true
             })
         );
         assert_eq!(read(&["install-cli"]), Some(Request::InstallCli(true)));
