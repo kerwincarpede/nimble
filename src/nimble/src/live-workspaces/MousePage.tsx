@@ -107,9 +107,10 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
     });
   };
   return (
-    <div className="wp-page">
+    <div className="wp-page wp-mouse">
       <PageHead title="Mouse and trackpad" scope="Everywhere" saveStatus={saveStatus}
         sub="Move and resize windows without reaching for the title bar, and choose how the pointer and the focus keep up with each other." />
+      <div className="wp-columns even">
       <Card id="ws-move-resize" title="Move and resize" note={macos ? "This Mac" : "Windows and Linux"}>
         <p className="ws-muted">{moveUnavailable ?? "Hold a key and drag anywhere in a window to move it."}</p>
         <SettingRows>
@@ -128,16 +129,6 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
           </SettingRows>
         ))}
         <p className="ws-muted">Scroll over the Workspace bar's Workspaces to change Workspace on that display.</p>
-      </Card>
-      <Card id="ws-swipes" title="Swipes" note={macos ? "This Mac" : "Windows and Linux"}>
-        <p className="ws-muted">{swipesUnavailable ?? "Content follows your fingers: swipe left to go to what is on the right."}</p>
-        <SettingRows>
-          <SettingRow title="Swipe with three and four fingers" hint={swipesUnavailable ? undefined : "A long swipe takes one step for each stretch."}>
-            <Switch label="Swipe with three and four fingers" checked={swipesOn} disabled={disabled || !!swipesUnavailable} onChange={turnSwipes} />
-          </SettingRow>
-        </SettingRows>
-        {swipesOn && bindingList("Swipe bindings", swipes)}
-        {clashes.length > 0 && <p className="ws-warn" role="status">{macos ? "macOS" : platform === "windows" ? "Windows" : "Your desktop"} also runs {listClashes(clashes)} with the same fingers. {clashHelp(platform)}</p>}
       </Card>
       <Card id="ws-pointer" title="Pointer" note="Everywhere">
         <p className="ws-muted" id={followUnavailable ? followId : undefined}>{followUnavailable ?? "Bring the pointer to the window that takes the focus, or let the window under the pointer take it."}</p>
@@ -160,6 +151,17 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
         {!followUnavailable && <p className="ws-muted">A click, the Workspace bar and a held button leave the pointer where it is, and it doesn’t move when it’s already over the window. It goes back to where it last left that window, or to the window’s centre.</p>}
         {!desktopFocus && hoverFocus && <p className="ws-muted">Focus stays put while you type or hold a button, over the desktop or a gap, and over a window another one partly covers or that runs off its display.</p>}
       </Card>
+      <Card id="ws-swipes" title="Swipes" note={macos ? "This Mac" : "Windows and Linux"}>
+        <p className="ws-muted">{swipesUnavailable ?? "Content follows your fingers: swipe left to go to what is on the right."}</p>
+        <SettingRows>
+          <SettingRow title="Swipe with three and four fingers" hint={swipesUnavailable ? undefined : "A long swipe takes one step for each stretch."}>
+            <Switch label="Swipe with three and four fingers" checked={swipesOn} disabled={disabled || !!swipesUnavailable} onChange={turnSwipes} />
+          </SettingRow>
+        </SettingRows>
+        {swipesOn && bindingList("Swipe bindings", swipes)}
+        {clashes.length > 0 && <p className="ws-warn" role="status">{macos ? "macOS" : platform === "windows" ? "Windows" : "Your desktop"} also runs {listClashes(clashes)} with the same fingers. {clashHelp(platform)}</p>}
+      </Card>
+      </div>
     </div>
   );
 }
