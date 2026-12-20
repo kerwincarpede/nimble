@@ -1,5 +1,5 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
-import { LAYOUT_ORDER } from "../../live-workspaces/scrolling";
+import { LAYOUT_ORDER, LAYOUTS_PER_ROW } from "../../live-workspaces/scrolling";
 import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { useId, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { keyLabel } from "../../app/keys";
@@ -75,9 +75,11 @@ function reveal(card: HTMLButtonElement | null | undefined) {
 function navigate(event: KeyboardEvent<HTMLDivElement>) {
   const card = event.target;
   if (!(card instanceof HTMLButtonElement)) return;
-  const rows = Array.from(event.currentTarget.querySelectorAll(".bar-overview-layout-options, .bar-overview-row")).map(
-    (row) => Array.from(row.querySelectorAll("button")),
-  );
+  const rows = Array.from(event.currentTarget.querySelectorAll(".bar-overview-layout-options, .bar-overview-row")).flatMap((group) => {
+    const buttons = Array.from(group.querySelectorAll("button"));
+    if (!group.matches(".bar-overview-layout-options")) return [buttons];
+    return Array.from({ length: Math.ceil(buttons.length / LAYOUTS_PER_ROW) }, (_, row) => buttons.slice(row * LAYOUTS_PER_ROW, (row + 1) * LAYOUTS_PER_ROW));
+  });
   const rowIndex = rows.findIndex((row) => row.includes(card));
   if (rowIndex < 0) return;
   const column = rows[rowIndex].indexOf(card);
@@ -88,10 +90,20 @@ function navigate(event: KeyboardEvent<HTMLDivElement>) {
     card.click();
   } else if (rowStep || colStep) {
     event.preventDefault();
+    const isLayout = (button: HTMLButtonElement | undefined) => Boolean(button?.hasAttribute("aria-pressed"));
+    const wraps = colStep !== 0 && isLayout(card) && (column + colStep < 0 || column + colStep >= rows[rowIndex].length)
+      && isLayout(rows[rowIndex + colStep]?.[0]);
+    if (wraps) {
+      const next = rows[rowIndex + colStep];
+      reveal(colStep > 0 ? next[0] : next[next.length - 1]);
+      return;
+    }
     const row = rows[rowIndex + rowStep];
-    const chosen = rowStep && row?.find((button) => button.matches("[aria-pressed='true'], [aria-current]"));
-    const layouts = [card, row?.[0]].some((button) => button?.hasAttribute("aria-pressed"));
-    if (row) reveal(layouts && chosen ? chosen : row[Math.min(column + colStep, row.length - 1)]);
+    // Entering or leaving the layout rows lands on the chosen layout or the current Workspace.
+    const crossing = rowStep !== 0 && isLayout(card) !== isLayout(row?.[0]);
+    const targets = isLayout(row?.[0]) ? rows.filter((each) => isLayout(each[0])).flat() : row;
+    const chosen = crossing && targets?.find((button) => button.matches("[aria-pressed='true'], [aria-current]"));
+    if (row) reveal(chosen || row[Math.min(column + colStep, row.length - 1)]);
   }
 }
 

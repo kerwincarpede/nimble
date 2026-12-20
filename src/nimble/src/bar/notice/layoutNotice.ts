@@ -1,4 +1,5 @@
 import type { WorkspaceLayout } from "../../live-workspaces/api";
+import { LAYOUTS_PER_ROW } from "../../live-workspaces/scrolling";
 import type { LayoutNoticeSettings, LayoutNoticeStyle } from "../api";
 import type { NotchOutline } from "../notchPath";
 
@@ -9,8 +10,13 @@ const CLOSE_MS = 140;
 const CAMERA_CLEARANCE = 16;
 const HANG_FLARE = 9;
 const CORNER = { drop: 13, all: 18 } as const;
-const BODY_HEIGHT = { drop: 36, all: 62 } as const;
+const BODY_HEIGHT = { drop: 36, all: 112 } as const;
 const ROW_HEIGHT = 32;
+
+/** Where the marker sits over the layout at `index` in the notice that shows every layout. */
+export function markerAt(index: number): string {
+  return `translate(${(index % LAYOUTS_PER_ROW) * 100}%, ${Math.floor(index / LAYOUTS_PER_ROW) * 100}%)`;
+}
 
 export function noticeTiming(speed: number): { open: number; close: number } {
   return { open: Math.round(OPEN_MS * speed), close: Math.round(CLOSE_MS * speed) };

@@ -68,9 +68,11 @@ pub struct Profile {
 
 #[allow(dead_code)]
 #[derive(schemars::JsonSchema)]
-#[schemars(rename_all = "camelCase")]
+#[schemars(rename_all = "kebab-case")]
 enum WorkspaceLayoutChoice {
     Tiles,
+    Split,
+    MainAndStack,
     Accordion,
     Scrolling,
     Zones,
@@ -81,6 +83,8 @@ enum WorkspaceLayoutChoice {
 fn layout_mode(name: &str) -> Option<Mode> {
     match name {
         "tiles" => Some(Mode::Tiles),
+        "split" => Some(Mode::Split),
+        "main-and-stack" => Some(Mode::MainAndStack),
         "accordion" => Some(Mode::Accordion),
         "scrolling" => Some(Mode::Scrolling),
         "zones" => Some(Mode::Zones),
@@ -177,14 +181,14 @@ impl Profile {
             return Err("Choose one of the glyph shapes.".into());
         }
         if self.workspace_layout.is_some() && self.workspace_mode().is_none() {
-            return Err("Choose tiles, accordion, scrolling or zones for workspaceLayout.".into());
+            return Err("Choose tiles, split, main-and-stack, accordion, scrolling, zones or float for workspaceLayout.".into());
         }
         if self.workspace_layouts.iter().any(|(name, choice)| {
             name.is_empty()
                 || name.trim() != name
                 || (choice != "unchanged" && layout_mode(choice).is_none())
         }) {
-            return Err("Give each workspaceLayouts entry a Workspace name and choose tiles, accordion, scrolling, zones or unchanged.".into());
+            return Err("Give each workspaceLayouts entry a Workspace name and choose tiles, split, main-and-stack, accordion, scrolling, zones, float or unchanged.".into());
         }
         if self
             .landing_desk
@@ -821,7 +825,7 @@ futureSlot = false
         let full =
             app(serde_json::json!({ "folder": "/dev/nimble", "args": ["--profile", "Work"] }));
         let value = serde_json::json!({ "profiles": [
-            { "id": "a", "name": "A", "items": full, "workspaceLayout": "zones", "workspaceLayouts": { "Work": "accordion", "Mail": "unchanged", "Notes": "float" }, "disabledItems": ["code"] },
+            { "id": "a", "name": "A", "items": full, "workspaceLayout": "zones", "workspaceLayouts": { "Work": "accordion", "Mail": "unchanged", "Notes": "float", "Code": "split", "Chat": "main-and-stack" }, "disabledItems": ["code"] },
             { "id": "b", "name": "B", "items": plain },
             { "id": "c", "name": "C", "items": [], "workspaceLayout": "spiral" },
             { "id": "d", "name": "D", "items": [], "disabledItems": ["gone"] },
@@ -841,6 +845,8 @@ futureSlot = false
         assert_eq!(mode("Home"), Some(Mode::Zones));
         assert_eq!(mode("Mail"), None);
         assert_eq!(mode("Notes"), Some(Mode::Float));
+        assert_eq!(mode("Code"), Some(Mode::Split));
+        assert_eq!(mode("Chat"), Some(Mode::MainAndStack));
         assert_eq!(serde_json::to_value(&config).unwrap(), value);
     }
 

@@ -1141,6 +1141,10 @@ describe("Workspaces overview", () => {
 
     await user.keyboard("{ArrowUp}");
     expect(scrolling).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(within(picker).getByRole("button", { name: "Tiles" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    expect(scrolling).toHaveFocus();
     await user.keyboard("{ArrowRight}");
     expect(within(picker).getByRole("button", { name: "Zones" })).toHaveFocus();
     await user.keyboard("{ArrowDown}");

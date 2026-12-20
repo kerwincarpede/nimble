@@ -199,60 +199,122 @@ fn branch(node: &Node) -> Vec<WindowId> {
     }
 }
 
-/// The windows of an arranged tree, main windows first and the stack from
-/// its top. A tree that is not arranged yet keeps its own order.
-pub fn order(tree: &Container, side: Side, area: Rect) -> Vec<WindowId> {
-    if tree.orientation.is_none() {
-        return tree.windows();
-    }
-    let side = side.resolve(area);
-    match (side, tree.children.as_slice()) {
-        (Side::Centre, [left, main, right]) => {
-            let (left, right) = (branch(&left.node), branch(&right.node));
-            let mut out = branch(&main.node);
-            for index in 0..left.len().max(right.len()) {
-                out.extend(left.get(index));
-                out.extend(right.get(index));
-            }
-            out
-        }
-        (Side::Right | Side::Bottom, [stack, main]) => {
-            let mut out = branch(&main.node);
-            out.extend(branch(&stack.node));
-            out
-        }
-        _ => tree.windows(),
+/// How a Main and stack tree was last arranged: the area and side it was
+/// arranged for, the main size it was given and its main windows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    pub area: Rect,
+    pub side: Side,
+    pub share: f64,
+    pub main: Vec<WindowId>,
+}
+
+fn sorted(mut ids: Vec<WindowId>) -> Vec<WindowId> {
+    ids.sort_unstable();
+    ids
+}
+
+/// Where the main area sits among the root's children of a tree arranged
+/// with `side` (already resolved).
+fn main_slot(side: Side, children: usize) -> Option<usize> {
+    match (side, children) {
+        (Side::Centre, 3) | (Side::Right | Side::Bottom, 2) => Some(1),
+        (_, 2) => Some(0),
+        _ => None,
     }
 }
 
-/// The main window count an arranged tree shows.
-pub fn main_count(tree: &Container, side: Side, area: Rect) -> Option<usize> {
+/// The main area's index when the tree still has the shape it was arranged
+/// with: no window joined, left or moved between the main area and the stack.
+pub fn main_index(tree: &Container, shape: &Shape) -> Option<usize> {
     tree.orientation?;
-    let main = match (side.resolve(area), tree.children.as_slice()) {
-        (Side::Centre, [_, main, _]) => main,
-        (Side::Right | Side::Bottom, [_, main]) => main,
-        (_, [main, _, ..]) => main,
-        _ => return None,
-    };
-    Some(branch(&main.node).len())
+    let index = main_slot(shape.side, tree.children.len())?;
+    (sorted(branch(&tree.children[index].node)) == sorted(shape.main.clone())).then_some(index)
 }
 
-/// The main size, in percent, an arranged tree shows after a drag.
-pub fn main_share(tree: &Container, side: Side, area: Rect) -> Option<f64> {
-    if tree.orientation.is_none() || tree.children.len() < 2 {
-        return None;
-    }
+/// The shape a tree arranged with `side` (already resolved) shows, for a
+/// tree restored after a restart.
+pub fn infer(tree: &Container, side: Side, area: Rect) -> Option<Shape> {
+    tree.orientation?;
+    let index = main_slot(side, tree.children.len())?;
+    Some(Shape {
+        area,
+        side,
+        share: share(tree, index),
+        main: branch(&tree.children[index].node),
+    })
+}
+
+/// The main area's share of the tree, in percent.
+pub fn share(tree: &Container, index: usize) -> f64 {
     let total: f64 = tree
         .children
         .iter()
         .map(|c| c.weight.max(f64::EPSILON))
         .sum();
-    let index = match (side.resolve(area), tree.children.len()) {
-        (Side::Centre, 3) => 1,
-        (Side::Right | Side::Bottom, 2) => 1,
-        _ => 0,
+    tree.children[index].weight.max(f64::EPSILON) / total * 100.0
+}
+
+/// Gives the main area `size` percent and shares the rest evenly between
+/// the stacks, keeping everything inside them.
+pub fn set_share(tree: &mut Container, index: usize, size: f64) {
+    let size = size.clamp(f64::from(LEAST_SIZE), f64::from(MOST_SIZE)) / 100.0;
+    let others = tree.children.len().saturating_sub(1).max(1) as f64;
+    for (at, child) in tree.children.iter_mut().enumerate() {
+        child.weight = if at == index {
+            size
+        } else {
+            (1.0 - size) / others
+        };
+    }
+}
+
+/// The windows of a tree, main windows first and the stack from its top. A
+/// tree that is not arranged yet keeps its own order. Windows that left the
+/// main area are dropped from it, and stacks that lost a branch still read
+/// back in turn.
+pub fn order(tree: &Container, shape: Option<&Shape>) -> Vec<WindowId> {
+    let Some(shape) = shape.filter(|_| tree.orientation.is_some()) else {
+        return tree.windows();
     };
-    Some(tree.children[index].weight.max(f64::EPSILON) / total * 100.0)
+    let all = tree.windows();
+    let mut out: Vec<WindowId> = shape
+        .main
+        .iter()
+        .copied()
+        .filter(|id| all.contains(id))
+        .collect();
+    let stacks: Vec<Vec<WindowId>> = tree
+        .children
+        .iter()
+        .map(|c| {
+            branch(&c.node)
+                .into_iter()
+                .filter(|id| !out.contains(id))
+                .collect::<Vec<_>>()
+        })
+        .filter(|ids| !ids.is_empty())
+        .collect();
+    match (shape.side, stacks.as_slice()) {
+        (Side::Centre, [left, right]) => {
+            for index in 0..left.len().max(right.len()) {
+                out.extend(left.get(index));
+                out.extend(right.get(index));
+            }
+        }
+        _ => out.extend(stacks.into_iter().flatten()),
+    }
+    out
+}
+
+/// Evens out the sizes inside each stack, leaving the main size to the
+/// next layout pass.
+pub fn balance_stacks(tree: &mut Container) {
+    for child in &mut tree.children {
+        if let Node::Container(inner) = &mut child.node {
+            inner.balance();
+        }
+    }
 }
 
 /// Where a new window joins `order`: the top of the stack or the main area.
@@ -362,8 +424,45 @@ mod tests {
         assert_eq!(frames[1].1.x, 0);
         assert_eq!(frames[2].1.x, 2400);
         assert_eq!(frames[3].1.x, 0);
-        assert_eq!(order(&tree, Side::Centre, area), [1, 2, 3, 4]);
-        assert_eq!(main_count(&tree, Side::Centre, area), Some(1));
+        let shape = infer(&tree, Side::Centre, area).unwrap();
+        assert_eq!(shape.main, [1]);
+        assert_eq!(order(&tree, Some(&shape)), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_centre_tree_that_lost_a_stack_or_its_main_window_reads_back_in_order() {
+        let area = rect(0, 0, 3000, 1000);
+        let mut tree = arrange(&[1, 2, 3], &how(Side::Centre, 1), area, NO_GAPS);
+        let shape = infer(&tree, Side::Centre, area).unwrap();
+        let mut closed = tree.clone();
+        closed.remove(3, Orientation::Horizontal);
+        assert_eq!(main_index(&closed, &shape), None);
+        assert_eq!(order(&closed, Some(&shape)), [1, 2]);
+        tree.remove(1, Orientation::Horizontal);
+        assert_eq!(order(&tree, Some(&shape)), [2, 3]);
+    }
+
+    #[test]
+    fn a_share_is_read_and_set_on_the_main_area_only() {
+        let ids: Vec<_> = (1..=3).collect();
+        let mut tree = arrange(&ids, &how(Side::Right, 1), LAPTOP, NO_GAPS);
+        let shape = infer(&tree, Side::Right, LAPTOP).unwrap();
+        let index = main_index(&tree, &shape).unwrap();
+        assert_eq!(index, 1);
+        if let Node::Container(stack) = &mut tree.children[0].node {
+            stack.children[0].weight = 3.0;
+        }
+        set_share(&mut tree, index, 70.0);
+        assert!((share(&tree, index) - 70.0).abs() < 1e-9);
+        let Node::Container(stack) = &tree.children[0].node else {
+            panic!("the stack is a group");
+        };
+        assert!((stack.children[0].weight - 3.0).abs() < 1e-9);
+        balance_stacks(&mut tree);
+        let Node::Container(stack) = &tree.children[0].node else {
+            panic!("the stack is a group");
+        };
+        assert!((stack.children[0].weight - stack.children[1].weight).abs() < 1e-9);
     }
 
     #[test]
@@ -392,15 +491,15 @@ mod tests {
             ]
         );
         let tree = arrange(&[1, 2, 3], &how(Side::Left, 9), LAPTOP, NO_GAPS);
-        assert_eq!(main_count(&tree, Side::Left, LAPTOP), Some(2));
+        assert_eq!(infer(&tree, Side::Left, LAPTOP).unwrap().main, [1, 2]);
     }
 
     #[test]
     fn a_right_side_tree_reads_back_main_first() {
         let tree = arrange(&[1, 2, 3], &how(Side::Right, 1), LAPTOP, NO_GAPS);
-        assert_eq!(order(&tree, Side::Right, LAPTOP), [1, 2, 3]);
-        let share = main_share(&tree, Side::Right, LAPTOP).unwrap();
-        assert!((share - 60.0).abs() < 1e-9);
+        let shape = infer(&tree, Side::Right, LAPTOP).unwrap();
+        assert_eq!(order(&tree, Some(&shape)), [1, 2, 3]);
+        assert!((shape.share - 60.0).abs() < 1e-9);
     }
 
     #[test]
