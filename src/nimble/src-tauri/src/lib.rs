@@ -4,7 +4,6 @@ use tauri::Manager;
 mod app_icon;
 pub mod appearance;
 pub mod background;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod backoff;
 mod bar;
 pub mod dropzone;
