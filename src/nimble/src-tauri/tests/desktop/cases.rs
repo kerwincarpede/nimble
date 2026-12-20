@@ -1099,8 +1099,20 @@ fn workspace_layouts() -> Result<(), String> {
         ));
     }
     nimble.cli(&["layout", "tiles"])?;
-    wait_until("Tiles arrange the floating windows again", &tiles_again)
-        .map_err(|error| frames_note(&system, error, Some(tiles)))
+    // Floating windows join the new tiles in window-id order, which on Windows
+    // is not the order they opened in, so either window may take either tile.
+    wait_until("Tiles arrange the floating windows again", || {
+        Ok(side_by_side(&system)?.is_some_and(|now| {
+            let near = |order: [usize; 2]| {
+                order
+                    .iter()
+                    .zip(&tiles)
+                    .all(|(index, before)| now[*index].near(*before, TOLERANCE))
+            };
+            near([0, 1]) || near([1, 0])
+        }))
+    })
+    .map_err(|error| frames_note(&system, error, Some(tiles)))
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]

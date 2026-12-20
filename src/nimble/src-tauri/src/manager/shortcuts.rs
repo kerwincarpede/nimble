@@ -45,6 +45,15 @@ fn command(text: &str) -> Result<Binding, String> {
         .ok_or_else(|| format!("Unknown window command: {text}"))
 }
 
+/// What a wheel or button binding runs, or `None` for a command Nimble
+/// doesn't know, which the configuration reports.
+pub(super) fn gesture_binding(run: &crate::tiling::gestures::Run) -> Option<Binding> {
+    match run {
+        crate::tiling::gestures::Run::Command(text) => command(text).ok(),
+        crate::tiling::gestures::Run::Shell(script) => Some(Binding::Run(script.clone())),
+    }
+}
+
 pub(crate) const DEFAULT_TOGGLE_NIMBLE: Option<&str> = if cfg!(target_os = "macos") {
     Some("Alt+Backquote")
 } else {

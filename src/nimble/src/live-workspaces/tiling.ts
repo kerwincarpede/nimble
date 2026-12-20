@@ -30,6 +30,16 @@ export interface DisplayRule extends ZoneSettings {
   [field: string]: unknown;
 }
 
+export type MoveDragModifier = "control-option" | "command-option" | "option" | "off";
+export type DesktopMoveDragModifier = "off" | "alt" | "super" | "alt-shift";
+
+export interface PointerSettings {
+  moveDragModifier?: MoveDragModifier;
+  desktopMoveDragModifier?: DesktopMoveDragModifier;
+  swipes?: boolean;
+  followsFocus?: FollowsFocus;
+}
+
 export type Easing = "ease-out" | "ease-in-out" | "linear";
 
 export type FollowsFocus = "off" | "display" | "window";
@@ -38,13 +48,14 @@ export interface TilingSettings extends ZoneSettings {
   zoneLayouts?: ZoneLayout[];
   zoneDragModifier?: "off" | "shift" | "control" | "command";
   desktopZoneDragModifier?: "off" | "shift" | "control" | "alt";
+  pointer?: PointerSettings;
+  gestures?: Record<string, ShortcutValue>;
   inner?: InnerGap;
   outer?: OuterGap;
   accordionPadding?: number;
   cycleLayouts?: WorkspaceLayout[];
   scrolling?: ScrollingSettings;
   animation?: { retile?: boolean; duration?: number; easing?: Easing; [field: string]: unknown };
-  pointer?: { followsFocus?: FollowsFocus; [field: string]: unknown };
   displays?: DisplayRule[];
   float?: unknown[];
   shortcuts?: { direct?: Record<string, ShortcutValue>; service?: Record<string, string>; workspaceLayer?: Partial<WorkspaceLayer>; [field: string]: unknown };

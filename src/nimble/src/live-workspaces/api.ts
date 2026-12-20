@@ -86,6 +86,11 @@ export interface ManagementStatus {
   workspaceError?: string | null;
   loginManagementReason?: string;
   hooks?: Partial<Record<HookName, HookResult>>;
+  moveDragRefused?: boolean;
+  /** Why this system can't read swipes, once it tried. */
+  swipesUnavailable?: string;
+  /** The system's own gestures that fire with a bound swipe. */
+  swipeClashes?: string[];
   pendingExclusionReleases?: PendingExclusionRelease[];
   displays: (WorkspaceDisplay & { builtIn?: boolean; availableArea?: WorkspaceDisplay["workArea"]; systemBottomInset?: number })[];
   workspaces?: WorkspaceState[];

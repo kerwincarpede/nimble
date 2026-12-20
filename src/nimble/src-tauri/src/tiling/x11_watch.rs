@@ -265,7 +265,9 @@ fn follow_drag(
             .map(|(_, client)| WindowHandle::new(WindowId::from(client))),
         cancelled: x.escape_pressed(),
     };
-    if session.step(&Windows, &reading, || x11::modifiers(state)) {
+    // A move-key drag moves the window with the button down, which looks
+    // like a title-bar drag; it runs its own session.
+    if !super::pointer::dragging() && session.step(&Windows, &reading, || x11::modifiers(state)) {
         quiet.note(Instant::now());
     }
     down

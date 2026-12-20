@@ -2553,6 +2553,40 @@ pub(crate) fn move_pointer((x, y): (i32, i32)) -> Result<(), String> {
         .map_err(|code| format!("macOS left the pointer stuck after moving it ({code})."))
 }
 
+/// The standard window under a point, with its frame, for a move-key drag.
+pub(crate) fn window_at((x, y): (i32, i32)) -> Option<(CFType, Rect)> {
+    let system = system_wide_element()?;
+    let mut element: CFTypeRef = std::ptr::null();
+    let code = unsafe {
+        AXUIElementCopyElementAtPosition(
+            system.as_CFTypeRef(),
+            x as f32,
+            y as f32,
+            &raw mut element,
+        )
+    };
+    if code != 0 || element.is_null() {
+        return None;
+    }
+    let element = unsafe { CFType::wrap_under_create_rule(element) };
+    let window = match string(&element, "AXRole").ok().flatten().as_deref() {
+        Some("AXWindow") => element,
+        _ => attribute(&element, "AXWindow").ok().flatten()?,
+    };
+    let frame = window_frame(&window)?;
+    Some((window, frame))
+}
+
+/// A standard window's frame, or `None` once it cannot be moved.
+pub(crate) fn window_frame(window: &CFType) -> Option<Rect> {
+    eligible(window, false).ok().flatten()
+}
+
+/// Moves or resizes a window the user is dragging with the move key.
+pub(crate) fn drag_window(window: &CFType, frame: Rect) {
+    let _ = place_frame(window, frame, true);
+}
+
 pub(crate) fn pointer_position() -> Option<(i32, i32)> {
     use core_graphics::event::CGEvent;
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};

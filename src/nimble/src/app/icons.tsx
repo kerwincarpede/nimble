@@ -39,7 +39,6 @@ const PATHS = {
   blank: <><rect x="3" y="2" width="10" height="12" rx="1.5" /><path d="M8 6v4M6 8h4" /></>,
   history: <><circle cx="8" cy="8" r="6" /><path d="M8 4.5V8l2.3 1.5" /></>,
   key: <><rect x="1.5" y="4" width="13" height="8" rx="1.5" /><path d="M4 6.6h.1M6.5 6.6h.1M9 6.6h.1M11.5 6.6h.1M4.5 9.5h7" /></>,
-  pointer: <path d="M4 2.2v10.4l2.9-2.7 1.9 4.3 1.8-.8-1.9-4.2h4z" />,
   display: <><rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.2" /><path d="M6 14h4M8 11v3" /></>,
   laptop: <><rect x="3" y="3" width="10" height="7.5" rx="1" /><path d="M1.5 13h13" /></>,
   follow: <path d="M2.5 8h11M9.5 4l4 4-4 4" />,

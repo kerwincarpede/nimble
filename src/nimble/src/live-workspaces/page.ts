@@ -1,4 +1,4 @@
-export type SharedPage = "layout" | "themes" | "keys" | "mouse" | "rules" | "events";
+export type SharedPage = "layout" | "themes" | "keys" | "rules" | "events" | "mouse";
 
 export type Page =
   | { kind: "displays"; display: string | null; part?: "bar" }
