@@ -1056,7 +1056,15 @@ impl TilingConfig {
     /// What the most specific rule matching this window says: the
     /// `[[rules]]` entries first, then the old `[[float]]` and `[[exclude]]`
     /// tables as app-only rules.
+    #[inline]
     pub fn rule_for(&self, app: AppRef<'_>) -> Option<Manage> {
+        if self.rules.is_empty() && self.float.is_empty() && self.exclude.is_empty() {
+            return None;
+        }
+        self.matching_rule(app)
+    }
+
+    fn matching_rule(&self, app: AppRef<'_>) -> Option<Manage> {
         decide(
             self.rules
                 .iter()

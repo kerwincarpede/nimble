@@ -1116,7 +1116,7 @@ impl Isolation {
             };
             let entry = Entry {
                 identity: identity.clone(),
-                app_name: window.app_name.clone(),
+                app_name: window.app_name.to_string(),
                 app_ids: window.app_ids.clone(),
                 traits: window.traits.clone(),
                 desk: desk.clone(),

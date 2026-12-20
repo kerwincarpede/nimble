@@ -172,7 +172,7 @@ impl Window {
                 .map(|id| AppId::DesktopId { id })
                 .into_iter()
                 .collect(),
-            app_name: self.app_name(),
+            app_name: self.app_name().into(),
             traits: WindowTraits {
                 class: self.wm_class.clone(),
                 title: self.title.clone(),

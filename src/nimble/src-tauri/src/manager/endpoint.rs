@@ -954,9 +954,9 @@ mod tests {
                     .map(|id| Observed {
                         app_ids: Vec::new(),
                         id,
-                        app_name: format!("App {id}"),
+                        app_name: format!("App {id}").into(),
                         traits: Default::default(),
-                        bundle_id: Some(format!("app.{id}")),
+                        bundle_id: Some(format!("app.{id}").into()),
                         frame: Rect {
                             x: 20,
                             y: 20,

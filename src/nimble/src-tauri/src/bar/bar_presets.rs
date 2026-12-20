@@ -390,6 +390,10 @@ impl Rules {
             DisplayKind::External => &self.external,
         };
         let resolve = |rule: &str| {
+            if rule == super::styles::DEFAULT {
+                let style = super::styles::default_style();
+                return Some((super::theme::Source::Shipped(style), style.default_position));
+            }
             let (id, position) = super::styles::split_rule(rule);
             super::theme::lookup(id, position, catalogue)
         };

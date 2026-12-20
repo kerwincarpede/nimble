@@ -905,7 +905,7 @@ impl Manager {
                         .observed
                         .iter()
                         .find(|w| w.id == window)
-                        .map_or_else(|| "A window".to_owned(), |w| w.app_name.clone()),
+                        .map_or_else(|| "A window".to_owned(), |w| w.app_name.to_string()),
                     workspace,
                 }),
             })
@@ -963,7 +963,7 @@ impl Manager {
             crate::tiling::WindowKind::Normal
         };
         Some(RuleSource {
-            app_name: window.app_name.clone(),
+            app_name: window.app_name.to_string(),
             title: traits.title.clone(),
             kind,
             placed_by: config.describe_matches(window.app()),
@@ -1589,8 +1589,8 @@ impl Manager {
         {
             let next = Some(crate::tiling::FocusedWindowApp {
                 window: Some(window.id),
-                name: (!window.app_name.is_empty()).then(|| window.app_name.clone()),
-                bundle_id: window.bundle_id.clone(),
+                name: (!window.app_name.is_empty()).then(|| window.app_name.to_string()),
+                bundle_id: window.bundle_id.as_deref().map(str::to_owned),
                 app_ids: window.app_ids.clone(),
             });
             let changed = next != state.focused_window_app;
@@ -2406,7 +2406,7 @@ impl Manager {
             return hooks::Sample::Focused(hooks::Focus {
                 desk: desk.to_owned(),
                 window: Some(excluded.id),
-                app: excluded.app_name.clone(),
+                app: excluded.app_name.to_string(),
                 bundle_id: hooks::local_app_id(excluded.bundle_id.as_deref(), &excluded.app_ids)
                     .or(bundle_id)
                     .unwrap_or_default(),
@@ -2436,12 +2436,12 @@ impl Manager {
                 tiler
                     .observed
                     .iter()
-                    .find(|w| bundle_id.is_some() && w.bundle_id == bundle_id)
+                    .find(|w| bundle_id.is_some() && w.bundle_id.as_deref() == bundle_id.as_deref())
             });
         hooks::Sample::Focused(hooks::Focus {
             desk: desk.to_owned(),
             window,
-            app: app.map(|w| w.app_name.clone()).unwrap_or_default(),
+            app: app.map(|w| w.app_name.to_string()).unwrap_or_default(),
             bundle_id: app
                 .and_then(|w| hooks::local_app_id(w.bundle_id.as_deref(), &w.app_ids))
                 .or(bundle_id)
@@ -13109,8 +13109,8 @@ mod tests {
             let window = self.windows.iter().find(|window| window.id == id)?;
             Some(crate::tiling::FocusedWindowApp {
                 window: Some(id),
-                name: Some(window.app_name.clone()),
-                bundle_id: window.bundle_id.clone(),
+                name: Some(window.app_name.to_string()),
+                bundle_id: window.bundle_id.as_deref().map(str::to_owned),
                 app_ids: Vec::new(),
             })
         }

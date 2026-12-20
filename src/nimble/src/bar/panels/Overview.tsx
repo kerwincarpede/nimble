@@ -147,7 +147,7 @@ function CurrentLayout({ workspace, onLayout }: {
       <span className="bar-overview-layout-label" aria-hidden="true">Layout for {workspace.name}</span>
       <div ref={options} role="group" aria-label={`Layout for ${workspace.name}`} className="bar-overview-layout-options">
         {LAYOUT_ORDER.map((layout) => (
-          <button key={layout} type="button" aria-pressed={workspace.layout === layout}
+          <button key={layout} type="button" value={layout} aria-pressed={workspace.layout === layout}
             onClick={() => onLayout(workspace.name, layout)}><LayoutGlyph layout={layout} />{layoutTitle(layout)}</button>
         ))}
       </div>

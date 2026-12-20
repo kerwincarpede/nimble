@@ -1000,8 +1000,8 @@ fn eligible(window: &CFType, overlay: bool) -> Result<Option<Rect>, i32> {
 
 struct App {
     pid: i32,
-    bundle_id: Option<String>,
-    name: String,
+    bundle_id: Option<smol_str::SmolStr>,
+    name: smol_str::SmolStr,
     hidden: bool,
     overlay: bool,
     /// A float rule could bring in this app's dialogs.
@@ -1045,8 +1045,8 @@ fn running_apps(overlay: &str) -> Vec<App> {
                 }
                 Some(App {
                     pid,
-                    name,
-                    bundle_id,
+                    name: name.into(),
+                    bundle_id: bundle_id.map(Into::into),
                     hidden: app.isHidden(),
                     overlay,
                     dialogs: false,
@@ -2714,7 +2714,7 @@ pub(super) fn zone_reference_windows(area: Rect) -> Vec<super::zone_overlay::Zon
     let apps: HashMap<_, _> = running_apps("")
         .into_iter()
         .filter(|app| !app.hidden && app.pid.unsigned_abs() != std::process::id())
-        .map(|app| (i64::from(app.pid), app.name))
+        .map(|app| (i64::from(app.pid), app.name.to_string()))
         .collect();
     let Some(list) = crate::macos_windows::WindowList::copy(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
