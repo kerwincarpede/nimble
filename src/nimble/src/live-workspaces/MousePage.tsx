@@ -1,6 +1,7 @@
+import { useId } from "react";
 import { useHost, waylandKeys } from "../app/platform";
 import Dropdown from "../app/Dropdown";
-import { Segmented, Switch } from "../app/controls";
+import { Switch } from "../app/controls";
 import { useToast } from "../app/toast";
 import { DEFAULT_FOCUS_DELAY, desktopFocusSetting, FOLLOWS_FOCUS, focusDelay, focusFollows, followsFocus, MAX_FOCUS_DELAY, pointerUnavailable } from "./mouse";
 import { Card, PageHead, SettingRow, SettingRows } from "./PageParts";
@@ -8,7 +9,7 @@ import { NumberField, type SetupProps } from "./SetupControls";
 import { DESKTOP_KEYS, MAC_KEYS, moveKeyText } from "./moveKeys";
 import { GESTURE_COMMANDS, gestureBindings, gestureLabel, isSwipe, type GestureBinding } from "./gestures";
 import { NO_LAYOUT, chordCaps } from "./keyStyles";
-import type { FollowsFocus, PointerSettings } from "./tiling";
+import type { PointerSettings } from "./tiling";
 
 function DesktopFocus() {
   const host = useHost();
@@ -61,16 +62,18 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
   const clashes = swipesOn ? snapshot.status.swipeClashes ?? [] : [];
   const followUnavailable = pointerUnavailable(snapshot.status);
   const follows = followUnavailable ? "off" : followsFocus(snapshot.tiling);
-  const followWhy = disabled ? "Fix the configuration first." : followUnavailable;
+  const followId = useId();
+  const followHint = followUnavailable ? undefined
+    : disabled ? <span id={followId}>Fix the configuration first.</span>
+    : FOLLOWS_FOCUS.find((choice) => choice.value === follows)?.hint;
   const setPointer = (change: PointerSettings) => void save((current) => ({ ...current, pointer: { ...current.pointer, ...change } }));
-  const follow = (next: FollowsFocus) => setPointer({ followsFocus: next });
+  const follow = (next: string) => {
+    const choice = FOLLOWS_FOCUS.find((option) => option.value === next)?.value;
+    if (choice) setPointer({ followsFocus: choice });
+  };
   const hoverFocus = focusFollows(snapshot.tiling);
   const desktopFocus = waylandKeys(host);
   const turnSwipes = (on: boolean) => setPointer({ swipes: on });
-  const pointerNote = [
-    followUnavailable ? undefined : "A click, the Workspace bar and a held button leave the pointer where it is, and it doesn’t move when it’s already over the window. It goes back to where it last left that window, or to the window’s centre.",
-    !desktopFocus && hoverFocus ? "Focus stays put while you type or hold a button, over the desktop or a gap, and over a window another one partly covers or that runs off its display." : undefined,
-  ].filter(Boolean).join(" ");
   const bindingList = (label: string, list: GestureBinding[]) => (
     <SettingRows label={label}>
       {list.map(({ chord, value }) => {
@@ -137,11 +140,11 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
         {clashes.length > 0 && <p className="ws-warn" role="status">{macos ? "macOS" : platform === "windows" ? "Windows" : "Your desktop"} also runs {listClashes(clashes)} with the same fingers. {clashHelp(platform)}</p>}
       </Card>
       <Card id="ws-pointer" title="Pointer" note="Everywhere">
-        <p className="ws-muted">{followUnavailable ?? "Bring the pointer to the window that takes the focus, or let the window under the pointer take it."}</p>
+        <p className="ws-muted" id={followUnavailable ? followId : undefined}>{followUnavailable ?? "Bring the pointer to the window that takes the focus, or let the window under the pointer take it."}</p>
         <SettingRows>
-          <SettingRow title="Move the pointer with focus" hint={followUnavailable ? undefined : FOLLOWS_FOCUS.find((choice) => choice.value === follows)?.hint}>
-            <Segmented<FollowsFocus> id="ws-follows-focus" label="Move the pointer with focus" size="sm" value={follows} onChange={follow}
-              options={FOLLOWS_FOCUS.map(({ value, label }) => ({ value, label, disabled: followWhy }))} />
+          <SettingRow title="Move the pointer with focus" hint={followHint}>
+            <Dropdown id="ws-follows-focus" label="Move the pointer with focus" className="sm" options={FOLLOWS_FOCUS.map(({ value, label }) => ({ value, label }))} value={follows}
+              disabled={disabled || !!followUnavailable} describedBy={disabled || followUnavailable ? followId : undefined} onChange={follow} />
           </SettingRow>
           {desktopFocus ? <DesktopFocus /> : <>
             <SettingRow title="Focus follows the pointer" hint="The window the pointer moves into takes focus after the wait.">
@@ -154,7 +157,8 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
             </SettingRow>}
           </>}
         </SettingRows>
-        {pointerNote && <p className="ws-muted">{pointerNote}</p>}
+        {!followUnavailable && <p className="ws-muted">A click, the Workspace bar and a held button leave the pointer where it is, and it doesn’t move when it’s already over the window. It goes back to where it last left that window, or to the window’s centre.</p>}
+        {!desktopFocus && hoverFocus && <p className="ws-muted">Focus stays put while you type or hold a button, over the desktop or a gap, and over a window another one partly covers or that runs off its display.</p>}
       </Card>
     </div>
   );

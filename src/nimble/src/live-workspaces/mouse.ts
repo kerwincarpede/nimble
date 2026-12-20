@@ -19,9 +19,9 @@ export function pointerUnavailable(status: ManagementStatus): string | undefined
   return status.capabilities?.pointer === false ? status.pointerUnavailable ?? STUCK : undefined;
 }
 
-export function mouseSummary(tiling: TilingSettings | null | undefined, status: ManagementStatus, macos: boolean): string {
-  if (status.moveDragRefused) return "Move key held by the desktop";
-  const key = moveKeyText(tiling?.pointer, macos);
+export function mouseSummary(tiling: TilingSettings | null | undefined, status: ManagementStatus, macos: boolean, wayland = false): string {
+  if (status.moveDragRefused && !wayland) return "Move key held by the desktop";
+  const key = wayland ? "Off" : moveKeyText(tiling?.pointer, macos);
   if (pointerUnavailable(status) || followsFocus(tiling) === "off") return `Move key: ${key}`;
   return key === "Off" ? "Pointer follows focus" : `${key} · Pointer follows`;
 }
