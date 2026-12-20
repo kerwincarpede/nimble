@@ -37,6 +37,7 @@ pub(super) fn preference(screen: &Screen, screens: &[Screen]) -> String {
 /// The Workspaces to give a new display, and the ones to show afterwards, in
 /// order: the last one shown keeps focus.
 struct Plan {
+    /// Each Workspace with its new Preferred display.
     moves: Vec<(String, String)>,
     show: Vec<String>,
 }
@@ -46,6 +47,9 @@ impl Manager {
     /// Workspace's, else the first.
     fn focused_display(&self, state: &State, screens: &[Screen]) -> Option<Screen> {
         let mut tiler = self.tiler.lock().unwrap();
+        if let Some(stepped) = tiler.key_display() {
+            return screens.iter().find(|screen| screen.id == stepped).cloned();
+        }
         let focused = tiler.focused();
         let id = focused
             .and_then(|id| tiler.desktop().live_frame(id).ok())
@@ -54,6 +58,19 @@ impl Manager {
             .or_else(|| screens.first())
             .map(|screen| screen.id.clone())?;
         screens.iter().find(|screen| screen.id == id).cloned()
+    }
+
+    /// The Preferred display a Workspace has saved, empty for the main display.
+    fn preferred_display(&self, name: &str) -> String {
+        let state = self.state.lock().unwrap();
+        state
+            .desks
+            .config
+            .named
+            .iter()
+            .find(|desk| desk.name == name)
+            .map(|desk| desk.display.clone())
+            .unwrap_or_default()
     }
 
     fn plan_display_move(&self, verb: DeskVerb, request: DisplayMove) -> Result<Plan, String> {
@@ -122,8 +139,27 @@ impl Manager {
             .edit_workspace
             .as_ref()
             .ok_or("Workspaces can't be saved yet.")?;
+        // A swap saves two edits; when the second fails, the first is put
+        // back, so the two Workspaces never end up on one display.
+        let mut done: Vec<(String, String)> = Vec::new();
         for (name, display) in plan.moves {
-            edit(self, &Edit::Display { name, display })?;
+            let before = self.preferred_display(&name);
+            let result = edit(
+                self,
+                &Edit::Display {
+                    name: name.clone(),
+                    display,
+                },
+            );
+            if let Err(error) = result {
+                for (name, display) in done.into_iter().rev() {
+                    if let Err(undo) = edit(self, &Edit::Display { name, display }) {
+                        eprintln!("Nimble could not put a Workspace's display back: {undo}");
+                    }
+                }
+                return Err(error);
+            }
+            done.push((name, before));
         }
         for name in plan.show {
             self.desk_command(DeskVerb::Switch, Some(&name), false)?;

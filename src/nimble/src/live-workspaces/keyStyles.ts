@@ -1,6 +1,6 @@
 import { keyName } from "../app/keys";
 import type { KeyLayout, Platform } from "../runtime/types";
-import { chordId, commandFor, describe, directKeys, MODIFIER_ORDER, parseDesk, RESERVED, workspaceLayer, WINDOW_NAMES, type KeyCell, type WindowCommand } from "./keyBindings";
+import { chordId, commandFor, describe, directKeys, MODIFIER_ORDER, parseDesk, RESERVED, setToggle, toggleState, workspaceLayer, WINDOW_NAMES, type KeyCell, type WindowCommand } from "./keyBindings";
 import type { ShortcutValue, TilingSettings } from "./tiling";
 
 export type TilingStyle = "nimble" | "vim" | "scrolling";
@@ -418,7 +418,9 @@ export function applyStyle(settings: TilingSettings | null, plan: StylePlan, con
       .map((key): [string, ShortcutValue] => [before.get(chordId(key.chord)) ?? key.chord, key.value ?? key.command]));
   };
   const layered = !workspaceLayer(settings).enabled && plan.bound.some((key) => !key.own && key.group === "Workspaces");
-  return {
+  // Same key again belongs to the user, not the style: Go back stays on every Switch to it key.
+  const back = toggleState(settings, context.platform) === "back";
+  const styled: TilingSettings = {
     ...base,
     shortcuts: {
       ...base.shortcuts,
@@ -427,6 +429,7 @@ export function applyStyle(settings: TilingSettings | null, plan: StylePlan, con
       ...(layered && { workspaceLayer: { ...base.shortcuts?.workspaceLayer, enabled: true } }),
     },
   };
+  return back ? setToggle(styled, true, context.platform) : styled;
 }
 
 export function currentStyle(settings: TilingSettings | null, context: StyleContext): StyleChoice | null {

@@ -3172,7 +3172,20 @@ pub struct Tiler {
     hover: pointer::Hover,
     titles: std::sync::Mutex<title_latch::TitleLatch>,
     dialog_rules: DialogRules,
+    key_display: Option<KeyDisplay>,
 }
+
+/// A display with no window to focus that a key stepped onto. Keys act on it
+/// until a window takes focus or the pointer moves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct KeyDisplay {
+    display: String,
+    focus: Option<WindowId>,
+    pointer: Option<(i32, i32)>,
+}
+
+/// Stands in for the focused window when a key leaves a display with none.
+const NO_WINDOW: WindowId = WindowId::MAX;
 
 #[derive(Clone, Copy)]
 enum Returning {
@@ -3209,6 +3222,7 @@ impl Tiler {
             hover: pointer::Hover::default(),
             titles: std::sync::Mutex::default(),
             dialog_rules: DialogRules::default(),
+            key_display: None,
         }
     }
 
@@ -3361,8 +3375,12 @@ impl Tiler {
         let id = self
             .desktop
             .frontmost(&ids)
-            .or_else(|| ids.first().copied())
-            .ok_or_else(|| format!("There are no windows on {}.", screen.name))?;
+            .or_else(|| ids.first().copied());
+        let Some(id) = id else {
+            self.step_onto(screen);
+            return Ok(());
+        };
+        self.key_display = None;
         self.desktop.focus(id)
     }
 
@@ -4364,6 +4382,14 @@ impl Tiler {
         screens: &[Screen],
         config: &TilingConfig,
     ) -> Result<(), String> {
+        // Only set once a key has crossed onto an empty display, so the
+        // usual focus key pays for one check of an empty option.
+        if self.key_display.is_some()
+            && let actions::Action::Focus(direction) = action
+            && let Some(result) = self.focus_from_key_display(direction, screens)
+        {
+            return result;
+        }
         let result = self.action_on_display(action, screens, config);
         if let actions::Action::Focus(direction) | actions::Action::Move(direction) = action
             && result.as_ref().is_err_and(|error| actions::at_edge(error))
@@ -4413,7 +4439,10 @@ impl Tiler {
             self.engine
                 .move_across(screens, config, id, &from, &to, hit);
         } else {
-            let (target, _) = beside?;
+            let Some((target, _)) = beside else {
+                self.step_onto(there);
+                return Some(Ok(()));
+            };
             if let Err(error) = self.desktop.focus(target) {
                 return Some(Err(error));
             }
@@ -4450,6 +4479,67 @@ impl Tiler {
                     self.finish_action(screens, observed, config);
                 }),
         )
+    }
+
+    /// Lets keys act on `screen`, which has no window to focus.
+    pub(crate) fn step_onto(&mut self, screen: &Screen) {
+        self.key_display = Some(KeyDisplay {
+            display: screen.id.clone(),
+            focus: self.engine.focus,
+            pointer: self.desktop.pointer(),
+        });
+    }
+
+    pub(crate) fn leave_key_display(&mut self) {
+        self.key_display = None;
+    }
+
+    /// The empty display a key stepped onto, while no window has taken
+    /// focus and the pointer has not moved since.
+    pub(crate) fn key_display(&mut self) -> Option<&str> {
+        let key = self.key_display.as_ref()?;
+        if key.focus != self.engine.focus || key.pointer != self.desktop.pointer() {
+            self.key_display = None;
+        }
+        self.key_display.as_ref().map(|key| key.display.as_str())
+    }
+
+    /// A focus key pressed on an empty display: focus the nearest window on
+    /// the next display that way, or step onto it when it is empty too.
+    fn focus_from_key_display(
+        &mut self,
+        direction: actions::Direction,
+        screens: &[Screen],
+    ) -> Option<Result<(), String>> {
+        let here = self.key_display()?.to_owned();
+        let here = screens.iter().find(|screen| screen.id == here)?;
+        let Some(there) = next_screen(screens, here, direction) else {
+            return Some(Err(actions::NOTHING_THERE.into()));
+        };
+        let to = self
+            .engine
+            .desks
+            .selected
+            .get(&there.id)
+            .map_or_else(|| there.id.clone(), String::clone);
+        let (x, y) = here.work_area.centre();
+        let from = Rect {
+            x,
+            y,
+            width: 1,
+            height: 1,
+        };
+        let Some((target, _)) = self.nearest_across(NO_WINDOW, from, &to, there, direction) else {
+            self.step_onto(there);
+            return Some(Ok(()));
+        };
+        if let Err(error) = self.desktop.focus(target) {
+            return Some(Err(error));
+        }
+        self.key_display = None;
+        self.engine.focus = Some(target);
+        self.engine.tree_focus.insert(to, target);
+        Some(Ok(()))
     }
 
     fn nearest_across(
@@ -7121,6 +7211,47 @@ mod tests {
             }),
             Ok(3)
         );
+    }
+
+    #[test]
+    fn two_focus_presses_cross_an_empty_display_and_come_back() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 900, 500), true),
+            screen("B", "Empty", rect(900, 0, 900, 500), false),
+            screen("C", "Third", rect(1800, 0, 900, 500), false),
+        ];
+        let state = Arc::new(Mutex::new(Navigation {
+            windows: vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Mail", rect(1810, 10, 300, 300)),
+            ],
+            focused: 1,
+            pointer: Some((50, 50)),
+            ..Navigation::default()
+        }));
+        let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
+        settle_ticks(&mut tiler, &screens, &config);
+        let focus = |tiler: &mut Tiler, direction| {
+            tiler
+                .action(Action::Focus(direction), &screens, &config)
+                .map(|()| state.lock().unwrap().focused)
+        };
+
+        assert_eq!(focus(&mut tiler, Direction::Right), Ok(1), "onto B");
+        assert_eq!(tiler.key_display(), Some("B"));
+        assert_eq!(focus(&mut tiler, Direction::Left), Ok(1), "back to A");
+        assert_eq!(tiler.key_display(), None);
+
+        assert_eq!(focus(&mut tiler, Direction::Right), Ok(1));
+        assert_eq!(focus(&mut tiler, Direction::Right), Ok(2), "on past B to C");
+        assert_eq!(tiler.key_display(), None);
+
+        assert_eq!(focus(&mut tiler, Direction::Left), Ok(2), "onto B again");
+        assert_eq!(tiler.key_display(), Some("B"));
+        state.lock().unwrap().pointer = Some((60, 60));
+        assert_eq!(tiler.key_display(), None, "the pointer moved");
     }
 
     #[test]

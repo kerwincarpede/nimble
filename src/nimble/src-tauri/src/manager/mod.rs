@@ -3336,7 +3336,7 @@ impl Manager {
     }
 
     fn display_action(&self, toward: Toward, send: bool) -> Result<(), String> {
-        let (desk, focused) = {
+        let (desk, focused, target) = {
             let state = self.state.lock().unwrap();
             if !state.tiling() {
                 return Err("Turn on and resume window management first.".into());
@@ -3347,15 +3347,19 @@ impl Manager {
                 .focused()
                 .and_then(|id| Some((id, tiler.desktop().live_frame(id).ok()?)));
             let view = state.desks.view(&screens);
-            let here = focused
-                .and_then(|(_, frame)| crate::tiling::display_of(&screens, frame))
-                .map(|screen| screen.id.clone())
+            let stepped = tiler.key_display().map(str::to_owned);
+            let here = stepped
+                .or_else(|| {
+                    focused
+                        .and_then(|(_, frame)| crate::tiling::display_of(&screens, frame))
+                        .map(|screen| screen.id.clone())
+                })
                 .or_else(|| view.displays.get(state.desks.focus().0).cloned())
                 .or_else(|| Some(screens.first()?.id.clone()))
                 .ok_or("No displays available.")?;
             let target = crate::tiling::display_toward(&screens, &here, toward)?;
             match state.desks.active_on(&target.id, &screens) {
-                Some(desk) => (desk.to_owned(), focused.map(|(id, _)| id)),
+                Some(desk) => (desk.to_owned(), focused.map(|(id, _)| id), target.clone()),
                 None if send => {
                     let (id, _) = focused.ok_or("No eligible window has focus.")?;
                     let (target, held) = (target.clone(), tiler.holds(id));
@@ -3372,6 +3376,22 @@ impl Manager {
             DeskVerb::Switch
         };
         self.desk_command(verb, Some(&desk), false)?;
+        {
+            // A Workspace with no windows leaves focus where it was: keys act
+            // on the display stepped onto until a window takes focus.
+            let mut tiler = self.tiler.lock().unwrap();
+            let landed = tiler
+                .focused()
+                .and_then(|id| tiler.desktop().live_frame(id).ok())
+                .is_some_and(|frame| {
+                    crate::tiling::display_of(std::slice::from_ref(&target), frame).is_some()
+                });
+            if send || landed {
+                tiler.leave_key_display();
+            } else {
+                tiler.step_onto(&target);
+            }
+        }
         if send && focused.is_some_and(|id| self.carried.lock().unwrap().remove(&id)) {
             let floats = focused.is_some_and(|id| !self.tiler.lock().unwrap().holds(id));
             let config = self.state.lock().unwrap().tiling_config.clone();
@@ -10206,6 +10226,54 @@ mod tests {
     }
 
     #[test]
+    fn a_swap_whose_second_edit_fails_puts_the_first_back() {
+        let mut setup = EditorSetup::new(ISOLATED_TILING, two_windows());
+        let runtime = setup.runtime.clone();
+        let edits = Arc::new(Mutex::new(0));
+        let counted = edits.clone();
+        setup.manager.edit_workspace = Some(Box::new(move |manager, edit| {
+            let mut count = counted.lock().unwrap();
+            *count += 1;
+            if *count == 3 {
+                return Err("The disk is full.".into());
+            }
+            drop(count);
+            let store = runtime.store();
+            let folder = store.folder().display().to_string();
+            let revision = store.current_revision().unwrap();
+            drop(store);
+            editor::commit(Some(manager), &runtime, &folder, &revision, edit).map(|_| ())
+        }));
+        let mut config = crate::tiling::TilingConfig::default();
+        setup.manager.tile(&mut config, || Ok(Default::default()));
+        let screens = crate::tiling::screens(&isolated_displays());
+        let displays = || {
+            setup
+                .manager
+                .state
+                .lock()
+                .unwrap()
+                .desks
+                .view(&screens)
+                .displays
+        };
+        setup
+            .manager
+            .desk_command(DeskVerb::MoveToDisplay, Some("right"), false)
+            .unwrap();
+        let before = displays();
+        assert_eq!(before["Code"], "int");
+        assert_eq!(
+            setup
+                .manager
+                .desk_command(DeskVerb::SwapDisplays, Some("left"), false),
+            Err("The disk is full.".into())
+        );
+        assert_eq!(displays(), before, "the first edit was put back");
+        assert_eq!(*edits.lock().unwrap(), 4);
+    }
+
+    #[test]
     fn workspace_keys_move_bring_and_swap_workspaces_between_displays() {
         let mut setup = EditorSetup::new(ISOLATED_TILING, two_windows());
         let runtime = setup.runtime.clone();
@@ -10635,13 +10703,17 @@ mod tests {
         tile();
         let before = snapshot(&setup.manager)["tiledWindows"].clone();
         assert_eq!(before, 2);
-        assert!(
-            setup
-                .manager
-                .display_action(Toward::Next, false)
-                .unwrap_err()
-                .contains("no windows")
+        // The second display has no windows: the key steps onto it, and
+        // the next press comes back.
+        let focused = setup.desktop.lock().unwrap().focused;
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(
+            setup.manager.tiler.lock().unwrap().key_display(),
+            Some("int")
         );
+        setup.manager.display_action(Toward::Next, false).unwrap();
+        assert_eq!(setup.manager.tiler.lock().unwrap().key_display(), None);
+        assert_eq!(setup.desktop.lock().unwrap().focused, focused);
 
         setup.desktop.lock().unwrap().focused = Some(1);
         setup.manager.display_action(Toward::Next, true).unwrap();
