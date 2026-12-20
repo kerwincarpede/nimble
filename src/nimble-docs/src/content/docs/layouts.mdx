@@ -100,6 +100,10 @@ To leave every window where you put it and place one at a time, turn window mana
 
 Moved, joined or flattened something by mistake? Press **Undo layout change**, `⌥ Z` in every tiling [key style](/nimble/workspace-shortcuts/#key-styles), or run `nimble undo`. **Redo layout change**, `⌥ ⇧ Z` or `nimble redo`, takes the step again. Each Workspace keeps its last 50 changes to its tiles, layout, sizes, Scrolling columns, zones, floating windows and **Fill the display** until Nimble quits, through Workspace and display changes. Grow or Shrink pressed again on the same window within a second counts as one step, and a whole Bench run counts as one step named after the Bench.
 
+A drag counts as one step too, from where the window was before you picked it up: **Swap windows**, **Insert window**, **Drop in zone**, or **Resize by hand** when you drag a tile's edge. Drags work on macOS, Windows and X11.
+
+To go back or forward several steps at once, run `nimble undo 3` or `nimble redo 3`, with any number up to 50, or choose a step from the list beside **Undo** or **Redo** in the [Workspaces overview](/nimble/workspace-bar/#switch-and-rearrange-workspaces).
+
 Undo puts the windows open now back where they were: a window closed or sent elsewhere since stays out, and one that arrived since stays, placed as a new window would be. Focus stays on the window you are on. A new change clears what you could redo. Focus moves, Workspace switches, Snap, **Close other windows** and settings don't count as steps.
 
 The bar names each step, such as **Undid Move left**, through its [layout change notices](/nimble/workspace-bar/#layout-changes).

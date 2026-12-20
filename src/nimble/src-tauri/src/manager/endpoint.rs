@@ -191,6 +191,7 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
         req.toggle,
     ) {
         let reply = manager.state.lock().unwrap().snapshot();
+        let reply = manager.with_steps(reply);
         return write_outcome(&mut stream, reply, result);
     }
     let mut state = manager.state.lock().unwrap();
@@ -216,6 +217,7 @@ fn serve(mut stream: Stream, manager: &Manager) -> io::Result<()> {
         let revision = state.revision;
         let snapshot = state.snapshot();
         drop(state);
+        let snapshot = manager.with_steps(snapshot);
         write_json(&mut stream, &snapshot)?;
         if req.command != "subscribe" {
             return Ok(());
@@ -521,6 +523,12 @@ mod tests {
             status["capabilities"]["workspaces"],
             status["capabilities"]["desks"]
         );
+        for row in status["workspaces"].as_array().unwrap() {
+            assert_eq!(
+                (&row["undoSteps"], &row["redoSteps"]),
+                (&json!([]), &json!([]))
+            );
+        }
         for command in ["workspace-next", "desk-next"] {
             assert_eq!(
                 response(&mut request(manager.clone(), 1, command))["error"],

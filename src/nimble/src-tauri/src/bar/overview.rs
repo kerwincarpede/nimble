@@ -27,4 +27,8 @@ pub(crate) struct OverviewWorkspace {
     pub layout: crate::tiling::tree::Mode,
     pub zone_layout_name: Option<String>,
     pub layout_override: bool,
+    /// The Workspace's undo steps by name, the next one to undo first.
+    pub undo_steps: Vec<String>,
+    /// Its redo steps by name, the next one to redo first.
+    pub redo_steps: Vec<String>,
 }

@@ -59,6 +59,16 @@ describe("layout notice", () => {
     expect(card.querySelector(".bar-notice-choice")).toBeNull();
   });
 
+  it("shows a multi-step undo whole, as its own unclipped step label", async () => {
+    await openBar();
+    const step = "Undid 3 steps back to Swap windows";
+    await change({ layout: "tiles", style: "all", stayMs: 8000, step });
+    const card = screen.getByRole("img", { name: step });
+    expect(card).toHaveAttribute("data-style", "drop");
+    const label = card.querySelector(".bar-notice-label[data-step]");
+    expect(label).toHaveTextContent(step);
+  });
+
   it("shows the new layout, stays for the chosen time, then folds away", async () => {
     const bar = await openBar();
     expect(notice()).toBeNull();

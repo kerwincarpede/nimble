@@ -4,7 +4,8 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { HostContext, type Host } from "../app/platform";
 import { BarFace, type BarFaceActions } from "./BarFace";
-import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barSetWorkspaceLayout, barState, barSwitchWorkspace, type BarFocusStart, type BarFrontApp, type BarPanelId, type BarState } from "./api";
+import { BAR_FOCUS_EVENT, BAR_PARKED_EVENT, BAR_POINTER_EVENT, BAR_POINTER_LEFT_EVENT, BAR_RESIGNED_EVENT, BAR_STATE_EVENT, barFocusPass, barOpenBenches, barPanelClose, barPanelOpen, barPanelPin, barRelease, barSetWorkspaceLayout,
+  barStepWorkspaceHistory, barState, barSwitchWorkspace, type BarFocusStart, type BarFrontApp, type BarPanelId, type BarState } from "./api";
 import { useBenchNotch } from "./bench/useBenchNotch";
 import { useLayoutNotice } from "./notice/useLayoutNotice";
 import { stopDisplayAwake } from "./device/api";
@@ -620,6 +621,7 @@ function Bar() {
         trigger={panelTrigger}
         onSwitch={switchFromOverview}
         onLayout={(name, layout) => run(barSetWorkspaceLayout(name, layout))}
+        onStep={(name, way, count) => run(barStepWorkspaceHistory(name, way, count))}
         focusLayout={focusLayout}
         theme={themeOf(activeState.display.preset?.skin)?.id ?? null}
         island={growsIsland(activeState.display)}

@@ -547,6 +547,25 @@ pub(crate) async fn bar_set_workspace_layout(
     .map_err(|error| error.to_string())?
 }
 
+/// Undoes or redoes `count` layout changes on the Workspace the overview
+/// shows: 1 for its **Undo** or **Redo** button, more for a step in its list.
+#[tauri::command]
+pub(crate) async fn bar_step_workspace_history(
+    window: WebviewWindow,
+    workspace: String,
+    way: crate::tiling::history::Way,
+    count: u8,
+) -> Result<(), String> {
+    if registry::snapshot(window.app_handle(), window.label()).is_none() {
+        return Err(no_bar());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::manager::step_bar_workspace_history(&workspace, way, count)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// Brings a window the bar's notice named here: the window a rule sent to
 /// another Workspace.
 #[tauri::command]

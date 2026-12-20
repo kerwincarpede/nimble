@@ -1343,6 +1343,18 @@ impl Engine {
         observed: &[Observed],
         config: &TilingConfig,
     ) -> Vec<Move> {
+        let moves = self.step_windows(screens, observed, config);
+        self.end_drop(screens);
+        self.record_hand_resizes(screens);
+        moves
+    }
+
+    fn step_windows(
+        &mut self,
+        screens: &[Screen],
+        observed: &[Observed],
+        config: &TilingConfig,
+    ) -> Vec<Move> {
         let released = std::mem::replace(&mut self.held, self.button) && !self.button;
         self.let_go = self
             .held_move
@@ -1964,6 +1976,9 @@ impl Engine {
                 if resized && zoned && self.desks.display(&key) == here {
                     dirty.insert(key);
                     continue;
+                }
+                if resized && self.desks.display(&key) == here {
+                    self.note_hand_resize(&key, screens);
                 }
                 if resized && self.scrolls(&key) && self.desks.display(&key) == here {
                     self.resize_in_strip(&key, id, target, window.frame, screens, config);
@@ -3984,7 +3999,9 @@ impl Tiler {
             .collect()
     }
 
-    pub fn track_drag(&mut self, moved: Option<&WindowHandle>) -> bool {
+    /// Whether the user holds a tiled window. On the first pickup, with the
+    /// displays known, it keeps every Workspace as it was for the drop's step.
+    pub fn track_drag(&mut self, moved: Option<&WindowHandle>, screens: Option<&[Screen]>) -> bool {
         if !self.active || !self.desktop.support().drag {
             return false;
         }
@@ -4005,7 +4022,11 @@ impl Tiler {
                     .drag_frame(id)
                     .is_some_and(|frame| self.engine.track_drag(id, frame))
         };
-        moved.is_some_and(&mut track) || focused.is_some_and(track)
+        let held = moved.is_some_and(&mut track) || focused.is_some_and(track);
+        if held && let Some(screens) = screens {
+            self.engine.pick_up(screens);
+        }
+        held
     }
 
     fn drag_at(&self, point: (i32, i32)) -> Option<Drop> {
@@ -4054,7 +4075,7 @@ impl Tiler {
             })
             .flatten();
         self.engine.held_move = None;
-        self.begin_drop(screens);
+        self.engine.begin_drop(screens);
     }
 
     pub(crate) fn focus(&self, id: WindowId) -> Result<(), String> {
@@ -4403,12 +4424,12 @@ impl Tiler {
         config: &TilingConfig,
     ) -> Result<(), String> {
         let way = match action {
-            actions::Action::Undo => Some(history::Way::Undo),
-            actions::Action::Redo => Some(history::Way::Redo),
+            actions::Action::Undo(count) => Some((history::Way::Undo, count)),
+            actions::Action::Redo(count) => Some((history::Way::Redo, count)),
             _ => None,
         };
-        if let Some(way) = way {
-            return self.step_history(way, screens, config);
+        if let Some((way, count)) = way {
+            return self.step_history(way, count, screens, config);
         }
         // Only set once a key has crossed onto an empty display, so the
         // usual key pays for one check of an empty option.
@@ -5071,6 +5092,7 @@ impl Tiler {
                 self.active = false;
                 self.engine.held_move = None;
                 self.engine.dropped = None;
+                self.engine.forget_drag();
                 self.tiled_now.clear();
                 Ok(self.engine.tiled())
             }
@@ -6458,7 +6480,7 @@ mod tests {
         let moved = all_frames(&state);
         assert_ne!(moved, arranged);
 
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(all_frames(&state), arranged);
         assert_eq!(
@@ -6467,11 +6489,11 @@ mod tests {
         );
         assert_eq!(state.lock().unwrap().focused, 1);
         assert_eq!(
-            tiler.action(Action::Undo, &screens, &config),
+            tiler.action(Action::Undo(1), &screens, &config),
             Err(history::NOTHING_TO_UNDO.into())
         );
 
-        tiler.action(Action::Redo, &screens, &config).unwrap();
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(all_frames(&state), moved);
         assert_eq!(
@@ -6479,7 +6501,7 @@ mod tests {
             Some("Redid Move right".into())
         );
         assert_eq!(
-            tiler.action(Action::Redo, &screens, &config),
+            tiler.action(Action::Redo(1), &screens, &config),
             Err(history::NOTHING_TO_REDO.into())
         );
     }
@@ -6493,7 +6515,7 @@ mod tests {
         tiler
             .action(Action::Move(Direction::Right), &screens, &config)
             .unwrap();
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         assert_eq!(tiler.engine.history.counts(&key), (0, 1));
         let _ = tiler.action(Action::Focus(Direction::Right), &screens, &config);
         assert_eq!(tiler.engine.history.counts(&key), (0, 1));
@@ -6515,7 +6537,7 @@ mod tests {
             tiler.action(Action::Grow, &screens, &config).unwrap();
         }
         assert_eq!(tiler.engine.history.counts(&key), (1, 0));
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(frame_of(&state, 1).width, before);
 
@@ -6556,7 +6578,7 @@ mod tests {
         assert_eq!(tiler.engine.history.counts("A"), (1, 0));
         assert_eq!(tiler.engine.trees["A"].mode, tree::Mode::Accordion);
 
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(tiler.engine.trees["A"], tree);
         assert_eq!(all_frames(&state), arranged);
@@ -6565,7 +6587,7 @@ mod tests {
             Some("Undid Writing".into())
         );
         assert_eq!(
-            tiler.action(Action::Undo, &screens, &config),
+            tiler.action(Action::Undo(1), &screens, &config),
             Err(history::NOTHING_TO_UNDO.into())
         );
     }
@@ -6594,7 +6616,7 @@ mod tests {
             .unwrap();
         assert_eq!(mode(&tiler), tree::Mode::Accordion);
         tiler.take_layout_change();
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         assert_eq!(mode(&tiler), tree::Mode::Tiles);
         assert_eq!(
             tiler
@@ -6612,7 +6634,7 @@ mod tests {
             .choose_workspace_mode(&screens, &config, "Code", tree::Mode::Scrolling)
             .unwrap();
         assert_eq!(mode(&tiler), tree::Mode::Scrolling);
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(mode(&tiler), tree::Mode::Tiles);
         assert_eq!(
@@ -6623,10 +6645,10 @@ mod tests {
         tiler
             .change_workspace_mode(&screens, &config, "Code", Some(tree::Mode::Accordion))
             .unwrap();
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(mode(&tiler), tree::Mode::Tiles);
-        tiler.action(Action::Redo, &screens, &config).unwrap();
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(mode(&tiler), tree::Mode::Accordion);
     }
@@ -6674,13 +6696,13 @@ mod tests {
         settle_history(&mut tiler, &screens, &config);
         assert!(!tiler.engine.trees["A"].holds(1));
 
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(tiler.engine.trees["A"], tree);
         assert!(tiler.holds(1));
         assert_eq!(all_frames(&state), arranged);
 
-        tiler.action(Action::Redo, &screens, &config).unwrap();
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert!(!tiler.engine.trees["A"].holds(1));
         assert!(!tiler.holds(1));
@@ -6695,7 +6717,7 @@ mod tests {
         tiler.action(Action::Fullscreen, &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(tiler.engine.fullscreen.get("A"), Some(&1));
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(tiler.engine.fullscreen.get("A"), None);
         assert_eq!(all_frames(&state), arranged);
@@ -6711,7 +6733,7 @@ mod tests {
             .unwrap();
         settle_history(&mut tiler, &screens, &scrolling);
         assert_ne!(tiler.engine.trees["A"], columns);
-        tiler.action(Action::Undo, &screens, &scrolling).unwrap();
+        tiler.action(Action::Undo(1), &screens, &scrolling).unwrap();
         settle_history(&mut tiler, &screens, &scrolling);
         assert_eq!(tiler.engine.trees["A"], columns);
     }
@@ -6748,13 +6770,13 @@ mod tests {
             .unwrap();
         drop.gesture = placement::Gesture::Place(placement);
         tiler.engine.dropped = Some(drop);
-        tiler.begin_drop(&screens);
+        tiler.engine.begin_drop(&screens);
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(tiler.engine.zone_assignments["A"][&1], zone);
         assert_ne!(all_frames(&state), arranged);
         assert_eq!(tiler.engine.history.counts("A"), (1, 0));
 
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(tiler.engine.zone_assignments["A"], zoned);
         assert_eq!(all_frames(&state), arranged);
@@ -6763,7 +6785,7 @@ mod tests {
             Some("Undid Drop in zone".into())
         );
 
-        tiler.action(Action::Redo, &screens, &config).unwrap();
+        tiler.action(Action::Redo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         assert_eq!(tiler.engine.zone_assignments["A"][&1], zone);
     }
@@ -6776,7 +6798,7 @@ mod tests {
             Action::CloseOthers,
             Action::Reload,
             Action::Focus(Direction::Left),
-            Action::Undo,
+            Action::Undo(1),
         ] {
             assert!(!history::records(action), "{action:?}");
         }
@@ -6810,7 +6832,7 @@ mod tests {
             Some("Insert window")
         );
         assert_eq!(history::drop_name(&place, None), Some("Drop in zone"));
-        assert_eq!(history::drop_name(&ordinary, None), Some("Resize by hand"));
+        assert_eq!(history::drop_name(&ordinary, None), Some("Insert window"));
         assert_eq!(history::drop_name(&placement::Gesture::Cancel, None), None);
     }
 
@@ -6831,7 +6853,7 @@ mod tests {
                 .push(window(4, "Editor", rect(40, 10, 300, 300)));
         }
         settle_history(&mut tiler, &screens, &config);
-        tiler.action(Action::Undo, &screens, &config).unwrap();
+        tiler.action(Action::Undo(1), &screens, &config).unwrap();
         settle_history(&mut tiler, &screens, &config);
         let key = tiler.engine.trees.keys().next().unwrap().clone();
         let tiled = tiler.engine.trees[&key].windows();
@@ -6841,6 +6863,53 @@ mod tests {
         for (_, frame) in &frames {
             assert!(frame.width < 900, "{frames:?}");
         }
+    }
+
+    #[test]
+    fn undo_and_redo_take_several_steps_at_once_and_list_them_newest_first() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = navigation(&config);
+        let key = tiler.engine.trees.keys().next().unwrap().clone();
+        let arranged = all_frames(&state);
+        tiler
+            .action(Action::Move(Direction::Right), &screens, &config)
+            .unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        tiler
+            .action(Action::RotateSplit, &screens, &config)
+            .unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        let names = tiler.step_names(&key);
+        assert_eq!(names.undo_steps, ["Rotate split", "Move right"]);
+        assert!(names.redo_steps.is_empty());
+        let latest = all_frames(&state);
+
+        let undo = names.undo_steps.len() as u8;
+        tiler.action(Action::Undo(undo), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(all_frames(&state), arranged);
+        assert_eq!(
+            tiler.take_layout_change().and_then(|change| change.step),
+            Some(format!("Undid {undo} steps back to Move right"))
+        );
+        let names = tiler.step_names(&key);
+        assert!(names.undo_steps.is_empty());
+        assert_eq!(
+            names.redo_steps.first().map(String::as_str),
+            Some("Move right")
+        );
+
+        tiler.action(Action::Redo(50), &screens, &config).unwrap();
+        settle_history(&mut tiler, &screens, &config);
+        assert_eq!(all_frames(&state), latest);
+        let names = tiler.step_names(&key);
+        assert_eq!(names.undo_steps.len(), undo as usize);
+        assert!(names.redo_steps.is_empty());
+        assert_eq!(
+            tiler.action(Action::Redo(2), &screens, &config),
+            Err(history::NOTHING_TO_REDO.into())
+        );
     }
 
     #[test]
@@ -8769,6 +8838,60 @@ mod tests {
         scenario.engine.set_mode("Code", Mode::Zones);
         assert_eq!(scenario.step().1, zoned);
         assert!(scenario.step().0.is_empty());
+    }
+
+    #[test]
+    fn a_drop_in_a_zone_is_one_step_named_drop_in_zone() {
+        use tree::Mode;
+
+        let mut scenario = Scenario::new(
+            vec![screen("A", "Display", rect(0, 0, 1200, 800), true)],
+            vec![
+                window(1, "Editor", rect(20, 20, 100, 100)),
+                window(2, "Mail", rect(30, 30, 100, 100)),
+            ],
+            TilingConfig {
+                layout: Mode::Zones,
+                zone_layout: Some("thirds".into()),
+                ..no_gaps()
+            },
+        );
+        scenario.engine.desks = desks(
+            &[(1, "Code"), (2, "Code")],
+            &[("Code", "A")],
+            &[("A", "Code")],
+        );
+        scenario.step();
+        let (moves, placed) = scenario.step();
+        assert!(moves.is_empty());
+
+        let point = (1000, 300);
+        let target = scenario
+            .engine
+            .targets(1, &scenario.screens, &scenario.config, point)
+            .unwrap();
+        scenario.windows[0].frame.x = point.0 - 200;
+        let mut drop = scenario
+            .engine
+            .drag_at(1, scenario.windows[0].frame, point, |_| None)
+            .unwrap();
+        drop.gesture = placement::Gesture::Place(target.placement.unwrap());
+        scenario.engine.dropped = Some(drop);
+        scenario.engine.begin_drop(&scenario.screens);
+        let zoned = scenario.step().1;
+        assert_ne!(zoned, placed);
+        assert!(scenario.step().0.is_empty());
+        assert_eq!(
+            scenario.engine.history.names("Code").undo_steps,
+            ["Drop in zone"]
+        );
+
+        scenario
+            .engine
+            .step_many("Code", history::Way::Undo, 1, &scenario.screens)
+            .unwrap();
+        scenario.step();
+        assert_eq!(scenario.step().1, placed);
     }
 
     #[test]
@@ -12024,7 +12147,7 @@ mod tests {
         tiler.engine = engine;
         windows[0].frame = rect(600, 100, 500, 500);
         tiler.engine.record_drop(1, windows[0].frame, 750, 250);
-        tiler.begin_drop(&screens);
+        tiler.engine.begin_drop(&screens);
         for _ in 0..2 {
             let moves = tiler.engine.step(&screens, &windows, &config);
             settle(&mut windows, &moves);
@@ -12040,6 +12163,95 @@ mod tests {
         let moves = tiler.engine.step(&screens, &windows, &config);
         settle(&mut windows, &moves);
         assert_eq!(windows[0].frame, rect(0, 0, 500, 500));
+        assert_eq!(windows[1].frame, rect(500, 0, 500, 500));
+    }
+
+    #[test]
+    fn a_drop_that_swaps_or_inserts_is_one_step_named_for_what_it_did() {
+        for (point, name) in [((750, 250), "Swap windows"), ((750, 20), "Insert window")] {
+            let (mut engine, screens, mut windows, config) = pair();
+            windows[0].frame = rect(600, 100, 500, 500);
+            assert!(engine.track_drag(1, windows[0].frame));
+            engine.pick_up(&screens);
+            engine.record_drop(1, windows[0].frame, point.0, point.1);
+            engine.begin_drop(&screens);
+            for _ in 0..2 {
+                let moves = engine.step(&screens, &windows, &config);
+                settle(&mut windows, &moves);
+            }
+            assert_ne!(windows[0].frame, rect(0, 0, 500, 500), "{name}");
+            assert_eq!(engine.history.names("A").undo_steps, [name]);
+            assert_eq!(
+                engine.step_many("A", history::Way::Undo, 1, &screens),
+                Ok(format!("Undid {name}"))
+            );
+            let moves = engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+            assert_eq!(windows[0].frame, rect(0, 0, 500, 500), "{name}");
+            assert_eq!(windows[1].frame, rect(500, 0, 500, 500), "{name}");
+            assert_eq!(engine.history.names("A").redo_steps, [name]);
+        }
+    }
+
+    #[test]
+    fn a_drop_starts_its_step_from_where_the_window_was_picked_up() {
+        let (mut engine, screens, mut windows, config) = pair();
+        windows[0].frame = rect(600, 100, 500, 500);
+        assert!(engine.track_drag(1, windows[0].frame));
+        engine.pick_up(&screens);
+        let picked_up = engine.trees["A"].clone();
+        engine.trees.get_mut("A").unwrap().children.reverse();
+        engine.record_drop(1, windows[0].frame, 750, 20);
+        engine.begin_drop(&screens);
+        for _ in 0..2 {
+            let moves = engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+        }
+        assert_eq!(engine.history.counts("A"), (1, 0));
+        engine
+            .step_many("A", history::Way::Undo, 1, &screens)
+            .unwrap();
+        assert_eq!(engine.trees["A"], picked_up);
+    }
+
+    #[test]
+    fn a_cancelled_or_missed_drop_records_no_step() {
+        let (mut engine, screens, mut windows, config) = pair();
+        windows[0].frame = rect(600, 100, 500, 500);
+        assert!(engine.track_drag(1, windows[0].frame));
+        engine.pick_up(&screens);
+        engine.begin_drop(&screens);
+        for _ in 0..2 {
+            let moves = engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+        }
+        assert_eq!(engine.history.counts("A"), (0, 0));
+        assert!(!engine.history.dragging());
+    }
+
+    #[test]
+    fn a_hand_resize_is_one_step_named_resize_by_hand() {
+        let (mut engine, screens, mut windows, config) = pair();
+        windows[0].frame = rect(0, 0, 700, 500);
+        for _ in 0..2 {
+            let moves = engine.step(&screens, &windows, &config);
+            settle(&mut windows, &moves);
+        }
+        assert_eq!(windows[1].frame, rect(700, 0, 300, 500));
+        assert!(engine.step(&screens, &windows, &config).is_empty());
+        assert_eq!(
+            engine.history.names("A").undo_steps,
+            [history::RESIZE_BY_HAND]
+        );
+
+        assert_eq!(
+            engine.step_many("A", history::Way::Undo, 1, &screens),
+            Ok("Undid Resize by hand".into())
+        );
+        let moves = engine.step(&screens, &windows, &config);
+        settle(&mut windows, &moves);
+        assert_eq!(windows[0].frame, rect(0, 0, 500, 500));
+        assert_eq!(windows[1].frame, rect(500, 0, 500, 500));
     }
 
     #[test]
@@ -12109,7 +12321,7 @@ mod tests {
             let mut tiler = Tiler::new(Box::new(Dragging(dragged, supported)));
             tiler.engine = engine;
             tiler.active = true;
-            assert_eq!(tiler.track_drag(None), supported);
+            assert_eq!(tiler.track_drag(None, Some(&screens)), supported);
             assert_eq!(tiler.engine.held_move.is_some(), supported);
             tiler.engine.held_move = Some(1);
             let modifiers = zones::Modifiers::default();
@@ -12157,7 +12369,7 @@ mod tests {
             control: true,
             ..zones::Modifiers::default()
         };
-        assert!(tiler.track_drag(None));
+        assert!(tiler.track_drag(None, Some(&screens)));
         assert!(matches!(
             tiler.drag_preview(&screens, control),
             Some(crate::dropzone::DropPreview::Zones(..))

@@ -431,18 +431,20 @@ pub(super) const COMMANDS: &[Command] = &[
     ),
     command(
         "undo",
-        "",
+        "[steps]",
         "Undo layout change: step the Workspace back through its last 50 layout changes.",
         Windows,
         Window,
-    ),
+    )
+    .detail("Add a number from 1 to 50 to undo that many steps at once: nimble undo 3."),
     command(
         "redo",
-        "",
+        "[steps]",
         "Redo layout change: step forward again after an undo.",
         Windows,
         Window,
-    ),
+    )
+    .detail("Add a number from 1 to 50 to redo that many steps at once: nimble redo 3."),
     command(
         "bar-panel",
         "<ai|cpu|memory|network|bluetooth|teams|github|battery|volume|clock|overview>",
@@ -819,6 +821,25 @@ mod tests {
             Some(Request::App { command, .. }) => command,
             other => panic!("{args:?} read as {other:?}"),
         }
+    }
+
+    #[test]
+    fn undo_and_redo_take_a_count_of_steps_from_1_to_50() {
+        assert_eq!(sent(&["undo"]), "undo");
+        assert_eq!(sent(&["undo", "3"]), "undo 3");
+        assert_eq!(sent(&["redo", "50"]), "redo 50");
+        assert_eq!(Action::parse("undo"), Some(Action::Undo(1)));
+        assert_eq!(Action::parse("undo 3"), Some(Action::Undo(3)));
+        assert_eq!(Action::parse("redo 50"), Some(Action::Redo(50)));
+        let undo = find("undo").unwrap();
+        for wrong in ["0", "51", "-1", "two"] {
+            assert_eq!(
+                read(&["undo", wrong]),
+                Some(Request::Usage(undo)),
+                "{wrong}"
+            );
+        }
+        assert!(command_help(undo).contains("Usage: nimble undo [steps]"));
     }
 
     #[test]
