@@ -448,6 +448,62 @@ pub enum Manage {
     Exclude,
 }
 
+/// Which new windows a rule's `workspace` sends: every one, or only the
+/// app's first.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum NewWindows {
+    #[default]
+    Every,
+    First,
+}
+
+/// Where and at what size a new window opens, each setting taken from the
+/// most specific rule that sets it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Placement {
+    pub workspace: Option<String>,
+    pub windows: NewWindows,
+    pub width: Option<u8>,
+    pub height: Option<u8>,
+    pub min_width: Option<u32>,
+    pub min_height: Option<u32>,
+}
+
+impl Placement {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The starting size in display pixels for a floating window, centred
+    /// in `area`.
+    pub fn floating_frame(&self, area: Rect) -> Option<Rect> {
+        if self.width.is_none() && self.height.is_none() {
+            return None;
+        }
+        let scale = |percent: Option<u8>, length: i32, fallback: i32| {
+            percent.map_or(fallback, |percent| {
+                (i64::from(length) * i64::from(percent) / 100) as i32
+            })
+        };
+        let width = scale(self.width, area.width, area.width / 2);
+        let height = scale(self.height, area.height, area.height / 2);
+        Some(Rect {
+            x: area.x + (area.width - width) / 2,
+            y: area.y + (area.height - height) / 2,
+            width,
+            height,
+        })
+    }
+
+    /// The share of the display a Scrolling column takes, from `width`.
+    pub fn column_share(&self) -> Option<f64> {
+        self.width.map(|percent| f64::from(percent) / 100.0)
+    }
+}
+
 /// A compiled `titleRegex`. Two are equal when their patterns are.
 #[derive(Clone, Debug)]
 pub struct TitlePattern(regex::Regex);
@@ -474,6 +530,20 @@ pub struct WindowRule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<WindowKind>,
     pub manage: Manage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub windows: Option<NewWindows>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 10, max = 100))]
+    pub width: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 10, max = 100))]
+    pub height: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_height: Option<u32>,
     #[serde(skip)]
     #[schemars(skip)]
     pattern: Option<TitlePattern>,
@@ -487,6 +557,12 @@ impl WindowRule {
             title_regex: None,
             kind: None,
             manage,
+            workspace: None,
+            windows: None,
+            width: None,
+            height: None,
+            min_width: None,
+            min_height: None,
             pattern: None,
         }
     }
@@ -516,6 +592,21 @@ impl WindowRule {
             let compiled = regex::Regex::new(pattern)
                 .map_err(|error| format!("`titleRegex` is not a valid pattern: {error}"))?;
             self.pattern = Some(TitlePattern(compiled));
+        }
+        for (key, percent) in [("width", self.width), ("height", self.height)] {
+            if percent.is_some_and(|percent| !(10..=100).contains(&percent)) {
+                return Err(format!(
+                    "`{key}` must be between 10 and 100 percent of the display."
+                ));
+            }
+        }
+        if let Some(workspace) = &self.workspace
+            && workspace.trim().is_empty()
+        {
+            return Err("`workspace` cannot be empty.".into());
+        }
+        if self.windows.is_some() && self.workspace.is_none() {
+            return Err("`windows` needs a `workspace` to send them to.".into());
         }
         if !self.names_app() && !self.names_title() && self.kind.is_none() {
             return Err("Each rule needs an app, `title`, `titleRegex` or `kind` to match.".into());
@@ -855,6 +946,100 @@ impl TilingConfig {
 
     pub fn rule_problems(&self) -> Vec<String> {
         self.problems.clone()
+    }
+
+    /// A problem for each rule that sends windows to a Workspace that does
+    /// not exist. Their windows are placed as if the rule had no `workspace`.
+    pub fn workspace_problems(&self, workspaces: &[&str]) -> Vec<String> {
+        self.rules
+            .iter()
+            .enumerate()
+            .filter_map(|(index, rule)| {
+                let wanted = rule.workspace.as_deref()?;
+                (!workspaces.contains(&wanted)).then(|| {
+                    format!(
+                        "[[rules]] rule {}: there is no Workspace with the ID `{wanted}`.",
+                        index + 1
+                    )
+                })
+            })
+            .collect()
+    }
+
+    /// Where and at what size a new window opens. Each setting comes from
+    /// the most specific matching rule that sets it, the first listed among
+    /// equals. A `workspace` not in `workspaces` is ignored. Excluded windows
+    /// get no placement.
+    pub fn placement_for(&self, app: AppRef<'_>, workspaces: &[&str]) -> Placement {
+        if self.excludes(app) {
+            return Placement::default();
+        }
+        let mut matching: Vec<&WindowRule> =
+            self.rules.iter().filter(|rule| rule.matches(app)).collect();
+        matching.sort_by_key(|rule| std::cmp::Reverse(rule.specificity()));
+        let pick = |get: &dyn Fn(&WindowRule) -> bool| matching.iter().find(|rule| get(rule));
+        let sending = pick(&|rule| {
+            rule.workspace
+                .as_deref()
+                .is_some_and(|wanted| workspaces.contains(&wanted))
+        });
+        Placement {
+            workspace: sending.and_then(|rule| rule.workspace.clone()),
+            windows: sending.and_then(|rule| rule.windows).unwrap_or_default(),
+            width: pick(&|rule| rule.width.is_some()).and_then(|rule| rule.width),
+            height: pick(&|rule| rule.height.is_some()).and_then(|rule| rule.height),
+            min_width: pick(&|rule| rule.min_width.is_some()).and_then(|rule| rule.min_width),
+            min_height: pick(&|rule| rule.min_height.is_some()).and_then(|rule| rule.min_height),
+        }
+    }
+
+    /// Plain words for each rule that matches a window, most specific first,
+    /// so **New rule from this window** can say what placed it.
+    pub fn describe_matches(&self, app: AppRef<'_>) -> Vec<String> {
+        let mut matching: Vec<(usize, &WindowRule)> = self
+            .rules
+            .iter()
+            .enumerate()
+            .filter(|(_, rule)| rule.matches(app))
+            .collect();
+        matching.sort_by_key(|(_, rule)| std::cmp::Reverse(rule.specificity()));
+        let mut found: Vec<String> = matching
+            .into_iter()
+            .map(|(index, rule)| {
+                let mut parts = vec![
+                    match rule.manage {
+                        Manage::Float => "floats it",
+                        Manage::Tile => "tiles it",
+                        Manage::Exclude => "excludes it",
+                    }
+                    .to_owned(),
+                ];
+                if let Some(workspace) = &rule.workspace {
+                    parts.push(format!("sends it to Workspace `{workspace}`"));
+                }
+                if let (Some(width), Some(height)) = (rule.width, rule.height) {
+                    parts.push(format!("sizes it to {width}% by {height}%"));
+                } else if let Some(width) = rule.width {
+                    parts.push(format!("makes it {width}% wide"));
+                } else if let Some(height) = rule.height {
+                    parts.push(format!("makes it {height}% high"));
+                }
+                if rule.min_width.is_some() || rule.min_height.is_some() {
+                    parts.push("keeps a minimum size".into());
+                }
+                format!("[[tiling.rules]] rule {}: {}", index + 1, parts.join(", "))
+            })
+            .collect();
+        if self.float.iter().any(|rule| rule.matches(app)) {
+            found.push("[[tiling.float]]: floats it".into());
+        }
+        if self.exclude.iter().any(|rule| rule.matches(app)) {
+            found.push("[[tiling.exclude]]: excludes it".into());
+        }
+        if found.is_empty() && self.excludes_by_default(app) {
+            found.push("Nimble leaves this kind of window alone by default".into());
+        }
+        found
     }
 
     pub fn excludes(&self, app: AppRef<'_>) -> bool {
@@ -2243,5 +2428,136 @@ mod tests {
             {"kind": "dialog", "manage": "float"},
         ]));
         assert!(!floated.excludes(app) && floated.floats_app(app));
+    }
+
+    fn placement(config: &TilingConfig, title: &str, workspaces: &[&str]) -> Placement {
+        let (ids, traits) = rider_window(title, false);
+        config.placement_for(
+            AppRef {
+                bundle_id: Some("com.jetbrains.rider"),
+                app_ids: &ids,
+                name: "Rider",
+                traits: &traits,
+            },
+            workspaces,
+        )
+    }
+
+    #[test]
+    fn describes_each_rule_that_matches_a_window_most_specific_first() {
+        let config = window_rules(json!([
+            {"bundleId": "com.jetbrains.rider", "manage": "tile", "workspace": "code", "width": 60, "minWidth": 800},
+            {"bundleId": "com.jetbrains.rider", "title": "Commit", "manage": "float", "height": 40},
+            {"bundleId": "com.example.other", "manage": "exclude"},
+        ]));
+        let (ids, traits) = rider_window("Commit changes", false);
+        let app = AppRef {
+            bundle_id: Some("com.jetbrains.rider"),
+            app_ids: &ids,
+            name: "Rider",
+            traits: &traits,
+        };
+        assert_eq!(
+            config.describe_matches(app),
+            [
+                "[[tiling.rules]] rule 2: floats it, makes it 40% high",
+                "[[tiling.rules]] rule 1: tiles it, sends it to Workspace `code`, makes it 60% wide, keeps a minimum size",
+            ]
+        );
+        assert!(TilingConfig::default().describe_matches(app).is_empty());
+    }
+
+    #[test]
+    fn each_placement_setting_comes_from_the_most_specific_rule_that_sets_it() {
+        let config = window_rules(json!([
+            {"bundleId": "com.jetbrains.rider", "manage": "tile", "workspace": "code", "width": 60, "minWidth": 800},
+            {"bundleId": "com.jetbrains.rider", "title": "Commit", "manage": "float", "workspace": "review", "windows": "first", "height": 40},
+            {"bundleId": "com.jetbrains.rider", "manage": "tile", "workspace": "other", "width": 90},
+        ]));
+        assert!(config.rule_problems().is_empty());
+        let commit = placement(&config, "Commit changes", &["code", "review", "other"]);
+        assert_eq!(
+            commit,
+            Placement {
+                workspace: Some("review".into()),
+                windows: NewWindows::First,
+                width: Some(60),
+                height: Some(40),
+                min_width: Some(800),
+                min_height: None,
+            }
+        );
+        let editor = placement(&config, "main.rs", &["code", "review", "other"]);
+        assert_eq!(editor.workspace.as_deref(), Some("code"));
+        assert_eq!(editor.windows, NewWindows::Every);
+        assert_eq!(editor.width, Some(60));
+        assert_eq!(editor.height, None);
+    }
+
+    #[test]
+    fn an_unknown_workspace_is_a_problem_and_the_rule_places_as_if_it_had_none() {
+        let config = window_rules(json!([
+            {"bundleId": "com.jetbrains.rider", "title": "Commit", "manage": "tile", "workspace": "gone", "width": 50},
+            {"bundleId": "com.jetbrains.rider", "manage": "tile", "workspace": "code"},
+        ]));
+        assert_eq!(
+            config.workspace_problems(&["code"]),
+            vec!["[[rules]] rule 1: there is no Workspace with the ID `gone`.".to_owned()]
+        );
+        let commit = placement(&config, "Commit", &["code"]);
+        assert_eq!(commit.workspace.as_deref(), Some("code"));
+        assert_eq!(commit.width, Some(50));
+        assert!(placement(&config, "Commit", &[]).workspace.is_none());
+    }
+
+    #[test]
+    fn an_excluded_window_gets_no_placement() {
+        let config = window_rules(json!([
+            {"bundleId": "com.jetbrains.rider", "manage": "tile", "workspace": "code", "width": 50},
+            {"bundleId": "com.jetbrains.rider", "title": "Commit", "manage": "exclude"},
+        ]));
+        assert!(placement(&config, "Commit", &["code"]).is_empty());
+        assert!(!placement(&config, "main.rs", &["code"]).is_empty());
+    }
+
+    #[test]
+    fn sizes_out_of_range_and_windows_without_a_workspace_are_problems() {
+        let config = window_rules(json!([
+            {"bundleId": "a", "manage": "float", "width": 5},
+            {"bundleId": "a", "manage": "float", "height": 101},
+            {"bundleId": "a", "manage": "float", "windows": "first"},
+            {"bundleId": "a", "manage": "float", "workspace": " "},
+            {"bundleId": "a", "manage": "float", "windows": "some", "workspace": "code"},
+            {"bundleId": "a", "manage": "float", "width": 10, "height": 100, "workspace": "code", "windows": "every"},
+        ]));
+        assert_eq!(config.rule_problems().len(), 5);
+        assert_eq!(config.rules.len(), 1);
+    }
+
+    #[test]
+    fn a_floating_size_opens_centred_and_a_width_sets_a_column_share() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            width: 1000,
+            height: 800,
+        };
+        let sized = Placement {
+            width: Some(60),
+            height: Some(50),
+            ..Placement::default()
+        };
+        assert_eq!(
+            sized.floating_frame(area),
+            Some(Rect {
+                x: 200,
+                y: 200,
+                width: 600,
+                height: 400,
+            })
+        );
+        assert_eq!(sized.column_share(), Some(0.6));
+        assert_eq!(Placement::default().floating_frame(area), None);
+        assert_eq!(Placement::default().column_share(), None);
     }
 }

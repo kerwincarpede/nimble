@@ -32,6 +32,7 @@ type Commands = {
   bar_bench_expand: (args: { expanded: boolean }) => null;
   bar_notice_place: (args: { card: [number, number, number, number] }) => null;
   bar_notice_expand: (args: { expanded: boolean }) => null;
+  bar_bring_window: (args: { id: number }) => null;
   bar_tooltip: (args: { tooltip: BarTooltip | null }) => null;
   bar_pointer_position: () => [x: number, y: number];
   bar_glass_update: (args: { rects: { x: number; y: number; width: number; height: number; radius: number }[] }) => null;

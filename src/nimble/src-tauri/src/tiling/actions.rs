@@ -80,6 +80,7 @@ pub enum Action {
     Column(Column),
     Snap(Snap),
     ShowKeys,
+    RuleFromWindow,
 }
 
 pub const WINDOW_VERBS: [&str; 10] = [
@@ -128,6 +129,7 @@ impl Action {
             "toggle-display-awake" => ToggleDisplayAwake,
             "toggle-nimble" => ToggleNimble,
             "show-keys" => ShowKeys,
+            "rule-from-window" => RuleFromWindow,
             "layout tiles" => SetLayout(Mode::Tiles),
             "layout accordion" => SetLayout(Mode::Accordion),
             "layout scrolling" => SetLayout(Mode::Scrolling),
@@ -1001,6 +1003,7 @@ mod tests {
             Some(Action::Snap(_))
         ));
         assert_eq!(Action::parse("show-keys"), Some(ShowKeys));
+        assert_eq!(Action::parse("rule-from-window"), Some(RuleFromWindow));
         for unknown in [
             "focus-display up",
             "layout grid",

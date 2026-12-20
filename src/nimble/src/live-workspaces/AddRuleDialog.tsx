@@ -3,6 +3,7 @@ import Dialog from "../app/Dialog";
 import Disclosure from "../app/Disclosure";
 import { Icon } from "../app/icons";
 import { AppPicker, AppTile } from "../runtime/TargetFields";
+import type { RuleSource } from "../runtime/api";
 import type { Platform } from "../runtime/types";
 import { workspace, type AppRule, type InstalledApp, type OpenWindow, type RuleChange, type WindowKind } from "../workspace/api";
 import { installedApps } from "../workspace/apps";
@@ -18,14 +19,25 @@ import {
   ruleIdText,
   rowForApp,
   rowForRule,
-  type RuleKind,
+  type RuleChoice,
   type RuleRow,
 } from "./ruleModel";
 
-const ADD_HINTS: Record<RuleKind, string> = {
+const ADD_CHOICES = ["layout", "float", "exclude"] as const;
+
+const ADD_NAMES: Record<RuleChoice, string> = {
+  layout: "Tile in the Workspace layout",
+  float: RULE_NAMES.float,
+  exclude: RULE_NAMES.exclude,
+};
+
+const ADD_HINTS: Record<RuleChoice, string> = {
+  layout: "Tiles like any window, in the Workspace and at the sizes set above.",
   float: "Stays in its Workspace, where you put it.",
   exclude: "Nimble never moves, sizes or hides it.",
 };
+
+const ADD_ICONS: Record<RuleChoice, "tiles" | "float" | "exclude"> = { layout: "tiles", float: "float", exclude: "exclude" };
 
 const MANUAL_LABEL: Record<Platform, string> = {
   macos: "Can’t find it? Enter its bundle ID or name",
@@ -75,8 +87,101 @@ interface Picked {
   bundleId?: string;
 }
 
-export default function AddRuleDialog({ platform, rows, lookupBundleNames, saving, error, managing, isolated, shortName, onSave, onClose, onExisting }: {
+/** A Workspace a rule can send windows to. */
+export interface RuleWorkspace {
+  id: string;
+  name: string;
+}
+
+interface Placement {
+  workspace: string;
+  first: boolean;
+  width: string;
+  height: string;
+  minWidth: string;
+  minHeight: string;
+}
+
+const NO_PLACEMENT: Placement = { workspace: "", first: false, width: "", height: "", minWidth: "", minHeight: "" };
+
+/** The placement keys a rule saves: only those filled in. */
+function placementChange(placement: Placement): Pick<RuleChange, "workspace" | "windows" | "width" | "height" | "minWidth" | "minHeight"> {
+  const number = (text: string) => {
+    const value = Number.parseInt(text, 10);
+    return Number.isFinite(value) ? value : undefined;
+  };
+  const sized = { width: number(placement.width), height: number(placement.height), minWidth: number(placement.minWidth), minHeight: number(placement.minHeight) };
+  return {
+    ...(placement.workspace ? { workspace: placement.workspace, ...(placement.first ? { windows: "first" as const } : {}) } : {}),
+    ...Object.fromEntries(Object.entries(sized).filter(([, value]) => value !== undefined)),
+  };
+}
+
+function PlacementFields({ ids, platform, workspaces, value, disabled, onChange }: {
+  ids: string;
+  disabled: boolean;
   platform: Platform;
+  workspaces: RuleWorkspace[];
+  value: Placement;
+  onChange: (next: Placement) => void;
+}) {
+  const set = (key: keyof Placement) => (event: { target: { value: string } }) => onChange({ ...value, [key]: event.target.value });
+  const unit = platform === "macos" ? "points" : "pixels";
+  return (
+    <fieldset className="ar-match ar-place" disabled={disabled}>
+      <legend>Where and how big?</legend>
+      {disabled && <small className="ws-muted">Nimble never moves or sizes an excluded window.</small>}
+      <label htmlFor={`${ids}-workspace`}>Workspace</label>
+      <select id={`${ids}-workspace`} className="input" value={value.workspace} onChange={set("workspace")}>
+        <option value="">The one you are on</option>
+        {workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+      </select>
+      <label className="ar-check">
+        <input type="checkbox" checked={value.first} disabled={!value.workspace}
+          onChange={(event) => onChange({ ...value, first: event.target.checked })} />
+        Only the first window
+      </label>
+      <span className="ar-pair" role="group" aria-label="Size">
+        <span>Size</span>
+        <input type="number" className="input" min={10} max={100} inputMode="numeric" aria-label="Width, percent of the display"
+          placeholder="Width %" value={value.width} onChange={set("width")} />
+        <input type="number" className="input" min={10} max={100} inputMode="numeric" aria-label="Height, percent of the display"
+          placeholder="Height %" value={value.height} onChange={set("height")} />
+      </span>
+      <small className="ws-muted">A floating window opens centred at this share of the display.</small>
+      <span className="ar-pair" role="group" aria-label="Column width">
+        <span>Column width</span>
+        <span className="ws-muted">{value.width ? `${value.width}% in Scrolling` : "Set by the width above, in Scrolling"}</span>
+      </span>
+      <span className="ar-pair" role="group" aria-label="Minimum size">
+        <span>Minimum size</span>
+        <input type="number" className="input" min={1} inputMode="numeric" aria-label={`Minimum width, ${unit}`}
+          placeholder="Width" value={value.minWidth} onChange={set("minWidth")} />
+        <input type="number" className="input" min={1} inputMode="numeric" aria-label={`Minimum height, ${unit}`}
+          placeholder="Height" value={value.minHeight} onChange={set("minHeight")} />
+      </span>
+      <small className="ws-muted">In {unit}. Tiled neighbours give way down to their own minimum; Zones ignore it.</small>
+    </fieldset>
+  );
+}
+
+/** What placed the window a rule is made from. */
+function PlacedBy({ source }: { source: RuleSource }) {
+  return (
+    <section className="ar-placed" aria-label="What placed this window">
+      <h3>What placed this window</h3>
+      {source.placedBy.length
+        ? <ul>{source.placedBy.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+        : <p className="ws-muted">No rule. Its Workspace layout placed it.</p>}
+    </section>
+  );
+}
+
+export default function AddRuleDialog({ platform, rows, workspaces = [], source, lookupBundleNames, saving, error, managing, isolated, shortName, onSave, onClose, onExisting }: {
+  platform: Platform;
+  /** The focused window to fill the rule from, with what placed it. */
+  source?: RuleSource;
+  workspaces?: RuleWorkspace[];
   rows: RuleRow[];
   lookupBundleNames: (ids: string[]) => Promise<Map<string, string>>;
   saving: boolean;
@@ -91,11 +196,31 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
   const ids = useId();
   const [last, setLast] = useState<InstalledApp | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
-  const [choice, setChoice] = useState<RuleKind | null>(null);
+  const [choice, setChoice] = useState<RuleChoice | null>(null);
   const [manual, setManual] = useState(false);
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(source?.title ?? "");
   const [pattern, setPattern] = useState(false);
-  const [kind, setKind] = useState<WindowKind | "">("");
+  const [kind, setKind] = useState<WindowKind | "">(source && source.kind !== "normal" ? source.kind : "");
+  const [sourceMissing, setSourceMissing] = useState(false);
+  // New rule from this window: find the focused window among the open ones to know its app.
+  useEffect(() => {
+    if (!source) return;
+    let current = true;
+    workspace({ kind: "openWindows" })
+      .then((found) => {
+        if (!current) return;
+        const windows = found?.windows ?? [];
+        const same = windows.filter((window) => window.appName === source.appName);
+        const window = same.find((candidate) => candidate.title === source.title) ?? same[0];
+        if (window) setPicked({ label: window.appName, ids: [ruleForApp(window.app)] });
+        else setSourceMissing(true);
+      })
+      .catch(() => current && setSourceMissing(true));
+    return () => {
+      current = false;
+    };
+  }, [source]);
+  const [placement, setPlacement] = useState<Placement>(NO_PLACEMENT);
   const [open, setOpen] = useState<OpenWindow[]>([]);
   const pickedApps = picked !== null;
   useEffect(() => {
@@ -153,6 +278,10 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
       <Dialog title="Add rule" eyebrow="App rules" onClose={onClose} className="ar-dialog"
         footer={<button type="button" className="btn ghost" onClick={onClose}>Cancel</button>}>
         <div className="dlg-body ar-add">
+          {source && (sourceMissing
+            ? <p className="ws-muted" role="status">Nimble can’t find the {source.appName} window any more. Choose its app below.</p>
+            : <p className="ws-muted" role="status">Finding the {source.appName} window…</p>)}
+          {source && <PlacedBy source={source} />}
           {last && (
             <section className="ar-last" aria-label="The app you used last">
               <AppTile name={last.name} size={32} />
@@ -181,8 +310,11 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
       label: picked.label, apps: picked.ids, rule: PLACEMENT[choice],
       ...(text ? pattern ? { titleRegex: text } : { title: text } : {}),
       ...(kind ? { kind } : {}),
+      ...(choice === "exclude" ? {} : placementChange(placement)),
     });
   };
+  // Tiling needs no rule of its own, so a tiled rule must send or size its windows.
+  const tileNeedsPlacement = choice === "layout" && Object.keys(placementChange(placement)).length === 0;
   const matches = matchingWindows(open, picked.ids, title, pattern);
   // The open windows come front first, so the first of the app's is the one used last.
   const lastWindow = (matchingWindows(open, picked.ids, "", false) as OpenWindow[]).find((window) => window.title.trim() !== "");
@@ -193,10 +325,11 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
         <span className="ws-muted ar-applies">Applies within a second.{managing ? "" : " No window moves until management is on."}</span>
         <button type="button" className="btn" disabled={saving} onClick={() => setPicked(null)}>Back</button>
         <button type="button" className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
-        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
+        <button type="button" className="btn ink" disabled={saving || !choice || !!bundleId || tileNeedsPlacement} onClick={add}>{saving ? "Saving…" : "Add rule"}</button>
       </>}>
       <div className="dlg-body ar-add">
         <p className="ws-muted mono">{picked.ids.map(ruleIdText).join(" · ")}</p>
+        {source && <PlacedBy source={source} />}
         <fieldset className="ar-match">
           <legend>Which of its windows?</legend>
           <label htmlFor={`${ids}-title`}>Window title</label>
@@ -227,17 +360,20 @@ export default function AddRuleDialog({ platform, rows, lookupBundleNames, savin
               </section>
             ))}
         </fieldset>
+        <PlacementFields ids={ids} platform={platform} workspaces={workspaces} value={placement}
+          disabled={choice === "exclude"} onChange={setPlacement} />
         <fieldset className="ar-cards">
           <legend>What should Nimble do with {picked.label}?</legend>
-          {(["float", "exclude"] as const).map((option) => (
+          {ADD_CHOICES.map((option) => (
             <label key={option} className={`ar-card${choice === option ? " on" : ""}`}>
               <input type="radio" name={`${ids}-rule`} value={option} checked={choice === option} data-autofocus={option === "float" || undefined}
                 onChange={() => setChoice(option)} />
-              <Icon name={option} />
-              <span><strong>{RULE_NAMES[option]}</strong><small>{ADD_HINTS[option]}</small></span>
+              <Icon name={ADD_ICONS[option]} />
+              <span><strong>{ADD_NAMES[option]}</strong><small>{ADD_HINTS[option]}</small></span>
             </label>
           ))}
         </fieldset>
+        {tileNeedsPlacement && <p className="ws-muted" role="status">Choose a Workspace or a size above, so the rule has something to do.</p>}
         {choice === "exclude" && isolated && (
           <p className="ar-note"><Icon name="info" />If {picked.label} has windows parked on a hidden Workspace, Nimble brings them back into view first. The rule shows Releasing until they’re back.</p>
         )}

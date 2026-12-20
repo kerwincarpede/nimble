@@ -1,7 +1,9 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::rules::{AppPlacementRule, AppRule, Manage, TilingConfig, WindowKind, WindowRule};
+use super::rules::{
+    AppPlacementRule, AppRule, Manage, NewWindows, TilingConfig, WindowKind, WindowRule,
+};
 
 pub const MAX_IDS: usize = 16;
 const MAX_TEXT: usize = 512;
@@ -23,6 +25,21 @@ pub struct RuleChange {
     pub title_regex: Option<String>,
     #[serde(default)]
     pub kind: Option<WindowKind>,
+    /// The Workspace ID new matching windows go to.
+    #[serde(default)]
+    pub workspace: Option<String>,
+    #[serde(default)]
+    pub windows: Option<NewWindows>,
+    /// Percent of the display.
+    #[serde(default)]
+    pub width: Option<u8>,
+    #[serde(default)]
+    pub height: Option<u8>,
+    /// Points on macOS, pixels elsewhere.
+    #[serde(default)]
+    pub min_width: Option<u32>,
+    #[serde(default)]
+    pub min_height: Option<u32>,
 }
 
 fn checked_text(value: &str) -> Result<(), String> {
@@ -137,9 +154,20 @@ impl RuleChange {
         };
         let (title, title_regex) = (text(&self.title)?, text(&self.title_regex)?);
         Ok(
-            (title.is_some() || title_regex.is_some() || self.kind.is_some())
+            (title.is_some() || title_regex.is_some() || self.kind.is_some() || self.places())
                 .then_some((title, title_regex)),
         )
+    }
+
+    /// Whether the rule sends or sizes windows, which only `[[rules]]` can.
+    fn places(&self) -> bool {
+        self.workspace
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty())
+            || self.width.is_some()
+            || self.height.is_some()
+            || self.min_width.is_some()
+            || self.min_height.is_some()
     }
 
     /// Adds a rule that matches a window title or kind as well as the apps.
@@ -156,6 +184,12 @@ impl RuleChange {
             AppPlacementRule::FloatOnWorkspace => Manage::Float,
             AppPlacementRule::ExcludeFromManagement => Manage::Exclude,
         };
+        if manage == Manage::Exclude && self.places() {
+            return Err(
+                "Nimble never moves or sizes an excluded window. Clear its Workspace and sizes, or choose another rule."
+                    .into(),
+            );
+        }
         let mut namespace = namespace.unwrap_or_else(|| json!({}));
         let fields = namespace
             .as_object_mut()
@@ -176,6 +210,17 @@ impl RuleChange {
             rule.title.clone_from(&title);
             rule.title_regex.clone_from(&title_regex);
             rule.kind = self.kind;
+            rule.workspace = self
+                .workspace
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned);
+            rule.windows = self.windows.filter(|_| rule.workspace.is_some());
+            rule.width = self.width;
+            rule.height = self.height;
+            rule.min_width = self.min_width;
+            rule.min_height = self.min_height;
             let rule = rule.prepare()?;
             let entry = json!(rule);
             if !list.contains(&entry) {
@@ -225,6 +270,8 @@ impl RuleChange {
                 let Some(fields) = entry.as_object() else {
                     return true;
                 };
+                let places =
+                    table == "rules" && PLACEMENT_KEYS.iter().any(|key| fields.contains_key(*key));
                 let manage = if table == "rules" {
                     if ["title", "titleRegex", "kind"]
                         .iter()
@@ -243,12 +290,27 @@ impl RuleChange {
                 let Ok(rule) = serde_json::from_value::<AppRule>(entry.clone()) else {
                     return true;
                 };
+                let keep_placing = |entry: &mut Value, manage: Option<&str>| {
+                    if let Some(entry) = entry.as_object_mut() {
+                        entry.insert("manage".into(), json!(manage.unwrap_or("tile")));
+                    }
+                    true
+                };
                 if remove.iter().any(|gone| same_identity(gone, &rule)) {
-                    return false;
+                    return places && keep_placing(entry, None);
                 }
                 let Some(index) = apps.iter().position(|app| same_identity(app, &rule)) else {
                     return true;
                 };
+                if places {
+                    if !kept[index] && target.is_some() {
+                        kept[index] = true;
+                        if let (Some(label), Some(entry)) = (&label, entry.as_object_mut()) {
+                            entry.insert("label".into(), json!(label));
+                        }
+                    }
+                    return keep_placing(entry, target);
+                }
                 if table != "rules" {
                     if manage == target && moved[index].is_none() {
                         moved[index] = Some(entry.clone());
@@ -301,6 +363,17 @@ impl RuleChange {
     }
 }
 
+/// The `[[rules]]` keys that place a window, which the page keeps when it
+/// changes the rule's `manage`.
+const PLACEMENT_KEYS: [&str; 6] = [
+    "workspace",
+    "windows",
+    "width",
+    "height",
+    "minWidth",
+    "minHeight",
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,10 +395,81 @@ mod tests {
             title: None,
             title_regex: None,
             kind: None,
+            workspace: None,
+            windows: None,
+            width: None,
+            height: None,
+            min_width: None,
+            min_height: None,
         }
     }
 
     use AppPlacementRule::{ExcludeFromManagement, FloatOnWorkspace, UseWorkspaceLayout};
+
+    #[test]
+    fn changing_an_apps_rule_keeps_where_it_sends_and_sizes_windows() {
+        let namespace = json!({"rules": [
+            {"appName": "Slack", "manage": "tile", "workspace": "chat", "minWidth": 600}
+        ]});
+        let slack = AppRule {
+            app_name: Some("Slack".into()),
+            ..AppRule::default()
+        };
+        let floated = change("Slack", vec![slack.clone()], FloatOnWorkspace)
+            .apply(Some(namespace))
+            .unwrap();
+        assert_eq!(
+            floated,
+            json!({"rules": [{
+                "appName": "Slack",
+                "label": "Slack",
+                "manage": "float",
+                "workspace": "chat",
+                "minWidth": 600,
+            }]})
+        );
+        let tiled = change("Slack", vec![slack.clone()], UseWorkspaceLayout)
+            .apply(Some(floated))
+            .unwrap();
+        assert_eq!(tiled["rules"][0]["manage"], "tile");
+        assert_eq!(tiled["rules"][0]["workspace"], "chat");
+        let mut removing = change("Other", Vec::new(), UseWorkspaceLayout);
+        removing.remove = vec![slack];
+        let removed = removing.apply(Some(tiled)).unwrap_or_default();
+        assert_eq!(removed["rules"][0]["workspace"], "chat");
+    }
+
+    #[test]
+    fn a_rule_that_sends_and_sizes_windows_is_saved_with_those_keys() {
+        let mut rule = change(
+            "Slack",
+            vec![bundle("com.tinyspeck.slackmacgap")],
+            FloatOnWorkspace,
+        );
+        rule.workspace = Some(" chat ".into());
+        rule.windows = Some(NewWindows::First);
+        rule.width = Some(60);
+        rule.height = Some(70);
+        rule.min_width = Some(600);
+        rule.min_height = Some(400);
+        assert_eq!(
+            rule.apply(None).unwrap(),
+            json!({"rules": [{
+                "bundleId": "com.tinyspeck.slackmacgap",
+                "label": "Slack",
+                "manage": "float",
+                "workspace": "chat",
+                "windows": "first",
+                "width": 60,
+                "height": 70,
+                "minWidth": 600,
+                "minHeight": 400,
+            }]})
+        );
+        rule.workspace = None;
+        rule.width = Some(5);
+        assert!(rule.apply(None).is_err(), "a width under 10% is refused");
+    }
 
     #[test]
     fn a_title_and_kind_rule_is_added_beside_the_app_s_other_rules() {
@@ -476,6 +620,12 @@ mod tests {
             title: None,
             title_regex: None,
             kind: None,
+            workspace: None,
+            windows: None,
+            width: None,
+            height: None,
+            min_width: None,
+            min_height: None,
             remove: vec![bundle("com.grabit.helper")],
         }
         .apply(Some(before))
@@ -631,6 +781,31 @@ mod tests {
                 {"bundleId": "com.jetbrains.rider", "title": "Settings", "manage": "float"},
             ]})
         );
+    }
+
+    #[test]
+    fn refuses_to_send_or_size_an_excluded_window_and_saves_a_tiled_one() {
+        let mut excluded = change(
+            "Rider",
+            vec![bundle("com.jetbrains.rider")],
+            ExcludeFromManagement,
+        );
+        excluded.workspace = Some("chat".into());
+        assert!(
+            excluded
+                .apply(None)
+                .unwrap_err()
+                .contains("never moves or sizes an excluded window")
+        );
+        let mut tiled = change(
+            "Rider",
+            vec![bundle("com.jetbrains.rider")],
+            UseWorkspaceLayout,
+        );
+        tiled.workspace = Some("chat".into());
+        let saved = tiled.apply(None).unwrap();
+        assert_eq!(saved["rules"][0]["manage"], "tile");
+        assert_eq!(saved["rules"][0]["workspace"], "chat");
     }
 
     #[test]

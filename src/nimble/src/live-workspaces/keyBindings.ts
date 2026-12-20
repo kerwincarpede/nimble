@@ -15,7 +15,7 @@ export const WINDOW_COMMANDS = [
   "join left", "join down", "join up", "join right",
   "previous", "next", "resize shrink", "resize grow", "balance",
   "toggle-layout", "cycle-layout", "choose-layout", "toggle-float", "toggle-fullscreen", "flatten", "close-others", "bar-focus",
-  "toggle-display-awake", "toggle-nimble", "show-keys", "service",
+  "toggle-display-awake", "toggle-nimble", "show-keys", "rule-from-window", "service",
   "focus-display next", "focus-display previous", "focus-display left", "focus-display right",
   "send-to-display next", "send-to-display previous", "send-to-display left", "send-to-display right",
   "layout tiles", "layout accordion", "layout scrolling", "layout zones", "layout float",
@@ -48,7 +48,7 @@ export const WINDOW_NAMES: Record<WindowCommand, string> = {
   balance: "Even out sizes", "toggle-layout": "Tiles or Accordion", "toggle-float": "Float or tile",
   "toggle-fullscreen": "Fill the display", flatten: "Flatten the layout", "close-others": "Close other windows",
   "bar-focus": "Focus the Workspace bar", "toggle-display-awake": "Keep the display awake",
-  "toggle-nimble": "Show or hide Nimble", "show-keys": "Show your keys", service: "Service mode",
+  "toggle-nimble": "Show or hide Nimble", "show-keys": "Show your keys", "rule-from-window": "New rule from this window", service: "Service mode",
   "focus-display next": "Focus next display", "focus-display previous": "Focus previous display",
   "focus-display left": "Focus display left", "focus-display right": "Focus display right",
   "send-to-display next": "Send to next display and follow", "send-to-display previous": "Send to previous display and follow",
@@ -73,7 +73,7 @@ export const WINDOW_HINTS: Partial<Record<WindowCommand, string>> = {
   "bar-focus": "Arrows move, Return switches, Esc leaves",
   "toggle-display-awake": "Press again to let the display sleep",
   "toggle-nimble": "Works with management off",
-  "show-keys": "Works with management off", service: "The next key runs a service mode command",
+  "show-keys": "Works with management off", "rule-from-window": "Opens Add rule, filled from the focused window", service: "The next key runs a service mode command",
   "column cycle-width": "Half, two-thirds, then your setting", "snap restore": "Back to where it was before Snap",
 };
 
@@ -307,7 +307,7 @@ const WINDOW_WORDS: Record<string, string> = {
   "toggle-fullscreen": "makes the window fill the display", "close-others": "closes the other windows",
   reload: "reloads the tiling rules", service: "starts service mode", "bar-focus": "moves the keyboard to the Workspace bar",
   "toggle-display-awake": "keeps the display awake or lets it sleep", "toggle-nimble": "shows or hides Nimble",
-  "show-keys": "shows your keys", pause: "pauses window management",
+  "show-keys": "shows your keys", "rule-from-window": "opens Add rule for the focused window", pause: "pauses window management",
   "column take-in": "takes a window into the column", "column take-out": "takes the window out of the column",
   "column cycle-width": "changes the column width", "column maximise": "makes the column fill the display", "column centre": "centres the column",
 };

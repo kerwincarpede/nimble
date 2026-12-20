@@ -272,6 +272,11 @@ pub(crate) fn live_id(name: &str) -> String {
         .unwrap_or_else(|| workspace_slug(name))
 }
 
+/// The IDs of the Workspaces the manager is running.
+pub(crate) fn live_ids() -> Vec<String> {
+    with_live_ids(|ids| ids.values().filter(|id| !id.is_empty()).cloned().collect())
+}
+
 /// The current name of a running Workspace an ID refers to; a name or unknown ID stays as written.
 pub(crate) fn live_name(reference: &str) -> String {
     with_live_ids(|ids| {
