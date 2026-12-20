@@ -807,6 +807,7 @@ impl Engine {
 
     /// Whether any setting or chosen layout is Float, so windows skip the
     /// per-window layout check when none is.
+    #[inline(never)]
     fn float_layout_in_use(&self, config: &TilingConfig) -> bool {
         let float = tree::Mode::Float;
         config.layout == float
@@ -835,6 +836,29 @@ impl Engine {
     ) -> bool {
         self.current_mode(screens, config, self.desks.tree_key(member, display))
             == tree::Mode::Float
+    }
+
+    /// Whether window `id` floats by layout where it is and on the display
+    /// a new window opens on. This and `float_layout_in_use` stay out of
+    /// `step`: inlined there, they made settled ticks up to 69% slower on
+    /// AMD EPYC 9V74 (Zen 4) even with no Float layout, though the code never
+    /// ran (#473).
+    #[cold]
+    #[inline(never)]
+    fn floats_here_and_opening(
+        &self,
+        screens: &[Screen],
+        config: &TilingConfig,
+        id: WindowId,
+        here: &str,
+        opening_display: Option<&Screen>,
+    ) -> (bool, bool) {
+        let member = self.desks.members.get(&id).map(String::as_str);
+        (
+            self.floats_by_layout(screens, config, member, here),
+            opening_display
+                .is_some_and(|screen| self.floats_by_layout(screens, config, member, &screen.id)),
+        )
     }
 
     fn record_layout_change(
@@ -1359,13 +1383,7 @@ impl Engine {
             let here = screen_for(screens, window.frame).id.as_str();
             let overlay = rules::names_overlay(&self.overlay, app);
             let (free_here, free_opening) = if float_layout {
-                let member = self.desks.members.get(&id).map(String::as_str);
-                (
-                    self.floats_by_layout(screens, config, member, here),
-                    opening_display.is_some_and(|screen| {
-                        self.floats_by_layout(screens, config, member, &screen.id)
-                    }),
-                )
+                self.floats_here_and_opening(screens, config, id, here, opening_display)
             } else {
                 (false, false)
             };
