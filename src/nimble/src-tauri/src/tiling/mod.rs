@@ -3187,6 +3187,9 @@ struct KeyDisplay {
 /// Stands in for the focused window when a key leaves a display with none.
 const NO_WINDOW: WindowId = WindowId::MAX;
 
+/// What a window key reports when no window has focus.
+pub(crate) const NO_FOCUSED_WINDOW: &str = "No eligible focused window.";
+
 #[derive(Clone, Copy)]
 enum Returning {
     Away,
@@ -3317,7 +3320,12 @@ impl Tiler {
         self.engine.workspace_modes.contains_key(key)
     }
 
-    fn focused_workspace(&self, current: &str) -> String {
+    fn focused_workspace(&mut self, current: &str) -> String {
+        if self.key_display.is_some()
+            && let Some(display) = self.key_display().map(str::to_owned)
+        {
+            return self.engine.desks.tree_for(None, &display);
+        }
         self.focused()
             .and_then(|id| self.engine.desks.members.get(&id))
             .filter(|key| self.engine.desks.shown(key))
@@ -4297,30 +4305,39 @@ impl Tiler {
         moves
     }
 
+    /// Toggles the layout of the focused window's Workspace, or of `on`'s
+    /// when a key stepped onto that empty display.
     fn layout_action(
         &mut self,
         screens: &[Screen],
         mut observed: Vec<Observed>,
         config: &TilingConfig,
+        on: Option<&Screen>,
     ) -> Result<(), String> {
         if self.restart.pending.is_some() {
             return Err("Wait for the Workspace layout to restore, then try again.".into());
         }
-        let focused = self.settled_focus(&mut observed, screens, config);
         let stale = self.desktop.stale();
-        self.engine.focus = match focused {
-            Ok(window) if !stale.contains(&window.id) => Some(window.id),
-            Ok(_) if screens.len() == 1 => None,
-            Ok(_) => return Err("Focus a tiled window first.".into()),
-            Err(_) if screens.len() == 1 => None,
-            Err(error) => return Err(error),
-        };
+        if on.is_none() {
+            let focused = self.settled_focus(&mut observed, screens, config);
+            self.engine.focus = match focused {
+                Ok(window) if !stale.contains(&window.id) => Some(window.id),
+                Ok(_) if screens.len() == 1 => None,
+                Ok(_) => return Err("Focus a tiled window first.".into()),
+                Err(_) if screens.len() == 1 => None,
+                Err(error) => return Err(error),
+            };
+        }
         self.apply_action_layout(screens, &observed, config);
-        let focused_group = self.engine.focus.and_then(|id| {
-            let key = self.engine.windows.get(&id)?.tree.as_deref()?;
-            let (_, area, gap) = self.engine.areas.get(key)?;
-            Some((key.to_owned(), id, *area, *gap))
-        });
+        let focused_group = on
+            .is_none()
+            .then_some(self.engine.focus)
+            .flatten()
+            .and_then(|id| {
+                let key = self.engine.windows.get(&id)?.tree.as_deref()?;
+                let (_, area, gap) = self.engine.areas.get(key)?;
+                Some((key.to_owned(), id, *area, *gap))
+            });
         let previous: BTreeMap<String, tree::Mode> = self
             .engine
             .trees
@@ -4341,7 +4358,10 @@ impl Tiler {
                 config.accordion_padding,
             )?;
             key
-        } else if let [screen] = screens {
+        } else if let Some(screen) = on.or(match screens {
+            [screen] => Some(screen),
+            _ => None,
+        }) {
             let key = self.engine.desks.tree_for(None, &screen.id);
             let tree = self
                 .engine
@@ -4383,10 +4403,9 @@ impl Tiler {
         config: &TilingConfig,
     ) -> Result<(), String> {
         // Only set once a key has crossed onto an empty display, so the
-        // usual focus key pays for one check of an empty option.
+        // usual key pays for one check of an empty option.
         if self.key_display.is_some()
-            && let actions::Action::Focus(direction) = action
-            && let Some(result) = self.focus_from_key_display(direction, screens)
+            && let Some(result) = self.action_on_key_display(action, screens, config)
         {
             return result;
         }
@@ -4443,22 +4462,7 @@ impl Tiler {
                 self.step_onto(there);
                 return Some(Ok(()));
             };
-            if let Err(error) = self.desktop.focus(target) {
-                return Some(Err(error));
-            }
-            self.engine.focus = Some(target);
-            if self.engine.scrolls(&to) {
-                self.engine.tree_focus.insert(to.clone(), target);
-                self.engine.centre(&to, target);
-            } else if !self
-                .engine
-                .trees
-                .get(&to)
-                .is_some_and(tree::Container::follows_focus)
-            {
-                self.engine.tree_focus.insert(to.clone(), target);
-                return Some(Ok(()));
-            }
+            return Some(self.focus_across(target, &to, screens, config));
         }
         self.settled_until = None;
         let landing = landing_frame(frame, there.work_area);
@@ -4479,6 +4483,75 @@ impl Tiler {
                     self.finish_action(screens, observed, config);
                 }),
         )
+    }
+
+    /// Focuses `target`, on Workspace `to` on another display, and arranges
+    /// `to` when its layout follows focus.
+    fn focus_across(
+        &mut self,
+        target: WindowId,
+        to: &str,
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Result<(), String> {
+        self.desktop.focus(target)?;
+        self.key_display = None;
+        self.engine.focus = Some(target);
+        if self.engine.scrolls(to) {
+            self.engine.tree_focus.insert(to.to_owned(), target);
+            self.engine.centre(to, target);
+        } else if !self
+            .engine
+            .trees
+            .get(to)
+            .is_some_and(tree::Container::follows_focus)
+        {
+            self.engine.tree_focus.insert(to.to_owned(), target);
+            return Ok(());
+        }
+        self.settled_until = None;
+        self.desktop
+            .windows()
+            .and_then(|observed| self.logical_windows(observed))
+            .map(|observed| self.finish_action(screens, observed, config))
+    }
+
+    /// A key pressed while an empty display stepped onto by key stands in
+    /// for the focused window, as the display under the pointer does when no
+    /// window has focus: focus keys leave it, layout keys act on its
+    /// Workspace, and other window keys find no window. `None` once a window
+    /// has taken focus or the pointer has moved.
+    fn action_on_key_display(
+        &mut self,
+        action: actions::Action,
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Option<Result<(), String>> {
+        let here = self.key_display()?.to_owned();
+        let Some(here) = screens.iter().find(|screen| screen.id == here) else {
+            self.key_display = None;
+            return None;
+        };
+        Some(match action {
+            actions::Action::Focus(direction) => {
+                self.focus_from_key_display(here, direction, screens, config)
+            }
+            actions::Action::Layout => self.layout_on_key_display(here, screens, config),
+            _ => Err(NO_FOCUSED_WINDOW.into()),
+        })
+    }
+
+    fn layout_on_key_display(
+        &mut self,
+        here: &Screen,
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Result<(), String> {
+        self.check_returned()?;
+        self.settled_until = None;
+        let observed = self.desktop.windows()?;
+        let observed = self.logical_windows(observed)?;
+        self.layout_action(screens, observed, config, Some(here))
     }
 
     /// Lets keys act on `screen`, which has no window to focus.
@@ -4508,13 +4581,13 @@ impl Tiler {
     /// the next display that way, or step onto it when it is empty too.
     fn focus_from_key_display(
         &mut self,
+        here: &Screen,
         direction: actions::Direction,
         screens: &[Screen],
-    ) -> Option<Result<(), String>> {
-        let here = self.key_display()?.to_owned();
-        let here = screens.iter().find(|screen| screen.id == here)?;
+        config: &TilingConfig,
+    ) -> Result<(), String> {
         let Some(there) = next_screen(screens, here, direction) else {
-            return Some(Err(actions::NOTHING_THERE.into()));
+            return Err(actions::NOTHING_THERE.into());
         };
         let to = self
             .engine
@@ -4531,15 +4604,9 @@ impl Tiler {
         };
         let Some((target, _)) = self.nearest_across(NO_WINDOW, from, &to, there, direction) else {
             self.step_onto(there);
-            return Some(Ok(()));
+            return Ok(());
         };
-        if let Err(error) = self.desktop.focus(target) {
-            return Some(Err(error));
-        }
-        self.key_display = None;
-        self.engine.focus = Some(target);
-        self.engine.tree_focus.insert(to, target);
-        Some(Ok(()))
+        self.focus_across(target, &to, screens, config)
     }
 
     fn nearest_across(
@@ -4588,7 +4655,7 @@ impl Tiler {
         let observed = self.desktop.windows()?;
         let mut observed = self.logical_windows(observed)?;
         if action == Layout {
-            return self.layout_action(screens, observed, config);
+            return self.layout_action(screens, observed, config, None);
         }
         let focused_window = self.settled_focus(&mut observed, screens, config)?;
         let id = focused_window.id;
@@ -7252,6 +7319,89 @@ mod tests {
         assert_eq!(tiler.key_display(), Some("B"));
         state.lock().unwrap().pointer = Some((60, 60));
         assert_eq!(tiler.key_display(), None, "the pointer moved");
+    }
+
+    fn stepped_onto_empty_display(
+        config: &TilingConfig,
+    ) -> (Arc<Mutex<Navigation>>, Tiler, [Screen; 3]) {
+        use actions::{Action, Direction};
+        let screens = [
+            screen("A", "Primary", rect(0, 0, 900, 500), true),
+            screen("B", "Empty", rect(900, 0, 900, 500), false),
+            screen("C", "Third", rect(1800, 0, 900, 500), false),
+        ];
+        let state = Arc::new(Mutex::new(Navigation {
+            windows: vec![
+                window(1, "Editor", rect(10, 10, 300, 300)),
+                window(2, "Mail", rect(1810, 10, 300, 300)),
+            ],
+            focused: 1,
+            pointer: Some((50, 50)),
+            ..Navigation::default()
+        }));
+        let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
+        settle_ticks(&mut tiler, &screens, config);
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, config)
+            .unwrap();
+        assert_eq!(tiler.key_display(), Some("B"));
+        (state, tiler, screens)
+    }
+
+    #[test]
+    fn window_keys_on_an_empty_display_stepped_onto_find_no_window() {
+        use actions::{Action, Direction};
+        let config = no_gaps();
+        let (state, mut tiler, screens) = stepped_onto_empty_display(&config);
+        let frame = state.lock().unwrap().windows[0].frame;
+        for action in [
+            Action::Float,
+            Action::CloseOthers,
+            Action::Next,
+            Action::Move(Direction::Left),
+            Action::Fullscreen,
+            Action::Grow,
+        ] {
+            assert_eq!(
+                tiler.action(action, &screens, &config),
+                Err(NO_FOCUSED_WINDOW.into()),
+                "{action:?}"
+            );
+        }
+        assert_eq!(state.lock().unwrap().windows[0].frame, frame);
+        assert!(tiler.holds(1), "the window on A still tiles");
+        assert!(tiler.engine.fullscreen.is_empty());
+        assert_eq!(tiler.key_display(), Some("B"));
+
+        assert_eq!(
+            tiler.action(Action::Layout, &screens, &config),
+            Err("No tiled windows in this Workspace.".into()),
+            "the layout key acts on B"
+        );
+        assert_eq!(
+            tiler.focused_workspace("A"),
+            "B",
+            "Workspace layout keys act on what B shows"
+        );
+    }
+
+    #[test]
+    fn a_focus_key_leaving_an_empty_display_arranges_like_a_normal_crossing() {
+        use actions::{Action, Direction};
+        let config: TilingConfig = serde_json::from_value(
+            serde_json::json!({"inner": 0, "outer": 0, "layout": "scrolling"}),
+        )
+        .unwrap();
+        let (state, mut tiler, screens) = stepped_onto_empty_display(&config);
+        state.lock().unwrap().scans = 0;
+        tiler
+            .action(Action::Focus(Direction::Right), &screens, &config)
+            .unwrap();
+        let after = state.lock().unwrap();
+        assert_eq!(after.focused, 2);
+        assert!(after.scans > 0, "the Scrolling strip on C is arranged");
+        assert_eq!(tiler.engine.tree_focus.get("C"), Some(&2));
+        assert_eq!(tiler.key_display, None);
     }
 
     #[test]

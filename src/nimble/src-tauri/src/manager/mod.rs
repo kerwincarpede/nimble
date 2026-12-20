@@ -956,7 +956,10 @@ impl Manager {
     /// that placed it.
     fn rule_source(&self) -> Option<RuleSource> {
         let config = self.state.lock().unwrap().tiling_config.clone();
-        let tiler = self.tiler.lock().unwrap();
+        let mut tiler = self.tiler.lock().unwrap();
+        if tiler.key_display().is_some() {
+            return None;
+        }
         let id = tiler.focused()?;
         let window = tiler.observed.iter().find(|window| window.id == id)?;
         let traits = &window.traits;
@@ -3453,6 +3456,9 @@ impl Manager {
             return Err("No displays available.".into());
         }
         let mut tiler = self.tiler.lock().unwrap();
+        if tiler.key_display().is_some() {
+            return Err("Focus a window first.".into());
+        }
         let windows = tiler.desktop().windows()?;
         let id = tiler
             .desktop()
