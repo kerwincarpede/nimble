@@ -22,7 +22,7 @@ pub(super) fn shows(display: &Display, id: &str) -> bool {
 pub(super) fn check_panel(display: &Display, panel: PanelId) -> Result<(), String> {
     match widgets::by_panel(panel) {
         Some(widget) if widget.opt_in && !shows(display, widget.id) => Err(format!(
-            "Show the {} widget on the Themes page first.",
+            "Show the {} widget on the Widgets page first.",
             widget.name
         )),
         _ => Ok(()),
@@ -341,7 +341,7 @@ mod tests {
         assert!(!shows(&display, "network"));
         assert_eq!(
             check_panel(&display, PanelId::Network),
-            Err("Show the Network widget on the Themes page first.".into())
+            Err("Show the Network widget on the Widgets page first.".into())
         );
         assert_eq!(check_panel(&display, PanelId::Cpu), Ok(()));
         display.widgets.push(WidgetSetting {

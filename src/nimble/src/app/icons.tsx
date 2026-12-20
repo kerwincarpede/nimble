@@ -47,6 +47,7 @@ const PATHS = {
   shell: <path d="M2.5 4.5L6 8l-3.5 3.5M8 11.5h5.5" />,
   power: <path d="M8 2v5M4.6 4.2a5 5 0 1 0 6.8 0" />,
   bulb: <><path d="M5.5 10.5a4 4 0 1 1 5 0V12h-5z" /><path d="M6 14h4" /></>,
+  widgets: <><rect x="2" y="2.5" width="5" height="5" rx="1.2" /><rect x="9" y="2.5" width="5" height="5" rx="1.2" /><rect x="2" y="8.5" width="5" height="5" rx="1.2" /><path d="M11.5 8.8v4.4M9.3 11h4.4" /></>,
   bench: <><path d="M8 2.2l6 3.3L8 8.8 2 5.5z" /><path d="M2 8.8L8 12.1l6-3.3" /></>,
   exclude: <><circle cx="8" cy="8" r="5.5" /><path d="M4.2 4.2l7.6 7.6" /></>,
   float: <><rect x="2" y="2.7" width="8" height="6.6" rx="1" strokeDasharray="1.7 1.7" /><rect x="6" y="6.7" width="8" height="6.6" rx="1" /></>,

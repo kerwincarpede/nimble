@@ -23,7 +23,12 @@ pub struct BarSettings {
     pub presets: BTreeMap<String, Preset>,
     pub layout_notice: LayoutNoticeSettings,
     /// Shows the % numbers in the bar; off, its readings are icons and rings.
+    /// The starting choice for every widget without its own in
+    /// `widget_percentages`.
     pub show_percentages: bool,
+    /// Each number widget's own choice, by widget ID, for every display.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub widget_percentages: BTreeMap<String, bool>,
     #[serde(
         skip_serializing_if = "Option::is_none",
         deserialize_with = "lenient_names"
@@ -47,6 +52,7 @@ impl Default for BarSettings {
             presets: BTreeMap::new(),
             layout_notice: LayoutNoticeSettings::default(),
             show_percentages: true,
+            widget_percentages: BTreeMap::new(),
             widget_displays: None,
             rules: Rules::default(),
             top_only: false,
@@ -818,7 +824,8 @@ pub struct Status {
     presets: Vec<PresetSummary>,
     capsules: Vec<&'static str>,
     layout_notice: LayoutNoticeSettings,
-    show_percentages: bool,
+    /// Whether each number widget shows its % number, for every display.
+    widget_percentages: BTreeMap<&'static str, bool>,
     /// The preset files Nimble skipped, with why.
     preset_problems: Vec<PresetProblem>,
 }
@@ -859,6 +866,13 @@ pub struct WidgetDisplay {
     display: Option<String>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetPercentages {
+    widget: String,
+    shown: bool,
+}
+
 #[derive(Default)]
 struct Change {
     theme: Option<String>,
@@ -866,7 +880,7 @@ struct Change {
     focus: Option<FocusChange>,
     enabled: Option<bool>,
     layout_notice: Option<LayoutNoticeSettings>,
-    show_percentages: Option<bool>,
+    widget_percentages: Option<WidgetPercentages>,
     forget: Option<String>,
     display: Option<DisplayChange>,
     main: Option<String>,
@@ -879,13 +893,33 @@ impl Change {
             || self.focus.is_some()
             || self.enabled.is_some()
             || self.layout_notice.is_some()
-            || self.show_percentages.is_some()
+            || self.widget_percentages.is_some()
             || self.forget.is_some()
             || self.display.is_some()
     }
 }
 
+/// The widgets that show a % number, each with its own Percentages choice.
+pub const PERCENTAGE_WIDGETS: [&str; 5] = ["cpu", "memory", "ai", "battery", "volume"];
+
 impl BarSettings {
+    /// Whether this widget shows its % number: its own choice, or the old
+    /// single setting until it has one.
+    pub fn shows_percentages(&self, widget: &str) -> bool {
+        self.widget_percentages
+            .get(widget)
+            .copied()
+            .unwrap_or(self.show_percentages)
+    }
+
+    /// The number widgets whose % numbers are hidden.
+    pub fn hidden_percentages(&self) -> Vec<&'static str> {
+        PERCENTAGE_WIDGETS
+            .into_iter()
+            .filter(|id| !self.shows_percentages(id))
+            .collect()
+    }
+
     fn accept(
         &mut self,
         change: Change,
@@ -907,8 +941,11 @@ impl BarSettings {
         if let Some(layout_notice) = change.layout_notice {
             self.layout_notice = layout_notice;
         }
-        if let Some(show_percentages) = change.show_percentages {
-            self.show_percentages = show_percentages;
+        if let Some(WidgetPercentages { widget, shown }) = change.widget_percentages {
+            let Some(&id) = PERCENTAGE_WIDGETS.iter().find(|id| **id == widget) else {
+                return Err(format!("{widget} shows no percentages."));
+            };
+            self.widget_percentages.insert(id.to_owned(), shown);
         }
         if let Some(display) = change.display {
             self.change_connected(display, connected, change.main.as_deref())?;
@@ -1259,7 +1296,7 @@ pub(crate) async fn bar_settings(
     enabled: Option<bool>,
     open_menu_bar_settings: Option<bool>,
     layout_notice: Option<LayoutNoticeSettings>,
-    show_percentages: Option<bool>,
+    widget_percentages: Option<WidgetPercentages>,
     forget: Option<String>,
     display: Option<DisplayChange>,
     reveal_presets_folder: Option<bool>,
@@ -1275,7 +1312,7 @@ pub(crate) async fn bar_settings(
         focus,
         enabled,
         layout_notice,
-        show_percentages,
+        widget_percentages,
         forget,
         display,
         main: None,
@@ -1471,7 +1508,10 @@ pub(super) fn build_status(inputs: &StatusInputs<'_>) -> Status {
         presets: preset_summaries(catalogue, top_only),
         capsules: drawn_capsules(),
         layout_notice: saved.layout_notice.clone(),
-        show_percentages: saved.show_percentages,
+        widget_percentages: PERCENTAGE_WIDGETS
+            .into_iter()
+            .map(|id| (id, saved.shows_percentages(id)))
+            .collect(),
         preset_problems: problems(catalogue),
     }
 }
@@ -2822,27 +2862,58 @@ mod tests {
     }
 
     #[test]
-    fn a_bar_shows_percentages_until_they_are_hidden_and_keeps_the_choice() {
+    fn each_number_widget_keeps_its_own_percentages_choice_starting_from_the_old_one() {
         let folder = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(folder.path()).upgraded();
         let load = || -> BarSettings {
             serde_json::from_value(settings::resolve(&store, "bar").unwrap()).unwrap()
         };
-        assert!(BarSettings::default().show_percentages);
-        settings::save(&store, "bar", json!({"enabled": true})).unwrap();
+        assert!(BarSettings::default().hidden_percentages().is_empty());
+        settings::save(
+            &store,
+            "bar",
+            json!({"enabled": true, "showPercentages": false}),
+        )
+        .unwrap();
         let mut bar = load();
-        assert!(bar.show_percentages);
-        for wanted in [false, true] {
+        assert_eq!(
+            bar.hidden_percentages(),
+            ["cpu", "memory", "ai", "battery", "volume"],
+            "the old single setting starts every widget"
+        );
+        for (widget, wanted) in [("cpu", true), ("battery", true), ("cpu", false)] {
             let change = Change {
-                show_percentages: Some(wanted),
+                widget_percentages: Some(super::WidgetPercentages {
+                    widget: widget.into(),
+                    shown: wanted,
+                }),
                 ..Change::default()
             };
             assert!(change.asks());
             bar.accept(change, &[], &Catalogue::default()).unwrap();
             settings::save(&store, "bar", serde_json::to_value(&bar).unwrap()).unwrap();
-            assert_eq!(load().show_percentages, wanted);
+            assert_eq!(load().shows_percentages(widget), wanted);
         }
+        let saved = load();
+        assert_eq!(
+            saved.hidden_percentages(),
+            ["cpu", "memory", "ai", "volume"]
+        );
+        assert!(!saved.show_percentages, "the old setting stays as it was");
+
+        let refused = Change {
+            widget_percentages: Some(super::WidgetPercentages {
+                widget: "clock".into(),
+                shown: false,
+            }),
+            ..Change::default()
+        };
+        assert!(bar.accept(refused, &[], &Catalogue::default()).is_err());
         assert!(settings::check_settings(&json!({"bar": {"showPercentages": "never"}})).is_err());
+        assert!(
+            settings::check_settings(&json!({"bar": {"widgetPercentages": {"cpu": "never"}}}))
+                .is_err()
+        );
     }
 
     #[test]

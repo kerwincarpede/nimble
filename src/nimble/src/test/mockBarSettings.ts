@@ -5,7 +5,7 @@ import type {
 import { storedPreset, DEFAULT_PRESET, type StoredPreset } from "../bar/preset";
 import { paletteOf, paletteOptions } from "../bar/themes/paletteChoices";
 import { themeOf } from "../bar/themes/themes";
-import { WIDGETS } from "../bar/widgets";
+import { PERCENTAGE_WIDGETS, WIDGETS } from "../bar/widgets";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
 
 export const CAPSULES: CapsuleId[] = WIDGETS.map((widget) => widget.id);
@@ -146,7 +146,9 @@ export interface FakeBarSettings {
   palettes: Record<string, string>;
   focus: Record<string, FocusOverrides>;
   layoutNotice: LayoutNoticeSettings;
+  /** The old single setting: the starting choice for every number widget. */
   showPercentages?: boolean;
+  widgetPercentages?: Partial<Record<CapsuleId, boolean>>;
   displays: FakeDisplay[];
   kept: string[];
   more?: FakeTheme[];
@@ -287,13 +289,22 @@ function paletteColours(style: FakeStyle, setup: FakeBarSettings): Partial<Store
   return (theme && paletteOf(theme, setup.palettes[theme.id]).colours) as Partial<StoredPreset> ?? {};
 }
 
+function percentagesOf(setup: FakeBarSettings): Partial<Record<CapsuleId, boolean>> {
+  return Object.fromEntries(PERCENTAGE_WIDGETS.map((id) => [id, setup.widgetPercentages?.[id] ?? setup.showPercentages ?? true]));
+}
+
+function hiddenPercentages(setup: FakeBarSettings): Partial<BarDisplay> {
+  const hidden = PERCENTAGE_WIDGETS.filter((id) => !percentagesOf(setup)[id]);
+  return hidden.length ? { hiddenPercentages: hidden } : {};
+}
+
 function barDisplay(setup: FakeBarSettings, display: FakeDisplay, style: FakeStyle, shows: FakeWhatShows[], camera: { width: number; height: number } | undefined, extra: Partial<BarDisplay>): BarDisplay {
   const drawn = !display.camera && !!camera;
   return {
     id: display.id, notchWidth: camera?.width ?? 0, notchHeight: camera?.height ?? 0, notchOffset: 0, layout: "capsules",
     narrow: display.size[0] < 1500, widgets: shows.map(({ id, enabled }) => ({ id, enabled })),
     preset: { ...storedPreset(DEFAULT_PRESET), ...style.look, ...paletteColours(style, setup) }, barPreset: style.summary.id,
-    ...(drawn ? { drawnNotch: true } : {}), ...(setup.showPercentages === false ? { showPercentages: false } : {}), ...extra,
+    ...(drawn ? { drawnNotch: true } : {}), ...hiddenPercentages(setup), ...extra,
   };
 }
 
@@ -402,7 +413,7 @@ export function barStatus(setup: FakeBarSettings): FakeBarStatus {
     palettes: setup.palettes,
     focus: Object.fromEntries(stylesOf(setup).map((style) => [style.summary.id, focusOf(setup, style)])),
     layoutNotice: setup.layoutNotice,
-    showPercentages: setup.showPercentages ?? true,
+    widgetPercentages: percentagesOf(setup),
     topOnly: setup.topOnly,
     presets: stylesOf(setup).map(({ summary }) => setup.topOnly ? {
       ...summary,
@@ -435,7 +446,11 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
   }
   if (request.enabled !== undefined) next.enabled = request.enabled;
   if (request.layoutNotice) next.layoutNotice = request.layoutNotice;
-  if (request.showPercentages !== undefined) next.showPercentages = request.showPercentages;
+  if (request.widgetPercentages) {
+    const { widget, shown } = request.widgetPercentages;
+    if (!PERCENTAGE_WIDGETS.includes(widget)) throw `${widget} shows no percentages.`;
+    next.widgetPercentages = { ...setup.widgetPercentages, [widget]: shown };
+  }
   if (request.forget) next.kept = next.kept.filter((id) => id !== request.forget);
   if (request.display) {
     const { id, position, widgets, resetWidgets, notch, widgetDisplay } = request.display;

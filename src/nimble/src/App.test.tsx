@@ -193,7 +193,7 @@ it("selects the requested Bench on bar-open-benches and clears the handoff when 
   expect(screen.getByRole("button", { name: /^Writing,/ })).toHaveAttribute("aria-current", "true");
 });
 
-it("has no Focus or Bar tab, and opens AI usage's settings on the Themes page each time a bar asks", async () => {
+it("has no Focus or Bar tab, and opens AI usage's settings on the Widgets page each time a bar asks", async () => {
   const user = userEvent.setup();
   localStorage.clear();
   backend({ platform: "macos", bar: barStatus(ownerSetup()) });
@@ -204,15 +204,15 @@ it("has no Focus or Bar tab, and opens AI usage's settings on the Themes page ea
 
   await act(() => emit(BAR_OPEN_PAGE_EVENT));
   expect(within(sections()).getByRole("button", { name: "Workspaces" })).toHaveAttribute("aria-current", "page");
-  expect(await screen.findByRole("heading", { name: "Themes", level: 1 })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Widgets", level: 1 })).toBeInTheDocument();
   expect(await screen.findByRole("dialog", { name: "AI usage" })).toBeInTheDocument();
-  await user.keyboard("{Escape}{Escape}");
+  await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByRole("heading", { name: "Themes", level: 1 })).toHaveFocus();
+  expect(within(screen.getByRole("region", { name: /^Widgets on / })).getByRole("button", { name: "Configure AI usage" })).toHaveFocus();
 
   await user.click(within(sections()).getByRole("button", { name: "Benches" }));
   await user.click(within(sections()).getByRole("button", { name: "Workspaces" }));
-  expect(await screen.findByRole("region", { name: "What each display shows" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: /^Widgets on / })).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).toBeNull();
 
   await act(() => emit(BAR_OPEN_PAGE_EVENT));

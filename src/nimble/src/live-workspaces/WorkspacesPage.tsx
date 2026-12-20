@@ -37,6 +37,8 @@ import type { SetupProps } from "./SetupControls";
 import SetupChecklist from "./SetupChecklist";
 import { allDisplays, clearDisplayGaps, restoreRule, ruleFor, setDisplayLayout } from "./tiling";
 import ThemesPage, { type ThemeMapOptions } from "./themes-page/ThemesPage";
+import { useWidgetsSetUp, widgetsText } from "./widgets-page/setup";
+import WidgetsPage from "./widgets-page/WidgetsPage";
 import { useAppRules } from "./useAppRules";
 import { useBarSettings } from "./useBarSettings";
 import { useWorkspaceSnapshot } from "./useWorkspaceSnapshot";
@@ -78,6 +80,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   const connected = (snapshot?.status.displays ?? []).map((display) => display.id).sort().join("\n");
   const bar = useBarSettings(connected);
   const [highlight] = useHighlight();
+  const widgetsSetUp = useWidgetsSetUp();
   const settingsSaving = useSyncExternalStore(subscribeSettings, savingSettings);
   const [page, setPage] = useState<Page>(start);
   const [answered, setAnswered] = useState(request);
@@ -116,7 +119,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   useEffect(() => {
     if (main.current) main.current.scrollTop = 0;
   }, [openKey]);
-  useEffect(() => { onPage?.(page.kind === "themes" ? { ...page, open: undefined } : page); }, [page, onPage]);
+  useEffect(() => { onPage?.(page.kind === "widgets" ? { ...page, open: undefined } : page); }, [page, onPage]);
   useEffect(() => { if (page.kind === "themes") noteFocusSeen(); }, [page]);
   useEffect(() => {
     latest.current = snapshot;
@@ -393,6 +396,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
         : `${layoutTitle(tiling?.layout ?? "tiles")}${ownLayouts ? ` · ${plural(ownLayouts, "display differs", "displays differ")}` : (macos || status.capabilities?.animation) && tiling?.animation?.retile ? " · Animated" : ""}`,
     },
     { page: "themes", icon: "palette", title: "Themes", summary: themeText(bar.status) },
+    ...(barShown ? [{ page: "widgets", icon: "widgets", title: "Widgets", summary: widgetsText(bar.status, widgetsSetUp) } as MenuEntry] : []),
     { page: "keys", icon: "key", title: "Keys", problem: !!status.shortcutError,
       summary: refused ? `${plural(refused, "key")} held by another app` : status.shortcutError ? "Keys are off" : keyCount ? `${keyCount} set` : "None set" },
     { page: "rules", icon: "exclude", title: "App rules", problem: blockedReleases > 0 || emptyRules > 0,
@@ -403,7 +407,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   ];
 
   const onRules = page.kind === "rules";
-  const onBar = page.kind === "themes" || page.kind === "displays";
+  const onBar = page.kind === "themes" || page.kind === "widgets" || page.kind === "displays";
   const saveState: SaveState = pendingSaves > 0 || bar.busy || settingsSaving ? "saving"
     : failure?.kind === "save" || (onRules && rules.saveFailed) || (onBar && bar.failed) ? "failed"
       : snapshot.problem || (onRules && rules.rules?.problem) ? "blocked" : "saved";
@@ -509,7 +513,10 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       case "workspace": return rows[page.index] ? workspacePage(page.index) : null;
       case "layout": return <LayoutPage {...setupProps} away={away} onOpen={openFromPage} openZones={() => setZoneEditor({ level: DEFAULT_LEVEL })}
         />;
-      case "themes": return <ThemesPage key={page.open ? `${page.open} ${answered}` : page.display ?? ""} bar={bar} connected={status.displays} saveStatus={saveStatus} display={page.display} configure={page.open === "github" ? "github" : page.open === "aiUsage" ? "ai" : undefined} map={themesMap} away={showAway ? away : []} />;
+      case "widgets": if (barShown) return <WidgetsPage key={page.open ? `${page.open} ${answered}` : page.display ?? ""} bar={bar} connected={status.displays} saveStatus={saveStatus} display={page.display} open={page.open} map={themesMap} />;
+        // A desktop without the Workspace bar has no Widgets page; Themes is the nearest one.
+        return <ThemesPage bar={bar} connected={status.displays} saveStatus={saveStatus} map={themesMap} away={showAway ? away : []} />;
+      case "themes": return <ThemesPage key={page.display ?? ""} bar={bar} connected={status.displays} saveStatus={saveStatus} display={page.display} map={themesMap} away={showAway ? away : []} />;
       case "keys": return <KeysPage {...setupProps} />;
       case "rules": return <AppRulesPage state={rules} platform={platform} fromWindow={page.from}
         workspaces={snapshot.workspaces.map((workspace) => ({ id: workspace.id ?? workspace.name, name: workspace.name }))} overlay={snapshot.overlay} status={status} saveStatus={saveStatus}

@@ -24,11 +24,15 @@ function changed(entry: BarDisplayStatus, { position, widgets, notch }: BarDispl
   return next;
 }
 
-function withPercentages(bars: BarPreview[], showPercentages: boolean): BarPreview[] {
-  return bars.map((bar) => ({ ...bar, display: { ...bar.display, showPercentages } }));
+function withPercentages(bars: BarPreview[], widget: CapsuleId, shown: boolean): BarPreview[] {
+  return bars.map((bar) => {
+    const others = (bar.display.hiddenPercentages ?? []).filter((id) => id !== widget);
+    const hiddenPercentages = shown ? others : [...others, widget];
+    return { ...bar, display: { ...bar.display, hiddenPercentages: hiddenPercentages.length ? hiddenPercentages : undefined } };
+  });
 }
 
-export function afterRequest(status: BarSettingsStatus, { theme, palette, focus, enabled, display, layoutNotice, showPercentages }: BarSettingsRequest): BarSettingsStatus {
+export function afterRequest(status: BarSettingsStatus, { theme, palette, focus, enabled, display, layoutNotice, widgetPercentages }: BarSettingsRequest): BarSettingsStatus {
   const next = { ...status };
   if (enabled !== undefined) next.enabled = enabled;
   if (theme !== undefined) {
@@ -39,12 +43,13 @@ export function afterRequest(status: BarSettingsStatus, { theme, palette, focus,
   if (focus && status.focus[focus.theme]) next.focus = { ...status.focus, [focus.theme]: { ...status.focus[focus.theme], overrides: focus.overrides } };
   if (display) next.displays = next.displays.map((entry) => (entry.id === display.id ? changed(entry, display, status.topOnly) : entry));
   if (layoutNotice) next.layoutNotice = layoutNotice;
-  if (showPercentages !== undefined) {
-    next.showPercentages = showPercentages;
+  if (widgetPercentages) {
+    const { widget, shown } = widgetPercentages;
+    next.widgetPercentages = { ...status.widgetPercentages, [widget]: shown };
     next.displays = next.displays.map((entry) => ({
       ...entry,
-      bars: withPercentages(entry.bars, showPercentages),
-      previews: Object.fromEntries(Object.entries(entry.previews).map(([id, bars]) => [id, withPercentages(bars, showPercentages)])),
+      bars: withPercentages(entry.bars, widget, shown),
+      previews: Object.fromEntries(Object.entries(entry.previews).map(([id, bars]) => [id, withPercentages(bars, widget, shown)])),
     }));
   }
   return next;

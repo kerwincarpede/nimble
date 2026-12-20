@@ -24,7 +24,10 @@ export interface WidgetDefinition extends WidgetSlot {
   panel?: BarPanelId;
   panelTitle?: string;
   hover?: string;
+  /** Has its own set-up, such as AI usage's accounts. */
   configurable?: boolean;
+  /** Shows a % number, which its own Percentages switch can hide. */
+  percentages?: boolean;
   sample?: unknown;
 }
 
@@ -132,6 +135,7 @@ export const WIDGETS: readonly WidgetDefinition[] = [
     defaultEnabled: true,
     panel: "cpu",
     hover: ".bar-system-cpu",
+    percentages: true,
     sample: SAMPLE_CPU,
   },
   {
@@ -142,6 +146,7 @@ export const WIDGETS: readonly WidgetDefinition[] = [
     defaultEnabled: true,
     panel: "memory",
     hover: ".bar-system-memory",
+    percentages: true,
     sample: SAMPLE_MEMORY,
   },
   {
@@ -154,6 +159,7 @@ export const WIDGETS: readonly WidgetDefinition[] = [
     panel: "aiUsage",
     hover: ".bar-ai-reading",
     configurable: true,
+    percentages: true,
     sample: SAMPLE_AI,
   },
   {
@@ -206,6 +212,7 @@ export const WIDGETS: readonly WidgetDefinition[] = [
     defaultEnabled: true,
     panel: "battery",
     hover: ".bar-device-battery",
+    percentages: true,
     sample: SAMPLE_BATTERY,
   },
   {
@@ -217,6 +224,7 @@ export const WIDGETS: readonly WidgetDefinition[] = [
     panel: "volume",
     panelTitle: "Sound",
     hover: ".bar-device-volume",
+    percentages: true,
     sample: SAMPLE_AUDIO,
   },
   {
@@ -236,6 +244,14 @@ const BY_ID = Object.fromEntries(WIDGETS.map((widget) => [widget.id, widget])) a
 const BY_PANEL = new Map<BarPanelId, WidgetDefinition>(
   WIDGETS.flatMap((widget) => (widget.panel ? [[widget.panel, widget]] : [])),
 );
+
+/** The widgets that show a % number, each with its own Percentages switch. */
+export const PERCENTAGE_WIDGETS: readonly CapsuleId[] = WIDGETS.filter((widget) => widget.percentages).map((widget) => widget.id);
+
+/** Whether a widget's dialog on the Widgets page has anything to set. */
+export function hasDialog(widget: WidgetDefinition): boolean {
+  return !!(widget.configurable || widget.percentages);
+}
 
 export function widgetById(id: CapsuleId): WidgetDefinition {
   return BY_ID[id];

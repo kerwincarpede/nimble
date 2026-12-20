@@ -192,7 +192,7 @@ pub(super) fn plan_in(
                 shape: Some(chosen.shape),
                 kind: chosen.kind,
                 drawn_notch: chosen.drawn_notch,
-                show_percentages: saved.show_percentages,
+                hidden_percentages: saved.hidden_percentages(),
             };
             let extras: Vec<Screen> = chosen
                 .extras
@@ -2521,16 +2521,32 @@ style = "all"
             desktop_top: 982.0,
             top_only: false,
         };
-        for (theme, show) in [
-            ("monolith", true),
-            ("monolith", false),
-            ("ember", false),
-            ("halo", false),
-            ("overdrive", false),
+        use serde_json::json;
+        let all = json!(["cpu", "memory", "ai", "battery", "volume"]);
+        for (theme, old, own, hidden) in [
+            ("monolith", true, None, None),
+            ("monolith", false, None, Some(all.clone())),
+            ("ember", false, None, Some(all.clone())),
+            ("halo", false, None, Some(all)),
+            (
+                "overdrive",
+                true,
+                Some(("cpu", false)),
+                Some(json!(["cpu"])),
+            ),
+            (
+                "monolith",
+                false,
+                Some(("battery", true)),
+                Some(json!(["cpu", "memory", "ai", "volume"])),
+            ),
         ] {
             let mut saved = owner_settings();
             saved.theme.id = theme.into();
-            saved.show_percentages = show;
+            saved.show_percentages = old;
+            if let Some((widget, shown)) = own {
+                saved.widget_percentages.insert(widget.into(), shown);
+            }
             let screens = as_shown(
                 &desk,
                 &saved,
@@ -2541,11 +2557,7 @@ style = "all"
             assert!(screens.len() >= 3);
             for screen in screens {
                 let sent = serde_json::to_value(&screen.display).unwrap();
-                assert_eq!(
-                    sent.get("showPercentages"),
-                    (!show).then_some(&serde_json::Value::Bool(false)),
-                    "{theme}"
-                );
+                assert_eq!(sent.get("hiddenPercentages"), hidden.as_ref(), "{theme}");
             }
         }
     }

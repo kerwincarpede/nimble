@@ -164,6 +164,7 @@ ignore = ["com.example.videos"]
 [settings.bar]
 enabled = true
 showPercentages = true
+widgetPercentages = { cpu = false, battery = true }
 layoutNotice = { enabled = true, style = "drop", stayMs = 1200 }
 
 [settings.bar.displays.studio]
@@ -176,7 +177,8 @@ widgets = [{ id = "cpu" }, { id = "clock", zone = "start" }, { id = "battery", e
 | Key | Values | Starts as |
 | --- | --- | --- |
 | `enabled` | `true` shows the bar | `false` |
-| `showPercentages` | `true` shows the % numbers in the bar. Off, readings are icons and rings. Halo never shows them. | `true` |
+| `showPercentages` | The starting choice for each widget's **Show percentages**, until you change that widget's own | `true` |
+| `widgetPercentages` | For `cpu`, `memory`, `ai`, `battery` and `volume`: `true` shows the widget's % number in the bar, `false` shows only its icon or ring. Halo never shows them. **Show percentages** in the widget's dialog | `showPercentages` |
 | `layoutNotice.enabled` | `true` shows [layout changes](/nimble/workspace-bar/#layout-changes) in the bar | `true` |
 | `layoutNotice.style` | `"drop"`, `"bar"` or `"all"`, which shows every layout | `"drop"` |
 | `layoutNotice.stayMs` | 500 to 5000 milliseconds | `1200` |
@@ -204,7 +206,7 @@ On a bar laid round a notch, `"centre"` is the space on either side of the notch
 
 <span id="widget-displays"></span>
 
-`[settings.bar.widgetDisplays]` [keeps a widget to one display](/nimble/themes/#keep-a-widget-to-one-display). Each key is a widget ID and each value is a display's name, or its ID when two connected displays share a name. While that display is unplugged, the widget shows on the main display. It ignores each display's own `enabled` for that widget. A widget left out shows wherever each display's own widgets say.
+`[settings.bar.widgetDisplays]` [keeps a widget to one display](/nimble/widgets/#keep-a-widget-to-one-display). Each key is a widget ID and each value is a display's name, or its ID when two connected displays share a name. While that display is unplugged, the widget shows on the main display. It ignores each display's own `enabled` for that widget. A widget left out shows wherever each display's own widgets say.
 
 ```toml
 [settings.bar.widgetDisplays]

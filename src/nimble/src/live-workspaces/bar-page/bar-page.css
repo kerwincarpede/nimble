@@ -99,3 +99,4 @@
 .bp-notice-dialog .dlg-body { display: grid; gap: 14px; }
 .bp-foot { margin: 0; color: var(--ink-3); font-size: 12px; }
 .bp-row-value { color: var(--ink-3); font-size: 12.5px; }
+.wp-card-tools { display: flex; flex-wrap: wrap; gap: 8px; }

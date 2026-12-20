@@ -1,4 +1,3 @@
-import type { ConfigureId } from "./dialogs/WidgetsDialog";
 import { useState, type ReactNode } from "react";
 import { Switch } from "../../app/controls";
 import { Icon } from "../../app/icons";
@@ -20,7 +19,6 @@ import BarPicture from "./BarPicture";
 import ColourShelf from "./ColourShelf";
 import DisplaySection from "./DisplaySection";
 import FocusRow from "./FocusRow";
-import PercentagesRow from "./PercentagesRow";
 import Said from "./Said";
 import { SectionHead } from "./SectionHead";
 import SettingRow from "./SettingRow";
@@ -36,13 +34,12 @@ export interface ThemeMapOptions {
   focus: { look: FocusStyle; accent: ThemeAccent } | null;
 }
 
-export default function ThemesPage({ bar, connected, saveStatus, display: start, configure, map, away = [] }: {
+export default function ThemesPage({ bar, connected, saveStatus, display: start, map, away = [] }: {
   bar: BarSettings;
   connected: { id: string }[];
   away?: NotConnected[];
   saveStatus: ReactNode;
   display?: string;
-  configure?: ConfigureId;
   map: (selected: string | null, options: ThemeMapOptions) => ReactNode;
 }) {
   const host = useHost();
@@ -131,18 +128,12 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
               {barShown && <SettingRow title="Workspace bar" line={on ? "On every display" : "Off"} picture={<BarPicture on={on} bar={themeBar} />}>
                 <Switch label="Show the Workspace bar" checked={on} onChange={(enabled) => change({ enabled })} />
               </SettingRow>}
-              {barShown && <PercentagesRow shown={status.showPercentages} theme={themeOf(themeBar?.display.preset?.skin ?? status.theme)} bar={themeBar} undo={undoOf("percentages", "percentages change")}
-                onChange={(showPercentages) => void make({
-                  part: "percentages", request: { showPercentages }, undo: { showPercentages: !showPercentages },
-                  text: showPercentages ? "The bar shows percentages." : "The bar shows icons without percentages.",
-                })} />}
               {barShown && <LayoutChanges value={status.layoutNotice ?? DEFAULT_LAYOUT_NOTICE} onChange={(layoutNotice) => change({ layoutNotice })} />}
             </div>
           </section>
         </div>
         {split && <div className="tp-side">
           <DisplaySection status={status} display={selected} gone={gone} away={away} theme={preset}
-            configure={configure}
             undo={selected && undoOf(`display ${selected.id}`, `change on ${selected.name}`)} onSelect={setChosen} onForget={(forget) => change({ forget })}
             onChange={(request, undo, text, visit) => selected && void make({
               part: `display ${selected.id}`, request: { display: { id: selected.id, ...request } }, undo: { display: { id: selected.id, ...undo } }, text, visit,
