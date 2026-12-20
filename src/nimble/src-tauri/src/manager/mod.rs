@@ -4975,6 +4975,44 @@ pub(crate) fn select_bench_desk(desk: &str) -> Result<(), String> {
     manager.select_bench(desk)
 }
 
+/// What the menu bar icon's menu shows: the state as `nimble status` prints
+/// it, and whether focus follows the pointer, or `None` where the desktop
+/// decides that.
+pub(crate) struct MenuState {
+    pub snapshot: Value,
+    pub pointer_focus: Option<bool>,
+}
+
+pub(crate) fn menu_state() -> Option<MenuState> {
+    let manager = MANAGER.get()?;
+    let hovers = manager.tiler.lock().unwrap().hovers();
+    let state = manager.state.lock().unwrap();
+    Some(MenuState {
+        snapshot: state.snapshot(),
+        pointer_focus: hovers.then_some(state.tiling_config.pointer.focus_follows),
+    })
+}
+
+/// Waits until the state moves past `revision`, or `timeout` passes, and
+/// returns the revision then. `None` before window management starts.
+pub(crate) fn wait_for_change(revision: u64, timeout: std::time::Duration) -> Option<u64> {
+    let manager = MANAGER.get()?;
+    let state = manager.state.lock().unwrap();
+    let (state, _) = manager
+        .changed
+        .wait_timeout_while(state, timeout, |s| s.revision == revision)
+        .unwrap();
+    Some(state.revision)
+}
+
+/// Runs a `nimble` command chosen from the menu bar icon's menu.
+pub(crate) fn run_from_menu(command: &str, target: Option<&str>) -> Result<(), String> {
+    let manager = MANAGER.get().ok_or("Window management is unavailable.")?;
+    manager.refresh();
+    endpoint::execute(manager, command_log::Source::Menu, command, target, false)
+        .unwrap_or_else(|| Err(format!("Nimble can't run {command} from the menu.")))
+}
+
 pub(crate) fn recover() -> Result<(), String> {
     if let Some(manager) = MANAGER.get() {
         manager.refresh();
