@@ -3324,7 +3324,11 @@ impl Manager {
             if zone_placement_changed
                 || matches!(
                     action,
-                    Action::Layout | Action::CycleLayout | Action::SetLayout(_)
+                    Action::Layout
+                        | Action::CycleLayout
+                        | Action::SetLayout(_)
+                        | Action::Undo
+                        | Action::Redo
                 )
             {
                 save_layout(&mut tiler, &state, &displays, " after a shortcut");
@@ -4521,11 +4525,9 @@ pub(crate) fn bar_changed() {
 }
 
 pub(crate) fn bench_started(name: &str) {
-    if let Some(mut tiler) = MANAGER
-        .get()
-        .and_then(|manager| manager.tiler.try_lock().ok())
-    {
-        tiler.begin_bench(name);
+    if let Some(manager) = MANAGER.get() {
+        let screens = manager.state.lock().unwrap().screens().to_vec();
+        manager.tiler.lock().unwrap().begin_bench(name, &screens);
     }
 }
 
