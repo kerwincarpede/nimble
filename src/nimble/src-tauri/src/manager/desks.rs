@@ -1018,6 +1018,17 @@ impl Desks {
         }
     }
 
+    /// The Workspace each display shows, by display ID.
+    pub fn shown_on(&self, screens: &[Screen]) -> BTreeMap<String, String> {
+        screens
+            .iter()
+            .filter_map(|screen| {
+                let name = self.active_on(&screen.id, screens)?;
+                Some((screen.id.clone(), name.to_owned()))
+            })
+            .collect()
+    }
+
     pub fn is_selected(&self, desk: &str, screens: &[Screen]) -> bool {
         self.config
             .index(desk)

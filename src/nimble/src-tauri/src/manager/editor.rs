@@ -581,6 +581,10 @@ fn set_display(
     display: &str,
 ) -> Result<(), ConfigError> {
     let display = display.trim();
+    let settings = namespaces
+        .entry("settings".into())
+        .or_insert_with(|| json!({}));
+    crate::runtime::display_sets::remember_workspace(settings, id, display);
     if let Some(displays) = namespaces
         .get_mut("settings")
         .and_then(|settings| settings.get_mut(super::DESK_DISPLAYS))
@@ -787,6 +791,50 @@ pub(crate) enum Management {
     Switch(String),
     ForgetDisplay(String),
     RememberDisplays(Vec<KnownDisplay>),
+    DisplaySet(DisplaySetEdit),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DisplaySetEdit {
+    id: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    bench: Option<String>,
+    #[serde(default)]
+    forget: bool,
+}
+
+fn edit_display_set(runtime: &RuntimeState, edit: &DisplaySetEdit) -> Result<(), String> {
+    use crate::runtime::display_sets;
+    let too_long = |text: &Option<String>| text.as_ref().is_some_and(|text| text.len() > 512);
+    if edit.id.trim().is_empty()
+        || edit.id.len() > 4096
+        || too_long(&edit.name)
+        || too_long(&edit.bench)
+    {
+        return Err("Choose a set of displays.".into());
+    }
+    let store = runtime.store();
+    let found = if edit.forget {
+        display_sets::forget(&store, &edit.id)
+    } else {
+        let mut found = Ok(true);
+        if let Some(name) = &edit.name {
+            found = display_sets::rename(&store, &edit.id, name);
+        }
+        if let (Ok(true), Some(bench)) = (&found, &edit.bench) {
+            found = display_sets::choose_bench(&store, &edit.id, bench);
+        }
+        found
+    }
+    .map_err(|error| error.to_string())?;
+    if found {
+        Ok(())
+    } else {
+        Err("Nimble no longer remembers these displays.".into())
+    }
 }
 
 #[tauri::command]
@@ -839,6 +887,12 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
             snapshot(app, &runtime)
         }
         Request::Manage {
+            action: Management::DisplaySet(edit),
+        } => {
+            edit_display_set(&runtime, &edit)?;
+            snapshot(app, &runtime)
+        }
+        Request::Manage {
             action: Management::RememberDisplays(earlier),
         } => {
             if earlier.len() > 256 {
@@ -868,6 +922,7 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
                 Management::Restore => manager.recover(false)?,
                 Management::Switch(_)
                 | Management::ForgetDisplay(_)
+                | Management::DisplaySet(_)
                 | Management::RememberDisplays(_) => {}
             }
             snapshot(app, &runtime)
@@ -1173,6 +1228,13 @@ fn status(app: &AppHandle) -> Value {
     let runtime = app.state::<RuntimeState>();
     runtime.note_displays(&status["displays"]);
     status["knownDisplays"] = json!(runtime.known_displays());
+    let connected = crate::runtime::display_sets::connected_set();
+    status["displaySet"] = json!(
+        runtime
+            .display_sets()
+            .into_iter()
+            .find(|set| Some(&set.id) == connected.as_ref())
+    );
     status
 }
 

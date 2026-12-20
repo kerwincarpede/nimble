@@ -29,6 +29,7 @@ pub struct SharedSettings {
     #[serde(rename = "workspaceDisplays", alias = "deskDisplays")]
     pub desk_displays: Option<std::collections::BTreeMap<String, String>>,
     pub known_displays: Option<std::collections::BTreeMap<String, String>>,
+    pub display_sets: Option<Vec<super::display_sets::DisplaySet>>,
 }
 
 const KEYS: [&str; 12] = [

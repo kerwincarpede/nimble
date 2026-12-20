@@ -1,6 +1,7 @@
 pub mod action;
 pub mod code_editor;
 pub mod config;
+pub mod display_sets;
 pub mod executor;
 pub mod key_layout;
 pub mod known_displays;
@@ -36,6 +37,7 @@ pub struct RuntimeState {
     inner: Mutex<ConfigStore>,
     watch: Mutex<Option<watch::ConfigWatch>>,
     known_displays: Mutex<known_displays::Noted>,
+    connected_set: Mutex<Vec<(String, String)>>,
     retry_pending: AtomicBool,
 }
 
@@ -194,6 +196,7 @@ impl RuntimeState {
             workspace_data,
             watch: Mutex::new(None),
             known_displays: Mutex::new(known_displays::Noted::default()),
+            connected_set: Mutex::new(Vec::new()),
             retry_pending: AtomicBool::new(false),
             app_config,
             app_data,
@@ -264,6 +267,45 @@ impl RuntimeState {
         }
     }
 
+    /// Notes the set the connected displays make, returning it when it
+    /// differs from the last set noted.
+    pub(crate) fn note_display_set(&self, displays: &Value) -> Option<display_sets::Arrival> {
+        let mut live = known_displays::connected(displays);
+        live.sort();
+        let mut last = self.connected_set.lock().unwrap_or_else(|p| p.into_inner());
+        if live.is_empty() || *last == live {
+            return None;
+        }
+        let store = self.store();
+        if store.check_upgraded().is_err() {
+            return None;
+        }
+        match display_sets::connect(&store, &live) {
+            Ok(arrival) => {
+                *last = live;
+                Some(arrival)
+            }
+            Err(error) => {
+                eprintln!("Nimble could not save the set of displays: {error}");
+                None
+            }
+        }
+    }
+
+    /// Each Workspace's display with the connected set of displays.
+    pub(crate) fn workspace_displays(&self) -> Option<Value> {
+        let settings = self
+            .store()
+            .reread_namespace(settings::SETTINGS)
+            .ok()
+            .flatten();
+        display_sets::resolve(settings.as_ref(), display_sets::connected_set().as_deref())
+    }
+
+    pub(crate) fn display_sets(&self) -> Vec<display_sets::DisplaySet> {
+        display_sets::list(&self.store())
+    }
+
     pub(crate) fn known_displays(&self) -> Vec<known_displays::KnownDisplay> {
         known_displays::Noted::list(&self.store())
     }
@@ -286,7 +328,8 @@ impl RuntimeState {
             .known_displays
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        noted.forget(&store, id).map_err(|e| e.to_string())
+        let sets = display_sets::forget_display(&store, id).map_err(|e| e.to_string())?;
+        Ok(noted.forget(&store, id).map_err(|e| e.to_string())? || sets)
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, ConfigStore> {

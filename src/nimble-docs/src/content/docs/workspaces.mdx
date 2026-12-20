@@ -99,6 +99,16 @@ On macOS, Nimble leaves your windows alone while the screen is locked, the displ
 
 Nimble keeps the display's settings and recognises it by name, if the name is unique. Its Workspaces wait on the main display until it's back, and each one's page says so, with **Move to** to keep it where it is now.
 
-To see what Nimble kept, turn on **Show disconnected** on **Displays** and select the display marked **Not connected** on the map. **Remove** clears one kept setting, such as its layout, gaps or side windows, and **Keep it there** leaves a waiting Workspace on the current main display for good. **Forget…** clears all of the display's settings and its name, and moves its waiting Workspaces to the main display.
+To see what Nimble kept, turn on **Show disconnected** on **Displays** and select the display marked **Not connected** on the map. **Remove** clears one kept setting, such as its layout, gaps or side windows, and **Keep it there** leaves a waiting Workspace on the current main display for good. **Forget…** clears all of the display's settings and its name, moves its waiting Workspaces to the main display, and forgets every set of displays that includes it.
 
 Each Workspace's display is saved on this computer only.
+
+## Dock at a desk
+
+Nimble remembers each set of displays it sees, such as your laptop alone, the laptop at the office with a Studio Display, or the laptop with its lid closed at home. For each set it keeps which display each Workspace is on, the Workspace each display shows, and the Workspace that has focus. When you connect a set again, after a restart too, Nimble moves each Workspace to the display it had with that set and shows what each display last showed. It moves whole Workspaces only, never single windows.
+
+When you move a Workspace or change its **Preferred display**, Nimble saves it for the connected set too; other sets keep theirs. A Workspace that the connected set doesn't remember uses its **Preferred display**, or waits on the main display. Nimble never changes **Preferred display** when you dock or undock.
+
+**Displays** names the connected set on a line above the map. **Rename** gives it a name, such as Office, and each Workspace's page then says where it is, such as "On Studio Display with Office". **Forget** clears what Nimble remembers for the set. Under **When these displays connect**, choose a Bench to run each time the set connects while Nimble runs. Nimble doesn't run it at startup, so a restart never reopens apps.
+
+Nimble keeps the 20 most recently connected sets. A display that comes back with a new ID is recognised by its name, if only one connected display has that name.

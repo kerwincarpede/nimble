@@ -9,6 +9,7 @@ import type { ManagementStatus, NamedWorkspace, WorkspaceEdit, WorkspaceLayout, 
 import LayoutTrail, { type TrailStep } from "./LayoutTrail";
 import { layoutTitle, type resolveZones } from "./zones/settings";
 import { ForgetDialog } from "./AwayDisplay";
+import { displaySetName } from "./displaySets";
 import LayoutPicker from "./LayoutPicker";
 import { LAYOUT_CHOICES } from "./tiling";
 import type { NotConnected } from "./map/remembered";
@@ -200,6 +201,7 @@ export function WorkspaceCards({ row, index, status, benches, disabled, trail, z
           <DisplayPicker label="Preferred display" value={row.display} displays={status.displays} automatic="Main display" follows="Follows whichever is main"
             awayName={away?.name} disabled={disabled} onChange={(display) => edit({ kind: "display", name: row.name, display })} />
           {fallback && <WaitingNotice row={row} label={label} away={away} disabled={disabled} onMove={onMoveHere} onForget={onForget} />}
+          {display && status.displaySet && status.displays.length > 1 && <p className="ws-muted">On {display.name} with {displaySetName(status.displaySet)}</p>}
           <ColourPicker color={row.color} index={index} disabled={disabled} onChange={(color) => edit({ kind: "color", name: row.name, color })} />
           {keyDigit && <div className="ws-field"><span>Keys</span>
             <Dropdown label="Keys" value={keyDigit.value ?? ""} disabled={disabled} onChange={(digit) => keyDigit.onChange(digit || null)}

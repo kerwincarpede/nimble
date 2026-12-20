@@ -26,6 +26,17 @@ export interface KnownDisplay {
   name: string;
 }
 
+/** A remembered set of displays: what Nimble restores when it connects again. */
+export interface DisplaySet {
+  id: string;
+  displays: KnownDisplay[];
+  name?: string;
+  bench?: string;
+  workspaces?: Record<string, string>;
+  shown?: Record<string, string>;
+  focused?: string;
+}
+
 export interface NamedWorkspace {
   /** The stable ID other settings use to refer to this Workspace. It stays the same when the Workspace is renamed. */
   id?: string;
@@ -95,6 +106,8 @@ export interface ManagementStatus {
   displays: (WorkspaceDisplay & { builtIn?: boolean; availableArea?: WorkspaceDisplay["workArea"]; systemBottomInset?: number })[];
   workspaces?: WorkspaceState[];
   knownDisplays?: KnownDisplay[];
+  /** The remembered set the connected displays make. */
+  displaySet?: DisplaySet | null;
   actionResults?: Record<string, { enter: (ActionResult | null)[]; leave: (ActionResult | null)[] }>;
 }
 
@@ -137,6 +150,7 @@ export type Management =
   | "restore"
   | { switch: string }
   | { forgetDisplay: string }
+  | { displaySet: { id: string; name?: string; bench?: string; forget?: boolean } }
   | { rememberDisplays: KnownDisplay[] };
 
 export type LiveWorkspaceRequest =
