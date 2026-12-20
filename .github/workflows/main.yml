@@ -619,9 +619,16 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates
-          apt-get update --snapshot 20261210T000000Z
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --snapshot 20261210T000000Z \
-            gnome-shell dbus dbus-daemon python3-gi python3-dbusmock gir1.2-gtk-4.0 libglib2.0-bin libgl1-mesa-dri
+          set -- gnome-shell dbus dbus-daemon python3-gi python3-dbusmock gir1.2-gtk-4.0 libglib2.0-bin libgl1-mesa-dri
+          snapshot=20261210T000000Z
+          if timeout 120 apt-get update --snapshot "$snapshot" &&
+             timeout 300 apt-get install -y --no-install-recommends --download-only --snapshot "$snapshot" "$@"; then
+            set -- --snapshot "$snapshot" "$@"
+          else
+            echo "::warning::The Ubuntu snapshot did not finish. Trying the archive."
+            apt-get update
+          fi
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@"
           gnome-shell --version | grep -x 'GNOME Shell 50\.1'
 
       # GNOME Shell needs a system bus with logind or it crashes at startup;
