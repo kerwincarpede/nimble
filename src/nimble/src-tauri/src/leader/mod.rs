@@ -601,6 +601,9 @@ async fn run_item(
         }
     };
     runtime::executor::preflight(&action, Platform::current()).map_err(|e| e.to_string())?;
+    let cut_launch = opens_on
+        .as_ref()
+        .and_then(|_| toggle::opens_on_app(&action, Platform::current()));
     let (menu, foreground) = menu.claim(app, exit).await?;
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let _ = foreground;
@@ -714,6 +717,7 @@ async fn run_item(
         }
         None => None,
     };
+    let launch = cut_launch.and_then(crate::manager::expect_cut_launch);
     match runtime::run_stored(action).await {
         Ok(outcome) => {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -729,6 +733,9 @@ async fn run_item(
             Ok(json!(outcome))
         }
         Err(error) => {
+            if let Some(at) = launch {
+                crate::manager::cancel_cut_launch(at);
+            }
             show_error(app, &error);
             Err(error)
         }

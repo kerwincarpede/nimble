@@ -11,7 +11,6 @@ pub fn app_of(action: &Action, platform: Platform) -> Option<&AppId> {
     }
 }
 
-#[cfg(any(not(target_os = "macos"), test))]
 pub fn opens_on_app(action: &Action, platform: Platform) -> Option<&AppId> {
     match action.targets.for_platform(platform) {
         Target::App {
