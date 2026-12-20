@@ -17,24 +17,27 @@ import SpacingCard from "./SpacingCard";
 import { allDisplays, LAYOUT_CHOICES, type TilingSettings } from "./tiling";
 import { isPortrait } from "./zones/geometry";
 
-function CycleChoices({ tiling, disabled, save }: { tiling: TilingSettings; disabled: boolean; save: SetupProps["save"] }) {
+function CycleCard({ tiling, disabled, save }: { tiling: TilingSettings; disabled: boolean; save: SetupProps["save"] }) {
   const { platform } = useHost();
   const included = layoutsInCycle(tiling);
   const chord = chordsFor(tiling, { kind: "window", command: "cycle-layout" }, platform)[0] ?? (defaultCycleActive(tiling, platform) ? DEFAULT_CYCLE_LAYOUT : undefined);
   return (
-    <fieldset className="wp-cycle" disabled={disabled} aria-describedby={included.length === 1 ? "ws-cycle-last" : undefined}>
-      <legend>Include when you cycle layouts{chord && <> <kbd className="kc xs">{keyLabel(chord, platform)}</kbd></>}</legend>
-      {LAYOUT_CHOICES.map(({ value, title }) => {
-        const on = included.includes(value);
-        const last = on && included.length === 1;
-        return <label key={value} className="ws-toggle wp-cycle-item">
-          <Switch label={title} checked={on} disabled={disabled || last} describedBy={last ? "ws-cycle-last" : undefined}
-            onChange={(include) => void save((current) => setInCycle(current, value, include))} />
-          <span aria-hidden="true">{title}</span>
-        </label>;
-      })}
-      {included.length === 1 && <small id="ws-cycle-last" className="ws-muted">One layout always stays in.</small>}
-    </fieldset>
+    <Card id="ws-cycle" title="Cycle layouts" className="wp-cycle-card"
+      tools={chord && <kbd className="kc xs">{keyLabel(chord, platform)}</kbd>}>
+      <p className="ws-muted">Turn a layout off to skip it. You can still choose it anywhere else.</p>
+      <fieldset className="wp-cycle" disabled={disabled} aria-labelledby="ws-cycle-title" aria-describedby={included.length === 1 ? "ws-cycle-last" : undefined}>
+        {LAYOUT_CHOICES.map(({ value, title }) => {
+          const on = included.includes(value);
+          const last = on && included.length === 1;
+          return <label key={value} className="ws-toggle wp-cycle-item">
+            <Switch label={title} checked={on} disabled={disabled || last} describedBy={last ? "ws-cycle-last" : undefined}
+              onChange={(include) => void save((current) => setInCycle(current, value, include))} />
+            <span aria-hidden="true">{title}</span>
+          </label>;
+        })}
+        {included.length === 1 && <small id="ws-cycle-last" className="ws-muted">One layout always stays in.</small>}
+      </fieldset>
+    </Card>
   );
 }
 
@@ -69,7 +72,7 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
   return (
     <div className="wp-page">
       <PageHead title="Layout and spacing" scope="Default for everything" saveStatus={saveStatus} sub="Used by every display and Workspace that doesn’t set its own." />
-      <div className="wp-columns even">
+      <div className="wp-columns">
         <div className="wp-col">
           <Card id="ws-default-layout" title="Default layout">
             <LayoutPicker label="Default layout" value={layout} disabled={disabled} onZones={openZones}
@@ -81,11 +84,11 @@ export default function LayoutPage({ snapshot, disabled, save, saveStatus, away,
                 zones: openZones,
               }}
               onChange={(next) => void save((current) => ({ ...current, layout: next }))} />
-            <CycleChoices tiling={tiling} disabled={disabled} save={save} />
           </Card>
         </div>
         <div className="wp-col">
           <SpacingCard snapshot={snapshot} disabled={disabled} save={save} />
+          <CycleCard tiling={tiling} disabled={disabled} save={save} />
           {!animates && !drags && <Card id="ws-drag-animation" title="Dragging and animation">
             <p className="ws-muted">Dragging tiled windows, dropping into zones and animation don’t work on this desktop. Layout settings are kept for computers where they do.</p>
           </Card>}

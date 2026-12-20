@@ -899,6 +899,7 @@ impl Manager {
                 previous: layout,
                 layout,
                 zone_layout_name: None,
+                cycle: Vec::new(),
                 sent: Some(crate::tiling::SentWindow {
                     window,
                     app: tiler

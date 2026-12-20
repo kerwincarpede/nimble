@@ -19,7 +19,7 @@ function state(layout: BarLayout = "capsules"): BarState {
 }
 
 const change = (notice: Partial<LayoutNotice> = {}) => act(() => emit(BAR_LAYOUT_EVENT, {
-  previous: "tiles", layout: "accordion", zoneLayoutName: null, style: "drop", stayMs: 1200, ...notice,
+  previous: "tiles", layout: "accordion", zoneLayoutName: null, cycle: ["tiles", "accordion", "scrolling", "zones"], style: "drop", stayMs: 1200, ...notice,
 } satisfies LayoutNotice));
 const send = (next: Partial<BarState>) => act(() => emit(BAR_STATE_EVENT, { ...state(), ...next }));
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -131,12 +131,21 @@ describe("layout notice", () => {
     expect(bar.expansions()).toEqual([{ expanded: true }]);
   });
 
-  it.each(["capsules", "full", "notch-tab"] as const)("marks the new layout among all four on the %s bar", async (layout) => {
+  it.each(["capsules", "full", "notch-tab"] as const)("marks the new layout among the ones in the cycle on the %s bar", async (layout) => {
     await openBar(layout);
     await change({ previous: "accordion", layout: "scrolling", style: "all" });
     expect(notice()).toHaveAccessibleName("Layout: Scrolling");
-    expect(notice()).toHaveTextContent("TilesSplitMain and stackAccordionScrollingZones");
+    expect(notice()?.querySelector(".bar-notice-body")?.textContent).toBe("TilesAccordionScrollingZones");
     expect(notice()?.querySelector("[data-current]")).toHaveTextContent("Scrolling");
+  });
+
+  it("shows a layout left out of the cycle only while it is the one chosen", async () => {
+    await openBar();
+    await change({ layout: "float", style: "all", cycle: ["tiles", "zones"] });
+    expect(notice()?.querySelector(".bar-notice-body")?.textContent).toBe("TilesZonesFloat");
+    await change({ previous: "float", layout: "tiles", style: "all", cycle: ["tiles", "zones"] });
+    expect(notice()?.querySelector(".bar-notice-body")?.textContent).toBe("TilesZones");
+    expect(notice()?.querySelector("[data-current]")).toHaveTextContent("Tiles");
   });
 
   it("waits for an open panel to close and skips a change that was undone in it", async () => {

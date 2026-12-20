@@ -1721,6 +1721,52 @@ mod tests {
     }
 
     #[test]
+    fn an_accordion_after_split_or_main_and_stack_gives_every_window_the_full_height() {
+        use super::super::tree::Mode;
+        for before in [Mode::Split, Mode::MainAndStack] {
+            let mut stage = Stage::one(4);
+            stage.show_desk("Code");
+            for mode in [Mode::Tiles, before, Mode::Accordion] {
+                stage.config.cycle_layouts = vec![mode];
+                stage
+                    .tiler
+                    .cycle_workspace_mode(&stage.screens, &stage.config, "Code")
+                    .unwrap();
+                stage.settle();
+            }
+            for (id, frame) in stage.frames() {
+                assert_eq!((frame.y, frame.height), (10, 580), "{id} after {before:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn tiles_after_split_or_main_and_stack_is_one_even_row_in_the_same_order() {
+        use super::super::tree::Mode;
+        for before in [Mode::Split, Mode::MainAndStack] {
+            let mut stage = Stage::new(
+                vec![screen("A", "Wide", rect(0, 0, 2000, 600), true)],
+                4,
+                json!({}),
+            );
+            stage.show_desk("Code");
+            let change = |stage: &mut Stage, mode| {
+                stage
+                    .tiler
+                    .change_workspace_mode(&stage.screens, &stage.config, "Code", Some(mode))
+                    .unwrap();
+                stage.settle();
+            };
+            change(&mut stage, Mode::Tiles);
+            let row = stage.frames();
+            change(&mut stage, before);
+            assert_ne!(stage.frames(), row);
+            change(&mut stage, Mode::Tiles);
+            assert_eq!(stage.frames(), row, "after {before:?}");
+        }
+    }
+
+    #[test]
     fn choosing_a_layout_by_name_sets_it_and_stays_when_chosen_again() {
         use super::super::tree::Mode;
         let mut stage = Stage::one(3);

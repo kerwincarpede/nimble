@@ -120,6 +120,10 @@ impl Mode {
         Self::Zones,
         Self::Float,
     ];
+
+    pub(super) fn arranges_groups(self) -> bool {
+        matches!(self, Self::Split | Self::MainAndStack)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

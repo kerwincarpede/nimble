@@ -7,7 +7,7 @@ import SettingRow from "../themes-page/SettingRow";
 const NOTICE_STYLES: { value: LayoutNoticeStyle; label: string; text: string }[] = [
   { value: "drop", label: "Drop", text: "A small tab drops from the notch with the new layout’s name." },
   { value: "bar", label: "In the bar", text: "The new layout briefly takes the place of the Workspace numbers." },
-  { value: "all", label: "All layouts", text: "Tiles, Accordion, Scrolling and Zones drop from the notch with the new one marked." },
+  { value: "all", label: "All layouts", text: "The layouts you cycle through drop from the notch with the new one marked." },
 ];
 
 const GLYPHS = ["tiles", "accordion", "scrolling", "zones"] as const;

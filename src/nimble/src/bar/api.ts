@@ -234,6 +234,7 @@ export interface LayoutNotice {
   previous: WorkspaceLayout;
   layout: WorkspaceLayout;
   zoneLayoutName: string | null;
+  cycle: WorkspaceLayout[];
   style: LayoutNoticeStyle;
   stayMs: number;
   /** Set when the notice names where a window went instead of a layout. */

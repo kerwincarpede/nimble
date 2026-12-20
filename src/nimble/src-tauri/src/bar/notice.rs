@@ -51,6 +51,7 @@ pub(super) struct LayoutNotice {
     previous: Mode,
     layout: Mode,
     zone_layout_name: Option<String>,
+    cycle: Vec<Mode>,
     style: NoticeStyle,
     stay_ms: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -72,6 +73,7 @@ impl LayoutNotice {
             previous: change.previous,
             layout: change.layout,
             zone_layout_name: change.zone_layout_name,
+            cycle: change.cycle,
             style: settings.style,
             stay_ms: if sent {
                 settings.stay().max(SENT_STAY_MS)
@@ -116,6 +118,7 @@ mod tests {
             previous: Mode::Tiles,
             layout: Mode::Zones,
             zone_layout_name: Some("Thirds".into()),
+            cycle: vec![Mode::Tiles, Mode::Zones],
             sent: None,
         };
         let mut settings = LayoutNoticeSettings::default();
@@ -125,6 +128,7 @@ mod tests {
                 "previous": "tiles",
                 "layout": "zones",
                 "zoneLayoutName": "Thirds",
+                "cycle": ["tiles", "zones"],
                 "style": "drop",
                 "stayMs": 1200,
             })
@@ -141,6 +145,7 @@ mod tests {
             previous: Mode::Tiles,
             layout: Mode::Tiles,
             zone_layout_name: None,
+            cycle: Vec::new(),
             sent: Some(SentWindow {
                 window: 7,
                 app: "Slack".into(),
@@ -157,6 +162,7 @@ mod tests {
                 "previous": "tiles",
                 "layout": "tiles",
                 "zoneLayoutName": null,
+                "cycle": [],
                 "style": "drop",
                 "stayMs": 4000,
                 "sent": {"window": 7, "app": "Slack", "workspace": "Chat"},

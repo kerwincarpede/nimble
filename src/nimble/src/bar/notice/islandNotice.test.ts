@@ -15,6 +15,10 @@ describe("a layout notice on a bar of islands", () => {
     expect(card.opened).toBe("inset(0px 0px 0px round 18px)");
   });
 
+  it("makes room for a second row of layouts", () => {
+    expect(islandNotice("all", 248, space(), 2).height).toBe(112);
+  });
+
   it("opens away from a bottom bar", () => {
     expect(islandNotice("drop", 120, space({ edge: "bottom" })).closed).toMatch(/^inset\(36px .* 0px round/);
   });
