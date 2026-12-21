@@ -342,6 +342,8 @@ export function BarFace({
         corner={themeNotice?.corner ?? preset.sleeveR}
         flare={themeNotice?.flare ?? preset.flare}
         fullBar={display.layout === "full"}
+        capsules={theme?.bar.body === "capsules"}
+        ears={theme?.bar.ears}
       />}
     </> : null;
     return (

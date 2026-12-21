@@ -51,6 +51,8 @@ interface ThemeDefinition {
     body: "capsules" | "surface" | "islands";
     notch: "sleeve" | "split" | "gate";
     notice?: { corner: number; flare: number };
+    /** At the camera the bar is two pieces, each as wide as its content. */
+    ears?: boolean;
     chartHead: boolean;
     usage: "banner" | "hero";
     segments?: boolean;
@@ -163,7 +165,7 @@ const DEFINITIONS = {
     },
     panel: { radius: 18, blur: 36 },
     sample: { body: "pill", markerRadius: 11 },
-    bar: { body: "surface", notch: "split", chartHead: true, usage: "banner" },
+    bar: { body: "surface", notch: "split", ears: true, chartHead: true, usage: "banner" },
     wallpapers: [
       { id: "capsule-velvet-eclipse", name: "Velvet Eclipse", appearance: "dark", description: "An off-centre eclipse with a periwinkle rim on obsidian violet, crossed by orbital hairlines." },
       { id: "capsule-porcelain-halo", name: "Porcelain Halo", appearance: "light", description: "A frosted ivory disc in a periwinkle halo on cool pearl, with the same orbits." },

@@ -4,7 +4,7 @@ import { layoutTitle } from "../../live-workspaces/zones/settings";
 import { barBringWindow, type LayoutNotice } from "../api";
 import { notchPath } from "../notchPath";
 import { islandNotice, type IslandNoticeSpace, type IslandSpan } from "./islandNotice";
-import { markerAt, miniClip, noticeGrid, noticeLayouts, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
+import { choiceWidth, markerAt, miniClip, noticeLayouts, noticeMiddle, noticeShape, noticeTiming, type NoticeSpace } from "./layoutNotice";
 import "./notice.css";
 
 interface Props {
@@ -16,10 +16,14 @@ interface Props {
   corner: number;
   flare: number;
   fullBar: boolean;
+  capsules?: boolean;
+  ears?: boolean;
 }
 
 const HANG_OVERLAP = 1;
 const SLEEVE_EDGE = 4;
+const ROOMY_CHOICE = 92;
+const CLEAR_OF_READINGS = 16;
 
 function noticeLabel({ layout, zoneLayoutName, sent, step }: LayoutNotice) {
   if (sent) return `${sent.app} went to ${sent.workspace}`;
@@ -55,14 +59,22 @@ function pose(card: HTMLElement, layout: WorkspaceLayout) {
   }
 }
 
-function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBar, notice }: Props): NoticeSpace & { middle: number | null } {
+function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBar, capsules, notice }: Props): NoticeSpace & { middle: number | null } {
   const bar = card.parentElement;
   const box = bar?.getBoundingClientRect();
   const centre = bar?.querySelector(":scope > .bar-centre");
   const space = { cameraWidth: camera.width, cameraHeight: camera.height, black: blackCentre, corner, flare };
   const themed = bar?.classList.contains("bar-preset") ? bar : null;
-  if (box && themed && !camera.width) return underThemedBar(themed, box, space);
+  if (box && themed && !camera.width) return underThemedBar(themed, box, space, notice.style === "bar");
   if (box && themed && notice.style === "bar") return besideCamera(themed, box, space);
+  if (box && themed) {
+    const surface = themed.querySelector(".bar-preset-surface")?.getBoundingClientRect();
+    const holder = capsules ? themed.querySelector(".bar-theme-sleeve")?.getBoundingClientRect() : surface;
+    if (holder) {
+      const bottom = Math.max(camera.height, holder.bottom - box.top);
+      return { ...space, black: true, centre: { width: holder.width, bottom, numbers: 0 }, middle: null };
+    }
+  }
   const around = centre?.getBoundingClientRect();
   if (!box || (!centre && !fullBar)) return { ...space, centre: null, middle: null };
   const middle = around ? around.left + around.width / 2 : box.left + box.width / 2;
@@ -77,14 +89,20 @@ function measure(card: HTMLElement, { camera, blackCentre, corner, flare, fullBa
   };
 }
 
-function underThemedBar(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "centre">): NoticeSpace & { middle: number | null } {
+function opensUp(bar: Element | null, inBar: boolean) {
+  return !inBar && bar?.classList.contains("bar-preset") === true && bar.getAttribute("data-side") === "bottom";
+}
+
+function underThemedBar(bar: Element, box: DOMRect, space: Omit<NoticeSpace, "centre">, inBar: boolean): NoticeSpace & { middle: number | null } {
   const surface = bar.querySelector(".bar-preset-surface, .bar-preset-island")?.getBoundingClientRect();
   const numbers = bar.querySelector(".bar-preset-workspaces")?.getBoundingClientRect();
+  const splitAtCamera = bar.querySelector(".bar-preset-workspaces[data-half]") !== null;
+  const reach = opensUp(bar, inBar) ? box.bottom - (surface?.top ?? box.top) : (surface?.bottom ?? box.bottom) - box.top;
   return {
     ...space,
     black: true,
-    centre: { width: box.width, bottom: (surface?.bottom ?? box.bottom) - box.top, numbers: numbers?.width ?? 0 },
-    middle: numbers ? numbers.left + numbers.width / 2 - box.left : null,
+    centre: { width: box.width, bottom: reach, numbers: numbers?.width ?? 0 },
+    middle: splitAtCamera && !inBar ? null : numbers ? numbers.left + numbers.width / 2 - box.left : null,
   };
 }
 
@@ -114,24 +132,67 @@ function islandSpace(bar: HTMLElement, camera: Props["camera"]): IslandNoticeSpa
   if (!workspaces || !island) return null;
   const { top, bottom } = islands[0].getBoundingClientRect();
   const edge = bar.dataset.side === "bottom" ? "bottom" : "top";
-  const offset = Number.parseFloat(getComputedStyle(bar).getPropertyValue("--bar-camera-offset")) || 0;
+  const style = getComputedStyle(bar);
+  const length = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
   return {
     bar: { width: box.width, height: box.height },
     edge,
     inset: edge === "top" ? { near: top - box.top, far: bottom - box.top } : { near: box.bottom - bottom, far: box.bottom - top },
-    margin: Math.max(0, Math.min(island.left, box.width - island.right)),
+    margin: length("--preset-margin"),
     workspaces,
     island,
-    camera: camera.width ? { middle: box.width / 2 + offset, width: camera.width } : null,
+    camera: camera.width ? { middle: box.width / 2 + length("--bar-camera-offset"), width: camera.width } : null,
   };
 }
 
-function drawIsland(card: HTMLElement, need: number, { notice, camera }: Props): boolean {
+function readingsWithin(bar: HTMLElement, left: number, right: number) {
+  return [...bar.querySelectorAll(".bar-cap:not(.bar-preset-workspaces, :empty)")].some((reading) => {
+    const box = reading.getBoundingClientRect();
+    return box.width > 0 && box.right > left && box.left < right;
+  });
+}
+
+function floatingSpace(bar: HTMLElement, need: number, { notice, camera, capsules, ears }: Props): IslandNoticeSpace | null {
+  const surface = bar.querySelector(".bar-preset-surface")?.getBoundingClientRect();
+  const rows = [...bar.querySelectorAll(".bar-preset-workspaces")];
+  if (notice.style === "bar" || !surface) return null;
+  const style = getComputedStyle(bar);
+  const length = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
+  const box = bar.getBoundingClientRect();
+  const pieces = ears && camera.width ? around([...bar.querySelectorAll(".bar-preset-zone")], box.left) : null;
+  const body = pieces ?? { left: surface.left - box.left, right: surface.right - box.left };
+  const workspaces = around(rows, box.left) ?? body;
+  const holder = capsules ? workspaces : body;
+  const middle = camera.width || bar.dataset.length === "fit"
+    ? box.width / 2 + length("--bar-camera-offset")
+    : (workspaces.left + workspaces.right) / 2;
+  const curve = length("--preset-radius");
+  const reach = need / 2 + CLEAR_OF_READINGS;
+  const fits = capsules && camera.width
+    ? !readingsWithin(bar, box.left + middle - reach, box.left + middle + reach)
+    : bar.dataset.length === "full" || (middle - need / 2 >= holder.left + curve && middle + need / 2 <= holder.right - curve);
+  if (fits) return null;
+  const edge = bar.dataset.side === "bottom" ? "bottom" : "top";
+  return {
+    bar: { width: box.width, height: box.height },
+    edge,
+    inset: edge === "top"
+      ? { near: surface.top - box.top, far: Math.max(camera.height, surface.bottom - box.top) }
+      : { near: box.bottom - surface.bottom, far: box.bottom - surface.top },
+    margin: length("--preset-margin"),
+    workspaces: { left: middle, right: middle },
+    island: holder,
+    camera: null,
+  };
+}
+
+function drawIsland(card: HTMLElement, need: number, props: Props): boolean {
+  const { notice, camera } = props;
   const bar = card.parentElement;
-  if (bar?.dataset.length !== "islands") return false;
-  const space = islandSpace(bar, camera);
+  if (!bar?.classList.contains("bar-preset")) return false;
+  const space = bar.dataset.length === "islands" ? islandSpace(bar, camera) : floatingSpace(bar, need, props);
   if (!space) return false;
-  const shape = islandNotice(notice.style, need, space, noticeGrid(noticeLayouts(notice).length).rows);
+  const shape = islandNotice(notice.style, need, space);
   card.dataset.join = "island";
   card.dataset.edge = space.edge;
   card.style.setProperty("--notice-closed", shape.closed);
@@ -146,8 +207,10 @@ function drawIsland(card: HTMLElement, need: number, { notice, camera }: Props):
 
 function drawJoined(card: HTMLElement, need: number, props: Props) {
   const { middle, ...space } = measure(card, props);
-  const shape = noticeShape(props.notice.style, need, space, noticeGrid(noticeLayouts(props.notice).length).rows);
+  const shape = noticeShape(props.notice.style, need, space);
   card.dataset.join = shape.join;
+  if (opensUp(card.parentElement, props.notice.style === "bar")) card.dataset.edge = "bottom";
+  else delete card.dataset.edge;
   const rise = shape.join === "hang" ? HANG_OVERLAP : 0;
   const canvas = shape.width + 2 * shape.flare;
   const from = { ...shape.from, width: Math.min(shape.from.width, shape.width) };
@@ -174,6 +237,11 @@ export function LayoutNoticeCard(props: Props) {
   useLayoutEffect(() => {
     const element = card.current;
     if (!element) return;
+    if (style === "all") {
+      const width = choiceWidth(noticeLayouts(notice).length, element.parentElement?.clientWidth ?? 0);
+      element.style.setProperty("--notice-choice", `${width}px`);
+      element.toggleAttribute("data-tight", width < ROOMY_CHOICE);
+    }
     const need = element.querySelector<HTMLElement>(".bar-notice-body")?.offsetWidth ?? 0;
     if (!drawIsland(element, need, props)) drawJoined(element, need, props);
     if (!posed.current) {
@@ -214,15 +282,14 @@ export function LayoutNoticeCard(props: Props) {
     </span>
   );
   const choices = noticeLayouts(notice);
-  const { columns } = noticeGrid(choices.length);
   return (
     <div ref={card} className="bar-notice" role="img" aria-label={noticeLabel(notice)} data-style={style}
       data-camera={camera.width > 0 || undefined}
       style={{ "--notice-open": `${timing.open}ms`, "--notice-close": `${timing.close}ms` } as CSSProperties}>
       <div className="bar-notice-skin" />
-      <div className="bar-notice-body" aria-hidden="true" style={{ "--notice-columns": columns } as CSSProperties}>
+      <div className="bar-notice-body" aria-hidden="true">
         {style === "all" ? <>
-          <span className="bar-notice-marker" style={{ transform: markerAt(choices.indexOf(layout), columns) }} />
+          <span className="bar-notice-marker" style={{ transform: markerAt(choices.indexOf(layout)) }} />
           {choices.map((choice) => (
             <span key={choice} className="bar-notice-choice" data-current={choice === layout || undefined}>
               <Mini layout={choice} />{layoutTitle(choice)}

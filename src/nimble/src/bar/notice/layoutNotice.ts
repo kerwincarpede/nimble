@@ -13,24 +13,26 @@ const CORNER = { drop: 13, all: 18 } as const;
 const DROP_HEIGHT = 36;
 const CHOICE_HEIGHT = 50;
 const CHOICES_PADDING = 12;
-const ONE_ROW = 4;
+const CHOICE_WIDTH = 100;
+const ROUND_CORNER = 10;
+const CHOICES_SIDES = 40;
 const ROW_HEIGHT = 32;
 
 export function noticeLayouts({ layout, cycle }: Pick<LayoutNotice, "layout" | "cycle">): WorkspaceLayout[] {
   return LAYOUT_ORDER.filter((choice) => choice === layout || cycle.includes(choice));
 }
 
-export function noticeGrid(layouts: number): { columns: number; rows: number } {
-  return layouts <= ONE_ROW ? { columns: layouts, rows: 1 } : { columns: Math.ceil(layouts / 2), rows: 2 };
+export function choiceWidth(layouts: number, room: number): number {
+  return room ? Math.min(CHOICE_WIDTH, Math.floor((room - CHOICES_SIDES) / layouts)) : CHOICE_WIDTH;
 }
 
-export function noticeBodyHeight(style: Exclude<LayoutNoticeStyle, "bar">, rows: number): number {
-  return style === "drop" ? DROP_HEIGHT : CHOICE_HEIGHT * rows + CHOICES_PADDING;
+export function noticeBodyHeight(style: Exclude<LayoutNoticeStyle, "bar">): number {
+  return style === "drop" ? DROP_HEIGHT : CHOICE_HEIGHT + CHOICES_PADDING;
 }
 
 /** Where the marker sits over the layout at `index` in the notice that shows every layout. */
-export function markerAt(index: number, columns: number): string {
-  return `translate(${(index % columns) * 100}%, ${Math.floor(index / columns) * 100}%)`;
+export function markerAt(index: number): string {
+  return `translateX(${index * 100}%)`;
 }
 
 export function noticeTiming(speed: number): { open: number; close: number } {
@@ -83,7 +85,7 @@ export interface NoticeShape extends NotchOutline {
   from: NotchOutline;
 }
 
-export function noticeShape(style: LayoutNoticeStyle, need: number, space: NoticeSpace, rows = 1): NoticeShape {
+export function noticeShape(style: LayoutNoticeStyle, need: number, space: NoticeSpace): NoticeShape {
   const { cameraWidth, cameraHeight, centre, black, corner, flare } = space;
   const clear = cameraWidth ? cameraWidth + CAMERA_CLEARANCE : 0;
   const fromFlare = centre && black ? flare : 0;
@@ -96,8 +98,8 @@ export function noticeShape(style: LayoutNoticeStyle, need: number, space: Notic
       from: { width: cameraWidth, height, corner, flare: fromFlare },
     };
   }
-  const body = noticeBodyHeight(style, rows);
-  const round = corner === 0 ? 0 : CORNER[style];
+  const body = noticeBodyHeight(style);
+  const round = corner < ROUND_CORNER ? corner : CORNER[style];
   if (centre && black && need + 2 * (HANG_FLARE + corner) <= centre.width) {
     return {
       join: "hang", top: edge, width: need, height: body, corner: round, flare: flare ? HANG_FLARE : 0, bodyTop: 0,

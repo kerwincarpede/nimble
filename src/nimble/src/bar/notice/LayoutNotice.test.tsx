@@ -136,7 +136,7 @@ describe("layout notice", () => {
   });
 
   it("moves the flares with the body as one outline", async () => {
-    await openBar();
+    await openBar("notch-tab");
     await change({ style: "all" });
     const outlines = ["--notice-closed", "--notice-opened"].map((name) => notice()?.style.getPropertyValue(name) ?? "");
     for (const outline of outlines) expect(outline).toMatch(/^path\("M.* Z"\)$/);

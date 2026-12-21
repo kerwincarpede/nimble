@@ -612,6 +612,11 @@
     drop-shadow(0 0 .75px color-mix(in oklab, var(--notice-accent) 70%, transparent))
     drop-shadow(0 10px 18px rgb(0 0 0 / 35%));
 }
+.bar-preset[data-skin="capsule"] .bar-notice[data-edge="bottom"] {
+  filter:
+    drop-shadow(0 0 .75px color-mix(in oklab, var(--notice-accent) 70%, transparent))
+    drop-shadow(0 -6px 12px rgb(0 0 0 / 24%));
+}
 /* Without a camera a notice drops from the middle of the pill; in the bar
    it is a pill in the Workspace well, in place of the numbers. */
 .bar-preset[data-skin="capsule"]:not([data-notch]) .bar-notice:not([data-style="bar"]) { left: 50%; }
@@ -635,7 +640,7 @@
    black stands in for the core while it shows. */
 .workspace-bar.bar-preset[data-skin="capsule"][data-notch]:has(.bar-notice[data-style="bar"][data-open]) :is(.bar-preset-workspaces, .bar-preset-end > .bar-cap:nth-child(2)) { opacity: 0; }
 .workspace-bar.bar-preset[data-skin="capsule"][data-notch]:has(.bar-notice[data-style="bar"][data-open]) .bar-preset-surface::after { opacity: 0; }
-.bar-preset[data-skin="capsule"] .bar-notice-marker { border-radius: 999px; box-shadow: 0 0 10px color-mix(in oklab, var(--notice-accent) 50%, transparent); }
+.bar-preset[data-skin="capsule"] .bar-notice-marker { border-radius: 12px; box-shadow: 0 0 10px color-mix(in oklab, var(--notice-accent) 50%, transparent); }
 .bar-preset[data-skin="capsule"] :is(.bar-notice-card, .bar-notice-row) { border-radius: 999px; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -40,7 +40,7 @@ function within(middle: number, width: number, { bar, margin }: IslandNoticeSpac
   return Math.max(least, Math.min(middle, bar.width - margin - half));
 }
 
-export function islandNotice(style: LayoutNoticeStyle, need: number, space: IslandNoticeSpace, rows = 1): IslandNoticeShape {
+export function islandNotice(style: LayoutNoticeStyle, need: number, space: IslandNoticeSpace): IslandNoticeShape {
   const { workspaces, island, inset, camera, edge } = space;
   const thickness = inset.far - inset.near;
   if (style === "bar") {
@@ -58,7 +58,7 @@ export function islandNotice(style: LayoutNoticeStyle, need: number, space: Isla
       closed: clip(0, width / 2, 0, radius), opened: clip(0, 0, 0, radius),
     };
   }
-  const height = noticeBodyHeight(style, rows);
+  const height = noticeBodyHeight(style);
   const radius = Math.min(CARD_RADIUS, height / 2);
   const middle = within(camera?.middle ?? (workspaces.left + workspaces.right) / 2, need, space);
   const squeezed = need * 0.1;

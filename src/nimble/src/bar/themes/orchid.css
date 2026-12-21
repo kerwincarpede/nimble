@@ -828,7 +828,7 @@
 .bar-preset[data-skin="orchid"]:not([data-notch]) .bar-notice[data-join="island"][data-style="bar"] { filter: none; }
 .workspace-bar.bar-preset[data-skin="orchid"][data-side][data-marker]:has(> .bar-notice[data-style="bar"][data-open]) .bar-slot[aria-current] { filter: none; }
 .bar-preset[data-skin="orchid"]:not([data-notch]) .bar-notice[data-join="island"][data-style="bar"] .bar-notice-skin { box-shadow: none; background: color-mix(in oklab, var(--notice-accent) 22%, var(--notice-bg)); }
-.bar-preset[data-skin="orchid"] .bar-notice-marker { border-radius: 14px; background: var(--notice-accent); }
+.bar-preset[data-skin="orchid"] .bar-notice-marker { border-radius: 12px; background: var(--notice-accent); }
 .bar-preset[data-skin="orchid"] .bar-notice-choice[data-current] { font-weight: 600; }
 .bar-preset[data-skin="orchid"] .bar-notice-choice[data-current] .bar-notice-mini i[data-window="0"]:not([data-edge]) { background: var(--notice-on-accent); }
 .bar-preset[data-skin="orchid"] .bar-notice-choice[data-current] .bar-notice-mini i[data-window="1"]:not([data-edge]) { background: color-mix(in oklab, var(--notice-on-accent) 70%, var(--notice-accent)); }
