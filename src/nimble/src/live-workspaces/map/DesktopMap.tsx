@@ -7,7 +7,7 @@ import { BarMiniature } from "../bar-page/BarMiniature";
 import type { ManagementStatus, NamedWorkspace } from "../api";
 import { compositorSilent, gnomeExtensionOff } from "../managementState";
 import type { Page } from "../page";
-import { displayState, matchDisplay, plateStyle } from "../presentation";
+import { displayState, firstConnected, plateStyle } from "../presentation";
 import { scrollingFor, WINDOWS_IN_MAIN } from "../scrolling";
 import { allDisplays, effectiveGaps, type TilingSettings } from "../tiling";
 import { layoutTitle, resolveZones } from "../zones/settings";
@@ -297,7 +297,7 @@ export default function DesktopMap({
       })}
       {away.map((display, offset) => {
         const index = displays.length + offset;
-        const waiting = shown.filter(({ row }) => display.workspaces.includes(row.name) && !matchDisplay(row.display, status.displays));
+        const waiting = shown.filter(({ row }) => display.workspaces.includes(row.name) && !firstConnected(row.displays, status.displays));
         return (
           <div key={display.id} className={`dk-disp away${mark(display.id)}`} style={frame(index)}>
             <div className="dk-draw" style={{ width: widths[index] }}>

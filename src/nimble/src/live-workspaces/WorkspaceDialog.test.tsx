@@ -10,7 +10,7 @@ import { bindDigit, chordsFor, freeDigits } from "./keyBindings";
 
 const snapshot: WorkspaceSnapshot = {
   folder: "/n", revision: "r1", problem: null, notice: null, upgraded: false, upgradeError: null, benches: [], overlay: "",
-  workspaces: [{ name: "Code", color: null, display: "", enter: [], leave: [], keys: [], benches: [], commands: [] }],
+  workspaces: [{ name: "Code", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] }],
   tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send Code" } } }, leaderKeys: [],
   status: { ownership: "manager", displays: [
     { id: "B", name: "Built-in", primary: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } },
@@ -38,7 +38,7 @@ describe("New Workspace", () => {
     expect(screen.getByRole("button", { name: "2" })).toHaveAttribute("aria-pressed", "true");
     await user.type(name, "Mail");
     await user.keyboard("{Enter}");
-    expect(onSave).toHaveBeenCalledWith({ kind: "create", name: "Mail", color: null, display: "", position: 1 });
+    expect(onSave).toHaveBeenCalledWith({ kind: "create", name: "Mail", color: null, displays: [], position: 1 });
     expect(onKeys).toHaveBeenCalledWith("Mail", "2");
   });
 
@@ -66,7 +66,7 @@ describe("New Workspace", () => {
     await user.click(screen.getByRole("checkbox", { name: "No keys for now" }));
     expect(onSave).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Create" }));
-    expect(onSave).toHaveBeenCalledWith({ kind: "create", name: "Design", color: null, display: "DELL", position: 1 });
+    expect(onSave).toHaveBeenCalledWith({ kind: "create", name: "Design", color: null, displays: ["DELL"], position: 1 });
     expect(onKeys).not.toHaveBeenCalled();
   });
 

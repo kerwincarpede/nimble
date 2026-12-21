@@ -743,7 +743,7 @@ mod tests {
         Named {
             id: String::new(),
             name: name.into(),
-            display: String::new(),
+            displays: Default::default(),
             color: None,
             layout: None,
             zone_layout: None,

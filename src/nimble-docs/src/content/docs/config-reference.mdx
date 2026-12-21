@@ -29,9 +29,9 @@ Under `[settings]`:
 | `manageNimble` | `true` or `false`. **Manage Nimble's window** | `false` |
 | `updateChannel` | `"stable"` or `"edge"` | `"stable"` |
 | `keyboard` | The keyboard drawn in the Leader Cuts keyboard map: `"laptop"`, `"sixty"`, `"sixty-five"`, `"seventy-five"`, `"tenkeyless"`, `"ninety-six"` or `"full"`, and on a Mac also `"macbook"`, `"magic"` or `"magic-numpad"` | `"magic-numpad"` on a Mac, `"full"` elsewhere |
-| `workspaceDisplays` | The display each Workspace belongs to, by Workspace ID or name: `{ writing = "Studio Display" }`. A display is its ID, its name or `"built-in"`. | None |
+| `workspaceDisplays` | The displays each Workspace prefers, by Workspace ID or name: `{ writing = "Studio Display" }`, or a list such as `{ writing = ["Samsung", "Studio Display"] }` to use the first one that's connected. A display is its ID, its name, `"built-in"` or `"main"`, which follows whichever display is the main one. | None |
 | `knownDisplays` | Display names by ID, which Nimble keeps so it can name a display while it's unplugged. See [Known displays](/nimble/config-files/#known-displays). | Written by Nimble |
-| `displaySets` | Each remembered set of displays, most recently connected first, up to 20: its `id`, its `displays` (ID and name), an optional `name`, the `bench` to run when it connects and `workspaces` (each Workspace's display with this set, by Workspace ID). What each display showed and the Workspace that had focus are not configuration: Nimble keeps them in `display-sets.json` in its [data folder](/nimble/troubleshooting/#where-nimble-keeps-things), beside the saved tiling layout. See [Dock at a desk](/nimble/workspaces/#dock-at-a-desk). | Written by Nimble |
+| `identicalDisplays` | The names that more than one of your displays share, so Nimble keeps them apart. See [Known displays](/nimble/config-files/#known-displays). | Written by Nimble |
 
 ### The leader menu
 
@@ -587,7 +587,7 @@ writing = "Studio Display"
 
 Nimble adds an `id` to each Workspace that lacks one, from its name in lowercase with hyphens for spaces, and keeps your comments. At the same time it changes Workspace keys, Bench targets and layouts, and preferred displays to use the ID, so they survive a rename. It leaves the Workspace names in your own shell commands alone. An older Nimble ignores the IDs until it updates.
 
-Set the display a Workspace belongs to in `[settings.workspaceDisplays]`. Nimble ignores a `display` key here.
+Set the displays a Workspace prefers in `[settings.workspaceDisplays]`. Nimble ignores a `display` key here.
 
 Each action in `enter` or `leave` has one of these:
 

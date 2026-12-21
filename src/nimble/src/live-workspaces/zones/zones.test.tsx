@@ -16,7 +16,7 @@ import type { ZoneOverlayState } from "./api";
 
 const home = { id: "built-in", name: "Built-in", primary: true, workArea: { x: 0, y: 0, width: 1600, height: 1000 }, availableArea: { x: 0, y: 32, width: 1600, height: 968 } };
 const external = { id: "external", name: "Studio", primary: false, workArea: { x: -1600, y: 0, width: 1600, height: 900 } };
-const docs: NamedWorkspace = { name: "Docs", display: external.id, color: null, enter: [], leave: [], keys: [], benches: [], commands: [] };
+const docs: NamedWorkspace = { name: "Docs", displays: [external.id], color: null, enter: [], leave: [], keys: [], benches: [], commands: [] };
 const saved = { id: "desk", name: "Desk", zones: HALVES.zones };
 const base: WorkspaceSnapshot = {
   folder: "/nimble", revision: "r1", problem: null, notice: null, upgraded: false, upgradeError: null,
@@ -333,6 +333,14 @@ describe("zone editor", () => {
     ], { [scopeKey({ workspace: null, display: home.id })]: "all" }, snapshot, snapshot.status.displays);
     expect(direct.update.layouts[0].id).not.toBe(saved.id);
     expect(direct.update.layouts[1].id).toBe(saved.id);
+  });
+
+  it("changes the rule a display saved under its other ID", () => {
+    const level = { workspace: null, display: home.id };
+    const tiling = { displays: [{ id: "earlier", inner: 20, zoneLayout: "halves" }] };
+    const { update, undo } = prepareCommit([{ level, zoneLayout: "thirds" }], {}, { ...base, tiling }, [{ ...home, otherIds: ["earlier"] }]);
+    expect([update, undo].map(({ levels }) => levels.map(({ display, settings }) => [display, settings.zoneLayout])))
+      .toEqual([[["earlier", "thirds"]], [["earlier", "halves"]]]);
   });
 
   it("clears a Workspace-on-display layout override independently while the Workspace uses Zones", async () => {

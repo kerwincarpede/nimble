@@ -24,15 +24,7 @@ export type WorkspaceLayout = "tiles" | "split" | "main-and-stack" | "accordion"
 export interface KnownDisplay {
   id: string;
   name: string;
-}
-
-/** A remembered set of displays: what Nimble restores when it connects again. */
-export interface DisplaySet {
-  id: string;
-  displays: KnownDisplay[];
-  name?: string;
-  bench?: string;
-  workspaces?: Record<string, string>;
+  otherIds?: string[];
 }
 
 export interface NamedWorkspace {
@@ -43,8 +35,8 @@ export interface NamedWorkspace {
   layout?: WorkspaceLayout | null;
   zoneLayout?: string | null;
   displayLayouts?: Record<string, ZoneSettings>;
-  /** The display on this computer, by stable ID or name; empty for the main display. */
-  display: string;
+  /** The displays to use on this computer, by stable ID or name, in order; empty for the main display. */
+  displays: string[];
   enter: WorkspaceAction[];
   leave: WorkspaceAction[];
   keys: { chord: string; scope: "direct" | "service"; command: string }[];
@@ -105,8 +97,6 @@ export interface ManagementStatus {
   displays: (WorkspaceDisplay & { builtIn?: boolean; availableArea?: WorkspaceDisplay["workArea"]; systemBottomInset?: number })[];
   workspaces?: WorkspaceState[];
   knownDisplays?: KnownDisplay[];
-  /** The remembered set the connected displays make. */
-  displaySet?: DisplaySet | null;
   actionResults?: Record<string, { enter: (ActionResult | null)[]; leave: (ActionResult | null)[] }>;
 }
 
@@ -126,13 +116,13 @@ export interface WorkspaceSnapshot {
 }
 
 export type WorkspaceEdit =
-  | { kind: "create"; name: string; color: string | null; display: string; position: number }
+  | { kind: "create"; name: string; color: string | null; displays: string[]; position: number }
   | { kind: "rename"; name: string; target: string }
   | { kind: "remove"; name: string; target: string | null }
   | { kind: "reorder"; name: string; position: number }
   | { kind: "color"; name: string; color: string | null }
   | { kind: "layout"; name: string; layout: WorkspaceLayout | null }
-  | { kind: "display"; name: string; display: string }
+  | { kind: "displays"; name: string; displays: string[] }
   | { kind: "addAction"; name: string; trigger: ActionTrigger; action: WorkspaceAction }
   | { kind: "reorderAction"; name: string; trigger: ActionTrigger; from: number; to: number }
   | { kind: "removeAction"; name: string; trigger: ActionTrigger; index: number }
@@ -149,7 +139,6 @@ export type Management =
   | "restore"
   | { switch: string }
   | { forgetDisplay: string }
-  | { displaySet: { id: string; name?: string; bench?: string; forget?: boolean } }
   | { rememberDisplays: KnownDisplay[] };
 
 export type LiveWorkspaceRequest =

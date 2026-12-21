@@ -19,7 +19,7 @@ import { WorkspaceInspector, WorkspaceMap, WorkspaceTree } from "./WorkspaceLaye
 function backend(saveError?: string, capabilities?: ManagementStatus["capabilities"], recordFails = false, changes: Partial<WorkspaceSnapshot> = {}) {
   const snapshot: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
-    workspaces: [{ name: "Mail", color: null, display: "", keys: [], benches: [], commands: [], enter: [], leave: [] }], overlay: "",
+    workspaces: [{ name: "Mail", color: null, displays: [], keys: [], benches: [], commands: [], enter: [], leave: [] }], overlay: "",
     tiling: { shortcuts: { direct: { "Alt+4": "workspace-switch Mail", "Alt+Shift+4": "workspace-send-and-follow Mail", "Super+8": "workspace-back" } } },
     leaderKeys: [{ name: "Launcher", key: "Alt+L" }], status: { ownership: "manager", displays: [], capabilities }, ...changes,
   };

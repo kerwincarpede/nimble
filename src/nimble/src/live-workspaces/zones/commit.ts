@@ -118,8 +118,9 @@ export function prepareCommit(draft: ZoneDraft, choices: Record<string, Sharing>
     const rules = base.tiling?.displays ?? [];
     const match = rule ? rules[ruleFor(rules, rule, displays)] : undefined;
     const displayRuleName = match?.id === undefined ? match?.name : undefined;
-    update.levels.push({ ...level, displayRuleName, settings: { layout: settings.layout, zoneLayout } });
-    undo.levels.push({ ...level, displayRuleName, settings: { layout: original.layout, zoneLayout: original.zoneLayout } });
+    const display = match?.id ?? level.display;
+    update.levels.push({ ...level, display, displayRuleName, settings: { layout: settings.layout, zoneLayout } });
+    undo.levels.push({ ...level, display, displayRuleName, settings: { layout: original.layout, zoneLayout: original.zoneLayout } });
   }
   return { update, undo };
 }

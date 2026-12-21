@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::preferred::PreferredDisplays;
 use crate::tiling::tree::Mode;
 use crate::tiling::zones::ZoneSettings;
 
@@ -115,8 +116,8 @@ pub(crate) struct Named {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) id: String,
     pub(crate) name: String,
-    #[serde(default)]
-    pub(crate) display: String,
+    #[serde(default, rename = "display")]
+    pub(crate) displays: PreferredDisplays,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -317,7 +318,7 @@ impl Config {
                 .map(|i| Named {
                     id: i.to_string(),
                     name: i.to_string(),
-                    display: if i < 6 { "HISENSE" } else { "built-in" }.into(),
+                    displays: if i < 6 { "HISENSE" } else { "built-in" }.into(),
                     color: None,
                     layout: None,
                     zone_layout: None,
@@ -338,14 +339,9 @@ static PARSED: std::sync::Mutex<Option<ParsedDesks>> = std::sync::Mutex::new(Non
 impl Config {
     pub fn with_displays(mut self, displays: Option<&Value>) -> Self {
         // A Workspace's display is saved on this computer only; a `display` left in tiling.toml is ignored.
-        let displays = displays.and_then(Value::as_object);
         fill_workspace_ids(&mut self.named);
         for desk in &mut self.named {
-            desk.display = displays
-                .and_then(|displays| displays.get(&desk.id).or_else(|| displays.get(&desk.name)))
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
+            desk.displays = PreferredDisplays::saved_for(displays, desk);
         }
         self
     }
@@ -465,8 +461,8 @@ mod tests {
         ]})))
         .unwrap()
         .with_displays(Some(&json!({"Code": "DELL"})));
-        assert_eq!(config.named[0].display, "DELL");
-        assert_eq!(config.named[1].display, "");
+        assert_eq!(config.named[0].displays, "DELL".into());
+        assert_eq!(config.named[1].displays, "".into());
         assert_eq!(Config::default().with_displays(None), Config::default());
     }
 

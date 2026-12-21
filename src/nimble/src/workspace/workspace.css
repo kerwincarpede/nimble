@@ -152,9 +152,3 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: .75rem;
 }
-
-.display-preferences { display: grid; gap: 4px; margin: 0; padding-inline-start: 22px; }
-.display-preferences li { padding-inline: 2px 4px; min-width: 0; }
-.display-preferences li > span { overflow-wrap: anywhere; }
-.display-preference-actions { display: inline-flex; gap: 2px; margin-inline-start: 4px; vertical-align: middle; }
-.display-preference-actions .icon-btn { width: 26px; height: 26px; }

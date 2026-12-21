@@ -10,11 +10,12 @@ use tauri::{AppHandle, Manager as _};
 use super::desk_config::{
     ActionTrigger, Config, MAX_ACTIONS, Named, WorkspaceAction, is_hex_color, unique_workspace_id,
 };
+use super::preferred::PreferredDisplays;
 use crate::{
     runtime::{
         RuntimeState, announce_change,
         config::{ConfigError, ConfigStore, held_upgrade, workspace_edit_notice, write_atomic},
-        known_displays::KnownDisplay,
+        known_displays::{KnownDisplay, connected_first, workspace_displays},
     },
     tiling::{actions::DeskCommand, tree::Mode},
 };
@@ -193,7 +194,7 @@ pub(crate) enum Edit {
     Create {
         name: String,
         color: Option<String>,
-        display: String,
+        displays: PreferredDisplays,
         position: usize,
     },
     Rename {
@@ -219,10 +220,9 @@ pub(crate) enum Edit {
         name: String,
         layout: Option<Mode>,
     },
-    /// Sets the Workspace's display on this computer. An empty name uses the main display.
-    Display {
+    Displays {
         name: String,
-        display: String,
+        displays: PreferredDisplays,
     },
     AddAction {
         name: String,
@@ -250,7 +250,7 @@ impl Edit {
         match self {
             Self::Rename { .. } => &["desks", "workspace", "settings"],
             Self::Remove { .. } => &["desks", "workspace", "settings", "leader"],
-            Self::Display { .. } | Self::Create { .. } => &["desks", "settings"],
+            Self::Displays { .. } | Self::Create { .. } => &["desks", "settings"],
             _ => &["desks"],
         }
     }
@@ -263,7 +263,7 @@ impl Edit {
             | Self::Reorder { name, .. }
             | Self::Color { name, .. }
             | Self::Layout { name, .. }
-            | Self::Display { name, .. }
+            | Self::Displays { name, .. }
             | Self::AddAction { name, .. }
             | Self::ReorderAction { name, .. }
             | Self::RemoveAction { name, .. } => Some(name),
@@ -523,7 +523,7 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                     row.remove(field);
                 }
             }
-            Edit::Display { .. }
+            Edit::Displays { .. }
             | Edit::Create { .. }
             | Edit::Overlay { .. }
             | Edit::Zones { .. } => {}
@@ -557,45 +557,39 @@ fn edit_file(namespaces: &mut BTreeMap<String, Value>, edit: &Edit) -> Result<Co
                 }
             }
         }
-        Edit::Display { name, display } => {
+        Edit::Displays { name, displays } => {
             let id = config
                 .find(name)
                 .map_or(name.as_str(), |desk| desk.id.as_str());
-            set_display(namespaces, name, id, display)?;
+            set_displays(namespaces, name, id, displays)?;
         }
-        Edit::Create { name, display, .. } => {
+        Edit::Create { name, displays, .. } => {
             let name = name.trim();
             let id = config.find(name).map_or(name, |desk| desk.id.as_str());
-            set_display(namespaces, name, id, display)?;
+            set_displays(namespaces, name, id, displays)?;
         }
         _ => {}
     }
     Ok(config)
 }
 
-/// Saves a Workspace's display on this computer under its ID, replacing any entry under its name.
-fn set_display(
+fn set_displays(
     namespaces: &mut BTreeMap<String, Value>,
     name: &str,
     id: &str,
-    display: &str,
+    preferred: &PreferredDisplays,
 ) -> Result<(), ConfigError> {
-    let display = display.trim();
-    let settings = namespaces
-        .entry("settings".into())
-        .or_insert_with(|| json!({}));
-    crate::runtime::display_sets::remember_workspace(settings, id, display);
     if let Some(displays) = namespaces
         .get_mut("settings")
         .and_then(|settings| settings.get_mut(super::DESK_DISPLAYS))
         .and_then(Value::as_object_mut)
     {
         displays.remove(name);
-        if display.is_empty() {
+        if preferred.is_empty() {
             displays.remove(id);
         }
     }
-    if display.is_empty() {
+    if preferred.is_empty() {
         return Ok(());
     }
     let settings = namespaces
@@ -604,7 +598,7 @@ fn set_display(
     let displays = object(settings)?
         .entry(super::DESK_DISPLAYS)
         .or_insert_with(|| json!({}));
-    object(displays)?.insert(id.into(), json!(display));
+    object(displays)?.insert(id.into(), json!(preferred));
     Ok(())
 }
 
@@ -791,53 +785,6 @@ pub(crate) enum Management {
     Switch(String),
     ForgetDisplay(String),
     RememberDisplays(Vec<KnownDisplay>),
-    DisplaySet(DisplaySetEdit),
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct DisplaySetEdit {
-    id: String,
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    bench: Option<String>,
-    #[serde(default)]
-    forget: bool,
-}
-
-fn edit_display_set(runtime: &RuntimeState, edit: &DisplaySetEdit) -> Result<(), String> {
-    use crate::runtime::display_sets;
-    let too_long = |text: &Option<String>| text.as_ref().is_some_and(|text| text.len() > 512);
-    if edit.id.trim().is_empty()
-        || edit.id.len() > 4096
-        || too_long(&edit.name)
-        || too_long(&edit.bench)
-    {
-        return Err("Choose a set of displays.".into());
-    }
-    let store = runtime.store();
-    let found = if edit.forget {
-        display_sets::forget(&store, &edit.id)
-    } else {
-        let mut found = Ok(true);
-        if let Some(name) = &edit.name {
-            found = display_sets::rename(&store, &edit.id, name);
-        }
-        if let (Ok(true), Some(bench)) = (&found, &edit.bench) {
-            found = display_sets::choose_bench(&store, &edit.id, bench);
-        }
-        found
-    }
-    .map_err(|error| error.to_string())?;
-    if found && edit.forget {
-        runtime.prune_selections();
-    }
-    if found {
-        Ok(())
-    } else {
-        Err("Nimble no longer remembers these displays.".into())
-    }
 }
 
 #[tauri::command]
@@ -890,12 +837,6 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
             snapshot(app, &runtime)
         }
         Request::Manage {
-            action: Management::DisplaySet(edit),
-        } => {
-            edit_display_set(&runtime, &edit)?;
-            snapshot(app, &runtime)
-        }
-        Request::Manage {
             action: Management::RememberDisplays(earlier),
         } => {
             if earlier.len() > 256 {
@@ -925,7 +866,6 @@ fn handle(app: &AppHandle, request: Request) -> Result<Value, String> {
                 Management::Restore => manager.recover(false)?,
                 Management::Switch(_)
                 | Management::ForgetDisplay(_)
-                | Management::DisplaySet(_)
                 | Management::RememberDisplays(_) => {}
             }
             snapshot(app, &runtime)
@@ -1092,10 +1032,7 @@ pub(super) fn commit(
             manager.action_results.remove_action(name, *trigger, *index);
         }
         let settings = store.read_namespace("settings").ok().flatten();
-        let overrides = crate::runtime::display_sets::resolve(
-            settings.as_ref(),
-            crate::runtime::display_sets::connected_set().as_deref(),
-        );
+        let overrides = workspace_displays(settings.as_ref());
         state.reselect_current |= state
             .desks
             .replace_config(config.with_displays(overrides.as_ref()), &screens);
@@ -1128,9 +1065,7 @@ fn snapshot(app: &AppHandle, runtime: &RuntimeState) -> Result<Value, String> {
     let pending = implied(&store, data, values.get("desks"));
     let desks = with_implied(&store, data, values.get("desks").cloned());
     let config = Config::parse(desks.as_ref())?;
-    let overrides = values
-        .get("settings")
-        .and_then(|value| value.get(super::DESK_DISPLAYS));
+    let overrides = workspace_displays(values.get("settings"));
     let benches: Vec<String> = values
         .get("workspace")
         .and_then(|value| value["profiles"].as_array())
@@ -1148,7 +1083,7 @@ fn snapshot(app: &AppHandle, runtime: &RuntimeState) -> Result<Value, String> {
         "upgraded": upgraded,
         "benches": benches,
         "upgradeError": upgrade_error,
-        "workspaces": config.named.iter().map(|desk| describe(desk, &config.named, values, overrides)).collect::<Vec<_>>(),
+        "workspaces": config.named.iter().map(|desk| describe(desk, &config.named, values, overrides.as_ref())).collect::<Vec<_>>(),
         "overlay": config.overlay,
         "tiling": values.get("tiling"),
         "leaderKeys": leader_keys(values.get("leader")),
@@ -1234,14 +1169,10 @@ fn status(app: &AppHandle) -> Value {
     add_available_areas(&mut status["displays"], crate::bar::available_area);
     let runtime = app.state::<RuntimeState>();
     runtime.note_displays(&status["displays"]);
-    status["knownDisplays"] = json!(runtime.known_displays());
-    let connected = crate::runtime::display_sets::connected_set();
-    status["displaySet"] = json!(
-        runtime
-            .display_sets()
-            .into_iter()
-            .find(|set| Some(&set.id) == connected.as_ref())
-    );
+    status["knownDisplays"] = json!(connected_first(
+        runtime.known_displays(),
+        &mut status["displays"]
+    ));
     status
 }
 
@@ -1347,7 +1278,7 @@ fn describe(
     json!({
         "id": desk.id, "name": desk.name, "color": desk.color, "layout": desk.layout,
         "zoneLayout": desk.zone_layout, "displayLayouts": desk.display_layouts,
-        "display": overrides.and_then(|value| value.get(&desk.id).or_else(|| value.get(&desk.name))).and_then(Value::as_str).unwrap_or_default(),
+        "displays": PreferredDisplays::saved_for(overrides, desk).as_slice(),
         "enter": desk.enter, "leave": desk.leave,
         "keys": keys, "benches": benches, "commands": commands,
     })
@@ -1489,7 +1420,7 @@ mod tests {
         assert!(matches!(
             remember,
             Request::Manage { action: Management::RememberDisplays(earlier) }
-                if earlier == [KnownDisplay { id: "H1".into(), name: "HISENSE".into() }]
+                if earlier == [KnownDisplay { id: "H1".into(), name: "HISENSE".into(), ..Default::default() }]
         ));
     }
 
@@ -1656,7 +1587,7 @@ mod tests {
         let edit = Edit::Create {
             name: "Mail".into(),
             color: None,
-            display: "".into(),
+            displays: "".into(),
             position: 7,
         };
         seed(&store, &local).unwrap();
@@ -1690,7 +1621,7 @@ mod tests {
             Edit::Create {
                 name: " Mail ".into(),
                 color: None,
-                display: "DELL-ID".into(),
+                displays: "DELL-ID".into(),
                 position: 1,
             },
         )
@@ -1702,9 +1633,9 @@ mod tests {
         apply(
             &store,
             root.path(),
-            Edit::Display {
+            Edit::Displays {
                 name: "Code".into(),
-                display: "built-in".into(),
+                displays: "built-in".into(),
             },
         )
         .unwrap();
@@ -1718,32 +1649,52 @@ mod tests {
             .get("settings")
             .and_then(|value| value.get(crate::manager::DESK_DISPLAYS));
         assert_eq!(
-            describe(&config.named[0], &config.named, &values, overrides)["display"],
-            "built-in"
+            describe(&config.named[0], &config.named, &values, overrides)["displays"],
+            json!(["built-in"])
         );
 
         apply(
             &store,
             root.path(),
-            Edit::Display {
-                name: "Mail".into(),
-                display: " ".into(),
+            Edit::Displays {
+                name: "Code".into(),
+                displays: serde_json::from_value(json!(["DELL", "built-in"])).unwrap(),
             },
         )
         .unwrap();
-        assert_eq!(displays(&store), Some(json!({"code": "built-in"})));
+        assert_eq!(
+            displays(&store),
+            Some(json!({"mail": "DELL-ID", "code": ["DELL", "built-in"]}))
+        );
+
+        apply(
+            &store,
+            root.path(),
+            Edit::Displays {
+                name: "Mail".into(),
+                displays: " ".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            displays(&store),
+            Some(json!({"code": ["DELL", "built-in"]}))
+        );
         apply(
             &store,
             root.path(),
             Edit::Create {
                 name: "Notes".into(),
                 color: None,
-                display: String::new(),
+                displays: Default::default(),
                 position: 0,
             },
         )
         .unwrap();
-        assert_eq!(displays(&store), Some(json!({"code": "built-in"})));
+        assert_eq!(
+            displays(&store),
+            Some(json!({"code": ["DELL", "built-in"]}))
+        );
     }
 
     #[test]
@@ -1773,7 +1724,7 @@ mod tests {
         let create = Edit::Create {
             name: "CODE".into(),
             color: None,
-            display: "".into(),
+            displays: "".into(),
             position: 0,
         };
         assert!(apply(&store, root.path(), create).is_err());
@@ -1816,7 +1767,7 @@ mod tests {
             layout: None,
             zone_layout: None,
             display_layouts: BTreeMap::new(),
-            display: String::new(),
+            displays: Default::default(),
             enter: Vec::new(),
             leave: Vec::new(),
         };
@@ -1852,7 +1803,7 @@ mod tests {
             layout: None,
             zone_layout: None,
             display_layouts: BTreeMap::new(),
-            display: String::new(),
+            displays: Default::default(),
             enter: Vec::new(),
             leave: Vec::new(),
         };
@@ -1934,7 +1885,7 @@ mod tests {
         let config = Config::parse(namespaces.get("desks"))
             .unwrap()
             .with_displays(namespaces["settings"].get("deskDisplays"));
-        assert_eq!(config.named[0].display, "DELL");
+        assert_eq!(config.named[0].displays, "DELL".into());
         assert_eq!(config.resolve_name("dev-tools"), Some("Dev tools"));
     }
 
@@ -1986,7 +1937,7 @@ mod tests {
                 &Edit::Create {
                     name: "1".into(),
                     color: None,
-                    display: String::new(),
+                    displays: Default::default(),
                     position: 2,
                 },
             )
@@ -1997,7 +1948,7 @@ mod tests {
             &Edit::Create {
                 name: "Two".into(),
                 color: None,
-                display: String::new(),
+                displays: Default::default(),
                 position: 2,
             },
         )
@@ -2055,7 +2006,7 @@ mod tests {
             &Edit::Create {
                 name: "Dev tools".into(),
                 color: None,
-                display: String::new(),
+                displays: Default::default(),
                 position: 1,
             },
         )
@@ -2146,7 +2097,7 @@ mod tests {
             local.path(),
             Edit::Create {
                 name: "Mail".into(),
-                display: "built-in".into(),
+                displays: "built-in".into(),
                 color: None,
                 position: 1,
             },
@@ -2245,7 +2196,7 @@ mod tests {
             Edit::Create {
                 name: "Notes".into(),
                 color: None,
-                display: "".into(),
+                displays: "".into(),
                 position: 0,
             },
         );
@@ -2275,7 +2226,7 @@ mod tests {
             Edit::Create {
                 name: "chat".into(),
                 color: None,
-                display: "".into(),
+                displays: "".into(),
                 position: 0,
             },
         )

@@ -97,11 +97,11 @@ function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSn
   if (edit.kind === "zones") throw new Error("Use a zone-specific fixture to test zone changes");
   const rows = [...snapshot.workspaces];
   if (edit.kind === "create") {
-    const { name, color, display, position } = edit;
+    const { name, color, displays, position } = edit;
     const slug = name.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "workspace";
     let id = slug;
     for (let n = 2; rows.some((other) => other.id === id); n += 1) id = `${slug}-${n}`;
-    rows.splice(position, 0, { id, name, color, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
+    rows.splice(position, 0, { id, name, color, displays, enter: [], leave: [], keys: [], benches: [], commands: [] });
     return { ...snapshot, workspaces: rows };
   }
   const index = rows.findIndex(({ name }) => name === edit.name);
@@ -124,8 +124,8 @@ function applyWorkspaceEdit(snapshot: LiveSnapshot, edit: WorkspaceEdit): LiveSn
     case "layout":
       rows[index] = { ...row, layout: edit.layout };
       break;
-    case "display":
-      rows[index] = { ...row, display: edit.display };
+    case "displays":
+      rows[index] = { ...row, displays: edit.displays };
       break;
     case "addAction":
       rows[index] = { ...row, [edit.trigger]: [...row[edit.trigger], edit.action] };

@@ -24,10 +24,17 @@ export function displayPreference(display: Displays[number], displays: Displays)
   return matchDisplay(name, displays)?.id === display.id ? name : display.id;
 }
 
+export const MAIN_DISPLAY = "main";
+
+export function displayName(wanted: string): string {
+  return wanted === MAIN_DISPLAY ? "Main display" : wanted === "built-in" ? "Built-in display" : wanted;
+}
+
 export function matchDisplay(wanted: string, displays: Displays): Displays[number] | undefined {
   if (!wanted) return;
   const byId = displays.find((display) => display.id === wanted);
   if (byId) return byId;
+  if (wanted === MAIN_DISPLAY) return displays.find((display) => display.primary) ?? displays[0];
   if (wanted === "built-in") {
     const builtIn = displays.filter((display) => display.builtIn);
     if (builtIn.length === 1) return builtIn[0];
@@ -42,16 +49,22 @@ export function matchDisplay(wanted: string, displays: Displays): Displays[numbe
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+export function firstConnected(preferred: string[], displays: Displays): Displays[number] | undefined {
+  for (const wanted of preferred) {
+    const display = matchDisplay(wanted, displays);
+    if (display) return display;
+  }
+}
+
 export function displayState(row: NamedWorkspace, status: ManagementStatus) {
   const live = status.ownership === "manager";
   const state = live ? status.workspaces?.find((workspace) => workspace.name === row.name) : undefined;
-  const wanted = row.display;
-  const preferred = matchDisplay(wanted, status.displays);
+  const preferred = firstConnected(row.displays, status.displays);
   const resolved = status.displays.find((display) => display.id === state?.displayId)
     ?? preferred ?? status.displays.find((display) => display.primary) ?? status.displays[0];
-  const fallback = state?.fallback ?? (!!wanted && !preferred && !!resolved);
-  const label = resolved?.name ?? (wanted || "Main display");
-  return { state, fallback, label, wanted, display: resolved };
+  const fallback = state?.fallback ?? (row.displays.length > 0 && !preferred && !!resolved);
+  const label = resolved?.name ?? displayName(row.displays[0] ?? MAIN_DISPLAY);
+  return { state, fallback, label, display: resolved };
 }
 
 export function reorderHint(platform: Platform) {

@@ -29,7 +29,7 @@ export const workspaces: WorkspaceState[] = Array.from({ length: 8 }, (_, index)
 
 export const rows: NamedWorkspace[] = workspaces.map(({ name, displayId }) => ({
   name,
-  display: displayId ?? "",
+  displays: displayId ? [displayId] : [],
   layout: "zones",
   color: null,
   enter: [],

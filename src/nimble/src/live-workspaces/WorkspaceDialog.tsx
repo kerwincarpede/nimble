@@ -86,7 +86,7 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
         if (!allowed || stale) return;
         if (kind === "create" && stepping) goTo((step ?? 0) + 1);
         else if (kind === "create") {
-          onSave({ kind, name: trimmed, color, display, position });
+          onSave({ kind, name: trimmed, color, displays: display ? [display] : [], position });
           if (keysShown && digit) onKeys?.(trimmed, digit);
         }
         if (kind === "rename" && row) {

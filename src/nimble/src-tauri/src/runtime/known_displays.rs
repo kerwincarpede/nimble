@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -8,13 +8,23 @@ use super::config::{ConfigError, ConfigStore};
 use super::settings::SETTINGS;
 
 pub const KNOWN_DISPLAYS: &str = "knownDisplays";
+const IDENTICAL_DISPLAYS: &str = "identicalDisplays";
 
 const MAX_TEXT: usize = 512;
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KnownDisplay {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_ids: Vec<String>,
+}
+
+impl KnownDisplay {
+    pub fn has_id(&self, id: &str) -> bool {
+        self.id == id || self.other_ids.iter().any(|other| other == id)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -27,20 +37,129 @@ impl DisplaySettings {
     pub fn read(store: &ConfigStore) -> Self {
         let settings = store.reread_namespace(SETTINGS).ok().flatten();
         Self {
-            known: sorted(names_in(settings.as_ref())),
-            workspace_displays: super::display_sets::resolve(
-                settings.as_ref(),
-                super::display_sets::connected_set().as_deref(),
-            ),
+            known: monitors(&Remembered::of(settings.as_ref())),
+            workspace_displays: workspace_displays(settings.as_ref()),
         }
     }
 }
 
-fn sorted(names: BTreeMap<String, String>) -> Vec<KnownDisplay> {
-    let mut known: Vec<KnownDisplay> = names
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Remembered {
+    names: BTreeMap<String, String>,
+    identical: BTreeSet<String>,
+}
+
+impl Remembered {
+    fn of(settings: Option<&Value>) -> Self {
+        Self {
+            names: names_in(settings),
+            identical: settings
+                .and_then(|settings| settings.get(IDENTICAL_DISPLAYS))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(display_label)
+                .collect(),
+        }
+    }
+
+    fn one_monitor(&self, name: &str) -> bool {
+        let label = display_label(name);
+        !label.is_empty() && !self.identical.contains(&label)
+    }
+
+    fn forget(&mut self, id: &str) {
+        let Some(name) = self.names.remove(id) else {
+            return;
+        };
+        let label = display_label(&name);
+        if self.one_monitor(&name) {
+            self.names.retain(|_, other| display_label(other) != label);
+        } else if self
+            .names
+            .values()
+            .filter(|other| display_label(other) == label)
+            .count()
+            < 2
+        {
+            self.identical.remove(&label);
+        }
+    }
+}
+
+fn shared_labels(connected: &[(String, String)]) -> BTreeSet<String> {
+    let mut seen = BTreeMap::new();
+    for (_, name) in connected {
+        *seen.entry(display_label(name)).or_insert(0) += 1;
+    }
+    seen.into_iter()
+        .filter_map(|(label, count)| (count > 1).then_some(label))
+        .collect()
+}
+
+pub fn workspace_displays(settings: Option<&Value>) -> Option<Value> {
+    let mut saved = settings?.get(crate::manager::DESK_DISPLAYS)?.clone();
+    let remembered = Remembered::of(settings);
+    for preference in preferences(&mut saved) {
+        if let Some(name) = preference
+            .as_str()
+            .and_then(|id| remembered.names.get(id))
+            .filter(|name| remembered.one_monitor(name))
+        {
+            *preference = Value::String(name.clone());
+        }
+    }
+    Some(saved)
+}
+
+fn preferences(workspaces: &mut Value) -> impl Iterator<Item = &mut Value> {
+    workspaces
+        .as_object_mut()
         .into_iter()
-        .map(|(id, name)| KnownDisplay { id, name })
-        .collect();
+        .flat_map(Map::values_mut)
+        .flat_map(|saved| match saved {
+            Value::Array(displays) => displays.iter_mut().collect::<Vec<_>>(),
+            display => vec![display],
+        })
+}
+
+pub fn connected_first(mut known: Vec<KnownDisplay>, displays: &mut Value) -> Vec<KnownDisplay> {
+    for live in displays.as_array_mut().into_iter().flatten() {
+        let Some(id) = live["id"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let Some(display) = known.iter_mut().find(|display| display.has_id(&id)) else {
+            continue;
+        };
+        if let Some(other) = display.other_ids.iter_mut().find(|other| **other == id) {
+            *other = std::mem::replace(&mut display.id, id);
+        }
+        if !display.other_ids.is_empty() {
+            live["otherIds"] = json!(display.other_ids);
+        }
+    }
+    known
+}
+
+fn monitors(remembered: &Remembered) -> Vec<KnownDisplay> {
+    let mut known: Vec<KnownDisplay> = Vec::new();
+    for (id, name) in &remembered.names {
+        let label = display_label(name);
+        if remembered.one_monitor(name)
+            && let Some(same) = known
+                .iter_mut()
+                .find(|display| display_label(&display.name) == label)
+        {
+            same.other_ids.push(id.clone());
+        } else {
+            known.push(KnownDisplay {
+                id: id.clone(),
+                name: name.clone(),
+                ..Default::default()
+            });
+        }
+    }
     known.sort_by(|a, b| {
         a.name
             .to_lowercase()
@@ -53,7 +172,7 @@ fn sorted(names: BTreeMap<String, String>) -> Vec<KnownDisplay> {
 #[derive(Default)]
 pub struct Noted {
     folder: Option<PathBuf>,
-    names: BTreeMap<String, String>,
+    remembered: Remembered,
     last_connected: Vec<(String, String)>,
 }
 
@@ -63,7 +182,7 @@ fn usable(text: &str) -> Option<&str> {
         .then_some(text)
 }
 
-pub(crate) fn connected(displays: &Value) -> Vec<(String, String)> {
+fn connected(displays: &Value) -> Vec<(String, String)> {
     displays
         .as_array()
         .into_iter()
@@ -86,35 +205,43 @@ fn names_in(settings: Option<&Value>) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn saved(store: &ConfigStore) -> Result<BTreeMap<String, String>, ConfigError> {
-    Ok(names_in(store.read_namespace(SETTINGS)?.as_ref()))
+fn saved(store: &ConfigStore) -> Result<Remembered, ConfigError> {
+    Ok(Remembered::of(store.read_namespace(SETTINGS)?.as_ref()))
 }
 
-fn missing(names: &BTreeMap<String, String>, wanted: &[(String, String)], replace: bool) -> bool {
-    wanted.iter().any(|(id, name)| match names.get(id) {
-        Some(old) => replace && old != name,
-        None => true,
-    })
+fn missing(remembered: &Remembered, wanted: &[(String, String)], replace: bool) -> bool {
+    wanted
+        .iter()
+        .any(|(id, name)| match remembered.names.get(id) {
+            Some(old) => replace && old != name,
+            None => true,
+        })
+        || replace && !shared_labels(wanted).is_subset(&remembered.identical)
 }
 
 fn write(
     store: &ConfigStore,
-    change: impl FnOnce(&mut BTreeMap<String, String>),
-) -> Result<BTreeMap<String, String>, ConfigError> {
-    let mut result = BTreeMap::new();
+    change: impl FnOnce(&mut Remembered),
+) -> Result<Remembered, ConfigError> {
+    let mut result = Remembered::default();
     store.modify_namespace(SETTINGS, |current| {
         let mut settings = match current.take() {
             Some(Value::Object(fields)) => fields,
             _ => Map::new(),
         };
-        let mut names = names_in(Some(&Value::Object(settings.clone())));
-        change(&mut names);
-        if names.is_empty() {
+        let mut remembered = Remembered::of(Some(&Value::Object(settings.clone())));
+        change(&mut remembered);
+        if remembered.names.is_empty() {
             settings.remove(KNOWN_DISPLAYS);
         } else {
-            settings.insert(KNOWN_DISPLAYS.into(), json!(names));
+            settings.insert(KNOWN_DISPLAYS.into(), json!(remembered.names));
         }
-        result = names;
+        if remembered.identical.is_empty() {
+            settings.remove(IDENTICAL_DISPLAYS);
+        } else {
+            settings.insert(IDENTICAL_DISPLAYS.into(), json!(remembered.identical));
+        }
+        result = remembered;
         *current = Some(Value::Object(settings));
     })?;
     Ok(result)
@@ -124,16 +251,22 @@ pub(crate) fn display_label(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+const RETIRED_DISPLAY_SETS: &str = "displaySets";
+
+fn upgrade_settings(settings: &mut Value, connected: &[(String, String)]) -> bool {
+    let retired = settings
+        .as_object_mut()
+        .is_some_and(|settings| settings.remove(RETIRED_DISPLAY_SETS).is_some());
+    upgrade_assignments(settings, connected) || retired
+}
+
 fn upgrade_assignments(settings: &mut Value, connected: &[(String, String)]) -> bool {
     let known = names_in(Some(settings));
-    let Some(workspaces) = settings
-        .get_mut(crate::manager::DESK_DISPLAYS)
-        .and_then(Value::as_object_mut)
-    else {
+    let Some(workspaces) = settings.get_mut(crate::manager::DESK_DISPLAYS) else {
         return false;
     };
     let mut changed = false;
-    for preference in workspaces.values_mut() {
+    for preference in preferences(workspaces) {
         let Some(id) = preference.as_str() else {
             continue;
         };
@@ -169,9 +302,9 @@ impl Noted {
         self.folder.as_deref() == Some(store.folder())
     }
 
-    fn keep(&mut self, store: &ConfigStore, names: BTreeMap<String, String>) {
+    fn keep(&mut self, store: &ConfigStore, remembered: Remembered) {
         self.folder = Some(store.folder().to_path_buf());
-        self.names = names;
+        self.remembered = remembered;
     }
 
     fn merge(
@@ -180,22 +313,26 @@ impl Noted {
         wanted: Vec<(String, String)>,
         replace: bool,
     ) -> Result<bool, ConfigError> {
-        if wanted.is_empty() || (self.fresh(store) && !missing(&self.names, &wanted, replace)) {
+        if wanted.is_empty() || (self.fresh(store) && !missing(&self.remembered, &wanted, replace))
+        {
             return Ok(false);
         }
-        let names = saved(store)?;
-        if !missing(&names, &wanted, replace) {
-            self.keep(store, names);
+        let remembered = saved(store)?;
+        if !missing(&remembered, &wanted, replace) {
+            self.keep(store, remembered);
             return Ok(false);
         }
-        let names = write(store, |names| {
+        let remembered = write(store, |remembered| {
+            if replace {
+                remembered.identical.extend(shared_labels(&wanted));
+            }
             for (id, name) in wanted {
-                if replace || !names.contains_key(&id) {
-                    names.insert(id, name);
+                if replace || !remembered.names.contains_key(&id) {
+                    remembered.names.insert(id, name);
                 }
             }
         })?;
-        self.keep(store, names);
+        self.keep(store, remembered);
         Ok(true)
     }
 
@@ -204,17 +341,17 @@ impl Noted {
         if live.is_empty()
             || self.fresh(store)
                 && self.last_connected == live
-                && !missing(&self.names, &live, true)
+                && !missing(&self.remembered, &live, true)
         {
             return Ok(false);
         }
         let mut migrated = false;
         if let Some(mut settings) = store.read_namespace(SETTINGS)?
-            && upgrade_assignments(&mut settings, &live)
+            && upgrade_settings(&mut settings, &live)
         {
             store.modify_namespace(SETTINGS, |current| {
                 if let Some(settings) = current {
-                    migrated = upgrade_assignments(settings, &live);
+                    migrated = upgrade_settings(settings, &live);
                 }
             })?;
         }
@@ -241,20 +378,18 @@ impl Noted {
     }
 
     pub fn forget(&mut self, store: &ConfigStore, id: &str) -> Result<bool, ConfigError> {
-        let names = saved(store)?;
-        if !names.contains_key(id) {
-            self.keep(store, names);
+        let remembered = saved(store)?;
+        if !remembered.names.contains_key(id) {
+            self.keep(store, remembered);
             return Ok(false);
         }
-        let names = write(store, |names| {
-            names.remove(id);
-        })?;
-        self.keep(store, names);
+        let remembered = write(store, |remembered| remembered.forget(id))?;
+        self.keep(store, remembered);
         Ok(true)
     }
 
     pub fn list(store: &ConfigStore) -> Vec<KnownDisplay> {
-        sorted(saved(store).unwrap_or_default())
+        monitors(&saved(store).unwrap_or_default())
     }
 }
 
@@ -311,11 +446,13 @@ mod tests {
             [
                 KnownDisplay {
                     id: "1".into(),
-                    name: "Built-in".into()
+                    name: "Built-in".into(),
+                    ..Default::default()
                 },
                 KnownDisplay {
                     id: "H1".into(),
-                    name: "HISENSE 55".into()
+                    name: "HISENSE 55".into(),
+                    ..Default::default()
                 },
             ]
         );
@@ -334,7 +471,7 @@ mod tests {
         super::super::settings::save(
             &store,
             crate::manager::DESK_DISPLAYS,
-            json!({"Code": "old", "Mail": "a"}),
+            json!({"Code": "old", "Mail": "a", "Docs": ["a", "old"]}),
         )
         .unwrap();
         noted
@@ -346,8 +483,24 @@ mod tests {
         noted.note(&store, &displays(&[("a", "Panel")])).unwrap();
         assert_eq!(
             super::super::settings::resolve(&store, crate::manager::DESK_DISPLAYS),
-            Some(json!({"Code": "Studio", "Mail": "a"}))
+            Some(json!({"Code": "Studio", "Mail": "a", "Docs": ["a", "Studio"]}))
         );
+    }
+
+    #[test]
+    fn remembered_sets_of_displays_leave_the_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path()).upgraded();
+        let sets = json!([{"id": "1", "displays": [{"id": "1", "name": "Built-in"}]}]);
+        super::super::settings::save(&store, RETIRED_DISPLAY_SETS, sets).unwrap();
+        super::super::settings::save(&store, "textScale", json!(110)).unwrap();
+        assert!(
+            Noted::default()
+                .note(&store, &displays(&[("1", "Built-in")]))
+                .unwrap()
+        );
+        assert!(!file(&store).contains(RETIRED_DISPLAY_SETS));
+        assert!(file(&store).contains("textScale = 110"));
     }
 
     #[test]
@@ -402,14 +555,17 @@ mod tests {
             KnownDisplay {
                 id: "H1".into(),
                 name: "Old name".into(),
+                ..Default::default()
             },
             KnownDisplay {
                 id: "LG".into(),
                 name: "LG UltraFine".into(),
+                ..Default::default()
             },
             KnownDisplay {
                 id: "bad".into(),
                 name: "line\nbreak".into(),
+                ..Default::default()
             },
         ];
         assert!(noted.adopt(&store, &earlier).unwrap());
@@ -457,5 +613,83 @@ mod tests {
         let two = ConfigStore::new(second.path()).upgraded();
         assert!(noted.note(&two, &displays(&[("H1", "HISENSE")])).unwrap());
         assert_eq!(Noted::list(&two).len(), 1);
+    }
+
+    fn ids(known: &[KnownDisplay]) -> Vec<(&str, Vec<&str>)> {
+        known
+            .iter()
+            .map(|display| {
+                (
+                    display.id.as_str(),
+                    display.other_ids.iter().map(String::as_str).collect(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_monitor_that_returns_with_another_id_is_listed_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path()).upgraded();
+        let mut noted = Noted::default();
+        noted.note(&store, &displays(&[("H1", "HISENSE")])).unwrap();
+        noted.note(&store, &displays(&[("1", "Built-in")])).unwrap();
+        noted.note(&store, &displays(&[("H2", "HISENSE")])).unwrap();
+        super::super::settings::save(
+            &store,
+            crate::manager::DESK_DISPLAYS,
+            json!({"Code": ["H1", "built-in"], "Mail": "H2"}),
+        )
+        .unwrap();
+
+        let settings = DisplaySettings::read(&store);
+
+        assert_eq!(ids(&settings.known), [("1", vec![]), ("H1", vec!["H2"])]);
+        assert_eq!(
+            settings.workspace_displays,
+            Some(json!({"Code": ["HISENSE", "built-in"], "Mail": "HISENSE"}))
+        );
+        let mut live = displays(&[("H2", "HISENSE")]);
+        assert_eq!(
+            ids(&connected_first(settings.known, &mut live)),
+            [("1", vec![]), ("H2", vec!["H1"])]
+        );
+        assert_eq!(live[0]["otherIds"], json!(["H1"]));
+
+        assert!(noted.forget(&store, "H1").unwrap());
+        assert_eq!(ids(&Noted::list(&store)), [("1", vec![])]);
+    }
+
+    #[test]
+    fn identical_monitors_seen_together_stay_apart_after_they_are_unplugged() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path()).upgraded();
+        let mut noted = Noted::default();
+        noted.note(&store, &displays(&[("L", "DELL")])).unwrap();
+        noted.note(&store, &displays(&[("R", "DELL")])).unwrap();
+        assert_eq!(ids(&Noted::list(&store)), [("L", vec!["R"])]);
+
+        let pair = displays(&[("L", "DELL"), ("R", "Dell")]);
+        assert!(noted.note(&store, &pair).unwrap());
+        assert!(!noted.note(&store, &pair).unwrap());
+        super::super::settings::save(
+            &store,
+            crate::manager::DESK_DISPLAYS,
+            json!({"Code": "L", "Mail": "R"}),
+        )
+        .unwrap();
+        let mut restarted = Noted::default();
+        restarted.note(&store, &displays(&[("R", "Dell")])).unwrap();
+
+        let settings = DisplaySettings::read(&store);
+        assert_eq!(ids(&settings.known), [("L", vec![]), ("R", vec![])]);
+        assert_eq!(
+            settings.workspace_displays,
+            Some(json!({"Code": "L", "Mail": "R"}))
+        );
+
+        assert!(restarted.forget(&store, "L").unwrap());
+        assert_eq!(ids(&Noted::list(&store)), [("R", vec![])]);
+        assert!(!file(&store).contains(IDENTICAL_DISPLAYS));
     }
 }

@@ -71,7 +71,7 @@ export default function DisplaySection({ status, display, gone, away, theme, und
   undo?: Undo;
   onSelect: (id: string) => void;
   onChange: (change: DisplayChange, undo: DisplayChange, text: string, visit?: number) => void;
-  onForget: (id: string) => void;
+  onForget: (display: NotConnected) => void;
 }) {
   const choices = [...status.displays, ...away].map(({ id, name }) => ({ value: id, label: name }));
   const value = display?.id ?? gone?.id ?? "";
@@ -94,7 +94,7 @@ export default function DisplaySection({ status, display, gone, away, theme, und
           : `${gone.name} has nothing of its own saved. It uses the theme’s own settings when it reconnects.`}>
           {gone.bar && <button type="button" className="btn sm" onClick={(event) => {
             event.currentTarget.closest("section")?.focus({ preventScroll: true });
-            onForget(gone.id);
+            onForget(gone);
           }}>Forget its bar settings</button>}
         </SettingRow>
       </div>}

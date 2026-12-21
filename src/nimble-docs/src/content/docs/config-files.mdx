@@ -196,3 +196,5 @@ Nimble ignores `[settings.bar.shared]` and a theme file's `[overrides]` tables. 
 ## Known displays
 
 `knownDisplays` under `[settings]` keeps each display's name by ID, so Nimble can name it while it's [unplugged](/nimble/workspaces/#unplug-a-display). To remove one, open **Workspaces → Displays**, turn on **Show disconnected**, select the display marked **Not connected**, choose **Forget** followed by its name, then **Forget** again.
+
+A monitor can get a new ID when you use another port, cable or adapter. Nimble treats displays with the same name as one monitor, so its settings follow it. Once it has seen two of them connected at the same time, it keeps them apart and adds their name to `identicalDisplays`.

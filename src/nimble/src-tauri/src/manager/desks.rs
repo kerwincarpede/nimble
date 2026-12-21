@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::tiling::{
-    DeskView, Membership, Move, Observed, Rect, Screen, WindowId, display_of, rules::named_display,
-    screen_for,
+    DeskView, Membership, Move, Observed, Rect, Screen, WindowId, display_of, screen_for,
 };
 use serde_json::{Value, json};
 
 pub(super) use super::desk_config::{Config, Named};
+use super::preferred::{PreferredDisplays, main_screen};
 
 impl Config {
     fn index(&self, name: &str) -> Option<usize> {
@@ -21,31 +21,10 @@ impl Config {
 }
 
 impl Named {
-    fn preferred_screen<'a>(&self, screens: &'a [Screen]) -> Option<&'a Screen> {
-        screens
-            .iter()
-            .find(|s| s.id == self.display)
-            .or_else(|| {
-                let mut built_in = screens
-                    .iter()
-                    .filter(|s| self.display == "built-in" && s.built_in);
-                let first = built_in.next()?;
-                built_in.next().is_none().then_some(first)
-            })
-            .or_else(|| {
-                screens.iter().find(|s| {
-                    s.former_name
-                        .as_deref()
-                        .is_some_and(|former| former.eq_ignore_ascii_case(self.display.trim()))
-                })
-            })
-            .or_else(|| named_display(&self.display, screens, |s| &s.name))
-    }
-
     fn screen<'a>(&self, screens: &'a [Screen]) -> Option<&'a Screen> {
-        self.preferred_screen(screens)
-            .or_else(|| screens.iter().find(|s| s.primary))
-            .or_else(|| screens.first())
+        self.displays
+            .screen(screens)
+            .or_else(|| main_screen(screens))
     }
 }
 
@@ -209,6 +188,13 @@ impl Desks {
                 .first()
                 .map_or("", |desk| desk.name.as_str())
         }
+    }
+
+    pub(super) fn preferred_displays(&self, name: &str) -> PreferredDisplays {
+        self.config
+            .index(name)
+            .map(|index| self.config.named[index].displays.clone())
+            .unwrap_or_default()
     }
 
     pub(super) fn active_on(&self, screen: &str, screens: &[Screen]) -> Option<&str> {
@@ -1078,8 +1064,8 @@ impl Desks {
                 row["centredApp"] = json!(at);
             }
             row["fallback"] = json!(
-                !desk.display.is_empty()
-                    && desk.preferred_screen(screens).is_none()
+                !desk.displays.is_empty()
+                    && desk.displays.screen(screens).is_none()
                     && !screens.is_empty()
             );
             row["members"] = json!(members);
@@ -1093,62 +1079,6 @@ impl Desks {
                 self.select_on(&screen.id, &name);
             }
         }
-    }
-
-    /// The Workspace each display shows, by display ID.
-    pub fn shown_on(&self, screens: &[Screen]) -> BTreeMap<String, String> {
-        screens
-            .iter()
-            .filter_map(|screen| {
-                let name = self.active_on(&screen.id, screens)?;
-                Some((screen.id.clone(), name.to_owned()))
-            })
-            .collect()
-    }
-
-    fn id_of(&self, name: &str) -> Option<String> {
-        let desk = &self.config.named[self.config.index(name)?];
-        Some(if desk.id.is_empty() {
-            desk.name.clone()
-        } else {
-            desk.id.clone()
-        })
-    }
-
-    fn name_of(&self, id: &str) -> Option<&str> {
-        self.config
-            .named
-            .iter()
-            .find(|desk| desk.id == id)
-            .or_else(|| self.config.named.iter().find(|desk| desk.name == id))
-            .map(|desk| desk.name.as_str())
-    }
-
-    /// What each display shows and the focused Workspace, by Workspace ID, so
-    /// a rename keeps them.
-    pub fn shown_ids(&self, screens: &[Screen]) -> (BTreeMap<String, String>, String) {
-        let shown = self
-            .shown_on(screens)
-            .into_iter()
-            .filter_map(|(screen, name)| Some((screen, self.id_of(&name)?)))
-            .collect();
-        let focused = self.id_of(self.current()).unwrap_or_default();
-        (shown, focused)
-    }
-
-    /// Shows and focuses what [`Self::shown_ids`] saved.
-    pub fn restore_ids(
-        &mut self,
-        screens: &[Screen],
-        shown: &BTreeMap<String, String>,
-        focused: &str,
-    ) {
-        let selected = shown
-            .iter()
-            .filter_map(|(screen, id)| Some((screen.clone(), self.name_of(id)?.to_owned())))
-            .collect();
-        let current = self.name_of(focused).unwrap_or_default().to_owned();
-        self.restore_selection(screens, &selected, &current);
     }
 
     pub fn is_selected(&self, desk: &str, screens: &[Screen]) -> bool {
@@ -2159,8 +2089,8 @@ mod tests {
     fn a_floating_window_sent_on_the_same_display_comes_fully_into_view() {
         let screens = screens();
         let mut config = Config::legacy();
-        config.named[0].display.clone_from(&screens[0].id);
-        config.named[1].display.clone_from(&screens[0].id);
+        config.named[0].displays = screens[0].id.as_str().into();
+        config.named[1].displays = screens[0].id.as_str().into();
         let (first, second) = (config.named[0].name.clone(), config.named[1].name.clone());
         let area = screens[0].work_area;
         let mut floating = window(1, "Editor", area.x - 400);
@@ -2585,7 +2515,7 @@ mod tests {
             Named {
                 id: String::new(),
                 name: "1".into(),
-                display: name.into(),
+                displays: name.into(),
                 color: None,
                 layout: None,
                 zone_layout: None,

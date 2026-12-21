@@ -21,7 +21,7 @@ const setup: FakeBarSettings = {
 };
 const bar = barStatus(setup);
 const row = (name: string, display: string): NamedWorkspace =>
-  ({ name, color: null, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
+  ({ name, color: null, displays: display ? [display] : [], enter: [], leave: [], keys: [], benches: [], commands: [] });
 const rows = [row("Mail", ""), row("Design", "DELL")];
 const live = (workspaces: ManagementStatus["workspaces"]): ManagementStatus => ({ ...status, enabled: true, workspaces });
 

@@ -13,12 +13,12 @@ import WorkspacesPage from "./WorkspacesPage";
 import type { NamedWorkspace, WorkspaceEdit, WorkspaceSnapshot } from "./api";
 
 const first: NamedWorkspace = {
-  name: "Code", color: null, display: "HISENSE", enter: [], leave: [],
+  name: "Code", color: null, displays: ["HISENSE"], enter: [], leave: [],
   keys: [{ chord: "Alt+1", scope: "direct", command: "workspace-switch Code" }],
   benches: [{ name: "Morning", landing: true, placements: 2 }], commands: ["Leader Cut Main › W › 1"],
 };
 const second: NamedWorkspace = {
-  name: "Mail", color: "#123456", display: "DELL", enter: [], leave: [], keys: [], benches: [], commands: [],
+  name: "Mail", color: "#123456", displays: ["DELL"], enter: [], leave: [], keys: [], benches: [], commands: [],
 };
 const builtin = { id: "built-in-uuid", name: "Built-in", primary: true, builtIn: true, workArea: { x: 0, y: 0, width: 100, height: 80 } };
 const initial: WorkspaceSnapshot = {
@@ -95,7 +95,7 @@ describe("Workspaces", () => {
     await user.keyboard("{Enter}");
     expect(await entry("Design")).toHaveAttribute("aria-current", "page");
     expect(screen.getByText("Created Design")).toBeVisible();
-    expect(edits).toHaveBeenCalledWith({ kind: "create", name: "Design", display: "built-in", color: null, position: 0 });
+    expect(edits).toHaveBeenCalledWith({ kind: "create", name: "Design", displays: ["built-in"], color: null, position: 0 });
     expect(calls).toContainEqual({ cmd: "live_workspace_request", payload: { request: { kind: "manage", action: "enable" } } });
   });
 
@@ -163,7 +163,7 @@ describe("Workspaces", () => {
     { name: "a failed Event", overrides: { hooks: { focusChanged: { at: 1, ok: false, code: 127, message: "not found" } } }, label: "Events, 1 failed" },
     { name: "failed Workspace actions", overrides: { actionResults: { Mail: { enter: [{ ok: false, message: "No app", atMs: 1 }], leave: [{ ok: false, message: "No app", atMs: 1 }] } } }, label: "Mail, Workspace 1 of 1, 2 actions failed" },
   ])("marks the menu entry for $name", async ({ overrides, label }) => {
-    backend([{ ...second, display: "" }], { status: { ...initial.status, ownership: "manager", enabled: true, ...overrides } });
+    backend([{ ...second, displays: [] }], { status: { ...initial.status, ownership: "manager", enabled: true, ...overrides } });
     render(<WorkspacesPage />);
     const marked = (await menu()).getByRole("button", { name: label });
     expect(within(marked).getByText(label.slice(label.lastIndexOf(", ") + 2))).toHaveClass("ws-warn");
@@ -223,17 +223,18 @@ describe("Workspaces", () => {
     render(<WorkspacesPage />);
     expect(await entry("Code")).toHaveAccessibleName("Code, Workspace 1 of 2, Built-in");
     await openWorkspace(user, "Code");
-    expect(screen.getByRole("note")).toHaveTextContent("HISENSE isn’t connected. Code shows on Built-in until it’s back.");
-    expect(button("Move to Built-in")).toBeEnabled();
+    expect(screen.getByRole("note")).toHaveTextContent("HISENSE isn’t connected. Code shows on Built-in for now.");
+    expect(button("Also prefer Built-in")).toBeEnabled();
     expect(button("Forget HISENSE…")).toBeEnabled();
     await openWorkspace(user, "Mail");
-    expect(screen.getByRole("combobox", { name: "Preferred display" })).toHaveTextContent("DELLNot connected");
+    const preferred = () => screen.getByRole("group", { name: "Preferred displays" });
+    expect(preferred()).toHaveTextContent("DELL Not connected");
     expect(screen.getByText("Saved")).toBeVisible();
-    await choose(user, screen.getByRole("combobox", { name: "Preferred display" }), /^Main display/);
+    await user.click(button("Remove DELL"));
     expect(screen.getByText("Saving…")).toBeVisible();
     finishEdit();
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Preferred display" })).toHaveTextContent("Main display"));
-    expect(edits).toHaveBeenCalledWith({ kind: "display", name: "Mail", display: "" });
+    await waitFor(() => expect(preferred()).toHaveTextContent("Main display, whichever that is."));
+    expect(edits).toHaveBeenCalledWith({ kind: "displays", name: "Mail", displays: [] });
   });
 
   it("opens on Displays, ignores an older saved selection and starts each page at its top", async () => {
@@ -385,7 +386,7 @@ describe("Workspaces", () => {
     expect(await screen.findByText(/^Removed Mail\./)).toBeVisible();
     await user.click(button("Undo"));
     await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "addAction", name: "Mail", trigger: "leave", action: { url: "https://example.com" } }));
-    expect(edits).toHaveBeenCalledWith({ kind: "create", name: "Mail", color: "#123456", display: "DELL", position: 1 });
+    expect(edits).toHaveBeenCalledWith({ kind: "create", name: "Mail", color: "#123456", displays: ["DELL"], position: 1 });
     expect(edits).toHaveBeenCalledWith({ kind: "layout", name: "Mail", layout: "accordion" });
     expect(edits).toHaveBeenCalledWith({ kind: "addAction", name: "Mail", trigger: "enter", action: { command: "echo in" } });
     expect(screen.queryByText(/^Removed Mail\./)).toBeNull();
