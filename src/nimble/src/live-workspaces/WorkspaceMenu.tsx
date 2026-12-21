@@ -19,7 +19,7 @@ function workspaceSummary(row: NamedWorkspace, status: ManagementStatus): { text
   const { state, hidden, label } = displayState(row, status);
   const results = status.actionResults?.[row.name];
   const failed = [...results?.enter ?? [], ...results?.leave ?? []].filter((result) => result && !result.ok).length;
-  if (failed) return { text: `${plural(failed, "action")} failed`, focused: false, problem: true };
+  if (failed) return { text: `${hidden ? "Not connected · " : ""}${plural(failed, "action")} failed`, focused: false, problem: true, hidden };
   if (hidden) return { text: "Not connected", focused: false, problem: false, hidden };
   const parts = [
     state?.focused && "Focused",

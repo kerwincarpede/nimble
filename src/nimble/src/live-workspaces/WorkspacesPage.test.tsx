@@ -356,6 +356,20 @@ describe("Workspaces", () => {
     await waitFor(() => expect(edits).toHaveBeenCalledWith({ kind: "onlyWhenConnected", name: "Mail", on: false }));
   });
 
+  it("keeps a hidden Workspace dimmed and marked when one of its actions failed", async () => {
+    backend([first, { ...second, onlyWhenConnected: true }], {
+      status: {
+        ownership: "manager", enabled: true, permission: true, displays: [builtin],
+        workspaces: [{ name: "Mail", displayId: null, hidden: true, active: false, focused: false, members: 0, parked: 0, fallback: false }],
+        actionResults: { Mail: { enter: [], leave: [{ ok: false, message: "No app", atMs: 1 }] } },
+      },
+    });
+    render(<WorkspacesPage />);
+    const mail = await (await menu()).findByRole("button", { name: "Mail, Workspace 2 of 2, Not connected · 1 action failed" });
+    expect(mail).toHaveClass("away");
+    expect(within(mail).getByText("Not connected · 1 action failed")).toHaveClass("ws-warn");
+  });
+
   it("restores a removed Workspace's label, switch and keys on Undo", async () => {
     const user = userEvent.setup();
     const { edits } = backend([first, { ...second, label: "T", onlyWhenConnected: true }], {

@@ -349,7 +349,8 @@ struct State {
     quitting: bool,
     paused: bool,
     /// Pausing or turning management off brings every Workspace's windows
-    /// back; this hides them again once management resumes.
+    /// back, and unplugging the current Workspace's display moves it over the one
+    /// the main display showed; this hides the others once hiding is ready.
     rehide: Rehide,
     /// The current Workspace moved to another display; select it there.
     reselect_current: bool,
@@ -1775,8 +1776,10 @@ impl Manager {
                     state.desk_error = Some(error);
                 }
             }
-            if displays_changed {
-                state.desks.reconcile_selection(&screens);
+            if displays_changed && state.desks.reconcile_selection(&screens) {
+                // Now for the focus, and again once the other windows can hide.
+                state.reselect_current = true;
+                state.rehide = Rehide::Waiting;
             }
             let after_desk = state.desks.focus().0.to_owned();
             if before_desk != after_desk {
@@ -3056,6 +3059,7 @@ impl Manager {
                 return;
             }
             state.rehide = Rehide::Idle;
+            state.reselect_current = false;
             let screens = state.screens().to_vec();
             let current = state.desks.focus().0.to_owned();
             let mut desks = state
@@ -7580,6 +7584,131 @@ mod tests {
         drop(state);
         assert!(!parked(1), "Code's window shows on its new display");
         assert!(parked(2), "Notes' window is hidden");
+    }
+
+    #[test]
+    fn unplugging_while_on_a_workspace_that_stays_hides_the_other_ones_windows() {
+        for (with_window, mid_read) in [(true, false), (false, false), (true, true), (false, true)]
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let mut windows = vec![observed_win(
+                1,
+                "com.example.Mail",
+                "Mail",
+                10,
+                40,
+                300,
+                300,
+            )];
+            if with_window {
+                windows.push(observed_win(
+                    2,
+                    "com.example.Chat",
+                    "Chat",
+                    1010,
+                    40,
+                    300,
+                    300,
+                ));
+            }
+            let desktop = Arc::new(Mutex::new(IsolatedDesktopState {
+                minimised: None,
+                windows,
+                hidden_or_protected: Default::default(),
+                focused: Some(1),
+                raised: Vec::new(),
+                closed: Vec::new(),
+                topology: isolated_topology(),
+                stale: Default::default(),
+                unavailable: Default::default(),
+                permission_lost: false,
+                fresh_snapshot: true,
+                refuse_parking: None,
+                written: Vec::new(),
+                scans: 0,
+                away: false,
+                motion: Motion::default(),
+            }));
+            let displays = Arc::new(Mutex::new(isolated_displays()));
+            let (read, arriving) = (displays.clone(), desktop.clone());
+            let saved = crate::runtime::known_displays::SavedDisplays::of(Some(&json!({
+                "deskDisplays": {"top": "Retina"},
+                "workspacesOnlyWhenConnected": ["top"],
+            })));
+            let config = desks::Config::parse(Some(&json!({"named": [
+                {"name": "Mail"}, {"name": "Top", "label": "T"}
+            ]})))
+            .unwrap()
+            .with_saved(&saved);
+            let manager = Manager::with_config(
+                move || {
+                    let displays = read.lock().unwrap().clone();
+                    let connected = displays.as_array().unwrap().len();
+                    arriving.lock().unwrap().topology.truncate(connected);
+                    Observation {
+                        displays,
+                        ..observation()
+                    }
+                },
+                move || Ok(config.clone()),
+                Box::new(IsolatedFake(desktop.clone())),
+            );
+            manager.update(|state| {
+                state.requested = true;
+                state.isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+                true
+            });
+            manager.refresh();
+            let tick = |refresh| {
+                std::thread::sleep(std::time::Duration::from_millis(520));
+                manager.tick(refresh, &mut rider_config(false), || {
+                    Ok(rider_config(false))
+                });
+            };
+            tick(false);
+            tick(false);
+            let current = || manager.state.lock().unwrap().desks.focus().0.to_owned();
+            let parked = |id| {
+                let state = manager.state.lock().unwrap();
+                state.isolation.parked_frame(id).is_some()
+            };
+            manager
+                .desk_command(DeskVerb::Switch, Some("Top"), false)
+                .unwrap();
+            assert_eq!(current(), "Top");
+            assert!(!parked(1), "each display shows its own Workspace");
+
+            {
+                let first = displays.lock().unwrap()[0].clone();
+                *displays.lock().unwrap() = json!([first]);
+                let mut state = desktop.lock().unwrap();
+                state.focused = if mid_read {
+                    with_window.then_some(2)
+                } else {
+                    state.topology.truncate(1);
+                    Some(1)
+                };
+            }
+            tick(true);
+            tick(true);
+            tick(false);
+
+            assert_eq!(
+                current(),
+                "Top",
+                "with a window: {with_window}, mid-read: {mid_read}"
+            );
+            assert!(
+                parked(1),
+                "Mail's window hides, with a window: {with_window}, mid-read: {mid_read}"
+            );
+            assert!(!with_window || !parked(2));
+            assert_eq!(
+                desktop.lock().unwrap().focused,
+                with_window.then_some(2),
+                "with a window: {with_window}, mid-read: {mid_read}"
+            );
+        }
     }
 
     #[test]

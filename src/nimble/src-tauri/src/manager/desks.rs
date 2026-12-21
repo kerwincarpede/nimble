@@ -284,15 +284,17 @@ impl Desks {
         }
     }
 
-    fn stay_on_current(&mut self, screens: &[Screen]) {
+    fn stay_on_current(&mut self, screens: &[Screen]) -> bool {
         let stays = self
             .config
             .find(&self.current)
             .is_some_and(|desk| desk.waits(screens) && !self.waited.contains(&desk.name));
-        if let Some(main) = main_screen(screens).filter(|_| stays) {
-            let current = self.current.clone();
-            self.select_on(&main.id, &current);
-        }
+        let Some(main) = main_screen(screens).filter(|_| stays) else {
+            return false;
+        };
+        let current = self.current.clone();
+        self.select_on(&main.id, &current);
+        true
     }
 
     fn leave_hidden(&mut self, screens: &[Screen]) {
@@ -1044,7 +1046,10 @@ impl Desks {
         }
     }
 
-    pub fn reconcile_selection(&mut self, screens: &[Screen]) {
+    /// Returns whether the current Workspace stayed current on the main display
+    /// after its own was unplugged, so the caller can select it there through a
+    /// switch.
+    pub fn reconcile_selection(&mut self, screens: &[Screen]) -> bool {
         let before = self.previous_screens.clone();
         for screen in screens
             .iter()
@@ -1059,13 +1064,13 @@ impl Desks {
                     .push(shown);
             }
         }
-        self.stay_on_current(screens);
+        let stayed = self.stay_on_current(screens);
         let Some(current) = self
             .config
             .index(self.current())
             .map(|index| &self.config.named[index])
         else {
-            return;
+            return false;
         };
         if let Some(screen) = current.screen(screens)
             && let Some(active) = self.active_on(&screen.id, screens)
@@ -1074,6 +1079,7 @@ impl Desks {
             self.current = active.to_owned();
         }
         self.leave_hidden(screens);
+        stayed
     }
 
     /// Returns whether the current Workspace moved to another display, so the
@@ -1109,7 +1115,7 @@ impl Desks {
             if self
                 .config
                 .find(&desk.name)
-                .is_some_and(|old| !old.only_when_connected)
+                .is_some_and(|old| !old.only_when_connected || old.displays != desk.displays)
             {
                 self.waited.insert(desk.name.clone());
             }
@@ -2441,6 +2447,37 @@ mod tests {
             assert_ne!(desks.current(), "Top");
             assert_eq!(listed(&desks, remaining), ["1", "3"]);
         }
+    }
+
+    #[test]
+    fn a_workspace_moved_off_the_main_display_does_not_come_back_empty_at_the_next_unplug() {
+        let mut screens = screens();
+        screens.push(Screen {
+            id: "side".into(),
+            name: "Side".into(),
+            primary: false,
+            ..screens[1].clone()
+        });
+        let on = |display: &str| {
+            let mut config = mail_top_code(&["top"]).config;
+            config.named[1].displays = display.into();
+            config.named[2].displays = "Side".into();
+            config
+        };
+        let mut desks = Desks {
+            config: on("main"),
+            ..Desks::default()
+        };
+        desks.observe(&[], None, &screens);
+        go(&mut desks, "desk-switch", Some("Top"), &[], &screens);
+        assert_eq!(desks.active_on("ext", &screens), Some("Top"));
+
+        desks.replace_config(on("Retina"), &screens);
+        go(&mut desks, "desk-switch", Some("Code"), &[], &screens);
+        let remaining = &screens[..1];
+        desks.reconcile_selection(remaining);
+        assert_ne!(desks.current(), "Top");
+        assert_eq!(listed(&desks, remaining), ["1", "3"]);
     }
 
     #[test]
