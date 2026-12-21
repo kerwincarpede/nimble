@@ -26,7 +26,7 @@ import ManagementStrip from "./ManagementStrip";
 import { mouseSummary } from "./mouse";
 import DesktopMap, { type DesktopMapProps } from "./map/DesktopMap";
 import { displayLayout } from "./map/layout";
-import { awayDisplays, forgetRule, noteDisplays, withoutDisplay, type NotConnected } from "./map/remembered";
+import { awayDisplays, forgetRule, keptIds, noteDisplays, withoutDisplay, type NotConnected } from "./map/remembered";
 import { DISPLAY_BAR_ID, DISPLAYS, focusOn, GUIDE_ID, pageKey, plural, TITLE_ID, type Page } from "./page";
 import { usePageFit } from "./pageFit";
 import { DisplayHead, PageHead, SaveStatus, type SaveState } from "./PageParts";
@@ -342,8 +342,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     else if (index !== page.index) setPage({ kind: "workspace", workspace: rows[nearest].name, index: nearest });
   }
 
-  const forgetBar = async (ids: string[]) => {
-    for (const id of ids) if (bar.status?.kept?.includes(id) && await bar.save({ forget: id }) === null) return false;
+  const forgetBar = async (display: NotConnected) => {
+    for (const id of keptIds(display, bar.status?.kept)) if (await bar.save({ forget: id }) === null) return false;
     return true;
   };
   const forgetDisplay = async (display: NotConnected) => {
@@ -352,7 +352,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const overrides = rows.flatMap((row) => ids.filter((id) => row.displayLayouts?.[id]).map((id) => ({ workspace: row.name, display: id, settings: {} })));
     const forgot = (!known.some((entry) => entry.id === display.id) || await manage({ forgetDisplay: display.id }))
       && (!(display.layout || display.gaps || display.zones || display.scrolling) || await saveSettings((settings) => forgetRule(settings, display, known)))
-      && (!display.bar || await forgetBar(ids))
+      && (!display.bar || await forgetBar(display))
       && await saveSteps([
         ...(overrides.length ? [{ kind: "zones" as const, update: { layouts: [], levels: overrides } }] : []),
         ...rows.filter((row) => display.workspaces.includes(row.name)).map((row) => ({

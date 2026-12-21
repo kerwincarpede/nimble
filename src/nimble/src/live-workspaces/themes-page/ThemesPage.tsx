@@ -11,7 +11,7 @@ import { useHighlight } from "../../focus/useHighlight";
 import { useHighlightSupport } from "../../focus/useHighlightSupport";
 import LayoutChanges from "../bar-page/LayoutChanges";
 import { placeText, presetName } from "../bar-page/words";
-import type { NotConnected } from "../map/remembered";
+import { keptIds, type NotConnected } from "../map/remembered";
 import { focusOn, TITLE_ID } from "../page";
 import { PageHead } from "../PageParts";
 import type { BarSettings } from "../useBarSettings";
@@ -134,7 +134,7 @@ export default function ThemesPage({ bar, connected, saveStatus, display: start,
         </div>
         {split && <div className="tp-side">
           <DisplaySection status={status} display={selected} gone={gone} away={away} theme={preset}
-            undo={selected && undoOf(`display ${selected.id}`, `change on ${selected.name}`)} onSelect={setChosen} onForget={(forget) => change({ forget })}
+            undo={selected && undoOf(`display ${selected.id}`, `change on ${selected.name}`)} onSelect={setChosen} onForget={(display) => keptIds(display, status.kept).forEach((forget) => change({ forget }))}
             onChange={(request, undo, text, visit) => selected && void make({
               part: `display ${selected.id}`, request: { display: { id: selected.id, ...request } }, undo: { display: { id: selected.id, ...undo } }, text, visit,
             })} />

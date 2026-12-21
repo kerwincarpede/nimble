@@ -127,7 +127,7 @@ export function awayDisplays(known: KnownDisplay[], status: ManagementStatus, ti
   const named: KnownDisplay[] = [];
   const add = (id: string, name: string) => {
     const label = displayLabel(name);
-    if ([...everyone, ...named].some((display) => display.id === id || displayLabel(display.name) === label)) return;
+    if ([...everyone, ...named].some((display) => hasId(display, id) || displayLabel(display.name) === label)) return;
     named.push({ id, name });
   };
   rules.forEach((rule, index) => {
@@ -146,6 +146,10 @@ export function awayDisplays(known: KnownDisplay[], status: ManagementStatus, ti
     }),
   }));
   return notConnected([...known, ...named], status, tiling, settled, barKept);
+}
+
+export function keptIds(display: KnownDisplay, kept: string[] = []): string[] {
+  return kept.filter((id) => hasId(display, id));
 }
 
 export function forgetRule(settings: TilingSettings, display: KnownDisplay, all: KnownDisplay[]): TilingSettings {

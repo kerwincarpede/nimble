@@ -335,6 +335,14 @@ describe("zone editor", () => {
     expect(direct.update.layouts[1].id).toBe(saved.id);
   });
 
+  it("changes the rule a display saved under its other ID", () => {
+    const level = { workspace: null, display: home.id };
+    const tiling = { displays: [{ id: "earlier", inner: 20, zoneLayout: "halves" }] };
+    const { update, undo } = prepareCommit([{ level, zoneLayout: "thirds" }], {}, { ...base, tiling }, [{ ...home, otherIds: ["earlier"] }]);
+    expect([update, undo].map(({ levels }) => levels.map(({ display, settings }) => [display, settings.zoneLayout])))
+      .toEqual([[["earlier", "thirds"]], [["earlier", "halves"]]]);
+  });
+
   it("clears a Workspace-on-display layout override independently while the Workspace uses Zones", async () => {
     const user = userEvent.setup();
     const onApply = vi.fn().mockResolvedValue(undefined);

@@ -1198,8 +1198,10 @@ pub(super) fn load(app: &tauri::AppHandle) -> BarSettings {
         .any(|choice| choice.name.is_none())
     {
         for known in runtime.known_displays() {
-            if let Some(choice) = settings.displays.get_mut(&known.id) {
-                choice.name.get_or_insert(known.name);
+            for id in std::iter::once(&known.id).chain(&known.other_ids) {
+                if let Some(choice) = settings.displays.get_mut(id) {
+                    choice.name.get_or_insert_with(|| known.name.clone());
+                }
             }
         }
     }

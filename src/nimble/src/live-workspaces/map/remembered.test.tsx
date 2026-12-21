@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands } from "../../test/mockCommands";
 import type { LiveWorkspaceRequest, ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../api";
 import { ruleFor } from "../tiling";
-import { awayDisplays, forgetRule, notConnected } from "./remembered";
+import { awayDisplays, forgetRule, keptIds, notConnected } from "./remembered";
 
 const builtIn = { id: "1", name: "Built-in", primary: true, builtIn: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } };
 const hisense = { id: "H1", name: "HISENSE", primary: false, workArea: { x: 1512, y: 0, width: 3840, height: 2160 } };
@@ -80,6 +80,10 @@ describe("remembered displays", () => {
     const back = { ...unplugged, displays: [builtIn, { ...hisense, id: "H2", otherIds: ["H1"] }] };
     expect(awayDisplays(known, back, tiling, [row("Code", "HISENSE"), zones], ["H1"])).toEqual([]);
     expect(ruleFor(tiling.displays, back.displays[1], back.displays)).toBe(0);
+    const both = { displays: [...tiling.displays, { id: "H2", inner: 8 }] };
+    expect(awayDisplays(known, back, both, [])).toEqual([]);
+    expect(awayDisplays(known, unplugged, both, []).map(({ id }) => id)).toEqual(["H2"]);
+    expect(keptIds(away, ["H1", "LG"])).toEqual(["H1"]);
   });
 
   it("moves names kept in this browser to the backend once and keeps showing them meanwhile", async () => {
