@@ -102,7 +102,7 @@ A benchmark counts as slower or faster when it changes by at least 10% and by mo
 
 ### Desktop tests
 
-These open real windows and check that a test build manages them with simulated input. Pull requests don't run them, so run them before you push a change to window, highlight, leader or Workspace bar code. From `src/nimble/`:
+These open real windows and check that a test build manages them with simulated input. Pull requests run only the X11 cases, so run the others before you push a change to window, highlight, leader or Workspace bar code. From `src/nimble/`:
 
 ```sh
 npm run test:desktop
@@ -139,7 +139,7 @@ To start the test build by hand, run `src-tauri/target/debug/nimble` with `HOME`
 
 | Workflow | When it runs | What it does |
 | --- | --- | --- |
-| [`ci.yml`](../.github/workflows/ci.yml) | Pull requests that change more than docs | Checks on Linux; Clippy and the Rust tests on Windows and macOS |
+| [`ci.yml`](../.github/workflows/ci.yml) | Pull requests that change more than docs | Checks on Linux; Clippy and the Rust tests on Windows and macOS; the X11 desktop tests |
 | [`main.yml`](../.github/workflows/main.yml) | Every push to `main` | The checks again, every desktop suite, signed installers, then the [release](#releases) |
 | [`performance.yml`](../.github/workflows/performance.yml) | By hand | Compares speed with Stable or another version |
 | [`installers.yml`](../.github/workflows/installers.yml) | From the main build, or by hand | Builds installers |

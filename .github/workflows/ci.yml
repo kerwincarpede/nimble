@@ -1,8 +1,9 @@
 name: CI
 
-# The pull request checks: three jobs, one per platform. The desktop suites
-# and installers run once per build in main.yml after a merge, and the speed
-# comparison (performance.yml) only on demand.
+# The pull request checks: one job per platform, and the X11 desktop suite in
+# two halves beside them. The other desktop suites and installers run once per
+# build in main.yml after a merge, and the speed comparison (performance.yml)
+# only on demand.
 # To run a suite on a branch before merging:
 #   gh workflow run main.yml --ref <branch> -f suites=windows   # all, linux, windows or macos
 on:
@@ -50,6 +51,44 @@ jobs:
           cache: linux
           components: rustfmt, clippy, llvm-tools-preview
       - uses: ./.github/actions/checks
+
+  # The X11 suite catches most of what breaks the desktop suites in main.yml.
+  # Each half takes less time than Checks, so it adds no waiting.
+  desktop-x11:
+    name: Desktop tests (X11, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1/2
+            report: 1
+          - shard: 2/2
+            report: 2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-native-build
+        with:
+          cache: linux-desktop
+
+      - name: Install the virtual display and window manager
+        run: sudo python3 .github/scripts/install_linux_deps.py xvfb openbox dbus libgtk-3-bin
+
+      - name: Test on X11
+        working-directory: src/nimble
+        env:
+          NIMBLE_DESKTOP_SHARD: ${{ matrix.shard }}
+        run: npm run test:desktop
+
+      - name: Upload the report and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-tests-x11-${{ matrix.report }}
+          path: .playwright-mcp/desktop-tests/
+          include-hidden-files: true
+          if-no-files-found: warn
 
   # Clippy and the Rust tests on Windows and macOS, so platform code is
   # compiled, linted and tested before it merges.
