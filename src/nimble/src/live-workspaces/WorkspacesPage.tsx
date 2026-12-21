@@ -26,12 +26,12 @@ import ManagementStrip from "./ManagementStrip";
 import { mouseSummary } from "./mouse";
 import DesktopMap, { type DesktopMapProps } from "./map/DesktopMap";
 import { displayLayout } from "./map/layout";
-import DisplaySetLine from "./DisplaySetLine";
-import { awayDisplays, forgetRule, noteDisplays, type NotConnected } from "./map/remembered";
+import { awayDisplays, forgetRule, noteDisplays, withoutDisplay, type NotConnected } from "./map/remembered";
 import { DISPLAY_BAR_ID, DISPLAYS, focusOn, GUIDE_ID, pageKey, plural, TITLE_ID, type Page } from "./page";
 import { usePageFit } from "./pageFit";
 import { DisplayHead, PageHead, SaveStatus, type SaveState } from "./PageParts";
-import { displayPreference, displayState } from "./presentation";
+import { preferring } from "./preferences";
+import { displayState, type Displays } from "./presentation";
 import { ruleRows } from "./ruleModel";
 import { clearDisplayPeek } from "./scrolling";
 import type { SetupProps } from "./SetupControls";
@@ -212,7 +212,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
   };
   const restore = (row: NamedWorkspace, index: number, digit: string | null) => {
     const steps: WorkspaceEdit[] = [
-      { kind: "create", name: row.name, color: row.color, display: row.display, position: index },
+      { kind: "create", name: row.name, color: row.color, displays: row.displays, position: index },
       ...(row.layout ? [{ kind: "layout" as const, name: row.name, layout: row.layout }] : []),
       ...row.enter.map((action) => ({ kind: "addAction" as const, name: row.name, trigger: "enter" as const, action })),
       ...row.leave.map((action) => ({ kind: "addAction" as const, name: row.name, trigger: "leave" as const, action })),
@@ -228,13 +228,15 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       if (saved && digit) void saveSettings((settings) => bindDigit(settings, row.name, digit, platform));
     });
   };
-  const moveWorkspace = (name: string, display: string, place: string) => {
-    const from = rows.find((row) => row.name === name)?.display;
+  const savePreferred = (name: string, change: (displays: string[]) => string[], message: string) => {
+    const from = rows.find((row) => row.name === name)?.displays;
     if (from === undefined || saving) return;
-    void saveSteps([{ kind: "display", name, display }]).then((saved) => {
-      if (saved) toast(`Moved ${name} to ${place}`, "ok", { label: "Undo", run: () => void saveSteps([{ kind: "display", name, display: from }]) });
+    void saveSteps([{ kind: "displays", name, displays: change(from) }]).then((saved) => {
+      if (saved) toast(message, "ok", { label: "Undo", run: () => void saveSteps([{ kind: "displays", name, displays: from }]) });
     });
   };
+  const moveWorkspace = (name: string, target: Displays[number]) =>
+    savePreferred(name, (displays) => preferring(displays, target, status.displays), `Moved ${name} to ${target.name}`);
   const removeAction = (edit: Extract<WorkspaceEdit, { kind: "removeAction" }>) => {
     const actions = rows.find((row) => row.name === edit.name)?.[edit.trigger] ?? [];
     const action = actions[edit.index];
@@ -340,15 +342,22 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     else if (index !== page.index) setPage({ kind: "workspace", workspace: rows[nearest].name, index: nearest });
   }
 
+  const forgetBar = async (ids: string[]) => {
+    for (const id of ids) if (bar.status?.kept?.includes(id) && await bar.save({ forget: id }) === null) return false;
+    return true;
+  };
   const forgetDisplay = async (display: NotConnected) => {
     if (page.kind === "displays") goTo(DISPLAYS);
-    const overrides = rows.filter((row) => row.displayLayouts?.[display.id]);
+    const ids = [display.id, ...(display.otherIds ?? [])];
+    const overrides = rows.flatMap((row) => ids.filter((id) => row.displayLayouts?.[id]).map((id) => ({ workspace: row.name, display: id, settings: {} })));
     const forgot = (!known.some((entry) => entry.id === display.id) || await manage({ forgetDisplay: display.id }))
       && (!(display.layout || display.gaps || display.zones || display.scrolling) || await saveSettings((settings) => forgetRule(settings, display, known)))
-      && (!display.bar || await bar.save({ forget: display.id }) !== null)
+      && (!display.bar || await forgetBar(ids))
       && await saveSteps([
-        ...(overrides.length ? [{ kind: "zones" as const, update: { layouts: [], levels: overrides.map(({ name }) => ({ workspace: name, display: display.id, settings: {} })) } }] : []),
-        ...display.workspaces.map((name) => ({ kind: "display" as const, name, display: "" })),
+        ...(overrides.length ? [{ kind: "zones" as const, update: { layouts: [], levels: overrides } }] : []),
+        ...rows.filter((row) => display.workspaces.includes(row.name)).map((row) => ({
+          kind: "displays" as const, name: row.name, displays: withoutDisplay(row.displays, display, known, status),
+        })),
       ]);
     if (forgot) toast(`Forgot ${display.name}`);
   };
@@ -433,7 +442,7 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
       }}
       onMove={editable ? (name, id) => {
         const target = status.displays.find((screen) => screen.id === id);
-        if (target) moveWorkspace(name, displayPreference(target, status.displays), target.name);
+        if (target) moveWorkspace(name, target);
       } : undefined} {...options} />
   );
   const themesMap = (selected: string | null, { onSelect, labels, off, bars, focus }: ThemeMapOptions) => map(selected, undefined, {
@@ -448,12 +457,9 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
     const many = status.displays.length + shownAway.length > 1;
     const sub = many && [plural(status.displays.length, "display"), status.displays.length > 1 && mainDisplay && `${mainDisplay.name} is main`, shownAway.length > 0 && `${shownAway.length} not connected`].filter(Boolean).join(" · ");
     const name = display?.name ?? gone?.name;
-    const displaySet = status.displaySet;
     return (
       <div className="wp-page wp-map-page">
         <PageHead key="head" title="Displays" sub={sub} saveStatus={saveStatus} />
-        {displaySet && <DisplaySetLine key={displaySet.id} set={displaySet} benches={snapshot.benches} disabled={saving}
-          onChange={(change) => void manage({ displaySet: { id: displaySet.id, ...change } })} />}
         {map(selected)}
         {guiding && <SetupChecklist steps={steps} canCreate={editable} onOpen={goTo} onCreate={create}
           onHide={() => { setGuideHidden(true); setHideGuide(true); setGuideOpened(false); requestAnimationFrame(() => focusOn(TITLE_ID)); }} />}
@@ -470,9 +476,9 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
             <DisplayGapsCard display={display} known={everyDisplay} tiling={tiling} save={saveDisplay} />
             {barShown && <DisplayBarCard display={display} bar={bar} flash={page.kind === "displays" && page.part === "bar" ? flash : 0} onOpen={openFromPage} />}
           </div>}
-          {gone && <AwayDisplay key={gone.id} display={gone} info={awayInfo(gone)} known={ruleDisplays(gone)} rows={rows} tiling={tiling} mainName={mainDisplay?.name ?? "the main display"}
+          {gone && <AwayDisplay key={gone.id} display={gone} info={awayInfo(gone)} known={ruleDisplays(gone)} rows={rows} tiling={tiling} placeOf={(row) => displayState(row, status).label}
             editable={editable} editZones={everyDisplay.some((entry) => entry.id === gone.id) ? () => setZoneEditor({ level: { workspace: null, display: gone.id } }) : undefined}
-            onKeep={(workspace) => mainDisplay && moveWorkspace(workspace, displayPreference(mainDisplay, status.displays), mainDisplay.name)}
+            onStopPreferring={(workspace) => savePreferred(workspace, (displays) => withoutDisplay(displays, gone, known, status), `${workspace} no longer prefers ${gone.name}`)}
             onRemove={(part) => removeKept(gone, part)} onForget={() => void forgetDisplay(gone)} />}
         </section>}
       </div>
@@ -500,8 +506,8 @@ export default function WorkspacesPage({ start = DISPLAYS, request = 0, onPage }
             { name: row.name, layout: row.layout ?? undefined },
             ...(own && display ? [{ name: `${row.name} on ${display.name}`, layout: own }] : []),
           ]}
-          away={away.find((entry) => entry.workspaces.includes(row.name))} edit={(edit) => void save(edit)} removeAction={removeAction} onOpen={openFromPage}
-          onMoveHere={() => display && moveWorkspace(row.name, displayPreference(display, status.displays), display.name)} onForget={forgetDisplay}
+          away={row.displays.length === 1 ? away.find((entry) => entry.workspaces.includes(row.name)) : undefined} known={known} edit={(edit) => void save(edit)} removeAction={removeAction} onOpen={openFromPage}
+          onPreferHere={() => display && savePreferred(row.name, (displays) => preferring(displays, display, status.displays), `${row.name} also prefers ${display.name}`)} onForget={forgetDisplay}
           openZones={(scope) => setZoneEditor({ level: { workspace: row.name, display: scope === "display" && shown && row.displayLayouts?.[shown] ? shown : null }, shown: shown ?? undefined })}
           keyDigit={macos || status.capabilities?.automation ? {
             value: switchDigit(tiling, row.name),

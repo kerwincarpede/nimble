@@ -99,7 +99,7 @@ async function nameWorkspaces(start: WorkspaceSnapshot, wanted: string[]): Promi
     const taken = snapshot.workspaces.find((row, at) => at > index && row.name === name);
     if (taken) await edit({ kind: "rename", name: taken.name, target: `${name} ${crypto.randomUUID().slice(0, 8)}` });
     if (there) await edit({ kind: "rename", name: there.name, target: name });
-    else await edit({ kind: "create", name, color: null, display: "", position: index });
+    else await edit({ kind: "create", name, color: null, displays: [], position: index });
   }
   return snapshot;
 }

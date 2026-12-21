@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { guideHidden, guideSteps, noteFocusSeen, setGuideHidden } from "./guideSteps";
 import SetupChecklist from "./SetupChecklist";
 
-const row = { name: "Mail", color: null, display: "", enter: [], leave: [], keys: [], benches: [], commands: [] };
+const row = { name: "Mail", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
 
 describe("setup guide", () => {
   beforeEach(() => localStorage.clear());
 
   it("has five steps on macOS and three elsewhere, each changing as you go", () => {
     expect(guideSteps([], null, true, false).map((step) => step.done)).toEqual([false, false, false, false, false]);
-    const steps = guideSteps([{ ...row, display: "D" }], { shortcuts: { direct: { "Alt+1": "workspace-switch Mail" } } }, true, true);
+    const steps = guideSteps([{ ...row, displays: ["D"] }], { shortcuts: { direct: { "Alt+1": "workspace-switch Mail" } } }, true, true);
     expect(steps.map((step) => step.done)).toEqual([true, true, true, true, false]);
     expect(guideSteps([], null, false, false).map((step) => step.title)).toEqual(["Make a Workspace", "Choose its display", "Pick a theme and window focus"]);
   });

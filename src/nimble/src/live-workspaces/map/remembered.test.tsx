@@ -2,12 +2,13 @@ import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mockCommands } from "../../test/mockCommands";
 import type { LiveWorkspaceRequest, ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../api";
+import { ruleFor } from "../tiling";
 import { awayDisplays, forgetRule, notConnected } from "./remembered";
 
 const builtIn = { id: "1", name: "Built-in", primary: true, builtIn: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } };
 const hisense = { id: "H1", name: "HISENSE", primary: false, workArea: { x: 1512, y: 0, width: 3840, height: 2160 } };
 const row = (name: string, display: string): NamedWorkspace =>
-  ({ name, color: null, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
+  ({ name, color: null, displays: display ? [display] : [], enter: [], leave: [], keys: [], benches: [], commands: [] });
 const rows = [row("Code", "H1"), row("Mail", "")];
 const tiling = { displays: [{ id: "H1", layout: "accordion" as const, inner: 4 }] };
 const unplugged: ManagementStatus = { ownership: "manager", displays: [builtIn] };
@@ -67,6 +68,18 @@ describe("remembered displays", () => {
     expect(notConnected(known, unplugged, settings, [row("Code", "HISENSE")])).toEqual([
       { id: "H1", name: "HISENSE", workspaces: [], layout: false, gaps: true, bar: false },
     ]);
+  });
+
+  it("lists a monitor with two IDs once, with everything saved under either", () => {
+    const known = [{ id: "H2", name: "HISENSE", otherIds: ["H1"] }];
+    const zones = { ...row("Mail", ""), displayLayouts: { H1: { layout: "zones" as const } } };
+    const [away, ...others] = awayDisplays(known, unplugged, tiling, [row("Code", "HISENSE"), zones], ["H1"]);
+    expect(others).toEqual([]);
+    expect(away).toEqual({ ...known[0], workspaces: ["Code"], layout: true, gaps: true, zones: true, bar: true });
+    expect(forgetRule(tiling, away, known)).toEqual({});
+    const back = { ...unplugged, displays: [builtIn, { ...hisense, id: "H2", otherIds: ["H1"] }] };
+    expect(awayDisplays(known, back, tiling, [row("Code", "HISENSE"), zones], ["H1"])).toEqual([]);
+    expect(ruleFor(tiling.displays, back.displays[1], back.displays)).toBe(0);
   });
 
   it("moves names kept in this browser to the backend once and keeps showing them meanwhile", async () => {

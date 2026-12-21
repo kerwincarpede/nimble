@@ -24,7 +24,7 @@ const WAYLAND: Host = { platform: "linux", wayland: true };
 const LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
 const APPS = ["Calendar", "Firefox", "Terminal"].map((name) => ({ name, app: { name } }));
 
-const row = (name: string): NamedWorkspace => ({ name, color: null, display: "", keys: [], benches: [], commands: [], enter: [], leave: [] });
+const row = (name: string): NamedWorkspace => ({ name, color: null, displays: [], keys: [], benches: [], commands: [], enter: [], leave: [] });
 
 interface Options {
   layout?: Partial<KeyLayout>;

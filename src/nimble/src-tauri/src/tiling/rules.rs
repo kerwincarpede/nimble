@@ -799,7 +799,7 @@ pub struct HookConfig {
     pub focus_changed: Option<String>,
 }
 
-use crate::runtime::known_displays::display_label;
+use crate::runtime::known_displays::{KnownDisplay, display_label};
 
 pub fn named_display<'a, T>(
     wanted: &str,
@@ -1275,6 +1275,26 @@ impl TilingConfig {
                 continue;
             }
             if let Some(rule) = self.displays.iter_mut().find(|rule| named(rule, &former)) {
+                rule.id = Some(screen.id.clone());
+            }
+        }
+        self
+    }
+
+    pub fn with_other_ids(mut self, screens: &[Screen], known: &[KnownDisplay]) -> Self {
+        for screen in screens {
+            let has_rule = |rule: &DisplayRule| rule.id.as_deref() == Some(&screen.id);
+            if self.displays.iter().any(has_rule) {
+                continue;
+            }
+            let Some(display) = known.iter().find(|display| display.has_id(&screen.id)) else {
+                continue;
+            };
+            if let Some(rule) = self
+                .displays
+                .iter_mut()
+                .find(|rule| rule.id.as_deref().is_some_and(|id| display.has_id(id)))
+            {
                 rule.id = Some(screen.id.clone());
             }
         }

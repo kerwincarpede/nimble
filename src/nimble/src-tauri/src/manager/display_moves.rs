@@ -1,10 +1,10 @@
 //! Moving, bringing and swapping whole Workspaces between displays by key or
-//! command. A move saves the Workspace's Preferred display, as dragging it on
+//! command. A move saves the Workspace's Preferred displays, as dragging it on
 //! the Displays map does, then shows it on its new display.
 
-use super::{Manager, State, editor::Edit};
+use super::{Manager, State, editor::Edit, preferred::PreferredDisplays};
 use crate::tiling::actions::{DeskVerb, DisplayMove};
-use crate::tiling::{Screen, display_of, display_toward, rules::named_display};
+use crate::tiling::{Screen, display_of, display_toward};
 
 /// Saves an edit through the Workspaces page's path and tells its window.
 pub(super) fn editor(app: tauri::AppHandle) -> super::WorkspaceEditor {
@@ -22,23 +22,11 @@ pub(super) fn editor(app: tauri::AppHandle) -> super::WorkspaceEditor {
     })
 }
 
-/// How Preferred display names `screen`: `built-in` for the only built-in
-/// display, its name when no other display shares it, or else its ID.
-pub(super) fn preference(screen: &Screen, screens: &[Screen]) -> String {
-    if screen.built_in && screens.iter().filter(|s| s.built_in).count() == 1 {
-        return "built-in".into();
-    }
-    if named_display(&screen.name, screens, |s| &s.name).is_some_and(|s| s.id == screen.id) {
-        return screen.name.trim().to_owned();
-    }
-    screen.id.clone()
-}
-
 /// The Workspaces to give a new display, and the ones to show afterwards, in
 /// order: the last one shown keeps focus.
 struct Plan {
-    /// Each Workspace with its new Preferred display.
-    moves: Vec<(String, String)>,
+    /// Each Workspace with its new Preferred displays.
+    moves: Vec<(String, PreferredDisplays)>,
     show: Vec<String>,
 }
 
@@ -60,17 +48,8 @@ impl Manager {
         screens.iter().find(|screen| screen.id == id).cloned()
     }
 
-    /// The Preferred display a Workspace has saved, empty for the main display.
-    fn preferred_display(&self, name: &str) -> String {
-        let state = self.state.lock().unwrap();
-        state
-            .desks
-            .config
-            .named
-            .iter()
-            .find(|desk| desk.name == name)
-            .map(|desk| desk.display.clone())
-            .unwrap_or_default()
+    fn preferred_displays(&self, name: &str) -> PreferredDisplays {
+        self.state.lock().unwrap().desks.preferred_displays(name)
     }
 
     fn plan_display_move(&self, verb: DeskVerb, request: DisplayMove) -> Result<Plan, String> {
@@ -84,6 +63,9 @@ impl Manager {
             .ok_or("No displays available.")?;
         let desks = &state.desks;
         let owned = |name: Option<&str>| name.map(str::to_owned);
+        let prefer = |name: &str, screen: &Screen| {
+            desks.preferred_displays(name).preferring(screen, &screens)
+        };
         Ok(match (verb, request) {
             (_, DisplayMove::Here(reference)) => {
                 let name = desks
@@ -92,7 +74,7 @@ impl Manager {
                     .ok_or("Unknown Workspace.")?
                     .to_owned();
                 Plan {
-                    moves: vec![(name.clone(), preference(&here, &screens))],
+                    moves: vec![(name.clone(), prefer(&name, &here))],
                     show: vec![name],
                 }
             }
@@ -104,8 +86,8 @@ impl Manager {
                     return Err("Neither display shows a Workspace.".into());
                 }
                 let mut moves = Vec::new();
-                moves.extend(mine.clone().map(|m| (m, preference(there, &screens))));
-                moves.extend(theirs.clone().map(|t| (t, preference(&here, &screens))));
+                moves.extend(mine.iter().map(|m| (m.clone(), prefer(m, there))));
+                moves.extend(theirs.iter().map(|t| (t.clone(), prefer(t, &here))));
                 Plan {
                     moves,
                     show: theirs.into_iter().chain(mine).collect(),
@@ -118,7 +100,7 @@ impl Manager {
                     .ok_or("No Workspace has focus.")?;
                 let there = display_toward(&screens, &from.id, toward)?;
                 Plan {
-                    moves: vec![(name.clone(), preference(there, &screens))],
+                    moves: vec![(name.clone(), prefer(&name, there))],
                     show: vec![name],
                 }
             }
@@ -141,19 +123,19 @@ impl Manager {
             .ok_or("Workspaces can't be saved yet.")?;
         // A swap saves two edits; when the second fails, the first is put
         // back, so the two Workspaces never end up on one display.
-        let mut done: Vec<(String, String)> = Vec::new();
-        for (name, display) in plan.moves {
-            let before = self.preferred_display(&name);
+        let mut done: Vec<(String, PreferredDisplays)> = Vec::new();
+        for (name, displays) in plan.moves {
+            let before = self.preferred_displays(&name);
             let result = edit(
                 self,
-                &Edit::Display {
+                &Edit::Displays {
                     name: name.clone(),
-                    display,
+                    displays,
                 },
             );
             if let Err(error) = result {
-                for (name, display) in done.into_iter().rev() {
-                    if let Err(undo) = edit(self, &Edit::Display { name, display }) {
+                for (name, displays) in done.into_iter().rev() {
+                    if let Err(undo) = edit(self, &Edit::Displays { name, displays }) {
                         eprintln!("Nimble could not put a Workspace's display back: {undo}");
                     }
                 }

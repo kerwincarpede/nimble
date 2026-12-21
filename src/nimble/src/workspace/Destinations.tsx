@@ -1,6 +1,6 @@
-import { useContext, useId, useRef, useState } from "react";
+import { useContext, useId, useState } from "react";
 import Dropdown, { type DropdownOption } from "../app/Dropdown";
-import { Icon } from "../app/icons";
+import PreferenceList from "../app/PreferenceList";
 import type { Platform } from "../runtime/types";
 import { LAYOUT_CHOICES } from "../live-workspaces/tiling";
 import { plateStyle } from "../live-workspaces/presentation";
@@ -97,43 +97,20 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
     cancel();
   };
   const occurrences = new Map<string, number>();
-  const root = useRef<HTMLDivElement>(null);
-  const focusRow = (row: number, ...actions: number[]) => requestAnimationFrame(() => {
-    const buttons = [...root.current?.querySelectorAll(".display-preferences > li")[row]?.querySelectorAll<HTMLButtonElement>(".display-preference-actions button") ?? []];
-    const target = actions.map((action) => buttons[action]).find((button) => button && !button.disabled);
-    (target ?? root.current?.querySelector<HTMLElement>('[aria-label="Add preferred display"]'))?.focus({ preventScroll: true });
+  const entries = preferences.map((preference) => {
+    const entry = JSON.stringify([preference.name, preference.id]);
+    const occurrence = occurrences.get(entry) ?? 0;
+    occurrences.set(entry, occurrence + 1);
+    return { key: `${entry}-${occurrence}`, name: label(preference) ?? "", title: preference.name && preference.id ? preference.id : undefined };
   });
-  const move = (from: number, to: number) => {
-    const next = [...preferences];
-    [next[from], next[to]] = [next[to], next[from]];
-    onChange(next);
-    focusRow(to, to < from ? 0 : 1, to < from ? 1 : 0);
-  };
-  const removeAt = (row: number) => {
-    onChange(preferences.filter((_, index) => index !== row));
-    focusRow(Math.min(row, preferences.length - 2), 2);
-  };
   return (
-    <div ref={root} className="field" role="group" aria-labelledby={`${id}-label`}>
-      <span id={`${id}-label`} className="label">Preferred displays</span>
-      {preferences.length ? (
-        <ol className="display-preferences">
-          {preferences.map((preference, index) => {
-            const name = label(preference);
-            const entry = JSON.stringify([preference.name, preference.id]);
-            const occurrence = occurrences.get(entry) ?? 0;
-            occurrences.set(entry, occurrence + 1);
-            return <li key={`${entry}-${occurrence}`}>
-              <span title={preference.name && preference.id ? preference.id : undefined}>{name}</span>
-              <div className="display-preference-actions">
-                <button type="button" className="icon-btn" disabled={index === 0} title="Move up" aria-label={`Move ${name} up`} onClick={() => move(index, index - 1)}><Icon name="up" /></button>
-                <button type="button" className="icon-btn" disabled={index === preferences.length - 1} title="Move down" aria-label={`Move ${name} down`} onClick={() => move(index, index + 1)}><Icon name="down" /></button>
-                <button type="button" className="icon-btn" title="Remove preferred display" aria-label={`Remove ${name}`} onClick={() => removeAt(index)}><Icon name="x" /></button>
-              </div>
-            </li>;
-          })}
-        </ol>
-      ) : <p className="bench-help">Wherever the app opens it</p>}
+    <PreferenceList id={id} className="field" entries={entries} empty={<p className="bench-help">Wherever the app opens it</p>}
+      onReorder={(from, to) => {
+        const next = [...preferences];
+        [next[from], next[to]] = [next[to], next[from]];
+        onChange(next);
+      }}
+      onRemove={(row) => onChange(preferences.filter((_, index) => index !== row))}>
       {!entering ? (
         <Dropdown label="Add preferred display" value="" autoFocus={returned} options={[
           { value: "", label: "Add preferred display…" },
@@ -168,7 +145,7 @@ export function DisplayPreferences({ layout, displays, placement, onChange }: {
           </div>
         </div>
       )}
-    </div>
+    </PreferenceList>
   );
 }
 

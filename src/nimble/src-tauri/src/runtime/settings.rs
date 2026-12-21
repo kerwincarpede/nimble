@@ -27,9 +27,10 @@ pub struct SharedSettings {
     pub github: Option<crate::bar::github::GithubSettings>,
     pub keyboard: Option<String>,
     #[serde(rename = "workspaceDisplays", alias = "deskDisplays")]
-    pub desk_displays: Option<std::collections::BTreeMap<String, String>>,
+    pub desk_displays:
+        Option<std::collections::BTreeMap<String, crate::manager::preferred::PreferredDisplays>>,
     pub known_displays: Option<std::collections::BTreeMap<String, String>>,
-    pub display_sets: Option<Vec<super::display_sets::DisplaySet>>,
+    pub identical_displays: Option<Vec<String>>,
 }
 
 const KEYS: [&str; 12] = [
@@ -290,6 +291,7 @@ mod tests {
         assert!(check_settings(&json!({"keyboard": 3})).is_err());
         assert!(check_settings(&json!({"deskDisplays": {"Code": "DELL"}})).is_ok());
         assert!(check_settings(&json!({"workspaceDisplays": {"Code": "DELL"}})).is_ok());
+        assert!(check_settings(&json!({"workspaceDisplays": {"Code": ["DELL", "LG"]}})).is_ok());
         assert!(check_settings(&json!({"deskDisplays": 1})).is_err());
         assert!(check_settings(&json!({"knownDisplays": {"H1": "HISENSE"}})).is_ok());
         assert!(check_settings(&json!({"knownDisplays": {"H1": 3}})).is_err());

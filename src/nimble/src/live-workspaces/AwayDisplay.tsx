@@ -24,7 +24,7 @@ export type KeptPart = "layout" | "gaps" | "side windows";
 
 export function ForgetDialog({ display, onForget, onClose }: { display: NotConnected; onForget: () => void; onClose: () => void }) {
   const parts = keptParts(display);
-  const moves = display.workspaces.length ? ` ${joinNames(display.workspaces)} ${display.workspaces.length === 1 ? "moves" : "move"} to the main display.` : "";
+  const moves = display.workspaces.length ? ` ${joinNames(display.workspaces)} no longer ${display.workspaces.length === 1 ? "prefers" : "prefer"} it.` : "";
   return (
     <Dialog title={`Forget ${display.name}?`} className="ws-dialogue" onClose={onClose} footer={<>
       <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
@@ -37,16 +37,16 @@ export function ForgetDialog({ display, onForget, onClose }: { display: NotConne
   );
 }
 
-export default function AwayDisplay({ display, info, known, rows, tiling, mainName, editable, editZones, onKeep, onRemove, onForget }: {
+export default function AwayDisplay({ display, info, known, rows, tiling, placeOf, editable, editZones, onStopPreferring, onRemove, onForget }: {
   display: NotConnected;
   info: DisplayInfo;
   known: DisplayInfo[];
   rows: NamedWorkspace[];
   tiling: TilingSettings | null;
-  mainName: string;
+  placeOf: (row: NamedWorkspace) => string;
   editable: boolean;
   editZones?: () => void;
-  onKeep: (workspace: string) => void;
+  onStopPreferring: (workspace: string) => void;
   onRemove: (part: KeptPart) => void;
   onForget: () => void;
 }) {
@@ -68,12 +68,12 @@ export default function AwayDisplay({ display, info, known, rows, tiling, mainNa
   const nothing = !display.layout && !display.gaps && !display.zones && !display.scrolling && !display.bar;
   return (
     <div className="wp-deck two">
-      {display.workspaces.length > 0 && <Card id="ws-away-waiting" title="Waiting Workspaces" level={3}>
+      {display.workspaces.length > 0 && <Card id="ws-away-waiting" title="Workspaces that prefer it" level={3}>
         <ul className="wp-kept">
           {rows.map((row, index) => display.workspaces.includes(row.name) && (
-            <RowSplit key={row.name} as="li" hint={`On ${mainName} for now`}
+            <RowSplit key={row.name} as="li" hint={`On ${placeOf(row)} for now`}
               title={<><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span> {row.name}</>}>
-              <button type="button" className="btn sm" disabled={!editable} aria-label={`Keep it there: ${row.name} stays on ${mainName}`} onClick={() => settle(() => onKeep(row.name))}>Keep it there</button>
+              <button type="button" className="btn sm ghost" disabled={!editable} aria-label={`Remove ${display.name} from ${row.name}’s preferred displays`} onClick={() => settle(() => onStopPreferring(row.name))}>Remove</button>
             </RowSplit>
           ))}
         </ul>
@@ -88,7 +88,7 @@ export default function AwayDisplay({ display, info, known, rows, tiling, mainNa
             {editZones && <button type="button" className="btn sm ghost" disabled={!editable} onClick={editZones}>Edit zones…</button>}
           </RowSplit>}
           {display.bar && <RowSplit as="li" title="Workspace bar" hint="Its bar layout and readings" />}
-          {nothing && <li className="ws-muted">Only the Workspaces waiting for it.</li>}
+          {nothing && <li className="ws-muted">Only the Workspaces that prefer it.</li>}
         </ul>
       </Card>
       {asking && <ForgetDialog display={display} onForget={onForget} onClose={() => setAsking(false)} />}

@@ -1,7 +1,7 @@
 import { forget, remembered } from "../../leader/storage";
 import { liveWorkspaces, type KnownDisplay, type ManagementStatus, type NamedWorkspace, type WorkspaceSnapshot } from "../api";
-import { displayLabel, matchDisplay } from "../presentation";
-import { allDisplays, ruleFor, type TilingSettings } from "../tiling";
+import { displayLabel, displayName, MAIN_DISPLAY, matchDisplay } from "../presentation";
+import { allDisplays, hasId, ruleFor, type TilingSettings } from "../tiling";
 
 export type { KnownDisplay } from "../api";
 
@@ -58,12 +58,12 @@ export function noteDisplays(status: ManagementStatus): KnownDisplay[] {
   void moveEarlierDisplays();
   const known = [...knownDisplays(status)];
   for (const display of carried) {
-    if (!known.some((entry) => entry.id === display.id)) known.push(display);
+    if (!known.some((entry) => hasId(entry, display.id))) known.push(display);
   }
   for (const display of status.displays) {
     const index = known.findIndex((entry) => entry.id === display.id);
     if (index < 0) known.push({ id: display.id, name: display.name });
-    else if (known[index].name !== display.name) known[index] = { id: display.id, name: display.name };
+    else if (known[index].name !== display.name) known[index] = { ...known[index], name: display.name };
   }
   return known;
 }
@@ -79,27 +79,42 @@ function ownsName(display: KnownDisplay, wanted: string, known: KnownDisplay[]) 
     && !known.some((other) => other.id !== display.id && displayLabel(other.name) === label);
 }
 
+function prefers(wanted: string, display: KnownDisplay, status: ManagementStatus, all: KnownDisplay[]) {
+  if (wanted === MAIN_DISPLAY || matchDisplay(wanted, status.displays)) return false;
+  const byId = all.find((entry) => hasId(entry, wanted));
+  return byId ? byId.id === display.id : ownsName(display, wanted, all);
+}
+
+function unplugged(known: KnownDisplay[], status: ManagementStatus) {
+  return known.filter(({ id }) => !status.displays.some((display) => display.id === id))
+    .map((display) => ({ ...display, primary: false, workArea: { x: 0, y: 0, width: 0, height: 0 } }));
+}
+
+export function withoutDisplay(preferred: string[], display: KnownDisplay, known: KnownDisplay[], status: ManagementStatus): string[] {
+  const gone = unplugged(known, status);
+  const all = [...known, ...status.displays];
+  return preferred.filter((wanted) => {
+    const id = wanted === MAIN_DISPLAY || matchDisplay(wanted, status.displays) ? undefined : matchDisplay(wanted, gone)?.id ?? wanted;
+    return id === undefined || (id !== display.id && !prefers(id, display, status, all));
+  });
+}
+
 export function notConnected(known: KnownDisplay[], status: ManagementStatus, tiling: TilingSettings | null, rows: NamedWorkspace[], barKept: string[] = []): NotConnected[] {
-  const unnamed = barKept.filter((id) => !known.some((display) => display.id === id)).map((id) => ({ id, name: id }));
+  const unnamed = barKept.filter((id) => !known.some((display) => hasId(display, id))).map((id) => ({ id, name: id }));
   const all = [...known, ...status.displays, ...unnamed];
   return [...known, ...unnamed]
     .filter((display) => !status.displays.some((screen) => screen.id === display.id))
     .map((display) => {
-      const rule = tiling?.displays?.find((entry) => entry.id === display.id)
+      const rule = tiling?.displays?.find((entry) => hasId(display, entry.id))
         ?? tiling?.displays?.find((entry) => entry.id === undefined && !!entry.name && ownsName(display, entry.name, all));
       return {
         ...display,
-        workspaces: rows.filter((row) => {
-          const wanted = row.display;
-          if (!wanted || matchDisplay(wanted, status.displays)) return false;
-          const byId = all.find((entry) => entry.id === wanted);
-          return byId ? byId.id === display.id : ownsName(display, wanted, all);
-        }).map((row) => row.name),
+        workspaces: rows.filter((row) => row.displays.some((wanted) => prefers(wanted, display, status, all))).map((row) => row.name),
         layout: rule?.layout !== undefined,
         gaps: rule?.inner !== undefined || rule?.outer !== undefined,
-        ...(rule?.zoneLayout || rows.some((row) => row.displayLayouts?.[display.id]) ? { zones: true } : {}),
+        ...(rule?.zoneLayout || rows.some((row) => Object.keys(row.displayLayouts ?? {}).some((id) => hasId(display, id))) ? { zones: true } : {}),
         ...(rule?.scrolling?.peek !== undefined ? { scrolling: true } : {}),
-        bar: barKept.includes(display.id),
+        bar: barKept.some((id) => hasId(display, id)),
       };
     })
     .filter((display) => display.workspaces.length || display.layout || display.gaps || display.zones || display.scrolling || display.bar);
@@ -119,21 +134,22 @@ export function awayDisplays(known: KnownDisplay[], status: ManagementStatus, ti
     const name = rule.name ?? rule.id;
     if (name && !matched.has(index)) add(rule.id ?? name, name);
   });
-  const gone = known.filter(({ id }) => !status.displays.some((display) => display.id === id))
-    .map((display) => ({ ...display, primary: false, workArea: { x: 0, y: 0, width: 0, height: 0 } }));
-  const settled = rows.map((row) => {
-    const { display } = row;
-    if (!display || matchDisplay(display, status.displays)) return row;
-    const remembered = matchDisplay(display, gone);
-    if (remembered) return { ...row, display: remembered.id };
-    add(display, display === "built-in" ? "Built-in display" : display);
-    return row;
-  });
+  const gone = unplugged(known, status);
+  const settled = rows.map((row) => ({
+    ...row,
+    displays: row.displays.map((display) => {
+      if (display === MAIN_DISPLAY || matchDisplay(display, status.displays)) return display;
+      const remembered = matchDisplay(display, gone);
+      if (remembered) return remembered.id;
+      add(display, displayName(display));
+      return display;
+    }),
+  }));
   return notConnected([...known, ...named], status, tiling, settled, barKept);
 }
 
 export function forgetRule(settings: TilingSettings, display: KnownDisplay, all: KnownDisplay[]): TilingSettings {
-  const rules = (settings.displays ?? []).filter((entry) => !(entry.id === display.id
+  const rules = (settings.displays ?? []).filter((entry) => !(hasId(display, entry.id)
     || (entry.id === undefined && !!entry.name && ownsName(display, entry.name, all))));
   if (rules.length) return { ...settings, displays: rules };
   const next = { ...settings };

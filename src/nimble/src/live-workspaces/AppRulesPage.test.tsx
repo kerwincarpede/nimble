@@ -315,7 +315,7 @@ describe("App rules", () => {
 
   it("adds a rule that sends the first window to a Workspace at a size and minimum size", async () => {
     const user = userEvent.setup();
-    const chat = { id: "chat", name: "Chat", color: null, display: "", enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
     const fake = backend({ workspaces: [chat] });
     await openRules(user);
     await user.click(await screen.findByRole("button", { name: "Add rule" }));
@@ -343,7 +343,7 @@ describe("App rules", () => {
 
   it("adds a tiled rule that sends an app to its Workspace", async () => {
     const user = userEvent.setup();
-    const chat = { id: "chat", name: "Chat", color: null, display: "", enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
     const fake = backend({ workspaces: [chat] });
     await openRules(user);
     await user.click(await screen.findByRole("button", { name: "Add rule" }));
@@ -363,7 +363,7 @@ describe("App rules", () => {
 
   it("turns off where and how big for an excluded app, and saves none of it", async () => {
     const user = userEvent.setup();
-    const chat = { id: "chat", name: "Chat", color: null, display: "", enter: [], leave: [], keys: [], benches: [], commands: [] };
+    const chat = { id: "chat", name: "Chat", color: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] };
     const fake = backend({ workspaces: [chat] });
     await openRules(user);
     await user.click(await screen.findByRole("button", { name: "Add rule" }));

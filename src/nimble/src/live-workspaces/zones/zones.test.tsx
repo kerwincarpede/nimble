@@ -16,7 +16,7 @@ import type { ZoneOverlayState } from "./api";
 
 const home = { id: "built-in", name: "Built-in", primary: true, workArea: { x: 0, y: 0, width: 1600, height: 1000 }, availableArea: { x: 0, y: 32, width: 1600, height: 968 } };
 const external = { id: "external", name: "Studio", primary: false, workArea: { x: -1600, y: 0, width: 1600, height: 900 } };
-const docs: NamedWorkspace = { name: "Docs", display: external.id, color: null, enter: [], leave: [], keys: [], benches: [], commands: [] };
+const docs: NamedWorkspace = { name: "Docs", displays: [external.id], color: null, enter: [], leave: [], keys: [], benches: [], commands: [] };
 const saved = { id: "desk", name: "Desk", zones: HALVES.zones };
 const base: WorkspaceSnapshot = {
   folder: "/nimble", revision: "r1", problem: null, notice: null, upgraded: false, upgradeError: null,

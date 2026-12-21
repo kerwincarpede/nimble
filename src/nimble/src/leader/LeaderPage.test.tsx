@@ -1046,7 +1046,7 @@ it.each<Host["platform"]>(["windows", "linux"])("offers Opens on for an app cut 
   const user = userEvent.setup();
   const app = platform === "windows" ? { kind: "exe", path: "C:/Apps/Terminal.exe" } as const : { kind: "desktopId", id: "term.desktop" } as const;
   const item: MenuItem = { type: "action", key: "t", action: { id: "term", label: "Terminal", targets: { ...unavailableTargets(), [platform]: { type: "app", app } } } };
-  const row = (id: string, name: string) => ({ id, name, color: "blue", display: "", enter: [], leave: [], keys: [], benches: [], commands: [] });
+  const row = (id: string, name: string) => ({ id, name, color: "blue", displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] });
   const live = (management: boolean): WorkspaceSnapshot => ({
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [], overlay: "", tiling: null, leaderKeys: [],
     workspaces: [row("code", "Code"), row("mail", "Post")], status: { ownership: management ? "manager" : "unsupported", displays: [], capabilities: { management } },

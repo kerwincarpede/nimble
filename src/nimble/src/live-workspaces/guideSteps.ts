@@ -27,7 +27,7 @@ export function guideSteps(rows: NamedWorkspace[], tiling: TilingSettings | null
   return [
     { title: "Make a Workspace", done: rows.length > 0, open: "create" },
     ...(macos ? [{ title: "Give it keys", done: rows.some((row) => !!switchDigit(tiling, row.name)), open: { kind: "keys" } as Page }] : []),
-    { title: "Choose its display", done: rows.some((row) => !!row.display), open: first ? { kind: "workspace", workspace: first.name, index: 0 } : "create" },
+    { title: "Choose its display", done: rows.some((row) => row.displays.length > 0), open: first ? { kind: "workspace", workspace: first.name, index: 0 } : "create" },
     ...(bar ? [{ title: "Show the bar", done: barOn, open: { kind: "themes" } as Page }] : []),
     { title: "Pick a theme and window focus", done: highlightOn || remembered(FOCUS_KEY) === "true", open: { kind: "themes" } },
   ];

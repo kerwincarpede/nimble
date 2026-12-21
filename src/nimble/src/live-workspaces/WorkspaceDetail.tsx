@@ -2,22 +2,22 @@ import { useId, useState, type ReactNode } from "react";
 import { Icon } from "../app/icons";
 import { keyLabel } from "../app/keys";
 import { DIGITS, describe } from "./keyBindings";
-import Dropdown, { type DropdownOption } from "../app/Dropdown";
+import Dropdown from "../app/Dropdown";
 import Menu from "../app/Menu";
 import { useHost } from "../app/platform";
-import type { ManagementStatus, NamedWorkspace, WorkspaceEdit, WorkspaceLayout, WorkspaceState } from "./api";
+import type { KnownDisplay, ManagementStatus, NamedWorkspace, WorkspaceEdit, WorkspaceLayout, WorkspaceState } from "./api";
 import LayoutTrail, { type TrailStep } from "./LayoutTrail";
 import { layoutTitle, type resolveZones } from "./zones/settings";
 import { ForgetDialog } from "./AwayDisplay";
-import { displaySetName } from "./displaySets";
 import LayoutPicker from "./LayoutPicker";
 import { LAYOUT_CHOICES } from "./tiling";
 import type { NotConnected } from "./map/remembered";
 import { plural, TITLE_ID, type Page } from "./page";
 import { Card, ScopeTag } from "./PageParts";
-import { displayPreference, displayState, matchDisplay, plateStyle, PLATES, type Displays } from "./presentation";
+import { displayPreference, displayState, plateStyle, PLATES, type Displays } from "./presentation";
 import { isPortrait } from "./zones/geometry";
 import ZoneThumbnail from "./zones/ZoneThumbnail";
+import PreferredDisplays from "./PreferredDisplays";
 import WorkspaceActions from "./WorkspaceActions";
 
 export function ColourPicker({ color, onChange, disabled, index }: {
@@ -42,30 +42,21 @@ export function ColourPicker({ color, onChange, disabled, index }: {
   );
 }
 
-export function DisplayPicker({ label, value, displays, automatic, follows, awayName, onChange, disabled }: {
+export function DisplayPicker({ label, value, displays, automatic, onChange, disabled }: {
   label: string;
   value: string;
   displays: Displays;
   automatic: string;
-  follows?: string;
-  awayName?: string;
   onChange: (display: string) => void;
   disabled?: boolean;
 }) {
-  const matched = matchDisplay(value, displays);
-  const options: DropdownOption[] = [
-    { value: "", label: automatic, detail: follows },
-    ...(value && !matched ? [{ value, label: awayName ?? value, detail: "Not connected" }] : []),
-    ...displays.map((display) => ({
-      value: matched === display ? value : displayPreference(display, displays),
-      label: display.name,
-      detail: display.primary ? "Main" : undefined,
-    })),
-  ];
   return (
     <div className="ws-field">
       <span>{label}</span>
-      <Dropdown label={label} value={value} options={options} disabled={disabled} onChange={onChange} />
+      <Dropdown label={label} value={value} disabled={disabled} onChange={onChange} options={[
+        { value: "", label: automatic },
+        ...displays.map((display) => ({ value: displayPreference(display, displays), label: display.name, detail: display.primary ? "Main" : undefined })),
+      ]} />
     </div>
   );
 }
@@ -144,21 +135,21 @@ export function WorkspaceHead({ row, index, total, status, saveStatus, blocked, 
   );
 }
 
-function WaitingNotice({ row, label, away, disabled, onMove, onForget }: {
+function WaitingNotice({ row, label, away, disabled, onPreferHere, onForget }: {
   row: NamedWorkspace;
   label: string;
   away: NotConnected | undefined;
   disabled: boolean;
-  onMove: () => void;
+  onPreferHere: () => void;
   onForget?: (display: NotConnected) => void;
 }) {
   const [asking, setAsking] = useState(false);
   return (
     <div className="notice warn wp-problem" role="note">
       <Icon name="warn" />
-      <div><strong>{away?.name ?? row.display} isn’t connected.</strong> {row.name} shows on {label} until it’s back.
+      <div><strong>{row.displays.length > 1 ? "No preferred display is connected." : `${away?.name ?? row.displays[0]} isn’t connected.`}</strong> {row.name} shows on {label} for now.
         <div className="wp-fixes">
-          <button type="button" className="btn sm" disabled={disabled} onClick={onMove}>Move to {label}</button>
+          <button type="button" className="btn sm" disabled={disabled} onClick={onPreferHere}>Also prefer {label}</button>
           {away && onForget && <button type="button" className="btn sm ghost" disabled={disabled} onClick={() => setAsking(true)}>Forget {away.name}…</button>}
         </div>
       </div>
@@ -167,7 +158,7 @@ function WaitingNotice({ row, label, away, disabled, onMove, onForget }: {
   );
 }
 
-export function WorkspaceCards({ row, index, status, benches, disabled, trail, zoneResolution, displayLayout, keyDigit, away, edit, onMoveHere, onForget, onOpen, openZones, removeAction }: {
+export function WorkspaceCards({ row, index, status, benches, disabled, trail, zoneResolution, displayLayout, keyDigit, away, known, edit, onPreferHere, onForget, onOpen, openZones, removeAction }: {
   row: NamedWorkspace;
   index: number;
   status: ManagementStatus;
@@ -178,8 +169,9 @@ export function WorkspaceCards({ row, index, status, benches, disabled, trail, z
   displayLayout: WorkspaceLayout;
   keyDigit?: DigitChoice;
   away?: NotConnected;
+  known: KnownDisplay[];
   edit: (edit: WorkspaceEdit) => void;
-  onMoveHere: () => void;
+  onPreferHere: () => void;
   onForget?: (display: NotConnected) => void;
   onOpen: (page: Page) => void;
   openZones: (scope: "workspace" | "display") => void;
@@ -198,10 +190,9 @@ export function WorkspaceCards({ row, index, status, benches, disabled, trail, z
     <>
       <div className="wp-deck even">
         <Card id="ws-workspace-details" title="Display, colour and keys">
-          <DisplayPicker label="Preferred display" value={row.display} displays={status.displays} automatic="Main display" follows="Follows whichever is main"
-            awayName={away?.name} disabled={disabled} onChange={(display) => edit({ kind: "display", name: row.name, display })} />
-          {fallback && <WaitingNotice row={row} label={label} away={away} disabled={disabled} onMove={onMoveHere} onForget={onForget} />}
-          {display && status.displaySet && status.displays.length > 1 && <p className="ws-muted">On {display.name} with {displaySetName(status.displaySet)}</p>}
+          <PreferredDisplays value={row.displays} displays={status.displays} known={known} disabled={disabled}
+            onChange={(displays) => edit({ kind: "displays", name: row.name, displays })} />
+          {fallback && <WaitingNotice row={row} label={label} away={away} disabled={disabled} onPreferHere={onPreferHere} onForget={onForget} />}
           <ColourPicker color={row.color} index={index} disabled={disabled} onChange={(color) => edit({ kind: "color", name: row.name, color })} />
           {keyDigit && <div className="ws-field"><span>Keys</span>
             <Dropdown label="Keys" value={keyDigit.value ?? ""} disabled={disabled} onChange={(digit) => keyDigit.onChange(digit || null)}

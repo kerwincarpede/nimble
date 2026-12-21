@@ -19,7 +19,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 // Layered over backend.js: remembers what setup saves, offers an update, and draws the pointer, which videos leave out.
 const extra = (o) => {
   const base = window.__TAURI_INTERNALS__.invoke;
-  const workspaces = [], blank = (name) => ({ name, color: null, layout: null, display: '', enter: [], leave: [], keys: [], benches: [], commands: [] });
+  const workspaces = [], blank = (name) => ({ name, color: null, layout: null, displays: [], enter: [], leave: [], keys: [], benches: [], commands: [] });
   let tiling = null, leaders = null, enabled = !o.fresh, channel = 'stable';
   const edit = (change) => {
     const at = workspaces.findIndex(({ name }) => name === change.name);

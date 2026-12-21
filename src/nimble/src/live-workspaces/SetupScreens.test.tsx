@@ -16,7 +16,7 @@ import type { HookResult, ManagementStatus, NamedWorkspace, WorkspaceSnapshot } 
 import type { TilingSettings } from "./tiling";
 import { SAVE_AFTER_MS } from "./SetupControls";
 
-const row = (name: string): NamedWorkspace => ({ name, color: null, display: "", keys: [], benches: [], commands: [], enter: [], leave: [] });
+const row = (name: string): NamedWorkspace => ({ name, color: null, displays: [], keys: [], benches: [], commands: [], enter: [], leave: [] });
 const hisense = { id: "H-1", name: "HISENSE", primary: true, workArea: { x: 0, y: 0, width: 3840, height: 2160 } };
 const builtIn = { id: "B-1", name: "Built-in", primary: false, builtIn: true, workArea: { x: 0, y: 0, width: 1512, height: 945 } };
 

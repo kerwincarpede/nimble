@@ -20,7 +20,7 @@ const twoBars = barStatus({
   displays: [{ ...MACBOOK, id: "B", name: "Built-in", size: [1512, 945] }, { ...HISENSE, id: "D", name: "DELL", size: [1920, 1080], origin: [1512, 0] }],
 });
 const row = (name: string, display: string): NamedWorkspace =>
-  ({ name, color: null, display, enter: [], leave: [], keys: [], benches: [], commands: [] });
+  ({ name, color: null, displays: display ? [display] : [], enter: [], leave: [], keys: [], benches: [], commands: [] });
 
 function backend(tiling: TilingSettings = { displays: [{ id: "H", layout: "accordion" }] }, saveError: string | null = null) {
   let value: WorkspaceSnapshot = {
@@ -40,8 +40,8 @@ function backend(tiling: TilingSettings = { displays: [{ id: "H", layout: "accor
       if (request.kind === "edit") {
         const { edit } = request;
         edits.push(edit);
-        if (edit.kind === "display") {
-          value = { ...value, workspaces: value.workspaces.map((entry) => entry.name === edit.name ? { ...entry, display: edit.display } : entry) };
+        if (edit.kind === "displays") {
+          value = { ...value, workspaces: value.workspaces.map((entry) => entry.name === edit.name ? { ...entry, displays: edit.displays } : entry) };
         }
         value = { ...value, revision: `r${++revision}` };
         return value;
@@ -89,12 +89,27 @@ describe("the Workspaces map", () => {
     fireEvent.dragStart(chip.closest("li")!, { dataTransfer: { setData: () => {}, effectAllowed: "" } });
     fireEvent.dragOver(target);
     fireEvent.drop(target);
-    await waitFor(() => expect(edits).toContainEqual({ kind: "display", name: "Code", display: "DELL" }));
+    await waitFor(() => expect(edits).toContainEqual({ kind: "displays", name: "Code", displays: ["DELL"] }));
     expect(await screen.findByText("Moved Code to DELL")).toBeVisible();
     await waitFor(() => expect(within(screen.getByRole("list", { name: "Workspaces on DELL" })).getByRole("button", { name: "Code, Workspace 1" })).toBeVisible());
     await user.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(edits).toContainEqual({ kind: "display", name: "Code", display: "" }));
+    await waitFor(() => expect(edits).toContainEqual({ kind: "displays", name: "Code", displays: [] }));
     expect(screen.queryByText("Moved Code to DELL")).toBeNull();
+  });
+
+  it("keeps an unplugged display first when a Workspace moves at another desk, and goes back to it", async () => {
+    const hisense = { id: "H", name: "HISENSE", primary: false, workArea: { x: 1512, y: 0, width: 3840, height: 2160 } };
+    const { edits, plug } = backend();
+    page();
+    const chip = await screen.findByRole("button", { name: "Mail, Workspace 2" });
+    const target = screen.getByRole("list", { name: "Workspaces on DELL" });
+    fireEvent.dragStart(chip.closest("li")!, { dataTransfer: { setData: () => {}, effectAllowed: "" } });
+    fireEvent.dragOver(target);
+    fireEvent.drop(target);
+    await waitFor(() => expect(edits).toContainEqual({ kind: "displays", name: "Mail", displays: ["H", "DELL"] }));
+    plug([builtIn, hisense], []);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(await within(await screen.findByRole("list", { name: "Workspaces on HISENSE" })).findByRole("button", { name: "Mail, Workspace 2" })).toBeVisible();
   });
 
   it("shows a display unplugged while the page is open, and what it keeps", async () => {
@@ -164,11 +179,11 @@ describe("the Workspaces map", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Forget HISENSE…" })).toHaveFocus());
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(saves[saves.length - 1]).toEqual({ displays: [{ id: "H", layout: "accordion" }] }));
-    await user.click(screen.getByRole("button", { name: "Keep it there: Mail stays on Built-in" }));
-    await waitFor(() => expect(edits).toContainEqual({ kind: "display", name: "Mail", display: "built-in" }));
+    await user.click(screen.getByRole("button", { name: "Remove HISENSE from Mail’s preferred displays" }));
+    await waitFor(() => expect(edits).toContainEqual({ kind: "displays", name: "Mail", displays: [] }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Forget HISENSE…" })).toHaveFocus());
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(edits[edits.length - 1]).toEqual({ kind: "display", name: "Mail", display: "H" }));
+    await waitFor(() => expect(edits[edits.length - 1]).toEqual({ kind: "displays", name: "Mail", displays: ["H"] }));
   });
 
   it("puts back only what each Undo removed, whatever changed since", async () => {
@@ -197,9 +212,9 @@ describe("the Workspaces map", () => {
     await user.click(await screen.findByRole("button", { name: "HISENSE, not connected" }));
     await user.click(screen.getByRole("button", { name: "Forget HISENSE…" }));
     const dialog = screen.getByRole("dialog", { name: "Forget HISENSE?" });
-    expect(dialog).toHaveTextContent("Nimble forgets its own layout and its bar layout and readings. Mail moves to the main display.");
+    expect(dialog).toHaveTextContent("Nimble forgets its own layout and its bar layout and readings. Mail no longer prefers it.");
     await user.click(within(dialog).getByRole("button", { name: "Forget" }));
-    await waitFor(() => expect(edits).toContainEqual({ kind: "display", name: "Mail", display: "" }));
+    await waitFor(() => expect(edits).toContainEqual({ kind: "displays", name: "Mail", displays: [] }));
     await waitFor(() => expect(saves[saves.length - 1]).toEqual({}));
     expect(bars).toContainEqual({ forget: "H" });
     expect(await screen.findByText("Forgot HISENSE")).toBeVisible();

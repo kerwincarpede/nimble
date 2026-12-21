@@ -81,6 +81,7 @@ export type Gaps = Axes & Record<Side, number>;
 export interface DisplayInfo {
   id: string;
   name: string;
+  otherIds?: string[];
   formerName?: string;
   primary?: boolean;
   builtIn?: boolean;
@@ -89,7 +90,11 @@ export interface DisplayInfo {
   systemBottomInset?: number;
 }
 
-export function allDisplays(connected: DisplayInfo[], known?: { id: string; name: string }[]): DisplayInfo[] {
+export function hasId(display: { id: string; otherIds?: string[] }, id: string | undefined): boolean {
+  return id !== undefined && (display.id === id || !!display.otherIds?.includes(id));
+}
+
+export function allDisplays(connected: DisplayInfo[], known?: { id: string; name: string; otherIds?: string[] }[]): DisplayInfo[] {
   const ids = new Set(connected.map(({ id }) => id));
   return [...connected, ...(known ?? []).filter(({ id }) => !ids.has(id))];
 }
@@ -146,6 +151,8 @@ export function currentRule(rule: DisplayRule, display: DisplayInfo, displays: D
 export function ruleFor(rules: DisplayRule[], display: DisplayInfo, displays: DisplayInfo[]): number {
   const byId = rules.findIndex((rule) => rule.id === display.id);
   if (byId >= 0) return byId;
+  const byOtherId = rules.findIndex((rule) => hasId(display, rule.id));
+  if (byOtherId >= 0) return byOtherId;
   const label = displayLabel(display.name);
   if (!label) return -1;
   const exact = rules.findIndex((rule) => rule.id === undefined && rule.name !== undefined && displayLabel(rule.name) === label);

@@ -22,7 +22,7 @@ import Walkthrough from '../../components/Walkthrough.astro';
 
 The setup checklist on **Displays** walks you through these steps and more. Choose **Hide** to put it away, or **Show setup guide** in **More** to bring it back.
 
-Open a Workspace from the menu to change its colour, **Preferred display**, layout, **Keys** or what [runs when you switch to it and leave it](/nimble/workspace-rules/#actions-for-one-workspace). **Switch to** goes there; it waits while Nimble is paused. **More** has **Rename…**, **Move up**, **Move down** and **Remove…**, and you can click the name to rename it too. Drag Workspaces in the menu to reorder them, or press `⌥ ↑` and `⌥ ↓` (`Alt+↑` and `Alt+↓` on Windows and Linux).
+Open a Workspace from the menu to change its colour, **Preferred displays**, layout, **Keys** or what [runs when you switch to it and leave it](/nimble/workspace-rules/#actions-for-one-workspace). **Switch to** goes there; it waits while Nimble is paused. **More** has **Rename…**, **Move up**, **Move down** and **Remove…**, and you can click the name to rename it too. Drag Workspaces in the menu to reorder them, or press `⌥ ↑` and `⌥ ↓` (`Alt+↑` and `Alt+↓` on Windows and Linux).
 
 Renaming keeps the Workspace's keys, display and windows. If a command in your configuration mentions the old name, Nimble lists it so you can change it by hand.
 
@@ -46,7 +46,7 @@ A display with no Workspaces of its own keeps its windows in view whichever Work
 
 **Previous** and **Next** go through every Workspace in the order of the list, so they can take you to another display. With the Nimble or Vim [key style](/nimble/workspace-shortcuts/#workspaces-and-displays), `⌥ O` goes to the next display and `⌥ ⇧ O` takes the window with you (`Alt+O` and `Alt+Shift+O` on Windows and Linux). In [**Keys**](/nimble/workspace-shortcuts/), **Displays** also has keys for the display above or below. To make a Workspace's key flip back to where you were on a second press, set **Same key again** to **Go back**.
 
-To move a whole Workspace, drag it onto another display on the [map](#use-the-map), change its **Preferred display**, or give **Move Workspace to display**, **Swap Workspaces with display** or **Bring here** a key in [**Keys**](/nimble/workspace-shortcuts/). Each of these saves the Workspace's **Preferred display**.
+To move a whole Workspace, drag it onto another display on the [map](#use-the-map), change its **Preferred displays**, or give **Move Workspace to display**, **Swap Workspaces with display** or **Bring here** a key in [**Keys**](/nimble/workspace-shortcuts/). Each of these saves the Workspace's [**Preferred displays**](#work-at-more-than-one-desk).
 
 ## Workspace IDs
 
@@ -97,18 +97,16 @@ On macOS, Nimble leaves your windows alone while the screen is locked, the displ
 
 ## Unplug a display
 
-Nimble keeps the display's settings and recognises it by name, if the name is unique. Its Workspaces wait on the main display until it's back, and each one's page says so, with **Move to** to keep it where it is now.
+Nimble keeps the display's settings and recognises it by name, if the name is unique. Each of its Workspaces goes to the next of its [**Preferred displays**](#work-at-more-than-one-desk) that's connected. When none is, it waits on the main display and its page says so, with **Also prefer** to add the display it's on now.
 
-To see what Nimble kept, turn on **Show disconnected** on **Displays** and select the display marked **Not connected** on the map. **Remove** clears one kept setting, such as its layout, gaps or side windows, and **Keep it there** leaves a waiting Workspace on the current main display for good. **Forget…** clears all of the display's settings and its name, moves its waiting Workspaces to the main display, and forgets every set of displays that includes it.
+To see what Nimble kept, turn on **Show disconnected** on **Displays** and select the display marked **Not connected** on the map. **Remove** clears one kept setting, such as its layout, gaps or side windows, or takes the display out of a Workspace's **Preferred displays**. **Forget…** clears all of the display's settings and its name, and takes it out of every Workspace's **Preferred displays**.
 
-Each Workspace's display is saved on this computer only.
+Each Workspace's preferred displays are saved on this computer only.
 
-## Dock at a desk
+## Work at more than one desk
 
-Nimble remembers each set of displays it sees, such as your laptop alone, the laptop at the office with a Studio Display, or the laptop with its lid closed at home. For each set it keeps which display each Workspace is on, the Workspace each display shows, and the Workspace that has focus. When you connect a set again, after a restart too, Nimble moves each Workspace to the display it had with that set and shows what each display last showed. It moves whole Workspaces only, never single windows. If Nimble was forced to quit while windows were hidden, it brings those windows back and starts on your first Workspace instead.
+If you connect the same computer to different displays, such as one set at home and another at the office, give each Workspace a display at each place. Open the Workspace and, under **Preferred displays**, choose **Add preferred display…** for each one, including displays that aren't connected now. Nimble uses the first one in the list that's connected, or the main display if none is. Use the arrows to change the order. **Main display** follows whichever display is the main one and stays last, because it's always connected.
 
-When you move a Workspace or change its **Preferred display**, Nimble saves it for the connected set too; other sets keep theirs. A Workspace that the connected set doesn't remember uses its **Preferred display**, or waits on the main display. Nimble never changes **Preferred display** when you dock or undock.
+You can also move the Workspace while you're at each desk: Nimble adds the display to the list and keeps the ones that aren't connected. For example, with **Samsung** then **Right** in the list, a Workspace opens on Samsung at home and on Right at the office.
 
-**Displays** names the connected set on a line above the map. **Rename** gives it a name, such as Office, and each Workspace's page then says where it is, such as "On Studio Display with Office". **Forget** clears what Nimble remembers for the set. Under **When these displays connect**, choose a Bench to run each time the set connects while Nimble runs. Nimble doesn't run it at startup, so a restart never reopens apps.
-
-A set's name, Bench and Workspace displays are saved in `settings.toml` on this computer only. What each display showed and which Workspace had focus change with every switch, so Nimble keeps them in its data folder instead. Nimble keeps the 20 most recently connected sets. A display that comes back with a new ID is recognised by its name, if only one connected display has that name.
+The laptop's own display is there at every desk, so it usually belongs last.
