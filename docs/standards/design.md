@@ -10,15 +10,7 @@ Nimble puts things where they belong, quickly. The interface is calm and neutral
 
 Three windows of a layout. Two have landed; the third, the **stray tile**, hangs tilted just above its dashed slot, almost in place. It says workspaces at a glance, and the tilt gives it attitude.
 
-It is drawn on a 120 grid in `src/app/NimbleMark.tsx`:
-
-| Part | Geometry | Colour in the app | Colour on the app icon |
-| --- | --- | --- | --- |
-| Main window | `x 14, y 16, 42 × 88`, radius 11 | `--ink` | white |
-| Window buttons | two dots at `(24, 26)` and `(32, 26)`, r 2.6 | `--bg` at 50% | `#0a0b0c` at 55% |
-| Second window | `x 64, y 64, 42 × 40`, radius 11 | `--ink` at 34% | `#7c7f84` |
-| Slot | `x 65.5, y 17.5, 39 × 37`, radius 10, dashed `5.5 4.5` | `--ink` at 35% | `#6a6d72` |
-| Stray tile | `x 64, y 16, 42 × 40`, radius 11, moved `6, -7` and turned `-13°` about its centre | `--accent` | `#8297ff` |
+`src/app/NimbleMark.tsx` draws it.
 
 - **Sizes.** At 40 px and above the mark shows the slot and window buttons. Below that it drops them and keeps the three shapes; it reads down to 12 px.
 - **Theme.** In the app the mark takes the theme's tokens, so it follows light and dark on its own. Never give it fixed colours.
@@ -33,7 +25,7 @@ The logo is the mark beside the wordmark **nimble**: lowercase Instrument Sans a
 
 ### App icon
 
-The app icon is **Ink and blue**: white and grey windows and a blue stray tile (`#8297ff`, the dark theme's accent) on a rounded black tile (`#2b2d30` to `#0a0b0c`), with a hairline rim so the tile keeps its edge on a dark background: `src-tauri/icons/source/app-icon.svg`. The other colours that were drawn are in [docs/design/app-icon](../design/app-icon/README.md). Sizes under 100 px leave out the slot and window buttons, and the smallest are drawn on whole pixels so they stay sharp. The docs site uses the same tile for its logo and favicon. On macOS the menu bar shows the small mark alone, without the tile, in outline to match the system's menu bar icons (the stray tile stays filled), as a black template image that the menu bar tints to match its other icons: `tray-icon.svg`. Windows and Linux show the app icon in the tray. See the [icon README](../../src/nimble/src-tauri/icons/source/README.md) to regenerate.
+White and grey windows and a blue stray tile (`#8297ff`, the dark theme's accent) on a rounded black tile. The docs site uses the same tile for its logo and favicon. The macOS menu bar shows the small mark alone, in outline, as a template image; Windows and Linux show the app icon in the tray. The [icon README](../../src/nimble/src-tauri/icons/source/README.md) covers small sizes and how to regenerate.
 
 ## Colour
 
@@ -74,14 +66,14 @@ Motion answers something you did, then stops. At rest, nothing moves.
 
 ### How the Workspace bar moves
 
-The bar's motion comes from its preset, not the app tokens. Each shipped preset has its own motion profile, named by its look's `effects` and kept in `src/nimble/src/bar/effects/<profile>.css`, with the Workspace switch in `src/nimble/src/bar/barMotion.ts`. Users pick a preset; they don't tune its motion. `src/nimble/src/bar/motion.css` holds what every profile shares: `--motion-fast`, `--motion-base` and `--motion-slow` as the base durations times the look's `speed` (1.5, so 1.5 times slower), the press, panels opening from their capsule, and Reduce motion.
+The bar's motion comes from its preset, not the app tokens. Each shipped preset has its own motion profile, named by its look's `effects` and kept in `src/nimble/src/bar/effects/<profile>.css`, with the Workspace switch in `src/nimble/src/bar/barMotion.ts`. Users pick a preset; they don't tune its motion. `src/nimble/src/bar/motion.css` holds what every profile shares.
 
-**Nimble** (`nimble`, drop and glide) moves as follows. Its look's `bounce` sets the overshoot of `--motion-spring`, and `stagger` the delay between capsules.
+**Nimble** (`nimble`, drop and glide) moves as follows.
 
-- **Opening.** When the bar appears, capsules drop in one after another and the notch extension unrolls from the top edge. A look with `intro` off skips this.
+- **Opening.** When the bar appears, capsules drop in one after another and the notch extension unrolls from the top edge.
 - **Hover and press.** A capsule settles half a point under the pointer; a pressed reading or Workspace shrinks slightly and springs back.
-- **Switching.** The current Workspace's marker glides to its new slot, through the notch when it crosses it, and settles with the spring. With `sweep` on, a light runs along the notch the way the marker went.
-- **Panels.** With `open` set to `grow`, a panel grows from the capsule that holds its reading; `drop` keeps the plain drop. A panel that replaces another moves across from it, and a closing panel shrinks back into its capsule before the window lets it go.
+- **Switching.** The current Workspace's marker glides to its new slot, through the notch when it crosses it, and settles with the spring. A light runs along the notch the way the marker went.
+- **Panels.** A panel grows from the capsule that holds its reading. A panel that replaces another moves across from it, and a closing panel shrinks back into its capsule before the window lets it go.
 
 The other presets:
 
@@ -96,7 +88,7 @@ Whatever the preset:
 
 - **Bench progress.** The card grows out of the notch extension as one black shape and shrinks back into it, with no overshoot, so its edges and top corners stay joined to the screen. Its text fades in after the shape starts growing and fades out first.
 - **Layout changes.** The notice grows out of the notch extension as one black shape, with no overshoot. When it is wider than the extension, both grow together from the screen edge. In **Drop** and **In the bar**, three tiny windows move from the old layout to the new one. Another change while it is open updates it in place and restarts its wait.
-- Only transform, opacity and clip-path animate, and nothing moves at rest. Under Reduce motion every bar animation and transition is instant, for every preset: the reduce block in `motion.css` covers the whole bar, not one profile's classes.
+- Only transform, opacity and clip-path animate, and nothing moves at rest. Under Reduce motion every bar animation and transition is instant, for every preset.
 
 ### How the mark moves
 
@@ -106,7 +98,7 @@ Whatever the preset:
 | A workspace launch or rearrange finishes, wherever it started | The toolbar mark shuffles again: the windows are where they belong. |
 | You hover it | The stray tile leans toward its slot and thinks better of it. The wordmark's tittle leans with it. |
 
-The logo's tittle straightens and tilts back with the mark. The shuffle is passed in as a prop (`enter`, `cue`); the mark never animates on a timer.
+The logo's tittle straightens and tilts back with the mark. The mark never animates on a timer.
 
 ### Poses, while Nimble waits
 

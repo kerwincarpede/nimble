@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { DEFAULT_PRESET, presetValues, storedPreset } from "./preset";
 
-const studio = JSON.parse(readFileSync("../../docs/design/workspace-bar-studio/settings.json", "utf8")) as { default: unknown };
+const studio = JSON.parse(readFileSync("src/test/fixtures/bar-preset-default.json", "utf8")) as object;
 
 it("ships the studio's Default preset, inset from the side and with the capsules at the edges", () => {
-  expect(DEFAULT_PRESET).toEqual({ ...(studio.default as object), inset: 6, edge: 28, capAlign: "edges", curFill: "ink", effects: "nimble" });
+  expect(DEFAULT_PRESET).toEqual({ ...studio, inset: 6, edge: 28, capAlign: "edges", curFill: "ink", effects: "nimble" });
 });
 
 it("round-trips stored hundredths and fills gaps from Default", () => {
