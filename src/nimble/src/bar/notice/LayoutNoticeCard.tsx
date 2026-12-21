@@ -164,7 +164,7 @@ function floatingSpace(bar: HTMLElement, need: number, { notice, camera, capsule
   const workspaces = around(rows, box.left) ?? body;
   const holder = capsules ? workspaces : body;
   const middle = camera.width || bar.dataset.length === "fit"
-    ? box.width / 2 + length("--bar-camera-offset")
+    ? box.width / 2 + (camera.width && length("--bar-camera-offset"))
     : (workspaces.left + workspaces.right) / 2;
   const curve = length("--preset-radius");
   const reach = need / 2 + CLEAR_OF_READINGS;
