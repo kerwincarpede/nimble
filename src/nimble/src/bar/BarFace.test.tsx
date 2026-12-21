@@ -226,7 +226,7 @@ describe("Preset bars", () => {
       const style = getComputedStyle(current);
       expect(style.backgroundColor).not.toMatch(/94a6ff|rgb\(148, 166, 255\)/i);
       expect(style.background || style.backgroundColor).toContain(background);
-      expect(style.animation).toContain("bar-current-in");
+      expect(style.animation).toBe("");
       if ("cur" in look) expect(style.boxShadow).toContain("var(--bar-ink)");
     } finally {
       removeCss();

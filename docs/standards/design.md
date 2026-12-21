@@ -66,26 +66,27 @@ Motion answers something you did, then stops. At rest, nothing moves.
 
 ### How the Workspace bar moves
 
-The bar's motion comes from its preset, not the app tokens. Each shipped preset has its own motion profile, named by its look's `effects` and kept in `src/nimble/src/bar/effects/<profile>.css`, with the Workspace switch in `src/nimble/src/bar/barMotion.ts`. Users pick a preset; they don't tune its motion. `src/nimble/src/bar/motion.css` holds what every profile shares.
+The bar's motion comes from its preset, not the app tokens. Each shipped preset has its own motion profile, named by its look's `effects` and kept in `src/nimble/src/bar/effects/<profile>.css`, with the Workspace switch, the same for every preset, in `src/nimble/src/bar/barMotion.ts`. Users pick a preset; they don't tune its motion. `src/nimble/src/bar/motion.css` holds what every profile shares.
 
 **Nimble** (`nimble`, drop and glide) moves as follows.
 
 - **Opening.** When the bar appears, capsules drop in one after another and the notch extension unrolls from the top edge.
 - **Hover and press.** A capsule settles half a point under the pointer; a pressed reading or Workspace shrinks slightly and springs back.
-- **Switching.** The current Workspace's marker glides to its new slot, through the notch when it crosses it, and settles with the spring. A light runs along the notch the way the marker went.
+- **Switching.** After the switch, a light runs along the notch the way it went.
 - **Panels.** A panel grows from the capsule that holds its reading. A panel that replaces another moves across from it, and a closing panel shrinks back into its capsule before the window lets it go.
 
 The other presets:
 
-- **Strip** (`quiet`). The bar fades in over 120 ms and nothing moves. The box crossfades to the new Workspace, and a reading's backing fades up on hover. No bounce anywhere.
-- **Card** (`rise`). The card rises 10 pt from its edge as it fades in. The ring glides to the new Workspace, and a reading lifts a point on hover.
-- **Islands** (`spread`). The middle island appears, then the side islands spread out from it with a small overshoot; round a notch, where there is no middle island, the sides spread at once. The accent pill slides with a small overshoot, and an island lifts a point on hover.
-- **Pill** (`morph`). The pill grows out from its centre. The dot slides under the new number, and panels grow out of the pill.
-- **Overdrive** (`snap`). The band wipes in on the wedge's slant. The wedge slides to the new Workspace in 165 ms with no overshoot, its number changes colour at once, and panels unroll away from the bar without a fade.
-- **Rail** (`slide`). The column slides in from its screen edge, then its groups fade in one after another. The marker glides up or down, and a reading's backing fades up on hover.
+- **Strip** (`quiet`). The bar fades in over 120 ms and nothing moves. A reading's backing fades up on hover. No bounce anywhere.
+- **Card** (`rise`). The card rises 10 pt from its edge as it fades in. A reading lifts a point on hover.
+- **Islands** (`spread`). The middle island appears, then the side islands spread out from it with a small overshoot; round a notch, where there is no middle island, the sides spread at once. An island lifts a point on hover.
+- **Pill** (`morph`). The pill grows out from its centre. Panels grow out of the pill.
+- **Overdrive** (`snap`). The band wipes in on the wedge's slant. Panels unroll away from the bar without a fade.
+- **Rail** (`slide`). The column slides in from its screen edge, then its groups fade in one after another. A reading's backing fades up on hover.
 
 Whatever the preset:
 
+- **Switching Workspaces.** The new Workspace's slot is highlighted in full on the first frame, so the bar never trails the windows. Only the old highlight moves: it fades out over 80 ms. A switch within 300 ms of the last one has no motion at all.
 - **Bench progress.** The card grows out of the notch extension as one black shape and shrinks back into it, with no overshoot, so its edges and top corners stay joined to the screen. Its text fades in after the shape starts growing and fades out first.
 - **Layout changes.** The notice grows out of the notch extension as one black shape, with no overshoot. When it is wider than the extension, both grow together from the screen edge. On a bar, it hangs only where the bar is wide enough to hold it; anywhere else it floats 6 points clear as a card. On a bottom bar it opens upwards. **All layouts** is always one row. In **Drop** and **In the bar**, three tiny windows move from the old layout to the new one. Another change while it is open updates it in place and restarts its wait.
 - Only transform, opacity and clip-path animate, and nothing moves at rest. Under Reduce motion every bar animation and transition is instant, for every preset.

@@ -4,7 +4,7 @@ use std::{
     ptr,
     sync::{
         Mutex, OnceLock,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -75,6 +75,7 @@ const DOCK_NOTIFICATIONS: [&str; 4] = [
 ];
 
 static NATIVE_MOVE: AtomicU64 = AtomicU64::new(0);
+static WINDOW_GONE: AtomicBool = AtomicBool::new(false);
 static EPOCH: OnceLock<Instant> = OnceLock::new();
 
 fn millis() -> u64 {
@@ -282,7 +283,7 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
             if RUNNING.load(Ordering::SeqCst) != generation {
                 break;
             }
-            if retried || recheck {
+            if retried || recheck || WINDOW_GONE.swap(false, Ordering::SeqCst) {
                 EVENTS.with(|events| {
                     let mut events = events.borrow_mut();
                     events.changed = true;
@@ -353,6 +354,9 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
                 {
                     let _ = app.run_on_main_thread(move || {
                         super::native_window(skylight::watch(window as u32).then_some(window));
+                        if window != 0 && !skylight::exists(window as u32) {
+                            window_gone();
+                        }
                     });
                 }
                 if layout.is_none() {
@@ -394,10 +398,19 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
 
 fn follow_window_server<R: Runtime>(app: AppHandle<R>) {
     skylight::start(move |window, rect| {
+        let Some(rect) = rect else {
+            window_gone();
+            return;
+        };
         NATIVE_MOVE.store(millis(), Ordering::SeqCst);
         super::moved_natively(&app, u64::from(window), rect);
         WAKE.wake();
     });
+}
+
+fn window_gone() {
+    WINDOW_GONE.store(true, Ordering::SeqCst);
+    WAKE.wake();
 }
 
 pub(super) fn on_main_thread() -> bool {
@@ -574,6 +587,10 @@ fn focused_window(pid: i32) -> Option<(Focused, CFType)> {
     if !markable(facts.role.as_deref(), facts.subrole.as_deref()) {
         return None;
     }
+    let number = window_number(&window);
+    if number.is_some_and(|number| !skylight::exists(number)) {
+        return None;
+    }
     Some((
         Focused {
             rect: facts.rect?,
@@ -581,7 +598,7 @@ fn focused_window(pid: i32) -> Option<(Focused, CFType)> {
             title: facts.title,
             full_screen: facts.full_screen,
             pid: pid as u32,
-            window: window_number(&window).map_or(0, u64::from),
+            window: number.map_or(0, u64::from),
         },
         window,
     ))

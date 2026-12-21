@@ -1,6 +1,5 @@
-/* Strip, "quiet": the panel fades in, 120 ms, and nothing moves. The box
-   crossfades to the new number (barMotion.ts) and a reading's backing fades
-   up on hover. No bounce anywhere. */
+/* Strip, "quiet": the panel fades in, 120 ms, and nothing moves. A
+   reading's backing fades up on hover. No bounce anywhere. */
 .bar-preset[data-effects="quiet"][data-intro] .bar-preset-surface {
   animation: fx-quiet-in 120ms linear both;
 }

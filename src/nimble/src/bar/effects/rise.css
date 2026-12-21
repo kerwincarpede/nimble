@@ -1,5 +1,5 @@
-/* Card, "rise": the card rises 10 pt from its edge as it fades in, the ring
-   glides (barMotion.ts) and a reading lifts a point on hover. */
+/* Card, "rise": the card rises 10 pt from its edge as it fades in
+   and a reading lifts a point on hover. */
 .bar-preset[data-effects="rise"][data-intro] .bar-preset-surface {
   animation: fx-rise 260ms cubic-bezier(.2, .8, .2, 1) both;
 }

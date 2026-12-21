@@ -1805,7 +1805,20 @@ fn bar_panels_fullscreen_highlight_and_awake() -> Result<(), String> {
     wait_stable("macOS leaves fullscreen and the bar returns", || {
         Ok(!system.fullscreen(&title(1))? && system.shown("Workspace bar")?)
     })?;
-    Ok(())
+
+    windows.tell("close 2")?;
+    system.focus(&title(1))?;
+    let mut last = None;
+    wait_stable("the last window is highlighted", || {
+        let frame = require_frame(&system, &title(1))?;
+        last = Some(frame);
+        highlighted(&system, frame)
+    })?;
+    let last = last.ok_or("The last window has no frame.")?;
+    windows.tell("close 1")?;
+    wait_until("the highlight leaves with the last window", || {
+        highlighted(&system, last).map(|shown| !shown)
+    })
 }
 
 fn bar_clicks_keep_the_app_in_front() -> Result<(), String> {

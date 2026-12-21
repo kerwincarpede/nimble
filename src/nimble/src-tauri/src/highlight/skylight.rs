@@ -7,8 +7,10 @@ use core_graphics::geometry::CGRect;
 
 use super::Rect;
 
+const WINDOW_CLOSE: u32 = 804;
 const WINDOW_MOVE: u32 = 806;
 const WINDOW_RESIZE: u32 = 807;
+const WINDOW_HIDE: u32 = 816;
 
 type Handler = unsafe extern "C" fn(u32, *mut c_void, usize, *mut c_void);
 type MainConnectionId = unsafe extern "C" fn() -> i32;
@@ -69,15 +71,15 @@ fn calls() -> Option<&'static Calls> {
         .as_ref()
 }
 
-type OnChange = Box<dyn Fn(u32, Rect) + Send + Sync>;
+type OnChange = Box<dyn Fn(u32, Option<Rect>) + Send + Sync>;
 static ON_CHANGE: OnceLock<OnChange> = OnceLock::new();
 
-pub(super) fn start(on_change: impl Fn(u32, Rect) + Send + Sync + 'static) -> bool {
+pub(super) fn start(on_change: impl Fn(u32, Option<Rect>) + Send + Sync + 'static) -> bool {
     let Some(calls) = calls() else {
         return false;
     };
     if ON_CHANGE.set(Box::new(on_change)).is_ok() {
-        for event in [WINDOW_MOVE, WINDOW_RESIZE] {
+        for event in [WINDOW_CLOSE, WINDOW_MOVE, WINDOW_RESIZE, WINDOW_HIDE] {
             unsafe { (calls.register)(on_event, event, std::ptr::null_mut()) };
         }
     }
@@ -107,6 +109,13 @@ pub(super) fn bounds(window: u32) -> Option<Rect> {
     (result == 0 && rect.width > 0.0 && rect.height > 0.0).then_some(rect)
 }
 
+pub(super) fn exists(window: u32) -> bool {
+    calls().is_none_or(|calls| {
+        let mut frame = CGRect::default();
+        unsafe { (calls.bounds)((calls.main_connection)(), window, &raw mut frame) == 0 }
+    })
+}
+
 /// Runs `body` with this app's screen updates held, so every window and
 /// layer change it makes reaches the screen in the same frame.
 pub(super) fn without_updates<T>(body: impl FnOnce() -> T) -> T {
@@ -134,17 +143,17 @@ fn event_window(data: *const c_void, length: usize) -> Option<u32> {
     Some(unsafe { data.cast::<u32>().read_unaligned() })
 }
 
-unsafe extern "C" fn on_event(
-    _event: u32,
-    data: *mut c_void,
-    length: usize,
-    _context: *mut c_void,
-) {
+unsafe extern "C" fn on_event(event: u32, data: *mut c_void, length: usize, _context: *mut c_void) {
     let Some(window) = event_window(data, length) else {
         return;
     };
-    if let (Some(on_change), Some(rect)) = (ON_CHANGE.get(), bounds(window)) {
-        on_change(window, rect);
+    let Some(on_change) = ON_CHANGE.get() else {
+        return;
+    };
+    if matches!(event, WINDOW_CLOSE | WINDOW_HIDE) {
+        on_change(window, None);
+    } else if let Some(rect) = bounds(window) {
+        on_change(window, Some(rect));
     }
 }
 
@@ -161,6 +170,11 @@ mod tests {
         );
         assert_eq!(event_window(payload.as_ptr().cast(), 2), None);
         assert_eq!(event_window(std::ptr::null(), 8), None);
+    }
+
+    #[test]
+    fn a_window_the_server_does_not_know_no_longer_exists() {
+        assert!(!exists(u32::MAX));
     }
 
     #[test]

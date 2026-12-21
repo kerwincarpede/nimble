@@ -1,6 +1,5 @@
 /* Islands, "spread": the middle island appears, then the side islands spread
-   out from it; the accent marker slides and settles with a small overshoot
-   (barMotion.ts), and an island lifts a point on hover. The middle island is
+   out from it, and an island lifts a point on hover. The middle island is
    centred with a transform, which every move here keeps in --fx-at. */
 .bar-preset[data-effects="spread"] .bar-preset-island[data-zone="centre"] { --fx-at: translateX(-50%); }
 

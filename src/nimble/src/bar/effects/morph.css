@@ -1,6 +1,6 @@
-/* Pill, "morph": the pill grows out from its centre, the dot slides under
-   the new number (barMotion.ts), and panels grow out of the pill. The clip
-   holds only before and during the opening, so it never cuts the shadow. */
+/* Pill, "morph": the pill grows out from its centre and panels grow out
+   of the pill. The clip holds only before and during the opening, so it never
+   cuts the shadow. */
 .bar-preset[data-effects="morph"][data-intro] .bar-preset-surface {
   animation: fx-morph 260ms cubic-bezier(.2, .8, .2, 1) backwards;
 }

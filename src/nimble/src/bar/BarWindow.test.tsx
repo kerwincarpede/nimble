@@ -1521,41 +1521,27 @@ describe("Capsule motion", () => {
     vi.restoreAllMocks();
   });
 
-  it("glides the current marker to its new slot, and switches at once under Reduce motion", async () => {
+  it("fills the new Workspace's slot at once, leaving one button per Workspace, and fades nothing under Reduce motion", async () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    animate.mockImplementation(() => ({ cancel: vi.fn(), finished: new Promise(() => {}) }));
     const state = displayState(4);
     mockCommands({ bar_state: () => state });
     render(<BarWindow />);
     await screen.findByRole("button", { name: "Workspace Code" });
+    const buttons = screen.getAllByRole("button").length;
     const moved = { ...state, revision: 2, workspaces: { ...state.workspaces, rows: state.workspaces.rows.map((row) => ({ ...row, showing: row.name === "1" || row.name === "2", displayId: row.name === "1" ? "local" : row.displayId })) } };
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 4, 26, 22));
     await act(() => emit(BAR_STATE_EVENT, moved));
-    expect(screen.getByRole("button", { name: "Workspace 1" })).toHaveAttribute("aria-current", "true");
-    expect(animate).toHaveBeenCalledWith([{ transform: "translateX(-100px)" }, { transform: "none" }], expect.objectContaining({ duration: 210, easing: "cubic-bezier(.3, .7, .1, 1)" }));
+    const current = screen.getByRole("button", { name: "Workspace 1" });
+    expect(current).toHaveAttribute("aria-current", "true");
+    expect(animate.mock.contexts).not.toContain(current);
+    expect(document.querySelectorAll(".bar-leaving")).toHaveLength(1);
+    expect(screen.getAllByRole("button")).toHaveLength(buttons);
 
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     animate.mockClear();
     await act(() => emit(BAR_STATE_EVENT, { ...state, revision: 3 }));
     expect(animate).not.toHaveBeenCalled();
-  });
-
-  it("glides a Rail preset's marker down its column", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: false }));
-    const base = displayState(4, false, "rail-left", [{ id: "workspaces", enabled: true }]);
-    const state: BarState = {
-      ...base,
-      display: {
-        ...base.display,
-        shape: { side: "left", length: "full", thickness: 44, margin: 0, radius: 0, align: "centre", finish: "plain", start: ["workspaces"], centre: [], end: [] },
-      },
-    };
-    mockCommands({ bar_state: () => state });
-    render(<BarWindow />);
-    await screen.findByRole("button", { name: "Workspace Code" });
-    const moved = { ...state, revision: 2, workspaces: { ...state.workspaces, rows: state.workspaces.rows.map((row) => ({ ...row, showing: row.name === "1", displayId: row.name === "1" ? "local" : row.displayId })) } };
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(7, 100, 30, 28));
-    await act(() => emit(BAR_STATE_EVENT, moved));
-    expect(animate).toHaveBeenCalledWith([{ transform: "translateY(-100px)" }, { transform: "none" }], expect.objectContaining({ duration: 210 }));
+    expect(document.querySelector(".bar-leaving")).toBeNull();
   });
 
   it("runs the notch sweep the way the marker went, and leaves it out when Notch sweep is off", async () => {

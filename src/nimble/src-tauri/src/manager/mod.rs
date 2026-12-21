@@ -559,6 +559,42 @@ type ConflictCheck = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
 type Quitter = Box<dyn Fn() + Send + Sync>;
 
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+type BarSender = Box<dyn Fn(crate::bar::Workspaces) + Send + Sync>;
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+#[derive(Default)]
+struct BarRows {
+    send: std::sync::OnceLock<BarSender>,
+    shown: Mutex<Option<crate::bar::Workspaces>>,
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+impl BarRows {
+    fn show(&self, next: crate::bar::Workspaces) {
+        let mut shown = self.shown.lock().unwrap();
+        if shown.as_ref() != Some(&next) {
+            if let Some(send) = self.send.get() {
+                send(next.clone());
+            }
+            *shown = Some(next);
+        }
+    }
+
+    fn show_early(&self, rows: impl FnOnce() -> Vec<crate::bar::Workspace>) {
+        if self.shown.lock().unwrap().is_some() {
+            self.show(crate::bar::Workspaces {
+                managing: true,
+                rows: rows(),
+            });
+        }
+    }
+
+    fn forget(&self) {
+        *self.shown.lock().unwrap() = None;
+    }
+}
+
 type LayoutAnnouncer = Box<dyn Fn(crate::tiling::LayoutChange) + Send + Sync>;
 
 #[derive(Default)]
@@ -591,6 +627,8 @@ struct Manager {
     edit_workspace: Option<WorkspaceEditor>,
     conflict_check: ConflictCheck,
     layout_announcer: LayoutAnnouncer,
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    bar_rows: BarRows,
     quit: std::sync::OnceLock<Quitter>,
     snapped: Mutex<crate::tiling::snap::Originals>,
     carried: Mutex<std::collections::BTreeSet<crate::tiling::WindowId>>,
@@ -705,6 +743,8 @@ impl Manager {
                 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
                 crate::bar::announce_layout(_change);
             }),
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            bar_rows: BarRows::default(),
             quit: std::sync::OnceLock::new(),
             snapped: Mutex::default(),
             carried: Mutex::default(),
@@ -1082,6 +1122,11 @@ impl Manager {
                 primary: screen.primary,
             })
             .collect()
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    fn show_in_bar(&self) {
+        self.bar_rows.show(self.bar_workspaces());
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
@@ -2488,6 +2533,8 @@ impl Manager {
                 )),
             };
         }
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        self.bar_rows.show_early(|| desks.bar_rows(&screens));
         let focus_result = if sent.is_none() && !matches!(request, DeskRequest::Reselect(_)) {
             tiler.raise_for_switch(&switch.raise, switch.focus);
             match switch.focus {
@@ -4002,6 +4049,13 @@ pub(crate) fn start(app: tauri::AppHandle, args: &[String]) {
         let _ = manager
             .quit
             .set(Box::new(move || crate::background::quit(&quit_app)));
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        {
+            let bar_app = app.clone();
+            let _ = manager.bar_rows.send.set(Box::new(move |workspaces| {
+                crate::bar::publish(&bar_app, workspaces);
+            }));
+        }
         let action_bench_app = app.clone();
         manager.init_action_runner(move |name: &str, done| {
             crate::workspace::switch_from_workspace_action(&action_bench_app, name, done)
@@ -4432,7 +4486,6 @@ impl LoopQueue {
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 #[derive(Default)]
 struct BarPublication {
-    workspaces: Option<crate::bar::Workspaces>,
     overview: Option<(Vec<(String, u64)>, crate::bar::overview::Overview)>,
 }
 
@@ -4441,13 +4494,9 @@ impl BarPublication {
     fn publish(&mut self, app: &tauri::AppHandle, manager: &Manager) {
         let visible = crate::bar::has_visible_panels();
         if visible {
-            let next = manager.bar_workspaces();
-            if self.workspaces.as_ref() != Some(&next) {
-                crate::bar::publish(app, next.clone());
-                self.workspaces = Some(next);
-            }
+            manager.show_in_bar();
         } else {
-            self.workspaces = None;
+            manager.bar_rows.forget();
         }
         let id = crate::bar::panels::PanelId::Overview;
         #[cfg(target_os = "macos")]
@@ -7054,6 +7103,7 @@ mod tests {
     #[derive(Default)]
     struct Motion {
         settles: bool,
+        loses_permission_on_focus: bool,
         resizes:
             std::collections::BTreeMap<crate::tiling::WindowId, std::collections::VecDeque<bool>>,
     }
@@ -7188,6 +7238,10 @@ mod tests {
         fn focus(&self, id: crate::tiling::WindowId) -> Result<(), String> {
             let mut state = self.0.lock().unwrap();
             state.focused = Some(id);
+            if state.motion.loses_permission_on_focus {
+                state.permission_lost = true;
+                state.fresh_snapshot = false;
+            }
             Ok(())
         }
 
@@ -7882,6 +7936,78 @@ mod tests {
         assert_eq!(scans(), 2);
         assert_eq!(journey.workspace(), "2");
         assert!(journey.parked(1));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    type BarUpdates = Arc<Mutex<Vec<(String, Option<crate::tiling::WindowId>)>>>;
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    fn follow_bar(journey: &FocusJourney) -> BarUpdates {
+        let updates = BarUpdates::default();
+        let (seen, desktop) = (updates.clone(), journey.desktop.clone());
+        let send = move |workspaces: crate::bar::Workspaces| {
+            let current = workspaces.rows.iter().find(|row| row.focused).unwrap();
+            let focused = desktop.lock().unwrap().focused;
+            seen.lock().unwrap().push((current.name.clone(), focused));
+        };
+        assert!(journey.manager.bar_rows.send.set(Box::new(send)).is_ok());
+        updates
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn the_bar_shows_the_new_workspace_before_its_window_takes_focus() {
+        let journey = FocusJourney::start();
+        let updates = follow_bar(&journey);
+        journey.manager.show_in_bar();
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        assert_eq!(journey.desktop.lock().unwrap().focused, Some(2));
+        journey.manager.show_in_bar();
+        assert_eq!(
+            *updates.lock().unwrap(),
+            [("1".to_owned(), Some(1)), ("2".to_owned(), Some(1))]
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn a_switch_updates_no_bar_while_none_shows() {
+        let journey = FocusJourney::start();
+        let updates = follow_bar(&journey);
+        journey.manager.show_in_bar();
+        journey.manager.bar_rows.forget();
+        updates.lock().unwrap().clear();
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        assert!(updates.lock().unwrap().is_empty());
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[test]
+    fn the_bar_goes_back_when_a_switch_fails_after_it_showed_the_new_workspace() {
+        let journey = FocusJourney::start();
+        let updates = follow_bar(&journey);
+        journey.manager.show_in_bar();
+        journey
+            .desktop
+            .lock()
+            .unwrap()
+            .motion
+            .loses_permission_on_focus = true;
+        journey
+            .manager
+            .desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap_err();
+        assert_eq!(journey.workspace(), "1");
+        journey.manager.show_in_bar();
+        let shown = updates.lock().unwrap();
+        let names: Vec<_> = shown.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["1", "2", "1"]);
     }
 
     #[test]
