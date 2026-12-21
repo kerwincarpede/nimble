@@ -684,7 +684,7 @@ pub(crate) fn set_swipes_unavailable(reason: Option<&'static str>) {
 /// Whether swipes are on, while Nimble arranges windows.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn swipes_on() -> bool {
-    crate::manager::tiling_config().is_some_and(|config| config.pointer.swipes)
+    crate::manager::swipes_on()
 }
 
 /// Wheel and button bindings for one pointer source. It looks at an event

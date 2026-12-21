@@ -5,10 +5,13 @@
 //! time, so a reused handle is never taken for the old window.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     convert::Infallible,
     mem::size_of,
-    sync::LazyLock,
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -17,8 +20,8 @@ use windows::{
         Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{
-                DWMWA_CLOAKED, DWMWA_TRANSITIONS_FORCEDISABLED, DwmGetWindowAttribute,
-                DwmSetWindowAttribute,
+                DWM_CLOAKED_SHELL, DWMWA_CLOAKED, DWMWA_TRANSITIONS_FORCEDISABLED,
+                DwmGetWindowAttribute, DwmSetWindowAttribute,
             },
             Gdi::{
                 EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
@@ -32,11 +35,15 @@ use windows::{
                 CoUninitialize,
             },
             LibraryLoader::{GetModuleHandleW, GetProcAddress},
+            SystemInformation::GetTickCount,
             Threading::{GetCurrentProcess, GetProcessTimes, OpenProcessToken},
         },
         UI::{
             HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi},
-            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
+            Input::KeyboardAndMouse::{
+                GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_MBUTTON,
+                VK_RBUTTON,
+            },
             Shell::{IVirtualDesktopManager, VirtualDesktopManager},
             WindowsAndMessaging::{
                 EnumWindows, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
@@ -164,38 +171,108 @@ impl Win32Desktop {
 
     fn candidate(desktops: Option<&VirtualDesktops>, window: HWND, pid: u32) -> Candidate {
         unsafe {
+            let visible = IsWindowVisible(window).as_bool();
+            let iconic = IsIconic(window).as_bool();
+            let own_process = !crate::main_window::manages(pid, window.0 as isize as u64);
             let style = GetWindowLongW(window, GWL_STYLE) as u32;
             let extended = GetWindowLongW(window, GWL_EXSTYLE) as u32;
             let parent = GetAncestor(window, GA_PARENT);
-            let iconic = IsIconic(window).as_bool();
+            let child =
+                style & WS_CHILD.0 != 0 || (!parent.is_invalid() && parent != GetDesktopWindow());
+            let tool_window = extended & WS_EX_TOOLWINDOW.0 != 0;
+            let no_activate = extended & WS_EX_NOACTIVATE.0 != 0;
+            let app_window = extended & WS_EX_APPWINDOW.0 != 0;
+            let owned = GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid());
+            if own_process || child || tool_window || (!app_window && (owned || no_activate)) {
+                return Candidate {
+                    visible,
+                    iconic,
+                    cloaked: 0,
+                    on_current_desktop: true,
+                    owned,
+                    tool_window,
+                    no_activate,
+                    app_window,
+                    child,
+                    titled: false,
+                    class: String::new(),
+                    own_process,
+                    elevated: false,
+                };
+            }
+            let titled = titled(window);
+            if !app_window && !titled {
+                return Candidate {
+                    visible,
+                    iconic,
+                    cloaked: 0,
+                    on_current_desktop: true,
+                    owned,
+                    tool_window,
+                    no_activate,
+                    app_window,
+                    child,
+                    titled,
+                    class: String::new(),
+                    own_process,
+                    elevated: false,
+                };
+            }
+            let class = class_name(window);
+            if win32::part_of_shell(&class) {
+                return Candidate {
+                    visible,
+                    iconic,
+                    cloaked: 0,
+                    on_current_desktop: true,
+                    owned,
+                    tool_window,
+                    no_activate,
+                    app_window,
+                    child,
+                    titled,
+                    class,
+                    own_process,
+                    elevated: false,
+                };
+            }
             let cloaked = cloak(window);
-            let on_current_desktop = match desktops {
-                Some(desktops) => desktops.current(window),
-                None if cloaked == 0 || iconic => true,
-                None => VirtualDesktops::open().current(window),
+            let elsewhere = cloaked & !DWM_CLOAKED_SHELL == 0 && (cloaked != 0 || iconic);
+            let on_current_desktop = if !elsewhere {
+                true
+            } else {
+                match desktops {
+                    Some(desktops) => desktops.current(window),
+                    None if iconic => true,
+                    None => VirtualDesktops::open().current(window),
+                }
             };
             Candidate {
-                visible: IsWindowVisible(window).as_bool(),
+                visible,
                 iconic,
                 cloaked,
                 on_current_desktop,
-                owned: GetWindow(window, GW_OWNER).is_ok_and(|owner| !owner.is_invalid()),
-                tool_window: extended & WS_EX_TOOLWINDOW.0 != 0,
-                no_activate: extended & WS_EX_NOACTIVATE.0 != 0,
-                app_window: extended & WS_EX_APPWINDOW.0 != 0,
-                child: style & WS_CHILD.0 != 0
-                    || (!parent.is_invalid() && parent != GetDesktopWindow()),
-                titled: titled(window),
-                class: class_name(window),
-                own_process: !crate::main_window::manages(pid, window.0 as isize as u64),
+                owned,
+                tool_window,
+                no_activate,
+                app_window,
+                child,
+                titled,
+                class,
+                own_process,
                 elevated: false,
             }
         }
     }
 
-    fn learn(&mut self, window: HWND, pid: u32) -> Option<Known> {
+    fn learn_with_starts(
+        &mut self,
+        window: HWND,
+        pid: u32,
+        starts: &mut HashMap<u32, Option<(u64, u64)>>,
+    ) -> Option<Known> {
         let id = id_of(window);
-        let started = process_start(pid)?;
+        let started = (*starts.entry(pid).or_insert_with(|| process_start(pid)))?;
         if let Some(known) = self.known.get_mut(&id)
             && known.pid == pid
             && known.started == started
@@ -222,6 +299,10 @@ impl Win32Desktop {
         Some(known)
     }
 
+    fn learn(&mut self, window: HWND, pid: u32) -> Option<Known> {
+        self.learn_with_starts(window, pid, &mut HashMap::new())
+    }
+
     fn scan(&mut self) -> Vec<(HWND, Known)> {
         self.scan_all().0
     }
@@ -232,6 +313,7 @@ impl Win32Desktop {
         let desktops = VirtualDesktops::open();
         let mut scan = win32::Scan::default();
         let mut live = BTreeSet::new();
+        let mut starts = HashMap::new();
         for window in windows {
             let pid = window_pid(window);
             if pid == 0 {
@@ -246,7 +328,7 @@ impl Win32Desktop {
             if !candidate.recoverable(hidden) {
                 continue;
             }
-            let Some(known) = self.learn(window, pid) else {
+            let Some(known) = self.learn_with_starts(window, pid, &mut starts) else {
                 continue;
             };
             candidate.elevated = known.elevated;
@@ -1082,8 +1164,34 @@ unsafe extern "system" fn collect_monitor(
     true.into()
 }
 
+static LAST_INPUT_SETTLED: AtomicU64 = AtomicU64::new(u64::MAX);
+static LAST_KEY_DOWN: AtomicBool = AtomicBool::new(false);
+
 /// Any keyboard key is down. Mouse buttons are left to `button_down`.
 fn key_down() -> bool {
+    let mut info = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    if unsafe { GetLastInputInfo(&raw mut info) }.as_bool() {
+        let tick = u64::from(info.dwTime);
+        if LAST_INPUT_SETTLED.load(Ordering::Relaxed) == tick
+            && !LAST_KEY_DOWN.load(Ordering::Relaxed)
+        {
+            return false;
+        }
+        let down = (0x08..=0xFE_u8)
+            .filter(|key| !matches!(key, 0x01 | 0x02 | 0x04 | 0x05 | 0x06))
+            .any(|key| unsafe { GetAsyncKeyState(i32::from(key)) } < 0);
+        LAST_KEY_DOWN.store(down, Ordering::Relaxed);
+        let elapsed = unsafe { GetTickCount() }.wrapping_sub(info.dwTime);
+        if !down && elapsed >= 2 {
+            LAST_INPUT_SETTLED.store(tick, Ordering::Relaxed);
+        } else {
+            LAST_INPUT_SETTLED.store(u64::MAX, Ordering::Relaxed);
+        }
+        return down;
+    }
     (0x08..=0xFE_u8)
         .filter(|key| !matches!(key, 0x01 | 0x02 | 0x04 | 0x05 | 0x06))
         .any(|key| unsafe { GetAsyncKeyState(i32::from(key)) } < 0)

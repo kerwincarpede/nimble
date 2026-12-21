@@ -45,6 +45,10 @@ pub struct Holds {
 struct Target {
     id: WindowId,
     frame: Rect,
+    /// A window takes focus from the pointer only when it sits wholly on one
+    /// display and no other window overlaps it, so Accordion's back windows,
+    /// Scrolling's side windows and anything under a floating window are left
+    /// to a click.
     takes_focus: bool,
 }
 
@@ -53,26 +57,22 @@ struct Target {
 #[derive(Debug, Default)]
 pub struct Hover {
     targets: Vec<Target>,
+    screen_bounds: Vec<Rect>,
+    order: Vec<usize>,
     last: Option<(i32, i32)>,
     over: Option<WindowId>,
     pending: Option<(WindowId, Instant)>,
     key_until: Option<Instant>,
 }
 
-/// A window takes focus from the pointer only when it sits wholly on one
-/// display and no other window overlaps it, so Accordion's back windows,
-/// Scrolling's side windows and anything under a floating window are left
-/// to a click.
-fn takes_focus(window: &Observed, screens: &[Screen], windows: &[&Observed]) -> bool {
-    let frame = window.frame;
+fn wholly_on_screen(frame: Rect, screens: &[Rect]) -> bool {
     frame.width > 0
         && frame.height > 0
-        && screens
-            .iter()
-            .any(|screen| whole_display(screen).shared(frame) == frame)
-        && !windows
-            .iter()
-            .any(|other| other.id != window.id && other.frame.overlap(frame) > 0)
+        && screens.iter().any(|screen| screen.shared(frame) == frame)
+}
+
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
 impl Hover {
@@ -90,15 +90,89 @@ impl Hover {
         windows: &[Observed],
         shown: impl Fn(&Observed) -> bool,
     ) {
-        let shown: Vec<&Observed> = windows.iter().filter(|window| shown(window)).collect();
-        self.targets = shown
-            .iter()
-            .map(|window| Target {
+        let screens_same = self.screen_bounds.len() == screens.len()
+            && self
+                .screen_bounds
+                .iter()
+                .zip(screens)
+                .all(|(cached, screen)| *cached == whole_display(screen));
+        if screens_same {
+            let mut iter = windows.iter().filter(|window| shown(window));
+            let mut same = true;
+            for target in &self.targets {
+                match iter.next() {
+                    Some(window) if window.id == target.id && window.frame == target.frame => {}
+                    _ => {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if same && iter.next().is_none() {
+                return;
+            }
+        }
+
+        self.screen_bounds.clear();
+        self.screen_bounds.extend(screens.iter().map(whole_display));
+        self.targets.clear();
+        for window in windows.iter().filter(|window| shown(window)) {
+            self.targets.push(Target {
                 id: window.id,
                 frame: window.frame,
-                takes_focus: takes_focus(window, screens, &shown),
-            })
-            .collect();
+                takes_focus: wholly_on_screen(window.frame, &self.screen_bounds),
+            });
+        }
+
+        let len = self.targets.len();
+        if len <= 8 {
+            for i in 0..len {
+                let a = self.targets[i].frame;
+                if a.width <= 0 || a.height <= 0 {
+                    continue;
+                }
+                let a_id = self.targets[i].id;
+                for j in (i + 1)..len {
+                    let b = self.targets[j].frame;
+                    if b.width <= 0 || b.height <= 0 || a_id == self.targets[j].id {
+                        continue;
+                    }
+                    if overlaps(a, b) {
+                        self.targets[i].takes_focus = false;
+                        self.targets[j].takes_focus = false;
+                    }
+                }
+            }
+        } else {
+            self.order.clear();
+            self.order.extend(
+                self.targets
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, target)| target.frame.width > 0 && target.frame.height > 0)
+                    .map(|(index, _)| index),
+            );
+            self.order
+                .sort_unstable_by_key(|&index| self.targets[index].frame.x);
+            let count = self.order.len();
+            for pos in 0..count {
+                let i = self.order[pos];
+                let a = self.targets[i].frame;
+                let a_right = a.x + a.width;
+                let a_bottom = a.y + a.height;
+                let a_id = self.targets[i].id;
+                for &j in &self.order[(pos + 1)..count] {
+                    let b = self.targets[j].frame;
+                    if b.x >= a_right {
+                        break;
+                    }
+                    if a_id != self.targets[j].id && a.y < b.y + b.height && b.y < a_bottom {
+                        self.targets[i].takes_focus = false;
+                        self.targets[j].takes_focus = false;
+                    }
+                }
+            }
+        }
         self.settle(self.last);
     }
 

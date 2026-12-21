@@ -3,7 +3,10 @@ mod battery;
 
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{Arc, Mutex, MutexGuard, Once},
+    sync::{
+        Arc, Mutex, MutexGuard, Once,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -62,18 +65,26 @@ impl Drop for Watcher {
     }
 }
 
-fn follow(watcher: DeviceWatcher, known: Option<&Known>, changed: &Changed) -> WinResult<Watcher> {
-    let (devices, notify) = (known.cloned(), changed.clone());
+fn follow(
+    watcher: DeviceWatcher,
+    known: Option<&Known>,
+    changed: &Changed,
+    flag: Option<&Arc<AtomicBool>>,
+) -> WinResult<Watcher> {
+    let (devices, notify, flag_added) = (known.cloned(), changed.clone(), flag.cloned());
     watcher.Added(&TypedEventHandler::<DeviceWatcher, DeviceInformation>::new(
         move |_, found| {
             if let (Some(devices), Some(found)) = (&devices, found.as_ref()) {
                 locked(devices).insert(found.Id()?.to_string_lossy(), found.clone());
             }
+            if let Some(flag) = &flag_added {
+                flag.store(true, Ordering::Release);
+            }
             notify.notify();
             Ok(())
         },
     ))?;
-    let (devices, notify) = (known.cloned(), changed.clone());
+    let (devices, notify, flag_updated) = (known.cloned(), changed.clone(), flag.cloned());
     watcher.Updated(
         &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, update| {
             if let (Some(devices), Some(update)) = (&devices, update.as_ref())
@@ -81,23 +92,32 @@ fn follow(watcher: DeviceWatcher, known: Option<&Known>, changed: &Changed) -> W
             {
                 device.Update(update)?;
             }
-            notify.notify();
-            Ok(())
-        }),
-    )?;
-    let (devices, notify) = (known.cloned(), changed.clone());
-    watcher.Removed(
-        &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, gone| {
-            if let (Some(devices), Some(gone)) = (&devices, gone.as_ref()) {
-                locked(devices).remove(&gone.Id()?.to_string_lossy());
+            if let Some(flag) = &flag_updated {
+                flag.store(true, Ordering::Release);
             }
             notify.notify();
             Ok(())
         }),
     )?;
-    let notify = changed.clone();
+    let (devices, notify, flag_removed) = (known.cloned(), changed.clone(), flag.cloned());
+    watcher.Removed(
+        &TypedEventHandler::<DeviceWatcher, DeviceInformationUpdate>::new(move |_, gone| {
+            if let (Some(devices), Some(gone)) = (&devices, gone.as_ref()) {
+                locked(devices).remove(&gone.Id()?.to_string_lossy());
+            }
+            if let Some(flag) = &flag_removed {
+                flag.store(true, Ordering::Release);
+            }
+            notify.notify();
+            Ok(())
+        }),
+    )?;
+    let (notify, flag_done) = (changed.clone(), flag.cloned());
     watcher.EnumerationCompleted(&TypedEventHandler::<DeviceWatcher, IInspectable>::new(
         move |_, _| {
+            if let Some(flag) = &flag_done {
+                flag.store(true, Ordering::Release);
+            }
             notify.notify();
             Ok(())
         },
@@ -115,7 +135,7 @@ fn watch_paired(selector: &HSTRING, known: &Known, changed: &Changed) -> WinResu
         &IIterable::from(properties),
         DeviceInformationKind::AssociationEndpoint,
     )?;
-    follow(watcher, Some(known), changed)
+    follow(watcher, Some(known), changed, None)
 }
 
 struct Power {
@@ -165,6 +185,7 @@ pub(super) struct Native {
     changed: Changed,
     known: Known,
     power: Option<Power>,
+    adapter_changed: Arc<AtomicBool>,
     _watchers: Vec<Watcher>,
 }
 
@@ -172,9 +193,10 @@ impl Native {
     pub fn start(changed: Changed) -> Self {
         join_com();
         let known = Known::default();
+        let adapter_changed = Arc::new(AtomicBool::new(true));
         let adapters = BluetoothAdapter::GetDeviceSelector()
             .and_then(|selector| DeviceInformation::CreateWatcherAqsFilter(&selector))
-            .and_then(|watcher| follow(watcher, None, &changed));
+            .and_then(|watcher| follow(watcher, None, &changed, Some(&adapter_changed)));
         let classic = BluetoothDevice::GetDeviceSelectorFromPairingState(true)
             .and_then(|selector| watch_paired(&selector, &known, &changed));
         let low_energy = BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)
@@ -183,6 +205,7 @@ impl Native {
             changed,
             known,
             power: None,
+            adapter_changed,
             _watchers: [adapters, classic, low_energy]
                 .into_iter()
                 .flatten()
@@ -191,19 +214,28 @@ impl Native {
     }
 
     pub fn read(&mut self) -> Reading {
-        self.power = Power::follow(self.changed.clone());
+        if self.adapter_changed.swap(false, Ordering::AcqRel)
+            || self
+                .power
+                .as_ref()
+                .is_none_or(|power| power.radio.State().is_err())
+        {
+            self.power = Power::follow(self.changed.clone());
+        }
         let on = self.power.as_ref()?.is_on();
-        let batteries = if on {
+        let found = locked(&self.known)
+            .iter()
+            .filter_map(|(id, device)| Found::read(id, device))
+            .collect();
+        let found = merged(found);
+        let any_connected = on && found.iter().any(|device| device.connected);
+        let batteries = if any_connected {
             battery::levels()
         } else {
             HashMap::new()
         };
         let audio = audio::containers();
-        let found = locked(&self.known)
-            .iter()
-            .filter_map(|(id, device)| Found::read(id, device))
-            .collect();
-        let devices = merged(found)
+        let devices = found
             .into_iter()
             .map(|found| found.shown(&batteries, &audio))
             .collect();

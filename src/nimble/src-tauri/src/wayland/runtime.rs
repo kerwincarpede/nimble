@@ -16,6 +16,9 @@ where
     F: Future + Send,
     F::Output: Send,
 {
+    if tokio::runtime::Handle::try_current().is_err() {
+        return RUNTIME.block_on(work);
+    }
     std::thread::scope(|scope| {
         scope
             .spawn(|| RUNTIME.block_on(work))

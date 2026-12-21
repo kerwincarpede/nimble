@@ -76,6 +76,8 @@ pub struct NativeInput {
     #[cfg(target_os = "linux")]
     x11_applied: Arc<X11Applied>,
     #[cfg(target_os = "linux")]
+    x11_waker: Arc<x11::Waker>,
+    #[cfg(target_os = "linux")]
     screen_locked: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(target_os = "windows")]
     windows_applied: Arc<WindowsApplied>,
@@ -162,6 +164,8 @@ impl NativeInput {
         if let Some(waker) = lock(&self.macos_waker).as_ref() {
             waker.wake();
         }
+        #[cfg(target_os = "linux")]
+        self.x11_waker.wake();
     }
 
     pub(super) fn configure(&self, triggers: &[LeaderTrigger]) {
@@ -389,9 +393,16 @@ impl NativeInput {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn request_desktop_menu(&self, window: usize, opening: desktop::Opening) -> u64 {
+        let id = self.desktop_menu.request(window, opening);
+        self.x11_waker.wake();
+        id
+    }
+
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn request_menu(&self) {
-        self.desktop_menu.request(1, Box::new(|_| {}));
+        self.request_desktop_menu(1, Box::new(|_| {}));
     }
 
     pub(super) fn open_held_menu(&self) {
@@ -976,14 +987,14 @@ impl HyperGate {
 }
 
 #[cfg(all(unix, any(test, target_os = "linux")))]
-fn wait_readable(fd: std::os::fd::RawFd, limit: Duration) -> bool {
-    let mut waited = libc::pollfd {
+fn wait_readable<const N: usize>(fds: [std::os::fd::RawFd; N], limit: Duration) -> bool {
+    let mut waited = fds.map(|fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
         revents: 0,
-    };
+    });
     let limit = i32::try_from(limit.as_millis()).unwrap_or(i32::MAX);
-    (unsafe { libc::poll(&raw mut waited, 1, limit) }) > 0
+    (unsafe { libc::poll(waited.as_mut_ptr(), N as libc::nfds_t, limit) }) > 0
 }
 
 #[cfg(test)]
@@ -999,7 +1010,7 @@ mod tests {
         let (mut sender, receiver) = std::os::unix::net::UnixStream::pair().unwrap();
         let limit = Duration::from_millis(40);
         let started = Instant::now();
-        assert!(!wait_readable(receiver.as_raw_fd(), limit));
+        assert!(!wait_readable([receiver.as_raw_fd()], limit));
         assert!(started.elapsed() >= limit);
 
         let writer = std::thread::spawn(move || {
@@ -1008,10 +1019,48 @@ mod tests {
             sender
         });
         let started = Instant::now();
-        assert!(wait_readable(receiver.as_raw_fd(), Duration::from_secs(5)));
+        assert!(wait_readable(
+            [receiver.as_raw_fd()],
+            Duration::from_secs(5)
+        ));
         assert!(started.elapsed() < Duration::from_secs(4));
         drop(writer.join().unwrap());
-        assert!(wait_readable(receiver.as_raw_fd(), Duration::ZERO));
+        assert!(wait_readable([receiver.as_raw_fd()], Duration::ZERO));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn every_request_wakes_the_idle_x11_capture_thread() {
+        let input = NativeInput::default();
+        let woken = || {
+            let woken = wait_readable([input.x11_waker.fd()], Duration::ZERO);
+            input.x11_waker.clear();
+            assert!(!wait_readable([input.x11_waker.fd()], Duration::ZERO));
+            woken
+        };
+        let hyper = HyperRuntime {
+            key: super::super::hyper::HyperKey::CapsLock,
+            quick_press: super::super::hyper::QuickPress::None,
+            include_shift: false,
+            secure_input: false,
+        };
+        assert!(!woken());
+
+        input.configure(&[trigger(TriggerMode::Tap)]);
+        assert!(woken());
+        input.configure(&[trigger(TriggerMode::Tap)]);
+        assert!(!woken());
+        input.pause(true);
+        assert!(woken());
+        input.set_hyper(Some(hyper));
+        assert!(woken());
+        input.menu(true);
+        assert!(woken());
+        input.request_desktop_menu(1, Box::new(|_| {}));
+        assert!(woken());
+        input.menu(false);
+        input.menu(false);
+        assert!(woken());
     }
 
     #[cfg(target_os = "linux")]

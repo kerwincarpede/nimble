@@ -561,6 +561,13 @@ type Quitter = Box<dyn Fn() + Send + Sync>;
 
 type LayoutAnnouncer = Box<dyn Fn(crate::tiling::LayoutChange) + Send + Sync>;
 
+#[derive(Default)]
+struct CachedGestures {
+    platform: Option<crate::runtime::action::Platform>,
+    raw: BTreeMap<String, crate::tiling::rules::ShortcutValue>,
+    parsed: Option<crate::tiling::gestures::Gestures>,
+}
+
 struct Manager {
     state: Mutex<State>,
     changed: Condvar,
@@ -587,6 +594,9 @@ struct Manager {
     quit: std::sync::OnceLock<Quitter>,
     snapped: Mutex<crate::tiling::snap::Originals>,
     carried: Mutex<std::collections::BTreeSet<crate::tiling::WindowId>>,
+    tiling_active: std::sync::atomic::AtomicBool,
+    swipes_on: std::sync::atomic::AtomicBool,
+    gestures: Mutex<CachedGestures>,
 }
 
 fn join_reasons(note: &Option<String>, visibility: &Option<String>) -> Option<String> {
@@ -698,6 +708,32 @@ impl Manager {
             quit: std::sync::OnceLock::new(),
             snapped: Mutex::default(),
             carried: Mutex::default(),
+            tiling_active: std::sync::atomic::AtomicBool::new(false),
+            swipes_on: std::sync::atomic::AtomicBool::new(false),
+            gestures: Mutex::default(),
+        }
+    }
+
+    fn sync_gesture_cache(&self, state: &State) {
+        let active = state.tiling();
+        self.tiling_active
+            .store(active, std::sync::atomic::Ordering::Release);
+        self.swipes_on.store(
+            active && state.tiling_config.pointer.swipes,
+            std::sync::atomic::Ordering::Release,
+        );
+        if !active {
+            return;
+        }
+        let platform = crate::runtime::action::Platform::current();
+        let mut cache = self.gestures.lock().unwrap_or_else(|p| p.into_inner());
+        if cache.parsed.is_none()
+            || cache.platform != Some(platform)
+            || cache.raw != state.tiling_config.gestures
+        {
+            cache.raw = state.tiling_config.gestures.clone();
+            cache.platform = Some(platform);
+            cache.parsed = Some(crate::tiling::gestures::Gestures::new(&cache.raw, platform));
         }
     }
 
@@ -714,6 +750,7 @@ impl Manager {
         let mut state = self.state.lock().unwrap();
         if state.conflict != conflict {
             state.conflict = conflict;
+            self.sync_gesture_cache(&state);
             state.revision += 1;
             self.notify_changed();
         }
@@ -881,6 +918,7 @@ impl Manager {
         if let Some(Ok(tiling)) = self.read_tiling() {
             state.tiling_config = tiling;
             state.tiling_unread = false;
+            self.sync_gesture_cache(state);
         }
         !state.tiling_unread
     }
@@ -1237,6 +1275,7 @@ impl Manager {
                 state.desks.pause_reopen();
                 self.check_after_pause(&mut state);
             }
+            self.sync_gesture_cache(&state);
             state.revision += 1;
             self.notify_changed();
         }
@@ -1280,6 +1319,7 @@ impl Manager {
             } else {
                 state.rehide = Rehide::Waiting;
             }
+            self.sync_gesture_cache(&state);
             state.revision += 1;
             self.notify_changed();
         }
@@ -2809,6 +2849,7 @@ impl Manager {
         }
         state.requested = false;
         state.paused = false;
+        self.sync_gesture_cache(&state);
         state.actions.deactivate();
         state.desks.pause_reopen();
         self.remember_choice(false);
@@ -2879,6 +2920,7 @@ impl Manager {
             state.quitting = true;
             state.requested = false;
             state.paused = false;
+            self.sync_gesture_cache(&state);
             state.actions.deactivate();
             if let Some(runner) = self.action_runner.get() {
                 runner.clear_queued();
@@ -2901,7 +2943,11 @@ impl Manager {
     /// Undoes `exit` after an update that did not install, so Nimble manages
     /// windows again if it did before.
     fn resume_after_failed_install(&self, managing: bool) -> Result<(), String> {
-        self.state.lock().unwrap().quitting = false;
+        {
+            let mut state = self.state.lock().unwrap();
+            state.quitting = false;
+            self.sync_gesture_cache(&state);
+        }
         if managing {
             self.management(true)
         } else {
@@ -3298,7 +3344,13 @@ impl Manager {
         }
         let mut tiler = self.tiler.lock().unwrap();
         tiler.key_pressed();
-        let focused = tiler.focused();
+        let focused = if state.tiling_config.pointer.follows_focus
+            == crate::tiling::pointer::FollowsFocus::Off
+        {
+            tiler.engine_focus()
+        } else {
+            tiler.focused()
+        };
         Self::follow_pointer(&state, &mut tiler, focused, true);
         if Self::hovering_with(&state, &tiler) {
             tiler.refresh_hover(state.screens());
@@ -3326,9 +3378,8 @@ impl Manager {
         if !Self::hovering_with(&state, &tiler) {
             return;
         }
-        let config = state.tiling_config.pointer.clone();
         tiler.hover(
-            &config,
+            &state.tiling_config.pointer,
             crate::tiling::pointer::Holds {
                 surface: nimble,
                 ..Default::default()
@@ -3403,6 +3454,7 @@ impl Manager {
             return Err("Layouts aren’t available on this system.".into());
         }
         state.tiling_config = config.clone();
+        self.sync_gesture_cache(&state);
         let displays = state.screens().to_vec();
         let overlay = overlay_in_force(config, &state.desks.config.overlay).to_owned();
         let view = state.desks.view(&displays);
@@ -3626,7 +3678,9 @@ impl Manager {
 
     fn update(&self, change: impl FnOnce(&mut State) -> bool) {
         let mut state = self.state.lock().unwrap();
-        if change(&mut state) {
+        let changed = change(&mut state);
+        self.sync_gesture_cache(&state);
+        if changed {
             state.revision += 1;
             self.notify_changed();
         }
@@ -4484,7 +4538,7 @@ fn run_loop(
                 continue;
             }
             LoopStep::Tick if !woken && Instant::now() < full_tick_at && manager.hovering() => {
-                manager.hover_check(crate::main_window::focused(app));
+                manager.hover_check(crate::main_window::focused_cached(app));
                 queue.tick_at = Instant::now() + HOVER_CHECK;
                 continue;
             }
@@ -4810,8 +4864,12 @@ pub(crate) fn run_gesture(
         .is_some_and(|events| events.send(Event::Gesture(binding, panel)).is_ok())
 }
 
-/// The wheel and button bindings while Nimble arranges windows, or `None`
-/// while it does not or is too busy to ask.
+pub(crate) fn swipes_on() -> bool {
+    MANAGER
+        .get()
+        .is_some_and(|manager| manager.swipes_on.load(std::sync::atomic::Ordering::Acquire))
+}
+
 pub(crate) fn tiling_gestures(
     platform: crate::runtime::action::Platform,
 ) -> crate::tiling::gestures::Lookup {
@@ -4819,19 +4877,24 @@ pub(crate) fn tiling_gestures(
     let Some(manager) = MANAGER.get() else {
         return Lookup::Off;
     };
-    let Ok(state) = manager.state.try_lock() else {
-        return Lookup::Busy;
-    };
-    if !state.tiling() {
+    if !manager
+        .tiling_active
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
         return Lookup::Off;
     }
-    drop(state);
-    let Ok(tiler) = manager.tiler.try_lock() else {
+    let Ok(cache) = manager.gestures.try_lock() else {
         return Lookup::Busy;
     };
-    tiler.config().map_or(Lookup::Off, |config| {
-        Lookup::Bound(Gestures::new(&config.gestures, platform))
-    })
+    if cache.platform == Some(platform)
+        && let Some(parsed) = &cache.parsed
+    {
+        return Lookup::Bound(parsed.clone());
+    }
+    if cache.parsed.is_some() {
+        return Lookup::Bound(Gestures::new(&cache.raw, platform));
+    }
+    Lookup::Off
 }
 
 /// The tiling settings while Nimble arranges windows, for a move-key drag,

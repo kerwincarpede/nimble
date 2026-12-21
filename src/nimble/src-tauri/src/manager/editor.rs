@@ -1033,6 +1033,7 @@ pub(super) fn commit(
                 && store.has_workspace_edit()
             {
                 state.workspace_edit_pending = true;
+                manager.sync_gesture_cache(state);
                 state.revision += 1;
                 manager.changed.notify_all();
                 manager.wake();
@@ -1108,6 +1109,7 @@ pub(super) fn commit(
         }
         state.desk_error = None;
         state.workspace_edit_pending = false;
+        manager.sync_gesture_cache(state);
         state.revision += 1;
         manager.changed.notify_all();
         manager.wake();

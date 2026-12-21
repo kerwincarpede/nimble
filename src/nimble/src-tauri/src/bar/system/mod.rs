@@ -152,21 +152,18 @@ pub(super) fn start(app: &AppHandle) {
             sampler.run(
                 |detail_open| reader.read(detail_open),
                 |changes| {
-                    let handle = app.clone();
-                    let _ = app.run_on_main_thread(move || {
-                        let targets = system_reading_targets(&handle, changes);
-                        if targets.is_empty() {
-                            return;
-                        }
-                        let mut reading = current(&handle);
-                        for (label, _) in targets.iter().filter(|(_, open)| *open) {
-                            send_reading(&handle, label, &reading);
-                        }
-                        reading.detail = None;
-                        for (label, _) in targets.iter().filter(|(_, open)| !open) {
-                            send_reading(&handle, label, &reading);
-                        }
-                    });
+                    let targets = system_reading_targets(&app, changes);
+                    if targets.is_empty() {
+                        return;
+                    }
+                    let mut reading = current(&app);
+                    for (label, _) in targets.iter().filter(|(_, open)| *open) {
+                        send_reading(&app, label, &reading);
+                    }
+                    strip_panel_fields(&mut reading);
+                    for (label, _) in targets.iter().filter(|(_, open)| !open) {
+                        send_reading(&app, label, &reading);
+                    }
                 },
             );
         })
@@ -208,10 +205,16 @@ pub(super) fn catch_up_panel(app: &AppHandle, label: &str) {
     send_reading(app, label, &current(app));
 }
 
+fn strip_panel_fields(reading: &mut Reading) {
+    reading.detail = None;
+    reading.cpu_history.clear();
+    reading.memory_history.clear();
+}
+
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(super) fn send_current(app: &AppHandle, label: &str) {
     let mut reading = current(app);
-    reading.detail = None;
+    strip_panel_fields(&mut reading);
     send_reading(app, label, &reading);
 }
 
@@ -232,7 +235,10 @@ impl Changes {
     }
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(super) fn shows_any(display: &super::Display) -> bool {
+    shows_cpu(display) || shows_memory(display)
+}
+
 fn enabled(display: &super::Display, id: &str) -> bool {
     display
         .widgets
@@ -241,12 +247,10 @@ fn enabled(display: &super::Display, id: &str) -> bool {
         .is_none_or(|widget| widget.enabled)
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn shows_cpu(display: &super::Display) -> bool {
     display.layout != super::layout::Layout::NotchTab.name() && enabled(display, "cpu")
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn shows_memory(display: &super::Display) -> bool {
     display.layout != super::layout::Layout::NotchTab.name()
         && !display.narrow
@@ -318,7 +322,7 @@ pub(crate) fn system_reading(window: tauri::WebviewWindow) -> Result<Reading, St
     let app = window.app_handle();
     let mut reading = current(app);
     if !has_system_detail(app, window.label()) {
-        reading.detail = None;
+        strip_panel_fields(&mut reading);
     }
     Ok(reading)
 }

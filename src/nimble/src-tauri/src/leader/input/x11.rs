@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::time::{Duration, Instant};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -29,6 +29,41 @@ use super::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+const ACTIVE_WAIT: Duration = Duration::from_millis(5);
+const IDLE_WAIT: Duration = Duration::from_secs(1);
+
+pub(super) struct Waker(Option<OwnedFd>);
+
+impl Default for Waker {
+    fn default() -> Self {
+        let fd = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) };
+        Self((fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) }))
+    }
+}
+
+impl Waker {
+    pub(super) fn fd(&self) -> RawFd {
+        self.0.as_ref().map_or(-1, AsRawFd::as_raw_fd)
+    }
+
+    pub(super) fn wake(&self) {
+        unsafe { libc::eventfd_write(self.fd(), 1) };
+    }
+
+    pub(super) fn clear(&self) {
+        let mut count = 0;
+        unsafe { libc::eventfd_read(self.fd(), &raw mut count) };
+    }
+
+    fn idle_wait(&self) -> Duration {
+        if self.0.is_some() {
+            IDLE_WAIT
+        } else {
+            ACTIVE_WAIT
+        }
+    }
+}
 
 pub(super) fn start(driver: Driver) {
     observe_session_lock(driver.clone());
@@ -105,7 +140,7 @@ pub(super) fn capture_menu<R: tauri::Runtime>(
     open: impl FnOnce(Option<u64>) + Send + 'static,
 ) {
     let native = input.clone();
-    let id = input.desktop_menu.request(
+    let id = input.request_desktop_menu(
         window,
         Box::new(move |capture| {
             let _ = app.run_on_main_thread(move || {
@@ -1921,10 +1956,19 @@ fn run(driver: &Driver) -> Result<()> {
         if let Some(event) = keyboard.connection.poll_for_event_with_sequence()? {
             queue.pending.push_back(event);
         } else {
+            let waker = &driver.input.x11_waker;
+            let idle = original.is_none()
+                && capture.is_none()
+                && menu_grab.is_none()
+                && queue.pending.is_empty()
+                && keyboard.replayed.borrow().is_empty()
+                && !requested.is_some_and(|menu| menu.capture == Capture::Pending);
+            let limit = if idle { waker.idle_wait() } else { ACTIVE_WAIT };
             super::wait_readable(
-                keyboard.connection.stream().as_raw_fd(),
-                Duration::from_millis(5),
+                [keyboard.connection.stream().as_raw_fd(), waker.fd()],
+                limit,
             );
+            waker.clear();
         }
     }
 }

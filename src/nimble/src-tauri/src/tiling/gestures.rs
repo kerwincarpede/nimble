@@ -5,6 +5,7 @@
 
 use std::{
     collections::BTreeMap,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -283,7 +284,7 @@ const OVERVIEW: &str = "bar-panel overview";
 /// defaults it leaves alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Gestures {
-    bound: Vec<(Chord, Run)>,
+    bound: Arc<[(Chord, Run)]>,
 }
 
 impl Gestures {
@@ -315,7 +316,9 @@ impl Gestures {
             }
         }
         bound.retain(|(_, run)| !matches!(run, Run::Command(text) if text.is_empty()));
-        Self { bound }
+        Self {
+            bound: bound.into(),
+        }
     }
 
     /// The command a held key with this trigger runs, if any. Called for

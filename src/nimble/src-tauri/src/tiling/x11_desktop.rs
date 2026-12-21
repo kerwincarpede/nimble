@@ -77,6 +77,7 @@ pub(super) struct Connected {
     /// The way of restoring that last worked with this window manager,
     /// tried first next time.
     restore_first: std::cell::Cell<Restore>,
+    support: Support,
 }
 
 /// Ways to ask the window manager to bring back a minimised window.
@@ -91,11 +92,28 @@ enum Restore {
 
 impl Connected {
     pub(super) fn new((conn, root, atoms): (RustConnection, u32, Atoms)) -> Self {
+        let supported =
+            crate::x11_client::values(&conn, root, atoms._NET_SUPPORTED, AtomEnum::ATOM)
+                .unwrap_or_default();
+        let ewmh = [
+            atoms._NET_CLIENT_LIST,
+            atoms._NET_MOVERESIZE_WINDOW,
+            atoms._NET_ACTIVE_WINDOW,
+        ]
+        .iter()
+        .all(|atom| supported.contains(atom));
         Self {
             conn,
             root,
             atoms,
             restore_first: std::cell::Cell::new(Restore::Map),
+            support: Support {
+                management: ewmh,
+                layout: ewmh,
+                drag: ewmh,
+                animation: ewmh,
+                automation: ewmh,
+            },
         }
     }
 }
@@ -381,7 +399,7 @@ impl Connected {
         ))
     }
 
-    fn message(&self, window: u32, kind: Atom, data: [u32; 5]) -> Result<(), String> {
+    fn send_message(&self, window: u32, kind: Atom, data: [u32; 5]) -> Result<(), String> {
         self.conn
             .send_event(
                 false,
@@ -390,6 +408,11 @@ impl Connected {
                 ClientMessageEvent::new(32, window, kind, data),
             )
             .map_err(error)?;
+        Ok(())
+    }
+
+    fn message(&self, window: u32, kind: Atom, data: [u32; 5]) -> Result<(), String> {
+        self.send_message(window, kind, data)?;
         self.conn.flush().map_err(error)
     }
 
@@ -433,6 +456,18 @@ impl Connected {
         );
     }
 
+    fn queue_move_to(&self, window: u32, frame: Rect, extents: [i32; 4]) {
+        let _ = self.send_message(
+            window,
+            self.atoms._NET_MOVERESIZE_WINDOW,
+            x11::move_resize(frame, extents),
+        );
+    }
+
+    fn flush(&self) {
+        let _ = self.conn.flush();
+    }
+
     /// A maximised window ignores moves, so it goes back to its own size
     /// first.
     fn unmaximise(&self, window: u32) {
@@ -458,6 +493,22 @@ impl Connected {
             (i32::from(pointer.root_x), i32::from(pointer.root_y)),
             u16::from(pointer.mask),
         ))
+    }
+
+    pub(super) fn hover_input(&self) -> (bool, Option<(i32, i32)>, Option<bool>) {
+        let keymap = self.conn.query_keymap().ok();
+        let pointer = self.conn.query_pointer(self.root).ok();
+        let key_down = keymap
+            .and_then(|cookie| cookie.reply().ok())
+            .is_some_and(|keymap| keymap.keys.iter().any(|byte| *byte != 0));
+        let (at, button) = match pointer.and_then(|cookie| cookie.reply().ok()) {
+            Some(pointer) => (
+                Some((i32::from(pointer.root_x), i32::from(pointer.root_y))),
+                Some(x11::button_down(u16::from(pointer.mask))),
+            ),
+            None => (None, None),
+        };
+        (key_down, at, button)
     }
 
     /// A keyboard key is down.
@@ -559,9 +610,7 @@ impl Connected {
             limit: SETTLE,
             poll: POLL,
         };
-        let frames = || -> Result<Vec<_>, std::convert::Infallible> {
-            Ok(windows.iter().map(|&window| self.frame(window)).collect())
-        };
+        let frames = || -> Result<Vec<_>, std::convert::Infallible> { Ok(self.frames(windows)) };
         let Ok(()) = backoff::wait_still(&SystemClock, &rest, frames);
     }
 
@@ -845,24 +894,7 @@ impl X11Desktop {
 
 impl Desktop for X11Desktop {
     fn support(&self) -> Support {
-        let Some(x) = self.x.as_ref() else {
-            return Support::NONE;
-        };
-        let supported = x.values(x.root, x.atoms._NET_SUPPORTED, AtomEnum::ATOM);
-        let ewmh = [
-            x.atoms._NET_CLIENT_LIST,
-            x.atoms._NET_MOVERESIZE_WINDOW,
-            x.atoms._NET_ACTIVE_WINDOW,
-        ]
-        .iter()
-        .all(|atom| supported.contains(atom));
-        Support {
-            management: ewmh,
-            layout: ewmh,
-            drag: ewmh,
-            animation: ewmh,
-            automation: ewmh,
-        }
+        self.x.as_ref().map_or(Support::NONE, |x| x.support)
     }
 
     fn covering(&self) -> BTreeSet<WindowId> {
@@ -1023,6 +1055,12 @@ impl Desktop for X11Desktop {
 
     fn key_down(&self) -> bool {
         self.x.as_ref().is_some_and(Connected::key_down)
+    }
+
+    fn hover_input(&self) -> (bool, Option<(i32, i32)>, Option<bool>) {
+        self.x
+            .as_ref()
+            .map_or((false, None, None), Connected::hover_input)
     }
 
     fn pointer_holds(&self, _at: (i32, i32)) -> super::pointer::Holds {
@@ -1189,9 +1227,8 @@ impl Desktop for X11Desktop {
             .iter()
             .filter_map(|change| Some((self.handle(change.id).ok()?, change.frame)))
             .collect();
-        let frames = |x: &Connected| -> Vec<Option<Rect>> {
-            windows.iter().map(|(window, _)| x.frame(*window)).collect()
-        };
+        let handles: Vec<u32> = windows.iter().map(|(window, _)| *window).collect();
+        let frames = |x: &Connected| -> Vec<Option<Rect>> { x.frames(&handles) };
         // A glide still moving a window would read as the window settling.
         drop(self.glides.stop(moves.iter().map(|change| change.id)));
         let before = frames(self.x()?);
@@ -1279,6 +1316,7 @@ impl Desktop for X11Desktop {
         let Some(x) = self.x.as_ref() else {
             return;
         };
+        let mut queued = false;
         for change in moves {
             let Ok(window) = self.handle(change.id) else {
                 continue;
@@ -1299,9 +1337,13 @@ impl Desktop for X11Desktop {
                     y: change.frame.y + 1,
                     ..change.frame
                 };
-                x.move_to(window, beside, extents);
+                x.queue_move_to(window, beside, extents);
             }
-            x.move_to(window, change.frame, extents);
+            x.queue_move_to(window, change.frame, extents);
+            queued = true;
+        }
+        if queued {
+            x.flush();
         }
     }
 }

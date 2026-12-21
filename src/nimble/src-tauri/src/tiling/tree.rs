@@ -179,6 +179,47 @@ impl Container {
         });
     }
 
+    pub fn visit_windows(&self, visit: &mut impl FnMut(WindowId)) {
+        for child in &self.children {
+            match &child.node {
+                Node::Window(id) => visit(*id),
+                Node::Container(inner) => inner.visit_windows(visit),
+            }
+        }
+    }
+
+    pub fn step_window(&self, id: WindowId, forward: bool) -> Option<WindowId> {
+        let mut first = None;
+        let mut prev = None;
+        let mut found = false;
+        let mut found_prev = None;
+        let mut take_next = false;
+        let mut next = None;
+        self.visit_windows(&mut |window| {
+            if first.is_none() {
+                first = Some(window);
+            }
+            if take_next {
+                next = Some(window);
+                take_next = false;
+            }
+            if window == id {
+                found = true;
+                found_prev = prev;
+                take_next = true;
+            }
+            prev = Some(window);
+        });
+        if !found {
+            return None;
+        }
+        if forward {
+            next.or(first)
+        } else {
+            found_prev.or(prev)
+        }
+    }
+
     fn visit_windows_mut(&mut self, visit: &mut impl FnMut(&mut WindowId)) {
         for child in &mut self.children {
             match &mut child.node {

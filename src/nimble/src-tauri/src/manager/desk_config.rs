@@ -331,6 +331,10 @@ impl Config {
     }
 }
 
+type ParsedDesks = (Value, Result<Config, String>);
+
+static PARSED: std::sync::Mutex<Option<ParsedDesks>> = std::sync::Mutex::new(None);
+
 impl Config {
     pub fn with_displays(mut self, displays: Option<&Value>) -> Self {
         // A Workspace's display is saved on this computer only; a `display` left in tiling.toml is ignored.
@@ -350,6 +354,20 @@ impl Config {
         let Some(value) = value else {
             return Ok(Self::default());
         };
+        if let Some((_, parsed)) = PARSED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .filter(|(held, _)| held == value)
+        {
+            return parsed.clone();
+        }
+        let parsed = Self::parse_uncached(value);
+        *PARSED.lock().unwrap_or_else(|p| p.into_inner()) = Some((value.clone(), parsed.clone()));
+        parsed
+    }
+
+    fn parse_uncached(value: &Value) -> Result<Self, String> {
         let mut config: Self = serde_json::from_value(value.clone())
             .map_err(|e| format!("The Workspace settings are not valid: {e}"))?;
         let mut ids = BTreeSet::new();

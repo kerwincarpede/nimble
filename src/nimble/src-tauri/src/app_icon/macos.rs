@@ -40,12 +40,14 @@ pub(super) fn icon(bundle_id: &str) -> Option<String> {
     if id.is_empty() || id.contains('\0') {
         return None;
     }
-    autoreleasepool(|_| {
-        let workspace = NSWorkspace::sharedWorkspace();
-        let path = workspace
-            .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
-            .and_then(|url| url.path())
-            .or_else(|| bundle_path(id).map(|path| NSString::from_str(&path)))?;
-        found_icon(id, || png(&workspace.iconForFile(&path)))
+    found_icon(id, || {
+        autoreleasepool(|_| {
+            let workspace = NSWorkspace::sharedWorkspace();
+            let path = workspace
+                .URLForApplicationWithBundleIdentifier(&NSString::from_str(id))
+                .and_then(|url| url.path())
+                .or_else(|| bundle_path(id).map(|path| NSString::from_str(&path)))?;
+            png(&workspace.iconForFile(&path))
+        })
     })
 }

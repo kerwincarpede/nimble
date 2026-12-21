@@ -235,16 +235,29 @@ pub(super) fn strip_desktop(value: &str) -> &str {
 }
 
 fn same_windows_exe(rule: &str, target: &str) -> bool {
-    let rule = rule.trim().replace('/', "\\");
-    let target = target.trim().replace('/', "\\");
+    let rule = rule.trim();
+    let target = target.trim();
     if rule.is_empty() || target.is_empty() {
         return false;
     }
-    if rule.contains('\\') {
-        rule.eq_ignore_ascii_case(&target)
+    let eq_path = |a: &str, b: &str| {
+        a.len() == b.len()
+            && a.bytes().zip(b.bytes()).all(|(x, y)| {
+                let norm = |byte: u8| {
+                    if byte == b'/' {
+                        b'\\'
+                    } else {
+                        byte.to_ascii_lowercase()
+                    }
+                };
+                norm(x) == norm(y)
+            })
+    };
+    if rule.bytes().any(|b| b == b'/' || b == b'\\') {
+        eq_path(rule, target)
     } else {
-        let target_name = target.rsplit('\\').next().unwrap_or(&target);
-        rule.eq_ignore_ascii_case(&target) || rule.eq_ignore_ascii_case(target_name)
+        let target_name = target.rsplit(['\\', '/']).next().unwrap_or(target);
+        rule.eq_ignore_ascii_case(target) || rule.eq_ignore_ascii_case(target_name)
     }
 }
 
@@ -634,14 +647,24 @@ impl WindowRule {
 
     fn matches_window(&self, traits: &WindowTraits) -> bool {
         let title = traits.title.as_str();
-        self.title
-            .as_deref()
-            .is_none_or(|wanted| title.to_lowercase().contains(&wanted.trim().to_lowercase()))
-            && (self.title_regex.is_none()
-                || self
-                    .pattern
-                    .as_ref()
-                    .is_some_and(|pattern| pattern.0.is_match(title)))
+        self.title.as_deref().is_none_or(|wanted| {
+            let needle = wanted.trim();
+            if needle.is_empty() {
+                return true;
+            }
+            if title.is_ascii() && needle.is_ascii() {
+                title
+                    .as_bytes()
+                    .windows(needle.len())
+                    .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+            } else {
+                title.to_lowercase().contains(&needle.to_lowercase())
+            }
+        }) && (self.title_regex.is_none()
+            || self
+                .pattern
+                .as_ref()
+                .is_some_and(|pattern| pattern.0.is_match(title)))
             && self.kind.is_none_or(|kind| match kind {
                 WindowKind::Normal => !traits.fixed_size && !traits.dialog,
                 WindowKind::Dialog => traits.dialog,
@@ -787,16 +810,32 @@ pub fn named_display<'a, T>(
     if wanted.is_empty() {
         return None;
     }
-    let mut exact = displays.iter().filter(|d| display_label(name(d)) == wanted);
-    if let Some(first) = exact.next() {
-        return exact.next().is_none().then_some(first);
+    let mut exact: Option<&'a T> = None;
+    let mut exact_many = false;
+    let mut partial: Option<&'a T> = None;
+    let mut partial_many = false;
+    for display in displays {
+        let label = display_label(name(display));
+        if label == wanted {
+            if exact.is_some() {
+                exact_many = true;
+            } else {
+                exact = Some(display);
+            }
+        } else if exact.is_none() && !partial_many && label.contains(&wanted) {
+            if partial.is_some() {
+                partial_many = true;
+            } else {
+                partial = Some(display);
+            }
+        }
     }
-    let mut partial = displays
-        .iter()
-        .filter(|d| display_label(name(d)).contains(&wanted));
-    match (partial.next(), partial.next()) {
-        (Some(only), None) => Some(only),
-        _ => None,
+    if exact.is_some() {
+        (!exact_many).then_some(exact).flatten()
+    } else if !partial_many {
+        partial
+    } else {
+        None
     }
 }
 

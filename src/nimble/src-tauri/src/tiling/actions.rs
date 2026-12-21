@@ -438,47 +438,81 @@ pub(super) fn at_edge(error: &str) -> bool {
     error == NOTHING_THERE || error == NO_ZONE_THERE
 }
 
-pub(super) fn neighbour(
-    frames: &[(WindowId, Rect)],
-    id: WindowId,
+type Distance = (bool, i64, i64, WindowId);
+
+pub(super) struct NeighbourSearch {
+    x: i32,
+    y: i32,
     dir: Direction,
-) -> Option<WindowId> {
-    let (_, frame) = frames.iter().find(|(w, _)| *w == id)?;
-    let (x, y) = frame.centre();
-    let across = matches!(dir, Direction::Left | Direction::Right);
-    // The span this window covers across the direction of travel.
-    let (start, end) = if across {
-        (frame.y, frame.y + frame.height)
-    } else {
-        (frame.x, frame.x + frame.width)
-    };
-    let mut best: Option<((bool, i64, i64, WindowId), WindowId)> = None;
-    for (other, f) in frames {
+    across: bool,
+    start: i32,
+    end: i32,
+    best: Option<(Distance, WindowId, Rect)>,
+}
+
+impl NeighbourSearch {
+    pub(super) fn new(frame: Rect, dir: Direction) -> Self {
+        let (x, y) = frame.centre();
+        let across = matches!(dir, Direction::Left | Direction::Right);
+        // The span this window covers across the direction of travel.
+        let (start, end) = if across {
+            (frame.y, frame.y + frame.height)
+        } else {
+            (frame.x, frame.x + frame.width)
+        };
+        Self {
+            x,
+            y,
+            dir,
+            across,
+            start,
+            end,
+            best: None,
+        }
+    }
+
+    pub(super) fn consider(&mut self, other: WindowId, f: Rect) {
         let (a, b) = f.centre();
-        let dx = i64::from(a) - i64::from(x);
-        let dy = i64::from(b) - i64::from(y);
-        let (forward, side) = match dir {
+        let dx = i64::from(a) - i64::from(self.x);
+        let dy = i64::from(b) - i64::from(self.y);
+        let (forward, side) = match self.dir {
             Direction::Left => (-dx, dy),
             Direction::Right => (dx, dy),
             Direction::Up => (-dy, dx),
             Direction::Down => (dy, dx),
         };
         if forward <= 0 {
-            continue;
+            return;
         }
         // A window level with this one comes before one off to the side,
         // even when the diagonal one's centre is nearer.
-        let beside = if across {
-            f.y < end && start < f.y + f.height
+        let beside = if self.across {
+            f.y < self.end && self.start < f.y + f.height
         } else {
-            f.x < end && start < f.x + f.width
+            f.x < self.end && self.start < f.x + f.width
         };
-        let key = (!beside, forward * forward + side * side, side.abs(), *other);
-        if best.is_none_or(|(least, _)| key < least) {
-            best = Some((key, *other));
+        let key = (!beside, forward * forward + side * side, side.abs(), other);
+        if self.best.is_none_or(|(least, _, _)| key < least) {
+            self.best = Some((key, other, f));
         }
     }
-    best.map(|(_, id)| id)
+
+    pub(super) fn finish(self) -> Option<(WindowId, Rect)> {
+        self.best.map(|(_, id, rect)| (id, rect))
+    }
+}
+
+pub(super) fn neighbour(
+    frames: &[(WindowId, Rect)],
+    id: WindowId,
+    dir: Direction,
+) -> Option<WindowId> {
+    let &(_, frame) = frames.iter().find(|(w, _)| *w == id)?;
+    let mut search = NeighbourSearch::new(frame, dir);
+    for &(other, f) in frames {
+        search.consider(other, f);
+    }
+    search.finish().map(|(target, _)| target)
 }
 
 impl Container {
@@ -574,13 +608,11 @@ impl Container {
         };
     }
 
-    pub(super) fn focus_target(
-        &mut self,
+    pub(super) fn flat_focus_target(
+        &self,
         action: Action,
         id: WindowId,
         area: Rect,
-        gap: InnerGaps,
-        padding: i32,
     ) -> Result<Option<(WindowId, bool)>, String> {
         use Action::*;
         if matches!(action, Focus(_) | Next | Previous)
@@ -635,6 +667,20 @@ impl Container {
                 }
             }
         }
+        Ok(None)
+    }
+
+    pub(super) fn focus_target(
+        &mut self,
+        action: Action,
+        id: WindowId,
+        area: Rect,
+        gap: InnerGaps,
+        padding: i32,
+    ) -> Result<Option<(WindowId, bool)>, String> {
+        if let Some(target) = self.flat_focus_target(action, id, area)? {
+            return Ok(Some(target));
+        }
         let target = self.edit(action, id, area, gap, padding)?;
         Ok(target.map(|window| (window, self.has_accordion())))
     }
@@ -653,6 +699,55 @@ impl Container {
         }
         if self.mode == Mode::Scrolling && action == Layout {
             return Err(LEAVES_SCROLLING.into());
+        }
+        if let Move(dir) = action
+            && matches!(self.mode, Mode::Tiles | Mode::Accordion)
+        {
+            let mut pos = None;
+            let mut flat = true;
+            for (index, child) in self.children.iter().enumerate() {
+                match child.node {
+                    Node::Window(window) => {
+                        if window == id {
+                            pos = Some(index);
+                        }
+                    }
+                    Node::Container(_) => {
+                        flat = false;
+                        break;
+                    }
+                }
+            }
+            if flat {
+                let index = pos.ok_or("Focus a tiled window first.")?;
+                let axis = self
+                    .orientation
+                    .unwrap_or_else(|| Orientation::automatic(area));
+                let target_index = match (axis, dir) {
+                    (Orientation::Horizontal, Direction::Right)
+                    | (Orientation::Vertical, Direction::Down) => {
+                        if index + 1 < self.children.len() {
+                            index + 1
+                        } else {
+                            return Err(NOTHING_THERE.into());
+                        }
+                    }
+                    (Orientation::Horizontal, Direction::Left)
+                    | (Orientation::Vertical, Direction::Up) => {
+                        index.checked_sub(1).ok_or(NOTHING_THERE)?
+                    }
+                    _ => return Err(NOTHING_THERE.into()),
+                };
+                if let (Node::Window(a), Node::Window(b)) = (
+                    &self.children[index].node,
+                    &self.children[target_index].node,
+                ) {
+                    let (a, b) = (*a, *b);
+                    self.children[index].node = Node::Window(b);
+                    self.children[target_index].node = Node::Window(a);
+                    return Ok(None);
+                }
+            }
         }
         let orientation = Orientation::automatic(area);
         let frames = self.frames(area, gap, padding, Some(id));

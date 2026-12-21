@@ -59,6 +59,17 @@ const NO_BENCH: BenchNotchState = {
 };
 
 const NO_NOTICE: LayoutNoticeState = { shown: null, open: false };
+const NO_CAMERA = { width: 0, height: 0 };
+const CAP_STYLES: CSSProperties[] = [];
+
+function indexedCapStyle(index: number): CSSProperties {
+  let style = CAP_STYLES[index];
+  if (!style) {
+    style = { "--cap-index": index } as CSSProperties;
+    CAP_STYLES[index] = style;
+  }
+  return style;
+}
 
 /** A zone's capsules split at Workspaces, which is always a capsule of its own. */
 function zoneRuns(ids: string[]): (string | string[])[] {
@@ -225,23 +236,66 @@ export function BarFace({
     return items;
   };
 
-  if (display.shape) {
-    const shape = display.shape;
-    const atCamera = notched && shape.side === "top";
-    const atNotch = theme?.bar.notch;
+  const shape = display.shape;
+  const atCamera = Boolean(shape) && notched && shape!.side === "top";
+  const atNotch = theme?.bar.notch;
+  const shapeShown = Boolean(shape && (shape.start.includes("workspaces") || shape.centre.includes("workspaces") || shape.end.includes("workspaces")));
+  const shapeSlots = useMemo(
+    () => (shape && shapeShown ? workspaceSlots(workspaces.rows, display.id) : []),
+    [shape, shapeShown, workspaces.rows, display.id],
+  );
+  const shapeWorkspaceContent = !workspaces.managing || shapeSlots.length > 0;
+  const sleeve = atCamera && atNotch === "sleeve" && shapeShown && shapeWorkspaceContent;
+  const tabbed = atNotch === "sleeve" && display.notchHeight > 0 && Boolean(shape) && shape!.side !== "top";
+  const broken = atCamera && shapeShown && atNotch !== "sleeve" && (atNotch === "split" || Boolean(shape?.centre.includes("workspaces")));
+  const shapeZones = useMemo(() => {
+    if (!shape) return null;
+    const without = (ids: string[]) => tabbed ? ids.filter((id) => id !== "workspaces") : ids;
+    return withCup(atCamera ? cameraZones(shape, broken ? "split" : sleeve ? "sleeve" : "placed")
+      : [[without(shape.start), "start"], [without(shape.centre), "centre"], [without(shape.end), "end"]]);
+  }, [shape, atCamera, broken, sleeve, tabbed]);
+  const platform = state.platform ?? "macos";
+  const readable = platform !== "macos" && preset.theme === "glass" && preset.tint < READABLE_TINT;
+  const buttons = shapeShown && shapeWorkspaceContent ? buildButtons(shapeSlots) : [];
+  const [halfLeft, halfRight] = sleeve || broken ? splitSlots(buttons, true) : [[], []];
+  const sleeveLeftCount = halfLeft.length;
+  const shapeStyle = useMemo(() => {
+    if (!shape) return undefined;
+    return {
+      ...look.style,
+      "--preset-thickness": `${shape.thickness}px`,
+      "--preset-margin": `${shape.margin}px`,
+      "--preset-radius": `${shape.radius}px`,
+      ...(display.notchHeight ? { "--notch-height": `${display.notchHeight}px` } : {}),
+      ...(display.notchWidth ? { "--bar-camera-width": `${display.notchWidth}px` } : {}),
+      ...(display.notchOffset ? { "--bar-camera-offset": `${display.notchOffset}px` } : {}),
+      ...(display.windowSides ? {
+        "--cap-side-start": `${display.windowSides.left}px`,
+        "--cap-side-end": `${display.windowSides.right}px`,
+      } : {}),
+      ...(sleeve ? { "--sleeve-slots": String(sleeveLeftCount) } : {}),
+      ...(readable ? { "--glass-tint": String(READABLE_TINT) } : {}),
+    } as CSSProperties;
+  }, [shape, look.style, display.notchHeight, display.notchWidth, display.notchOffset, display.windowSides, sleeve, sleeveLeftCount, readable]);
+  const benchCamera = useMemo(
+    () => (atCamera || (!shape && notched)
+      ? { width: display.notchWidth, height: display.notchHeight, offset: display.notchOffset }
+      : null),
+    [atCamera, shape, notched, display.notchWidth, display.notchHeight, display.notchOffset],
+  );
+  const noticeCamera = useMemo(
+    () => (notched && (shape ? theme?.bar.notch !== "gate" : true)
+      ? { width: display.notchWidth, height: display.notchHeight }
+      : NO_CAMERA),
+    [notched, shape, theme?.bar.notch, display.notchWidth, display.notchHeight],
+  );
+
+  if (shape && shapeZones && shapeStyle) {
     const island = growsIsland(display);
-    const shown = shape.start.includes("workspaces") || shape.centre.includes("workspaces") || shape.end.includes("workspaces");
-    const slots = shown ? workspaceSlots(workspaces.rows, display.id) : [];
-    const workspaceContent = !workspaces.managing || slots.length > 0;
-    const buttons = shown && workspaceContent ? buildButtons(slots) : [];
-    const sleeve = atCamera && atNotch === "sleeve" && shown && workspaceContent;
-    const tabbed = atNotch === "sleeve" && display.notchHeight > 0 && shape.side !== "top";
-    const broken = atCamera && shown && atNotch !== "sleeve" && (atNotch === "split" || shape.centre.includes("workspaces"));
-    const [halfLeft, halfRight] = sleeve || broken ? splitSlots(buttons, true) : [[], []];
     let capIndex = 0;
-    const capStyle = () => still ? undefined : { "--cap-index": capIndex++ } as CSSProperties;
+    const capStyle = () => still ? undefined : indexedCapStyle(capIndex++);
     const presetWorkspaces = (run: string, beside?: "left" | "right") => {
-      if (!workspaceContent) return null;
+      if (!shapeWorkspaceContent) return null;
       const half = run === "workspaces:left" ? "left" : run === "workspaces:right" ? "right" : null;
       const shownSlots = half === "left" ? halfLeft : half === "right" ? halfRight : buttons;
       return (
@@ -269,30 +323,12 @@ export function BarFace({
       </div>
     );
     const islandOfZone = (part: ZoneIds) => <BarIsland key={part[1]} zone={part[1]}>{zone([part], part[1])}</BarIsland>;
-    const without = (ids: string[]) => tabbed ? ids.filter((id) => id !== "workspaces") : ids;
-    const zones = withCup(atCamera ? cameraZones(shape, broken ? "split" : sleeve ? "sleeve" : "placed")
-      : [[without(shape.start), "start"], [without(shape.centre), "centre"], [without(shape.end), "end"]]);
-    const platform = state.platform ?? "macos";
-    const readable = platform !== "macos" && preset.theme === "glass" && preset.tint < READABLE_TINT;
-    const shapeStyle = {
-      ...look.style,
-      "--preset-thickness": `${shape.thickness}px`,
-      "--preset-margin": `${shape.margin}px`,
-      "--preset-radius": `${shape.radius}px`,
-      ...(display.notchHeight ? { "--notch-height": `${display.notchHeight}px` } : {}),
-      ...(display.notchWidth ? { "--bar-camera-width": `${display.notchWidth}px` } : {}),
-      ...(display.notchOffset ? { "--bar-camera-offset": `${display.notchOffset}px` } : {}),
-      ...(display.windowSides ? {
-        "--cap-side-start": `${display.windowSides.left}px`,
-        "--cap-side-end": `${display.windowSides.right}px`,
-      } : {}),
-      ...(sleeve ? { "--sleeve-slots": String(halfLeft.length) } : {}),
-      ...(readable ? { "--glass-tint": String(READABLE_TINT) } : {}),
-    } as CSSProperties;
-    const benchRun = !rail && (
+    const zones = shapeZones;
+    const hasBench = Boolean(bench.shown || bench.caught || bench.fastFlash);
+    const benchRun = !rail && (!still || hasBench) && (
       <NotchBenchProgress notch={bench} preset={display.preset} side={shape.side === "bottom" ? "bottom" : "top"} onOpenDetails={onOpenBenchDetails}
         top={shape.length === "full" ? shape.thickness : shape.margin + shape.thickness}
-        camera={atCamera ? { width: display.notchWidth, height: display.notchHeight, offset: display.notchOffset } : null} />
+        camera={benchCamera} />
     );
     const layoutChange = !rail && (!still || notice.shown) ? <>
       <LayoutAnnouncement notice={notice.shown} />
@@ -301,7 +337,7 @@ export function BarFace({
         notice={notice.shown}
         open={notice.open}
         speed={preset.speed}
-        camera={notched && theme?.bar.notch !== "gate" ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
+        camera={noticeCamera}
         blackCentre={!capsuleLayout || preset.sleeve === "black"}
         corner={themeNotice?.corner ?? preset.sleeveR}
         flare={themeNotice?.flare ?? preset.flare}
@@ -356,10 +392,11 @@ export function BarFace({
     </nav>
   ) : null;
   const className = `workspace-bar bar-notch-tab bar-capsules${display.narrow ? " bar-narrow" : ""}`;
-  const benchRun = (
+  const hasBench = Boolean(bench.shown || bench.caught || bench.fastFlash);
+  const benchRun = (!still || hasBench) && (
     <NotchBenchProgress notch={bench} preset={display.preset} side="top" onOpenDetails={onOpenBenchDetails}
       top={Math.max(display.notchHeight, preset.extH)}
-      camera={notched ? { width: display.notchWidth, height: display.notchHeight, offset: display.notchOffset } : null} />
+      camera={benchCamera} />
   );
   const layoutChange = !still || notice.shown ? <>
     <LayoutAnnouncement notice={notice.shown} />
@@ -368,7 +405,7 @@ export function BarFace({
       notice={notice.shown}
       open={notice.open}
       speed={preset.speed}
-      camera={notched ? { width: display.notchWidth, height: display.notchHeight } : { width: 0, height: 0 }}
+      camera={noticeCamera}
       blackCentre={preset.sleeve === "black"}
       corner={themeNotice?.corner ?? preset.sleeveR}
       flare={themeNotice?.flare ?? preset.flare}

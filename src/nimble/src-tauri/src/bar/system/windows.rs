@@ -50,8 +50,8 @@ impl Reader {
         }
         let cpu = self
             .pdh
-            .as_ref()
-            .and_then(PdhCpu::sample)
+            .as_mut()
+            .and_then(|pdh| pdh.sample(detail_open))
             .map(CpuSample::Loads);
         let memory = memory().map(MemorySample::Reading);
         let detail = detail_open.then(|| {
@@ -72,9 +72,19 @@ impl Reader {
     }
 }
 
+const TOTAL_WIDE: [u16; 6] = [
+    b'_' as u16,
+    b'T' as u16,
+    b'o' as u16,
+    b't' as u16,
+    b'a' as u16,
+    b'l' as u16,
+];
+
 struct PdhCpu {
     query: PDH_HQUERY,
     counter: PDH_HCOUNTER,
+    buffer: Vec<u64>,
 }
 
 impl PdhCpu {
@@ -104,10 +114,14 @@ impl PdhCpu {
             }
             return None;
         }
-        Some(Self { query, counter })
+        Some(Self {
+            query,
+            counter,
+            buffer: Vec::new(),
+        })
     }
 
-    fn sample(&self) -> Option<CpuLoads> {
+    fn sample(&mut self, detail_open: bool) -> Option<CpuLoads> {
         if unsafe { PdhCollectQueryData(self.query) } != ERROR_SUCCESS.0 {
             return None;
         }
@@ -129,14 +143,20 @@ impl PdhCpu {
             });
         }
         let words = (buffer_size as usize).div_ceil(size_of::<u64>());
-        let mut buffer = vec![0u64; words];
+        if self.buffer.len() < words {
+            self.buffer.resize(words, 0);
+        }
         let status = unsafe {
             PdhGetFormattedCounterArrayW(
                 self.counter,
                 PDH_FMT_DOUBLE,
                 &mut buffer_size,
                 &mut item_count,
-                Some(buffer.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>()),
+                Some(
+                    self.buffer
+                        .as_mut_ptr()
+                        .cast::<PDH_FMT_COUNTERVALUE_ITEM_W>(),
+                ),
             )
         };
         if status != ERROR_SUCCESS.0 {
@@ -147,7 +167,7 @@ impl PdhCpu {
         }
         let count = item_count as usize;
         if count.saturating_mul(size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>())
-            > buffer.len() * size_of::<u64>()
+            > self.buffer.len() * size_of::<u64>()
         {
             return Some(CpuLoads {
                 total: None,
@@ -155,8 +175,30 @@ impl PdhCpu {
             });
         }
         let items = unsafe {
-            std::slice::from_raw_parts(buffer.as_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>(), count)
+            std::slice::from_raw_parts(
+                self.buffer.as_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>(),
+                count,
+            )
         };
+        if !detail_open {
+            let total = items.iter().find_map(|item| {
+                if item.szName.is_null() {
+                    return None;
+                }
+                if unsafe { item.szName.as_wide() } != TOTAL_WIDE {
+                    return None;
+                }
+                let valid = item.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA
+                    || item.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA;
+                valid
+                    .then_some(unsafe { item.FmtValue.Anonymous.doubleValue })
+                    .and_then(clamp_percent)
+            });
+            return Some(CpuLoads {
+                total,
+                cores: Vec::new(),
+            });
+        }
         let entries = items.iter().filter_map(|item| {
             if item.szName.is_null() {
                 return None;

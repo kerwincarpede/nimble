@@ -91,6 +91,46 @@ fn read<T: DeserializeOwned>(json: &str) -> Option<T> {
         .ok()
 }
 
+fn same_window_ignoring_title(a: &Window, b: &Window) -> bool {
+    let Window {
+        title: _,
+        id,
+        pid,
+        wm_class,
+        app_id,
+        frame,
+        monitor,
+        minimised,
+        normal,
+        transient,
+        resizable,
+        fullscreen,
+        fixed_size,
+        nimble,
+        current_workspace,
+        shown,
+        hidden_by_nimble,
+        everywhere,
+    } = a;
+    *id == b.id
+        && *pid == b.pid
+        && *wm_class == b.wm_class
+        && *app_id == b.app_id
+        && *frame == b.frame
+        && *monitor == b.monitor
+        && *minimised == b.minimised
+        && *normal == b.normal
+        && *transient == b.transient
+        && *resizable == b.resizable
+        && *fullscreen == b.fullscreen
+        && *fixed_size == b.fixed_size
+        && *nimble == b.nimble
+        && *current_workspace == b.current_workspace
+        && *shown == b.shown
+        && *hidden_by_nimble == b.hidden_by_nimble
+        && *everywhere == b.everywhere
+}
+
 fn change(before: Option<&Snapshot>, now: &Snapshot) -> Option<Event> {
     let Some(before) = before else {
         return Some(Event::Displays);
@@ -98,16 +138,13 @@ fn change(before: Option<&Snapshot>, now: &Snapshot) -> Option<Event> {
     if before.displays != now.displays {
         return Some(Event::Displays);
     }
-    let untitled = |windows: &[Window]| -> Vec<Window> {
-        windows
+    if before.windows.len() != now.windows.len()
+        || !before
+            .windows
             .iter()
-            .map(|window| Window {
-                title: String::new(),
-                ..window.clone()
-            })
-            .collect()
-    };
-    if untitled(&before.windows) != untitled(&now.windows) {
+            .zip(&now.windows)
+            .all(|(a, b)| same_window_ignoring_title(a, b))
+    {
         return Some(Event::Windows);
     }
     (before.active != now.active).then_some(Event::Focus)

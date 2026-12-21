@@ -25,7 +25,7 @@ use super::registry::{self, PanelState, STATE_CHANGED, State, combine, commit_de
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::{BarWindows, DisplayArea, Level, Support};
-use super::{Expansion, ai_usage, front_app, system};
+use super::{Expansion, ai_usage, device, front_app, system};
 use crate::tiling::Rect;
 use crate::x11_displays::Strut;
 
@@ -468,6 +468,9 @@ fn reconcile(app: &AppHandle) {
                 bar.strut = strut;
                 with_connection(|x| x.set_strut(bar.xid, strut));
             }
+            panel_state.catch_up_device(previous_state.as_ref(), false, || {
+                device::send_current(app, &label);
+            });
             bar.layout = layout::Layout::from_name(panel_state.display.layout)
                 .unwrap_or(layout::Layout::Full);
             let geometry_changed = bar.closed != Some(frame) || bar.visible != Some(visible);
@@ -579,6 +582,9 @@ pub(super) fn openable(
 
 pub(super) fn send_readings(app: &AppHandle, label: &str, id: PanelId) {
     registry::refresh_system_detail(app);
+    if id.is_device() {
+        device::send_current(app, label);
+    }
     if id.is_system() {
         system::catch_up_panel(app, label);
     }

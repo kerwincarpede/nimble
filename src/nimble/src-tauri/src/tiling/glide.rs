@@ -24,7 +24,7 @@
 
 use std::{
     collections::{BTreeSet, HashMap},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Condvar, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
@@ -72,12 +72,14 @@ struct State<G: Glider> {
     /// Windows at the end of their glide that have yet to land.
     landing: Vec<Step>,
     running: bool,
+    jump_requested: bool,
     hold: Option<G::Hold>,
 }
 
 struct Shared<G: Glider> {
     glider: G,
     state: Mutex<State<G>>,
+    wake: Condvar,
 }
 
 pub(super) struct Glides<G: Glider>(Arc<Shared<G>>);
@@ -96,8 +98,10 @@ impl<G: Glider> Glides<G> {
                 finished: Vec::new(),
                 landing: Vec::new(),
                 running: false,
+                jump_requested: false,
                 hold: None,
             }),
+            wake: Condvar::new(),
         }))
     }
 
@@ -131,21 +135,33 @@ impl<G: Glider> Glides<G> {
             state.machine.stop(id);
             state.windows.remove(&id);
         }
+        if state.windows.is_empty() {
+            self.0.wake.notify_all();
+        }
         Some(Paused { _state: state })
     }
 
     /// Sends every gliding window straight to its tile, and waits for them to
     /// land for at most this long.
     pub(super) fn land(&self, within: Duration) {
-        if self.gliding().is_empty() {
+        let Ok(mut state) = self.0.state.lock() else {
+            return;
+        };
+        if state.windows.is_empty() {
             return;
         }
-        if let Ok(mut state) = self.0.state.lock() {
-            state.machine.jump_all();
-        }
+        state.machine.jump_all();
+        state.jump_requested = true;
+        self.0.wake.notify_all();
         let deadline = Instant::now() + within;
-        while !self.gliding().is_empty() && Instant::now() < deadline {
-            std::thread::sleep(FRAME / 2);
+        while !state.windows.is_empty() {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            let Ok((next, _)) = self.0.wake.wait_timeout(state, remaining) else {
+                return;
+            };
+            state = next;
         }
     }
 
@@ -203,7 +219,13 @@ impl<G: Glider> Shared<G> {
             if !self.frame(started, pressed) {
                 return;
             }
-            std::thread::sleep(FRAME.saturating_sub(started.elapsed()));
+            let remaining = FRAME.saturating_sub(started.elapsed());
+            if !remaining.is_zero()
+                && let Ok(mut state) = self.state.lock()
+                && !std::mem::take(&mut state.jump_requested)
+            {
+                let _ = self.wake.wait_timeout(state, remaining);
+            }
         }
     }
 
@@ -213,11 +235,13 @@ impl<G: Glider> Shared<G> {
             let Ok(mut state) = self.state.lock() else {
                 return false;
             };
+            state.jump_requested = false;
             let mut steps = std::mem::take(&mut state.landing);
             state.machine.tick_into(now, pressed, &mut steps);
             if steps.is_empty() && state.machine.is_empty() {
                 state.running = false;
                 state.hold = None;
+                self.wake.notify_all();
                 return false;
             }
             steps
@@ -254,6 +278,9 @@ impl<G: Glider> Shared<G> {
                     if machine.complete(step.id, step.generation) {
                         windows.remove(&step.id);
                         finished.extend(landed.map(|frame| (step.id, frame)));
+                        if windows.is_empty() {
+                            self.wake.notify_all();
+                        }
                     }
                 }
             }

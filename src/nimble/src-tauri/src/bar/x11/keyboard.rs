@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::WebviewWindow;
 
@@ -29,6 +30,14 @@ struct Keyboard {
 }
 
 static KEYBOARD: Mutex<Keyboard> = Mutex::new(Keyboard::new());
+static AWAITS_CLICK: AtomicBool = AtomicBool::new(false);
+
+fn sync_awaits_click(keyboard: &Keyboard) {
+    AWAITS_CLICK.store(
+        keyboard.hold.is_some() || keyboard.adrift.is_some(),
+        Ordering::Release,
+    );
+}
 
 impl Keyboard {
     const fn new() -> Self {
@@ -118,6 +127,7 @@ pub(super) fn remove_bar(label: &str) {
     let mut keyboard = lock(&KEYBOARD);
     keyboard.release(Some(label));
     keyboard.bars.remove(label);
+    sync_awaits_click(&keyboard);
 }
 
 pub(super) fn bars() -> Vec<u32> {
@@ -129,8 +139,7 @@ pub(super) fn holder() -> Option<String> {
 }
 
 pub(super) fn awaits_click() -> bool {
-    let keyboard = lock(&KEYBOARD);
-    keyboard.hold.is_some() || keyboard.adrift.is_some()
+    AWAITS_CLICK.load(Ordering::Acquire)
 }
 
 pub(super) fn app_behind(window: u32) -> u32 {
@@ -192,6 +201,7 @@ pub(super) fn take(window: &WebviewWindow, label: &str, bar: u32) -> bool {
         return false;
     };
     keyboard.take(label, bar, active);
+    sync_awaits_click(&keyboard);
     true
 }
 
@@ -199,6 +209,7 @@ pub(super) fn end(window: &WebviewWindow, label: &str) {
     accept_focus(window, false);
     let mut keyboard = lock(&KEYBOARD);
     if let Some(hold) = keyboard.release(Some(label)) {
+        sync_awaits_click(&keyboard);
         with_connection(|x| {
             if x.typing_in(&[hold.bar]) {
                 give_back(x, hold.app)?;
@@ -211,6 +222,7 @@ pub(super) fn end(window: &WebviewWindow, label: &str) {
 pub(super) fn release() -> Option<String> {
     let mut keyboard = lock(&KEYBOARD);
     let hold = keyboard.release(None)?;
+    sync_awaits_click(&keyboard);
     with_connection(|x| give_back(x, hold.app));
     Some(hold.label)
 }
@@ -230,7 +242,9 @@ fn settle_with(keyboard: &mut Keyboard, x: &Connected) -> Option<String> {
         return None;
     }
     let typing = x.typing_in(&bars);
-    match keyboard.settle(typing, x.active()) {
+    let verdict = keyboard.settle(typing, x.active());
+    sync_awaits_click(keyboard);
+    match verdict {
         Verdict::Rest => None,
         Verdict::Close(label) => Some(label),
         Verdict::GiveBack(app) => {
@@ -245,11 +259,13 @@ pub(super) fn click_away(x: &Connected) -> Option<String> {
     let mut keyboard = lock(&KEYBOARD);
     let adrift = keyboard.adrift.take();
     let Some(hold) = keyboard.release(None) else {
+        sync_awaits_click(&keyboard);
         if clicked.is_none() && adrift.is_some() && x.active().is_none() {
             give_back(x, adrift);
         }
         return None;
     };
+    sync_awaits_click(&keyboard);
     if let Some(clicked) = clicked {
         keyboard.behind = Some(clicked);
         if x.active() == Some(clicked) && x.typing_in(&[hold.bar]) {

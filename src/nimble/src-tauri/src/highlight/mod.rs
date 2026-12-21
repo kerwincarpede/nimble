@@ -747,6 +747,11 @@ fn native_window(window: Option<u64>) {
     lock().native_window = window;
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn is_native_window(window: u64) -> bool {
+    lock().native_window == Some(window)
+}
+
 #[cfg(target_os = "linux")]
 fn solid() -> bool {
     !wayland() && !x11::composited()
@@ -1130,6 +1135,9 @@ fn apply<R: Runtime>(app: &AppHandle<R>) {
         (was, enabled)
     };
     let (was, enabled) = was;
+    if was != enabled {
+        notify_context_changed();
+    }
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         sync_windows(&handle, enabled && !extension);
@@ -1265,20 +1273,29 @@ pub(crate) fn notify_context_changed() {
     wake.notify_all();
 }
 
-const REFRESH: std::time::Duration = std::time::Duration::from_millis(400);
+const REFRESH: std::time::Duration = std::time::Duration::from_secs(1);
+const BUSY_RETRY: std::time::Duration = std::time::Duration::from_millis(400);
 
 fn watch<R: Runtime>(app: AppHandle<R>) {
     std::thread::spawn(move || {
-        let mut monitors = monitor_key(&app);
+        let mut monitors = Vec::new();
+        let mut wait = REFRESH;
         let mut seen = *CONTEXT_WAKE.0.lock().unwrap_or_else(|p| p.into_inner());
         loop {
+            let running = lock().running;
+            if !running {
+                monitors.clear();
+            }
             let (count, wake) = &CONTEXT_WAKE;
             let mut current = count.lock().unwrap_or_else(|p| p.into_inner());
             if *current == seen {
-                current = wake
-                    .wait_timeout(current, REFRESH)
-                    .unwrap_or_else(|p| p.into_inner())
-                    .0;
+                current = if running {
+                    wake.wait_timeout(current, wait)
+                        .unwrap_or_else(|p| p.into_inner())
+                        .0
+                } else {
+                    wake.wait(current).unwrap_or_else(|p| p.into_inner())
+                };
             }
             let context_woken = *current != seen;
             seen = *current;
@@ -1287,19 +1304,26 @@ fn watch<R: Runtime>(app: AppHandle<R>) {
                 monitors.clear();
                 continue;
             }
-            if !context_woken {
+            if !context_woken && !extension_draws() {
                 let now = monitor_key(&app);
                 if now != monitors {
                     monitors = now;
                     let handle = app.clone();
                     let _ = app.run_on_main_thread(move || {
                         let running = lock().running;
-                        sync_windows(&handle, running);
+                        sync_windows(&handle, running && !extension_draws());
                         publish(&handle);
                     });
                 }
             }
-            if refresh_context(&mut lock(), crate::manager::highlight_context) {
+            let busy = std::cell::Cell::new(false);
+            let changed = refresh_context(&mut lock(), |window| {
+                let context = crate::manager::highlight_context(window);
+                busy.set(context.is_none());
+                context
+            });
+            wait = if busy.get() { BUSY_RETRY } else { REFRESH };
+            if changed {
                 publish(&app);
             }
         }

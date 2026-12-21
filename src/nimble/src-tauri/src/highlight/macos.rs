@@ -93,6 +93,7 @@ pub(super) fn wake() {
 struct Events {
     changed: bool,
     moved: bool,
+    only_moved: bool,
     overview: Option<bool>,
 }
 
@@ -101,9 +102,17 @@ impl Events {
         match name {
             "AXExposeExit" => self.overview = Some(false),
             name if name.starts_with("AXExposeShow") => self.overview = Some(true),
+            "AXWindowMoved" => {
+                if !self.changed {
+                    self.only_moved = true;
+                }
+                self.changed = true;
+                self.moved = true;
+            }
             name => {
                 self.changed = true;
-                self.moved |= matches!(name, "AXWindowMoved" | "AXWindowResized");
+                self.only_moved = false;
+                self.moved |= name == "AXWindowResized";
             }
         }
     }
@@ -274,7 +283,11 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
                 break;
             }
             if retried || recheck {
-                EVENTS.with(|events| events.borrow_mut().changed = true);
+                EVENTS.with(|events| {
+                    let mut events = events.borrow_mut();
+                    events.changed = true;
+                    events.only_moved = false;
+                });
                 recheck = false;
             }
         }
@@ -288,6 +301,7 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
             overview = open;
             super::report_overview(app, open);
             events.changed |= !open;
+            events.only_moved &= open;
         }
         let native = NATIVE_MOVE.load(Ordering::SeqCst);
         if native != native_seen {
@@ -312,9 +326,15 @@ fn track<R: Runtime>(app: &AppHandle<R>, generation: u64) {
         {
             super::report_drag(app, dragging);
             events.changed = true;
+            events.only_moved = false;
         }
         let mut ax_window = None;
-        if switched || events.changed || layout.is_some() {
+        let tracked_natively = events.only_moved
+            && last
+                .as_ref()
+                .and_then(Option::as_ref)
+                .is_some_and(|focused| super::is_native_window(focused.window));
+        if switched || (events.changed && !tracked_natively) || layout.is_some() {
             let found = pid.and_then(focused_window);
             let focused = found.as_ref().map(|(focused, _)| focused.clone());
             ax_window = found.map(|(_, window)| window);

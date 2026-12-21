@@ -44,13 +44,28 @@ fn name_of(path: &str) -> String {
         .to_owned()
 }
 
+const MAX_SHOWN_NAMES: usize = 64;
+
+static SHOWN_NAMES: std::sync::Mutex<Vec<(AppId, String)>> = std::sync::Mutex::new(Vec::new());
+
 fn shown_name(app: &AppId) -> Option<String> {
+    {
+        let mut cache = SHOWN_NAMES
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(index) = cache.iter().position(|(key, _)| key == app) {
+            let entry = cache.remove(index);
+            let value = entry.1.clone();
+            cache.push(entry);
+            return Some(value);
+        }
+    }
     let (location, described) = match app {
         AppId::Exe { path } => (path.clone(), true),
         AppId::Aumid { id } => (format!("shell:AppsFolder\\{id}"), false),
         AppId::BundleId { .. } | AppId::DesktopId { .. } => return None,
     };
-    std::thread::spawn(move || {
+    let name = std::thread::spawn(move || {
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }
             .ok()
             .ok()?;
@@ -59,9 +74,20 @@ fn shown_name(app: &AppId) -> Option<String> {
         name
     })
     .join()
-    .ok()?
+    .ok()
+    .flatten()
     .map(|name| name.trim().to_owned())
-    .filter(|name| !name.is_empty())
+    .filter(|name| !name.is_empty())?;
+    let mut cache = SHOWN_NAMES
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    if let Some(index) = cache.iter().position(|(key, _)| key == app) {
+        cache.remove(index);
+    } else if cache.len() >= MAX_SHOWN_NAMES {
+        cache.remove(0);
+    }
+    cache.push((app.clone(), name.clone()));
+    Some(name)
 }
 
 fn read_name(location: &HSTRING, described: bool) -> Option<String> {

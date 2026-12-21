@@ -23,6 +23,35 @@ macro_rules! each {
     };
 }
 
+static INSPECT_X11: std::sync::Mutex<Option<(String, x11::Desktop)>> = std::sync::Mutex::new(None);
+
+pub(super) fn inspect_displays(app: &AppHandle) -> Result<(Vec<Display>, Option<String>), String> {
+    if let Some(wayland) = wayland::Desktop::open() {
+        let displays = wayland.displays()?;
+        return Ok((displays, wayland.check_access().err()));
+    }
+    let display = std::env::var("DISPLAY").unwrap_or_default();
+    if super::wayland() || !display.starts_with(':') {
+        return Err("Native placement needs a local X11 display.".into());
+    }
+    let mut cached = INSPECT_X11.lock().unwrap_or_else(|p| p.into_inner());
+    let reuse = cached.as_ref().is_some_and(|(held, _)| *held == display);
+    if !reuse {
+        *cached = None;
+    }
+    if let Some((_, desktop)) = cached.as_ref()
+        && let Ok(displays) = desktop.displays()
+    {
+        return Ok((displays, desktop.check_access().err()));
+    }
+    *cached = None;
+    let desktop = x11::Desktop::open(app)?;
+    let displays = desktop.displays()?;
+    let access = desktop.check_access().err();
+    *cached = Some((display, desktop));
+    Ok((displays, access))
+}
+
 impl Desktop {
     pub(super) fn has_local_display() -> bool {
         x11::Desktop::has_local_display() || super::compositor_ready()

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Component;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use super::*;
 
@@ -65,6 +66,102 @@ pub(super) struct Graph {
 }
 
 const CACHE_LIMIT: usize = 16;
+const STAT_SETTLE: Duration = Duration::from_millis(50);
+
+#[derive(Clone, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(unix)]
+    ctime: i64,
+    #[cfg(unix)]
+    ctime_nsec: i64,
+}
+
+impl FileStamp {
+    fn from_metadata(meta: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            #[cfg(unix)]
+            dev: meta.dev(),
+            #[cfg(unix)]
+            ino: meta.ino(),
+            #[cfg(unix)]
+            ctime: meta.ctime(),
+            #[cfg(unix)]
+            ctime_nsec: meta.ctime_nsec(),
+        }
+    }
+
+    fn settled(&self, captured_at: SystemTime) -> bool {
+        self.modified
+            .and_then(|mtime| captured_at.duration_since(mtime).ok())
+            .is_some_and(|age| age >= STAT_SETTLE)
+    }
+}
+
+#[derive(Clone)]
+struct SourceStamp {
+    path: PathBuf,
+    link: FileStamp,
+    target: Option<FileStamp>,
+}
+
+impl SourceStamp {
+    fn capture(path: &Path) -> Option<Self> {
+        let link_meta = fs::symlink_metadata(path).ok()?;
+        let link = FileStamp::from_metadata(&link_meta);
+        if link_meta.file_type().is_symlink() {
+            let target_meta = fs::metadata(path).ok()?;
+            if !target_meta.is_file() {
+                return None;
+            }
+            Some(Self {
+                path: path.to_path_buf(),
+                link,
+                target: Some(FileStamp::from_metadata(&target_meta)),
+            })
+        } else if link_meta.is_file() {
+            Some(Self {
+                path: path.to_path_buf(),
+                link,
+                target: None,
+            })
+        } else {
+            None
+        }
+    }
+
+    fn matches(&self, captured_at: SystemTime) -> bool {
+        let Ok(link_meta) = fs::symlink_metadata(&self.path) else {
+            return false;
+        };
+        if !self.link.settled(captured_at) || FileStamp::from_metadata(&link_meta) != self.link {
+            return false;
+        }
+        match &self.target {
+            Some(expected) => {
+                if !link_meta.file_type().is_symlink() {
+                    return false;
+                }
+                let Ok(target_meta) = fs::metadata(&self.path) else {
+                    return false;
+                };
+                target_meta.is_file()
+                    && expected.settled(captured_at)
+                    && FileStamp::from_metadata(&target_meta) == *expected
+            }
+            None => !link_meta.file_type().is_symlink() && link_meta.is_file(),
+        }
+    }
+}
 
 struct Parsed {
     raw: toml::Table,
@@ -73,11 +170,19 @@ struct Parsed {
     include: Option<toml::Value>,
 }
 
-static TABLES: Mutex<Vec<(Vec<u8>, Arc<Parsed>)>> = Mutex::new(Vec::new());
+type CachedTable = (u64, Vec<u8>, Arc<Parsed>);
+
+static TABLES: Mutex<Vec<CachedTable>> = Mutex::new(Vec::new());
 
 type SourceKey = Vec<(PathBuf, Vec<String>, Vec<u8>)>;
 
 struct CachedGraph {
+    root: Option<PathBuf>,
+    write_gen: u64,
+    captured_at: SystemTime,
+    stamps: Vec<SourceStamp>,
+    dependencies: BTreeSet<PathBuf>,
+    observed: BTreeMap<PathBuf, String>,
     sources: SourceKey,
     merged: Arc<toml::Table>,
     parts: Arc<Result<Parts, ConfigError>>,
@@ -87,7 +192,8 @@ struct CachedGraph {
 
 static GRAPHS: Mutex<Vec<CachedGraph>> = Mutex::new(Vec::new());
 
-static LAST_GOOD_HOLDS: Mutex<BTreeMap<PathBuf, Arc<str>>> = Mutex::new(BTreeMap::new());
+type HeldLastGood = (Arc<str>, Option<(FileStamp, SystemTime)>);
+static LAST_GOOD_HOLDS: Mutex<BTreeMap<PathBuf, HeldLastGood>> = Mutex::new(BTreeMap::new());
 
 #[cfg(test)]
 thread_local! {
@@ -109,12 +215,13 @@ fn invalid(path: &Path, error: impl std::fmt::Display) -> ConfigError {
 }
 
 fn parsed(path: &Path, bytes: &[u8]) -> Result<Arc<Parsed>, ConfigError> {
+    let hash = fnv1a(bytes);
     if let Some(hit) = TABLES
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .iter()
-        .find(|(cached, _)| cached.as_slice() == bytes)
-        .map(|(_, parsed)| parsed.clone())
+        .find(|(cached_hash, cached, _)| *cached_hash == hash && cached.as_slice() == bytes)
+        .map(|(_, _, parsed)| parsed.clone())
     {
         return Ok(hit);
     }
@@ -129,7 +236,7 @@ fn parsed(path: &Path, bytes: &[u8]) -> Result<Arc<Parsed>, ConfigError> {
         version,
         include,
     });
-    remember(&TABLES, (bytes.to_vec(), parsed.clone()));
+    remember(&TABLES, (hash, bytes.to_vec(), parsed.clone()));
     Ok(parsed)
 }
 
@@ -243,9 +350,29 @@ impl Graph {
         root: &Path,
         source: &mut ReadSource<'_>,
     ) -> Arc<Result<Parts, ConfigError>> {
+        self.read_shared_with_stamps(root, source, None)
+    }
+
+    fn read_shared_with_stamps(
+        &mut self,
+        root: &Path,
+        source: &mut ReadSource<'_>,
+        disk_root: Option<&Path>,
+    ) -> Arc<Result<Parts, ConfigError>> {
+        let write_gen = WRITE_GENERATION.load(Ordering::Acquire);
+        let captured_at = SystemTime::now();
         if let Err(error) = self.visit(root, Vec::new(), &mut Vec::new(), source) {
             return Arc::new(Err(error));
         }
+        let stamps = disk_root
+            .map(|_| {
+                self.dependencies
+                    .iter()
+                    .map(|path| SourceStamp::capture(path))
+                    .collect::<Option<Vec<_>>>()
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
         let same = |cached: &SourceKey| {
             cached.len() == self.sources.len()
                 && cached
@@ -255,16 +382,24 @@ impl Graph {
                         *path == source.path && *mount == source.mount && *bytes == source.bytes
                     })
         };
-        if let Some(hit) = GRAPHS
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .iter()
-            .find(|cached| same(&cached.sources))
         {
-            self.merged = hit.merged.clone();
-            self.revision = Some(hit.revision.clone());
-            self.merged_text.clone_from(&hit.merged_text);
-            return hit.parts.clone();
+            let mut graphs = GRAPHS.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(hit) = graphs.iter_mut().find(|cached| same(&cached.sources)) {
+                if let Some(disk_root) = disk_root
+                    && !stamps.is_empty()
+                {
+                    hit.root = Some(disk_root.to_path_buf());
+                    hit.write_gen = write_gen;
+                    hit.captured_at = captured_at;
+                    hit.stamps = stamps;
+                    hit.dependencies = self.dependencies.clone();
+                    hit.observed = self.observed.clone();
+                }
+                self.merged = hit.merged.clone();
+                self.revision = Some(hit.revision.clone());
+                self.merged_text.clone_from(&hit.merged_text);
+                return hit.parts.clone();
+            }
         }
         #[cfg(test)]
         GRAPH_BUILDS.set(GRAPH_BUILDS.get() + 1);
@@ -278,6 +413,14 @@ impl Graph {
         remember(
             &GRAPHS,
             CachedGraph {
+                root: disk_root
+                    .filter(|_| !stamps.is_empty())
+                    .map(Path::to_path_buf),
+                write_gen,
+                captured_at,
+                stamps,
+                dependencies: self.dependencies.clone(),
+                observed: self.observed.clone(),
                 sources: self
                     .sources
                     .iter()
@@ -298,6 +441,36 @@ impl Graph {
         self.revision = Some(revision);
         self.merged_text = merged_text;
         parts
+    }
+
+    fn fast_cached(root: &Path) -> Option<(Self, Arc<Result<Parts, ConfigError>>)> {
+        if !local_path(root) {
+            return None;
+        }
+        let write_gen = WRITE_GENERATION.load(Ordering::Acquire);
+        let graphs = GRAPHS.lock().unwrap_or_else(|p| p.into_inner());
+        let hit = graphs.iter().rev().find(|cached| {
+            cached.root.as_deref() == Some(root)
+                && cached.write_gen == write_gen
+                && !cached.stamps.is_empty()
+        })?;
+        if !hit
+            .stamps
+            .iter()
+            .all(|stamp| stamp.matches(hit.captured_at))
+        {
+            return None;
+        }
+        let graph = Self {
+            sources: Vec::new(),
+            dependencies: hit.dependencies.clone(),
+            observed: hit.observed.clone(),
+            total: 0,
+            merged: hit.merged.clone(),
+            revision: Some(hit.revision.clone()),
+            merged_text: hit.merged_text.clone(),
+        };
+        Some((graph, hit.parts.clone()))
     }
 
     fn merge_sources(&mut self) -> Result<Parts, ConfigError> {
@@ -641,13 +814,19 @@ impl ConfigStore {
     }
 
     pub(super) fn included(&self) -> (Graph, Result<Parts, ConfigError>) {
-        let (graph, result) = self.included_shared();
+        let root = self.folder.join(ROOT);
+        let mut graph = Graph::default();
+        let result = graph.read_shared_with_stamps(&root, &mut read_disk, Some(&root));
         (graph, (*result).clone())
     }
 
     fn included_shared(&self) -> (Graph, Arc<Result<Parts, ConfigError>>) {
+        let root = self.folder.join(ROOT);
+        if let Some(cached) = Graph::fast_cached(&root) {
+            return cached;
+        }
         let mut graph = Graph::default();
-        let result = graph.read_shared(&self.folder.join(ROOT), &mut read_disk);
+        let result = graph.read_shared_with_stamps(&root, &mut read_disk, Some(&root));
         (graph, result)
     }
 
@@ -690,13 +869,30 @@ impl ConfigStore {
         };
         let backup = self.last_good(LAST_GOOD);
         let mut holds = LAST_GOOD_HOLDS.lock().unwrap_or_else(|p| p.into_inner());
-        if trust_unchanged && holds.get(&backup).is_some_and(|held| **held == *text) {
-            return Ok(());
+        if let Some((held, stamp)) = holds.get(&backup)
+            && **held == *text
+        {
+            if trust_unchanged {
+                return Ok(());
+            }
+            if let Some((expected, captured_at)) = stamp
+                && expected.settled(*captured_at)
+                && fs::metadata(&backup)
+                    .ok()
+                    .filter(fs::Metadata::is_file)
+                    .is_some_and(|meta| FileStamp::from_metadata(&meta) == *expected)
+            {
+                return Ok(());
+            }
         }
         if fs::read(&backup).ok().as_deref() == Some(text.as_bytes())
             || write_atomic(&backup, text.as_bytes()).is_ok()
         {
-            holds.insert(backup, text);
+            let stamp = fs::metadata(&backup)
+                .ok()
+                .filter(fs::Metadata::is_file)
+                .map(|meta| (FileStamp::from_metadata(&meta), SystemTime::now()));
+            holds.insert(backup, (text, stamp));
         } else {
             holds.remove(&backup);
         }
@@ -1093,7 +1289,13 @@ impl ConfigStore {
         note_seen(root, &revision(original));
         let _ = match original {
             Some(original) => write_atomic(root, original),
-            None => fs::remove_file(root).map_err(io),
+            None => {
+                let removed = fs::remove_file(root).map_err(io);
+                if removed.is_ok() {
+                    note_disk_change();
+                }
+                removed
+            }
         };
     }
 
@@ -1795,6 +1997,37 @@ wmClass = "Gimp"
             .unwrap();
         assert_eq!(other.load().unwrap().document, before);
         assert!(archive_name(Path::new("parts/../../personal.toml")).is_err());
+    }
+
+    #[test]
+    fn exporting_and_relocating_unchanged_files_read_before_keeps_every_file() {
+        let (dir, store) = fixture();
+        write(&store, ROOT, "version = 2\ninclude = [\"layout.toml\"]\n");
+        fs::write(store.folder.join("layout.toml"), "[tiling]\ninner = 9\n").unwrap();
+        let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+        for name in [ROOT, "layout.toml"] {
+            fs::File::options()
+                .write(true)
+                .open(store.folder.join(name))
+                .unwrap()
+                .set_modified(hour_ago)
+                .unwrap();
+        }
+        store.load().unwrap();
+        let before = store.load().unwrap().document;
+        assert!(Graph::fast_cached(&store.folder.join(ROOT)).is_some());
+
+        let zip = dir.path().join("backup.zip");
+        store.export(&zip).unwrap();
+        let (_other_dir, other) = fixture();
+        other.upgrade_configuration().unwrap();
+        other
+            .import(&zip, &other.current_revision().unwrap())
+            .unwrap();
+        assert_eq!(other.load().unwrap().document, before);
+
+        let moved = store.relocate(&dir.path().join("moved")).unwrap();
+        assert_eq!(moved.load().unwrap().document, before);
     }
 
     #[cfg(unix)]

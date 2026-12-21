@@ -730,18 +730,71 @@ impl Desks {
         true
     }
 
+    fn resolved_screens(&self, screens: &[Screen]) -> Vec<Option<usize>> {
+        self.config
+            .named
+            .iter()
+            .map(|desk| {
+                desk.screen(screens)
+                    .and_then(|found| screens.iter().position(|screen| screen.id == found.id))
+            })
+            .collect()
+    }
+
+    fn active_desk_by_screen(
+        &self,
+        screens: &[Screen],
+        desk_screens: &[Option<usize>],
+    ) -> Vec<Option<usize>> {
+        screens
+            .iter()
+            .enumerate()
+            .map(|(screen_index, screen)| {
+                let first_local = desk_screens
+                    .iter()
+                    .position(|assigned| *assigned == Some(screen_index));
+                self.active
+                    .get(&screen.id)
+                    .and_then(|history| {
+                        history.iter().rev().find_map(|name| {
+                            self.config
+                                .named
+                                .iter()
+                                .enumerate()
+                                .find(|(index, desk)| {
+                                    desk_screens[*index] == Some(screen_index) && desk.name == *name
+                                })
+                                .map(|(index, _)| index)
+                        })
+                    })
+                    .or(first_local)
+            })
+            .collect()
+    }
+
     pub fn view(&self, screens: &[Screen]) -> DeskView {
+        let desk_screens = self.resolved_screens(screens);
+        let active_by_screen = self.active_desk_by_screen(screens, &desk_screens);
         DeskView {
             members: self.members.clone(),
             displays: self
                 .config
                 .named
                 .iter()
-                .filter_map(|d| Some((d.name.clone(), d.screen(screens)?.id.clone())))
+                .enumerate()
+                .filter_map(|(index, d)| {
+                    Some((d.name.clone(), screens[desk_screens[index]?].id.clone()))
+                })
                 .collect(),
             selected: screens
                 .iter()
-                .filter_map(|s| Some((s.id.clone(), self.active_on(&s.id, screens)?.to_owned())))
+                .enumerate()
+                .filter_map(|(index, s)| {
+                    Some((
+                        s.id.clone(),
+                        self.config.named[active_by_screen[index]?].name.clone(),
+                    ))
+                })
                 .collect(),
             layouts: self
                 .config
@@ -917,16 +970,20 @@ impl Desks {
 
     pub(super) fn summary(&self, screens: &[Screen]) -> Summary {
         let current = self.current();
+        let desk_screens = self.resolved_screens(screens);
+        let active_by_screen = self.active_desk_by_screen(screens, &desk_screens);
         self.config
             .named
             .iter()
-            .map(|d| {
-                let screen = d.screen(screens);
+            .enumerate()
+            .map(|(index, d)| {
+                let screen_index = desk_screens[index];
+                let screen = screen_index.map(|i| &screens[i]);
                 (
                     d.name.clone(),
                     screen.map(|s| s.id.clone()),
                     screen.and_then(|s| s.app_kit_screen_index),
-                    screen.is_some_and(|s| self.active_on(&s.id, screens) == Some(&d.name)),
+                    screen_index.is_some_and(|i| active_by_screen[i] == Some(index)),
                     current == d.name,
                     self.last.get(&d.name).and_then(|h| h.first()).copied(),
                 )
@@ -935,15 +992,20 @@ impl Desks {
     }
 
     pub fn snapshot(&self, screens: &[Screen]) -> Value {
+        let current = self.current();
+        let desk_screens = self.resolved_screens(screens);
+        let active_by_screen = self.active_desk_by_screen(screens, &desk_screens);
         self.config
             .named
             .iter()
-            .map(|d| {
-                let screen = d.screen(screens);
+            .enumerate()
+            .map(|(index, d)| {
+                let screen_index = desk_screens[index];
+                let screen = screen_index.map(|i| &screens[i]);
                 json!({"name":d.name, "displayId": screen.map(|s| &s.id),
                 "appKitScreenIndex": screen.and_then(|s| s.app_kit_screen_index),
-                "active":screen.is_some_and(|s| self.active_on(&s.id, screens) == Some(&d.name)),
-                "focused":self.current() == d.name,
+                "active":screen_index.is_some_and(|i| active_by_screen[i] == Some(index)),
+                "focused":current == d.name,
                 "lastFocusedWindow":self.last.get(&d.name).and_then(|h| h.first())})
             })
             .collect()
@@ -951,24 +1013,39 @@ impl Desks {
 
     #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
     pub(super) fn bar_rows(&self, screens: &[Screen]) -> Vec<crate::bar::Workspace> {
-        let showing: BTreeSet<_> = screens
-            .iter()
-            .filter_map(|screen| self.active_on(&screen.id, screens))
-            .collect();
-        let mut counts = BTreeMap::<&str, usize>::new();
-        for member in self.members.values() {
-            *counts.entry(member).or_default() += 1;
+        let desk_screens = self.resolved_screens(screens);
+        let active_by_screen = self.active_desk_by_screen(screens, &desk_screens);
+        let len = self.config.named.len();
+        let mut counts = vec![0usize; len];
+        if len <= 16 {
+            for member in self.members.values() {
+                if let Some(index) = self.config.named.iter().position(|d| d.name == *member) {
+                    counts[index] += 1;
+                }
+            }
+        } else {
+            let mut by_name = BTreeMap::<&str, usize>::new();
+            for member in self.members.values() {
+                *by_name.entry(member.as_str()).or_default() += 1;
+            }
+            for (index, desk) in self.config.named.iter().enumerate() {
+                counts[index] = by_name.get(desk.name.as_str()).copied().unwrap_or(0);
+            }
         }
         let current = self.current();
         self.config
             .named
             .iter()
-            .map(|desk| crate::bar::Workspace {
-                name: desk.name.clone(),
-                display_id: desk.screen(screens).map(|screen| screen.id.clone()),
-                focused: desk.name == current,
-                showing: showing.contains(desk.name.as_str()),
-                windows: counts.get(desk.name.as_str()).copied().unwrap_or(0),
+            .enumerate()
+            .map(|(index, desk)| {
+                let screen_index = desk_screens[index];
+                crate::bar::Workspace {
+                    name: desk.name.clone(),
+                    display_id: screen_index.map(|i| screens[i].id.clone()),
+                    focused: desk.name == current,
+                    showing: screen_index.is_some_and(|i| active_by_screen[i] == Some(index)),
+                    windows: counts[index],
+                }
             })
             .collect()
     }

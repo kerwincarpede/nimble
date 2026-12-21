@@ -15,7 +15,7 @@ use super::settings::{self, BarSettings};
 use super::window::{DisplayArea, Support};
 use super::x11;
 use super::x11::geometry::{Shape, area_for_bar, clamp_to, hits, to_bounds, to_frame, union};
-use super::{Expansion, ai_usage, linux as layer_shell, placement, screens, system};
+use super::{Expansion, ai_usage, device, linux as layer_shell, placement, screens, system};
 use crate::gnome::client::{Event, Shell};
 use crate::gnome::{places_bars, speaks_protocol};
 use crate::tiling::Rect;
@@ -562,6 +562,9 @@ fn reconcile(app: &AppHandle) {
             registry::remove_panel(app, &label);
             continue;
         };
+        state.catch_up_device(before.as_ref(), false, || {
+            device::send_current(app, &label);
+        });
         let moved = bar.follow(&plan);
         let open = is_open(app, &label);
         if open && !moved && state.shown {

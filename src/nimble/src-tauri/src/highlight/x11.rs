@@ -98,7 +98,6 @@ pub(super) fn wake() {
     }
 }
 
-const IDLE_WAIT: Duration = Duration::from_millis(50);
 const COMPOSITE_REFRESH: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
@@ -379,11 +378,7 @@ impl Drag {
 }
 
 fn wait_time(drag: Option<Duration>, composite: Duration) -> Duration {
-    [Some(IDLE_WAIT), drag, Some(composite)]
-        .into_iter()
-        .flatten()
-        .min()
-        .unwrap_or(IDLE_WAIT)
+    drag.map_or(composite, |drag| drag.min(composite))
 }
 
 fn poll_millis(wait: Duration) -> i32 {
@@ -695,6 +690,20 @@ impl Tracker {
         {
             super::report_drag(app, dragging);
         }
+        let mut watch_frame = None;
+        if switched {
+            self.unwatch();
+            self.active = client.map(|client| (client, client));
+            if let Some(client) = client {
+                let _ = self.conn.change_window_attributes(
+                    client,
+                    &ChangeWindowAttributesAux::new()
+                        .event_mask(EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY),
+                );
+                let _ = self.conn.flush();
+                watch_frame = Some(client);
+            }
+        }
         if let Some(generation) = layout {
             let focused = self.focused_for(client);
             if !super::resume_layout(app, generation, focused.clone()) {
@@ -723,13 +732,17 @@ impl Tracker {
             (client, frame)
         });
         if next != self.active {
-            self.unwatch();
+            if watch_frame.is_none() {
+                self.unwatch();
+            }
             if let Some((client, frame)) = next {
-                let _ = self.conn.change_window_attributes(
-                    client,
-                    &ChangeWindowAttributesAux::new()
-                        .event_mask(EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY),
-                );
+                if watch_frame != Some(client) {
+                    let _ = self.conn.change_window_attributes(
+                        client,
+                        &ChangeWindowAttributesAux::new()
+                            .event_mask(EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY),
+                    );
+                }
                 if frame != client {
                     let _ = self.conn.change_window_attributes(
                         frame,
@@ -739,7 +752,7 @@ impl Tracker {
                 self.conn.flush()?;
             }
             self.active = next;
-            if next.is_some() {
+            if watch_frame.is_none() && next.is_some() {
                 self.send_for(app, client);
             }
         }
@@ -963,7 +976,7 @@ mod tests {
         let start = Instant::now();
         let mut drag = Drag::default();
         assert_eq!(drag.due_in(start), None);
-        assert_eq!(wait_time(None, COMPOSITE_REFRESH), IDLE_WAIT);
+        assert_eq!(wait_time(None, COMPOSITE_REFRESH), COMPOSITE_REFRESH);
         drag.moved(start);
         let due = drag.due_in(start + Duration::from_millis(230));
         assert_eq!(due, Some(Duration::from_millis(20)));

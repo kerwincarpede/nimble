@@ -2199,14 +2199,22 @@ impl Desktop for AxDesktop {
 
     fn focused(&self) -> Result<WindowId, String> {
         let mut answered = false;
-        let mut focused_in = |app: &CFType| {
+        let mut focused_in = |app: &CFType, pid: Option<i32>| {
             set_timeout(app)?;
+            let pid = pid.or_else(|| crate::macos_ax::element_pid(app).ok());
             for name in ["AXFocusedWindow", "AXMainWindow"] {
                 let Some(window) = attribute(app, name).ok().flatten() else {
                     continue;
                 };
                 answered = true;
-                if let Some(id) = matching_window(self.known.values(), &window) {
+                let matched = match pid {
+                    Some(pid) => matching_window(
+                        self.known.values().filter(|known| known.pid == pid),
+                        &window,
+                    ),
+                    None => matching_window(self.known.values(), &window),
+                };
+                if let Some(id) = matched {
                     return Ok(Some(id));
                 }
             }
@@ -2216,7 +2224,7 @@ impl Desktop for AxDesktop {
         set_timeout(&system)?;
         let focused_app = attribute(&system, "AXFocusedApplication").ok().flatten();
         if let Some(app) = &focused_app
-            && let Some(id) = focused_in(app)?
+            && let Some(id) = focused_in(app, None)?
         {
             return Ok(id);
         }
@@ -2228,7 +2236,7 @@ impl Desktop for AxDesktop {
         .ok_or("No focused application.")?;
         if focused_app.is_none()
             && let Some(app) = application_element(pid)
-            && let Some(id) = focused_in(&app)?
+            && let Some(id) = focused_in(&app, Some(pid))?
         {
             return Ok(id);
         }
