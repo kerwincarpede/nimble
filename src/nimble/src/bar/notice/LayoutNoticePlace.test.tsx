@@ -64,9 +64,9 @@ describe("where a layout notice sits", () => {
     expect(draw("orchid", { notch: 38 }).style.getPropertyValue("--notice-x")).toBe("756px");
   });
 
-  it.each(["ember", "overdrive"] as const)("hangs up from a full-width bottom bar in %s", (skin) => {
+  it.each([["ember", 0], ["overdrive", 0], ["ember", 38]] as const)("hangs up from a full-width bottom bar in %s with a %i point notch", (skin, notch) => {
     layOut({ left: 0, right: 1512, top: 4, bottom: 34 });
-    const notice = draw(skin, { side: "bottom" });
+    const notice = draw(skin, { side: "bottom", notch });
     expect(notice).toHaveAttribute("data-edge", "bottom");
     expect(notice).toHaveAttribute("data-join", "hang");
     expect(notice.style.getPropertyValue("--notice-top")).toBe("34px");
@@ -81,6 +81,13 @@ describe("where a layout notice sits", () => {
     const bottom = draw(skin, { side: "bottom" });
     expect(bottom).toHaveAttribute("data-edge", "bottom");
     expect(bottom.style.getPropertyValue("--notice-top")).toBe("40px");
+  });
+
+  it("floats above Monolith's bottom bar when its Workspaces are at the camera", () => {
+    layOut({ left: 6, right: 1506, top: 4, bottom: 34 });
+    const notice = draw("monolith", { side: "bottom", notch: 38 });
+    expect(notice).toHaveAttribute("data-join", "island");
+    expect(notice.style.getPropertyValue("--notice-top")).toBe("40px");
   });
 
   it("hangs from Halo at the camera, where its bar is wide enough", () => {

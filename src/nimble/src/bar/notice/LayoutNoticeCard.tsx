@@ -170,7 +170,7 @@ function floatingSpace(bar: HTMLElement, need: number, { notice, camera, capsule
   const reach = need / 2 + CLEAR_OF_READINGS;
   const fits = capsules && camera.width
     ? !readingsWithin(bar, box.left + middle - reach, box.left + middle + reach)
-    : bar.dataset.length === "full" || (middle - need / 2 >= holder.left + curve && middle + need / 2 <= holder.right - curve);
+    : (rows.length > 0 || !capsules) && (bar.dataset.length === "full" || (middle - need / 2 >= holder.left + curve && middle + need / 2 <= holder.right - curve));
   if (fits) return null;
   const edge = bar.dataset.side === "bottom" ? "bottom" : "top";
   return {

@@ -283,11 +283,12 @@ export function BarFace({
       : null),
     [atCamera, shape, notched, display.notchWidth, display.notchHeight, display.notchOffset],
   );
+  const noticeAtCamera = shape && notice.shown?.style !== "bar" ? atCamera : notched;
   const noticeCamera = useMemo(
-    () => (notched && (shape ? theme?.bar.notch !== "gate" : true)
+    () => (noticeAtCamera && (shape ? theme?.bar.notch !== "gate" : true)
       ? { width: display.notchWidth, height: display.notchHeight }
       : NO_CAMERA),
-    [notched, shape, theme?.bar.notch, display.notchWidth, display.notchHeight],
+    [noticeAtCamera, shape, theme?.bar.notch, display.notchWidth, display.notchHeight],
   );
 
   if (shape && shapeZones && shapeStyle) {

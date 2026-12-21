@@ -164,7 +164,9 @@
   --notice-accent: var(--theme-dark-accent);
   --notice-on-accent: var(--theme-dark-on-accent);
 }
-.bar-preset[data-skin="monolith"]:not([data-notch]) .bar-notice { --notice-bg: var(--theme-dark-panel); }
+@media (prefers-color-scheme: dark) {
+  .bar-preset[data-skin="monolith"]:not([data-notch]) .bar-notice:not([data-style="bar"]) { --notice-bg: var(--theme-dark-panel); }
+}
 @media (prefers-color-scheme: light) {
   .bar-preset[data-skin="monolith"]:not([data-notch]) .bar-notice {
     --notice-bg: var(--theme-light-panel);
