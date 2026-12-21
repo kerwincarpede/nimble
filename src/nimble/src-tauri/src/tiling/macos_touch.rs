@@ -13,7 +13,7 @@ use core_foundation::{
     base::{CFType, TCFType},
 };
 
-use super::pointer::{self, Live, Swipes};
+use super::pointer::{self, Live, ScrollPhase, SwipeScroll, Swipes};
 use crate::runtime::action::Platform;
 
 /// How often the listener follows the swipes switch.
@@ -127,6 +127,21 @@ fn button_down() -> bool {
 
 static SWIPES: Mutex<Option<Swipes>> = Mutex::new(None);
 
+static SCROLL: Mutex<SwipeScroll> = Mutex::new(SwipeScroll::Idle);
+
+fn scroll() -> std::sync::MutexGuard<'static, SwipeScroll> {
+    SCROLL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub(crate) fn swallows_scroll(phase: ScrollPhase) -> bool {
+    let mut scroll = scroll();
+    let (next, swallowed) = scroll.scrolled(phase);
+    *scroll = next;
+    swallowed
+}
+
 /// The fingers on the trackpad and their middle, in steps with y growing
 /// downward. MultitouchSupport counts y up from the bottom edge.
 fn middle(touches: &[Touch]) -> (usize, (f64, f64)) {
@@ -163,7 +178,13 @@ unsafe extern "C" fn frame(_: Device, touches: *const Touch, count: i32, _: f64,
     };
     // Fewer than three contacts cost only the count above.
     let button = fingers >= 3 && button_down();
-    swipes.frame(&Live(Platform::Macos), fingers, at, button);
+    let runner = Live(Platform::Macos);
+    let before = *scroll();
+    let after = before.touched(fingers, || swipes.bound(&runner, fingers));
+    if after != before {
+        *scroll() = after;
+    }
+    swipes.frame(&runner, fingers, at, button);
     0
 }
 
@@ -205,6 +226,7 @@ impl Listening {
         *SWIPES
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *scroll() = SwipeScroll::Idle;
     }
 }
 

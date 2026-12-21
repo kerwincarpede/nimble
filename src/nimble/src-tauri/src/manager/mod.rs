@@ -508,9 +508,15 @@ impl State {
         if let Some(reason) = crate::tiling::pointer::swipes_unavailable() {
             snapshot["swipesUnavailable"] = json!(reason);
         }
-        let clashes = crate::tiling::swipe_clashes::clashes();
-        if !clashes.is_empty() {
-            snapshot["swipeClashes"] = json!(clashes);
+        if self.tiling() {
+            let clashes = crate::tiling::swipe_clashes::clashes(&self.tiling_config);
+            if !clashes.is_empty() {
+                snapshot["swipeClashes"] = json!(clashes);
+            }
+            let kept = crate::tiling::swipe_clashes::kept(&self.tiling_config);
+            if !kept.is_empty() {
+                snapshot["swipesKept"] = json!(kept);
+            }
         }
         snapshot
     }
@@ -5383,6 +5389,37 @@ pub(crate) fn recover_before_exit(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_status_names_the_system_swipes_that_clash_while_swipes_are_on() {
+        crate::tiling::swipe_clashes::assume_system_gestures(vec![
+            crate::tiling::swipe_clashes::SystemGesture {
+                name: "a system swipe",
+                swipes: &[crate::tiling::gestures::Trigger::Swipe3Left],
+                keeps: false,
+            },
+            crate::tiling::swipe_clashes::SystemGesture {
+                name: "a swipe the system keeps",
+                swipes: &[crate::tiling::gestures::Trigger::Swipe4Up],
+                keeps: true,
+            },
+        ]);
+        let manager = Manager::new(observation);
+        manager.update(|state| {
+            state.requested = true;
+            true
+        });
+        manager.refresh();
+        assert!(manager.state.lock().unwrap().tiling());
+        assert_eq!(snapshot(&manager)["swipeClashes"], Value::Null);
+        assert_eq!(snapshot(&manager)["swipesKept"], Value::Null);
+        manager.state.lock().unwrap().tiling_config.pointer.swipes = true;
+        assert_eq!(
+            snapshot(&manager)["swipeClashes"],
+            json!(["a system swipe"])
+        );
+        assert_eq!(snapshot(&manager)["swipesKept"], json!(["Swipe4Up"]));
+    }
+
     #[test]
     fn a_swipe_opens_or_closes_a_bar_panel_only_its_own_way() {
         use crate::tiling::gestures::PanelWay;

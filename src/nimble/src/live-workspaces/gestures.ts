@@ -1,5 +1,6 @@
 import type { Platform } from "../runtime/types";
 import { WINDOW_COMMANDS, WINDOW_NAMES, chordId, describe } from "./keyBindings";
+import type { ManagementStatus } from "./api";
 import type { ShortcutValue, TilingSettings } from "./tiling";
 
 /** The value that turns a binding Nimble sets up for you off. */
@@ -23,21 +24,27 @@ export function gestureDefaults(platform: Platform): Record<string, string> {
   return { ...wheel, ...swipeDefaults(platform) };
 }
 
+export function swipesKept(status: ManagementStatus | undefined): Set<string> {
+  return new Set(status?.swipesKept?.map(chordId));
+}
+
 export interface GestureBinding {
   chord: string;
   value: ShortcutValue;
   own: boolean;
 }
 
-/** The wheel and button bindings in effect, yours first, then the ones Nimble sets up you left alone. */
 export function gestureBindings(settings: TilingSettings | null, platform: Platform): GestureBinding[] {
   const own = settings?.gestures ?? {};
   // `Ctrl+Option+WheelDown` takes the place of `Control+Alt+WheelDown`.
-  const taken = new Set(Object.keys(own).map(chordId));
-  const defaults = Object.entries(gestureDefaults(platform))
-    .filter(([chord]) => !taken.has(chordId(chord)))
-    .map(([chord, value]) => ({ chord, value: value as ShortcutValue, own: false }));
-  return [...Object.entries(own).map(([chord, value]) => ({ chord, value, own: true })), ...defaults];
+  const mine = new Map(Object.entries(own).map(([chord, value]) => [chordId(chord), { chord, value, own: true }]));
+  const defaults = Object.entries(gestureDefaults(platform)).map(([chord, value]) => {
+    const id = chordId(chord);
+    const changed = mine.get(id);
+    mine.delete(id);
+    return changed ?? { chord, value: value as ShortcutValue, own: false };
+  });
+  return [...mine.values(), ...defaults];
 }
 
 export const GESTURE_COMMANDS: { value: string; label: string }[] = [

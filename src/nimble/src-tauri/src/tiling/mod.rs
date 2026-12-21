@@ -4220,6 +4220,38 @@ impl Tiler {
         Ok(focused_window.clone())
     }
 
+    fn tiled_under(
+        &self,
+        focused: &Observed,
+        observed: &[Observed],
+        screens: &[Screen],
+        config: &TilingConfig,
+    ) -> Option<Observed> {
+        if self.engine.windows.get(&focused.id)?.tree.is_some() {
+            return None;
+        }
+        let screen = display_of(screens, focused.frame)?;
+        let key = self
+            .engine
+            .desks
+            .selected
+            .get(&screen.id)
+            .map_or(screen.id.as_str(), String::as_str);
+        let tree = self.engine.trees.get(key)?;
+        let stale = self.desktop.stale();
+        let last = self.engine.tree_focus.get(key).copied();
+        last.filter(|&id| tree.holds(id))
+            .into_iter()
+            .chain(tree.windows())
+            .filter(|id| !self.engine.parked.contains(id) && !stale.contains(id))
+            .find_map(|id| {
+                observed
+                    .iter()
+                    .find(|window| window.id == id && !self.engine.is_excluded(window, config))
+            })
+            .cloned()
+    }
+
     fn remembered_focus(
         &self,
         observed: &[Observed],
@@ -4688,7 +4720,12 @@ impl Tiler {
         if action == Layout {
             return self.layout_action(screens, observed, config, None);
         }
-        let focused_window = self.settled_focus(&mut observed, screens, config)?;
+        let mut focused_window = self.settled_focus(&mut observed, screens, config)?;
+        if matches!(action, actions::Action::Next | actions::Action::Previous)
+            && let Some(tiled) = self.tiled_under(&focused_window, &observed, screens, config)
+        {
+            focused_window = tiled;
+        }
         let id = focused_window.id;
         if config.pointer.follows_focus != pointer::FollowsFocus::Off
             && matches!(
@@ -7617,6 +7654,40 @@ mod tests {
 
         in_front(None);
         assert_eq!(tiler.action(Action::Balance, &screens, &config), Ok(()));
+    }
+
+    #[test]
+    fn next_and_previous_step_through_the_tiled_windows_from_a_floating_one() {
+        use actions::Action;
+        let config: TilingConfig = serde_json::from_value(
+            serde_json::json!({"inner": 0, "outer": 0, "layout": "tiles", "float": [{"appName": "Settings"}]}),
+        )
+        .unwrap();
+        for (action, last, expected) in [
+            (Action::Next, 1, 2),
+            (Action::Previous, 2, 1),
+            (Action::Next, 9, 2),
+        ] {
+            let screens = [screen("A", "Built-in", rect(0, 0, 900, 500), true)];
+            let state = Arc::new(Mutex::new(Navigation {
+                windows: vec![
+                    window(1, "Editor", rect(10, 10, 300, 300)),
+                    window(2, "Editor", rect(20, 10, 300, 300)),
+                    window(9, "Settings", rect(30, 10, 300, 300)),
+                ],
+                focused: last,
+                ..Navigation::default()
+            }));
+            let mut tiler = Tiler::new(Box::new(NavigationDesktop(state.clone())));
+            for focused in [last, last, 9, 9] {
+                state.lock().unwrap().focused = focused;
+                tiler
+                    .run(Command::Tick { active: true }, &screens, &config)
+                    .unwrap();
+            }
+            assert_eq!(tiler.action(action, &screens, &config), Ok(()));
+            assert_eq!(state.lock().unwrap().focus_requests, [expected]);
+        }
     }
 
     #[test]

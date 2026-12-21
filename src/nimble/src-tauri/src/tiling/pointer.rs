@@ -495,6 +495,14 @@ pub(crate) trait Runner {
     fn gestures(&self) -> Lookup;
     /// Runs a binding; whether Nimble knows its command.
     fn run(&self, run: &Run) -> bool;
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
+    fn kept(&self, trigger: Trigger) -> bool {
+        let _ = trigger;
+        false
+    }
     /// Runs a swipe's binding. A `bar-panel` command comes with the one
     /// way it may go, so it only opens or only closes its panel.
     #[cfg_attr(
@@ -520,6 +528,9 @@ impl Runner for Live {
     }
     fn run(&self, run: &Run) -> bool {
         crate::manager::run_gesture(run, None)
+    }
+    fn kept(&self, trigger: Trigger) -> bool {
+        super::swipe_clashes::keeps(trigger)
     }
     fn swipe(&self, run: &Run, panel: Option<PanelWay>) -> bool {
         crate::manager::run_gesture(run, panel)
@@ -556,13 +567,22 @@ impl Swipes {
         at: (f64, f64),
         button: bool,
     ) {
-        let stepped = self.steps.frame(fingers, at, button);
+        if let Some((trigger, count)) = self.steps.frame(fingers, at, button) {
+            self.step(runner, trigger, count);
+        }
         if !self.steps.touching() {
             self.ran_panel = false;
         }
-        let Some((trigger, count)) = stepped else {
+    }
+
+    #[cfg_attr(
+        not(any(test, target_os = "macos", target_os = "linux")),
+        allow(dead_code)
+    )]
+    fn step(&mut self, runner: &impl Runner, trigger: Trigger, count: u32) {
+        if runner.kept(trigger) {
             return;
-        };
+        }
         let Some(gestures) = refresh(&mut self.last, runner) else {
             return;
         };
@@ -580,10 +600,56 @@ impl Swipes {
         }
     }
 
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+    pub(crate) fn bound(&mut self, runner: &impl Runner, fingers: usize) -> bool {
+        refresh(&mut self.last, runner).is_some_and(|gestures| gestures.swipes_with(fingers))
+    }
+
     /// Cancels the swipe under way, as a button went down.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn cancel(&mut self) {
         self.steps.cancel();
+    }
+}
+
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SwipeScroll {
+    #[default]
+    Idle,
+    Swiping,
+    Lifting,
+    Lifted,
+}
+
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScrollPhase {
+    Wheel,
+    Began,
+    Moved,
+    Ended,
+    Momentum,
+}
+
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
+impl SwipeScroll {
+    pub(crate) fn touched(self, fingers: usize, bound: impl FnOnce() -> bool) -> Self {
+        match (self, fingers) {
+            (Self::Swiping, 3..) => Self::Swiping,
+            (_, 3..) if bound() => Self::Swiping,
+            (Self::Swiping | Self::Lifting, 0) => Self::Lifted,
+            (Self::Swiping, _) => Self::Lifting,
+            _ => self,
+        }
+    }
+
+    pub(crate) const fn scrolled(self, phase: ScrollPhase) -> (Self, bool) {
+        match (self, phase) {
+            (Self::Idle, _) | (_, ScrollPhase::Wheel | ScrollPhase::Ended) => (self, false),
+            (Self::Lifted, ScrollPhase::Began) => (Self::Idle, false),
+            _ => (self, true),
+        }
     }
 }
 
@@ -1122,6 +1188,7 @@ mod tests {
 
     struct Bound {
         gestures: Option<Gestures>,
+        kept: Vec<Trigger>,
         busy: Cell<bool>,
         ran: RefCell<Vec<Run>>,
         ways: RefCell<Vec<Option<PanelWay>>>,
@@ -1135,6 +1202,7 @@ mod tests {
                 .collect();
             Self {
                 gestures: Some(Gestures::new(&table, Platform::Linux)),
+                kept: Vec::new(),
                 busy: Cell::new(false),
                 ran: RefCell::default(),
                 ways: RefCell::default(),
@@ -1156,6 +1224,9 @@ mod tests {
         fn run(&self, run: &Run) -> bool {
             self.ran.borrow_mut().push(run.clone());
             !matches!(run, Run::Command(text) if text == "unknown")
+        }
+        fn kept(&self, trigger: Trigger) -> bool {
+            self.kept.contains(&trigger)
         }
         fn swipe(&self, run: &Run, panel: Option<PanelWay>) -> bool {
             self.ways.borrow_mut().push(panel);
@@ -1202,6 +1273,7 @@ mod tests {
         assert!(!bindings.button(&bound, ALT, Trigger::MiddleClick, false));
         let off = Bound {
             gestures: None,
+            kept: Vec::new(),
             busy: Cell::new(false),
             ran: RefCell::default(),
             ways: RefCell::default(),
@@ -1307,6 +1379,63 @@ mod tests {
             [Some(PanelWay::Close)],
             "down only closes"
         );
+    }
+
+    #[test]
+    fn a_swipe_the_system_keeps_runs_nothing_and_the_others_still_run() {
+        let mut bound = Bound::new(&[]);
+        bound.kept = vec![Trigger::Swipe4Up, Trigger::Swipe4Down];
+        let mut swipes = Swipes::default();
+        for at in [(0.0, -1.2), (0.0, 1.2), (-1.2, 0.0)] {
+            swipes.frame(&bound, 4, (0.0, 0.0), false);
+            swipes.frame(&bound, 4, at, false);
+            swipes.frame(&bound, 0, (0.0, 0.0), false);
+        }
+        assert_eq!(bound.ran(), [Run::Command("workspace-next".into())]);
+    }
+
+    #[test]
+    fn a_flick_up_opens_the_overview_and_the_next_flick_down_closes_it() {
+        let bound = Bound::new(&[]);
+        let mut swipes = Swipes::default();
+        for toward in [-0.6, 0.6] {
+            swipes.frame(&bound, 4, (0.0, 0.0), false);
+            swipes.frame(&bound, 4, (0.0, toward), false);
+            swipes.frame(&bound, 0, (0.0, 0.0), false);
+        }
+        assert_eq!(
+            bound.ways.take(),
+            [Some(PanelWay::Open), Some(PanelWay::Close)]
+        );
+    }
+
+    #[test]
+    fn a_swipe_keeps_its_scrolling_and_coasting_from_the_app_until_a_new_scroll_begins() {
+        use ScrollPhase::{Began, Ended, Momentum, Moved, Wheel};
+        let swiping = SwipeScroll::Idle.touched(3, || true);
+        assert!(swiping.scrolled(Began).1);
+        assert!(swiping.scrolled(Moved).1);
+        assert!(!swiping.scrolled(Ended).1, "the app sees its scroll end");
+        assert!(!swiping.scrolled(Wheel).1, "a mouse wheel still scrolls");
+        let lifting = swiping.touched(2, || true);
+        assert!(lifting.scrolled(Moved).1);
+        let lifted = lifting.touched(0, || true);
+        assert!(lifted.scrolled(Momentum).1);
+        let (idle, swallowed) = lifted.touched(2, || true).scrolled(Began);
+        assert_eq!((idle, swallowed), (SwipeScroll::Idle, false));
+        assert!(!idle.scrolled(Moved).1);
+        assert!(!idle.scrolled(Momentum).1);
+    }
+
+    #[test]
+    fn scrolling_with_fingers_nothing_is_bound_to_reaches_the_app() {
+        let bound = Bound::new(&[("Swipe3Left", "off"), ("Swipe3Right", "off")]);
+        let mut swipes = Swipes::default();
+        assert!(!swipes.bound(&bound, 3));
+        assert!(swipes.bound(&bound, 4));
+        assert!(!swipes.bound(&bound, 5));
+        let scroll = SwipeScroll::Idle.touched(3, || swipes.bound(&bound, 3));
+        assert!(!scroll.scrolled(ScrollPhase::Moved).1);
     }
 
     #[test]

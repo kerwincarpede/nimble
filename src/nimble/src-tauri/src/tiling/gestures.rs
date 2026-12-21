@@ -69,6 +69,13 @@ impl Trigger {
             .map(|&(_, trigger)| trigger)
     }
 
+    pub(crate) fn name(self) -> Option<&'static str> {
+        Self::ALL
+            .iter()
+            .find(|(_, trigger)| *trigger == self)
+            .map(|&(name, _)| name)
+    }
+
     #[must_use]
     pub const fn wheel(self) -> bool {
         matches!(
@@ -143,6 +150,17 @@ pub enum Toward {
     Right,
     Up,
     Down,
+}
+
+impl Toward {
+    const fn along(vertical: bool, toward_end: bool) -> Self {
+        match (vertical, toward_end) {
+            (false, false) => Self::Left,
+            (false, true) => Self::Right,
+            (true, false) => Self::Up,
+            (true, true) => Self::Down,
+        }
+    }
 }
 
 /// The bindings as the pointer source reads them.
@@ -322,6 +340,14 @@ impl Gestures {
             .map(|(_, run)| run)
     }
 
+    #[must_use]
+    pub fn swipes_with(&self, fingers: usize) -> bool {
+        [Toward::Left, Toward::Right, Toward::Up, Toward::Down]
+            .into_iter()
+            .filter_map(|toward| Trigger::of_swipe(fingers, toward))
+            .any(|trigger| self.swipe(trigger).is_some())
+    }
+
     /// Every bound wheel and button chord, so a grab can take it.
     pub fn chords(&self) -> impl Iterator<Item = Chord> + '_ {
         self.bound
@@ -459,6 +485,8 @@ pub const fn wheel_trigger(vertical: bool, toward_end: bool) -> Trigger {
 /// sideways or up and down.
 const SWIPE_AXIS: f64 = 0.25;
 
+const FLICK: f64 = 0.4;
+
 /// Turns three- and four-finger touch frames into swipe steps. A source
 /// reports where the fingers' middle is, in steps of its set distance with
 /// y growing downward. A long swipe takes one step per distance travelled.
@@ -470,7 +498,9 @@ pub struct SwipeSteps {
     fingers: usize,
     start: (f64, f64),
     vertical: Option<bool>,
+    along: f64,
     taken: i64,
+    stepped: bool,
     cancelled: bool,
 }
 
@@ -483,8 +513,9 @@ impl SwipeSteps {
         button: bool,
     ) -> Option<(Trigger, u32)> {
         if fingers < 3 {
+            let flick = self.flick();
             *self = Self::default();
-            return None;
+            return flick;
         }
         if button {
             self.cancelled = true;
@@ -494,8 +525,9 @@ impl SwipeSteps {
         }
         if fingers != self.fingers {
             if self.vertical.is_some() {
+                let flick = (fingers < self.fingers).then(|| self.flick()).flatten();
                 self.cancelled = true;
-                return None;
+                return flick;
             }
             // Fingers rarely land at once: start over until it moves.
             self.fingers = fingers;
@@ -513,23 +545,27 @@ impl SwipeSteps {
             None => return None,
         };
         let along = if vertical { moved.1 } else { moved.0 };
+        self.along = along;
         let reached = along.trunc() as i64;
         let steps = reached - self.taken;
         if steps == 0 {
             return None;
         }
         self.taken = reached;
-        let toward = match (vertical, steps > 0) {
-            (false, false) => Toward::Left,
-            (false, true) => Toward::Right,
-            (true, false) => Toward::Up,
-            (true, true) => Toward::Down,
-        };
-        let trigger = Trigger::of_swipe(fingers, toward)?;
+        self.stepped = true;
+        let trigger = Trigger::of_swipe(fingers, Toward::along(vertical, steps > 0))?;
         Some((
             trigger,
             u32::try_from(steps.unsigned_abs()).unwrap_or(u32::MAX),
         ))
+    }
+
+    fn flick(&self) -> Option<(Trigger, u32)> {
+        if self.cancelled || self.stepped || self.along.abs() < FLICK {
+            return None;
+        }
+        let toward = Toward::along(self.vertical?, self.along > 0.0);
+        Some((Trigger::of_swipe(self.fingers, toward)?, 1))
     }
 
     /// Cancels the swipe under way, as a button went down, until the
@@ -796,6 +832,44 @@ mod tests {
             swipe.frame(3, (0.0, 1.0), false),
             Some((Trigger::Swipe3Down, 1))
         );
+    }
+
+    #[test]
+    fn a_short_flick_takes_one_step_when_the_first_finger_lifts() {
+        let mut swipe = SwipeSteps::default();
+        swipe.frame(4, (0.0, 0.0), false);
+        assert_eq!(swipe.frame(4, (0.7, 0.1), false), None);
+        assert_eq!(
+            swipe.frame(3, (0.2, 0.0), false),
+            Some((Trigger::Swipe4Right, 1))
+        );
+        assert_eq!(swipe.frame(3, (2.2, 0.0), false), None);
+        assert_eq!(swipe.frame(0, (0.0, 0.0), false), None);
+        swipe.frame(3, (0.0, 0.0), false);
+        swipe.frame(3, (0.0, -0.5), false);
+        assert_eq!(
+            swipe.frame(0, (0.0, 0.0), false),
+            Some((Trigger::Swipe3Up, 1))
+        );
+    }
+
+    #[test]
+    fn a_nudge_a_finished_step_or_a_cancelled_swipe_takes_no_step_on_lifting() {
+        let mut swipe = SwipeSteps::default();
+        swipe.frame(3, (0.0, 0.0), false);
+        swipe.frame(3, (0.3, 0.0), false);
+        assert_eq!(swipe.frame(0, (0.0, 0.0), false), None, "a nudge");
+        swipe.frame(3, (0.0, 0.0), false);
+        swipe.frame(3, (1.8, 0.0), false);
+        assert_eq!(swipe.frame(0, (0.0, 0.0), false), None, "already stepped");
+        swipe.frame(3, (0.0, 0.0), false);
+        swipe.frame(3, (1.2, 0.0), false);
+        swipe.frame(3, (0.8, 0.0), false);
+        assert_eq!(swipe.frame(0, (0.0, 0.0), false), None, "came back");
+        swipe.frame(3, (0.0, 0.0), false);
+        swipe.frame(3, (0.7, 0.0), false);
+        swipe.cancel();
+        assert_eq!(swipe.frame(0, (0.0, 0.0), false), None, "cancelled");
     }
 
     #[test]

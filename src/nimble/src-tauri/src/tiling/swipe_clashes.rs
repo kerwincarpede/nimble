@@ -29,6 +29,17 @@ const THREE_ANY: [Trigger; 4] = [
 pub(crate) struct SystemGesture {
     pub name: &'static str,
     pub swipes: &'static [Trigger],
+    pub keeps: bool,
+}
+
+#[must_use]
+pub(crate) fn kept_of(system: &[SystemGesture]) -> Vec<Trigger> {
+    system
+        .iter()
+        .filter(|gesture| gesture.keeps)
+        .flat_map(|gesture| gesture.swipes)
+        .copied()
+        .collect()
 }
 
 /// The system gestures that fire with a swipe Nimble has bound.
@@ -37,10 +48,11 @@ pub(crate) fn clashing(system: &[SystemGesture], gestures: &Gestures) -> Vec<&'s
     system
         .iter()
         .filter(|gesture| {
-            gesture
-                .swipes
-                .iter()
-                .any(|&swipe| gestures.swipe(swipe).is_some())
+            !gesture.keeps
+                && gesture
+                    .swipes
+                    .iter()
+                    .any(|&swipe| gestures.swipe(swipe).is_some())
         })
         .map(|gesture| gesture.name)
         .collect()
@@ -55,6 +67,7 @@ pub(crate) fn mac_gestures(read: impl Fn(&str) -> Option<i64>) -> Vec<SystemGest
         on.push(SystemGesture {
             name: "three-finger drag",
             swipes: &THREE_ANY,
+            keeps: false,
         });
     }
     let gestures: [(&str, i64, &'static str, &'static [Trigger]); 4] = [
@@ -85,7 +98,11 @@ pub(crate) fn mac_gestures(read: impl Fn(&str) -> Option<i64>) -> Vec<SystemGest
     ];
     for (key, default, name, swipes) in gestures {
         if read(key).unwrap_or(default) == 2 {
-            on.push(SystemGesture { name, swipes });
+            on.push(SystemGesture {
+                name,
+                swipes,
+                keeps: matches!(swipes, [Trigger::Swipe3Up | Trigger::Swipe4Up, ..]),
+            });
         }
     }
     on
@@ -99,6 +116,7 @@ pub(crate) fn windows_gestures(read: impl Fn(&str) -> Option<u32>) -> Vec<System
         on.push(SystemGesture {
             name: "Windows' three-finger swipes",
             swipes: &THREE_ANY,
+            keeps: false,
         });
     }
     if read("FourFingerSlideEnabled").unwrap_or(1) != 0 {
@@ -110,6 +128,7 @@ pub(crate) fn windows_gestures(read: impl Fn(&str) -> Option<u32>) -> Vec<System
                 Trigger::Swipe4Up,
                 Trigger::Swipe4Down,
             ],
+            keeps: false,
         });
     }
     on
@@ -126,6 +145,7 @@ pub(crate) fn linux_gestures(desktop: &str) -> Vec<SystemGesture> {
         vec![SystemGesture {
             name: "GNOME's three-finger swipes",
             swipes: &THREE_ANY,
+            keeps: false,
         }]
     } else {
         Vec::new()
@@ -216,16 +236,31 @@ static READ: Mutex<Option<(Instant, Vec<SystemGesture>)>> = Mutex::new(None);
 
 /// The system gestures that fire with a bound swipe while swipes are on,
 /// for **Mouse and trackpad**.
-pub(crate) fn clashes() -> Vec<&'static str> {
-    let Some(config) = crate::manager::tiling_config() else {
-        return Vec::new();
-    };
+pub(crate) fn clashes(config: &super::TilingConfig) -> Vec<&'static str> {
     // A system that can't read swipes has none to clash.
     if !config.pointer.swipes || super::pointer::swipes_unavailable().is_some() {
         return Vec::new();
     }
-    let platform = Platform::current();
-    let gestures = Gestures::new(&config.gestures, platform);
+    let gestures = Gestures::new(&config.gestures, Platform::current());
+    with_system(|system| clashing(system, &gestures))
+}
+
+pub(crate) fn kept(config: &super::TilingConfig) -> Vec<&'static str> {
+    if !config.pointer.swipes || super::pointer::swipes_unavailable().is_some() {
+        return Vec::new();
+    }
+    with_system(kept_of)
+        .into_iter()
+        .filter_map(Trigger::name)
+        .collect()
+}
+
+#[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+pub(crate) fn keeps(trigger: Trigger) -> bool {
+    with_system(|system| kept_of(system).contains(&trigger))
+}
+
+fn with_system<T: Default>(ask: impl FnOnce(&[SystemGesture]) -> T) -> T {
     let mut read = READ
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -237,8 +272,16 @@ pub(crate) fn clashes() -> Vec<&'static str> {
         *read = Some((now, system()));
     }
     read.as_ref()
-        .map(|(_, system)| clashing(system, &gestures))
+        .map(|(_, system)| ask(system))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+pub(crate) fn assume_system_gestures(gestures: Vec<SystemGesture>) {
+    let later = Instant::now() + Duration::from_secs(3600);
+    *READ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((later, gestures));
 }
 
 #[cfg(test)]
@@ -256,9 +299,24 @@ mod tests {
             [
                 "three-finger swipe between full-screen apps",
                 "four-finger swipe between full-screen apps",
-                "four-finger Mission Control and App Exposé",
             ]
         );
+    }
+
+    #[test]
+    fn mission_control_keeps_the_swipes_up_and_down_it_uses() {
+        let four = mac_gestures(|key| {
+            Some(if key == "TrackpadFourFingerVertSwipeGesture" {
+                2
+            } else {
+                0
+            })
+        });
+        assert_eq!(kept_of(&four), [Trigger::Swipe4Up, Trigger::Swipe4Down]);
+        assert_eq!(kept_of(&mac_gestures(|_| None)).len(), 4);
+        assert!(kept_of(&mac_gestures(|_| Some(0))).is_empty());
+        assert!(kept_of(&windows_gestures(|_| None)).is_empty());
+        assert!(kept_of(&linux_gestures("GNOME")).is_empty());
     }
 
     #[test]

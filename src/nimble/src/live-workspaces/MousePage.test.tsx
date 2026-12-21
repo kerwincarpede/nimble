@@ -163,6 +163,34 @@ describe("Mouse and trackpad", () => {
     expect(saved().gestures).toEqual({ Swipe4Up: "off" });
   });
 
+  it("keeps each swipe and wheel binding in its place when its command changes", async () => {
+    const user = userEvent.setup();
+    backend({ tiling: { pointer: { swipes: true } } });
+    workspaces();
+    await openMouse(user);
+    const names = (list: string) => within(screen.getByRole("list", { name: list })).getAllByRole("combobox").map((box) => box.getAttribute("aria-label"));
+    const swipes = names("Swipe bindings");
+    const wheel = names("Wheel and button bindings");
+    await choose(user, screen.getByRole("combobox", { name: "4 fingers up runs" }), "Off");
+    await choose(user, screen.getByRole("combobox", { name: "4 fingers down runs" }), "Off");
+    await choose(user, screen.getByRole("combobox", { name: "⌃ ⌥ Wheel down runs" }), "Next Workspace");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "⌃ ⌥ Wheel down runs" })).toHaveTextContent("Next Workspace"));
+    expect(screen.getByRole("combobox", { name: "4 fingers up runs" })).toHaveTextContent("Off");
+    expect(names("Swipe bindings")).toEqual(swipes);
+    expect(names("Wheel and button bindings")).toEqual(wheel);
+  });
+
+  it("leaves a swipe to Mission Control while macOS uses it", () => {
+    page({ tiling: { pointer: { swipes: true }, gestures: { Swipe4Up: "off" } }, status: { swipesKept: ["Swipe4Up", "Swipe4Down"] } });
+    const card = screen.getByRole("region", { name: "Swipes" });
+    const list = within(card).getByRole("list", { name: "Swipe bindings" });
+    expect(within(list).getAllByText("Mission Control")).toHaveLength(2);
+    expect(within(list).queryByRole("combobox", { name: "4 fingers up runs" })).not.toBeInTheDocument();
+    expect(within(list).getByRole("combobox", { name: "4 fingers left runs" })).toHaveTextContent("Next Workspace");
+    expect(card).toHaveTextContent("To choose what those swipes run here, turn off Mission Control and App Exposé in System Settings > Trackpad > More Gestures.");
+    expect(within(card).queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("leaves the overview off four fingers on Windows", () => {
     page({ platform: "windows", tiling: { pointer: { swipes: true } } });
     const list = screen.getByRole("list", { name: "Swipe bindings" });

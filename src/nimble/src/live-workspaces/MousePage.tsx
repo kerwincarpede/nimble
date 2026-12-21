@@ -7,7 +7,8 @@ import { DEFAULT_FOCUS_DELAY, desktopFocusSetting, FOLLOWS_FOCUS, focusDelay, fo
 import { Card, PageHead, SettingRow, SettingRows } from "./PageParts";
 import { NumberField, type SetupProps } from "./SetupControls";
 import { DESKTOP_KEYS, MAC_KEYS, moveKeyText } from "./moveKeys";
-import { GESTURE_COMMANDS, gestureBindings, gestureLabel, isSwipe, type GestureBinding } from "./gestures";
+import { GESTURE_COMMANDS, gestureBindings, gestureLabel, isSwipe, swipesKept, type GestureBinding } from "./gestures";
+import { chordId } from "./keyBindings";
 import { NO_LAYOUT, chordCaps } from "./keyStyles";
 import type { PointerSettings } from "./tiling";
 
@@ -60,6 +61,8 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
   const swipesUnavailable = unsupported ? "Not available on Wayland yet. Bind swipes to nimble commands in your compositor's own settings." : snapshot.status.swipesUnavailable;
   const swipesOn = pointer?.swipes === true && !swipesUnavailable;
   const clashes = swipesOn ? snapshot.status.swipeClashes ?? [] : [];
+  const kept = swipesOn ? swipesKept(snapshot.status) : new Set<string>();
+  const keepsShown = swipes.some(({ chord }) => kept.has(chordId(chord)));
   const followUnavailable = pointerUnavailable(snapshot.status);
   const follows = followUnavailable ? "off" : followsFocus(snapshot.tiling);
   const followId = useId();
@@ -80,7 +83,8 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
         const caps = chordCaps(chord, platform, NO_LAYOUT).join(" ");
         return (
           <SettingRow key={chord} as="li" title={caps}>
-            {typeof value === "string" && GESTURE_COMMANDS.some((option) => option.value === value)
+            {kept.has(chordId(chord)) ? <span className="ws-muted">Mission Control</span>
+              : typeof value === "string" && GESTURE_COMMANDS.some((option) => option.value === value)
               ? <Dropdown label={`${caps} runs`} className="sm" options={GESTURE_COMMANDS} value={value} disabled={disabled} onChange={(next) => bind(chord, next)} />
               : <span className="ws-muted">{gestureLabel(value)}</span>}
           </SettingRow>
@@ -159,6 +163,7 @@ export default function MousePage({ snapshot, disabled, save, saveStatus }: Setu
           </SettingRow>
         </SettingRows>
         {swipesOn && bindingList("Swipe bindings", swipes)}
+        {keepsShown && <p className="ws-muted">To choose what those swipes run here, turn off Mission Control and App Exposé in System Settings &gt; Trackpad &gt; More Gestures.</p>}
         {clashes.length > 0 && <p className="ws-warn" role="status">{macos ? "macOS" : platform === "windows" ? "Windows" : "Your desktop"} also runs {listClashes(clashes)} with the same fingers. {clashHelp(platform)}</p>}
       </Card>
       </div>
