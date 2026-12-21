@@ -8,21 +8,50 @@ use crate::bar::registry::State;
 use crate::runtime::action::AppId;
 use crate::wayland::model::Window;
 
+const MAX_INSTALLED_NAMES: usize = 64;
+
 static LAST: Mutex<Option<(String, FrontApp)>> = Mutex::new(None);
+static INSTALLED_NAMES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 fn is_running(pid: i32) -> bool {
     std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
 fn installed_name(id: &str) -> Option<String> {
+    if id.is_empty() {
+        return None;
+    }
+    {
+        let mut cache = INSTALLED_NAMES
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if let Some(index) = cache.iter().position(|(key, _)| key == id) {
+            let entry = cache.remove(index);
+            let value = entry.1.clone();
+            cache.push(entry);
+            return Some(value);
+        }
+    }
     let entry = KeyFile::new();
-    entry
+    let name = entry
         .load_from_data_dirs(format!("applications/{id}.desktop"), KeyFileFlags::NONE)
-        .ok()?;
-    entry
-        .locale_string("Desktop Entry", "Name", None)
         .ok()
-        .map(Into::into)
+        .and_then(|_| {
+            entry
+                .locale_string("Desktop Entry", "Name", None)
+                .ok()
+                .map(String::from)
+        })?;
+    let mut cache = INSTALLED_NAMES
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    if let Some(index) = cache.iter().position(|(key, _)| key == id) {
+        cache.remove(index);
+    } else if cache.len() >= MAX_INSTALLED_NAMES {
+        cache.remove(0);
+    }
+    cache.push((id.to_owned(), name.clone()));
+    Some(name)
 }
 
 fn read(window: &Window) -> FrontApp {

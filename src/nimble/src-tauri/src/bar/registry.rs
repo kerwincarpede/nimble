@@ -221,8 +221,16 @@ pub(super) fn catch_bench(app: &AppHandle, caught: Option<&CaughtBench>) {
 }
 
 pub(super) fn sync_system_detail(app: &AppHandle) {
-    let open = read(app, false, |registry| registry.details.any_system());
+    let (open, system_shown, device_shown) = read(app, (false, false, false), |registry| {
+        (
+            registry.details.any_system(),
+            registry.has_visible_system_widget(),
+            registry.has_visible_device_widget(),
+        )
+    });
     system::set_detail_open(app, open);
+    system::set_visible(app, system_shown);
+    device::set_visible(app, device_shown);
 }
 
 pub(super) fn refresh_system_detail(app: &AppHandle) {
@@ -320,31 +328,39 @@ pub(crate) fn has_visible_panels() -> bool {
 /// Returns whether any bar started or stopped showing.
 pub(super) fn follow_visibility(app: &AppHandle, any_shown: bool, ai_widget_shown: bool) -> bool {
     follow_opt_in(app);
+    let (system_shown, device_shown) = read(app, (false, false), |registry| {
+        (
+            registry.has_visible_system_widget(),
+            registry.has_visible_device_widget(),
+        )
+    });
     follow(
         &VISIBLE,
         any_shown,
         ai_widget_shown,
+        system_shown,
+        device_shown,
         |shown| ai_usage::set_visible(app, shown),
-        |shown| {
-            system::set_visible(app, shown);
-            device::set_visible(app, shown);
-        },
+        |shown| system::set_visible(app, shown),
+        |shown| device::set_visible(app, shown),
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn follow(
     visible: &AtomicBool,
     any_shown: bool,
     ai_widget_shown: bool,
+    system_widget_shown: bool,
+    device_widget_shown: bool,
     ai_usage: impl FnOnce(bool),
-    readings: impl FnOnce(bool),
+    system: impl FnOnce(bool),
+    device: impl FnOnce(bool),
 ) -> bool {
     ai_usage(ai_widget_shown);
-    if visible.swap(any_shown, Ordering::Relaxed) == any_shown {
-        return false;
-    }
-    readings(any_shown);
-    true
+    system(system_widget_shown);
+    device(device_widget_shown);
+    visible.swap(any_shown, Ordering::Relaxed) != any_shown
 }
 
 pub(super) fn follow_opt_in(app: &AppHandle) {
@@ -413,6 +429,11 @@ pub(super) fn ai_usage_targets(app: &AppHandle, changes: ai_usage::Changes) -> V
     read(app, Vec::new(), |registry| {
         registry.ai_usage_targets(changes)
     })
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn has_visible_device_widget(app: &AppHandle) -> bool {
+    read(app, false, Registry::has_visible_device_widget)
 }
 
 pub(super) fn device_reading_targets(app: &AppHandle, changes: &device::Changes) -> Vec<String> {
@@ -773,6 +794,23 @@ impl Registry {
         self.panels
             .values()
             .any(|panel| panel.shown && ai_usage::shows_widget(&panel.display))
+    }
+
+    pub(super) fn has_visible_system_widget(&self) -> bool {
+        self.panels.iter().any(|(label, panel)| {
+            panel.shown && (system::shows_any(&panel.display) || self.shows_system_detail(label))
+        })
+    }
+
+    pub(super) fn has_visible_device_widget(&self) -> bool {
+        self.panels.iter().any(|(label, panel)| {
+            panel.shown
+                && (device::Interests::from_display(&panel.display).any()
+                    || self
+                        .details
+                        .get(label)
+                        .is_some_and(|panel| panel.id.is_device()))
+        })
     }
 
     pub(super) fn widget_targets(&self, widget: &str, id: PanelId) -> Vec<(String, bool)> {
@@ -2096,30 +2134,109 @@ mod tests {
     fn readings_start_when_a_bar_shows_and_stop_when_the_last_one_hides() {
         let visible = AtomicBool::new(false);
         let mut calls = Vec::new();
-        let mut step = |shown: bool, ai: bool| {
+        let mut step = |shown: bool, ai: bool, sys: bool, dev: bool| {
             let seen = std::cell::RefCell::new(Vec::new());
             let changed = follow(
                 &visible,
                 shown,
                 ai,
-                |ai| seen.borrow_mut().push(format!("ai {ai}")),
-                |on| seen.borrow_mut().push(format!("readings {on}")),
+                sys,
+                dev,
+                |on| seen.borrow_mut().push(format!("ai {on}")),
+                |on| seen.borrow_mut().push(format!("system {on}")),
+                |on| seen.borrow_mut().push(format!("device {on}")),
             );
             calls.push((changed, seen.into_inner()));
         };
-        step(false, false);
-        step(true, false);
-        step(true, true);
-        step(false, false);
+        step(false, false, false, false);
+        step(true, false, true, true);
+        step(true, true, false, false);
+        step(false, false, false, false);
         assert_eq!(
             calls,
             [
-                (false, vec!["ai false".to_string()]),
-                (true, vec!["ai false".into(), "readings true".into()]),
-                (false, vec!["ai true".into()]),
-                (true, vec!["ai false".into(), "readings false".into()]),
+                (
+                    false,
+                    vec![
+                        "ai false".to_string(),
+                        "system false".into(),
+                        "device false".into()
+                    ]
+                ),
+                (
+                    true,
+                    vec![
+                        "ai false".into(),
+                        "system true".into(),
+                        "device true".into()
+                    ]
+                ),
+                (
+                    false,
+                    vec![
+                        "ai true".into(),
+                        "system false".into(),
+                        "device false".into()
+                    ]
+                ),
+                (
+                    true,
+                    vec![
+                        "ai false".into(),
+                        "system false".into(),
+                        "device false".into()
+                    ]
+                ),
             ]
         );
+    }
+
+    #[test]
+    fn system_and_device_samplers_follow_widget_visibility_and_open_panels() {
+        let (a, mut shown) = panel("a", true, 32);
+        shown.display.widgets = ["cpu", "memory", "clock", "battery", "volume", "frontApp"]
+            .map(|id| settings::WidgetSetting {
+                id: id.into(),
+                enabled: false,
+                zone: None,
+            })
+            .to_vec();
+        let mut registry = Registry {
+            panels: BTreeMap::from([(a.clone(), shown.clone())]),
+            ..Registry::default()
+        };
+        assert!(!registry.has_visible_system_widget());
+        assert!(!registry.has_visible_device_widget());
+
+        registry.details.open(
+            &a,
+            OpenPanel {
+                id: PanelId::Cpu,
+                session: 1,
+                width: 340.0,
+                height: 240.0,
+                inset: 0.0,
+                last_start: 0.0,
+                overview: None,
+            },
+        );
+        assert!(registry.has_visible_system_widget());
+        assert!(!registry.has_visible_device_widget());
+
+        registry.details.open(
+            &a,
+            OpenPanel {
+                id: PanelId::Clock,
+                session: 2,
+                width: 340.0,
+                height: 240.0,
+                inset: 0.0,
+                last_start: 0.0,
+                overview: None,
+            },
+        );
+        assert!(!registry.has_visible_system_widget());
+        assert!(registry.has_visible_device_widget());
     }
 
     #[test]

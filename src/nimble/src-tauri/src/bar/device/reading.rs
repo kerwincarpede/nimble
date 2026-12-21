@@ -8,6 +8,7 @@ pub(super) trait Reader {
     fn set_muted(&self, muted: bool) -> Result<(), DeviceError>;
 }
 
+#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
 #[derive(Clone, Copy)]
 pub(super) enum Refresh {
     All,
@@ -17,14 +18,12 @@ pub(super) enum Refresh {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(in crate::bar) struct Interests {
     pub clock: bool,
     pub battery: bool,
     pub volume: bool,
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 impl Interests {
     pub fn from_display(display: &crate::bar::Display) -> Self {
         if display.layout == crate::bar::layout::Layout::NotchTab.name() {
@@ -42,6 +41,10 @@ impl Interests {
             battery: enabled("battery"),
             volume: enabled("volume"),
         }
+    }
+
+    pub fn any(self) -> bool {
+        self.clock || self.battery || self.volume
     }
 
     pub fn newly_visible(self, previous: Self) -> bool {
@@ -81,7 +84,6 @@ impl Changes {
         self.clock || self.battery || self.volume || self.detail || self.display_awake
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn affects(&self, interests: Interests, panel_open: bool) -> bool {
         self.display_awake
             || (panel_open && self.any())
@@ -112,16 +114,29 @@ fn volume_summary(audio: Option<&Audio>) -> (Option<u8>, bool) {
 }
 
 impl Snapshot {
+    #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
     pub(super) fn refresh(&mut self, reader: &impl Reader, change: Refresh) -> Changes {
+        let clock = matches!(change, Refresh::All | Refresh::Clock).then(|| reader.clock());
+        let battery = matches!(change, Refresh::All | Refresh::Battery).then(|| reader.battery());
+        let audio = matches!(change, Refresh::All | Refresh::Audio).then(|| reader.audio());
+        self.apply(clock, battery, audio)
+    }
+
+    pub(super) fn apply(
+        &mut self,
+        clock: Option<Option<Clock>>,
+        battery: Option<Option<Battery>>,
+        audio: Option<Option<Audio>>,
+    ) -> Changes {
         let mut next = self.sample.clone();
-        if matches!(change, Refresh::All | Refresh::Clock) {
-            next.clock = reader.clock();
+        if let Some(clock) = clock {
+            next.clock = clock;
         }
-        if matches!(change, Refresh::All | Refresh::Battery) {
-            next.battery = reader.battery();
+        if let Some(battery) = battery {
+            next.battery = battery;
         }
-        if matches!(change, Refresh::All | Refresh::Audio) {
-            next.audio = reader.audio();
+        if let Some(audio) = audio {
+            next.audio = audio;
         }
         let changes = Changes {
             clock: self.sample.clock.as_ref().map(clock_summary)

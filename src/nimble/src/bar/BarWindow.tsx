@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Suspense, createContext, lazy, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, createContext, lazy, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import { HostContext, type Host } from "../app/platform";
@@ -74,6 +74,8 @@ const DrawnFace = createContext<ReactNode>(null);
 function Face() {
   return useContext(DrawnFace);
 }
+
+const SteadyBarFace = memo(BarFace);
 
 const BarReadings = memo(function BarReadings({ platform, device, system, ai, network, bluetooth, teams, github }: {
   platform: Host["platform"];
@@ -282,14 +284,14 @@ function Bar() {
       }
     };
   });
-  const pointerMoved = (event: React.PointerEvent) => {
-    if (!hovering) setPointerSession(panelSession);
-    if (!event.buttons && event.pointerType !== "touch") hoverMoved(event);
-  };
-  const pointerLeft = () => {
-    setPointerSession(undefined);
-    leaveForHover();
-  };
+  const pointerMovedRef = useRef<(event: React.PointerEvent) => void>(() => {});
+  const pointerLeftRef = useRef<() => void>(() => {});
+  const openBenchDetailsRef = useRef<() => void>(() => {});
+  const onKeyDownRef = useRef<(event: globalThis.KeyboardEvent) => void>(() => {});
+  const closePanelRef = useRef<() => void>(() => {});
+  const pointerMoved = useCallback((event: React.PointerEvent) => pointerMovedRef.current(event), []);
+  const pointerLeft = useCallback(() => pointerLeftRef.current(), []);
+  const openBenchDetails = useCallback(() => openBenchDetailsRef.current(), []);
   const run = (action: Promise<unknown>) => {
     setFailed(null);
     void action.catch((error: unknown) => setFailed({ message: String(error), workspace: currentName }));
@@ -438,10 +440,24 @@ function Bar() {
     }
   };
 
-  useEffect(() => {
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+  useLayoutEffect(() => {
+    onKeyDownRef.current = onKeyDown;
+    closePanelRef.current = closePanel;
+    pointerMovedRef.current = (event) => {
+      if (!hovering) setPointerSession(panelSession);
+      if (!event.buttons && event.pointerType !== "touch") hoverMoved(event);
+    };
+    pointerLeftRef.current = () => {
+      setPointerSession(undefined);
+      leaveForHover();
+    };
   });
+
+  useEffect(() => {
+    const listener = (event: globalThis.KeyboardEvent) => onKeyDownRef.current(event);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, []);
 
   useEffect(() => {
     const press = () => cancelHoverRef.current();
@@ -449,16 +465,17 @@ function Bar() {
     return () => document.removeEventListener("pointerdown", press);
   }, []);
 
+  const hasPanel = Boolean(panel);
   useEffect(() => {
-    if (!panel) return;
+    if (!hasPanel) return;
     const onPointerDown = (event: PointerEvent) => {
       if (event.target instanceof Element && !event.target.closest(".bar-panel, .halo-shape, [data-panel-trigger], .bar-device-cup")) {
-        closePanel();
+        closePanelRef.current();
       }
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
-  });
+  }, [hasPanel]);
 
   useEffect(() => {
     if (!panel || panel.id !== hoverId.current) {
@@ -582,13 +599,19 @@ function Bar() {
     panelOpen: Boolean(panel),
     speed: active.speed,
   });
-  const openBenchDetails = () => {
-    const profileId = benchNotch.shown?.profileId;
-    benchNotch.closeNow();
-    run(barOpenBenches(profileId));
-  };
-  const groups = activeState ? widgetGroups(activeState.display.widgets) : null;
-  const activeWidgets = groups ? [...groups.left, ...groups.centre, ...groups.right] : [];
+  useLayoutEffect(() => {
+    openBenchDetailsRef.current = () => {
+      const profileId = benchNotch.shown?.profileId;
+      benchNotch.closeNow();
+      run(barOpenBenches(profileId));
+    };
+  });
+  const activeWidgetsSetting = activeState?.display.widgets;
+  const activeWidgets = useMemo(() => {
+    if (!activeWidgetsSetting) return [];
+    const groups = widgetGroups(activeWidgetsSetting);
+    return [...groups.left, ...groups.centre, ...groups.right];
+  }, [activeWidgetsSetting]);
   const activeNotchTab = activeState?.display.layout === "notch-tab";
   const needsDevice = !parked && (activeState ? !activeNotchTab : !isTabWindow);
   const needsSystem = !parked && (activeState
@@ -630,7 +653,7 @@ function Bar() {
 
   return (
     <DrawnFace value={activeState && (
-      <BarFace state={activeState} actions={steady} barRef={bar} failure={failure}
+      <SteadyBarFace state={activeState} actions={steady} barRef={bar} failure={failure}
         bench={benchNotch} onOpenBenchDetails={openBenchDetails} notice={layoutNotice} detail={detail}
         keyboard={keyboard} hovering={hovering} onPointerMove={pointerMoved} onPointerLeave={pointerLeft} />
     )}>

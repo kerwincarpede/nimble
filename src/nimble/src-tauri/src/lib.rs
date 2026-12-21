@@ -103,6 +103,7 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            main_window::on_window_event(window, event);
             background::on_window_event(window, event);
             bar::on_window_event(window, event);
             tiling::zone_overlay::on_window_event(window, event);

@@ -9,11 +9,10 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 
 use tauri::{AppHandle, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use super::ai_usage;
 use super::island::{Drawn, Fit, fitted_island_frame, fresh_fit};
 use super::layer_edge::{self, exclusive_zone, surface};
 use super::layout::Frame;
@@ -23,6 +22,7 @@ use super::registry::{self, PanelState, State, commit_detail, label_for};
 use super::screens::{self, Screen};
 use super::settings::{self, BarSettings};
 use super::window::DisplayArea;
+use super::{ai_usage, device};
 use crate::layer_shell::{Edge, Keyboard, Role, plan};
 
 const WATCH: std::time::Duration = std::time::Duration::from_secs(1);
@@ -379,15 +379,12 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
             shown: true,
             reservation: screen.reservation,
         };
-        let changed = {
+        let before = {
             let registry = app.state::<State>();
             let mut registry = registry.registry.lock().unwrap_or_else(|p| p.into_inner());
-            registry
-                .panels
-                .insert(label.clone(), state.clone())
-                .as_ref()
-                != Some(&state)
+            registry.panels.insert(label.clone(), state.clone())
         };
+        let changed = before.as_ref() != Some(&state);
         let existing = previous.remove(&label);
         let bar = match surface_for(existing.as_ref().map(|bar| bar.monitor), monitor) {
             Surface::Keep => existing,
@@ -420,6 +417,9 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
             registry::remove_panel(app, &label);
             continue;
         };
+        state.catch_up_device(before.as_ref(), false, || {
+            device::send_current(app, &label);
+        });
         let moved = bar.closed != frame || bar.visible != visible || bar.full != full;
         bar.closed = frame;
         bar.visible = visible;
@@ -463,12 +463,24 @@ fn reconcile(app: &AppHandle, saved: &BarSettings, ai_configured: bool) {
     }
     let any = !next.is_empty();
     BARS.with_borrow_mut(|bars| *bars = next);
+    set_watch_active(saved.enabled);
     let ai_shown = {
         let state = app.state::<State>();
         let registry = state.registry.lock().unwrap_or_else(|p| p.into_inner());
         registry.has_visible_ai_widget()
     };
     super::registry::follow_visibility(app, any, ai_shown);
+}
+
+static WATCH_STATE: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+fn set_watch_active(active: bool) {
+    let (lock, notify) = &WATCH_STATE;
+    let mut current = lock.lock().unwrap_or_else(|poison| poison.into_inner());
+    if *current != active {
+        *current = active;
+        notify.notify_all();
+    }
 }
 
 fn apply(app: &AppHandle) {
@@ -484,13 +496,31 @@ fn apply(app: &AppHandle) {
 /// Rebuilds the bars when a display is added, removed, moved or rescaled.
 fn watch(app: AppHandle) {
     std::thread::spawn(move || {
-        let mut seen = monitors(&app);
+        let (lock, notify) = &WATCH_STATE;
         loop {
-            std::thread::sleep(WATCH);
-            let now = monitors(&app);
-            if now != seen {
-                seen = now;
-                apply(&app);
+            drop(
+                notify
+                    .wait_while(lock.lock().unwrap_or_else(|p| p.into_inner()), |on| !*on)
+                    .unwrap_or_else(|p| p.into_inner()),
+            );
+            let mut seen = monitors(&app);
+            loop {
+                let (active, _) = notify
+                    .wait_timeout_while(
+                        lock.lock().unwrap_or_else(|p| p.into_inner()),
+                        WATCH,
+                        |on| *on,
+                    )
+                    .unwrap_or_else(|p| p.into_inner());
+                if !*active {
+                    break;
+                }
+                drop(active);
+                let now = monitors(&app);
+                if now != seen {
+                    seen = now;
+                    apply(&app);
+                }
             }
         }
     });

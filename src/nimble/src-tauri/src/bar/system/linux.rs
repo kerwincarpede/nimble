@@ -3,6 +3,7 @@ use std::env;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use crate::runtime::executor::{Launcher, SystemLauncher, command_search_path};
 
@@ -160,17 +161,15 @@ fn parse_proc_pid_stat(contents: &str) -> Option<ProcStatEntry> {
         return None;
     }
     let comm = contents[open + 1..close].trim().to_owned();
-    let fields: Vec<&str> = contents[close + 1..].split_whitespace().collect();
-    if fields.len() < 22 {
-        return None;
-    }
-    let vsize: u64 = fields[20].parse().ok()?;
+    let mut fields = contents[close + 1..].split_whitespace();
+    let utime: u64 = fields.nth(11)?.parse().ok()?;
+    let stime: u64 = fields.next()?.parse().ok()?;
+    let starttime: u64 = fields.nth(6)?.parse().ok()?;
+    let vsize: u64 = fields.next()?.parse().ok()?;
+    fields.next()?;
     if vsize == 0 {
         return None;
     }
-    let utime: u64 = fields[11].parse().ok()?;
-    let stime: u64 = fields[12].parse().ok()?;
-    let starttime: u64 = fields[19].parse().ok()?;
     Some(ProcStatEntry {
         comm,
         utime,
@@ -219,10 +218,8 @@ fn read_processes(
     let entries = fs::read_dir(proc_root).ok()?;
     let mut processes = HashMap::new();
     for entry in entries.flatten() {
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-            continue;
-        };
-        let Ok(pid) = name.parse::<Pid>() else {
+        let file_name = entry.file_name();
+        let Some(pid) = file_name.to_str().and_then(|name| name.parse::<Pid>().ok()) else {
             continue;
         };
         if pid <= 0 {
@@ -435,9 +432,14 @@ fn data_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
-fn detect_system_monitor() -> Option<SystemMonitor> {
+fn detect_system_monitor() -> Option<&'static SystemMonitor> {
+    static MONITOR: OnceLock<SystemMonitor> = OnceLock::new();
+    if let Some(monitor) = MONITOR.get() {
+        return Some(monitor);
+    }
     let desktop = env::var("XDG_CURRENT_DESKTOP").ok();
-    find_system_monitor(desktop.as_deref(), &path_dirs(), &data_dirs())
+    let found = find_system_monitor(desktop.as_deref(), &path_dirs(), &data_dirs())?;
+    Some(MONITOR.get_or_init(|| found))
 }
 
 pub(super) fn monitor_name() -> Option<&'static str> {

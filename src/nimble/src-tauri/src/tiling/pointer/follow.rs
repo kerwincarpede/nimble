@@ -117,6 +117,14 @@ impl Follow {
     }
 
     fn displays_returned(&mut self, screens: &[Screen]) -> bool {
+        if self.shown.len() == screens.len()
+            && self
+                .shown
+                .iter()
+                .all(|id| screens.iter().any(|screen| screen.id == *id))
+        {
+            return false;
+        }
         let shown: BTreeSet<String> = screens.iter().map(|screen| screen.id.clone()).collect();
         if shown == self.shown {
             return false;

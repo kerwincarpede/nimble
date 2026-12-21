@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type RefObject } from "react";
 import { reducedMotion } from "../../app/motion";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { BAR_BENCH_CAUGHT_EVENT, barBenchExpand, barPointerPosition, type BenchProgress, type CaughtBench } from "../api";
@@ -152,9 +152,9 @@ export function useBenchNotch(
   const open = active && !folding;
   const catching = Boolean(bench) && !pressed && enabled && !panelOpen && !stale && (waitingForThreshold || (open && tabGoneId !== bench?.id));
   const catchingPress = pressed !== null && enabled && !panelOpen;
-  const caught: CaughtTab | null = catchingPress ? { bench: pressed.bench, key: `press-${pressed.token}`, since: pressed.since }
+  const caught = useMemo<CaughtTab | null>(() => catchingPress && pressed ? { bench: pressed.bench, key: `press-${pressed.token}`, since: pressed.since }
     : catching && bench ? { bench, key: mine ? `press-${mine.token}` : `run-${bench.id}`, since: mine?.since ?? 0 }
-    : null;
+    : null, [catchingPress, pressed, catching, bench, mine]);
   const fastFlash = fast && bench && flashDoneId !== bench.id ? bench.id : 0;
 
   const isFocused = () => {
@@ -301,7 +301,7 @@ export function useBenchNotch(
     if (bench) beginFold(bench.id);
   }, [bench, beginFold]);
 
-  return {
+  return useMemo(() => ({
     shown,
     open,
     caught,
@@ -312,5 +312,5 @@ export function useBenchNotch(
     onFocus,
     onBlur,
     closeNow,
-  };
+  }), [shown, open, caught, fastFlash, onPointerEnter, onPointerLeave, onFocus, onBlur, closeNow]);
 }

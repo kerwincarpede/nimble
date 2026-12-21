@@ -17,6 +17,32 @@ static HANDLE: AtomicU64 = AtomicU64::new(0);
 /// Set while the main window is closed or hidden. The zone editor hides the
 /// window itself and never sets this, so editing on a display keeps the page.
 static AWAY: AtomicBool = AtomicBool::new(false);
+static FOCUSED: AtomicBool = AtomicBool::new(false);
+static FOCUSED_KNOWN: AtomicBool = AtomicBool::new(false);
+
+pub fn on_window_event<R: Runtime>(window: &tauri::Window<R>, event: &tauri::WindowEvent) {
+    if window.label() != crate::background::MAIN {
+        return;
+    }
+    match event {
+        tauri::WindowEvent::Focused(focused) => {
+            FOCUSED.store(*focused, Ordering::Relaxed);
+            FOCUSED_KNOWN.store(true, Ordering::Relaxed);
+        }
+        tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed => {
+            FOCUSED.store(false, Ordering::Relaxed);
+            FOCUSED_KNOWN.store(true, Ordering::Relaxed);
+        }
+        _ => {}
+    }
+}
+
+pub fn focused_cached<R: Runtime>(app: &AppHandle<R>) -> bool {
+    if FOCUSED_KNOWN.load(Ordering::Relaxed) {
+        return FOCUSED.load(Ordering::Relaxed);
+    }
+    focused(app)
+}
 
 pub fn managed() -> bool {
     MANAGED.load(Ordering::Relaxed)
@@ -200,12 +226,16 @@ fn fill(frame: Rect, saved: Option<Rect>, areas: &[Area]) -> Option<(Rect, Optio
 }
 
 pub fn focused<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.get_webview_window(crate::background::MAIN)
+    let current = app
+        .get_webview_window(crate::background::MAIN)
         .is_some_and(|window| {
             window.is_visible().unwrap_or(false)
                 && !window.is_minimized().unwrap_or(false)
                 && window.is_focused().unwrap_or(false)
-        })
+        });
+    FOCUSED.store(current, Ordering::Relaxed);
+    FOCUSED_KNOWN.store(true, Ordering::Relaxed);
+    current
 }
 
 /// Toggles Nimble's own window between filling its tiling area and its
@@ -334,6 +364,8 @@ fn mouse_down() -> bool {
 
 pub fn went_away() {
     AWAY.store(true, Ordering::Relaxed);
+    FOCUSED.store(false, Ordering::Relaxed);
+    FOCUSED_KNOWN.store(true, Ordering::Relaxed);
 }
 
 fn came_back<R: Runtime>(app: &AppHandle<R>) {

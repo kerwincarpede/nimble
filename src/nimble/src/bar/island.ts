@@ -122,6 +122,11 @@ export class Island {
   private turning = 0;
   private angle = 45;
   private box = { width: 0, height: 0 };
+  private lastGradient = { width: -1, height: -1, angle: Number.NaN };
+  private lastShape = { x: Number.NaN, y: Number.NaN, width: Number.NaN, height: Number.NaN, open: "" };
+  private lastRow = { x: Number.NaN, y: Number.NaN, width: Number.NaN, height: Number.NaN };
+  private lastRowRadius = "";
+  private surface: HTMLElement | null = null;
   private waiters: (() => void)[] = [];
   private host: HTMLElement | null = null;
   private session = 0;
@@ -159,6 +164,12 @@ export class Island {
     return this.closing !== null && this.closing.host === host;
   }
 
+  private surfaceElement(): HTMLElement | null {
+    if (this.surface?.isConnected && this.surface.parentElement === this.bar) return this.surface;
+    this.surface = this.bar.querySelector<HTMLElement>(":scope > .bar-preset-surface");
+    return this.surface;
+  }
+
   /**
    * Where details of this length start along the row so they sit under the
    * reading that opened them, kept within the row when they fit. Without a
@@ -167,7 +178,7 @@ export class Island {
   startUnder(reading: Element | null | undefined, length: number): number | null {
     const row = this.measure();
     if (!row) return null;
-    const surface = this.bar.querySelector<HTMLElement>(":scope > .bar-preset-surface");
+    const surface = this.surfaceElement();
     let middle = (row.start + row.end) / 2;
     if (reading?.isConnected && surface) {
       const across = row.side === "top" || row.side === "bottom";
@@ -204,9 +215,11 @@ export class Island {
       this.move(to, ISLAND_MS.resize, quint);
       return;
     }
-    const look = getComputedStyle(this.bar);
+    const instant = this.instant();
+    const needsBarStyle = (opening && this.pose.depth < 0.5) || !instant;
+    const look = needsBarStyle ? getComputedStyle(this.bar) : null;
     if (opening && this.pose.depth < 0.5) {
-      const camera = px(look.getPropertyValue("--bar-camera-width"));
+      const camera = px(look!.getPropertyValue("--bar-camera-width"));
       const least = row.flare > 0 ? camera + 28 : 120;
       const width = Math.min(row.end - row.start, Math.max(least, (to.end - to.start) * START_WIDTH));
       const middle = (to.start + to.end) / 2;
@@ -215,8 +228,12 @@ export class Island {
     const duration = opening ? ISLAND_MS.open : ISLAND_MS.switch;
     const content = host.querySelector<HTMLElement>(".bar-panel-body");
     if (content && typeof content.getAnimations === "function") for (const running of content.getAnimations()) running.cancel();
-    const speed = this.speed(look);
-    if (!this.instant()) this.fadeIn(host, duration, speed);
+    if (instant) {
+      this.move(to, 0, opening ? springy : quint, 1);
+      return;
+    }
+    const speed = this.speed(look!);
+    this.fadeIn(host, duration, speed);
     this.move(to, duration, opening ? springy : quint, speed);
   }
 
@@ -354,7 +371,7 @@ export class Island {
   }
 
   private measure(): IslandRow | null {
-    const surface = this.bar.querySelector<HTMLElement>(":scope > .bar-preset-surface");
+    const surface = this.surfaceElement();
     if (!surface) return null;
     const side = sideOf(this.bar);
     const look = getComputedStyle(surface);
@@ -365,13 +382,21 @@ export class Island {
     const height = surface.offsetHeight;
     const across = side === "top" || side === "bottom";
     const notch = this.bar.hasAttribute("data-notch");
+    let radius = 0;
+    if (!notch) {
+      radius = px(look.borderTopLeftRadius);
+      if (!radius) {
+        const inline = this.bar.style.getPropertyValue("--preset-radius");
+        radius = inline ? px(inline) : px(getComputedStyle(this.bar).getPropertyValue("--preset-radius"));
+      }
+    }
     this.row = {
       side,
       start: across ? x : y,
       end: across ? x + width : y + height,
       edge: side === "top" ? y : side === "bottom" ? y + height : side === "left" ? x : x + width,
       thickness: across ? height : width,
-      radius: notch ? 0 : px(look.borderTopLeftRadius) || px(getComputedStyle(this.bar).getPropertyValue("--preset-radius")),
+      radius,
       flare: notch ? 10 : 0,
     };
     if (this.ghost) this.ghostAt = [this.ghost.offsetLeft, this.ghost.offsetTop];
@@ -412,11 +437,19 @@ export class Island {
     });
   }
 
-  private move(to: Pose, duration: number, ease: (x: number) => number, speed = this.speed()) {
+  private move(to: Pose, duration: number, ease: (x: number) => number, speed?: number) {
     this.stop();
     this.target = to;
-    const ms = duration * speed;
-    if (ms <= 0 || this.instant()) {
+    if (duration <= 0 || this.instant()) {
+      this.pose = { ...to };
+      this.draw();
+      this.reach(to);
+      this.tell([to]);
+      this.finish();
+      return;
+    }
+    const ms = duration * (speed ?? this.speed());
+    if (ms <= 0) {
       this.pose = { ...to };
       this.draw();
       this.reach(to);
@@ -472,20 +505,39 @@ export class Island {
     const row = this.row;
     if (!row) return;
     const { shape, fill, rim, body } = this.parts;
-    const outline = islandPath(row, this.pose, this.corners(row), true);
+    const corners = this.corners(row);
+    const outline = islandPath(row, this.pose, corners, true);
     const { box } = outline;
-    shape.style.left = `${box.x}px`;
-    shape.style.top = `${box.y}px`;
-    shape.style.width = `${box.width}px`;
-    shape.style.height = `${box.height}px`;
-    shape.style.setProperty("--island-open", this.pose.open.toFixed(3));
+    const open = this.pose.open.toFixed(3);
+    const prev = this.lastShape;
+    if (prev.x !== box.x) {
+      shape.style.left = `${box.x}px`;
+      prev.x = box.x;
+    }
+    if (prev.y !== box.y) {
+      shape.style.top = `${box.y}px`;
+      prev.y = box.y;
+    }
+    if (prev.width !== box.width) {
+      shape.style.width = `${box.width}px`;
+      prev.width = box.width;
+    }
+    if (prev.height !== box.height) {
+      shape.style.height = `${box.height}px`;
+      prev.height = box.height;
+    }
+    if (prev.open !== open) {
+      shape.style.setProperty("--island-open", open);
+      prev.open = open;
+    }
     fill.style.clipPath = `path("${outline.fill}")`;
     rim.setAttribute("d", outline.rim);
     this.box = { width: box.width, height: box.height };
     this.paintGradient();
     const { depth, start, end } = this.pose;
-    body.hidden = depth < 1;
-    if (depth >= 1) {
+    const hideBody = depth < 1;
+    if (body.hidden !== hideBody) body.hidden = hideBody;
+    if (!hideBody) {
       const across = row.side === "top" || row.side === "bottom";
       const out = row.side === "top" || row.side === "left" ? row.edge + row.thickness : row.edge - row.thickness - depth;
       const [x, y, width, height] = across ? [start, out, end - start, depth] : [out, start, depth, end - start];
@@ -496,14 +548,14 @@ export class Island {
       body.style.borderRadius = `${outline.corner}px`;
     }
     this.placeRow(box);
-    this.clipGhost();
+    this.clipGhost(corners);
   }
 
-  private clipGhost() {
+  private clipGhost(corners?: IslandCorners) {
     const ghost = this.ghost;
     const row = this.row;
     if (!ghost || !row) return;
-    ghost.style.clipPath = `path("${islandPath(row, this.pose, this.corners(row), false, this.ghostAt).fill}")`;
+    ghost.style.clipPath = `path("${islandPath(row, this.pose, corners ?? this.corners(row), false, this.ghostAt, false).fill}")`;
   }
 
   private tell(poses: Pose[]) {
@@ -547,7 +599,10 @@ export class Island {
       : row.side === "top" ? `0 0 ${corner}px ${corner}px`
       : row.side === "bottom" ? `${corner}px ${corner}px 0 0`
       : row.side === "left" ? `0 ${corner}px ${corner}px 0` : `${corner}px 0 0 ${corner}px`;
-    this.parts.row.style.borderRadius = radius;
+    if (this.lastRowRadius !== radius) {
+      this.parts.row.style.borderRadius = radius;
+      this.lastRowRadius = radius;
+    }
   }
 
   private placeRow(box: { x: number; y: number }) {
@@ -556,13 +611,26 @@ export class Island {
     const across = row.side === "top" || row.side === "bottom";
     const inner = row.side === "top" || row.side === "left" ? row.edge : row.edge - row.thickness;
     const [x, y, width, height] = across
-      ? [row.start, inner, row.end - row.start, row.thickness]
-      : [inner, row.start, row.thickness, row.end - row.start];
+      ? [row.start - box.x, inner - box.y, row.end - row.start, row.thickness]
+      : [inner - box.x, row.start - box.y, row.thickness, row.end - row.start];
+    const prev = this.lastRow;
     const style = this.parts.row.style;
-    style.left = `${x - box.x}px`;
-    style.top = `${y - box.y}px`;
-    style.width = `${width}px`;
-    style.height = `${height}px`;
+    if (prev.x !== x) {
+      style.left = `${x}px`;
+      prev.x = x;
+    }
+    if (prev.y !== y) {
+      style.top = `${y}px`;
+      prev.y = y;
+    }
+    if (prev.width !== width) {
+      style.width = `${width}px`;
+      prev.width = width;
+    }
+    if (prev.height !== height) {
+      style.height = `${height}px`;
+      prev.height = height;
+    }
   }
   private reach(...poses: Pose[]) {
     const row = this.row;
@@ -583,6 +651,11 @@ export class Island {
   }
   private paintGradient() {
     const { width, height } = this.box;
+    const prev = this.lastGradient;
+    if (prev.width === width && prev.height === height && prev.angle === this.angle) return;
+    prev.width = width;
+    prev.height = height;
+    prev.angle = this.angle;
     const radians = (this.angle * Math.PI) / 180;
     const [dx, dy] = [Math.sin(radians), -Math.cos(radians)];
     const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;

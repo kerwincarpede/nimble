@@ -3,7 +3,7 @@ use std::{
     mem::size_of,
     sync::{
         Mutex,
-        atomic::{AtomicIsize, Ordering},
+        atomic::{AtomicIsize, AtomicU32, Ordering},
     },
 };
 
@@ -44,6 +44,7 @@ const COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
 
 static THREAD: Mutex<Option<u32>> = Mutex::new(None);
 static BORDERED: AtomicIsize = AtomicIsize::new(0);
+static BORDER_COLOR: AtomicU32 = AtomicU32::new(COLOR_DEFAULT);
 
 pub(super) fn on_watcher_thread() -> bool {
     let current = unsafe { GetCurrentThreadId() };
@@ -328,7 +329,17 @@ fn refresh(hwnd: HWND) {
     if previous != 0 && (previous != hwnd.0 as isize || border.is_none()) {
         restore_border();
     }
-    let native = border.is_some_and(|color| set_border(hwnd, color));
+    let native = border.is_some_and(|color| {
+        if previous == hwnd.0 as isize && BORDER_COLOR.load(Ordering::SeqCst) == color {
+            return true;
+        }
+        if set_border(hwnd, color) {
+            BORDER_COLOR.store(color, Ordering::SeqCst);
+            true
+        } else {
+            false
+        }
+    });
     if native {
         BORDERED.store(hwnd.0 as isize, Ordering::SeqCst);
     }
@@ -374,6 +385,7 @@ fn set_border(hwnd: HWND, color: u32) -> bool {
 
 fn restore_border() {
     let previous = BORDERED.swap(0, Ordering::SeqCst);
+    BORDER_COLOR.store(COLOR_DEFAULT, Ordering::SeqCst);
     if previous != 0 {
         let _ = set_border(HWND(previous as *mut _), COLOR_DEFAULT);
     }

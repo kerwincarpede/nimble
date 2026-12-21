@@ -138,6 +138,7 @@ impl Surface {
             let old = unsafe { SelectObject(self.dc, HGDIOBJ(bitmap.0)) };
             self.old = old;
             self.bitmap = Some((bitmap, bits.cast::<u8>(), width, height));
+            self.trail = paint::Trail::zeroed(width, height);
         }
         let (_, ptr, bw, bh) = self.bitmap?;
         let buffer = unsafe { std::slice::from_raw_parts_mut(ptr, bw * bh * 4) };
@@ -165,6 +166,7 @@ impl Surface {
             let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
             self.shown = false;
         }
+        self.release_bitmap();
     }
 
     fn present(&mut self, x: i32, y: i32, width: usize, height: usize) -> bool {

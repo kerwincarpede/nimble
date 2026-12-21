@@ -220,7 +220,6 @@ pub(crate) fn same_look(before: &HighlightState, after: &HighlightState) -> bool
     fn look(
         state: &HighlightState,
     ) -> (
-        bool,
         &HighlightSettings,
         Option<&str>,
         Option<&'static str>,
@@ -228,7 +227,7 @@ pub(crate) fn same_look(before: &HighlightState, after: &HighlightState) -> bool
         bool,
     ) {
         let HighlightState {
-            visible,
+            visible: _,
             rect: _,
             settings,
             desk_color,
@@ -240,14 +239,7 @@ pub(crate) fn same_look(before: &HighlightState, after: &HighlightState) -> bool
             label: _,
             serial: _,
         } = state;
-        (
-            *visible,
-            settings,
-            desk_color.as_deref(),
-            *signal,
-            *solid,
-            *mark,
-        )
+        (settings, desk_color.as_deref(), *signal, *solid, *mark)
     }
     look(before) == look(after)
 }
@@ -465,6 +457,14 @@ pub(crate) struct Trail {
 }
 
 impl Trail {
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn zeroed(width: usize, height: usize) -> Self {
+        Self {
+            size: Some((width, height)),
+            band: None,
+        }
+    }
+
     fn erase(&mut self, buffer: &mut [u8], width: usize, height: usize) {
         if self.size == Some((width, height)) {
             if let Some(band) = self.band.take() {
@@ -649,24 +649,75 @@ impl Ring {
     fn fill_spans(&self, buffer: &mut [u8], width: usize, band: &Band) {
         let (cx, cy, half_w, half_h) = self.centre();
         let r = corner_radius(half_w, half_h, self.r);
-        let origin = band.min_x;
-        let qx: Vec<f64> = (band.min_x..band.max_x)
-            .map(|x| (x as f64 + 0.5 - cx).abs() - (half_w - r))
-            .collect();
-        let column_d: Vec<f64> = qx
-            .iter()
-            .map(|&q| edge_sdf(q, f64::NEG_INFINITY, r))
-            .collect();
-        let column_ink: Vec<u8> = column_d.iter().flat_map(|&d| self.solid_ink(d)).collect();
-        let middle = origin
-            + (band.min_x..band.max_x)
-                .position(|x| x as f64 + 0.5 >= cx)
-                .unwrap_or(qx.len());
-        let corner_left = origin + qx[..middle - origin].partition_point(|&q| q > 0.0);
-        let corner_right = middle + qx[middle - origin..].partition_point(|&q| q <= 0.0);
+        let inner_w = half_w - r;
+        let inner_h = half_h - r;
+        let min_x = band.min_x;
+        let max_x = band.max_x;
+        let qx_at = |x: usize| (x as f64 + 0.5 - cx).abs() - inner_w;
+        let col_d = |x: usize| qx_at(x) - r;
+
+        let mut middle = (cx - 0.5).ceil().clamp(min_x as f64, max_x as f64) as usize;
+        while middle > min_x && (middle - 1) as f64 + 0.5 >= cx {
+            middle -= 1;
+        }
+        while middle < max_x && middle as f64 + 0.5 < cx {
+            middle += 1;
+        }
+
+        let mut corner_left = (cx - inner_w - 0.5)
+            .floor()
+            .clamp(min_x as f64, middle as f64) as usize;
+        while corner_left > min_x && qx_at(corner_left - 1) <= 0.0 {
+            corner_left -= 1;
+        }
+        while corner_left < middle && qx_at(corner_left) > 0.0 {
+            corner_left += 1;
+        }
+
+        let mut corner_right = (cx + inner_w - 0.5)
+            .floor()
+            .clamp(middle as f64, max_x as f64) as usize;
+        while corner_right > middle && qx_at(corner_right - 1) > 0.0 {
+            corner_right -= 1;
+        }
+        while corner_right < max_x && qx_at(corner_right) <= 0.0 {
+            corner_right += 1;
+        }
+
+        let left_strip_end = band.hole.map_or(middle, |hole| hole.left.min(middle));
+        let right_strip_start = band.hole.map_or(middle, |hole| hole.right.max(middle));
+
+        const STACK_PIXELS: usize = 512;
+        let mut left_stack = [0u8; STACK_PIXELS * 4];
+        let mut right_stack = [0u8; STACK_PIXELS * 4];
+        let mut left_heap = Vec::new();
+        let mut right_heap = Vec::new();
+
+        let left_len = left_strip_end.saturating_sub(min_x);
+        let left_ink: &mut [u8] = if left_len <= STACK_PIXELS {
+            &mut left_stack[..left_len * 4]
+        } else {
+            left_heap.resize(left_len * 4, 0);
+            &mut left_heap
+        };
+        for (index, x) in (min_x..left_strip_end).enumerate() {
+            left_ink[index * 4..][..4].copy_from_slice(&self.solid_ink(col_d(x)));
+        }
+
+        let right_len = max_x.saturating_sub(right_strip_start);
+        let right_ink: &mut [u8] = if right_len <= STACK_PIXELS {
+            &mut right_stack[..right_len * 4]
+        } else {
+            right_heap.resize(right_len * 4, 0);
+            &mut right_heap
+        };
+        for (index, x) in (right_strip_start..max_x).enumerate() {
+            right_ink[index * 4..][..4].copy_from_slice(&self.solid_ink(col_d(x)));
+        }
+
         for y in band.min_y..band.max_y {
-            let qy = (y as f64 + 0.5 - cy).abs() - (half_h - r);
-            let row_d = edge_sdf(f64::NEG_INFINITY, qy, r);
+            let qy = (y as f64 + 0.5 - cy).abs() - inner_h;
+            let row_d = qy - r;
             let row = &mut buffer[y * width * 4..][..width * 4];
             for (start, end) in band.spans(y) {
                 if start >= end {
@@ -675,20 +726,58 @@ impl Ring {
                 let (left, right) = if qy > 0.0 {
                     let left = corner_left.clamp(start, end);
                     let right = corner_right.clamp(start, end);
+                    let oy2 = qy * qy;
                     for x in (start..left).chain(right..end) {
-                        row[x * 4..][..4].copy_from_slice(&self.ink_at(x, y));
+                        let ox = qx_at(x).max(0.0);
+                        let d = (ox * ox + oy2).sqrt() - r;
+                        row[x * 4..][..4].copy_from_slice(&self.solid_ink(d));
                     }
                     (left, right)
                 } else {
                     let split = middle.clamp(start, end);
-                    let left = start
-                        + column_d[start - origin..split - origin].partition_point(|&d| d > row_d);
-                    let right = split
-                        + column_d[split - origin..end - origin].partition_point(|&d| d <= row_d);
-                    row[start * 4..left * 4]
-                        .copy_from_slice(&column_ink[(start - origin) * 4..(left - origin) * 4]);
-                    row[right * 4..end * 4]
-                        .copy_from_slice(&column_ink[(right - origin) * 4..(end - origin) * 4]);
+                    let mut left = (cx - inner_w - r - row_d - 0.5)
+                        .floor()
+                        .clamp(start as f64, split as f64)
+                        as usize;
+                    while left > start && col_d(left - 1) <= row_d {
+                        left -= 1;
+                    }
+                    while left < split && col_d(left) > row_d {
+                        left += 1;
+                    }
+                    let mut right = (cx + inner_w + r + row_d - 0.5)
+                        .floor()
+                        .clamp(split as f64, end as f64)
+                        as usize;
+                    while right > split && col_d(right - 1) > row_d {
+                        right -= 1;
+                    }
+                    while right < end && col_d(right) <= row_d {
+                        right += 1;
+                    }
+                    if start < left {
+                        let cached_end = left.min(left_strip_end);
+                        if start < cached_end {
+                            row[start * 4..cached_end * 4].copy_from_slice(
+                                &left_ink[(start - min_x) * 4..(cached_end - min_x) * 4],
+                            );
+                        }
+                        for x in cached_end.max(start)..left {
+                            row[x * 4..][..4].copy_from_slice(&self.solid_ink(col_d(x)));
+                        }
+                    }
+                    if right < end {
+                        let cached_start = right.max(right_strip_start);
+                        for x in right..cached_start.min(end) {
+                            row[x * 4..][..4].copy_from_slice(&self.solid_ink(col_d(x)));
+                        }
+                        if cached_start < end {
+                            row[cached_start * 4..end * 4].copy_from_slice(
+                                &right_ink[(cached_start - right_strip_start) * 4
+                                    ..(end - right_strip_start) * 4],
+                            );
+                        }
+                    }
                     (left, right)
                 };
                 if left < right {
@@ -1044,6 +1133,29 @@ mod tests {
         assert_eq!(centre, [0, 0, 0, 0]);
         let outside = pixel(2, 2);
         assert_eq!(outside, [0, 0, 0, 0]);
+
+        let mut zeroed_buf = vec![0u8; w * h * 4];
+        let mut trail = Trail::zeroed(w, h);
+        let content = Content::of(
+            w,
+            h,
+            &state(
+                HighlightSettings {
+                    enabled: true,
+                    color: "#ff0000".into(),
+                    width: 6,
+                    roundness: Roundness::Pixels(0),
+                    placement: Placement::Outside,
+                    ..HighlightSettings::default()
+                },
+                Some(rect),
+            ),
+            1.0,
+            false,
+            None,
+        );
+        content.paint(&mut zeroed_buf, &mut trail);
+        assert_eq!(zeroed_buf, buf);
     }
 
     #[test]
@@ -1775,12 +1887,13 @@ mod tests {
             serial: 7,
             ..look.clone()
         };
+        let hidden = HighlightState {
+            visible: false,
+            ..look.clone()
+        };
         assert!(same_look(&look, &moved));
+        assert!(same_look(&look, &hidden));
         let changed = [
-            HighlightState {
-                visible: false,
-                ..look.clone()
-            },
             HighlightState {
                 desk_color: Some("var(--c3)".into()),
                 ..look.clone()

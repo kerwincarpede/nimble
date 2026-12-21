@@ -36,10 +36,8 @@ pub(super) use audio::recording_apps;
 #[cfg(target_os = "linux")]
 pub(super) use linux::{dbus, recordings};
 
-#[cfg(target_os = "windows")]
-pub(super) use desktop::send_current;
 #[cfg(not(target_os = "macos"))]
-pub(super) use desktop::{prepare, set_visible};
+pub(super) use desktop::{prepare, send_current, set_visible};
 #[cfg(target_os = "macos")]
 pub(super) use macos::{prepare, send_current, set_visible};
 #[cfg(test)]

@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { memo, type CSSProperties, type ReactNode } from "react";
 import { Glyph } from "../../workspace/Plate";
 import type { BenchItemKind, BenchProgress } from "../api";
 import type { StoredPreset } from "../preset";
@@ -106,7 +106,7 @@ function Card({ bench, notch, onOpenDetails }: { bench: BenchProgress; notch: Be
  * drops in, its tab widens, and the card unfolds from that seam. A clean run
  * too short for a card lights the notch's edge instead.
  */
-export function NotchBenchProgress({ notch, preset, side, top, camera, onOpenDetails }: Props) {
+export const NotchBenchProgress = memo(function NotchBenchProgress({ notch, preset, side, top, camera, onOpenDetails }: Props) {
   const { shown, caught, fastFlash } = notch;
   if (!shown && !caught && !fastFlash) return null;
   const theme = themeOf(preset?.skin) ?? THEMES.monolith;
@@ -127,4 +127,4 @@ export function NotchBenchProgress({ notch, preset, side, top, camera, onOpenDet
       {shown && <div className="bench-landing"><Card bench={shown} notch={notch} onOpenDetails={onOpenDetails} /></div>}
     </div>
   );
-}
+});

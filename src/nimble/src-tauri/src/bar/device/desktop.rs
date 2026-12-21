@@ -14,7 +14,7 @@ use super::{
     awake::{Awake, AwakeError},
     history::{BatteryHistory, BatterySample},
     native::{self, DisplayAssertion, Output},
-    reading::{self, Changes, DeviceError, Refresh, require_output},
+    reading::{self, Changes, DeviceError, Reader as _, require_output},
     reading_types::{Audio, Battery, Clock, DisplayAwake, Power, Snapshot},
 };
 
@@ -65,6 +65,7 @@ pub(in crate::bar) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
 /// demand when a bar asks for one.
 pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
     if visible {
+        start_watcher(app, true);
         return;
     }
     let watcher = app.state::<State>().0.lock().unwrap().watcher.take();
@@ -73,10 +74,20 @@ pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
     }
 }
 
-fn bar_labels(app: &AppHandle) -> impl Iterator<Item = String> {
-    app.webview_windows()
-        .into_keys()
-        .filter(|label| label.starts_with(BAR_LABEL))
+fn start_watcher(app: &AppHandle, initial_refresh: bool) -> bool {
+    let events = {
+        let state = app.state::<State>();
+        let mut state = state.0.lock().unwrap();
+        if state.watcher.is_some() {
+            return false;
+        }
+        let (sender, events) = mpsc::channel();
+        state.watcher = Some(sender.clone());
+        (sender, events)
+    };
+    let app = app.clone();
+    thread::spawn(move || watch(&app, events.0, &events.1, initial_refresh));
+    true
 }
 
 pub(super) fn with_bar<T>(
@@ -89,9 +100,9 @@ pub(super) fn with_bar<T>(
     task(window.app_handle())
 }
 
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(in crate::bar) fn send_current(app: &AppHandle, label: &str) {
-    send(app, label, &current(app));
+    let reading = app.state::<State>().0.lock().unwrap().reading.clone();
+    send(app, label, &reading);
 }
 
 fn send(app: &AppHandle, label: &str, reading: &Snapshot) {
@@ -99,37 +110,37 @@ fn send(app: &AppHandle, label: &str, reading: &Snapshot) {
 }
 
 pub(super) fn current(app: &AppHandle) -> Snapshot {
-    let events = {
+    let needs_watch = super::super::registry::has_visible_device_widget(app);
+    let snapshot = {
         let state = app.state::<State>();
-        let mut state = state.0.lock().unwrap();
-        if state.watcher.is_some() {
+        let state = state.0.lock().unwrap();
+        if !needs_watch || (state.watcher.is_some() && state.reading.sample.clock.is_some()) {
             return state.reading.clone();
         }
-        let (sender, events) = mpsc::channel();
-        state.watcher = Some(sender.clone());
-        (sender, events)
+        state.reading.clone()
     };
-    let reading = refresh(app, Refresh::All);
-    let app = app.clone();
-    thread::spawn(move || watch(&app, events.0, &events.1));
-    reading
+    let started = start_watcher(app, false);
+    if started || snapshot.sample.clock.is_none() {
+        return refresh_parts(app, true, true, true);
+    }
+    snapshot
 }
 
-fn watch(app: &AppHandle, sender: Sender<Event>, events: &Receiver<Event>) {
+fn watch(app: &AppHandle, sender: Sender<Event>, events: &Receiver<Event>, initial_refresh: bool) {
+    if initial_refresh {
+        refresh_parts(app, true, true, true);
+    }
     let mut native = native::Watch::start(sender);
-    refresh(app, Refresh::All);
+    refresh_parts(app, true, true, true);
     let mut minute = since_epoch().as_secs() / 60;
     while let Some(pending) = next_events(events, until_next_minute(since_epoch())) {
         let now = since_epoch().as_secs() / 60;
-        if now != minute {
-            refresh(app, Refresh::Clock);
-        }
-        if pending.battery || now != minute {
-            refresh(app, Refresh::Battery);
-        }
+        let rolled = now != minute;
         if pending.audio {
             native.follow_output();
-            refresh(app, Refresh::Audio);
+        }
+        if rolled || pending.battery || pending.audio {
+            refresh_parts(app, rolled, pending.battery || rolled, pending.audio);
         }
         minute = now;
     }
@@ -215,7 +226,7 @@ pub(super) async fn change_audio(
     let app = with_bar(window, |app| Ok(app.clone()))?;
     tauri::async_runtime::spawn_blocking(move || {
         change_output(Output::current(), output_id, change).map_err(|error| error.to_string())?;
-        Ok(refresh(&app, Refresh::Audio))
+        Ok(refresh_parts(&app, false, false, true))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -231,10 +242,13 @@ pub(super) fn change_output(
     change(&Reader(Some(output)))
 }
 
-fn refresh(app: &AppHandle, change: Refresh) -> Snapshot {
-    let Ok(reading) = update::<Infallible>(app, |state| {
-        Ok(state.reading.refresh(&Reader(None), change))
-    });
+fn refresh_parts(app: &AppHandle, clock: bool, battery: bool, audio: bool) -> Snapshot {
+    let reader = Reader(None);
+    let clock = clock.then(|| reader.clock());
+    let battery = battery.then(|| reader.battery());
+    let audio = audio.then(|| reader.audio());
+    let Ok(reading) =
+        update::<Infallible>(app, |state| Ok(state.reading.apply(clock, battery, audio)));
     reading
 }
 
@@ -250,7 +264,7 @@ fn update<E>(
         (changes, state.reading.clone())
     };
     if changes.any() {
-        for label in bar_labels(app) {
+        for label in super::super::registry::device_reading_targets(app, &changes) {
             send(app, &label, &reading);
         }
     }

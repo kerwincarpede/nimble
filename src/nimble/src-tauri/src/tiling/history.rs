@@ -386,6 +386,7 @@ impl Engine {
             for id in tree.windows() {
                 if floating_here.contains(&id) {
                     self.float_overrides.remove(&id);
+                    self.recheck_rules = true;
                     if let Some(tracked) = self.windows.get_mut(&id) {
                         tracked.tree = Some(key.into());
                     }

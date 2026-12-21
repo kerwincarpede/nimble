@@ -126,6 +126,9 @@ pub(in crate::bar) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
 }
 
 pub(in crate::bar) fn set_visible(app: &AppHandle, visible: bool) {
+    if SESSION.with_borrow(Option::is_some) == visible {
+        return;
+    }
     if visible {
         SESSION.set(Some(Session::attach(app.clone())));
         refresh(Refresh::All, None);

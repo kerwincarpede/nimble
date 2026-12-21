@@ -165,12 +165,19 @@ struct Panel {
     /// them passes through. Empty when the whole row takes clicks.
     parts: Vec<(f64, f64)>,
     island: Option<Island>,
+    island_hits: RefCell<Option<(NSRect, Vec<ScreenRect>)>>,
     /// The one frame a bottom or right Halo window keeps, open or not, and
     /// its layout; see [`placement::Room::steady`].
     steady: Option<(NSRect, Layout)>,
     bench_expanded: bool,
     notice_expanded: bool,
     original_class: Option<&'static objc2::runtime::AnyClass>,
+}
+
+impl Panel {
+    fn invalidate_island_hits(&self) {
+        self.island_hits.borrow_mut().take();
+    }
 }
 
 struct Island {
@@ -213,7 +220,7 @@ thread_local! {
     static FITTED: RefCell<BTreeMap<PanelId, f64>> = const { RefCell::new(BTreeMap::new()) };
     static HOVER: RefCell<Option<(String, bool)>> = const { RefCell::new(None) };
     static POINTER_WANTED: Cell<bool> = const { Cell::new(false) };
-    static UNDER_POINTER: RefCell<Option<String>> = const { RefCell::new(None) };
+    static UNDER_POINTER: RefCell<Option<(String, (i32, i32))>> = const { RefCell::new(None) };
 }
 
 const ABOVE_MENU_BAR: NSWindowLevel = NSStatusWindowLevel + 1;
@@ -706,6 +713,7 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
                 placement::steady_frame(to_frame(frame), to_frame(visible), room)
                     .map(|frame| (to_rect(frame), layout))
             });
+            panel.invalidate_island_hits();
             panel.shadow_room = if panel_state.display.layout == Layout::Capsules.name() {
                 layout::SHADOW_BELOW
             } else {
@@ -761,10 +769,21 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
         panel.notice_expanded = false;
         parked.insert(label, panel, now);
     }
+    let needs_front_app = !next.is_empty()
+        && app
+            .state::<State>()
+            .registry
+            .lock()
+            .unwrap()
+            .front_app
+            .is_none();
     DESKTOP.with_borrow_mut(|desktop| {
         desktop.panels = next;
         desktop.parked = parked;
     });
+    if needs_front_app {
+        update_front_app(app);
+    }
     reap_parked(app);
     MENU_BAR_HIDES.set(settings::menu_bar_auto_hide());
     let shadow_rooms = DESKTOP.with_borrow(|desktop| {
@@ -1025,11 +1044,21 @@ fn report_pointer(pointer: (f64, f64)) {
             })
         })
         .flatten();
-    let before = UNDER_POINTER.replace(under.as_ref().map(|(label, _)| label.clone()));
-    if let Some(left) = before.filter(|label| under.as_ref().is_none_or(|(now, _)| now != label)) {
+    #[allow(clippy::cast_possible_truncation)]
+    let rounded = |(x, y): (f64, f64)| (x.round() as i32, y.round() as i32);
+    let next_under = under
+        .as_ref()
+        .map(|(label, at)| (label.clone(), rounded(*at)));
+    let before = UNDER_POINTER.replace(next_under.clone());
+    if let Some((left, _)) = before
+        .as_ref()
+        .filter(|(label, _)| next_under.as_ref().is_none_or(|(now, _)| now != label))
+    {
         let _ = app.emit_to(left.as_str(), POINTER_LEFT, ());
     }
-    if let Some((label, at)) = under {
+    if let Some((label, at)) = under
+        && before != next_under
+    {
         let _ = app.emit_to(label.as_str(), POINTER_AT, at);
     }
 }
@@ -1085,25 +1114,35 @@ fn beside_island(panel: &Panel, frame: NSRect, pointer: (f64, f64)) -> bool {
     };
     #[allow(clippy::cast_possible_truncation)]
     let px = |value: f64| value.round() as i32;
-    let local = |rect: NSRect| ScreenRect {
-        left: 0,
-        top: 0,
-        right: px(rect.size.width),
-        bottom: px(rect.size.height),
+    let point = (px(x.floor()), px(y.floor()));
+    let mut cached = panel.island_hits.borrow_mut();
+    let hits = match cached.as_ref() {
+        Some((cached_frame, hits)) if *cached_frame == frame => hits,
+        _ => {
+            let local = |rect: NSRect| ScreenRect {
+                left: 0,
+                top: 0,
+                right: px(rect.size.width),
+                bottom: px(rect.size.height),
+            };
+            let computed = match panel.island.as_ref() {
+                Some(island) if !island.closing => appbar::island_open_hits(
+                    layout,
+                    local(frame),
+                    local(closed),
+                    1.0,
+                    &island.detail,
+                    &panel.parts,
+                    island.drawn.as_ref(),
+                ),
+                _ => {
+                    appbar::island_hits(layout, local(frame), local(closed), 1.0, &panel.parts, &[])
+                }
+            };
+            &cached.insert((frame, computed)).1
+        }
     };
-    let hits = match panel.island.as_ref() {
-        Some(island) if !island.closing => appbar::island_open_hits(
-            layout,
-            local(frame),
-            local(closed),
-            1.0,
-            &island.detail,
-            &panel.parts,
-            island.drawn.as_ref(),
-        ),
-        _ => appbar::island_hits(layout, local(frame), local(closed), 1.0, &panel.parts, &[]),
-    };
-    !appbar::inside_hits((px(x.floor()), px(y.floor())), &hits)
+    !appbar::inside_hits(point, hits)
 }
 
 fn recheck_clicks() {
@@ -1253,6 +1292,7 @@ fn create_panel(app: &AppHandle, label: &str) -> Option<Panel> {
             shadow_room: 0.0,
             parts: Vec::new(),
             island: None,
+            island_hits: RefCell::new(None),
             steady: None,
             bench_expanded: false,
             notice_expanded: false,
@@ -1523,6 +1563,7 @@ fn show_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
                 drawn,
                 closing: false,
             });
+            panel.invalidate_island_hits();
             Some(detail)
         })
         .ok_or("The Workspace bar could not take the keyboard.")?;
@@ -1605,6 +1646,7 @@ fn fit_open_detail(app: &AppHandle, label: &str, session: u64, fit: Fit) -> Resu
             if let Some(island) = panel.island.as_mut() {
                 island.detail = detail.clone();
             }
+            panel.invalidate_island_hits();
         }
         if detail == open {
             return None;
@@ -1663,10 +1705,15 @@ fn shrink_detail(app: &AppHandle, label: &str, after_the_page: bool) {
         let closing = after_the_page
             .then(|| {
                 DESKTOP.with_borrow_mut(|desktop| {
-                    let island = desktop.panels.get_mut(label)?.island.as_mut()?;
-                    island.closing = true;
-                    island.drawn = None;
-                    Some(island.detail.session)
+                    let panel = desktop.panels.get_mut(label)?;
+                    let session = {
+                        let island = panel.island.as_mut()?;
+                        island.closing = true;
+                        island.drawn = None;
+                        island.detail.session
+                    };
+                    panel.invalidate_island_hits();
+                    Some(session)
                 })
             })
             .flatten();
@@ -1694,6 +1741,7 @@ fn shrink_detail(app: &AppHandle, label: &str, after_the_page: bool) {
         DESKTOP.with_borrow_mut(|desktop| {
             if let Some(panel) = desktop.panels.get_mut(label) {
                 panel.island = None;
+                panel.invalidate_island_hits();
             }
             if let Some(panel) = desktop.panels.get_mut(label)
                 && panel.shown
@@ -1737,6 +1785,7 @@ fn finish_closing(app: &AppHandle, label: &str, session: u64) {
             return;
         }
         panel.island = None;
+        panel.invalidate_island_hits();
         if panel.shown
             && let Some(frame) = resting_frame(panel, layout)
         {
@@ -1818,6 +1867,7 @@ pub(super) fn place_parts(
                 return false;
             }
             panel.parts = parts;
+            panel.invalidate_island_hits();
             if panel.parts.is_empty()
                 && let Some(window) = native(&panel.window)
             {
@@ -1845,15 +1895,18 @@ pub(super) fn place_drawn(app: &AppHandle, label: &str, drawn: Drawn) -> Result<
     let label = label.to_owned();
     on_main(app, move |_| {
         let placed = DESKTOP.with_borrow_mut(|desktop| {
-            let Some(island) = desktop
-                .panels
-                .get_mut(&label)
-                .and_then(|panel| panel.island.as_mut())
+            let Some(panel) = desktop.panels.get_mut(&label) else {
+                return false;
+            };
+            let Some(island) = panel
+                .island
+                .as_mut()
                 .filter(|island| !island.closing && island.detail.session == drawn.session)
             else {
                 return false;
             };
             island.drawn = Some(drawn);
+            panel.invalidate_island_hits();
             true
         });
         if placed {

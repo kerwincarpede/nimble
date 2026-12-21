@@ -73,6 +73,8 @@ impl ProcessSample {
         }
 
         let mut app_times = HashMap::<Pid, u128>::new();
+        let mut cache = HashMap::<Pid, Option<Pid>>::with_capacity(self.processes.len());
+        let mut path = Vec::new();
         for (&pid, process) in &self.processes {
             let delta = before
                 .processes
@@ -80,7 +82,7 @@ impl ProcessSample {
                 .filter(|old| old.started == process.started)
                 .and_then(|old| process.cpu_time.checked_sub(old.cpu_time));
             if let Some(delta) = delta
-                && let Some(app) = self.app_for(pid)
+                && let Some(app) = self.app_for_cached(pid, &mut cache, &mut path)
             {
                 *app_times.entry(app).or_default() += u128::from(delta);
             }
@@ -102,8 +104,10 @@ impl ProcessSample {
 
     pub(super) fn largest(&self) -> Vec<MemoryApp> {
         let mut app_bytes = HashMap::<Pid, u64>::new();
+        let mut cache = HashMap::<Pid, Option<Pid>>::with_capacity(self.processes.len());
+        let mut path = Vec::new();
         for (&pid, process) in &self.processes {
-            if let Some(app) = self.app_for(pid) {
+            if let Some(app) = self.app_for_cached(pid, &mut cache, &mut path) {
                 let total = app_bytes.entry(app).or_default();
                 *total = total.saturating_add(process.memory_bytes);
             }
@@ -124,18 +128,41 @@ impl ProcessSample {
             .collect()
     }
 
-    fn app_for(&self, mut pid: Pid) -> Option<Pid> {
-        for _ in 0..=self.processes.len() {
-            if self.apps.contains_key(&pid) {
-                return Some(pid);
+    fn app_for_cached(
+        &self,
+        start: Pid,
+        cache: &mut HashMap<Pid, Option<Pid>>,
+        path: &mut Vec<Pid>,
+    ) -> Option<Pid> {
+        if let Some(&known) = cache.get(&start) {
+            return known;
+        }
+        path.clear();
+        let mut pid = start;
+        let resolved = loop {
+            if let Some(&known) = cache.get(&pid) {
+                break known;
             }
-            let process = self.processes.get(&pid)?;
+            if self.apps.contains_key(&pid) {
+                break Some(pid);
+            }
+            if path.contains(&pid) {
+                break None;
+            }
+            path.push(pid);
+            let Some(process) = self.processes.get(&pid) else {
+                break None;
+            };
             if process.parent <= 0 {
-                return None;
+                break None;
             }
             pid = process.parent;
+        };
+        for &seen in path.iter() {
+            cache.insert(seen, resolved);
         }
-        None
+        cache.insert(start, resolved);
+        resolved
     }
 }
 

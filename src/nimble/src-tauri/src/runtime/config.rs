@@ -976,6 +976,12 @@ pub fn last_written(file: &Path) -> Option<String> {
         .get(file)
         .cloned()
 }
+pub(super) static WRITE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn note_disk_change() {
+    WRITE_GENERATION.fetch_add(1, Ordering::Release);
+}
+
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
     let resolved = resolve_link(path)?;
     let path = resolved.as_path();
@@ -994,7 +1000,11 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ConfigError> {
         file.write_all(bytes).map_err(io)?;
         file.sync_all().map_err(io)?;
     }
-    fs::rename(&temporary, path).map_err(io)
+    let result = fs::rename(&temporary, path).map_err(io);
+    if result.is_ok() {
+        note_disk_change();
+    }
+    result
 }
 
 fn resolve_link(path: &Path) -> Result<PathBuf, ConfigError> {
@@ -1720,7 +1730,11 @@ impl ConfigStore {
                 }
                 None => {
                     note_seen(&path, &revision(None));
-                    fs::remove_file(&path).map_err(io)
+                    let removed = fs::remove_file(&path).map_err(io);
+                    if removed.is_ok() {
+                        note_disk_change();
+                    }
+                    removed
                 }
             };
             if let Err(error) = result {

@@ -386,7 +386,7 @@ pub(super) fn render(states: Vec<(String, HighlightState)>, dark: bool) {
                     .state
                     .as_ref()
                     .is_some_and(|before| paint::same_look(before, &state));
-                let after = drawn(&surface.window, render.shown_rect.or(state.rect), dark);
+                let after = drawn(&surface.window, render.shown_rect, dark);
                 let damage =
                     paint::damage(render.drawn.filter(|_| same_look), after, &state.settings);
                 render.drawn = Some(after);

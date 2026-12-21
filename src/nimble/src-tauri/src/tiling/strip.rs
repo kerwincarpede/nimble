@@ -21,7 +21,7 @@ pub(super) struct Strips {
     joined: BTreeMap<String, WindowId>,
     waits: bool,
     pub(super) trials: BTreeSet<WindowId>,
-    left: BTreeMap<WindowId, String>,
+    pub(super) left: BTreeMap<WindowId, String>,
 }
 
 impl Strips {
@@ -308,17 +308,30 @@ impl Engine {
         true
     }
 
-    pub(super) fn centre(&mut self, key: &str, id: WindowId) -> bool {
-        let before = self.tree_focus.insert(key.to_owned(), id);
-        let moves = self.trees.get(key).is_some_and(|tree| {
+    pub(super) fn centre_moves(&self, key: &str, id: WindowId) -> bool {
+        let before = self.tree_focus.get(key).copied();
+        self.trees.get(key).is_some_and(|tree| {
             tree.has_accordion()
                 || before.and_then(|before| scrolling::group_of(tree, before))
                     != scrolling::group_of(tree, id)
-        });
+        })
+    }
+
+    pub(super) fn centre(&mut self, key: &str, id: WindowId) -> bool {
+        let moves = self.centre_moves(key, id);
+        self.tree_focus.insert(key.to_owned(), id);
         if moves {
             self.areas.remove(key);
         }
         moves
+    }
+
+    pub(super) fn strip_displays_match(&self, screens: &[Screen]) -> bool {
+        self.strips
+            .displays
+            .iter()
+            .copied()
+            .eq(screens.iter().map(Screen::bounds))
     }
 
     pub(super) fn lay_out_strip(
@@ -695,13 +708,19 @@ impl Tiler {
         {
             return None;
         }
+        let moves_strip = self.engine.centre_moves(key, target);
         let _focus_change = self.desktop.layout_change();
         self.desktop.focus(target).ok()?;
         self.engine.focus = Some(target);
-        if !self.engine.centre(key, target) {
+        if !moves_strip {
+            self.engine.tree_focus.insert(key.to_owned(), target);
             return Some(Ok(()));
         }
         self.settled_until = None;
+        if self.relayout_focus_key(key, target, screens, config) {
+            return Some(Ok(()));
+        }
+        self.engine.centre(key, target);
         Some(
             self.desktop
                 .windows()

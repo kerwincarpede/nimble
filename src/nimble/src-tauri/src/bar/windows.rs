@@ -198,16 +198,14 @@ pub(super) fn start(app: &AppHandle) {
     let _ = REQUESTS.set(sender);
     // The app in front before any bar exists gets the keyboard back if a
     // bar ever takes it without a panel open.
-    let front = unsafe { GetForegroundWindow() };
-    if !is_own_overlay(front) {
-        LAST_APP.store(front.0 as isize, std::sync::atomic::Ordering::Relaxed);
-    }
+    remember_front();
     system::start(app);
     registry::listen_for_settings(app, |app| {
         if MAIN_THREAD.get() == Some(&std::thread::current().id()) {
             request(Request::Apply);
         } else {
             apply(app);
+            request(Request::Apply);
         }
     });
     let handle = app.clone();
@@ -217,6 +215,18 @@ pub(super) fn start(app: &AppHandle) {
             apply(&handle);
             let mut front = 0;
             loop {
+                let idle = {
+                    let desktop = desktop();
+                    !desktop.enabled && desktop.bars.is_empty()
+                };
+                if idle {
+                    match requests.recv() {
+                        Ok(request) => answer(&handle, request),
+                        Err(_) => return,
+                    }
+                    front = unsafe { GetForegroundWindow() }.0 as isize;
+                    continue;
+                }
                 for _ in 0..WATCH_STEPS {
                     match requests.recv_timeout(WATCH_EVERY / WATCH_STEPS) {
                         Ok(request) => answer(&handle, request),
@@ -229,6 +239,9 @@ pub(super) fn start(app: &AppHandle) {
                     if std::mem::replace(&mut front, now) != now {
                         break;
                     }
+                }
+                if !desktop().enabled {
+                    continue;
                 }
                 let measured = monitors();
                 let changed = {
@@ -300,6 +313,13 @@ pub(super) fn shutdown() {
     }
 }
 
+fn remember_front() {
+    let front = unsafe { GetForegroundWindow() };
+    if !is_own_overlay(front) {
+        LAST_APP.store(front.0 as isize, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 fn apply(app: &AppHandle) {
     let saved = settings::load(app);
     // AI usage arrives with its own sub-issue; until then it stays off here.
@@ -312,10 +332,17 @@ fn apply(app: &AppHandle) {
         {
             return;
         }
+        if saved.enabled && !desktop.enabled {
+            remember_front();
+        }
         desktop.enabled = saved.enabled;
         desktop.settings = Some(saved);
         desktop.ai_configured = ai_configured;
-        desktop.measured = monitors();
+        desktop.measured = if desktop.enabled {
+            monitors()
+        } else {
+            Vec::new()
+        };
     }
     reconcile(app);
 }
@@ -387,10 +414,10 @@ fn reconcile(app: &AppHandle) {
                 closed: frame,
                 visible,
             };
+            let geometry_changed =
+                bar.closed_frame != Some(frame) || bar.visible_frame != Some(visible);
             let open = open.filter(|_| place.keeps_panel(bar.place(), shown));
-            if open.is_none() {
-                close_open_panel(app, &label, &mut bar, false);
-            }
+            let detail_closed = open.is_none() && close_open_panel(app, &label, &mut bar, false);
             bar.monitor = place.monitor;
             bar.scale = place.scale;
             bar.layout = layout;
@@ -404,16 +431,15 @@ fn reconcile(app: &AppHandle) {
             } else {
                 backend.hide(&mut bar);
             }
-            registry::emit_snapshot(app, &label);
             if previous_state.is_none() {
                 system_readings.push(label.clone());
             }
             panel_state.notify_after_reconcile(
                 previous_state.as_ref(),
                 false,
-                false,
-                false,
-                || {},
+                geometry_changed,
+                detail_closed,
+                || registry::emit_snapshot(app, &label),
                 || system_readings.push(label.clone()),
             );
             panel_state.catch_up_device(previous_state.as_ref(), false, || {
@@ -1327,6 +1353,9 @@ fn open_detail(app: &AppHandle, label: &str, id: PanelId, hover: bool) -> Result
         registry::sync_system_detail(app);
     }
     super::registry::follow_opt_in(app);
+    if id.is_device() {
+        device::send_current(app, label);
+    }
     if id.is_system() {
         system::catch_up_panel(app, label);
     }
@@ -1603,6 +1632,13 @@ fn close_on_click_away(app: &AppHandle) {
         let mut desktop = desktop();
         let front = unsafe { GetForegroundWindow() }.0 as isize;
         keep_app_in_front(&mut desktop, front);
+        if !desktop
+            .bars
+            .values()
+            .any(|bar| bar.unfocused || (bar.clicked && bar.handle != front))
+        {
+            return;
+        }
         let measured = desktop.measured.clone();
         desktop
             .bars

@@ -420,6 +420,9 @@ pub(super) fn inspect(app: &AppHandle) -> Displays {
             unavailable: Some(wayland_reason()),
         };
     }
+    #[cfg(target_os = "linux")]
+    let result = linux::inspect_displays(app);
+    #[cfg(not(target_os = "linux"))]
     let result = Desktop::open(app).and_then(|desktop| {
         let displays = desktop.displays()?;
         Ok((displays, desktop.check_access().err()))
