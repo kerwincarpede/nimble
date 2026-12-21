@@ -1731,8 +1731,15 @@ impl Manager {
             }
             if let Some(arrival) = arrival.as_ref().filter(|arrival| arrival.known) {
                 let set = &arrival.set;
-                state.desks.restore_ids(&screens, &set.shown, &set.focused);
-                state.reselect_current = true;
+                let starting = arrival.left.is_none();
+                // A killed Nimble saved no layout, so the windows it gives back join the
+                // Workspace that shows. Showing the last one would move them all there.
+                if !starting || !state.isolation.used() {
+                    state.desks.restore_ids(&screens, &set.shown, &set.focused);
+                }
+                // At startup the saved layout puts every window back. Switching as well
+                // would focus another window and scroll a strip away from its middle.
+                state.reselect_current |= !starting;
                 changed = true;
             }
             let after_desk = state.desks.focus().0.to_owned();
@@ -12647,6 +12654,92 @@ mod tests {
     fn choosing_the_notice_brings_a_window_from_a_hidden_workspace_on_another_display() {
         let (desktop, manager) = bring_back_a_window_sent_to("7");
         assert_brought_here(&desktop, &manager);
+    }
+
+    /// Nimble starts with the displays it remembers, which last showed `shown`
+    /// on the main display, and a layout and recovery journal in `folder`.
+    fn restart_with_known_displays(
+        desktop: &Arc<Mutex<IsolatedDesktopState>>,
+        folder: &std::path::Path,
+        shown: &str,
+    ) -> Manager {
+        use crate::runtime::display_sets::{Arrival, DisplaySet};
+        let obs = Arc::new(Mutex::new(Observation {
+            displays: isolated_displays(),
+            ..observation()
+        }));
+        let arrival = Mutex::new(Some(Arrival {
+            set: DisplaySet {
+                id: "ext+int".into(),
+                shown: BTreeMap::from([("ext".into(), shown.into())]),
+                focused: shown.into(),
+                ..DisplaySet::default()
+            },
+            known: true,
+            left: None,
+        }));
+        let manager = isolated_manager(desktop.clone(), obs, folder.join("desk-recovery.json"))
+            .with_display_sets(move || arrival.lock().unwrap().take(), |_, _, _| {});
+        manager.tiler.lock().unwrap().restart =
+            crate::tiling::restart::Restart::open(folder.join("tiling-layout.json"));
+        manager.refresh();
+        manager
+    }
+
+    #[test]
+    fn a_restart_with_known_displays_keeps_the_window_in_the_middle_of_the_strip() {
+        let dir = tempfile::tempdir().unwrap();
+        let ChatJourney { desktop, .. } = chat_journey();
+        desktop.lock().unwrap().windows = (1..=4)
+            .map(|id| observed_win(id, "test.app", "App", 20, 50, 300, 300))
+            .collect();
+        desktop.lock().unwrap().focused = Some(2);
+        let strip = || {
+            crate::tiling::TilingConfig::from_namespace(Some(&json!({"layout": "scrolling"})))
+                .unwrap()
+        };
+        let mut config = strip();
+        let old = restart_with_known_displays(&desktop, dir.path(), "1");
+        for _ in 0..3 {
+            old.tile(&mut config, || Ok(strip()));
+        }
+        let frames = || (1..=4).map(|id| frame_in(&desktop, id)).collect::<Vec<_>>();
+        let before = frames();
+        old.exit().unwrap();
+        // Nothing is in front while Nimble starts.
+        desktop.lock().unwrap().focused = None;
+
+        let new = restart_with_known_displays(&desktop, dir.path(), "1");
+        for _ in 0..3 {
+            new.tile(&mut config, || Ok(strip()));
+        }
+        assert_eq!(frames(), before);
+    }
+
+    #[test]
+    fn windows_a_killed_nimble_gave_back_hide_when_another_workspace_shows() {
+        let dir = tempfile::tempdir().unwrap();
+        let ChatJourney { desktop, .. } = chat_journey();
+        desktop.lock().unwrap().windows = (1..=2)
+            .map(|id| observed_win(id, "test.app", "App", 20, 50, 300, 300))
+            .collect();
+        let mut config = rider_config(false);
+        let old = restart_with_known_displays(&desktop, dir.path(), "1");
+        old.tile(&mut config, || Ok(rider_config(false)));
+        old.desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        drop(old);
+
+        let new = restart_with_known_displays(&desktop, dir.path(), "2");
+        for _ in 0..3 {
+            new.tile(&mut config, || Ok(rider_config(false)));
+        }
+        new.desk_command(DeskVerb::Switch, Some("2"), false)
+            .unwrap();
+        let state = new.state.lock().unwrap();
+        for id in [1, 2] {
+            assert!(state.isolation.parked_frame(id).is_some(), "window {id}");
+        }
     }
 
     #[test]
