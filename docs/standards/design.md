@@ -87,7 +87,7 @@ The other presets:
 Whatever the preset:
 
 - **Bench progress.** The card grows out of the notch extension as one black shape and shrinks back into it, with no overshoot, so its edges and top corners stay joined to the screen. Its text fades in after the shape starts growing and fades out first.
-- **Layout changes.** The notice grows out of the notch extension as one black shape, with no overshoot. When it is wider than the extension, both grow together from the screen edge. In **Drop** and **In the bar**, three tiny windows move from the old layout to the new one. Another change while it is open updates it in place and restarts its wait.
+- **Layout changes.** The notice grows out of the notch extension as one black shape, with no overshoot. When it is wider than the extension, both grow together from the screen edge. On a bar, it hangs only where the bar is wide enough to hold it; anywhere else it floats 6 points clear as a card. On a bottom bar it opens upwards. **All layouts** is always one row. In **Drop** and **In the bar**, three tiny windows move from the old layout to the new one. Another change while it is open updates it in place and restarts its wait.
 - Only transform, opacity and clip-path animate, and nothing moves at rest. Under Reduce motion every bar animation and transition is instant, for every preset.
 
 ### How the mark moves
