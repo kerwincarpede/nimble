@@ -12,8 +12,9 @@
   position: absolute;
   top: var(--notice-top, 0px);
   left: var(--notice-x, calc(50% + var(--bar-camera-offset, 0px)));
-  width: 0;
+  width: var(--notice-canvas, 0px);
   height: var(--notice-h, 0px);
+  margin-left: calc(var(--notice-canvas, 0px) / -2);
   color: var(--notice-ink);
   pointer-events: none;
 }
@@ -30,8 +31,8 @@
 .bar-notice-skin {
   position: absolute;
   inset-block: calc(-1 * var(--notice-rise, 0px)) 0;
-  left: calc(var(--notice-canvas) / -2);
-  width: var(--notice-canvas);
+  left: 0;
+  width: 100%;
   background: var(--notice-bg);
   clip-path: var(--notice-closed);
   transition: clip-path var(--notice-close) var(--notice-ease);
@@ -57,7 +58,7 @@
 .bar-notice-body {
   position: absolute;
   top: var(--notice-body-top, 0px);
-  left: 0;
+  left: 50%;
   width: max-content;
   opacity: 0;
   transform: translate(-50%, -8px);
