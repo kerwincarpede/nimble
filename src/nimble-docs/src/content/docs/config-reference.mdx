@@ -360,10 +360,14 @@ swipes = true
 "Swipe4Up" = "off"
 ```
 
-- Content follows your fingers: swiping left goes to what is on the right. A long swipe takes one step for each stretch of about a fifth of the trackpad.
+- Content follows your fingers: swiping left goes to what is on the right. A quick flick takes one step, and a long swipe takes one for each stretch of about a fifth of the trackpad.
 - Name a swipe `Swipe3` or `Swipe4` with `Left`, `Right`, `Up` or `Down`, and bind it in `[tiling.gestures]` to any [command key](#command-keys) command or a shell command, as for the wheel. A swipe takes no held key.
+- **Next window** and **Previous window** step through the tiled windows, even when a floating window has the focus.
+- On macOS, a swipe that runs a command doesn't also scroll the app under the pointer. Scrolling with a thumb resting on the trackpad still works, unless a three-finger swipe is set for that direction.
 - A swipe stops when you add or lift a finger part way, or press the trackpad. Nimble ignores fewer than three fingers.
-- Nimble reads the trackpad only while swipes are on, and never takes a swipe from the system, so a system swipe or three-finger drag on the same fingers also fires. The **Swipes** card names each one; turn it off in the system's settings, or turn that swipe off here. On X11, swipes need X.Org 21.1 or later with libinput, and an app that handles swipes itself keeps the ones over it.
+- Nimble reads the trackpad only while swipes are on, and never takes a swipe from the system, so a system swipe or three-finger drag on the same fingers also fires. The **Swipes** card names each one; turn it off in the system's settings, or turn that swipe off here.
+- Mission Control and App Exposé come first on macOS. While they use three or four fingers, swipes up and down with that many fingers run nothing in Nimble, and the card shows **Mission Control** for them. To use those swipes in Nimble, turn both off in **System Settings > Trackpad > More Gestures**.
+- On X11, swipes need X.Org 21.1 or later with libinput, and an app that handles swipes itself keeps the ones over it.
 
 Until you bind them yourself, swipes run:
 

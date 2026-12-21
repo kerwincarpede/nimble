@@ -20,7 +20,10 @@ use super::{
     TilingConfig, WindowHandle,
     drag::Windows,
     gestures::Trigger,
-    pointer::{self, Bindings, Button, Coalesced, Events, Gesture, Live, ModifierDrag, Surface},
+    pointer::{
+        self, Bindings, Button, Coalesced, Events, Gesture, Live, ModifierDrag, ScrollPhase,
+        Surface,
+    },
     tree::Rect,
     watch::named_modifiers,
     zones::Modifiers,
@@ -36,6 +39,18 @@ const POINTS_PER_STEP: f64 = 60.0;
 /// `kCGScrollWheelEventMomentumPhase`: non-zero while a trackpad swipe
 /// coasts on after the fingers lift.
 const MOMENTUM_PHASE: u32 = 123;
+
+const SCROLL_PHASE: u32 = 99;
+
+const fn scroll_phase(phase: i64, momentum: i64) -> ScrollPhase {
+    match (phase, momentum) {
+        (_, 1..) => ScrollPhase::Momentum,
+        (1 | 128, _) => ScrollPhase::Began,
+        (4 | 8, _) => ScrollPhase::Ended,
+        (0, _) => ScrollPhase::Wheel,
+        _ => ScrollPhase::Moved,
+    }
+}
 
 enum Event {
     Press(Gesture, (i32, i32), Box<TilingConfig>),
@@ -171,7 +186,13 @@ fn tap(sender: &mpsc::Sender<Event>) {
                 }
                 match event_type {
                     CGEventType::ScrollWheel => {
-                        return if wheel(&bindings, event) {
+                        let phase = scroll_phase(
+                            event.get_integer_value_field(SCROLL_PHASE),
+                            event.get_integer_value_field(MOMENTUM_PHASE),
+                        );
+                        return if super::macos_touch::swallows_scroll(phase)
+                            || wheel(&bindings, event)
+                        {
                             CallbackResult::Drop
                         } else {
                             CallbackResult::Keep

@@ -377,7 +377,15 @@ fn follow(conn: &RustConnection, surface: &X) {
                     .is_some_and(|(_, held)| held & BUTTONS != 0);
                 swipes.frame(&runner, fingers, swiped, button);
             }
-            Event::XinputGestureSwipeEnd(_) => swipes.frame(&runner, 0, (0.0, 0.0), false),
+            Event::XinputGestureSwipeEnd(end) => {
+                if end
+                    .flags
+                    .contains(xinput::GestureSwipeEventFlags::GESTURE_SWIPE_CANCELLED)
+                {
+                    swipes.cancel();
+                }
+                swipes.frame(&runner, 0, (0.0, 0.0), false);
+            }
             Event::ButtonPress(press) if trigger_of(press.detail).is_some() => {
                 let Some(trigger) = trigger_of(press.detail) else {
                     continue;

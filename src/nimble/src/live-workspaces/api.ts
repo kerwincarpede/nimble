@@ -100,6 +100,7 @@ export interface ManagementStatus {
   swipesUnavailable?: string;
   /** The system's own gestures that fire with a bound swipe. */
   swipeClashes?: string[];
+  swipesKept?: string[];
   pendingExclusionReleases?: PendingExclusionRelease[];
   displays: (WorkspaceDisplay & { builtIn?: boolean; availableArea?: WorkspaceDisplay["workArea"]; systemBottomInset?: number })[];
   workspaces?: WorkspaceState[];
