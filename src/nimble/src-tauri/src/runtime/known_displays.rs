@@ -30,7 +30,34 @@ impl KnownDisplay {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DisplaySettings {
     pub known: Vec<KnownDisplay>,
-    pub workspace_displays: Option<Value>,
+    pub workspace_displays: SavedDisplays,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SavedDisplays {
+    pub displays: Option<Value>,
+    only_when_connected: Vec<String>,
+}
+
+impl SavedDisplays {
+    pub fn of(settings: Option<&Value>) -> Self {
+        Self {
+            displays: workspace_displays(settings),
+            only_when_connected: settings
+                .and_then(|settings| settings.get(crate::manager::ONLY_WHEN_CONNECTED))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|workspace| workspace.as_str().map(str::to_owned))
+                .collect(),
+        }
+    }
+
+    pub fn only_when_connected(&self, id: &str, name: &str) -> bool {
+        self.only_when_connected
+            .iter()
+            .any(|workspace| workspace == id || workspace == name)
+    }
 }
 
 impl DisplaySettings {
@@ -38,7 +65,7 @@ impl DisplaySettings {
         let settings = store.reread_namespace(SETTINGS).ok().flatten();
         Self {
             known: monitors(&Remembered::of(settings.as_ref())),
-            workspace_displays: workspace_displays(settings.as_ref()),
+            workspace_displays: SavedDisplays::of(settings.as_ref()),
         }
     }
 }
@@ -98,7 +125,7 @@ fn shared_labels(connected: &[(String, String)]) -> BTreeSet<String> {
         .collect()
 }
 
-pub fn workspace_displays(settings: Option<&Value>) -> Option<Value> {
+fn workspace_displays(settings: Option<&Value>) -> Option<Value> {
     let mut saved = settings?.get(crate::manager::DESK_DISPLAYS)?.clone();
     let remembered = Remembered::of(settings);
     for preference in preferences(&mut saved) {
@@ -524,11 +551,11 @@ mod tests {
         assert_eq!(settings.known, Noted::list(&store));
         assert_eq!(settings.known.len(), 2);
         assert_eq!(
-            settings.workspace_displays,
+            settings.workspace_displays.displays,
             super::super::settings::resolve(&store, crate::manager::DESK_DISPLAYS)
         );
         assert_eq!(
-            settings.workspace_displays,
+            settings.workspace_displays.displays,
             Some(json!({"Code": "HISENSE"}))
         );
 
@@ -542,7 +569,10 @@ mod tests {
 
         assert_eq!(edited.known, Noted::list(&store));
         assert!(edited.known.iter().any(|display| display.name == "Lounge"));
-        assert_eq!(edited.workspace_displays, Some(json!({"Code": "Lounge"})));
+        assert_eq!(
+            edited.workspace_displays.displays,
+            Some(json!({"Code": "Lounge"}))
+        );
     }
 
     #[test]
@@ -646,7 +676,7 @@ mod tests {
 
         assert_eq!(ids(&settings.known), [("1", vec![]), ("H1", vec!["H2"])]);
         assert_eq!(
-            settings.workspace_displays,
+            settings.workspace_displays.displays,
             Some(json!({"Code": ["HISENSE", "built-in"], "Mail": "HISENSE"}))
         );
         let mut live = displays(&[("H2", "HISENSE")]);
@@ -684,7 +714,7 @@ mod tests {
         let settings = DisplaySettings::read(&store);
         assert_eq!(ids(&settings.known), [("L", vec![]), ("R", vec![])]);
         assert_eq!(
-            settings.workspace_displays,
+            settings.workspace_displays.displays,
             Some(json!({"Code": "L", "Mail": "R"}))
         );
 

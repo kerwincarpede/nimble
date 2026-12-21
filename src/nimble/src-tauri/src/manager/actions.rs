@@ -743,6 +743,8 @@ mod tests {
         Named {
             id: String::new(),
             name: name.into(),
+            label: None,
+            only_when_connected: false,
             displays: Default::default(),
             color: None,
             layout: None,

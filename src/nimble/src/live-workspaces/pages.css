@@ -252,3 +252,7 @@
 .ws-preferred .display-preferences li > span { min-width: 0; }
 .ws-preferred .display-preferences li > small { flex: none; }
 .ws-preferred .display-preference-actions { margin-inline-start: auto; }
+
+.nv-ws.away > * { opacity: .55; }
+.ws-field.ws-label input { width: 64px; text-align: center; font-weight: 600; text-transform: uppercase; }
+.ws-label [role="alert"] { color: var(--bad); }

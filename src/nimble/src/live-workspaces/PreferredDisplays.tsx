@@ -1,16 +1,20 @@
 import { useId } from "react";
 import Dropdown from "../app/Dropdown";
+import { Switch } from "../app/controls";
 import PreferenceList from "../app/PreferenceList";
 import type { KnownDisplay } from "./api";
+import { RowSplit } from "./PageParts";
 import { added, swapped } from "./preferences";
 import { displayName, displayPreference, MAIN_DISPLAY, matchDisplay, type Displays } from "./presentation";
 
-export default function PreferredDisplays({ value, displays, known, disabled, onChange }: {
+export default function PreferredDisplays({ value, displays, known, disabled, onlyWhenConnected, onChange, onOnlyWhenConnected }: {
   value: string[];
   displays: Displays;
   known: KnownDisplay[];
   disabled?: boolean;
+  onlyWhenConnected: boolean;
   onChange: (displays: string[]) => void;
+  onOnlyWhenConnected: (on: boolean) => void;
 }) {
   const id = useId();
   const gone = known.filter((display) => !displays.some((live) => live.id === display.id))
@@ -33,6 +37,7 @@ export default function PreferredDisplays({ value, displays, known, disabled, on
       detail: display.primary ? "Main now" : gone.some((entry) => entry.id === display.id) ? "Not connected" : undefined,
     })),
   ];
+  const hides = onlyWhenConnected && value.length > 0 && !hasMain;
   return (
     <PreferenceList id={id} className="ws-field ws-preferred" entries={entries} disabled={disabled}
       empty={<small className="ws-muted">Main display, whichever that is.</small>}
@@ -40,7 +45,12 @@ export default function PreferredDisplays({ value, displays, known, disabled, on
       onRemove={(index) => onChange(value.filter((_, at) => at !== index))}>
       {choices.length > 0 && <Dropdown label="Add preferred display" value="" disabled={disabled} placeholder="Add preferred display…"
         options={choices} onChange={(display) => onChange(added(value, display))} />}
-      {value.some((display) => display !== MAIN_DISPLAY) && <small className="ws-muted">Uses the first one that’s connected{hasMain ? "." : ", or the main display if none is."}</small>}
+      {value.some((display) => display !== MAIN_DISPLAY) && <small className="ws-muted">Uses the first one that’s connected{hasMain || hides ? "." : ", or the main display if none is."}</small>}
+      <RowSplit title="Only show when one of these is connected" hint={!onlyWhenConnected ? "Saved on this computer."
+        : hides ? "While none is, it stays on the main display until it’s empty and you’ve left it, then hides."
+          : `Does nothing while the list ${hasMain ? "includes Main display" : "is empty"}.`}>
+        <Switch label="Only show when one of these is connected" checked={onlyWhenConnected} disabled={disabled} onChange={onOnlyWhenConnected} />
+      </RowSplit>
     </PreferenceList>
   );
 }

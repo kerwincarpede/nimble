@@ -62,9 +62,19 @@ export function displayState(row: NamedWorkspace, status: ManagementStatus) {
   const preferred = firstConnected(row.displays, status.displays);
   const resolved = status.displays.find((display) => display.id === state?.displayId)
     ?? preferred ?? status.displays.find((display) => display.primary) ?? status.displays[0];
-  const fallback = state?.fallback ?? (row.displays.length > 0 && !preferred && !!resolved);
+  const hidden = !!state?.hidden;
+  const fallback = !hidden && (state?.fallback ?? (row.displays.length > 0 && !preferred && !!resolved));
   const label = resolved?.name ?? displayName(row.displays[0] ?? MAIN_DISPLAY);
-  return { state, fallback, label, display: resolved };
+  return { state, fallback, hidden, label, display: resolved };
+}
+
+export function preferredName(row: NamedWorkspace, status: ManagementStatus): string {
+  const wanted = row.displays[0] ?? MAIN_DISPLAY;
+  return status.knownDisplays?.find((display) => display.id === wanted)?.name ?? displayName(wanted);
+}
+
+export function hidesWhenAway(row: NamedWorkspace): boolean {
+  return !!row.onlyWhenConnected && row.displays.length > 0 && !row.displays.includes(MAIN_DISPLAY);
 }
 
 export function reorderHint(platform: Platform) {

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::preferred::PreferredDisplays;
+use crate::runtime::known_displays::SavedDisplays;
 use crate::tiling::tree::Mode;
 use crate::tiling::zones::ZoneSettings;
 
@@ -116,8 +117,13 @@ pub(crate) struct Named {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) id: String,
     pub(crate) name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(equal = 1))]
+    pub(crate) label: Option<String>,
     #[serde(default, rename = "display")]
     pub(crate) displays: PreferredDisplays,
+    #[serde(skip)]
+    pub(crate) only_when_connected: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) color: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -290,6 +296,58 @@ pub(crate) fn live_name(reference: &str) -> String {
     })
 }
 
+pub(crate) fn valid_label(label: &str) -> Option<String> {
+    let mut letters = label.trim().chars();
+    let letter = letters.next().filter(|_| letters.next().is_none())?;
+    let upper: String = letter.to_uppercase().collect();
+    ((letter.is_alphabetic() || letter.is_ascii_digit()) && upper.chars().count() == 1)
+        .then_some(upper)
+}
+
+fn chosen_label(desk: &Named) -> Option<String> {
+    let numbered = || {
+        (!desk.name.is_empty() && desk.name.chars().all(|c| c.is_ascii_digit()))
+            .then(|| desk.name.clone())
+    };
+    desk.label.clone().or_else(numbered)
+}
+
+fn clashing_labels(named: &[Named]) -> Option<(&Named, &Named, String)> {
+    let mut used: BTreeMap<String, &Named> = BTreeMap::new();
+    for desk in named {
+        let Some(label) = chosen_label(desk) else {
+            continue;
+        };
+        if let Some(first) = used.insert(label.clone(), desk) {
+            return Some((first, desk, label));
+        }
+    }
+    None
+}
+
+pub(crate) fn labels(named: &[Named]) -> Vec<String> {
+    let mut labels: Vec<Option<String>> = named.iter().map(chosen_label).collect();
+    let mut taken: BTreeSet<String> = labels.iter().flatten().cloned().collect();
+    for (index, label) in labels.iter_mut().enumerate() {
+        let number = (index + 1).to_string();
+        if label.is_none() && taken.insert(number.clone()) {
+            *label = Some(number);
+        }
+    }
+    labels
+        .into_iter()
+        .enumerate()
+        .map(|(index, label)| {
+            label.unwrap_or_else(|| {
+                (index + 2..)
+                    .map(|number| number.to_string())
+                    .find(|number| taken.insert(number.clone()))
+                    .expect("an unused number exists")
+            })
+        })
+        .collect()
+}
+
 pub(crate) const PLATE_COLORS: usize = 6;
 
 pub(crate) fn desk_color(named: &[Named], position: usize) -> Option<String> {
@@ -318,6 +376,8 @@ impl Config {
                 .map(|i| Named {
                     id: i.to_string(),
                     name: i.to_string(),
+                    label: None,
+                    only_when_connected: false,
                     displays: if i < 6 { "HISENSE" } else { "built-in" }.into(),
                     color: None,
                     layout: None,
@@ -344,6 +404,14 @@ impl Config {
             desk.displays = PreferredDisplays::saved_for(displays, desk);
         }
         self
+    }
+
+    pub fn with_saved(self, saved: &SavedDisplays) -> Self {
+        let mut config = self.with_displays(saved.displays.as_ref());
+        for desk in &mut config.named {
+            desk.only_when_connected = saved.only_when_connected(&desk.id, &desk.name);
+        }
+        config
     }
 
     pub fn parse(value: Option<&Value>) -> Result<Self, String> {
@@ -398,6 +466,23 @@ impl Config {
             return Err(format!(
                 "The Workspace \"{}\" needs its colour as #rrggbb.",
                 desk.name
+            ));
+        }
+        for desk in &mut config.named {
+            let Some(label) = &desk.label else {
+                continue;
+            };
+            desk.label = Some(valid_label(label).ok_or_else(|| {
+                format!(
+                    "The Workspace \"{}\" needs one letter or digit as its label.",
+                    desk.name
+                )
+            })?);
+        }
+        if let Some((first, second, label)) = clashing_labels(&config.named) {
+            return Err(format!(
+                "The Workspaces \"{}\" and \"{}\" can't both use the label {label}.",
+                first.name, second.name
             ));
         }
         for desk in &config.named {
@@ -478,6 +563,53 @@ mod tests {
         assert_eq!(desk_color(&config.named, 1).as_deref(), Some("var(--c2)"));
         assert_eq!(desk_color(&config.named, 6).as_deref(), Some("var(--c1)"));
         assert_eq!(desk_color(&config.named, 7), None);
+    }
+
+    fn labels_of(named: Value) -> Vec<String> {
+        labels(
+            &Config::parse(Some(&json!({ "named": named })))
+                .unwrap()
+                .named,
+        )
+    }
+
+    #[test]
+    fn a_workspace_shows_its_label_or_its_position_and_skips_numbers_others_use() {
+        assert_eq!(
+            labels_of(json!([{"name": "Top", "label": "t"}, {"name": "Code"}, {"name": "Mail"}])),
+            ["T", "2", "3"]
+        );
+        assert_eq!(
+            labels_of(json!([{"name": "Code", "label": "2"}, {"name": "Mail"}, {"name": "Web"}])),
+            ["2", "4", "3"]
+        );
+        assert_eq!(
+            labels_of(json!([{"name": "Code"}, {"name": "1"}])),
+            ["2", "1"]
+        );
+        assert_eq!(
+            labels_of(json!([{"name": "Code"}, {"name": "1", "label": "x"}])),
+            ["1", "X"]
+        );
+    }
+
+    #[test]
+    fn a_label_is_one_letter_or_digit_no_other_workspace_uses() {
+        let problem = |named: Value| Config::parse(Some(&json!({ "named": named }))).unwrap_err();
+        for label in ["", "TT", "#", "ß"] {
+            assert_eq!(
+                problem(json!([{"name": "Top", "label": label}])),
+                "The Workspace \"Top\" needs one letter or digit as its label."
+            );
+        }
+        assert_eq!(
+            problem(json!([{"name": "Top", "label": "T"}, {"name": "Talk", "label": "t"}])),
+            "The Workspaces \"Top\" and \"Talk\" can't both use the label T."
+        );
+        assert_eq!(
+            problem(json!([{"name": "Code", "label": "3"}, {"name": "3"}])),
+            "The Workspaces \"Code\" and \"3\" can't both use the label 3."
+        );
     }
 
     #[test]

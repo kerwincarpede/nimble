@@ -11,6 +11,7 @@ import { hyperKeyCap } from "../leader/hyperOptions";
 import LeaderCaps from "../leader/LeaderCaps";
 import { useLeaders } from "../leader/useLeaders";
 import type { WorkspaceSnapshot } from "../live-workspaces/api";
+import { workspaceLabels } from "../live-workspaces/labels";
 import { ModifierSelect, StyleCards, StyleNotes } from "../live-workspaces/ChangeStyle";
 import DemoDesktop from "../live-workspaces/DemoDesktop";
 import { Caps } from "../live-workspaces/KeyCaps";
@@ -137,7 +138,7 @@ function Setup({ start: from, onDone, onSettled, snapshot, reload, layout, exten
   const names = applied ? snapshot?.workspaces.map(({ name }) => name) ?? [] : draft.names.map((name, index) => name.trim() || String(index + 1));
   const hyperKey = status?.hyper?.key ? hyperKeyCap(status.hyper.key) : undefined;
   const context: StyleContext = {
-    platform, layout, portal, hyperKey, workspaces: tiling ? names : [],
+    platform, layout, portal, hyperKey, workspaces: tiling ? names : [], labels: tiling ? workspaceLabels(applied ? snapshot?.workspaces ?? [] : names.map((name) => ({ name }))) : [],
     leaderKeys: draft.trigger?.mode === "shortcut" ? [{ name: "Main", key: draft.trigger.key }] : [],
   };
   const savedContext = { ...context, leaderKeys: snapshot?.leaderKeys ?? [] };
@@ -407,7 +408,7 @@ function Welcome({ draft, context, limited, heading, permissions, busy, problem,
         <div className="ob-pair"><button type="button" className="btn ghost" disabled={busy} onClick={onSkip}>Skip setup</button><small>Leaves everything off.</small></div>
       </div>
       <div className="ob-preview"><div className="ob-stage">
-        <DemoDesktop {...state} workspaces={context.workspaces} />
+        <DemoDesktop {...state} workspaces={context.workspaces} labels={context.labels} />
         {limited ? <p>Open an app with your leader, then one letter.</p> : <>
           <DirectionKeys large choice={choice} plan={plan} context={context} pressed={state.pressed} onPress={press} />
           <p role="status">{state.said || "Click a letter, or press it, to move between windows."}</p>

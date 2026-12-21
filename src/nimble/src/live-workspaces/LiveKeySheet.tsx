@@ -1,3 +1,4 @@
+import { workspaceLabels } from "./labels";
 import { useLeaders } from "../leader/useLeaders";
 import { useHost, waylandKeys } from "../app/platform";
 import { GESTURE_OFF, gestureBindings, gestureLabel, isSwipe, swipesKept } from "./gestures";
@@ -15,7 +16,7 @@ export default function LiveKeySheet({ onClose }: { onClose: () => void }) {
   const layout = useReadKeyLayout();
   if (!layout || (!snapshot && !error)) return null;
   const tiling = snapshot?.tiling ?? null;
-  const context: StyleContext = { platform, layout, portal: waylandKeys(host), workspaces: snapshot?.workspaces.map(({ name }) => name) ?? [], leaderKeys: snapshot?.leaderKeys ?? [] };
+  const context: StyleContext = { platform, layout, portal: waylandKeys(host), workspaces: snapshot?.workspaces.map(({ name }) => name) ?? [], labels: workspaceLabels(snapshot?.workspaces ?? []), leaderKeys: snapshot?.leaderKeys ?? [] };
   const current = currentStyle(tiling, context);
   const builtIn = (active: boolean, chord: string, command: string): BoundKey[] => (active
     ? [{ group: "Other", chord, command, label: describe(command).replace(/^./, (first) => first.toUpperCase()) }] : []);

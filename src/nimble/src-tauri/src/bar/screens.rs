@@ -2792,6 +2792,7 @@ style = "all"
         let areas = || vec![area("main", false, true), area("side", true, false)];
         let row = |display: &str| super::super::Workspace {
             name: "Code".into(),
+            label: "Code".into(),
             display_id: Some(display.into()),
             showing: true,
             focused: true,

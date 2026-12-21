@@ -30,6 +30,7 @@ Under `[settings]`:
 | `updateChannel` | `"stable"` or `"edge"` | `"stable"` |
 | `keyboard` | The keyboard drawn in the Leader Cuts keyboard map: `"laptop"`, `"sixty"`, `"sixty-five"`, `"seventy-five"`, `"tenkeyless"`, `"ninety-six"` or `"full"`, and on a Mac also `"macbook"`, `"magic"` or `"magic-numpad"` | `"magic-numpad"` on a Mac, `"full"` elsewhere |
 | `workspaceDisplays` | The displays each Workspace prefers, by Workspace ID or name: `{ writing = "Studio Display" }`, or a list such as `{ writing = ["Samsung", "Studio Display"] }` to use the first one that's connected. A display is its ID, its name, `"built-in"` or `"main"`, which follows whichever display is the main one. | None |
+| `workspacesOnlyWhenConnected` | The Workspaces, by ID or name, that [hide until one of their preferred displays is connected](/nimble/workspaces/#hide-a-workspace-with-its-display), such as `["writing"]`. | None |
 | `knownDisplays` | Display names by ID, which Nimble keeps so it can name a display while it's unplugged. See [Known displays](/nimble/config-files/#known-displays). | Written by Nimble |
 | `identicalDisplays` | The names that more than one of your displays share, so Nimble keeps them apart. See [Known displays](/nimble/config-files/#known-displays). | Written by Nimble |
 
@@ -560,6 +561,7 @@ overlay = "com.example.dictation"
 [[tiling.workspaces.named]]
 id = "writing"
 name = "Writing"
+label = "W"
 color = "#1f9d72"
 layout = "zones"
 zoneLayout = "halves"
@@ -580,6 +582,7 @@ writing = "Studio Display"
 | --- | --- |
 | `id` | Lowercase letters, digits and hyphens, unique. See [Workspace IDs](/nimble/workspaces/#workspace-ids). |
 | `name` | The name shown on the bar and in Nimble |
+| `label` | One letter or digit shown instead of the Workspace's number, ignoring case. Two Workspaces can't use the same one, and a Workspace named with a number uses that number. |
 | `color` | A colour such as `"#1f9d72"` |
 | `layout`, `zoneLayout` | The Workspace's layout and zone layout, as in `[tiling]`. Leave them out to follow the display. |
 | `displayLayouts` | A `layout` and `zoneLayout` for this Workspace on one display, by display ID |

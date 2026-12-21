@@ -293,6 +293,7 @@ fn shows_workspaces(widgets: &[settings::WidgetSetting]) -> bool {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Workspace {
     pub name: String,
+    pub label: String,
     pub display_id: Option<String>,
     #[serde(skip)]
     pub focused: bool,
@@ -315,7 +316,6 @@ impl Workspace {
 pub(crate) struct DisplayWorkspace {
     #[serde(flatten)]
     pub workspace: Workspace,
-    pub position: usize,
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -325,11 +325,9 @@ pub(crate) fn rows_for_display(
     primary: bool,
 ) -> Vec<DisplayWorkspace> {
     rows.iter()
-        .enumerate()
-        .filter(|(_, row)| row.belongs_to(id, primary))
-        .map(|(index, row)| DisplayWorkspace {
+        .filter(|row| row.belongs_to(id, primary))
+        .map(|row| DisplayWorkspace {
             workspace: row.clone(),
-            position: index + 1,
         })
         .collect()
 }
@@ -339,20 +337,20 @@ fn drawn_rows<'a>(
     rows: &'a [Workspace],
     id: &'a str,
     primary: bool,
-) -> impl Iterator<Item = (usize, &'a str, Option<&'a str>, bool, usize)> {
+) -> impl Iterator<Item = (&'a str, &'a str, Option<&'a str>, bool, usize)> {
     rows.iter()
-        .enumerate()
-        .filter(move |(_, row)| row.belongs_to(id, primary))
-        .map(|(index, row)| {
+        .filter(move |row| row.belongs_to(id, primary))
+        .map(|row| {
             let Workspace {
                 name,
+                label,
                 display_id,
                 focused: _,
                 showing,
                 windows,
             } = row;
             (
-                index,
+                label.as_str(),
                 name.as_str(),
                 display_id.as_deref(),
                 *showing,
@@ -726,6 +724,7 @@ mod tests {
     fn row(name: &str, display: Option<&str>) -> Workspace {
         Workspace {
             name: name.into(),
+            label: name[..1].into(),
             display_id: display.map(Into::into),
             focused: false,
             showing: false,
@@ -753,30 +752,36 @@ mod tests {
     }
 
     #[test]
-    fn named_workspaces_keep_their_configured_position_on_each_display() {
+    fn named_workspaces_keep_their_label_and_order_on_each_display() {
         let rows = vec![
             row("Mail", Some("built-in")),
             row("Code", Some("built-in")),
             row("Web", Some("external")),
             row("Chat", Some("external")),
         ];
-        let positions = |id: &str, primary: bool| {
+        let labels = |id: &str, primary: bool| {
             rows_for_display(&rows, id, primary)
                 .into_iter()
-                .map(|row| (row.workspace.name, row.position))
+                .map(|row| (row.workspace.name, row.workspace.label))
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            positions("external", false),
-            [("Web".to_string(), 3), ("Chat".to_string(), 4)]
+            labels("external", false),
+            [
+                ("Web".to_string(), "W".to_string()),
+                ("Chat".to_string(), "C".to_string())
+            ]
         );
         assert_eq!(
-            positions("built-in", true),
-            [("Mail".to_string(), 1), ("Code".to_string(), 2)]
+            labels("built-in", true),
+            [
+                ("Mail".to_string(), "M".to_string()),
+                ("Code".to_string(), "C".to_string())
+            ]
         );
         let json = serde_json::to_value(&rows_for_display(&rows, "external", false)[0]).unwrap();
         assert_eq!(json["name"], "Web");
-        assert_eq!(json["position"], 3);
+        assert_eq!(json["label"], "W");
     }
 
     #[test]
@@ -788,10 +793,10 @@ mod tests {
             json,
             serde_json::json!([{
                 "name": "Mail",
+                "label": "M",
                 "displayId": "built-in",
                 "showing": false,
                 "windows": 0,
-                "position": 1,
             }])
         );
     }
@@ -826,8 +831,9 @@ mod tests {
         assert!(!same(&moved, "built-in"));
         assert!(!same(&moved, "external"));
 
-        let mut shifted = before.clone();
-        shifted.insert(0, row("Chat", Some("built-in")));
-        assert!(!same(&shifted, "external"));
+        let mut relabelled = before.clone();
+        relabelled[1].label = "T".into();
+        assert!(!same(&relabelled, "external"));
+        assert!(same(&relabelled, "built-in"));
     }
 }

@@ -11,7 +11,7 @@ const known = [{ id: "L", name: "Laptop" }, { id: "R", name: "Right" }, { id: "S
 
 function Journey({ start }: { start: string[] }) {
   const [value, setValue] = useState(start);
-  return <PreferredDisplays value={value} displays={[laptop, right]} known={known} onChange={setValue} />;
+  return <PreferredDisplays value={value} displays={[laptop, right]} known={known} onlyWhenConnected={false} onOnlyWhenConnected={() => {}} onChange={setValue} />;
 }
 const items = () => within(screen.getByRole("group", { name: "Preferred displays" })).getAllByRole("listitem");
 

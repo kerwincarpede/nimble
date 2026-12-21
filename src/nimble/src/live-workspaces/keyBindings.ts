@@ -543,14 +543,23 @@ export function suggestions(
   leaderKeys: { name: string; key: string }[],
   platform: Platform,
   group: "workspace" | "window" = "workspace",
+  labels = placeLabels(workspaces),
 ): Planned[] {
+  const spare = freeDigits(settings, leaderKeys, platform).filter((digit) => !labels.includes(digit));
+  const keyFor = (workspace: string, index: number): string | null => {
+    const label = labels[index];
+    if (!differsFromPlace(label, index)) return index < 9 ? label : null;
+    if (isKey(label) && !keyBlocker(settings, leaderKeys, platform, workspace, label)) return label;
+    const set = (["switch", "send"] as const).some((kind) => chordsFor(settings, { kind, workspace }, platform).length);
+    return set ? null : spare.shift() ?? null;
+  };
   const wanted: [KeyCell, string][] = group === "window"
     ? WINDOW_SUGGESTIONS.filter(([command]) => offered(command, platform)).map(([command, chord]) => [{ kind: "window", command }, chord])
     : [
-      ...workspaces.slice(0, 9).flatMap((workspace, index): [KeyCell, string][] => [
-        [{ kind: "switch", workspace }, `Alt+${index + 1}`],
-        [{ kind: "send", workspace }, `Alt+Shift+${index + 1}`],
-      ]),
+      ...workspaces.flatMap((workspace, index): [KeyCell, string][] => {
+        const key = keyFor(workspace, index);
+        return key ? keyCells(workspace, key, PLAIN_MODIFIERS) : [];
+      }),
       [{ kind: "previous" }, "Alt+Comma"],
       [{ kind: "next" }, "Alt+Period"],
       [{ kind: "back" }, "Alt+Tab"],
@@ -572,38 +581,89 @@ export function applyPlan(settings: TilingSettings | null, plan: Planned[], stop
   }, settings ?? {});
 }
 
-export function renumber(settings: TilingSettings | null, workspaces: string[], platform: Platform = "macos"): { settings: TilingSettings; skipped: Planned[] } {
+export interface KeyModifiers {
+  go: string;
+  send: string;
+}
+
+const PLAIN_MODIFIERS: KeyModifiers = { go: "Alt", send: "Alt+Shift" };
+
+/** Digits 1 to 9, then 0, offered as Workspace keys. */
+export const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+
+const isKey = (label: string) => /^[A-Z0-9]$/.test(label);
+
+function differsFromPlace(label: string, index: number): boolean {
+  return label !== String(index + 1);
+}
+
+function placeLabels(workspaces: string[]): string[] {
+  return workspaces.map((_, index) => String(index + 1));
+}
+
+function digitKeys(settings: TilingSettings | null, workspace: string, digits: RegExp, platform: Platform) {
+  return (["switch", "send"] as const).flatMap((kind) => {
+    const cell: KeyCell = { kind, workspace };
+    return chordsFor(settings, cell, platform).flatMap((chord) => {
+      const parts = chord.split("+");
+      const main = parts.pop() ?? "";
+      const digit = digits.exec(main)?.[1];
+      return digit ? [{ cell, chord, digit, to: (key: string) => [...parts, /^Digit/i.test(main) && /\d/.test(key) ? `Digit${key}` : key].join("+") }] : [];
+    });
+  });
+}
+
+function renumberMoves(settings: TilingSettings | null, workspaces: string[], platform: Platform, labels: string[], leaderKeys: { name: string; key: string }[]) {
+  const held = workspaces.map((workspace, index) =>
+    digitKeys(settings, workspace, differsFromPlace(labels[index], index) ? /^(?:Digit)?([0-9])$/i : /^(?:Digit)?([1-9])$/i, platform));
+  const movable = new Set(held.flat().map(({ chord }) => chordId(chord)));
+  const fixed = new Map(Object.entries(directKeys(settings, platform)).map(([chord, value]) => [chordId(chord), value]).filter(([id]) => !movable.has(id as string)) as [string, ShortcutValue][]);
+  const actions = workspaceActionChords(settings);
+  const leaders = new Set(leaderKeys.map(({ key }) => chordId(key)));
+  const open = (keys: (typeof held)[number], key: string) => keys.every(({ cell, to }) => {
+    const id = chordId(to(key));
+    const value = fixed.get(id);
+    return (value === undefined || holds(cell, value)) && !actions.has(id) && !leaders.has(id) && !reservedBy(to(key), platform)
+      && !(id === chordId(DEFAULT_TOGGLE_NIMBLE) && defaultToggleActive(settings, platform))
+      && !(id === chordId(DEFAULT_CYCLE_LAYOUT) && defaultCycleActive(settings, platform));
+  });
+  const wanted = new Set(labels);
+  const targets = held.map((keys, index) => {
+    const label = labels[index];
+    if (!keys.length || !differsFromPlace(label, index)) return index < 9 ? label : null;
+    if (isKey(label) && open(keys, label)) return label;
+    const free = [keys[0].digit, ...DIGITS].find((digit) => !wanted.has(digit) && open(keys, digit));
+    if (free) wanted.add(free);
+    return free ?? null;
+  });
+  return held.flatMap((keys, index) => {
+    const target = targets[index];
+    if (target === null) return [];
+    return keys.filter(({ cell, digit, to }) => {
+      const value = fixed.get(chordId(to(target)));
+      return digit !== target && !(value !== undefined && holds(cell, value));
+    }).map(({ cell, chord, to }) => ({ cell, from: chord, to: to(target) }));
+  });
+}
+
+export function renumber(settings: TilingSettings | null, workspaces: string[], platform: Platform = "macos", labels = placeLabels(workspaces), leaderKeys: { name: string; key: string }[] = []): { settings: TilingSettings; skipped: Planned[] } {
   const prefix = commandPrefix(settings, platform);
   const back = toggleState(settings, platform) === "back";
-  const moves: { from: string; to: string; value: string; cell: KeyCell }[] = [];
-  workspaces.slice(0, 9).forEach((workspace, index) => {
-    for (const kind of ["switch", "send"] as const) {
-      const cell: KeyCell = { kind, workspace };
-      for (const chord of chordsFor(settings, cell, platform)) {
-        const parts = chord.split("+");
-        const main = parts.pop() ?? "";
-        const digit = /^(?:Digit)?([1-9])$/i.exec(main);
-        if (!digit || Number(digit[1]) === index + 1) continue;
-        const to = [...parts, /^Digit/i.test(main) ? `Digit${index + 1}` : `${index + 1}`].join("+");
-        moves.push({ from: chord, to, value: commandFor(cell, prefix, true, back), cell });
-      }
-    }
-  });
   const original = Object.entries(directKeys(settings, platform));
   const layerChords = workspaceActionChords(settings);
   const skipped: Planned[] = [];
-  let proposed = moves;
+  let proposed = renumberMoves(settings, workspaces, platform, labels, leaderKeys);
   for (;;) {
     const moving = new Set(proposed.map(({ from }) => from));
     const direct = Object.fromEntries(original.filter(([chord]) => !moving.has(chord)));
-    const survivors = proposed.filter(({ cell, to, value }) => {
+    const survivors = proposed.filter(({ cell, to }) => {
       const id = chordId(to);
       const taken = Object.keys(direct).find((key) => chordId(key) === id);
       if (taken || layerChords.has(id)) {
         skipped.push({ cell, chord: to, skipped: taken ? `Already ${describe(direct[taken])}.` : "Used by an action in Workspace shortcuts." });
         return false;
       }
-      direct[to] = value;
+      direct[to] = commandFor(cell, prefix, true, back);
       return true;
     });
     if (survivors.length === proposed.length) return { settings: withDirect(settings, direct), skipped };
@@ -611,12 +671,8 @@ export function renumber(settings: TilingSettings | null, workspaces: string[], 
   }
 }
 
-export function digitsOutOfOrder(settings: TilingSettings | null, workspaces: string[]): boolean {
-  return workspaces.slice(0, 9).some((workspace, index) => (["switch", "send"] as const).some((kind) =>
-    chordsFor(settings, { kind, workspace }).some((chord) => {
-      const digit = /(?:^|\+)(?:Digit)?([1-9])$/i.exec(chord);
-      return !!digit && Number(digit[1]) !== index + 1;
-    })));
+export function digitsOutOfOrder(settings: TilingSettings | null, workspaces: string[], platform: Platform = "macos", labels = placeLabels(workspaces), leaderKeys: { name: string; key: string }[] = []): boolean {
+  return renumberMoves(settings, workspaces, platform, labels, leaderKeys).length > 0;
 }
 
 export function refusedChords(error: string | null | undefined): string[] {
@@ -624,18 +680,43 @@ export function refusedChords(error: string | null | undefined): string[] {
   return match ? match[1].split(", ").map(chordId) : [];
 }
 
-/** Digits 1 to 9 whose Alt and Alt+Shift keys are both free for a new Workspace. */
-export const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
-
-export function freeDigits(settings: TilingSettings | null, leaderKeys: { name: string; key: string }[], platform: Platform, workspace = "\u0000new"): string[] {
-  return DIGITS.filter((digit) =>
-    assess(settings, { kind: "switch", workspace }, `Alt+${digit}`, leaderKeys, platform).kind === "ok"
-    && assess(settings, { kind: "send", workspace }, `Alt+Shift+${digit}`, leaderKeys, platform).kind === "ok");
+function keyCells(workspace: string, key: string, { go, send }: KeyModifiers): [KeyCell, string][] {
+  return [[{ kind: "switch", workspace }, `${go}+${key}`], [{ kind: "send", workspace }, `${send}+${key}`]];
 }
 
-/** Binds a Workspace's switch and send keys to one digit. */
-export function bindDigit(settings: TilingSettings | null, workspace: string, digit: string, platform: Platform): TilingSettings {
-  return bind(bind(settings, { kind: "switch", workspace }, `Alt+${digit}`, true, platform), { kind: "send", workspace }, `Alt+Shift+${digit}`, true, platform);
+export function keyBlocker(
+  settings: TilingSettings | null, leaderKeys: { name: string; key: string }[], platform: Platform, workspace: string, key: string, modifiers = PLAIN_MODIFIERS,
+): { chord: string; does: string } | null {
+  for (const [cell, chord] of keyCells(workspace, key, modifiers)) {
+    if (!isKey(key)) return { chord, does: "isn’t a key Nimble can use" };
+    const verdict = assess(settings, cell, chord, leaderKeys, platform);
+    if (verdict.kind === "clash") return { chord, does: `already ${verdict.does}` };
+    if (verdict.kind === "ok" || verdict.kind === "same") continue;
+    const leader = leaderKeys.find((leader) => chordId(leader.key) === chordId(chord));
+    return { chord, does: leader ? `already opens the ${leader.name} Leader Cut` : reservedBy(chord, platform) ? "is kept by your system" : "is already used by an action in Workspace shortcuts" };
+  }
+  return null;
+}
+
+export function hasKeys(settings: TilingSettings | null, workspace: string, key: string, platform: Platform, modifiers = PLAIN_MODIFIERS): boolean {
+  return keyCells(workspace, key, modifiers).every(([cell, chord]) => chordsFor(settings, cell, platform).some((held) => chordId(held) === chordId(chord)));
+}
+
+export function freeDigits(settings: TilingSettings | null, leaderKeys: { name: string; key: string }[], platform: Platform, workspace = "\u0000new", modifiers = PLAIN_MODIFIERS): string[] {
+  return DIGITS.filter((digit) => keyCells(workspace, digit, modifiers).every(([cell, chord]) => assess(settings, cell, chord, leaderKeys, platform).kind === "ok"));
+}
+
+/** Binds a Workspace's switch and send keys to one letter or digit. */
+export function bindKey(settings: TilingSettings | null, workspace: string, key: string, platform: Platform, modifiers = PLAIN_MODIFIERS): TilingSettings {
+  return keyCells(workspace, key, modifiers).reduce<TilingSettings>((next, [cell, chord]) => bind(next, cell, chord, true, platform), settings ?? {});
+}
+
+export function workspaceKey(settings: TilingSettings | null, workspace: string, platform: Platform, { go }: KeyModifiers = PLAIN_MODIFIERS): string | null {
+  for (const chord of chordsFor(settings, { kind: "switch", workspace }, platform)) {
+    const key = chordId(chord).split("+").pop()?.toUpperCase() ?? "";
+    if (isKey(key) && chordId(`${go}+${key}`) === chordId(chord)) return key;
+  }
+  return null;
 }
 
 export function bindingAt(settings: TilingSettings | null, chord: string): ShortcutValue | null {
@@ -644,7 +725,7 @@ export function bindingAt(settings: TilingSettings | null, chord: string): Short
   return found ? found[1] : null;
 }
 
-export function unbindDigit(settings: TilingSettings | null, workspace: string, platform: Platform): TilingSettings {
+export function unbindKey(settings: TilingSettings | null, workspace: string, platform: Platform): TilingSettings {
   return unbind(unbind(settings, { kind: "switch", workspace }, platform), { kind: "send", workspace }, platform);
 }
 

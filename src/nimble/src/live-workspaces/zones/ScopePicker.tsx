@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon } from "../../app/icons";
+import { workspaceLabels } from "../labels";
 import type { NamedWorkspace } from "../api";
 import { plateStyle } from "../presentation";
 import type { DisplayInfo } from "../tiling";
@@ -118,9 +119,10 @@ export function ScopeTitle({ level, shown, rows, displays, connectedIds, onDispl
     id: null, label,
     illustration: <span className="zone-plate-stack" aria-hidden="true"><i /><i /><i /></span>,
   });
+  const plates = workspaceLabels(rows);
   const at = rows.map((row, index) => ({
     id: row.name, label: row.name, own: hasOwnZones(row),
-    illustration: <span className="ws-plate" aria-hidden="true" style={plateStyle(row.color, index)}>{index + 1}</span>,
+    illustration: <span className="ws-plate" aria-hidden="true" style={plateStyle(row.color, index)}>{plates[index]}</span>,
     here: displayFor(row) === shown,
   }));
   const everyDisplay = (label: string): Item => ({

@@ -3,6 +3,7 @@ import { Icon, type IconName } from "../app/icons";
 import { keyLabel } from "../app/keys";
 import { useHost } from "../app/platform";
 import type { ManagementStatus, NamedWorkspace } from "./api";
+import { workspaceLabels } from "./labels";
 import { plural, type Page, type SharedPage } from "./page";
 import { displayState, plateStyle, reorderHint } from "./presentation";
 
@@ -15,10 +16,11 @@ export interface MenuEntry {
 }
 
 function workspaceSummary(row: NamedWorkspace, status: ManagementStatus): { text: string; focused: boolean; problem: boolean } {
-  const { state, label } = displayState(row, status);
+  const { state, hidden, label } = displayState(row, status);
   const results = status.actionResults?.[row.name];
   const failed = [...results?.enter ?? [], ...results?.leave ?? []].filter((result) => result && !result.ok).length;
   if (failed) return { text: `${plural(failed, "action")} failed`, focused: false, problem: true };
+  if (hidden) return { text: "Not connected", focused: false, problem: false };
   const parts = [
     state?.focused && "Focused",
     status.displays.length > 1 && label,
@@ -45,6 +47,7 @@ export default function WorkspaceMenu({ page, rows, status, displays, entries, i
   const drag = useRef<string | null>(null);
   const moved = useRef<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const plates = workspaceLabels(rows);
   const hint = rows.length > 1 ? reorderHint(platform) : undefined;
 
   useEffect(() => {
@@ -102,9 +105,9 @@ export default function WorkspaceMenu({ page, rows, status, displays, entries, i
             const switchKey = row.keys.find((key) => key.scope === "direct" && /^(workspace|desk)-switch\s/.test(key.command));
             return (
               <li key={row.name}>
-                <button type="button" className={`nv nv-ws${over === row.name ? " drop" : ""}`} data-workspace={row.name}
+                <button type="button" className={`nv nv-ws${displayState(row, status).hidden ? " away" : ""}${over === row.name ? " drop" : ""}`} data-workspace={row.name}
                   aria-current={page.kind === "workspace" && page.workspace === row.name ? "page" : undefined}
-                  aria-label={`${row.name}, Workspace ${index + 1} of ${rows.length}, ${text.replace("↪ ", "")}`} aria-description={hint}
+                  aria-label={`${row.name}, Workspace ${index + 1} of ${rows.length}, ${row.label ? `label ${row.label}, ` : ""}${text.replace("↪ ", "")}`} aria-description={hint}
                   title={icons ? `${row.name} · ${text}` : undefined} draggable={editable}
                   onClick={() => onOpen({ kind: "workspace", workspace: row.name, index })}
                   onDragStart={(event) => {
@@ -124,7 +127,7 @@ export default function WorkspaceMenu({ page, rows, status, displays, entries, i
                     setOver(null);
                   }}
                   onDragEnd={() => { drag.current = null; setOver(null); }}>
-                  <span className="nv-icon bare"><span className="ws-plate nv-plate" style={plateStyle(row.color, index)}>{index + 1}</span>{problem && <i className="nv-dot" />}</span>
+                  <span className="nv-icon bare"><span className="ws-plate nv-plate" style={plateStyle(row.color, index)}>{plates[index]}</span>{problem && <i className="nv-dot" />}</span>
                   <span className="nv-text"><strong>{row.name}</strong>
                     <small className={problem ? "ws-warn" : undefined}>{focused && <i className="nv-live" />}{text}</small></span>
                   {switchKey && <kbd className="kc xs nv-key">{keyLabel(switchKey.chord, platform)}</kbd>}

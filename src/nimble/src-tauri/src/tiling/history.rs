@@ -621,6 +621,7 @@ impl Tiler {
             cycle: config.cycle_layouts.clone(),
             sent: None,
             step: Some(step),
+            refused: None,
         });
         self.finish_action(screens, observed, config);
         Ok(())

@@ -115,6 +115,13 @@ impl PreferredDisplays {
         self.0.iter().find_map(|wanted| connected(wanted, screens))
     }
 
+    pub(super) fn waiting(&self, screens: &[Screen]) -> bool {
+        !screens.is_empty()
+            && !self.0.is_empty()
+            && !self.0.iter().any(|wanted| wanted == MAIN)
+            && self.screen(screens).is_none()
+    }
+
     pub(super) fn preferring(&self, target: &Screen, screens: &[Screen]) -> Self {
         let is_target = |wanted: &String| {
             wanted != MAIN && connected(wanted, screens).is_some_and(|s| s.id == target.id)

@@ -39,7 +39,7 @@ function TryKeys({ choice, plan, context, main, onClose }: { choice: StyleChoice
     <Dialog title="Try your keys" className="try-keys" top onClose={onClose}
       footer={<><small>Press the real keys, or click them.</small><button type="button" className="btn ink" data-autofocus onClick={onClose}>Done</button></>}>
       <div className="dlg-body">
-        {choice && <DemoDesktop {...state} workspaces={choice.style === "snap" ? [] : context.workspaces} />}
+        {choice && <DemoDesktop {...state} workspaces={choice.style === "snap" ? [] : context.workspaces} labels={context.labels} />}
         {choice && <p role="status" className="try-said">{state.said || "These are sample windows. Yours stay where they are."}</p>}
         <div className="try-grid">
           {choice && row(choice.style === "snap" ? "Snap" : "Focus", <DirectionKeys choice={choice} plan={plan} context={context} pressed={state.pressed} onPress={press} />)}

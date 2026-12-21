@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import type { NamedWorkspace } from "./api";
+import { workspaceLabels } from "./labels";
 import { displayLayout } from "./map/layout";
 import type { NotConnected } from "./map/remembered";
 import { Card, RowSplit } from "./PageParts";
@@ -50,6 +51,7 @@ export default function AwayDisplay({ display, info, known, rows, tiling, placeO
   onRemove: (part: KeptPart) => void;
   onForget: () => void;
 }) {
+  const plates = workspaceLabels(rows);
   const [asking, setAsking] = useState(false);
   const forget = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
@@ -71,8 +73,8 @@ export default function AwayDisplay({ display, info, known, rows, tiling, placeO
       {display.workspaces.length > 0 && <Card id="ws-away-waiting" title="Workspaces that prefer it" level={3}>
         <ul className="wp-kept">
           {rows.map((row, index) => display.workspaces.includes(row.name) && (
-            <RowSplit key={row.name} as="li" hint={`On ${placeOf(row)} for now`}
-              title={<><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{index + 1}</span> {row.name}</>}>
+            <RowSplit key={row.name} as="li" hint={placeOf(row)}
+              title={<><span className="ws-plate small" style={plateStyle(row.color, index)} aria-hidden="true">{plates[index]}</span> {row.name}</>}>
               <button type="button" className="btn sm ghost" disabled={!editable} aria-label={`Remove ${display.name} from ${row.name}’s preferred displays`} onClick={() => settle(() => onStopPreferring(row.name))}>Remove</button>
             </RowSplit>
           ))}

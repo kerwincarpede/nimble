@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applyPlan, assess, bind, chordId, chordsFor, clearAll, commandPrefix, defaultToggleActive, describe as describeBinding, digitsOutOfOrder, offered,
-  bindDigit, parseDesk, refusedChords, setToggle, toggleState, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, windowHint, type KeyCell,
+  bindKey, parseDesk, refusedChords, setToggle, toggleState, rememberWorkspaceIds, workspaceName, workspaceRef, renumber, reservedBy, setWrap, shortChord, suggestions, unbind, wrapState, windowCells, windowHint, type KeyCell,
 } from "./keyBindings";
 import type { TilingSettings } from "./tiling";
 
@@ -185,6 +185,28 @@ describe("suggested keys and digits", () => {
     expect(blocked.skipped[0].skipped).toBe("Already focuses the window to the left.");
   });
 
+  it("matches digit keys to labels, or the next free number when a label's key is taken", () => {
+    const settings = keys({
+      "Alt+1": "workspace-switch Code", "Alt+Shift+1": "workspace-send-and-follow Code",
+      "Alt+3": "workspace-switch Mail", "Alt+2": "workspace-switch Web", "Alt+M": "make-main", "Alt+J": "cycle-layout",
+    });
+    const names = ["Code", "Mail", "Web"];
+    const labels = ["T", "M", "3"];
+    expect(digitsOutOfOrder(settings, names, "macos", labels)).toBe(true);
+    const { settings: matched, skipped } = renumber(settings, names, "macos", labels);
+    expect(skipped).toEqual([]);
+    expect(matched.shortcuts?.direct).toEqual({
+      "Alt+M": "make-main", "Alt+J": "cycle-layout", "Alt+T": "workspace-switch Code", "Alt+Shift+T": "workspace-send-and-follow Code",
+      "Alt+1": "workspace-switch Mail", "Alt+3": "workspace-switch Web",
+    });
+    expect(digitsOutOfOrder(matched, names, "macos", labels)).toBe(false);
+  });
+
+  it("suggests a label's keys, or a number no other label uses", () => {
+    const plan = suggestions(keys({ "Alt+T": "toggle-layout", "Alt+J": "cycle-layout" }), ["Code", "Mail", "Web"], [], "macos", "workspace", ["T", "M", "1"]);
+    expect(plan.filter(({ cell }) => cell.kind === "switch").map(({ chord }) => chord)).toEqual(["Alt+2", "Alt+M", "Alt+1"]);
+  });
+
   it("finds the chord the system refused to register", () => {
     expect(refusedChords("Cannot register alt+Digit7: already in use")).toEqual([chordId("Alt+7")]);
     expect(refusedChords("Cannot register alt+Digit7, shift+alt+Digit7: HotKey already registered"))
@@ -288,6 +310,6 @@ describe("Workspace IDs in bindings", () => {
     expect(workspaceName("gone")).toBe("gone");
     expect(workspaceRef("Tools")).toBe("dev-tools");
     expect(workspaceRef("Mail")).toBe("Mail");
-    expect(Object.values(bindDigit(null, "Tools", "3", "macos").shortcuts?.direct ?? {})).toContain("workspace-switch dev-tools");
+    expect(Object.values(bindKey(null, "Tools", "3", "macos").shortcuts?.direct ?? {})).toContain("workspace-switch dev-tools");
   });
 });

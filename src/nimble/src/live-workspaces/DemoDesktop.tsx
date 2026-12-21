@@ -45,11 +45,12 @@ function Messages() {
   return [65, 40].map((width) => <div key={width} className="demo-chat"><i /><div><Lines widths={[width, 93]} /></div></div>);
 }
 
-export default function DemoDesktop({ kind, order, focused, workspaces, workspace = 0, snap = "snap left" }: {
+export default function DemoDesktop({ kind, order, focused, workspaces, labels, workspace = 0, snap = "snap left" }: {
   kind: DemoKind;
   order: DemoWindow[];
   focused: DemoWindow;
   workspaces: string[];
+  labels?: string[];
   workspace?: number;
   snap?: string;
 }) {
@@ -64,7 +65,7 @@ export default function DemoDesktop({ kind, order, focused, workspaces, workspac
       </svg>
       <div className="demo-bar">
         <span>▥</span>
-        {workspaces.slice(0, 9).map((_, index) => <b key={index} className={index === workspace ? "active" : undefined}>{index + 1}</b>)}
+        {workspaces.slice(0, 9).map((_, index) => <b key={index} className={index === workspace ? "active" : undefined}>{labels?.[index] ?? index + 1}</b>)}
         <span className="demo-clock">▴ ▰ 9:41</span>
       </div>
       <div className={`demo-windows ${kind}`}>

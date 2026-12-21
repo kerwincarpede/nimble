@@ -6,7 +6,7 @@ import type { Platform } from "../runtime/types";
 import type { WorkspaceSnapshot } from "./api";
 import WorkspaceDialog, { type WorkspaceDialogue } from "./WorkspaceDialog";
 import { WorkspaceLinks } from "./WorkspaceDetail";
-import { bindDigit, chordsFor, freeDigits } from "./keyBindings";
+import { bindKey, chordsFor, freeDigits } from "./keyBindings";
 
 const snapshot: WorkspaceSnapshot = {
   folder: "/n", revision: "r1", problem: null, notice: null, upgraded: false, upgradeError: null, benches: [], overlay: "",
@@ -40,6 +40,35 @@ describe("New Workspace", () => {
     await user.keyboard("{Enter}");
     expect(onSave).toHaveBeenCalledWith({ kind: "create", name: "Mail", color: null, displays: [], position: 1 });
     expect(onKeys).toHaveBeenCalledWith("Mail", "2");
+  });
+
+  it("uses the label's key when it is free", async () => {
+    const user = userEvent.setup();
+    const { onSave, onKeys, name } = open({ kind: "create" }, "macos", { ...snapshot, tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+J": "cycle-layout" } } } });
+    await user.type(name, "Terminal");
+    await user.type(screen.getByRole("textbox", { name: "Label" }), "t");
+    expect(screen.getByRole("button", { name: "T" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("⌥T switches to it; ⌥⇧T sends the front window there.")).toBeVisible();
+    await user.keyboard("{Enter}");
+    expect(onSave).toHaveBeenCalledWith({ kind: "create", name: "Terminal", label: "T", color: null, displays: [], position: 1 });
+    expect(onKeys).toHaveBeenCalledWith("Terminal", "T");
+  });
+
+  it("names what uses the label's key and suggests the next free number", async () => {
+    const user = userEvent.setup();
+    const base = { ...snapshot, workspaces: [{ ...snapshot.workspaces[0], label: "C" }], tiling: { shortcuts: { direct: { "Alt+1": "workspace-switch Code", "Alt+T": "toggle-layout", "Alt+J": "cycle-layout" } } } };
+    const { onSave, onKeys, name } = open({ kind: "create" }, "macos", base);
+    await user.type(name, "Terminal");
+    const label = screen.getByRole("textbox", { name: "Label" });
+    await user.type(label, "c");
+    expect(screen.getByRole("alert")).toHaveTextContent("Code already uses C.");
+    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+    await user.clear(label);
+    await user.type(label, "t");
+    expect(screen.getByText("⌥T already switches between Tiles and Accordion. Use ⌥2 instead, or choose another number.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Create" }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ label: "T" }));
+    expect(onKeys).toHaveBeenCalledWith("Terminal", "2");
   });
 
   it("goes step by step through the display cards and one keyboard", async () => {
@@ -163,7 +192,7 @@ describe("Workspace links", () => {
 describe("free digits", () => {
   it("skips digits in use and binds both keys", () => {
     expect(freeDigits(snapshot.tiling, [], "macos")[0]).toBe("2");
-    const bound = bindDigit(null, "Mail", "3", "macos");
+    const bound = bindKey(null, "Mail", "3", "macos");
     expect(chordsFor(bound, { kind: "switch", workspace: "Mail" })).toEqual(["Alt+3"]);
     expect(chordsFor(bound, { kind: "send", workspace: "Mail" })).toEqual(["Alt+Shift+3"]);
     expect(freeDigits(bound, [], "macos")).not.toContain("3");

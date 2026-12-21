@@ -5,6 +5,7 @@ import { markColor, markOffset, type ThemeAccent } from "../../focus/highlight";
 import "../../focus/focus.css";
 import { BarMiniature } from "../bar-page/BarMiniature";
 import type { ManagementStatus, NamedWorkspace } from "../api";
+import { workspaceLabels } from "../labels";
 import { compositorSilent, gnomeExtensionOff } from "../managementState";
 import type { Page } from "../page";
 import { displayState, firstConnected, plateStyle } from "../presentation";
@@ -45,7 +46,7 @@ const percent = ({ x, y, width, height }: Rect, size: Size): Rect =>
   ({ x: x * 100 / size.width, y: y * 100 / size.height, width: width * 100 / size.width, height: height * 100 / size.height });
 
 type Display = ManagementStatus["displays"][number];
-type Shown = { row: NamedWorkspace; index: number; at: ReturnType<typeof displayState> };
+type Shown = { row: NamedWorkspace; index: number; plate: string; at: ReturnType<typeof displayState> };
 
 const inside = ({ x, y, width, height }: Rect, room: number): CSSProperties => ({
   left: `calc(${x}% + ${room}px)`, top: `calc(${y}% + ${room}px)`, width: `calc(${width}% - ${room * 2}px)`, height: `calc(${height}% - ${room * 2}px)`,
@@ -205,7 +206,8 @@ export default function DesktopMap({
   });
   const known = allDisplays(status.displays, status.knownDisplays);
   const many = sizes.length > 1;
-  const shown = rows.map((row, index): Shown => ({ row, index, at: displayState(row, status) }));
+  const plates = workspaceLabels(rows);
+  const shown = rows.map((row, index): Shown => ({ row, index, plate: plates[index], at: displayState(row, status) })).filter(({ at }) => !at.hidden);
   const live = status.ownership === "manager" && !!status.enabled && !!status.workspaces?.some((state) => state.apps !== undefined);
   const focusedOn = status.workspaces?.find((state) => state.focused)?.displayId;
   const focusDisplay = displays.find(({ id }) => id === focusedOn) ?? displays.find(({ primary }) => primary) ?? displays[0];
@@ -227,10 +229,9 @@ export default function DesktopMap({
       if (name && !shown.some(({ row, at }) => row.name === name && at.display?.id === display && !at.fallback)) onMove(name, display);
     },
   };
-  const chip = ({ row, index }: Shown, waiting: boolean) => {
-    const number = index + 1;
-    const name = row.name === String(number) ? "" : row.name;
-    const label = `${name ? `${name}, ` : ""}Workspace ${number}${waiting ? ", waiting" : ""}`;
+  const chip = ({ row, index, plate }: Shown, waiting: boolean) => {
+    const name = row.name === plate ? "" : row.name;
+    const label = `${name ? `${name}, ` : ""}Workspace ${plate}${waiting ? ", waiting" : ""}`;
     const movable = !!onMove && !waiting && displays.length > 1;
     return (
       <li key={row.name} draggable={movable}
@@ -242,7 +243,7 @@ export default function DesktopMap({
         onDragEnd={() => { dragging.current = null; setOver(null); }}>
         <button type="button" className="map-part map-chip" aria-label={label} title={movable ? `${row.name} · drag to another display to move it` : row.name}
           aria-pressed={row.name === workspace && !waiting} onClick={() => onOpen({ kind: "workspace", workspace: row.name, index })}>
-          <span className="ws-plate small" style={plateStyle(row.color, index)}>{number}</span>{name}
+          <span className="ws-plate small" style={plateStyle(row.color, index)}>{plate}</span>{name}
         </button>
       </li>
     );

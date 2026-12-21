@@ -377,6 +377,7 @@ pub(crate) struct LayoutChange {
     /// names where it went instead of a layout.
     pub sent: Option<SentWindow>,
     pub step: Option<String>,
+    pub refused: Option<String>,
 }
 
 /// A new window a rule sent to a hidden Workspace, as the bar's notice names it.
@@ -954,6 +955,7 @@ impl Engine {
                 cycle: config.cycle_layouts.clone(),
                 sent: None,
                 step: None,
+                refused: None,
             });
         }
     }
@@ -8593,6 +8595,7 @@ mod tests {
                     cycle: Mode::CYCLE.to_vec(),
                     sent: None,
                     step: None,
+                    refused: None,
                 })
             );
             previous = expected;
@@ -8682,6 +8685,7 @@ mod tests {
                 cycle: Mode::CYCLE.to_vec(),
                 sent: None,
                 step: None,
+                refused: None,
             })
         );
         settle(&mut windows, &placements);

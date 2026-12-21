@@ -4,6 +4,7 @@ import { hyperConfigEqual, hyperConfigFromStatus } from "../leader/hyperOptions"
 import { suggestKey, triggerProblem } from "../leader/triggers";
 import { DEFAULT_HOLD_MS, newLeader, type HyperConfig, type Leader, type LeaderConfig, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
 import { liveWorkspaces, saveTiling, type WorkspaceEdit, type WorkspaceSnapshot } from "../live-workspaces/api";
+import { workspaceLabels } from "../live-workspaces/labels";
 import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
 import { applyStyle, currentStyle, defaultModifier, HYPER, planStyle, type StyleChoice, type StyleContext } from "../live-workspaces/keyStyles";
 import type { KeyLayout, Platform } from "../runtime/types";
@@ -127,7 +128,7 @@ export async function applySetup(draft: SetupDraft, { platform, layout, portal, 
   if (draft.tile) snapshot = await nameWorkspaces(snapshot, draft.names);
   rememberWorkspaceIds(snapshot.workspaces);
   if (draft.style !== "none") {
-    const context: StyleContext = { platform, layout, portal, workspaces: draft.tile ? snapshot.workspaces.map(({ name }) => name) : [], leaderKeys: snapshot.leaderKeys };
+    const context: StyleContext = { platform, layout, portal, workspaces: draft.tile ? snapshot.workspaces.map(({ name }) => name) : [], labels: workspaceLabels(draft.tile ? snapshot.workspaces : []), leaderKeys: snapshot.leaderKeys };
     const current = currentStyle(snapshot.tiling, context);
     const styled = applyStyle(snapshot.tiling, planStyle(draft, context, snapshot.tiling, current), context);
     const tiling = draft.tile ? { ...styled, layout: draft.style === "scrolling" ? "scrolling" as const : "tiles" as const } : styled;

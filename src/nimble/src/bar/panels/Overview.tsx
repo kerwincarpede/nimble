@@ -28,8 +28,7 @@ function Silhouette({ layout, windows }: { layout: WorkspaceLayout; windows: num
 
 function OverviewCard({ workspace, number, current, platform, onSwitch }: {
   workspace: BarOverviewWorkspace;
-  /** The Workspace's place on its display; only themes show it. */
-  number?: number;
+  number: string;
   current: boolean;
   platform: Platform;
   onSwitch: (name: string) => void;
@@ -57,7 +56,7 @@ function OverviewCard({ workspace, number, current, platform, onSwitch }: {
         <Silhouette layout={layout} windows={windows} />
         {position && <span className="bar-overview-badge">{position}</span>}
       </span>
-      <span className="bar-overview-name" title={name}>{number !== undefined && !/^\d+$/.test(name) && <span className="bar-overview-number" aria-hidden="true">{number} </span>}{name}</span>
+      <span className="bar-overview-name" title={name}>{name !== number && <span className="bar-overview-number" aria-hidden="true">{number} </span>}{name}</span>
       <span id={description} hidden>{[count, position, key].filter(Boolean).join(", ")}</span>
       <span className="bar-overview-details" aria-hidden="true">
         <span><span className="bar-overview-arrangement">{arrangement} · </span>{empty ? "Empty" : count}</span>
@@ -200,7 +199,7 @@ export function Overview({ data, displayId, platform = "macos", onSwitch, onLayo
           <div className="bar-overview-row" style={{ "--cards": columns(display.workspaces.length) } as CSSProperties}>
             {display.workspaces.map((workspace, at) => <OverviewCard
               key={workspace.name}
-              number={at + 1}
+              number={workspace.label ?? String(at + 1)}
               workspace={workspace}
               current={display.id === displayId && workspace.showing}
               platform={platform}

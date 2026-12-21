@@ -70,7 +70,7 @@ export default function StylePreview({ choice, plan, context, live = true, onAll
     <div className="style-preview">
       {keyboard ? <KeyboardView plan={plan} modifier={choice.modifier} platform={context.platform} layout={context.layout} /> : (
         <div className="style-demo">
-          <DemoDesktop {...state} workspaces={choice.style === "snap" ? [] : context.workspaces} />
+          <DemoDesktop {...state} workspaces={choice.style === "snap" ? [] : context.workspaces} labels={context.labels} />
           <div className="style-keys">
             <div className="key-row">
               <span>{choice.style === "snap" ? "Snap to a half" : choice.style === "scrolling" ? "Focus a column" : "Focus a window"}</span>
