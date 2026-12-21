@@ -1809,7 +1809,7 @@ fn bar_panels_fullscreen_highlight_and_awake() -> Result<(), String> {
     windows.tell("close 2")?;
     system.focus(&title(1))?;
     let mut last = None;
-    wait_until("the last window is highlighted", || {
+    wait_stable("the last window is highlighted", || {
         let frame = require_frame(&system, &title(1))?;
         last = Some(frame);
         highlighted(&system, frame)
