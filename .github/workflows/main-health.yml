@@ -1,0 +1,57 @@
+name: Main health
+
+# Fails on pull requests while the newest main build is red, so merges don't
+# pile up on a broken main. The pull request that fixes it gets the
+# `fixes-main` label. After each main build, checks whose answer is old run
+# again.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    # Kept in step with ci.yml: docs can land on a red main.
+    paths:
+      - '**'
+      - '!src/nimble-docs/**'
+      - '!docs/**'
+      - '!**/*.md'
+      - 'src/nimble/src-tauri/**/*.md'
+  workflow_run:
+    workflows: [Main build]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  # Silences git's default-branch hint during checkout.
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  check:
+    name: Main is green
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 .github/scripts/main_health.py check ${{ github.event.pull_request.number }}
+
+  refresh:
+    name: Check open pull requests again
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 .github/scripts/main_health.py refresh
