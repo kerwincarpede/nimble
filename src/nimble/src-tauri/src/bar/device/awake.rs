@@ -1,3 +1,25 @@
+use std::{fs, io::ErrorKind, path::Path};
+
+const REMEMBERED: &str = "display-awake";
+
+/// Whether the display was being kept awake when Nimble last stopped.
+pub(super) fn remembered(folder: &Path) -> bool {
+    folder.join(REMEMBERED).is_file()
+}
+
+pub(super) fn remember(folder: &Path, awake: bool) -> Result<(), String> {
+    let file = folder.join(REMEMBERED);
+    if awake {
+        return fs::create_dir_all(folder)
+            .and_then(|()| fs::write(&file, b"1"))
+            .map_err(|error| error.to_string());
+    }
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
 pub(super) trait Assertion {
     fn release(&mut self) -> Result<(), AwakeError>;
 }
@@ -62,6 +84,17 @@ impl<A: Assertion> Awake<A> {
         }
         self.held = Some((acquire()?, now_ms));
         Ok(())
+    }
+
+    pub(super) fn restore(
+        &mut self,
+        now_ms: u64,
+        acquire: impl FnOnce() -> Result<A, AwakeError>,
+    ) -> Result<(), AwakeError> {
+        if self.held.is_some() {
+            return Ok(());
+        }
+        self.toggle(now_ms, acquire)
     }
 
     pub(super) fn stop(&mut self) -> Result<(), AwakeError> {
@@ -135,6 +168,27 @@ mod tests {
         );
         assert_eq!(power.acquired.get(), 3);
         assert_eq!(power.released.get(), 3);
+    }
+
+    #[test]
+    fn remembers_the_choice_until_it_is_turned_off() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path().join("not-made-yet");
+        assert!(!remembered(&folder));
+        assert_eq!(remember(&folder, false), Ok(()));
+        assert_eq!(remember(&folder, true), Ok(()));
+        assert!(remembered(&folder));
+        assert_eq!(remember(&folder, false), Ok(()));
+        assert!(!remembered(&folder));
+    }
+
+    #[test]
+    fn restoring_never_turns_off_a_display_already_kept_awake() {
+        let power = FakePower::default();
+        let mut awake = Awake::default();
+        assert_eq!(awake.restore(123, || power.acquire()), Ok(()));
+        assert_eq!(awake.restore(234, || unreachable!()), Ok(()));
+        assert_eq!(awake.since_ms(), Some(123));
     }
 
     #[test]
