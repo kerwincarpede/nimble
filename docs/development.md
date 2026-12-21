@@ -140,7 +140,8 @@ To start the test build by hand, run `src-tauri/target/debug/nimble` with `HOME`
 | Workflow | When it runs | What it does |
 | --- | --- | --- |
 | [`ci.yml`](../.github/workflows/ci.yml) | Pull requests that change more than docs | Checks on Linux; Clippy and the Rust tests on Windows and macOS; the X11 desktop tests |
-| [`main-health.yml`](../.github/workflows/main-health.yml) | Pull requests that change more than docs, and after each main build | Fails while the newest finished main build is red, unless the pull request is labelled `fixes-main` |
+| [`main-health.yml`](../.github/workflows/main-health.yml) | Pull requests that change more than docs | Fails while the newest finished main build is red, unless the pull request is labelled `fixes-main` |
+| [`main-health-refresh.yml`](../.github/workflows/main-health-refresh.yml) | After each main build | Runs `main-health.yml` again on open pull requests whose answer is out of date |
 | [`main.yml`](../.github/workflows/main.yml) | Every push to `main` | The checks again, every desktop suite, signed installers, then the [release](#releases) |
 | [`performance.yml`](../.github/workflows/performance.yml) | By hand | Compares speed with Stable or another version |
 | [`installers.yml`](../.github/workflows/installers.yml) | From the main build, or by hand | Builds installers |

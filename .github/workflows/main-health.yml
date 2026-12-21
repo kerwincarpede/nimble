@@ -2,8 +2,8 @@ name: Main health
 
 # Fails on pull requests while the newest main build is red, so merges don't
 # pile up on a broken main. The pull request that fixes it gets the
-# `fixes-main` label. After each main build, checks whose answer is old run
-# again.
+# `fixes-main` label. main-health-refresh.yml runs old answers again after
+# each main build.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -14,10 +14,6 @@ on:
       - '!docs/**'
       - '!**/*.md'
       - 'src/nimble/src-tauri/**/*.md'
-  workflow_run:
-    workflows: [Main build]
-    types: [completed]
-    branches: [main]
 
 permissions:
   contents: read
@@ -32,7 +28,6 @@ env:
 jobs:
   check:
     name: Main is green
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -42,16 +37,3 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 .github/scripts/main_health.py check ${{ github.event.pull_request.number }}
-
-  refresh:
-    name: Check open pull requests again
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'cancelled'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-      contents: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@v7
-      - run: python3 .github/scripts/main_health.py refresh
