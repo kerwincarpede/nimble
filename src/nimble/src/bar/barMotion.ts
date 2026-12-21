@@ -14,36 +14,10 @@ function canAnimate(element: Element | null | undefined): element is HTMLElement
   return Boolean(element) && !reducedMotion() && typeof Element.prototype.animate === "function";
 }
 
-const EASE_OUT = "cubic-bezier(.2, .8, .2, 1)";
-const OVERSHOOT = "cubic-bezier(.34, 1.45, .64, 1)";
-
-/** How a profile moves the current Workspace's marker on a switch: Nimble glides the whole slot at the look's speed, the others at their own fixed pace, each under 300 ms. */
-type MarkerMove =
-  | { mode: "glide"; ms: number; easing: string }
-  | { mode: "fade"; ms: number; easing: string }
-  | { mode: "dot"; ms: number; easing: string }
-  | { mode: "wedge"; ms: number; easing: string };
-
-const MARKER: Record<string, MarkerMove> = {
-  quiet: { mode: "fade", ms: 120, easing: "linear" },
-  slide: { mode: "glide", ms: 220, easing: EASE_OUT },
-  rise: { mode: "glide", ms: 260, easing: EASE_OUT },
-  spread: { mode: "glide", ms: 280, easing: OVERSHOOT },
-  morph: { mode: "dot", ms: 240, easing: OVERSHOOT },
-  snap: { mode: "wedge", ms: 165, easing: EASE_OUT },
-};
-
-export const STRETCH = {
-  pill: 180,
-  lead: 0.42,
-  notchIn: 120,
-  notchInDelay: 40,
-  rim: 320,
-  quint: "cubic-bezier(.23, 1, .32, 1)",
-  over: "cubic-bezier(.05, .9, .1, 1.05)",
-} as const;
-
-const PILL_REACH = 4;
+export const LEAVING = "bar-leaving";
+export const QUICK_SWITCH_MS = 300;
+const LEAVE_MS = 80;
+const RIM = { ms: 320, easing: "cubic-bezier(.23, 1, .32, 1)" } as const;
 
 function turnRim(root: HTMLElement | null) {
   const island = islandOf(root);
@@ -53,85 +27,80 @@ function turnRim(root: HTMLElement | null) {
   }
   const surface = root?.querySelector<HTMLElement>(".bar-preset-surface");
   if (!canAnimate(surface)) return;
-  surface.animate([{ "--rim-angle": "45deg" }, { "--rim-angle": "405deg" }], { duration: STRETCH.rim, easing: STRETCH.quint, pseudoElement: "::after" });
+  surface.animate([{ "--rim-angle": "45deg" }, { "--rim-angle": "405deg" }], { duration: RIM.ms, easing: RIM.easing, pseudoElement: "::after" });
 }
 
-function halfOf(marker: Element) {
-  return marker.closest("nav")?.getAttribute("data-half") ?? null;
+function runLight(root: HTMLElement | null, moved: number, speed: number) {
+  const light = root?.querySelector<HTMLElement>(".bar-sweep > i");
+  if (!canAnimate(light) || Math.abs(moved) < 0.5) return;
+  const [from, to] = moved < 0 ? ["250%", "-100%"] : ["-100%", "250%"];
+  light.animate([
+    { transform: `translateX(${from})`, opacity: 0 },
+    { opacity: 1, offset: 0.4 },
+    { transform: `translateX(${to})`, opacity: 0 },
+  ], { duration: BASE_MS.base * speed, easing: MOVE_EASE });
 }
 
-/** Stretches the current Workspace's pill from its old slot: its leading edge reaches the new slot first, then its trailing edge catches up. Across a camera the pill grows out of the camera's edge instead. */
-function stretchPill(marker: HTMLElement, before: DOMRect, now: DOMRect, crossed: boolean, axis: "x" | "y") {
-  const pseudoElement = "::before";
-  const reach = `${-PILL_REACH}px`;
-  const rest = axis === "y" ? { top: reach, bottom: reach } : { left: reach, right: reach };
-  const [start, end] = axis === "y" ? ["top", "bottom"] as const : ["left", "right"] as const;
-  const length = axis === "y" ? now.height : now.width;
-  if (crossed) {
-    const nav = marker.closest("nav")?.getBoundingClientRect();
-    if (!nav) return;
-    const camera = halfOf(marker) === "left" ? (axis === "y" ? nav.bottom : nav.right) : (axis === "y" ? nav.top : nav.left);
-    const from = camera - (axis === "y" ? now.top : now.left);
-    marker.animate([
-      { [start]: `${from}px`, [end]: `${length - from}px`, opacity: 0 },
-      { ...rest, opacity: 1 },
-    ], { duration: STRETCH.notchIn, delay: STRETCH.notchInDelay, easing: STRETCH.over, fill: "backwards", pseudoElement });
-    return;
+function finishColours(slot: HTMLElement) {
+  for (const animation of slot.getAnimations?.({ subtree: true }) ?? []) {
+    const property = (animation as Partial<CSSTransition>).transitionProperty;
+    if (property && property !== "transform") animation.finish();
   }
-  const moved = axis === "y" ? before.top - now.top : before.left - now.left;
-  const at = (offset: number) => ({ [start]: `${offset - PILL_REACH}px`, [end]: `${-offset - PILL_REACH}px` });
-  marker.animate([
-    { ...at(moved), easing: STRETCH.quint },
-    { [start]: `${Math.min(moved, 0) - PILL_REACH}px`, [end]: `${-Math.max(moved, 0) - PILL_REACH}px`, offset: STRETCH.lead, easing: STRETCH.over },
-    rest,
-  ], { duration: STRETCH.pill, pseudoElement });
 }
 
-/** Moves the current Workspace's marker from its old slot, the way the look's motion profile does: a glide across a top or bottom bar or down a side bar, a crossfade, the dot alone sliding under the new number, or a theme's pill stretching to its new slot. */
-export function useMarkerGlide(root: RefObject<HTMLElement | null>, current: string | null, enabled: boolean, speed: number, sweep = false, axis: "x" | "y" = "x", effects = "nimble", marker: "stretch" | null = null) {
-  const last = useRef<{ box: DOMRect; half: string | null } | null>(null);
-  const style = marker;
+function fadeHighlight(slot: HTMLElement) {
+  const row = slot.parentElement;
+  if (!row || !canAnimate(slot)) return;
+  const box = slot.getBoundingClientRect();
+  const copy = slot.cloneNode(true) as HTMLElement;
+  copy.classList.add(LEAVING);
+  copy.setAttribute("aria-current", "true");
+  copy.setAttribute("aria-hidden", "true");
+  copy.setAttribute("inert", "");
+  copy.toggleAttribute("data-first", slot === row.firstElementChild);
+  for (const name of ["title", "aria-describedby", "data-panel-trigger", "data-showing-elsewhere"]) copy.removeAttribute(name);
+  for (const described of copy.querySelectorAll("[id]")) described.remove();
+  Object.assign(copy.style, {
+    position: "absolute", zIndex: "2", top: "0", left: "0", margin: "0", minWidth: "0", pointerEvents: "none",
+    width: `${box.width}px`, height: `${box.height}px`,
+  });
+  row.append(copy);
+  const origin = copy.getBoundingClientRect();
+  copy.style.left = `${box.left - origin.left}px`;
+  copy.style.top = `${box.top - origin.top}px`;
+  const remove = () => { copy.remove(); };
+  copy.animate([{ opacity: 1 }, { opacity: 0 }], { duration: LEAVE_MS, easing: "linear", fill: "forwards" }).finished.then(remove, remove);
+}
+
+interface SwitchLook {
+  enabled: boolean;
+  speed: number;
+  sweep?: boolean;
+  rim?: boolean;
+}
+
+export function useWorkspaceSwitch(root: RefObject<HTMLElement | null>, current: string | null, { enabled, speed, sweep = false, rim = false }: SwitchLook) {
+  const last = useRef<{ name: string | null; slot: HTMLElement; left: number; switchedAt: number } | null>(null);
   useLayoutEffect(() => {
-    const marker = root.current?.querySelector<HTMLElement>("nav [aria-current]");
-    const now = marker?.getBoundingClientRect() ?? null;
     const previous = last.current;
-    const before = previous?.box ?? null;
-    last.current = now && marker ? { box: now, half: halfOf(marker) } : null;
-    if (!enabled || !before || !now || !canAnimate(marker)) return;
-    if (style === "stretch") {
-      const crossed = previous?.half !== halfOf(marker);
-      if (crossed || Math.abs(axis === "y" ? before.top - now.top : before.left - now.left) >= 0.5) {
-        stretchPill(marker, before, now, crossed, axis);
-        turnRim(root.current);
-      }
+    if (previous && previous.name === current) return;
+    for (const copy of root.current?.querySelectorAll(`.${LEAVING}`) ?? []) copy.remove();
+    const slot = root.current?.querySelector<HTMLElement>("nav [aria-current]");
+    if (!slot) {
+      last.current = null;
       return;
     }
-    const distance = axis === "y" ? before.top - now.top : before.left - now.left;
-    if (Math.abs(distance) < 0.5) return;
-    const start = { transform: axis === "y" ? `translateY(${distance}px)` : `translateX(${distance}px)` };
-    const own = MARKER[effects];
-    if (own) {
-      const timing = { duration: own.ms, easing: own.easing };
-      if (own.mode === "fade") marker.animate([{ opacity: 0.35 }, { opacity: 1 }], timing);
-      else if (own.mode === "dot") marker.animate([start, { transform: "none" }], { ...timing, pseudoElement: "::after" });
-      else if (own.mode === "wedge") marker.animate([{ translate: axis === "y" ? `0 ${distance}px` : `${distance}px 0` }, { translate: "0 0" }], { ...timing, pseudoElement: "::before" });
-      else marker.animate([start, { transform: "none" }], timing);
-      return;
-    }
-    marker.animate([start, { transform: "none" }], {
-      duration: BASE_MS.fast * speed,
-      easing: MOVE_EASE,
-    });
-    const light = sweep && axis === "x" ? root.current?.querySelector<HTMLElement>(".bar-sweep > i") : null;
-    if (light) {
-      const [from, to] = distance > 0 ? ["250%", "-100%"] : ["-100%", "250%"];
-      light.animate([
-        { transform: `translateX(${from})`, opacity: 0 },
-        { opacity: 1, offset: 0.4 },
-        { transform: `translateX(${to})`, opacity: 0 },
-      ], { duration: BASE_MS.base * speed, easing: MOVE_EASE });
-    }
-  }, [root, current, enabled, speed, sweep, axis, effects, style]);
+    const { left } = slot.getBoundingClientRect();
+    const at = performance.now();
+    last.current = { name: current, slot, left, switchedAt: previous ? at : -Infinity };
+    if (!enabled || !previous) return;
+    finishColours(previous.slot);
+    finishColours(slot);
+    if (at - previous.switchedAt < QUICK_SWITCH_MS || !canAnimate(slot)) return;
+    if (previous.slot.isConnected && previous.slot !== slot) fadeHighlight(previous.slot);
+    if (sweep) runLight(root.current, left - previous.left, speed);
+    if (rim) turnRim(root.current);
+  }, [root, current, enabled, speed, sweep, rim]);
 }
 
 export const PANEL_MOVING = "bar-panel-moving";

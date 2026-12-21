@@ -24,7 +24,7 @@ exports[`Bar face > keeps Nimble's bottom markup, motion and glass exactly as it
             span.bar-ai-value
     div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
       nav.bar-cap.bar-workspaces-capsule.bar-preset-workspaces [data-panel-owner=true] {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)} {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           span
           span
         button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
@@ -180,7 +180,7 @@ exports[`Bar face > keeps Nimble's capsules without a notch markup, motion and g
             span.bar-ai-value
     div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
       nav.bar-cap.bar-workspaces-capsule.bar-preset-workspaces [data-panel-owner=true] {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)} {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           span
           span
         button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
@@ -453,7 +453,7 @@ exports[`Bar face > keeps Nimble's full markup, motion and glass exactly as it w
           span
   nav.bar-theme-sleeve [data-panel-owner=true]
     div.bar-workspace-row
-      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
+      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true]
         span
         span
       button.bar-slot.bar-workspace [data-occupied=true]
@@ -492,7 +492,7 @@ exports[`Bar face > keeps Nimble's left rail markup, motion and glass exactly as
             span.bar-ai-value
     div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
       nav.bar-cap.bar-workspaces-capsule.bar-preset-workspaces [data-panel-owner=true] {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)} {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           span
           span
         button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
@@ -631,7 +631,7 @@ exports[`Bar face > keeps Nimble's notch tab markup, motion and glass exactly as
   span.visually-hidden
   nav.bar-centre.bar-split [data-panel-owner=true] {animation: bar-sleeve-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both}
     div.bar-workspace-row
-      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
+      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true]
         span
         span
       button.bar-slot.bar-workspace [data-occupied=true]
@@ -790,7 +790,7 @@ exports[`Bar face > keeps Nimble's notched capsules markup, motion and glass exa
           span
   nav.bar-theme-sleeve [data-panel-owner=true]
     div.bar-workspace-row
-      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)}
+      button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true]
         span
         span
       button.bar-slot.bar-workspace [data-occupied=true]
@@ -829,7 +829,7 @@ exports[`Bar face > keeps Nimble's right rail markup, motion and glass exactly a
             span.bar-ai-value
     div.bar-preset-zone.bar-preset-centre [data-panel-owner=true]
       nav.bar-cap.bar-workspaces-capsule.bar-preset-workspaces [data-panel-owner=true] {animation: bar-cap-in var(--motion-slow) var(--motion-spring, var(--motion-ease)) both} {transition: transform var(--motion-fast) var(--motion-ease)}
-        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {animation: bar-current-in var(--motion-fast) var(--motion-ease)} {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
+        button.bar-slot.bar-workspace [aria-current=true] [data-occupied=true] [data-panel-trigger=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}
           span
           span
         button.bar-slot.bar-workspace [data-occupied=true] {transition: transform var(--motion-fast) var(--motion-spring, var(--motion-ease))}

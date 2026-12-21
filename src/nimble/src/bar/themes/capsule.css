@@ -170,8 +170,7 @@
   background: var(--capsule-hover);
   color: var(--bar-ink);
 }
-/* The current Workspace: a 22 pt glowing disc. It is the slot's ::after,
-   which the morph motion slides from the old slot with a spring. */
+/* The current Workspace: a 22 pt glowing disc. It is the slot's ::after. */
 .workspace-bar.bar-preset[data-skin="capsule"][data-marker] :is(.bar-slot[aria-current], .bar-slot[aria-current]:hover) {
   border-color: transparent;
   background: none;

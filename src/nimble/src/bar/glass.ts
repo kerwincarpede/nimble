@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, type RefObject } from "react";
-import { MOTION_EVENT } from "./barMotion";
+import { LEAVING, MOTION_EVENT } from "./barMotion";
 import { themeOf } from "./themes/themes";
 
 export interface GlassRect {
@@ -11,6 +11,11 @@ export interface GlassRect {
   radius: number;
   topRadius: number;
   alpha: number;
+}
+
+function onlyLeaving(record: MutationRecord): boolean {
+  const changed = [...record.addedNodes, ...record.removedNodes];
+  return changed.length > 0 && changed.every((node) => node instanceof Element && node.classList.contains(LEAVING));
 }
 
 export function barGlassUpdate(rects: GlassRect[]): Promise<void> {
@@ -176,8 +181,8 @@ export function useGlass(root: RefObject<HTMLElement | null>, theme: string, sle
     const moves = (records: MutationRecord[]) => {
       let relevant = false;
       for (const record of records) {
-        const quiet = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(".bar-system-value, .halo-shape, .halo-reach");
-        if (quiet) continue;
+        const quiet = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest(`.bar-system-value, .halo-shape, .halo-reach, .${LEAVING}`);
+        if (quiet || onlyLeaving(record)) continue;
         relevant = true;
         if (record.type === "childList" || record.attributeName === "class") {
           targetsDirty = true;

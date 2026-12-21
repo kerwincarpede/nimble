@@ -61,8 +61,8 @@ interface ThemeDefinition {
   /** "hover" draws each reading as an icon whose shape shows its state, the
    * value in its label and panel; "text" shows the value in the bar. */
   capsuleValues: "text" | "hover";
-  /** "stretch" stretches the current Workspace's pill to its new slot. */
-  workspaceMarker?: "stretch";
+  /** The gradient round the bar turns once on a Workspace switch. */
+  turnsRim?: boolean;
 }
 
 const DEFINITIONS = {
@@ -144,7 +144,7 @@ const DEFINITIONS = {
       { id: "halo-frost", name: "Frost", appearance: "light", description: "The same glows and streak on a cool paper base." },
     ],
     capsuleValues: "hover",
-    workspaceMarker: "stretch",
+    turnsRim: true,
   },
   capsule: {
     name: "Dynamic Capsule",

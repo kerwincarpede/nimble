@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { closeIntoCapsule, movePanelFromLast, PANEL_MOVING, rememberPanel, useMarkerGlide } from "./barMotion";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeIntoCapsule, LEAVING, movePanelFromLast, PANEL_MOVING, QUICK_SWITCH_MS, rememberPanel, useWorkspaceSwitch } from "./barMotion";
 
 const originalAnimate = Element.prototype.animate;
 const animate = vi.fn();
@@ -85,31 +85,142 @@ it("keeps native glass off a panel while it moves and gives it back when the mov
   expect(animate.mock.calls[0][1].easing).toBe("cubic-bezier(.3, .7, .1, 1)");
 });
 
-function railWithMarker() {
-  const bar = document.createElement("main");
-  bar.innerHTML = '<nav><button aria-current="true"></button></nav>';
-  const marker = bar.querySelector("button")!;
-  let at = { left: 7, top: 40 };
-  marker.getBoundingClientRect = () => new DOMRect(at.left, at.top, 30, 28);
-  return { root: { current: bar }, moveTo: (next: { left: number; top: number }) => { at = next; } };
-}
+describe("switching Workspaces", () => {
+  let now = 0;
+  beforeEach(() => {
+    now = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    animate.mockImplementation(() => ({ finished: new Promise(() => {}) }));
+  });
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
 
-it.each([
-  { axis: "y", to: { left: 7, top: 70 }, transform: "translateY(-30px)" },
-  { axis: "x", to: { left: 37, top: 40 }, transform: "translateX(-30px)" },
-] as const)("glides the marker along $axis from the old Workspace to the new one", ({ axis, to, transform }) => {
-  const { root, moveTo } = railWithMarker();
-  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1, false, axis), { initialProps: { current: "Code" } });
-  expect(animate).not.toHaveBeenCalled();
-  moveTo(to);
-  rerender({ current: "Design" });
-  expect(animate).toHaveBeenCalledWith([{ transform }, { transform: "none" }], { duration: 140, easing: "cubic-bezier(.3, .7, .1, 1)" });
+  function workspaceBar(names = ["1", "2", "3"]) {
+    const bar = document.createElement("main");
+    const surface = document.createElement("div");
+    surface.className = "bar-preset-surface";
+    const nav = document.createElement("nav");
+    const light = document.createElement("span");
+    light.className = "bar-sweep";
+    light.append(document.createElement("i"));
+    const slots = names.map((name, index) => {
+      const slot = document.createElement("button");
+      slot.innerHTML = `<span id="about-${name}" hidden>1 window</span><span>${name}</span>`;
+      slot.getBoundingClientRect = () => new DOMRect(100 + index * 30, 4, 26, 22);
+      return slot;
+    });
+    nav.append(...slots);
+    surface.append(nav);
+    bar.append(surface, light);
+    document.body.append(bar);
+    const show = (name: string) => slots.forEach((slot, index) => {
+      slot.toggleAttribute("data-panel-trigger", names[index] === name);
+      if (names[index] === name) slot.setAttribute("aria-current", "true");
+      else slot.removeAttribute("aria-current");
+    });
+    const copies = () => Array.from(bar.querySelectorAll<HTMLElement>(`.${LEAVING}`));
+    const animated = (element: Element) => animate.mock.calls.filter((_, index) => animate.mock.contexts[index] === element);
+    return { root: { current: bar }, surface, nav, light: light.firstElementChild!, slots, show, copies, animated };
+  }
 
-  vi.stubGlobal("matchMedia", () => ({ matches: true }));
-  animate.mockClear();
-  moveTo({ left: 7, top: 100 });
-  rerender({ current: "Plan" });
-  expect(animate).not.toHaveBeenCalled();
+  function switching(look: { sweep?: boolean; rim?: boolean } = {}) {
+    const bar = workspaceBar();
+    bar.show("1");
+    const { rerender } = renderHook(({ current }) => useWorkspaceSwitch(bar.root, current, { enabled: true, speed: 1.5, ...look }), { initialProps: { current: "1" } });
+    const to = (name: string, after = 1000) => {
+      now += after;
+      bar.show(name);
+      rerender({ current: name });
+    };
+    return { ...bar, to };
+  }
+
+  it("fills the new slot at once and fades a copy of the old highlight out in 80 ms", () => {
+    const { slots, nav, to, copies, animated } = switching();
+    expect(animate).not.toHaveBeenCalled();
+    to("3");
+    expect(animated(slots[2])).toEqual([]);
+    expect(copies()).toHaveLength(1);
+    const [copy] = copies();
+    expect(copy.parentElement).toBe(nav);
+    expect(copy).toHaveTextContent("1");
+    expect(copy).toHaveAttribute("aria-current", "true");
+    expect(copy.style.width).toBe("26px");
+    expect(animated(copy)).toEqual([[[{ opacity: 1 }, { opacity: 0 }], { duration: 80, easing: "linear", fill: "forwards" }]]);
+  });
+
+  it("keeps the fading copy away from the pointer, the keyboard and screen readers", () => {
+    const { to, copies } = switching();
+    to("2");
+    const [copy] = copies();
+    expect(copy).toHaveAttribute("aria-hidden", "true");
+    expect(copy).toHaveAttribute("inert");
+    expect(copy).not.toHaveAttribute("data-panel-trigger");
+    expect(copy.querySelector("[id]")).toBeNull();
+    expect(copy.style.pointerEvents).toBe("none");
+  });
+
+  it("removes the copy once it has faded", async () => {
+    let end = () => {};
+    animate.mockImplementation(() => ({ finished: new Promise<void>((resolve) => { end = resolve; }) }));
+    const { to, copies } = switching();
+    to("2");
+    end();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(copies()).toEqual([]);
+  });
+
+  it("jumps without any motion while switching quickly, and moves again after a rest", () => {
+    const { to, copies } = switching({ sweep: true, rim: true });
+    to("2");
+    expect(copies()).toHaveLength(1);
+    animate.mockClear();
+    to("3", QUICK_SWITCH_MS - 1);
+    expect(copies()).toEqual([]);
+    to("1", QUICK_SWITCH_MS - 1);
+    expect(copies()).toEqual([]);
+    expect(animate).not.toHaveBeenCalled();
+    to("2", QUICK_SWITCH_MS);
+    expect(copies()).toHaveLength(1);
+  });
+
+  it("switches with no motion at all under Reduce motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const { to, copies } = switching({ sweep: true, rim: true });
+    to("2");
+    expect(copies()).toEqual([]);
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("runs the notch light the way the switch went, at the look's speed", () => {
+    const { to, light, animated } = switching({ sweep: true });
+    to("3");
+    const [[frames, timing]] = animated(light);
+    expect(frames[0]).toEqual({ transform: "translateX(-100%)", opacity: 0 });
+    expect(timing).toEqual({ duration: 360, easing: "cubic-bezier(.3, .7, .1, 1)" });
+    to("1");
+    expect(animated(light)[1][0][0]).toEqual({ transform: "translateX(250%)", opacity: 0 });
+  });
+
+  it("turns Halo's rim once per switch", () => {
+    const { to, surface, animated } = switching({ rim: true });
+    to("2");
+    expect(animated(surface)).toEqual([[[{ "--rim-angle": "45deg" }, { "--rim-angle": "405deg" }], expect.objectContaining({ duration: 320, pseudoElement: "::after" })]]);
+  });
+
+  it("finishes a slot's colour change at once but lets its press spring back", () => {
+    const transition = (transitionProperty: string) => Object.assign(new (class CSSTransition {})(), { transitionProperty, finish: vi.fn() });
+    const colour = transition("background-color");
+    const press = transition("transform");
+    const { slots, to } = switching();
+    for (const slot of slots) slot.getAnimations = () => [colour, press] as unknown as Animation[];
+    to("2");
+    expect(colour.finish).toHaveBeenCalledTimes(2);
+    expect(press.finish).not.toHaveBeenCalled();
+  });
 });
 
 it.each([
@@ -123,114 +234,4 @@ it.each([
   bar.append(panelAt(0));
   await closeIntoCapsule(bar, 1);
   expect(animate.mock.calls[0][0][1].clipPath).toBe(clip);
-});
-
-it.each([
-  {
-    effects: "quiet", axis: "x", to: { left: 37, top: 40 },
-    call: [[{ opacity: 0.35 }, { opacity: 1 }], { duration: 120, easing: "linear" }],
-  },
-  {
-    effects: "slide", axis: "y", to: { left: 7, top: 70 },
-    call: [[{ transform: "translateY(-30px)" }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2, .8, .2, 1)" }],
-  },
-  {
-    effects: "rise", axis: "x", to: { left: 37, top: 40 },
-    call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2, .8, .2, 1)" }],
-  },
-  {
-    effects: "spread", axis: "x", to: { left: 37, top: 40 },
-    call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 280, easing: "cubic-bezier(.34, 1.45, .64, 1)" }],
-  },
-  {
-    effects: "morph", axis: "x", to: { left: 37, top: 40 },
-    call: [[{ transform: "translateX(-30px)" }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.34, 1.45, .64, 1)", pseudoElement: "::after" }],
-  },
-  {
-    effects: "snap", axis: "x", to: { left: 37, top: 40 },
-    call: [[{ translate: "-30px 0" }, { translate: "0 0" }], { duration: 165, easing: "cubic-bezier(.2, .8, .2, 1)", pseudoElement: "::before" }],
-  },
-  {
-    effects: "snap", axis: "y", to: { left: 7, top: 70 },
-    call: [[{ translate: "0 -30px" }, { translate: "0 0" }], { duration: 165, easing: "cubic-bezier(.2, .8, .2, 1)", pseudoElement: "::before" }],
-  },
-] as const)("moves the $effects marker its own way, in under 300 ms, and not at all under Reduce motion", ({ effects, axis, to, call }) => {
-  const { root, moveTo } = railWithMarker();
-  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, true, axis, effects), { initialProps: { current: "Code" } });
-  moveTo(to);
-  rerender({ current: "Design" });
-  expect(animate).toHaveBeenCalledTimes(1);
-  expect(animate).toHaveBeenCalledWith(...call);
-  expect(call[1].duration).toBeLessThan(300);
-
-  vi.stubGlobal("matchMedia", () => ({ matches: true }));
-  animate.mockClear();
-  moveTo({ left: 70, top: 100 });
-  rerender({ current: "Plan" });
-  expect(animate).not.toHaveBeenCalled();
-});
-
-it("keeps Nimble's glide and sweep, scaled by the look's speed", () => {
-  const { root, moveTo } = railWithMarker();
-  const light = document.createElement("span");
-  light.className = "bar-sweep";
-  light.append(document.createElement("i"));
-  root.current.append(light);
-  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, true, "x", "nimble"), { initialProps: { current: "Code" } });
-  moveTo({ left: 37, top: 40 });
-  rerender({ current: "Design" });
-  expect(animate).toHaveBeenCalledTimes(2);
-  expect(animate.mock.calls[0][1]).toEqual({ duration: 210, easing: "cubic-bezier(.3, .7, .1, 1)" });
-});
-
-function haloBar(notched: boolean) {
-  const bar = document.createElement("main");
-  bar.innerHTML = notched
-    ? '<div class="bar-preset-surface"><nav data-half="left"><button></button><button></button></nav><nav data-half="right"><button></button></nav></div>'
-    : '<div class="bar-preset-surface"><nav><button></button><button></button><button></button></nav></div>';
-  const slots = Array.from(bar.querySelectorAll("button"));
-  slots.forEach((slot, index) => { slot.getBoundingClientRect = () => new DOMRect(100 + index * 22 + (notched && index === 2 ? 200 : 0), 6, 22, 28); });
-  bar.querySelectorAll("nav").forEach((nav) => { nav.getBoundingClientRect = () => nav.dataset.half === "right" ? new DOMRect(340, 6, 30, 28) : new DOMRect(96, 6, 52, 28); });
-  const surface = bar.querySelector<HTMLElement>(".bar-preset-surface")!;
-  const make = (index: number) => slots.forEach((slot, at) => { if (at === index) slot.setAttribute("aria-current", "true"); else slot.removeAttribute("aria-current"); });
-  return { root: { current: bar }, surface, make };
-}
-
-it("stretches Halo's pill to the next slot, its lead first, and turns the rim once", () => {
-  const surfaceAnimate = vi.fn();
-  const { root, surface, make } = haloBar(false);
-  surface.animate = surfaceAnimate;
-  make(0);
-  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, false, "x", "morph", "stretch"), { initialProps: { current: "1" } });
-  make(2);
-  rerender({ current: "3" });
-  expect(animate).toHaveBeenCalledTimes(1);
-  const [frames, timing] = animate.mock.calls[0];
-  expect(frames).toEqual([
-    { left: "-48px", right: "40px", easing: "cubic-bezier(.23, 1, .32, 1)" },
-    { left: "-48px", right: "-4px", offset: 0.42, easing: "cubic-bezier(.05, .9, .1, 1.05)" },
-    { left: "-4px", right: "-4px" },
-  ]);
-  expect(timing).toEqual({ duration: 180, pseudoElement: "::before" });
-  expect(surfaceAnimate).toHaveBeenCalledWith([{ "--rim-angle": "45deg" }, { "--rim-angle": "405deg" }], expect.objectContaining({ duration: 320, pseudoElement: "::after" }));
-
-  vi.stubGlobal("matchMedia", () => ({ matches: true }));
-  animate.mockClear();
-  surfaceAnimate.mockClear();
-  make(1);
-  rerender({ current: "2" });
-  expect(animate).not.toHaveBeenCalled();
-  expect(surfaceAnimate).not.toHaveBeenCalled();
-});
-
-it("grows Halo's pill out of the camera's edge when the switch crosses the notch", () => {
-  const { root, surface, make } = haloBar(true);
-  surface.animate = vi.fn();
-  make(1);
-  const { rerender } = renderHook(({ current }) => useMarkerGlide(root, current, true, 1.5, false, "x", "morph", "stretch"), { initialProps: { current: "2" } });
-  make(2);
-  rerender({ current: "3" });
-  const [frames, timing] = animate.mock.calls[0];
-  expect(frames[0]).toEqual({ left: "-4px", right: "26px", opacity: 0 });
-  expect(timing).toEqual({ duration: 120, delay: 40, easing: "cubic-bezier(.05, .9, .1, 1.05)", fill: "backwards", pseudoElement: "::before" });
 });

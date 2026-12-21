@@ -117,7 +117,7 @@
 }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-cap .bar-workspace[aria-current]::before { background: var(--bar-accent); }
 .workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-start > .bar-cap:first-child:not([data-beside]) > .bar-workspace:first-child { margin-inline-start: 4px; }
-.workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-start > .bar-cap:first-child:not([data-beside]) > .bar-workspace:first-child::before { left: -16px; }
+.workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="top"], [data-side="bottom"]) .bar-preset-start > .bar-cap:first-child:not([data-beside]) > .bar-workspace:is(:first-child, [data-first])::before { left: -16px; }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-cap .bar-workspace[data-showing-elsewhere]::before {
   inset: 4px 4px;
   box-shadow: inset 0 0 0 1.5px var(--bar-accent);
@@ -299,7 +299,7 @@
 .workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="left"], [data-side="right"]) .bar-cap :is(.bar-workspace, .bar-overflow)::before { inset: 1px 0; transform: skewY(var(--od-slant)); }
 .workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="left"], [data-side="right"])[data-marker] .bar-cap .bar-slot.bar-workspace[aria-current]::before { inset: 1px 0; width: auto; border-radius: 0; background: var(--bar-accent); }
 .workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="left"], [data-side="right"]) .bar-preset-start > .bar-cap:first-child > .bar-workspace:first-child { margin-block-start: 8px; }
-.workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="left"], [data-side="right"])[data-marker] .bar-preset-start > .bar-cap:first-child > .bar-slot.bar-workspace[aria-current]:first-child::before { top: -24px; }
+.workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="left"], [data-side="right"])[data-marker] .bar-preset-start > .bar-cap:first-child > .bar-slot.bar-workspace[aria-current]:is(:first-child, [data-first])::before { top: -24px; }
 .workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="left"], [data-side="right"]) .bar-cap .bar-workspace[data-showing-elsewhere]::before { inset: 3px 5px; }
 .workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="left"], [data-side="right"]) .bar-cap .bar-overflow::before { inset: 4px 6px; }
 .workspace-bar.bar-preset[data-skin="overdrive"]:is([data-side="left"], [data-side="right"]) .bar-cap .bar-workspace[data-occupied]:not([aria-current])::after { bottom: 5px; }

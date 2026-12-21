@@ -47,13 +47,11 @@ describe("Nimble's motion", () => {
     const nimble = presetBar(null);
     expect(name(nimble.querySelector(".bar-cap"))).toBe("bar-cap-in");
     expect(name(nimble.querySelector(".bar-preset-surface"))).toBe("bar-surface-in");
-    expect(name(nimble.querySelector("[aria-current]"))).toBe("bar-current-in");
     expect(style(nimble.querySelector(".bar-cap")).transition).toContain("transform");
     cleanup?.();
     document.body.replaceChildren();
     const quiet = presetBar("quiet");
     expect(name(quiet.querySelector(".bar-cap"))).not.toBe("bar-cap-in");
-    expect(name(quiet.querySelector("[aria-current]"))).not.toBe("bar-current-in");
     expect(style(quiet.querySelector(".bar-cap")).transition).not.toContain("var(--motion-fast)");
   });
 });

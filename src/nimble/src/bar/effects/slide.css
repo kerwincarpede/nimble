@@ -1,6 +1,5 @@
 /* Rail, "slide": the column slides in from its screen edge, then its groups
-   fade in one after another; the marker glides up or down (barMotion.ts) and
-   a reading's backing fades up on hover (quiet.css). */
+   fade in one after another; a reading's backing fades up on hover (quiet.css). */
 .bar-preset[data-effects="slide"][data-intro] .bar-preset-surface {
   animation: fx-slide-in 220ms cubic-bezier(.2, .8, .2, 1) both;
 }

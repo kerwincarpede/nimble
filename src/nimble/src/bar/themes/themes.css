@@ -317,7 +317,7 @@
 
 /* Workspaces: dim when empty, cream with an amber dot when occupied, an
    amber outline when showing elsewhere, and a glowing amber block when
-   current. The block snaps into place without overshoot. */
+   current. The block fills its slot at once. */
 .bar-preset[data-skin="ember"] .bar-workspace {
   min-width: 26px;
   border-radius: 3px;

@@ -22,7 +22,7 @@ import { widgetGroups } from "./widgets";
 import { presetValues } from "./preset";
 import { themeOf } from "./themes/themes";
 import { useGlass } from "./glass";
-import { closeIntoCapsule, useMarkerGlide } from "./barMotion";
+import { closeIntoCapsule, LEAVING, useWorkspaceSwitch } from "./barMotion";
 import { growsIsland, islandOf } from "./island";
 import { partsKey, useDrawnParts } from "./parts";
 import { HOVER_CLOSE_MS, HOVER_OPEN_MS, HOVER_SWITCH_MS, hoverPanel, panelTriggerFor } from "./hover";
@@ -178,7 +178,6 @@ function Bar() {
   const currentName = state?.workspaces.rows.find((row) => row.showing && row.displayId === state.display.id)?.name ?? null;
   const failure = failed?.workspace === currentName ? failed.message : null;
   const capsuleMotion = Boolean(state);
-  const glideAxis = state?.display.shape?.side === "left" || state?.display.shape?.side === "right" ? "y" : "x";
   const paired = state?.display.layout === "notch-tab" || (state?.platform === "macos" && state.display.notchHeight > 0
     && (state.display.layout === "rail-left" || state.display.layout === "rail-right"));
   const panelSession = panel?.session ?? null;
@@ -527,7 +526,7 @@ function Bar() {
       passing.current = false;
       setKeyboard(true);
       if (payload === "layout") {
-        const trigger = bar.current?.querySelector<HTMLButtonElement>(".bar-workspace[aria-current]");
+        const trigger = bar.current?.querySelector<HTMLButtonElement>(`.bar-workspace[aria-current]:not(.${LEAVING})`);
         if (!trigger) return;
         if (openPanel.current?.id !== "overview") trigger.click();
         setFocusLayout(true);
@@ -578,8 +577,9 @@ function Bar() {
 
   useGlass(bar, active.theme, active.sleeve, state && !parked ? `${state.display.layout}:${state.display.id}` : null, state?.display.preset?.skin,
     (state?.platform ?? "macos") === "macos");
-  useMarkerGlide(bar, currentName, capsuleMotion, active.speed, active.sweep, glideAxis, active.effects,
-    themeOf(state?.display.preset?.skin)?.workspaceMarker ?? null);
+  useWorkspaceSwitch(bar, currentName, {
+    enabled: capsuleMotion, speed: active.speed, sweep: active.sweep, rim: themeOf(state?.display.preset?.skin)?.turnsRim,
+  });
   const partsShape = state && !parked ? partsKey(state.display.shape) : null;
   useDrawnParts(bar, partsShape && failure ? `${partsShape}:failed` : partsShape);
 
