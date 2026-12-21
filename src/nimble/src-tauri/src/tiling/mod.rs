@@ -4721,20 +4721,20 @@ impl Tiler {
             return self.layout_action(screens, observed, config, None);
         }
         let mut focused_window = self.settled_focus(&mut observed, screens, config)?;
-        if matches!(action, actions::Action::Next | actions::Action::Previous)
-            && let Some(tiled) = self.tiled_under(&focused_window, &observed, screens, config)
-        {
-            focused_window = tiled;
-        }
-        let id = focused_window.id;
         if config.pointer.follows_focus != pointer::FollowsFocus::Off
             && matches!(
                 action,
                 actions::Action::Focus(_) | actions::Action::Next | actions::Action::Previous
             )
         {
-            self.pointer.before_focus_key(id);
+            self.pointer.before_focus_key(focused_window.id);
         }
+        if matches!(action, actions::Action::Next | actions::Action::Previous)
+            && let Some(tiled) = self.tiled_under(&focused_window, &observed, screens, config)
+        {
+            focused_window = tiled;
+        }
+        let id = focused_window.id;
         let _accordion_focus_change;
         if action == CloseOthers {
             let Some(own) = self.engine.windows.get(&id).and_then(|w| w.tree.clone()) else {

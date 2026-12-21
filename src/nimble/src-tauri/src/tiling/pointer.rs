@@ -601,8 +601,11 @@ impl Swipes {
     }
 
     #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
-    pub(crate) fn bound(&mut self, runner: &impl Runner, fingers: usize) -> bool {
-        refresh(&mut self.last, runner).is_some_and(|gestures| gestures.swipes_with(fingers))
+    pub(crate) fn bound(&mut self, runner: &impl Runner) -> bool {
+        self.steps.axis().is_some_and(|(fingers, vertical)| {
+            refresh(&mut self.last, runner)
+                .is_some_and(|gestures| gestures.swipes_along(fingers, vertical))
+        })
     }
 
     /// Cancels the swipe under way, as a button went down.
@@ -613,9 +616,8 @@ impl Swipes {
 }
 
 #[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SwipeScroll {
-    #[default]
     Idle,
     Swiping,
     Lifting,
@@ -1428,14 +1430,26 @@ mod tests {
     }
 
     #[test]
-    fn scrolling_with_fingers_nothing_is_bound_to_reaches_the_app() {
-        let bound = Bound::new(&[("Swipe3Left", "off"), ("Swipe3Right", "off")]);
-        let mut swipes = Swipes::default();
-        assert!(!swipes.bound(&bound, 3));
-        assert!(swipes.bound(&bound, 4));
-        assert!(!swipes.bound(&bound, 5));
-        let scroll = SwipeScroll::Idle.touched(3, || swipes.bound(&bound, 3));
-        assert!(!scroll.scrolled(ScrollPhase::Moved).1);
+    fn scrolling_reaches_the_app_unless_a_swipe_that_way_is_bound() {
+        let bound = Bound::new(&[("Swipe4Left", "off"), ("Swipe4Right", "off")]);
+        for (fingers, to, swallowed) in [
+            (3, (0.0, 0.1), false),
+            (3, (0.1, 0.9), false),
+            (3, (0.5, 0.1), true),
+            (4, (0.5, 0.1), false),
+            (4, (0.1, 0.5), true),
+            (5, (0.5, 0.1), false),
+        ] {
+            let mut swipes = Swipes::default();
+            swipes.frame(&bound, fingers, (0.0, 0.0), false);
+            swipes.frame(&bound, fingers, to, false);
+            let scroll = SwipeScroll::Idle.touched(fingers, || swipes.bound(&bound));
+            assert_eq!(
+                scroll.scrolled(ScrollPhase::Moved).1,
+                swallowed,
+                "{fingers} fingers to {to:?}"
+            );
+        }
     }
 
     #[test]

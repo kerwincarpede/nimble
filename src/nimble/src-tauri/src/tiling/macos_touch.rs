@@ -179,12 +179,12 @@ unsafe extern "C" fn frame(_: Device, touches: *const Touch, count: i32, _: f64,
     // Fewer than three contacts cost only the count above.
     let button = fingers >= 3 && button_down();
     let runner = Live(Platform::Macos);
+    swipes.frame(&runner, fingers, at, button);
     let before = *scroll();
-    let after = before.touched(fingers, || swipes.bound(&runner, fingers));
+    let after = before.touched(fingers, || swipes.bound(&runner));
     if after != before {
         *scroll() = after;
     }
-    swipes.frame(&runner, fingers, at, button);
     0
 }
 

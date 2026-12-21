@@ -341,10 +341,12 @@ impl Gestures {
     }
 
     #[must_use]
-    pub fn swipes_with(&self, fingers: usize) -> bool {
-        [Toward::Left, Toward::Right, Toward::Up, Toward::Down]
+    pub fn swipes_along(&self, fingers: usize, vertical: bool) -> bool {
+        [false, true]
             .into_iter()
-            .filter_map(|toward| Trigger::of_swipe(fingers, toward))
+            .filter_map(|toward_end| {
+                Trigger::of_swipe(fingers, Toward::along(vertical, toward_end))
+            })
             .any(|trigger| self.swipe(trigger).is_some())
     }
 
@@ -574,6 +576,11 @@ impl SwipeSteps {
         if self.touching() {
             self.cancelled = true;
         }
+    }
+
+    #[must_use]
+    pub fn axis(&self) -> Option<(usize, bool)> {
+        Some((self.fingers, self.vertical?))
     }
 
     /// Whether a swipe of three or more fingers is under way.
