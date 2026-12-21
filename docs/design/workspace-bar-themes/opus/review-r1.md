@@ -2,7 +2,7 @@
 
 All four themes cover every edge on both displays, all seven panels and two procedural wallpapers each, and the work would sit between 8 and 9.5 on its own. The caps bring every theme to 7 in four categories: the Bench hangs 130 px off-centre on the notched MacBook and draws its name over the camera, and 13 PANELS.md items are missing or wrong in every theme (14 in Pebbles, whose +N label is invisible, and in Tide, whose charging state is not green). No theme reaches 9.5 in every category.
 
-Scores are capped as `RATING.md` requires. The second table shows what each category would score without the caps, so the next round can see where the design itself stands.
+Scores are capped at 7 where `PANELS.md` items are missing. The second table shows what each category would score without the caps, so the next round can see where the design itself stands.
 
 ## Scores
 

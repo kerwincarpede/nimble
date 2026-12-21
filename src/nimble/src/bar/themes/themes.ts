@@ -1,8 +1,6 @@
 /**
  * Workspace bar themes: the palettes, per-edge sizes, panel tokens and
- * wallpapers a theme draws over its look. Values come from the theme's
- * prototype in docs/design/workspace-bar-themes (`gemini-monolith`,
- * `opus-ember`, `halo/v2`, `gemini-dynamic-capsule`) and its Spec section.
+ * wallpapers a theme draws over its look.
  */
 export type Appearance = "light" | "dark";
 

@@ -201,8 +201,8 @@ mod tests {
     use serde_json::{Value, json};
 
     fn studio_default() -> Value {
-        let text = include_str!("../../../../../docs/design/workspace-bar-studio/settings.json");
-        serde_json::from_str::<Value>(text).unwrap()["default"].clone()
+        let text = include_str!("../../../src/test/fixtures/bar-preset-default.json");
+        serde_json::from_str(text).unwrap()
     }
 
     #[test]
