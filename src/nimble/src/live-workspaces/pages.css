@@ -227,8 +227,8 @@
   .nv-list { gap: 1px; }
   .nv { min-height: 33px; padding-block: 2px; }
   .nv-icon, .nv-plate { width: 25px; height: 25px; border-radius: 7px; }
-  .nv-text small:not(.ws-warn) { display: none; }
-  .nv-text:has(.ws-warn) { gap: 0; line-height: 1.2; }
+  .nv-text small:not(.ws-warn, .ws-away) { display: none; }
+  .nv-text:has(.ws-warn, .ws-away) { gap: 0; line-height: 1.2; }
   .nv-h { min-height: 24px; margin-top: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -253,6 +253,7 @@
 .ws-preferred .display-preferences li > small { flex: none; }
 .ws-preferred .display-preference-actions { margin-inline-start: auto; }
 
-.nv-ws.away > * { opacity: .55; }
+.nv-ws.away > :not(.nv-text), .nv-ws.away strong { opacity: .55; }
+.nv-text small.ws-away { color: var(--ink-2); }
 .ws-field.ws-label input { width: 64px; text-align: center; font-weight: 600; text-transform: uppercase; }
 .ws-label [role="alert"] { color: var(--bad); }

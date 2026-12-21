@@ -15,12 +15,12 @@ export interface MenuEntry {
   problem?: boolean;
 }
 
-function workspaceSummary(row: NamedWorkspace, status: ManagementStatus): { text: string; focused: boolean; problem: boolean } {
+function workspaceSummary(row: NamedWorkspace, status: ManagementStatus): { text: string; focused: boolean; problem: boolean; hidden?: boolean } {
   const { state, hidden, label } = displayState(row, status);
   const results = status.actionResults?.[row.name];
   const failed = [...results?.enter ?? [], ...results?.leave ?? []].filter((result) => result && !result.ok).length;
   if (failed) return { text: `${plural(failed, "action")} failed`, focused: false, problem: true };
-  if (hidden) return { text: "Not connected", focused: false, problem: false };
+  if (hidden) return { text: "Not connected", focused: false, problem: false, hidden };
   const parts = [
     state?.focused && "Focused",
     status.displays.length > 1 && label,
@@ -101,11 +101,11 @@ export default function WorkspaceMenu({ page, rows, status, displays, entries, i
       {rows.length > 0 ? (
         <ul className="nv-list" aria-label="Workspaces">
           {rows.map((row, index) => {
-            const { text, focused, problem } = workspaceSummary(row, status);
+            const { text, focused, problem, hidden } = workspaceSummary(row, status);
             const switchKey = row.keys.find((key) => key.scope === "direct" && /^(workspace|desk)-switch\s/.test(key.command));
             return (
               <li key={row.name}>
-                <button type="button" className={`nv nv-ws${displayState(row, status).hidden ? " away" : ""}${over === row.name ? " drop" : ""}`} data-workspace={row.name}
+                <button type="button" className={`nv nv-ws${hidden ? " away" : ""}${over === row.name ? " drop" : ""}`} data-workspace={row.name}
                   aria-current={page.kind === "workspace" && page.workspace === row.name ? "page" : undefined}
                   aria-label={`${row.name}, Workspace ${index + 1} of ${rows.length}, ${row.label ? `label ${row.label}, ` : ""}${text.replace("↪ ", "")}`} aria-description={hint}
                   title={icons ? `${row.name} · ${text}` : undefined} draggable={editable}
@@ -129,7 +129,7 @@ export default function WorkspaceMenu({ page, rows, status, displays, entries, i
                   onDragEnd={() => { drag.current = null; setOver(null); }}>
                   <span className="nv-icon bare"><span className="ws-plate nv-plate" style={plateStyle(row.color, index)}>{plates[index]}</span>{problem && <i className="nv-dot" />}</span>
                   <span className="nv-text"><strong>{row.name}</strong>
-                    <small className={problem ? "ws-warn" : undefined}>{focused && <i className="nv-live" />}{text}</small></span>
+                    <small className={problem ? "ws-warn" : hidden ? "ws-away" : undefined}>{focused && <i className="nv-live" />}{text}</small></span>
                   {switchKey && <kbd className="kc xs nv-key">{keyLabel(switchKey.chord, platform)}</kbd>}
                 </button>
               </li>

@@ -94,7 +94,7 @@ export default function WorkspaceDialog({ dialogue, snapshot, saving, error, onS
         <button ref={primaryButton} type="submit" form={formId} className={`btn ${kind === "remove" ? "danger" : "ink"}`} disabled={!allowed || stale}>{saving ? "Saving…" : primary}</button>
       </>}>
       <form ref={form} id={formId} className="dlg-body ws-form" onKeyDown={(event) => {
-        if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || event.target.type !== "text") return;
+        if (event.key !== "Enter" || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement) || event.target.type !== "text") return;
         event.preventDefault();
         primaryButton.current?.click();
       }} onSubmit={(event) => {

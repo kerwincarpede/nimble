@@ -58,6 +58,7 @@ pub(super) struct Desks {
     members: Membership,
     active: BTreeMap<String, Vec<String>>,
     previous_screens: Vec<Screen>,
+    waited: BTreeSet<String>,
     current: String,
     previous: String,
     last: BTreeMap<String, Vec<WindowId>>,
@@ -263,7 +264,39 @@ impl Desks {
         Some((label, display))
     }
 
+    fn forget_visits(&mut self, screens: &[Screen]) {
+        if screens.is_empty() {
+            return;
+        }
+        for desk in self.config.named.iter().filter(|d| d.only_when_connected) {
+            if desk.waits(screens) {
+                if !self.waited.contains(&desk.name) {
+                    self.waited.insert(desk.name.clone());
+                }
+            } else if self.waited.remove(&desk.name) {
+                let shown_on = desk.screen(screens).map(|screen| screen.id.as_str());
+                for (screen, history) in &mut self.active {
+                    if Some(screen.as_str()) != shown_on {
+                        history.retain(|name| *name != desk.name);
+                    }
+                }
+            }
+        }
+    }
+
+    fn stay_on_current(&mut self, screens: &[Screen]) {
+        let stays = self
+            .config
+            .find(&self.current)
+            .is_some_and(|desk| desk.waits(screens) && !self.waited.contains(&desk.name));
+        if let Some(main) = main_screen(screens).filter(|_| stays) {
+            let current = self.current.clone();
+            self.select_on(&main.id, &current);
+        }
+    }
+
     fn leave_hidden(&mut self, screens: &[Screen]) {
+        self.forget_visits(screens);
         let hidden = self.hidden(screens);
         let Some(main) = main_screen(screens).filter(|_| !hidden.is_empty()) else {
             return;
@@ -988,6 +1021,11 @@ impl Desks {
         if self.previous == self.current {
             self.previous.clear();
         }
+        if self.waited.remove(old)
+            && let Some(target) = target
+        {
+            self.waited.insert(target.into());
+        }
         for history in self.active.values_mut() {
             for name in history.iter_mut().filter(|name| *name == old) {
                 *name = target.unwrap_or_default().into();
@@ -1021,6 +1059,7 @@ impl Desks {
                     .push(shown);
             }
         }
+        self.stay_on_current(screens);
         let Some(current) = self
             .config
             .index(self.current())
@@ -1066,6 +1105,15 @@ impl Desks {
         }
         self.members.retain(|_, name| config.index(name).is_some());
         super::desk_config::remember_live_ids(&config.named);
+        for desk in config.named.iter().filter(|d| d.only_when_connected) {
+            if self
+                .config
+                .find(&desk.name)
+                .is_some_and(|old| !old.only_when_connected)
+            {
+                self.waited.insert(desk.name.clone());
+            }
+        }
         self.config = config;
         self.leave_hidden(screens);
         moved
@@ -2349,6 +2397,68 @@ mod tests {
             desks.hidden_target("desk-switch", Some("Top"), &screens),
             None
         );
+    }
+
+    fn visited_while_unplugged(waiting: &[&str]) -> Desks {
+        let screens = screens();
+        let remaining = &screens[..1];
+        let mut desks = mail_top_code(waiting);
+        let windows = [window(1, "Editor", 23), window(2, "Chat", 1090)];
+        desks.observe(&windows, None, &screens);
+        desks.follow(&screens, &windows);
+        go(&mut desks, "desk-switch", Some("Mail"), &windows, &screens);
+        desks.reconcile_selection(remaining);
+        desks.follow(remaining, &windows);
+        go(&mut desks, "desk-switch", Some("Top"), &windows, remaining);
+        desks.reconcile_selection(&screens);
+        desks.follow(&screens, &windows);
+        desks
+    }
+
+    #[test]
+    fn a_workspace_visited_while_unplugged_hides_at_the_next_unplug_once_empty_and_left() {
+        let screens = screens();
+        let remaining = &screens[..1];
+        for switched_on_later in [false, true] {
+            let waiting: &[&str] = if switched_on_later { &[] } else { &["top"] };
+            let mut desks = visited_while_unplugged(waiting);
+            if switched_on_later {
+                desks.replace_config(mail_top_code(&["top"]).config, &screens);
+            }
+            desks.prune(Some(BTreeSet::from([1])));
+            let side = Screen {
+                id: "side".into(),
+                name: "Side".into(),
+                primary: false,
+                ..screens[1].clone()
+            };
+            desks.config.named[2].displays = "Side".into();
+            let docked = [screens[1].clone(), side];
+            go(&mut desks, "desk-switch", Some("Code"), &[], &docked);
+            desks.observe(&[], None, &docked);
+
+            desks.reconcile_selection(remaining);
+            assert_ne!(desks.current(), "Top");
+            assert_eq!(listed(&desks, remaining), ["1", "3"]);
+        }
+    }
+
+    #[test]
+    fn unplugging_stays_on_the_current_workspace_until_you_leave_it() {
+        let screens = screens();
+        let remaining = &screens[..1];
+        let mut desks = visited_while_unplugged(&["top"]);
+        desks.prune(Some(BTreeSet::from([1])));
+        assert_eq!(desks.current(), "Top");
+        desks.reconcile_selection(remaining);
+        assert_eq!(desks.current(), "Top");
+        assert_eq!(listed(&desks, remaining), ["1", "T", "3"]);
+
+        desks.reconcile_selection(remaining);
+        go(&mut desks, "desk-switch", Some("Mail"), &[], remaining);
+        desks.reconcile_selection(remaining);
+        assert_eq!(desks.current(), "Mail");
+        assert_eq!(listed(&desks, remaining), ["1", "3"]);
     }
 
     #[test]

@@ -78,6 +78,14 @@ describe("key styles", () => {
     expect(switches).toEqual(["Control+Alt+Super+M"]);
   });
 
+  it("keeps a Workspace key on a letter that is no label, which may be the user's own", () => {
+    const where = context("macos", { workspaces: ["Code"], labels: ["M"] });
+    const start = applyStyle(null, planStyle(pick("nimble"), where), where);
+    const own = { shortcuts: { ...start.shortcuts, direct: { ...start.shortcuts?.direct, "Alt+G": "workspace-switch Code" } } };
+    const hyper = applyStyle(own, planStyle(pick("nimble", HYPER), where, own, pick("nimble")), where);
+    expect(hyper.shortcuts?.direct).toMatchObject({ "Alt+G": "workspace-switch Code", "Control+Alt+Super+M": "workspace-switch Code" });
+  });
+
   it("moves with Control in Scrolling, and keeps Shift where Control is taken", () => {
     const mac = keys(pick("scrolling"), context("macos"));
     expect(mac).toMatchObject({

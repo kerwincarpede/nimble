@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { choose } from "../test/choose";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
@@ -333,6 +334,17 @@ describe("Workspaces", () => {
     render(<WorkspacesPage />);
     const mail = await (await menu()).findByRole("button", { name: "Mail, Workspace 2 of 2, label T, Not connected" });
     expect(mail).toHaveClass("away");
+    const css = readFileSync("src/live-workspaces/pages.css", "utf8");
+    const short = css.split("@media (max-height: 760px) and (min-width: 860px) {")[1].split("\n}")[0];
+    const style = document.createElement("style");
+    style.textContent = `${css}\n${short}`;
+    document.head.append(style);
+    const mark = within(mail).getByText("Not connected");
+    expect(getComputedStyle(mark).display).not.toBe("none");
+    expect(getComputedStyle(mark.parentElement!).opacity).not.toBe("0.55");
+    expect(getComputedStyle(within(mail).getByText("Mail")).opacity).toBe("0.55");
+    expect(getComputedStyle((await entry("Code")).querySelector("small")!).display).toBe("none");
+    style.remove();
     await user.click(mail);
     expect(screen.queryByRole("button", { name: "Mail, Workspace T" })).toBeNull();
     expect(screen.getByRole("button", { name: "Switch to" })).toBeDisabled();

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { HostContext } from "../app/platform";
@@ -40,6 +40,16 @@ describe("New Workspace", () => {
     await user.keyboard("{Enter}");
     expect(onSave).toHaveBeenCalledWith({ kind: "create", name: "Mail", color: null, displays: [], position: 1 });
     expect(onKeys).toHaveBeenCalledWith("Mail", "2");
+  });
+
+  it("waits for an input method to finish before Enter creates", async () => {
+    const user = userEvent.setup();
+    const { onSave, name } = open();
+    await user.type(name, "Mail");
+    fireEvent.keyDown(name, { key: "Enter", isComposing: true });
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(onSave).toHaveBeenCalledOnce();
   });
 
   it("uses the label's key when it is free", async () => {
