@@ -431,6 +431,7 @@ pub(crate) fn prepare<R: tauri::Runtime>(app: &AppHandle<R>) {
 
 pub(crate) fn start(app: &AppHandle) {
     platform::start(app);
+    device::restore_display_awake(app);
     settings::settle_theme_in_background(app);
 }
 

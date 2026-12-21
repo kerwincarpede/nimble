@@ -58,7 +58,7 @@
 .bar-glyph-core { fill: currentColor; }
 .bar-glyph-die { fill: currentColor; opacity: .2; }
 .bar-glyph-die[data-on] { opacity: 1; }
-.bar-glyph-steam { stroke: var(--glyph-awake, var(--signal)); }
+.bar-device-cup .bar-state-icon { color: var(--glyph-awake, var(--signal)); }
 
 /* The one loop on the bar: while the display is kept awake, the cup's steam
    drifts up and fades, one wisp after the other. */

@@ -183,17 +183,24 @@ fn since_epoch() -> Duration {
         .unwrap_or_default()
 }
 
+fn now_ms() -> u64 {
+    since_epoch().as_millis().try_into().unwrap_or(u64::MAX)
+}
+
 #[cfg_attr(target_os = "windows", allow(dead_code))]
-pub(super) fn toggle_display_awake(app: &AppHandle) -> Result<(), AwakeError> {
+pub(super) fn toggle_display_awake(app: &AppHandle) -> Result<bool, AwakeError> {
     change_display_awake(app, |awake| {
-        awake.toggle(
-            since_epoch().as_millis().try_into().unwrap_or(u64::MAX),
-            DisplayAssertion::acquire,
-        )
+        awake.toggle(now_ms(), DisplayAssertion::acquire)
     })
 }
 
-pub(super) fn stop_display_awake(app: &AppHandle) -> Result<(), AwakeError> {
+pub(super) fn restore_display_awake(app: &AppHandle) -> Result<bool, AwakeError> {
+    change_display_awake(app, |awake| {
+        awake.restore(now_ms(), DisplayAssertion::acquire)
+    })
+}
+
+pub(super) fn stop_display_awake(app: &AppHandle) -> Result<bool, AwakeError> {
     change_display_awake(app, Awake::stop)
 }
 
@@ -203,10 +210,11 @@ pub(super) fn shutdown(app: &AppHandle) {
     }
 }
 
+/// Changes the state and says whether the display is now kept awake.
 fn change_display_awake(
     app: &AppHandle,
     change: impl FnOnce(&mut Awake<DisplayAssertion>) -> Result<(), AwakeError>,
-) -> Result<(), AwakeError> {
+) -> Result<bool, AwakeError> {
     update(app, |state| {
         change(&mut state.awake)?;
         let awake = state.awake.since_ms().map(|since_ms| DisplayAwake {
@@ -215,7 +223,7 @@ fn change_display_awake(
         });
         Ok(state.reading.set_display_awake(awake))
     })
-    .map(drop)
+    .map(|reading| reading.sample.display_awake.is_some())
 }
 
 pub(super) async fn change_audio(

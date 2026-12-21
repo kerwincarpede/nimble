@@ -141,19 +141,26 @@ pub(super) fn current(app: &AppHandle) -> Snapshot {
     app.state::<State>().0.lock().unwrap().reading.clone()
 }
 
-pub(super) fn toggle_display_awake(app: &AppHandle) -> Result<(), AwakeError> {
+fn now_ms() -> u64 {
+    let elapsed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    elapsed.as_millis().try_into().unwrap_or(u64::MAX)
+}
+
+pub(super) fn toggle_display_awake(app: &AppHandle) -> Result<bool, AwakeError> {
     change_display_awake(app, |awake| {
-        let elapsed = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        awake.toggle(
-            elapsed.as_millis().try_into().unwrap_or(u64::MAX),
-            power::DisplayAssertion::acquire,
-        )
+        awake.toggle(now_ms(), power::DisplayAssertion::acquire)
     })
 }
 
-pub(super) fn stop_display_awake(app: &AppHandle) -> Result<(), AwakeError> {
+pub(super) fn restore_display_awake(app: &AppHandle) -> Result<bool, AwakeError> {
+    change_display_awake(app, |awake| {
+        awake.restore(now_ms(), power::DisplayAssertion::acquire)
+    })
+}
+
+pub(super) fn stop_display_awake(app: &AppHandle) -> Result<bool, AwakeError> {
     change_display_awake(app, Awake::stop)
 }
 
@@ -170,15 +177,16 @@ pub(super) fn shutdown(app: &AppHandle) {
     }
 }
 
+/// Changes the state and says whether the display is now kept awake.
 fn change_display_awake(
     app: &AppHandle,
     change: impl FnOnce(&mut DisplayAwakeState) -> Result<(), AwakeError>,
-) -> Result<(), AwakeError> {
+) -> Result<bool, AwakeError> {
     update(app, |state| {
         change(&mut state.awake)?;
         Ok(state.sync_display_awake())
     })
-    .map(drop)
+    .map(|reading| reading.sample.display_awake.is_some())
 }
 
 pub(super) fn with_bar<T>(

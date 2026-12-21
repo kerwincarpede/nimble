@@ -45,6 +45,7 @@
   --od-track: var(--theme-dark-track);
   --od-line: var(--theme-dark-line);
   --od-warn: var(--theme-warn);
+  --glyph-awake: #fdb62c;
   --preset-glass: var(--theme-surface);
   --preset-gap: 0px;
   --preset-pad: 0px;
@@ -55,6 +56,7 @@
     --od-track: var(--theme-light-track);
     --od-line: var(--theme-light-line);
     --od-warn: color-mix(in srgb, var(--theme-warn) 66%, #f5a800);
+    --glyph-awake: #85570f;
   }
 }
 .workspace-bar.bar-preset[data-skin="overdrive"][data-side="bottom"] { --od-open: 0 2px; }
@@ -201,7 +203,7 @@
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-battery-icon { width: 22px; }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-device-battery:is([data-power="charging"], [data-power="full"]) .bar-battery-level { fill: var(--theme-ok); }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-device-battery[data-power="low"] .bar-battery-level { fill: var(--theme-bad); }
-.workspace-bar.bar-preset[data-skin="overdrive"] .bar-cap .bar-slot.bar-device-cup { margin: 0; color: var(--bar-accent); }
+.workspace-bar.bar-preset[data-skin="overdrive"] .bar-cap .bar-slot.bar-device-cup { margin: 0; color: var(--glyph-awake); }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-cap .bar-system-value { inline-size: 4ch; margin-inline-start: -5px; }
 .workspace-bar.bar-preset[data-skin="overdrive"] .bar-system-glyph-clip:last-child { inline-size: 1ch; }
 

@@ -19,6 +19,8 @@ mod reading_types;
 #[cfg(target_os = "windows")]
 mod windows;
 
+use tauri::Manager;
+
 #[cfg(target_os = "windows")]
 use self::windows as native;
 #[cfg(not(target_os = "macos"))]
@@ -46,7 +48,38 @@ pub(super) use reading::{Changes, Interests};
 
 #[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(crate) fn toggle_display_awake(app: &tauri::AppHandle) -> Result<(), String> {
-    platform::toggle_display_awake(app).map_err(|error| error.to_string())
+    let awake = platform::toggle_display_awake(app).map_err(|error| error.to_string())?;
+    remember_display_awake(app, awake);
+    Ok(())
+}
+
+fn remember_display_awake(app: &tauri::AppHandle, on: bool) {
+    let saved = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())
+        .and_then(|folder| awake::remember(&folder, on));
+    if let Err(error) = saved {
+        eprintln!("Could not remember whether to keep the display awake: {error}");
+    }
+}
+
+/// Keeps the display awake again when it was on as Nimble last stopped. The
+/// desktop's service can be slow to answer, so startup does not wait for it.
+pub(super) fn restore_display_awake(app: &tauri::AppHandle) {
+    if !app
+        .path()
+        .app_data_dir()
+        .is_ok_and(|folder| awake::remembered(&folder))
+    {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = platform::restore_display_awake(&app) {
+            eprintln!("{error}");
+        }
+    });
 }
 
 #[cfg(target_os = "macos")]
@@ -65,7 +98,9 @@ pub(crate) fn set_display_awake(window: tauri::WebviewWindow, enabled: bool) -> 
         return Err("The Workspace bar can only turn display awake off.".into());
     }
     platform::with_bar(&window, |app| {
-        platform::stop_display_awake(app).map_err(|error| error.to_string())
+        let awake = platform::stop_display_awake(app).map_err(|error| error.to_string())?;
+        remember_display_awake(app, awake);
+        Ok(())
     })
 }
 
