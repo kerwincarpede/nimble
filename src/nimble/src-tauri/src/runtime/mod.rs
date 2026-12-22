@@ -221,7 +221,7 @@ impl RuntimeState {
     }
 
     /// Upgrades a configuration that can't be saved to yet: one whose upgrade
-    /// failed, or one deleted while Nimble runs.
+    /// failed, or one deleted with its last good copy while Nimble runs.
     pub(crate) fn retry_upgrade(&self) -> Option<Result<String, String>> {
         let current = self.lock();
         current.check_upgraded().err()?;
@@ -1189,7 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn a_configuration_deleted_while_nimble_runs_is_made_again() {
+    fn a_configuration_deleted_with_its_last_good_copy_is_made_again() {
         let opened = Opened::new(&[]);
         let state = opened.open();
         state.set_setting("theme", json!("dark")).unwrap();
