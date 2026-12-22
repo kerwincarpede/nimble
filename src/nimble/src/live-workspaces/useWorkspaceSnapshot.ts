@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { keepUnchanged } from "../app/keepUnchanged";
+import { useWhileVisible } from "../app/useWhileVisible";
 import { useConfigReload } from "../runtime/usePageEvent";
 import { liveWorkspaces, type WorkspaceSnapshot } from "./api";
 import { rememberWorkspaceIds } from "./keyBindings";
+
+const STATUS_EVERY_MS = 1500;
 
 export function useWorkspaceSnapshot(enabled = true) {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
@@ -34,17 +38,18 @@ export function useWorkspaceSnapshot(enabled = true) {
     if (!enabled) return;
     const reload = () => void load();
     reload();
-    const timer = window.setInterval(() => {
-      const current = generation.current;
-      void liveWorkspaces({ kind: "status" }).then((status) => {
-        if (current === generation.current) setSnapshot((old) => old && { ...old, status });
-      }).catch(() => {});
-    }, 1500);
     return () => {
       generation.current += 1;
-      window.clearInterval(timer);
     };
   }, [enabled, load]);
+  const checkStatus = useCallback(() => {
+    const current = generation.current;
+    void liveWorkspaces({ kind: "status" }).then((status) => {
+      if (current !== generation.current) return;
+      setSnapshot((old) => old && keepUnchanged(old, { ...old, status }));
+    }).catch(() => {});
+  }, []);
+  useWhileVisible(checkStatus, STATUS_EVERY_MS, enabled);
   useConfigReload(() => void load(), { focus: true, enabled });
   return { snapshot, loading, error, accept, reload: load };
 }

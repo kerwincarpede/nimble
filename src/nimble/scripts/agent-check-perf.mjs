@@ -21,6 +21,7 @@ const AREAS = [
   { title: 'Focus highlight', match: /^(?:frontend\/highlight\/|rust\/highlight-)/ },
   { title: 'Workspace bar', match: /^frontend\/bar\// },
   { title: 'Desktop map', match: /^frontend\/desktop-map\// },
+  { title: 'Workspaces page', match: /^frontend\/workspaces-page\// },
   { title: 'Configuration', match: /^rust\/(?:config-load|tiling-config-read)/ },
   { title: 'Other', match: /./ },
 ];
@@ -45,6 +46,7 @@ const LABELS = [
   [/^frontend\/bar\/island-ghost-frame$/, () => 'Draw a frame of the Halo island over fading details'],
   [/^frontend\/desktop-map\/(\d+)$/, (n) => `Draw the map, ${n} windows`],
   [/^frontend\/desktop-map\/first-(\d+)$/, (n) => `Draw the map for the first time, ${n} windows`],
+  [/^frontend\/workspaces-page\/status-check-(\d+)$/, (n) => `Check for changes with none, ${n} windows`],
 ];
 
 export function areaOf(benchmark) {

@@ -17,7 +17,7 @@ import { NetworkReadings } from "./network/NetworkWidget";
 import { TeamsReadings } from "./teams/TeamsWidget";
 import { GithubReadings } from "./github/GithubWidget";
 import { SystemReadings } from "./system/SystemWidget";
-import { keepUnchanged } from "./keepUnchanged";
+import { keepUnchanged } from "../app/keepUnchanged";
 import { widgetGroups } from "./widgets";
 import { presetValues } from "./preset";
 import { themeOf } from "./themes/themes";
