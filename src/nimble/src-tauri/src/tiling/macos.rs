@@ -44,7 +44,7 @@ extern "C" fn run_main_job(context: *mut c_void) {
 }
 
 fn own_element(element: &CFType) -> bool {
-    if !crate::main_window::managed() {
+    if !crate::main_window::prefers_managed() {
         return false;
     }
     element_pid(element).is_ok_and(|pid| pid.unsigned_abs() == std::process::id())

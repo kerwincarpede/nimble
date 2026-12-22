@@ -1262,6 +1262,34 @@ impl Manager {
         }
     }
 
+    fn rejoin(&self, number: u64, release: impl FnOnce()) {
+        let mut state = self.state.lock().unwrap();
+        let mut tiler = self.tiler.lock().unwrap();
+        let screens = crate::tiling::screens(&state.observation.displays);
+        let desktop = tiler.desktop();
+        #[cfg(target_os = "windows")]
+        if let Ok(pid) = i32::try_from(std::process::id()) {
+            let _ = desktop.identify(pid, &crate::tiling::WindowHandle::new(number));
+        }
+        let id = desktop
+            .known_ids()
+            .into_iter()
+            .flatten()
+            .find(|id| desktop.window_number(*id).map(u64::from) == Some(number));
+        if let Some(id) = id
+            && let Ok(frame) = desktop.live_frame(id)
+            && let Some(screen) = crate::tiling::display_of(&screens, frame)
+            && let Some(desk) = state.desks.active_on(&screen.id, &screens)
+        {
+            let desk = desk.to_owned();
+            state.desks.assign(id, &desk);
+        }
+        release();
+        drop(tiler);
+        drop(state);
+        self.wake();
+    }
+
     fn management(&self, enable: bool) -> Result<(), String> {
         if enable {
             self.check_conflict();
@@ -3830,6 +3858,25 @@ fn read_workspaces(
 }
 
 static MANAGER: std::sync::OnceLock<std::sync::Arc<Manager>> = std::sync::OnceLock::new();
+
+pub(crate) fn wake() {
+    if let Some(manager) = MANAGER.get() {
+        manager.wake();
+    }
+}
+
+pub(crate) fn land_windows() {
+    if let Some(manager) = MANAGER.get() {
+        let _ = manager.tiler.lock().unwrap().desktop().settle();
+    }
+}
+
+pub(crate) fn rejoin(number: u64, release: impl FnOnce()) {
+    match MANAGER.get() {
+        Some(manager) => manager.rejoin(number, release),
+        None => release(),
+    }
+}
 
 static EARLY_RECIPES: Mutex<usize> = Mutex::new(0);
 
@@ -7233,6 +7280,10 @@ mod tests {
                 .any(|w| Self::app(w) == pid && !state.hidden_or_protected.contains(&w.id))
         }
 
+        fn window_number(&self, id: crate::tiling::WindowId) -> Option<u32> {
+            u32::try_from(id + 100).ok()
+        }
+
         fn live_frame(&self, id: crate::tiling::WindowId) -> Result<crate::tiling::Rect, String> {
             let state = self.0.lock().unwrap();
             if state.hidden_or_protected.contains(&id) {
@@ -7550,6 +7601,39 @@ mod tests {
             let state = self.manager.state.lock().unwrap();
             state.isolation.parked_frame(id).is_some()
         }
+    }
+
+    #[test]
+    fn nimbles_window_rejoins_the_workspace_showing_where_it_is() {
+        let journey = FocusJourney::start();
+        let member = || {
+            let state = journey.manager.state.lock().unwrap();
+            state.desks.member(3).map(str::to_owned)
+        };
+        let leave = || {
+            let mut state = journey.manager.state.lock().unwrap();
+            state.desks.assign(3, "2");
+        };
+
+        leave();
+        let mut released = false;
+        journey.manager.rejoin(103, || released = true);
+        assert!(released);
+        assert_eq!(member().as_deref(), Some("1"));
+        journey.wait_and_tick();
+        assert!(!journey.parked(3));
+
+        leave();
+        for window in &mut journey.desktop.lock().unwrap().windows {
+            if window.id == 3 {
+                window.frame.x = 1100;
+            }
+        }
+        journey.manager.rejoin(103, || {});
+        assert_eq!(member().as_deref(), Some("6"));
+
+        journey.manager.rejoin(999, || released = false);
+        assert!(!released);
     }
 
     #[test]

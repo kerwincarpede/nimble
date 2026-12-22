@@ -65,6 +65,7 @@ function backend({ platform = "linux", firstRun = false, update = null, leaders 
   return mockCommands({
     statistics: () => ({ confirmed, share: true, doNotTrack: false, sends: true }),
     statistics_preview: () => "{}",
+    set_main_window_standalone: () => null,
     confirm_statistics: () => {
       confirmed = true;
       return null;
@@ -153,6 +154,11 @@ function leaderRequests(calls: CommandCall[], kind: LeaderRequest["kind"]): Lead
     .filter((call) => call.cmd === "leader_request")
     .map((call) => (call.payload as { request: LeaderRequest }).request)
     .filter((request) => request.kind === kind);
+}
+
+function standalone(calls: CommandCall[]): boolean | undefined {
+  const last = calls.filter(({ cmd }) => cmd === "set_main_window_standalone").pop();
+  return (last?.payload as { standalone: boolean } | undefined)?.standalone;
 }
 
 function sections() {
@@ -541,6 +547,27 @@ describe("App", () => {
 
     await act(() => emit(MAIN_SHOWN_EVENT));
     expect(screen.queryByRole("dialog", { name: "Usage statistics" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the window out of the layout while it asks about statistics", async () => {
+    const user = userEvent.setup();
+    const calls = backend({ statisticsConfirmed: false });
+    render(<App />);
+    const page = await screen.findByRole("dialog", { name: "Usage statistics" });
+    await waitFor(() => expect(standalone(calls)).toBe(true));
+    await user.click(within(page).getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Usage statistics" })).not.toBeInTheDocument());
+    await waitFor(() => expect(standalone(calls)).toBe(false));
+  });
+
+  it("keeps the window out of the layout during setup", async () => {
+    const user = userEvent.setup();
+    const calls = backend({ firstRun: true });
+    render(<App />);
+    const skip = await screen.findByRole("button", { name: "Skip setup" });
+    await waitFor(() => expect(standalone(calls)).toBe(true));
+    await user.click(skip);
+    await waitFor(() => expect(standalone(calls)).toBe(false));
   });
 
   it("asks about statistics the next time the window opens after setup is skipped", async () => {

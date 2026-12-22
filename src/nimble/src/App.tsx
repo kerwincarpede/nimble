@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { BAR_OPEN_BENCHES_EVENT, BAR_OPEN_PAGE_EVENT, BAR_OPEN_WORKSPACES_EVENT } from "./bar/api";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
+import { setMainWindowStandalone } from "./app/api";
 import { HostContext, showsBar, type Host } from "./app/platform";
 import { OpenAppRulesContext } from "./app/openAppRules";
 import { OpenSetupContext } from "./app/openSetup";
@@ -183,6 +184,10 @@ function App() {
   useEffect(() => {
     keysBlocked.current = setup !== null || asking;
   }, [setup, asking]);
+  const standalone = setup !== null || asking;
+  useEffect(() => {
+    setMainWindowStandalone(standalone).catch(() => {});
+  }, [standalone]);
   const setupSettled = useCallback(() => { keysBlocked.current = false; }, []);
 
   const barShown = showsBar(host);

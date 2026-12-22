@@ -177,6 +177,7 @@ pub fn run() {
             appearance::set_theme,
             main_window::manage_nimble,
             main_window::set_manage_nimble,
+            main_window::set_main_window_standalone,
             update::fake_update,
             update::check_update,
             update::install_update,

@@ -13,6 +13,9 @@ const SHOW_KEYS_EVENT: &str = "main-window://show-keys";
 const RULE_FROM_WINDOW_EVENT: &str = "main-window://rule-from-window";
 
 static MANAGED: AtomicBool = AtomicBool::new(false);
+static STANDALONE: AtomicBool = AtomicBool::new(false);
+static STANDALONE_WANTED: AtomicBool = AtomicBool::new(false);
+static STANDALONE_TURN: Mutex<()> = Mutex::new(());
 static HANDLE: AtomicU64 = AtomicU64::new(0);
 /// Set while the main window is closed or hidden. The zone editor hides the
 /// window itself and never sets this, so editing on a display keeps the page.
@@ -44,8 +47,20 @@ pub fn focused_cached<R: Runtime>(app: &AppHandle<R>) -> bool {
     focused(app)
 }
 
-pub fn managed() -> bool {
+pub fn prefers_managed() -> bool {
     MANAGED.load(Ordering::Relaxed)
+}
+
+pub fn managed() -> bool {
+    prefers_managed() && !STANDALONE.load(Ordering::Relaxed)
+}
+
+fn tiles_itself() -> bool {
+    cfg!(any(target_os = "macos", target_os = "windows")) && prefers_managed()
+}
+
+fn opens_on_the_monitor(areas: &[Area]) -> bool {
+    areas.is_empty() && tiles_itself() && STANDALONE.load(Ordering::Relaxed) && awaits_placement()
 }
 
 pub fn manages(pid: u32, window: u64) -> bool {
@@ -64,7 +79,34 @@ pub fn reload<R: Runtime>(app: &AppHandle<R>) {
 
 #[tauri::command]
 pub fn manage_nimble() -> bool {
-    managed()
+    prefers_managed()
+}
+
+#[tauri::command]
+pub async fn set_main_window_standalone(app: AppHandle, standalone: bool) {
+    STANDALONE_WANTED.store(standalone, Ordering::SeqCst);
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let _turn = STANDALONE_TURN
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let standalone = STANDALONE_WANTED.load(Ordering::SeqCst);
+        if STANDALONE.load(Ordering::Relaxed) == standalone {
+            return;
+        }
+        let apply = || STANDALONE.store(standalone, Ordering::Relaxed);
+        if !tiles_itself() {
+            apply();
+        } else if standalone {
+            apply();
+            crate::manager::land_windows();
+            PLACED.store(false, Ordering::Relaxed);
+            place(&app);
+            crate::manager::wake();
+        } else {
+            crate::manager::rejoin(HANDLE.load(Ordering::Relaxed), apply);
+        }
+    })
+    .await;
 }
 
 #[tauri::command]
@@ -140,6 +182,25 @@ fn areas() -> Vec<Area> {
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
         .clone()
+}
+
+fn monitor_area<R: Runtime>(window: &WebviewWindow<R>) -> Option<Area> {
+    let monitor = window.current_monitor().ok()??;
+    let scale = monitor.scale_factor();
+    let position = monitor.work_area().position.to_logical::<f64>(scale);
+    let size = monitor.work_area().size.to_logical::<f64>(scale);
+    let work_area = Rect {
+        x: position.x.round() as i32,
+        y: position.y.round() as i32,
+        width: size.width.round() as i32,
+        height: size.height.round() as i32,
+    };
+    Some(Area {
+        id: String::new(),
+        work_area,
+        tiling: work_area,
+        primary: true,
+    })
 }
 
 fn area_for(frame: Rect, areas: &[Area]) -> Option<&Area> {
@@ -289,7 +350,10 @@ fn place_now<R: Runtime>(app: &AppHandle<R>) {
         return;
     };
     remember(&window);
-    let areas = areas();
+    let mut areas = areas();
+    if opens_on_the_monitor(&areas) {
+        areas.extend(monitor_area(&window));
+    }
     if areas.is_empty() || !window.is_visible().unwrap_or(false) {
         return;
     }
@@ -683,6 +747,27 @@ mod tests {
         assert!(manages(own, 42));
         assert!(!manages(own, 43));
         assert!(!manages(own, 0));
+
+        STANDALONE.store(true, Ordering::Relaxed);
+        assert!(!manages(own, 42));
+        assert!(manages(own + 1, 7));
+        assert!(prefers_managed());
+
+        PLACED.store(false, Ordering::Relaxed);
+        assert_eq!(
+            opens_on_the_monitor(&[]),
+            cfg!(any(target_os = "macos", target_os = "windows"))
+        );
+        assert!(!opens_on_the_monitor(&[laptop()]));
+        PLACED.store(true, Ordering::Relaxed);
+        assert!(!opens_on_the_monitor(&[]));
+        PLACED.store(false, Ordering::Relaxed);
+        MANAGED.store(false, Ordering::Relaxed);
+        assert!(!opens_on_the_monitor(&[]));
+        MANAGED.store(true, Ordering::Relaxed);
+
+        STANDALONE.store(false, Ordering::Relaxed);
+        assert!(manages(own, 42));
         MANAGED.store(false, Ordering::Relaxed);
     }
 
