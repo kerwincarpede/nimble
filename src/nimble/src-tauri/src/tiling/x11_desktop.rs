@@ -614,54 +614,111 @@ impl Connected {
         let Ok(()) = backoff::wait_still(&SystemClock, &rest, frames);
     }
 
-    fn wait_minimised(&self, window: u32, minimised: bool, limit: Duration) -> bool {
-        crate::backoff::wait_until(|| self.minimised(window) == minimised, limit, POLL)
+    fn still_waiting(&self, windows: &[u32], minimised: bool) -> Vec<u32> {
+        let pending: Vec<_> = windows
+            .iter()
+            .map(|&window| {
+                self.conn
+                    .get_property(
+                        false,
+                        window,
+                        self.atoms._NET_WM_STATE,
+                        AtomEnum::ATOM,
+                        0,
+                        1024,
+                    )
+                    .ok()
+            })
+            .collect();
+        windows
+            .iter()
+            .zip(pending)
+            .filter_map(|(&window, states)| {
+                let hidden = states
+                    .and_then(|cookie| cookie.reply().ok())
+                    .is_some_and(|reply| {
+                        reply
+                            .value32()
+                            .into_iter()
+                            .flatten()
+                            .any(|state| state == self.atoms._NET_WM_STATE_HIDDEN)
+                    });
+                (hidden != minimised).then_some(window)
+            })
+            .collect()
     }
 
-    /// Brings back a minimised window without moving it to another virtual
+    fn wait_minimised(&self, windows: &[u32], minimised: bool, limit: Duration) -> Vec<u32> {
+        let mut waiting = windows.to_vec();
+        crate::backoff::wait_until(
+            || {
+                waiting = self.still_waiting(&waiting, minimised);
+                waiting.is_empty()
+            },
+            limit,
+            POLL,
+        );
+        waiting
+    }
+
+    /// Brings back minimised windows without moving them to another virtual
     /// desktop or switching the user's desktop. Window managers differ, so
-    /// it asks the EWMH way first, then the ICCCM way, then activates it.
-    fn restore(&self, window: u32) -> Result<(), String> {
+    /// it asks the EWMH way first, then the ICCCM way, then activates each
+    /// window still minimised.
+    fn restore(&self, windows: &[u32]) -> Result<(), String> {
         let current = self.current_desktop();
-        let desktop = self.desktop(window);
-        let first = self.restore_first.get();
-        let methods = match first {
+        let desktops: Vec<(u32, Option<u32>)> = windows
+            .iter()
+            .map(|&window| (window, self.desktop(window)))
+            .collect();
+        let methods = match self.restore_first.get() {
             Restore::Map => [Restore::Map, Restore::State],
             Restore::State => [Restore::State, Restore::Map],
         };
-        let mut restored = false;
+        let mut waiting = windows.to_vec();
         for method in methods {
-            match method {
-                Restore::Map => {
-                    self.conn.map_window(window).map_err(error)?;
-                    self.conn.flush().map_err(error)?;
+            for &window in &waiting {
+                match method {
+                    Restore::Map => {
+                        self.conn.map_window(window).map_err(error)?;
+                    }
+                    Restore::State => self.send_message(
+                        window,
+                        self.atoms._NET_WM_STATE,
+                        [STATE_REMOVE, self.atoms._NET_WM_STATE_HIDDEN, 0, 2, 0],
+                    )?,
                 }
-                Restore::State => self.message(
-                    window,
-                    self.atoms._NET_WM_STATE,
-                    [STATE_REMOVE, self.atoms._NET_WM_STATE_HIDDEN, 0, 2, 0],
-                )?,
             }
-            if self.wait_minimised(window, false, STEP) {
+            self.conn.flush().map_err(error)?;
+            let asked = waiting.len();
+            waiting = self.wait_minimised(&waiting, false, STEP);
+            if waiting.len() < asked {
                 self.restore_first.set(method);
-                restored = true;
+            }
+            if waiting.is_empty() {
                 break;
             }
         }
-        if !restored && (desktop.is_none() || desktop == current) {
-            self.message(
-                window,
-                self.atoms._NET_ACTIVE_WINDOW,
-                [2, CURRENT_TIME, 0, 0, 0],
-            )?;
-            restored = self.wait_minimised(window, false, SETTLE);
+        for &(window, desktop) in &desktops {
+            if waiting.contains(&window) && (desktop.is_none() || desktop == current) {
+                self.message(
+                    window,
+                    self.atoms._NET_ACTIVE_WINDOW,
+                    [2, CURRENT_TIME, 0, 0, 0],
+                )?;
+                if self.wait_minimised(&[window], false, SETTLE).is_empty() {
+                    waiting.retain(|&other| other != window);
+                }
+            }
         }
         // Some window managers move a restored window to the current
         // desktop or switch to the window's; undo either.
-        if let Some(desktop) = desktop
-            && self.desktop(window) != Some(desktop)
-        {
-            let _ = self.message(window, self.atoms._NET_WM_DESKTOP, [desktop, 2, 0, 0, 0]);
+        for &(window, desktop) in &desktops {
+            if let Some(desktop) = desktop
+                && self.desktop(window) != Some(desktop)
+            {
+                let _ = self.message(window, self.atoms._NET_WM_DESKTOP, [desktop, 2, 0, 0, 0]);
+            }
         }
         if let Some(current) = current
             && self.current_desktop() != Some(current)
@@ -672,7 +729,7 @@ impl Connected {
                 [current, CURRENT_TIME, 0, 0, 0],
             );
         }
-        if restored {
+        if waiting.is_empty() {
             Ok(())
         } else {
             Err("The X11 window manager did not bring the window back.".into())
@@ -915,30 +972,45 @@ impl Desktop for X11Desktop {
     }
 
     fn set_minimised(&mut self, id: WindowId, minimise: bool) -> Result<(), String> {
-        let window = self.handle(id)?;
-        drop(self.glides.stop([id]));
+        self.set_minimised_together(&[id], minimise)
+    }
+
+    fn set_minimised_together(&mut self, ids: &[WindowId], minimise: bool) -> Result<(), String> {
+        let windows = ids
+            .iter()
+            .map(|&id| self.handle(id))
+            .collect::<Result<Vec<u32>, String>>()?;
+        drop(self.glides.stop(ids.iter().copied()));
         let x = self
             .x
             .as_ref()
             .ok_or("Nimble could not reach the X11 display.")?;
         if minimise {
-            // ICCCM asks the window manager to iconify the window, which it
+            // ICCCM asks the window manager to iconify each window, which it
             // does in its own time.
-            self.hidden.insert(id);
-            self.requested.insert(id, Instant::now());
-            x.end_drag(window)?;
-            x.message(window, x.atoms.WM_CHANGE_STATE, [ICONIC_STATE, 0, 0, 0, 0])?;
-            if !x.wait_minimised(window, true, SETTLE) {
+            for (&id, &window) in ids.iter().zip(&windows) {
+                self.hidden.insert(id);
+                self.requested.insert(id, Instant::now());
+                x.end_drag(window)?;
+                x.send_message(window, x.atoms.WM_CHANGE_STATE, [ICONIC_STATE, 0, 0, 0, 0])?;
+            }
+            x.conn.flush().map_err(error)?;
+            if !x.wait_minimised(&windows, true, SETTLE).is_empty() {
                 return Err("The X11 window manager did not minimise the window.".into());
             }
-            x.wait_still(&[window]);
-            self.requested.remove(&id);
         } else {
             let _bar_hold = crate::bar::x11_hold_for_restore();
-            x.restore(window)?;
-            x.wait_still(&[window]);
-            self.hidden.remove(&id);
-            self.requested.remove(&id);
+            x.restore(&windows)?;
+            x.wait_still(&windows);
+            for id in ids {
+                self.hidden.remove(id);
+                self.requested.remove(id);
+            }
+            return Ok(());
+        }
+        x.wait_still(&windows);
+        for id in ids {
+            self.requested.remove(id);
         }
         Ok(())
     }

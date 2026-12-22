@@ -558,18 +558,71 @@ fn place_batch(
     placement
 }
 
-fn set_minimised_id(desktop: &mut dyn Desktop, id: WindowId, minimise: bool) -> Result<(), String> {
-    if desktop.minimised(id)? == minimise {
+fn minimise_together(
+    desktop: &mut dyn Desktop,
+    ids: &[WindowId],
+    minimise: bool,
+) -> Result<(), String> {
+    let mut pending = Vec::new();
+    for &id in ids {
+        if desktop.minimised(id)? != minimise {
+            pending.push(id);
+        }
+    }
+    if pending.is_empty() {
         return Ok(());
     }
-    desktop.set_minimised(id, minimise)?;
-    if desktop.minimised(id)? == minimise {
-        Ok(())
-    } else if minimise {
-        Err("A window did not minimise.".into())
-    } else {
-        Err("A minimised window did not come back.".into())
+    desktop.set_minimised_together(&pending, minimise)?;
+    for id in pending {
+        if desktop.minimised(id)? != minimise {
+            return Err(if minimise {
+                "A window did not minimise."
+            } else {
+                "A minimised window did not come back."
+            }
+            .into());
+        }
     }
+    Ok(())
+}
+
+fn resolve_unmoved(
+    desktop: &mut dyn Desktop,
+    changes: &[Transition],
+) -> Result<Vec<WindowId>, String> {
+    changes
+        .iter()
+        .map(|change| {
+            desktop
+                .resolve_isolation(&change.identity)?
+                .filter(|&(_, frame)| frame == change.before)
+                .map(|(id, _)| id)
+                .ok_or_else(|| MOVED_BEFORE_CHANGE.to_owned())
+        })
+        .collect()
+}
+
+fn reveal_together(
+    desktop: &mut dyn Desktop,
+    changes: &mut [Transition],
+    ids: &[WindowId],
+    topology: &Topology,
+) -> Result<(), String> {
+    let minimised: Vec<WindowId> = changes
+        .iter()
+        .zip(ids)
+        .filter(|(change, _)| change.visibility == Visibility::Restore)
+        .map(|(_, &id)| id)
+        .collect();
+    minimise_together(desktop, &minimised, false)?;
+    for change in changes.iter_mut() {
+        let (id, current) = desktop
+            .resolve_isolation(&change.identity)?
+            .ok_or("The window closed during the Workspace switch.")?;
+        change.id = id;
+        change.before = current;
+    }
+    place_batch(desktop, changes, topology)
 }
 
 fn set_minimised(
@@ -580,7 +633,7 @@ fn set_minimised(
     let (id, _) = desktop
         .resolve_isolation(identity)?
         .ok_or("The window closed during the Workspace switch.")?;
-    set_minimised_id(desktop, id, minimise)
+    minimise_together(desktop, &[id], minimise)
 }
 
 const MOVED_IN_PREFLIGHT: &str =
@@ -589,25 +642,6 @@ const MOVED_BEFORE_CHANGE: &str = "A Workspace window changed before it could be
 
 pub(crate) fn window_moved(error: &str) -> bool {
     [MOVED_IN_PREFLIGHT, MOVED_BEFORE_CHANGE].contains(&error)
-}
-
-fn change_from(
-    desktop: &mut dyn Desktop,
-    change: &Transition,
-    frame: Rect,
-    visibility: Visibility,
-    topology: &Topology,
-    resolved: (WindowId, Rect),
-) -> Result<Rect, String> {
-    if visibility == Visibility::Unchanged {
-        return move_from(desktop, &change.identity, frame, topology, resolved);
-    }
-    if visibility == Visibility::Minimise {
-        set_minimised_id(desktop, resolved.0, true)?;
-        return Ok(frame);
-    }
-    set_minimised_id(desktop, resolved.0, false)?;
-    move_verified(desktop, &change.identity, frame, topology)
 }
 
 fn change_verified(
@@ -1198,20 +1232,16 @@ impl Isolation {
                     }
                 }
             } else {
-                for change in &mut changes {
-                    let resolved = desktop
-                        .resolve_isolation(&change.identity)?
-                        .filter(|&(_, frame)| frame == change.before)
-                        .ok_or(MOVED_BEFORE_CHANGE)?;
-                    attempted += 1;
-                    change.after = change_from(
-                        desktop,
-                        change,
-                        change.after,
-                        change.visibility,
-                        &topology,
-                        resolved,
-                    )?;
+                let (hides, reveals) = changes.split_at_mut(hide_count);
+                let ids = resolve_unmoved(desktop, hides)?;
+                attempted = hide_count;
+                minimise_together(desktop, &ids, true)?;
+                let ids = resolve_unmoved(desktop, reveals)?;
+                attempted = hide_count + reveals.len();
+                let mut shown = reveals.to_vec();
+                reveal_together(desktop, &mut shown, &ids, &topology)?;
+                for (change, shown) in reveals.iter_mut().zip(shown) {
+                    change.after = shown.after;
                 }
                 let read_back = match changes.last() {
                     Some(last) if last.visibility != Visibility::Minimise => changes.len() - 1,
@@ -1562,6 +1592,17 @@ impl Isolation {
             return Err(changed());
         }
         let parks = desktop.hiding() == Hiding::Park;
+        if !parks {
+            let mut returning = Vec::new();
+            for entry in &self.journal.entries {
+                if restore_frame(entry, &screens).is_ok()
+                    && let Ok(Some((id, _))) = desktop.resolve_isolation(&entry.identity)
+                {
+                    returning.push(id);
+                }
+            }
+            let _ = minimise_together(desktop, &returning, false);
+        }
         let mut unresolved = Vec::new();
         let mut restored = Vec::new();
         for entry in &self.journal.entries {
@@ -1708,6 +1749,7 @@ mod tests {
         change_topology_after_undo: Option<Topology>,
         mirrored: bool,
         minimised: Option<BTreeSet<WindowId>>,
+        together: Vec<(Vec<WindowId>, bool)>,
         refuse_minimise: Option<WindowId>,
         lookups: BTreeMap<WindowId, usize>,
         place_batches: Vec<Vec<WindowId>>,
@@ -1760,6 +1802,16 @@ mod tests {
             }
             self.record_visible();
             Ok(())
+        }
+
+        fn set_minimised_together(
+            &mut self,
+            ids: &[WindowId],
+            minimise: bool,
+        ) -> Result<(), String> {
+            self.together.push((ids.to_vec(), minimise));
+            ids.iter()
+                .try_for_each(|&id| self.set_minimised(id, minimise))
         }
 
         fn windows(&mut self) -> Result<Vec<Observed>, String> {
@@ -1935,6 +1987,46 @@ mod tests {
         assert_eq!(fake.minimised, Some(BTreeSet::new()));
         assert_eq!(fake.frames, frames);
         assert!(read(&path).unwrap().entries.is_empty());
+    }
+
+    #[test]
+    fn a_switch_or_recovery_minimises_or_restores_all_its_windows_in_one_request() {
+        let (mut fake, windows, screens) = window_setup();
+        fake.minimised = Some(BTreeSet::new());
+        let frames = fake.frames.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+        let mut desks = view();
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        desks.selected.insert("A".into(), "1".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        let both = |minimise| (vec![1, 2], minimise);
+        assert_eq!(fake.together, [both(true), both(false)]);
+
+        desks.selected.insert("A".into(), "2".into());
+        switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
+        fake.together.clear();
+        let topology = fake.topology.clone();
+        isolation
+            .recover(&mut fake, &screens, Some(&topology))
+            .unwrap();
+        assert_eq!(fake.together, [both(false)]);
+        assert_eq!(fake.minimised, Some(BTreeSet::new()));
+        assert_eq!(fake.frames, frames);
+        assert!(!isolation.has_entries());
+    }
+
+    #[test]
+    fn a_window_that_moves_before_a_switch_stops_it_before_any_window_is_hidden() {
+        let (mut fake, windows, screens) = window_setup();
+        fake.minimised = Some(BTreeSet::new());
+        let dir = tempfile::tempdir().unwrap();
+        let mut isolation = Isolation::open(Ok(dir.path().join("recovery.json")));
+        fake.frames.insert(2, rect(150, 25, 90, 80));
+        let error = switch(&mut isolation, &mut fake, &windows, &screens, &view()).unwrap_err();
+        assert!(window_moved(&error));
+        assert!(fake.together.is_empty());
+        assert!(!isolation.has_entries());
     }
 
     #[test]
