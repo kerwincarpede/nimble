@@ -5,10 +5,15 @@ export const STEP_LABELS: Record<StepId, string> = {
   windows: "Windows", style: "Key style", workspaces: "Workspaces", apps: "Leader and apps", statistics: "Statistics", done: "Done",
 };
 
-export const SKIP_NOTES: Record<Exclude<StepId, "statistics" | "done">, string> = {
+export function skipWorkspacesNote(bar: boolean, coversMenuBar: boolean): string {
+  if (!bar) return "Skipping makes 4 numbered Workspaces.";
+  return coversMenuBar ? "Skipping makes 4 Workspaces, shows the Workspace bar and hides the menu bar."
+    : "Skipping makes 4 numbered Workspaces and shows the Workspace bar.";
+}
+
+export const SKIP_NOTES: Record<Exclude<StepId, "workspaces" | "statistics" | "done">, string> = {
   windows: "Skipping leaves your windows as they are.",
   style: "Skipping leaves window keys unset.",
-  workspaces: "Skipping makes 4 numbered Workspaces.",
   apps: "Skipping leaves the leader and app keys unset.",
 };
 

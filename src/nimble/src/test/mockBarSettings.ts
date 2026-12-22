@@ -141,6 +141,7 @@ export interface FakeTheme {
 export interface FakeBarSettings {
   enabled: boolean;
   menuBarAutoHide: boolean;
+  menuBarHiddenByNimble?: boolean;
   topOnly: boolean;
   theme: string;
   palettes: Record<string, string>;
@@ -409,6 +410,7 @@ export function barStatus(setup: FakeBarSettings): FakeBarStatus {
   return {
     enabled: setup.enabled,
     menuBarAutoHide: setup.menuBarAutoHide,
+    menuBarHiddenByNimble: !!setup.menuBarHiddenByNimble,
     theme: styleOf(setup, setup.theme).summary.id,
     palettes: setup.palettes,
     focus: Object.fromEntries(stylesOf(setup).map((style) => [style.summary.id, focusOf(setup, style)])),
@@ -445,6 +447,10 @@ export function applyBarRequest(setup: FakeBarSettings, request: BarSettingsRequ
     next.focus = { ...setup.focus, [id]: sparse(overrides, known(id).focus) };
   }
   if (request.enabled !== undefined) next.enabled = request.enabled;
+  if (request.hideMenuBar !== undefined && request.hideMenuBar !== setup.menuBarAutoHide) {
+    next.menuBarAutoHide = request.hideMenuBar;
+    next.menuBarHiddenByNimble = request.hideMenuBar;
+  }
   if (request.layoutNotice) next.layoutNotice = request.layoutNotice;
   if (request.widgetPercentages) {
     const { widget, shown } = request.widgetPercentages;

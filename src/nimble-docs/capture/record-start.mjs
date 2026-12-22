@@ -12,6 +12,7 @@ import { extname, join } from 'node:path';
 
 const [dist, executablePath, out, version, only = ''] = process.argv.slice(2);
 const backend = eval(readFileSync(new URL('./backend.js', import.meta.url), 'utf8').replace(/^\/\/.*\n/, ''));
+const barStatus = JSON.parse(readFileSync(new URL('../../nimble/src/test/fixtures/bar-status-owner.json', import.meta.url), 'utf8'));
 // Over http the page has no crypto.randomUUID, so the build is served on an https origin.
 const ORIGIN = 'https://nimble.test/';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
@@ -85,7 +86,7 @@ async function record(name, opts, steps, { crop = { x: 0, y: 0, ...size }, poste
       route.fulfill({ body: readFileSync(join(dist, path)), contentType: TYPES[extname(path)] ?? 'application/octet-stream' });
     });
     page.on('pageerror', (e) => console.log(name, theme, e.message));
-    await page.addInitScript(backend, { ...opts, theme, version });
+    await page.addInitScript(backend, { barStatus, ...opts, theme, version });
     await page.addInitScript(extra, { ...opts, version });
     await page.goto(ORIGIN);
     await page.mouse.move(size.width / 2, size.height - 40);

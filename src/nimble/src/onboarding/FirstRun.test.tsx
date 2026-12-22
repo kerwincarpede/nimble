@@ -10,7 +10,9 @@ import { LeadersContext, useLeaderStore } from "../leader/useLeaders";
 import type { ManagementStatus, NamedWorkspace, WorkspaceSnapshot } from "../live-workspaces/api";
 import type { TilingSettings } from "../live-workspaces/tiling";
 import type { KeyLayout, Permissions } from "../runtime/types";
+import { mockBarSettings, ownerSetup } from "../test/mockBarSettings";
 import { mockCommands, type CommandCall } from "../test/mockCommands";
+import { forgetAppIcons } from "../workspace/appIcons";
 import { forgetInstalledApps } from "../workspace/apps";
 import { useWorkspaceStore, WorkspacesContext } from "../workspace/useWorkspaces";
 import { choose } from "../test/choose";
@@ -19,11 +21,14 @@ import FirstRun, { type SetupStart } from "./FirstRun";
 import { appItem } from "./setup";
 
 const MAC: Host = { platform: "macos", wayland: false };
-const WINDOWS: Host = { platform: "windows", wayland: false };
-const X11: Host = { platform: "linux", wayland: false };
+const BAR = { showsBar: true, menuBar: false, reservesSpace: true };
+const WINDOWS: Host = { platform: "windows", wayland: false, bar: BAR };
+const X11: Host = { platform: "linux", wayland: false, bar: BAR };
 const WAYLAND: Host = { platform: "linux", wayland: true };
 const LAYOUT: KeyLayout = { labels: {}, missing: [], modifierTypes: false, question: null, gnome: false, places: {} };
 const APPS = ["Calendar", "Firefox", "Terminal"].map((name) => ({ name, app: { name } }));
+
+const FIREFOX_ICON = "data:image/png;base64,AA==";
 
 const row = (name: string): NamedWorkspace => ({ name, color: null, displays: [], keys: [], benches: [], commands: [], enter: [], leave: [] });
 
@@ -41,6 +46,8 @@ interface Options {
   restartFails?: boolean;
   statistics?: Partial<StatisticsStatus>;
   confirmFails?: boolean;
+  menuBarHides?: boolean;
+  menuBarRefuses?: boolean;
 }
 
 function backend(options: Options = {}) {
@@ -59,6 +66,7 @@ function backend(options: Options = {}) {
     error: null, suggestions: ["Control+Alt+Space"], nativeInput: state.listens, portal: options.portal ?? { state: "notUsed" },
     hyper: { supported: true, active: false, error: state.hyperError, ...state.hyper },
   });
+  const bar = mockBarSettings({ ...ownerSetup(), enabled: false, menuBarAutoHide: !!options.menuBarHides });
   let revision = 1;
   let value: WorkspaceSnapshot = {
     folder: "/test/nimble", revision: "r1", upgraded: false, upgradeError: null, problem: null, notice: null, benches: [],
@@ -68,6 +76,10 @@ function backend(options: Options = {}) {
   const bump = (change: Partial<WorkspaceSnapshot>) => (value = { ...value, ...change, revision: `r${++revision}` });
   const calls = mockCommands({
     gnome_extension: () => state.extension,
+    bar_settings: (request) => {
+      if (options.menuBarRefuses && request.hideMenuBar) throw new Error("macOS didn't change the menu bar.");
+      return bar.handler(request);
+    },
     statistics: () => state.statistics,
     statistics_preview: ({ route }) => JSON.stringify({ schema: 1, setup: { route: route ?? "unknown" } }, null, 2),
     set_share_statistics: ({ share }) => {
@@ -152,11 +164,12 @@ function backend(options: Options = {}) {
         case "load": return { folder: "/test/nimble", revision: "w1", recoveredFrom: null, config: { profiles: [] }, profileErrors: {} };
         case "openWindows": return { available: true, reason: null, displays: [], windows: (options.running ?? []).map((appName) => ({ appName, app: { name: appName } })) } as never;
         case "apps": return APPS as never;
+        case "appIcons": return request.apps.map((app) => (app as unknown as { name: string }).name === "Firefox" ? FIREFOX_ICON : null);
         default: throw new Error(`Unexpected workspace ${request.kind}`);
       }
     },
   });
-  return { calls, state, snapshot: () => value };
+  return { calls, state, bar, snapshot: () => value };
 }
 
 function Harness({ start, onDone, onSettled }: { start?: SetupStart; onDone: (next: View, keys?: boolean) => void; onSettled: () => void }) {
@@ -201,11 +214,12 @@ describe("FirstRun", () => {
   beforeEach(() => {
     localStorage.clear();
     forgetInstalledApps();
+    forgetAppIcons();
   });
 
   it.each([["Windows", WINDOWS], ["X11", X11]])("sets up tiling, four Workspaces, keys and a leader in one click on %s", async (_, host) => {
     const user = userEvent.setup();
-    const { snapshot, state } = backend();
+    const { snapshot, state, bar } = backend();
     const { onDone } = await show(host);
     await heading("Welcome to Nimble");
     await press(user, "Quick start");
@@ -215,6 +229,8 @@ describe("FirstRun", () => {
     expect(snapshot().tiling?.layout).toBe("tiles");
     expect(Object.values(direct(snapshot().tiling))).toEqual(expect.arrayContaining(["focus left", "move right"]));
     expect(snapshot().status.enabled).toBe(true);
+    expect(bar.requests).toEqual([{ enabled: true }]);
+    expect(screen.queryByText(/menu bar/)).not.toBeInTheDocument();
     expect(state.leaders.leaders).toHaveLength(1);
     expect(state.leaders.leaders[0].items).toEqual([]);
     expect(screen.queryByRole("dialog", { name: "Allow Nimble to work" })).not.toBeInTheDocument();
@@ -223,6 +239,98 @@ describe("FirstRun", () => {
     expect(onDone).toHaveBeenCalledWith("live-workspaces", false);
     expect(setupDismissed()).toBe(true);
     expect(setupResumes()).toBe(false);
+  });
+
+  describe("the Workspace bar", () => {
+    const toWorkspaces = async (user: UserEvent) => {
+      await press(user, /^Set it up my way/);
+      await press(user, /^Continue/);
+      await press(user, /^Continue/);
+      await heading("Name your Workspaces");
+    };
+    const toDone = async (user: UserEvent) => {
+      await press(user, /^Continue/);
+      await heading("Leader and apps");
+      await press(user, /^Finish/);
+      await helpImprove(user);
+      await heading("You’re set");
+    };
+
+    it("replaces the menu bar on a new Mac, and says so before and after", async () => {
+      const user = userEvent.setup();
+      const { bar } = backend();
+      await show(MAC);
+      expect(await setup().findByText("The Workspace bar in place of the menu bar")).toBeVisible();
+      await press(user, "Quick start");
+      await helpImprove(user);
+      await heading("You’re set");
+      expect(bar.setup()).toMatchObject({ enabled: true, menuBarAutoHide: true });
+      expect(setup().getByText(/Move the pointer to the top of the screen to see it/)).toBeVisible();
+    });
+
+    it("doesn't mention a menu bar that already hides", async () => {
+      const user = userEvent.setup();
+      const { bar } = backend({ menuBarHides: true });
+      await show(MAC);
+      expect(await setup().findByText("The Workspace bar to switch between them")).toBeVisible();
+      await toWorkspaces(user);
+      expect(setup().queryByRole("switch", { name: "Hide the menu bar" })).not.toBeInTheDocument();
+      await toDone(user);
+      expect(bar.setup()).toMatchObject({ enabled: true, menuBarAutoHide: true });
+      expect(bar.setup().menuBarHiddenByNimble).toBeFalsy();
+      expect(setup().queryByText(/menu bar/)).not.toBeInTheDocument();
+    });
+
+    it("stays off, and leaves the menu bar alone, when it is turned off", async () => {
+      const user = userEvent.setup();
+      const { bar } = backend();
+      await show(MAC);
+      await toWorkspaces(user);
+      expect(setup().getByText("Skipping makes 4 Workspaces, shows the Workspace bar and hides the menu bar.")).toBeVisible();
+      await user.click(setup().getByRole("switch", { name: "Show the Workspace bar" }));
+      expect(setup().queryByRole("switch", { name: "Hide the menu bar" })).not.toBeInTheDocument();
+      await toDone(user);
+      expect(bar.requests).toEqual([]);
+      expect(setup().queryByText(/menu bar/)).not.toBeInTheDocument();
+    });
+
+    it("offers to hide the menu bar at the end when it was kept", async () => {
+      const user = userEvent.setup();
+      const { bar } = backend();
+      await show(MAC);
+      await toWorkspaces(user);
+      await user.click(setup().getByRole("switch", { name: "Hide the menu bar" }));
+      await toDone(user);
+      expect(bar.setup()).toMatchObject({ enabled: true, menuBarAutoHide: false });
+      await press(user, "Hide the menu bar");
+      expect(await setup().findByText(/Move the pointer to the top of the screen to see it/)).toBeVisible();
+      expect(bar.setup().menuBarAutoHide).toBe(true);
+      expect(await heading("You’re set")).toHaveFocus();
+    });
+
+    it("finishes when macOS won't hide the menu bar, and points to System Settings", async () => {
+      const user = userEvent.setup();
+      const { bar } = backend({ menuBarRefuses: true });
+      await show(MAC);
+      await press(user, "Quick start");
+      await helpImprove(user);
+      await heading("You’re set");
+      await press(user, "Hide the menu bar");
+      await user.click(await setup().findByRole("button", { name: "Open System Settings" }));
+      expect(bar.requests).toContainEqual({ openMenuBarSettings: true });
+    });
+
+    it("stays off when windows are left alone", async () => {
+      const user = userEvent.setup();
+      const { bar } = backend();
+      await show(MAC);
+      await press(user, /^Set it up my way/);
+      await user.click(screen.getByRole("radio", { name: "Leave my windows alone" }));
+      await press(user, /^Continue/);
+      await heading("Choose a key style");
+      await toDone(user);
+      expect(bar.requests).toEqual([]);
+    });
   });
 
   it("goes through every step with Enter and saves the names and app keys chosen", async () => {
@@ -250,6 +358,19 @@ describe("FirstRun", () => {
     expect(snapshot().workspaces.map(({ name }) => name)).toEqual(["1", "Web", "3", "4"]);
     expect(state.leaders.leaders[0].items.map(({ key }) => key)).toEqual(["f"]);
     expect(snapshot().status.enabled).toBe(true);
+  });
+
+  it("shows each app's own icon, and initials for an app without one", async () => {
+    const user = userEvent.setup();
+    backend({ ownership: "unsupported" });
+    await show(WAYLAND);
+    await press(user, /^Set it up my way/);
+    await heading("Leader and apps");
+    const apps = within(screen.getByRole("list", { name: "Apps" }));
+    const app = async (name: string) => (await apps.findByRole("checkbox", { name: new RegExp(name) })).closest("li");
+    const firefox = await app("Firefox");
+    await waitFor(() => expect(firefox?.querySelector("img")).toHaveAttribute("src", FIREFOX_ICON));
+    expect(within((await app("Calendar"))!).getByText("Ca")).toBeInTheDocument();
   });
 
   it("offers Snap keys when windows are left alone and never turns management on", async () => {
@@ -298,7 +419,7 @@ describe("FirstRun", () => {
     await press(user, /^Continue/);
     await heading("Name your Workspaces");
     await press(user, "Remove a Workspace");
-    expect(setup().getByText("Skipping makes 4 numbered Workspaces.")).toBeVisible();
+    expect(setup().getByText("Skipping makes 4 numbered Workspaces and shows the Workspace bar.")).toBeVisible();
     await press(user, "Skip this step");
     await press(user, /^Finish/);
     await helpImprove(user);

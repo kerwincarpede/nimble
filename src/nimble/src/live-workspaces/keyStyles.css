@@ -142,7 +142,7 @@ button.key-cell.skip { --group: var(--line-2); border-style: dashed; box-shadow:
 .key-more summary small { margin-left: 8px; font-weight: 400; }
 .notice > .btn { margin-left: auto; flex: none; }
 .dlg.quick-assign { width: min(660px, 94vw); height: min(630px, 88vh); }
-.quick-apps .tile, .ob-apps .tile { width: 28px; height: 28px; font-size: 12px; }
+.quick-apps .tile { width: 28px; height: 28px; font-size: 12px; }
 .quick-assign .notice .btn { height: 24px; margin: 0 2px; padding: 0 7px; vertical-align: middle; }
 .quick-assign .notice { line-height: 1.9; }
 .key-hints { margin-right: auto; display: flex; gap: 14px; color: var(--ink-2); }

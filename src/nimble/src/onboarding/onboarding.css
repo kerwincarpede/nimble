@@ -47,6 +47,10 @@
 .ob-names li + li { border-top: 1px solid var(--line); }
 .ob-names input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--bg); color: var(--ink); }
 .ob-number { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--on-plate); font-weight: 600; }
+.ob-bar { list-style: none; margin: 0; padding: 2px 14px; border: 1px solid var(--line); border-radius: 11px; }
+.ob-bar li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+.ob-bar li + li { border-top: 1px solid var(--line); }
+.ob-bar li > span { display: grid; gap: 2px; }
 .ob-small { margin: 0; color: var(--ink-2); font-size: 13px; }
 .ob-leaders, .ob-leaders > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .ob-leaders .btn[aria-checked="true"] { background: var(--accent-soft); color: var(--accent); }
@@ -69,7 +73,7 @@
 .ob-next span, .allow-list li > span:first-child { display: grid; gap: 2px; }
 .dlg.ob .dlg-foot small { color: var(--ink-2); font-size: 12.5px; }
 .ob-skip-note { margin-left: auto; text-align: right; }
-:is(.dlg.ob, .dlg.change-style) .dlg-foot > :first-child { margin-right: auto; }
+:is(.dlg.ob, .dlg.change-style) .dlg-foot > :first-child:not(:only-child) { margin-right: auto; }
 .dlg.allow, .dlg.try-keys { height: auto; max-height: 100%; }
 .dlg.allow { width: min(560px, 94vw); }
 .dlg.allow .dlg-body { gap: 13px; padding: 16px 20px 18px; }

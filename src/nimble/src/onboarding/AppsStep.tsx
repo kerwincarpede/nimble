@@ -10,9 +10,9 @@ import { recordedKey, triggerPhrase, triggerProblem } from "../leader/triggers";
 import { DEFAULT_HOLD_MS, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
 import { chordId, reservedBy } from "../live-workspaces/keyBindings";
 import type { BoundKey } from "../live-workspaces/keyStyles";
+import { AppTile } from "../runtime/TargetFields";
 import type { Platform } from "../runtime/types";
 import type { InstalledApp } from "../workspace/api";
-import { initials, tileTone } from "../workspace/apps";
 import { letterFor, LETTERS, opens, sameApp, suggestLetters } from "./setup";
 
 const SHOWN = 8;
@@ -120,7 +120,7 @@ export default function AppsStep({ trigger, apps, menu, bound, installed, runnin
           return (
             <li key={JSON.stringify(app.app)}><label title={saved ? "Already in your menu" : undefined}>
               <input type="checkbox" checked={!!own || !!saved} disabled={!!saved || !letter} onChange={() => toggle(app, letter)} />
-              <span className={`tile t${tileTone(app.name)}`} aria-hidden="true">{initials(app.name)}</span>
+              <AppTile name={app.name} app={app.app} />
               <span className="ob-app-name">{app.name}</span>
               {running.some((other) => sameApp(app, other)) && <i className="run-dot" role="img" aria-label="Running" />}
               {key ? <kbd className="kc xs">{key}</kbd> : <span className="pill">Full</span>}

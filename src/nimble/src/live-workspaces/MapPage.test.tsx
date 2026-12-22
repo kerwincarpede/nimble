@@ -17,6 +17,7 @@ const dell = { id: "D", name: "DELL", primary: false, workArea: { x: 1512, y: 0,
 const twoBars = barStatus({
   ...ownerSetup(),
   menuBarAutoHide: false,
+  menuBarHiddenByNimble: false,
   displays: [{ ...MACBOOK, id: "B", name: "Built-in", size: [1512, 945] }, { ...HISENSE, id: "D", name: "DELL", size: [1920, 1080], origin: [1512, 0] }],
 });
 const row = (name: string, display: string): NamedWorkspace =>

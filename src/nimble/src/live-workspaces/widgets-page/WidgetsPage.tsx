@@ -9,6 +9,7 @@ import { themeOf, type Theme } from "../../bar/themes/themes";
 import { hasDialog, widgetById } from "../../bar/widgets";
 import { widgetsOf } from "../bar-page/arrangement";
 import { presetName } from "../bar-page/words";
+import MenuBarNotice from "../MenuBarNotice";
 import { focusOn, TITLE_ID, type WidgetSetup } from "../page";
 import { PageHead } from "../PageParts";
 import Said from "../themes-page/Said";
@@ -143,6 +144,7 @@ export default function WidgetsPage({ bar, connected, saveStatus, display: start
           void save({ enabled: true });
         }}>Turn on</button>
       </p>}
+      <MenuBarNotice status={status} save={save} onChanged={() => focusOn(TITLE_ID)} />
       {map(selected?.id ?? null, { onSelect: setChosen, labels, off: !on, focus: null })}
       {panel}
       {setting && status.capsules.includes(setting) && hasDialog(widgetById(setting)) &&

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Icon } from "../app/icons";
 import { useHost } from "../app/platform";
+import type { BarSettingsRequest, BarSettingsStatus } from "../bar/api";
 import { leader as request } from "../leader/api";
 import { labelOf } from "../leader/keymap";
 import LeaderCaps from "../leader/LeaderCaps";
@@ -10,6 +11,7 @@ import type { Leader } from "../leader/types";
 import Dialog from "../app/Dialog";
 import DemoDesktop from "../live-workspaces/DemoDesktop";
 import { Caps, SummaryRows } from "../live-workspaces/KeyCaps";
+import MenuBarNotice from "../live-workspaces/MenuBarNotice";
 import { DirectionKeys } from "../live-workspaces/StylePreview";
 import { helpCaps, HYPER, keyCapText, modifierCaps, STYLE_NAMES, summaryRows, type BoundKey, type StyleChoice, type StyleContext, type StylePlan } from "../live-workspaces/keyStyles";
 import { useDemo } from "../live-workspaces/useDemo";
@@ -55,12 +57,15 @@ function TryKeys({ choice, plan, context, main, onClose }: { choice: StyleChoice
   );
 }
 
-export default function Done({ heading, tiling, choice, plan, context, main, needs, onReview, onBench }: {
+export default function Done({ heading, tiling, choice, plan, context, bar, onBar, onBarChanged, main, needs, onReview, onBench }: {
   heading: (title: string, text?: string) => ReactNode;
   tiling: boolean;
   choice: StyleChoice | null;
   plan: StylePlan;
   context: StyleContext;
+  bar: BarSettingsStatus | null;
+  onBar: (request: BarSettingsRequest) => Promise<BarSettingsStatus | null>;
+  onBarChanged: () => void;
   main: Leader | null;
   needs: Need[];
   onReview: () => void;
@@ -82,6 +87,8 @@ export default function Done({ heading, tiling, choice, plan, context, main, nee
       {off.length > 0 && <p className="notice warn" role="note">
         <span>{!finish ? "Some permissions are still off. Keys that need them won’t work yet." : off.some(({ state }) => state === "signIn") ? "Sign out and in again to finish." : "Restart Nimble to finish."}</span>
         <button type="button" className="btn sm" onClick={onReview}>Review</button></p>}
+      {tiling && bar && <MenuBarNotice status={bar} save={onBar} onChanged={onBarChanged} />}
+      {tiling && bar?.enabled && bar.menuBarHiddenByNimble && <p className="notice info"><Icon name="info" /><span><b>Your menu bar is hidden</b> to make room for the Workspace bar. Move the pointer to the top of the screen to see it.</span></p>}
       {choice || main ? (
         <div className="ob-summary">
           {main && <div className="key-row"><span>{apps.length ? "Open your apps" : "Open the Main menu"}</span><span className="ob-cuts"><LeaderCaps trigger={main.trigger} platform={platform} size="sm" />

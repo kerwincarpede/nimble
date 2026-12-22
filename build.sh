@@ -104,6 +104,22 @@ action_dev() {
   if [ "$fresh" -eq 1 ]; then dev_fresh; else in_app npm run tauri dev; fi
 }
 
+# Quits the copy an earlier "dev --fresh" left running, before its home is
+# deleted. "nimble quit" brings its windows back, and fails once it has stopped.
+# It finds the copy through HOME, which Windows doesn't use, so there it could
+# reach the installed Nimble instead.
+quit_fresh() {
+  local nimble="$1/nimble" home="$2" tries=0
+  case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) return 0 ;; esac
+  [ -x "$nimble" ] && [ -S "$home/.nimble-ipc/v1.sock" ] || return 0
+  while HOME="$home" "$nimble" quit >/dev/null 2>&1; do
+    [ "$tries" -gt 0 ] || step "Quitting the Nimble Fresh that is still running"
+    tries=$((tries + 1))
+    [ "$tries" -le 50 ] || fail "Nimble Fresh is still running. Quit it, then try again."
+    sleep 0.2
+  done
+}
+
 # Runs Nimble as a new install, with an empty home inside the repository. This
 # starts a built app, not "tauri dev": Restart Nimble in setup ends "tauri dev",
 # and macOS would give its permissions to the terminal. The app's own identifier
@@ -111,6 +127,7 @@ action_dev() {
 dev_fresh() {
   local home="$FRESH/home" config="$FRESH/tauri.conf.json" name="Nimble Fresh" id="com.kerwincarpede.nimble.fresh"
   local built="${CARGO_TARGET_DIR:-$APP/src-tauri/target}/debug" environment=() plist_home
+  quit_fresh "$built" "$home"
   rm -rf "${FRESH:?}"
   mkdir -p "$home/.config" "$home/.local/share" "$home/.local/state" "$home/.cache" \
     "$home/AppData/Roaming" "$home/AppData/Local"

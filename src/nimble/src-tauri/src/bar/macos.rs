@@ -785,7 +785,7 @@ fn reconcile(app: &AppHandle, _main_thread: MainThreadMarker) {
         update_front_app(app);
     }
     reap_parked(app);
-    MENU_BAR_HIDES.set(settings::menu_bar_auto_hide());
+    MENU_BAR_HIDES.set(super::menu_bar::always_hides());
     let shadow_rooms = DESKTOP.with_borrow(|desktop| {
         desktop
             .panels

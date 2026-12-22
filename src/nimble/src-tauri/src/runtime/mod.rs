@@ -220,9 +220,11 @@ impl RuntimeState {
         self.retry_pending.store(false, Ordering::Release);
     }
 
+    /// Upgrades a configuration that can't be saved to yet: one whose upgrade
+    /// failed, or one deleted with its last good copy while Nimble runs.
     pub(crate) fn retry_upgrade(&self) -> Option<Result<String, String>> {
         let current = self.lock();
-        config::held_upgrade(current.folder())?;
+        current.check_upgraded().err()?;
         Some(self.upgrade(&current))
     }
 
@@ -1184,6 +1186,22 @@ mod tests {
         assert_eq!(state.setting("textScale"), Some(json!(110)));
         let tiling = state.store().read_namespace("tiling").unwrap().unwrap();
         assert_eq!(tiling["inner"], 6);
+    }
+
+    #[test]
+    fn a_configuration_deleted_with_its_last_good_copy_is_made_again() {
+        let opened = Opened::new(&[]);
+        let state = opened.open();
+        state.set_setting("theme", json!("dark")).unwrap();
+        std::fs::remove_dir_all(&opened.folder).unwrap();
+        std::fs::remove_dir_all(opened.local()).unwrap();
+        assert!(state.set_setting("theme", json!("light")).is_err());
+
+        state.retry_upgrade().unwrap().unwrap();
+        assert!(state.store().uses_includes());
+        state.set_setting("theme", json!("light")).unwrap();
+        assert_eq!(state.setting("theme"), Some(json!("light")));
+        assert!(state.retry_upgrade().is_none());
     }
 
     #[cfg(unix)]

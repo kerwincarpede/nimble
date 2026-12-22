@@ -3,6 +3,7 @@ import { newItem } from "../leader/keymap";
 import { hyperConfigEqual, hyperConfigFromStatus } from "../leader/hyperOptions";
 import { suggestKey, triggerProblem } from "../leader/triggers";
 import { DEFAULT_HOLD_MS, newLeader, type HyperConfig, type Leader, type LeaderConfig, type LeaderStatus, type MenuItem, type Trigger } from "../leader/types";
+import { barSettings } from "../bar/api";
 import { liveWorkspaces, saveTiling, type WorkspaceEdit, type WorkspaceSnapshot } from "../live-workspaces/api";
 import { workspaceLabels } from "../live-workspaces/labels";
 import { rememberWorkspaceIds } from "../live-workspaces/keyBindings";
@@ -17,6 +18,8 @@ export const LETTERS = "abcdefghijklmnopqrstuvwxyz".split("");
 export interface SetupDraft extends StyleChoice {
   tile: boolean | null;
   names: string[];
+  bar: boolean;
+  hideMenuBar: boolean;
   trigger: Trigger | null;
   apps: Record<string, InstalledApp>;
 }
@@ -27,6 +30,8 @@ export function startingDraft(platform: Platform, layout: KeyLayout, limited: bo
     style: limited ? "none" : "nimble",
     modifier: defaultModifier(platform, layout),
     names: names.length ? names : NUMBERED,
+    bar: true,
+    hideMenuBar: true,
     trigger,
     apps: {},
   };
@@ -117,7 +122,20 @@ function withLeader(config: LeaderConfig, draft: SetupDraft, platform: Platform)
   return { leaders: saved ? config.leaders.map((each) => (each === saved ? next : each)) : [next, ...config.leaders] };
 }
 
-export async function applySetup(draft: SetupDraft, { platform, layout, portal, leaders, saveLeaders }: Pick<StyleContext, "platform" | "layout" | "portal"> & {
+export interface BarHere {
+  shows: boolean;
+  menuBar: boolean;
+  on: boolean;
+}
+
+async function setUpBar(draft: SetupDraft, { shows, menuBar, on }: BarHere): Promise<void> {
+  if (!shows || (!draft.bar && !on)) return;
+  await barSettings({ enabled: draft.bar });
+  if (draft.bar && draft.hideMenuBar && menuBar) await barSettings({ hideMenuBar: true }).catch(() => {});
+}
+
+export async function applySetup(draft: SetupDraft, { platform, layout, portal, bar, leaders, saveLeaders }: Pick<StyleContext, "platform" | "layout" | "portal"> & {
+  bar: BarHere;
   leaders: LeaderConfig;
   saveLeaders: (config: LeaderConfig) => Promise<boolean>;
 }): Promise<void> {
@@ -135,8 +153,10 @@ export async function applySetup(draft: SetupDraft, { platform, layout, portal, 
     if (draft.modifier === HYPER) await turnOnHyper();
     await saveTiling(tiling, snapshot.revision, true);
   }
-  if (draft.tile) await startTiling();
-  else if (draft.tile === false) await stopTiling(!!snapshot.status.enabled || snapshot.status.ownership === "manager");
+  if (draft.tile) {
+    await startTiling();
+    await setUpBar(draft, bar);
+  } else if (draft.tile === false) await stopTiling(!!snapshot.status.enabled || snapshot.status.ownership === "manager");
 }
 
 async function setHyper(config: HyperConfig): Promise<void> {
