@@ -619,22 +619,30 @@ fn change_all(
             .collect();
         set_all_minimised(desktop, &ids, visibility == Visibility::Minimise)?;
     }
-    let mut shown: Vec<Transition> = changes
-        .iter()
-        .filter(|change| change.visibility != Visibility::Minimise)
-        .cloned()
-        .collect();
-    for change in &mut shown {
-        (change.id, change.before) = desktop
+    let mut moves = Vec::new();
+    for change in changes.iter() {
+        if change.visibility == Visibility::Minimise {
+            continue;
+        }
+        let (id, current) = desktop
             .resolve_isolation(&change.identity)?
             .ok_or("The window closed during the Workspace switch.")?;
+        if !accepts_frame(change.after, current, topology) {
+            moves.push(Move {
+                id,
+                frame: change.after,
+            });
+        }
     }
-    place_batch(desktop, &mut shown, topology)?;
-    let revealed = changes
-        .iter_mut()
-        .filter(|change| change.visibility != Visibility::Minimise);
-    for (change, shown) in revealed.zip(shown) {
-        change.after = shown.after;
+    // Moving them together saves a wait for each window. A window that
+    // misses it, as when the window manager stalls, is moved again below.
+    if moves.len() > 1 {
+        let _ = desktop.place(&moves);
+    }
+    for change in changes {
+        if change.visibility != Visibility::Minimise {
+            change.after = move_verified(desktop, &change.identity, change.after, topology)?;
+        }
     }
     Ok(())
 }
@@ -1753,6 +1761,7 @@ mod tests {
         move_on_lookup: Option<(WindowId, usize, Rect)>,
         lookups: BTreeMap<WindowId, usize>,
         place_batches: Vec<Vec<WindowId>>,
+        late_in_batch: Option<WindowId>,
         visible_snapshots: Vec<BTreeSet<WindowId>>,
     }
 
@@ -1823,6 +1832,9 @@ mod tests {
                     assert!(!disk.entries.is_empty());
                 }
                 self.written.push(movement);
+                if moves.len() > 1 && self.late_in_batch == Some(movement.id) {
+                    continue;
+                }
                 let parking = hidden(movement.frame, &self.topology);
                 let mut frame = movement.frame;
                 if parking && self.clamp == Some(movement.id) {
@@ -2010,8 +2022,7 @@ mod tests {
         assert_eq!(fake.minimised, Some([4].into()));
     }
 
-    #[test]
-    fn windows_that_moved_while_hidden_go_back_to_their_places_together() {
+    fn return_windows_resized_while_hidden(late: Option<WindowId>) -> Vec<Vec<WindowId>> {
         let (mut fake, mut windows, screens) = window_setup();
         fake.minimised = Some(BTreeSet::new());
         let frames = fake.frames.clone();
@@ -2024,11 +2035,25 @@ mod tests {
             fake.frames.insert(window.id, window.frame);
         }
         fake.place_batches.clear();
+        fake.late_in_batch = late;
         desks.selected.insert("A".into(), "1".into());
         switch(&mut isolation, &mut fake, &windows, &screens, &desks).unwrap();
-        assert_eq!(fake.place_batches, [[1, 2]]);
         assert_eq!(fake.frames, frames);
         assert_eq!(fake.minimised, Some(BTreeSet::new()));
+        fake.place_batches
+    }
+
+    #[test]
+    fn windows_resized_while_hidden_go_back_to_their_places_together() {
+        assert_eq!(return_windows_resized_while_hidden(None), [[1, 2]]);
+    }
+
+    #[test]
+    fn a_window_that_misses_the_shared_move_is_moved_again() {
+        assert_eq!(
+            return_windows_resized_while_hidden(Some(2)),
+            [vec![1, 2], vec![2]]
+        );
     }
 
     #[test]
