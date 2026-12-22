@@ -39,6 +39,8 @@ pub mod workspace;
 mod x11_client;
 #[cfg(target_os = "linux")]
 mod x11_displays;
+#[cfg(target_os = "linux")]
+pub mod x11_shortcuts;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AppInfo {
@@ -77,11 +79,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(background::autostart_plugin())
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(leader::shortcut::on_shortcut)
-                .build(),
-        )
+        .plugin(leader::shortcut::plugin())
         .manage(update::PendingUpdate::default())
         .manage(leader::LeaderState::default())
         .manage(background::BackgroundState::default())

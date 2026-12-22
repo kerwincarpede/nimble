@@ -1973,7 +1973,7 @@ fn run(driver: &Driver) -> Result<()> {
     }
 }
 
-fn enable_detectable_repeat(conn: &RustConnection) -> Result<bool> {
+pub(crate) fn enable_detectable_repeat(conn: &RustConnection) -> Result<bool> {
     if !conn.xkb_use_extension(1, 0)?.reply()?.supported {
         return Ok(false);
     }

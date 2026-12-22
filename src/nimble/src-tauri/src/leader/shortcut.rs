@@ -1,7 +1,7 @@
-use tauri::{AppHandle, Runtime};
-use tauri_plugin_global_shortcut::{
-    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState,
-};
+use tauri::{AppHandle, Runtime, plugin::TauriPlugin};
+use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
+#[cfg(not(target_os = "linux"))]
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use super::model::{LeaderTrigger, TriggerMode};
 
@@ -51,12 +51,11 @@ pub fn replace<R: Runtime>(
     old: &[Shortcut],
     new: &[Shortcut],
 ) -> Result<(), String> {
-    let plugin = app.global_shortcut();
     let mut added = Vec::new();
     for &shortcut in new.iter().filter(|key| !old.contains(key)) {
-        if let Err(error) = plugin.register(shortcut) {
+        if let Err(error) = register(app, shortcut) {
             for registered in added {
-                let _ = plugin.unregister(registered);
+                let _ = unregister(app, registered);
             }
             return Err(format!(
                 "Could not use {shortcut}. Choose another shortcut or check your desktop settings. ({error})"
@@ -66,14 +65,14 @@ pub fn replace<R: Runtime>(
     }
     let mut removed = Vec::new();
     for &shortcut in old.iter().filter(|key| !new.contains(key)) {
-        if let Err(error) = plugin.unregister(shortcut) {
+        if let Err(error) = unregister(app, shortcut) {
             for key in removed {
-                let _ = plugin.register(key);
+                let _ = register(app, key);
             }
             for key in added {
-                let _ = plugin.unregister(key);
+                let _ = unregister(app, key);
             }
-            return Err(error.to_string());
+            return Err(error);
         }
         removed.push(shortcut);
     }
@@ -86,14 +85,55 @@ fn opens_menu_alone(modifiers: Modifiers) -> bool {
         && !modifiers.contains(Modifiers::CONTROL)
 }
 
-pub fn on_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut: &Shortcut, event: ShortcutEvent) {
-    if event.state() == ShortcutState::Pressed {
-        #[cfg(target_os = "windows")]
-        if opens_menu_alone(shortcut.mods) {
-            crate::foreground::keep_menu_closed(super::input::REPLAY_TAG);
-        }
-        super::activate_shortcut(app, shortcut.id());
-    }
+#[cfg(target_os = "linux")]
+pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
+    tauri::plugin::Builder::new("global-shortcut").build()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
+    tauri_plugin_global_shortcut::Builder::new()
+        .with_handler(|app, shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                #[cfg(target_os = "windows")]
+                if opens_menu_alone(shortcut.mods) {
+                    crate::foreground::keep_menu_closed(super::input::REPLAY_TAG);
+                }
+                super::activate_shortcut(app, shortcut.id());
+            }
+        })
+        .build()
+}
+
+#[cfg(target_os = "linux")]
+fn register<R: Runtime>(app: &AppHandle<R>, shortcut: Shortcut) -> Result<(), String> {
+    let app = app.clone();
+    crate::x11_shortcuts::shortcuts()
+        .register(shortcut, move |pressed| {
+            if pressed {
+                super::activate_shortcut(&app, shortcut.id());
+            }
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn register<R: Runtime>(app: &AppHandle<R>, shortcut: Shortcut) -> Result<(), String> {
+    app.global_shortcut()
+        .register(shortcut)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn unregister<R: Runtime>(_app: &AppHandle<R>, shortcut: Shortcut) -> Result<(), String> {
+    crate::x11_shortcuts::shortcuts().unregister(shortcut)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn unregister<R: Runtime>(app: &AppHandle<R>, shortcut: Shortcut) -> Result<(), String> {
+    app.global_shortcut()
+        .unregister(shortcut)
+        .map_err(|error| error.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
