@@ -3831,6 +3831,18 @@ fn read_workspaces(
 
 static MANAGER: std::sync::OnceLock<std::sync::Arc<Manager>> = std::sync::OnceLock::new();
 
+pub(crate) fn wake() {
+    if let Some(manager) = MANAGER.get() {
+        manager.wake();
+    }
+}
+
+pub(crate) fn land_windows() {
+    if let Some(manager) = MANAGER.get() {
+        let _ = manager.tiler.lock().unwrap().desktop().settle();
+    }
+}
+
 static EARLY_RECIPES: Mutex<usize> = Mutex::new(0);
 
 #[derive(Clone, Copy)]

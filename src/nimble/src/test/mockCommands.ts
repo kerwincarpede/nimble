@@ -91,6 +91,7 @@ type Commands = {
   set_theme: (args: { theme: Theme }) => Theme;
   manage_nimble: () => boolean;
   set_manage_nimble: (args: { enabled: boolean }) => boolean;
+  set_main_window_standalone: (args: { standalone: boolean }) => null;
   gnome_extension: () => GnomeExtensionState;
   gnome_extension_install: () => GnomeExtensionState;
   gnome_extension_remove: () => GnomeExtensionState;
