@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::os::fd::AsRawFd;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 use x11rb::connection::Connection;
@@ -14,6 +14,7 @@ use super::keyboard;
 use super::server::{Connected, View, lock, with_connection};
 
 const CHECK: Duration = Duration::from_secs(5);
+const BETWEEN_WINDOWS: Duration = Duration::from_millis(30);
 
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
 
@@ -77,9 +78,35 @@ impl Due {
     }
 }
 
+#[derive(Default)]
+struct FocusGap {
+    until: Option<Instant>,
+}
+
+impl FocusGap {
+    fn over(&mut self, active: Option<u32>, now: Instant) -> bool {
+        if active.is_none() && now < *self.until.get_or_insert(now + BETWEEN_WINDOWS) {
+            return false;
+        }
+        self.until = None;
+        true
+    }
+
+    fn ended(&self, now: Instant) -> bool {
+        self.until.is_some_and(|until| now >= until)
+    }
+
+    fn wait(&self, now: Instant) -> Duration {
+        self.until.map_or(CHECK, |until| {
+            until.saturating_duration_since(now) + Duration::from_millis(1)
+        })
+    }
+}
+
 struct Watcher<'a> {
     app: &'a AppHandle,
     x: &'a Connected,
+    gap: FocusGap,
     clients: BTreeSet<u32>,
     fullscreen: BTreeSet<u32>,
 }
@@ -89,6 +116,7 @@ impl<'a> Watcher<'a> {
         Self {
             app,
             x,
+            gap: FocusGap { until: None },
             clients: BTreeSet::new(),
             fullscreen: BTreeSet::new(),
         }
@@ -101,9 +129,12 @@ impl<'a> Watcher<'a> {
             while let Some(event) = self.x.conn.poll_for_event().ok()? {
                 self.note(&event, &mut due);
             }
+            if self.gap.ended(Instant::now()) {
+                self.show_front_app();
+            }
             if due.any() && super::enabled() {
                 self.act(std::mem::take(&mut due));
-            } else if !self.wait()? {
+            } else if !self.wait()? && self.gap.until.is_none() {
                 due = Due::EVERYTHING;
             }
         }
@@ -139,7 +170,7 @@ impl<'a> Watcher<'a> {
             events: libc::POLLIN,
             revents: 0,
         };
-        let limit = i32::try_from(CHECK.as_millis()).unwrap_or(i32::MAX);
+        let limit = i32::try_from(self.gap.wait(Instant::now()).as_millis()).unwrap_or(i32::MAX);
         let ready = unsafe { libc::poll(&raw mut socket, 1, limit) };
         if ready < 0 {
             let interrupted =
@@ -203,11 +234,18 @@ impl<'a> Watcher<'a> {
             }
         }
         if due.active {
-            super::update_front_app(self.app, self.x);
+            self.show_front_app();
             super::settle_keyboard(self.app, self.x);
         }
         if due.bars {
             super::hold_bars(self.app, due.again);
+        }
+    }
+
+    fn show_front_app(&mut self) {
+        let active = self.x.active();
+        if self.gap.over(active, Instant::now()) {
+            super::update_front_app(self.app, self.x, active);
         }
     }
 
@@ -224,5 +262,41 @@ impl<'a> Watcher<'a> {
             let _ = self.x.conn.change_window_attributes(*client, &mask);
         }
         self.clients = clients;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MOMENT: Duration = Duration::from_millis(1);
+
+    #[test]
+    fn focus_passing_through_no_window_keeps_the_front_app() {
+        let mut gap = FocusGap::default();
+        let now = Instant::now();
+        assert!(!gap.over(None, now));
+        assert!(gap.over(Some(7), now + MOMENT));
+        assert_eq!(gap.wait(now + MOMENT), CHECK);
+        assert!(!gap.over(None, now + BETWEEN_WINDOWS));
+    }
+
+    #[test]
+    fn an_empty_desktop_shows_no_front_app_after_the_gap() {
+        let mut gap = FocusGap::default();
+        let now = Instant::now();
+        assert!(!gap.over(None, now));
+        assert!(!gap.over(None, now + MOMENT));
+        let checked = now + MOMENT + gap.wait(now + MOMENT);
+        assert!(!gap.ended(now + MOMENT));
+        assert!(gap.ended(checked));
+        assert!(checked <= now + BETWEEN_WINDOWS + MOMENT);
+        assert!(gap.over(None, checked));
+        assert_eq!(gap.wait(checked), CHECK);
+    }
+
+    #[test]
+    fn a_focused_window_shows_at_once() {
+        assert!(FocusGap::default().over(Some(7), Instant::now()));
     }
 }
