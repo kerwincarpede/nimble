@@ -1,4 +1,4 @@
-// The sample apps, window layouts, springs and leader menu that the landing page and the Layouts demo share.
+// The sample apps, window layouts, springs and leader menu that the docs demos and walkthroughs share.
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];

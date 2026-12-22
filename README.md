@@ -17,7 +17,7 @@ A free, open-source tiling window manager and launcher for Windows, macOS and Li
 
 <br>
 
-<a href="https://kerwincarpede.github.io/nimble/"><img src="src/nimble-docs/public/social.jpg" width="900" alt="Nimble's home page: a Bench that opens an online shop's windows, the Workspace bar's calendar, and Leader Cuts"></a>
+<a href="https://kerwincarpede.github.io/nimble/"><img src="src/nimble-docs/public/social.jpg" width="900" alt="Nimble's home page: sample windows for code, a browser, design, chat and music tiled side by side under the Workspace bar"></a>
 
 </div>
 
@@ -123,7 +123,7 @@ On Wayland, leaders use a shortcut unless you turn on the [keyboard helper](http
 
 [See what works on each system →](https://kerwincarpede.github.io/nimble/platforms/)
 
-Coming from another tiling window manager? See [Coming from AeroSpace or yabai](https://kerwincarpede.github.io/nimble/aerospace-yabai/) and [Nimble on Hyprland, niri and Sway](https://kerwincarpede.github.io/nimble/hyprland-niri/).
+Coming from another tiling window manager? See [Coming from AeroSpace or yabai](https://kerwincarpede.github.io/nimble/aerospace-yabai/), [GlazeWM or komorebi](https://kerwincarpede.github.io/nimble/glazewm-komorebi/), [FancyZones](https://kerwincarpede.github.io/nimble/fancyzones/) and [Nimble on Hyprland, niri and Sway](https://kerwincarpede.github.io/nimble/hyprland-niri/).
 
 ## Updates and privacy
 

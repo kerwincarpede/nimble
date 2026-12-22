@@ -1,0 +1,54 @@
+---
+title: Coming from GlazeWM or komorebi
+description: How Nimble, a free tiling window manager for Windows, macOS and Linux, compares with GlazeWM and komorebi, and how to switch.
+head:
+  - tag: title
+    content: GlazeWM and komorebi alternative for Windows, macOS and Linux | Nimble
+---
+
+<p class="lead">If you tile windows on Windows with GlazeWM or komorebi, you can keep most of your habits. Nimble puts the tiling, the keys, the bar and a launcher in one app, and you can set it up without writing a config file.</p>
+
+## How they compare
+
+| | Nimble | GlazeWM | komorebi |
+| --- | --- | --- | --- |
+| Systems | Windows, macOS and Linux | Windows and macOS | Windows, with a separate version for Mac |
+| Set up in | A settings app, or TOML files | A YAML file | JSON files |
+| Keyboard shortcuts | Built in | Built in | From another app, such as whkd or AutoHotkey |
+| Bar | Built in | Zebar, a separate app the installer can add | komorebi-bar, which comes with it |
+| Licence | MIT | GPL-3.0 | Its own licence; using it at work needs a paid one |
+
+GlazeWM and komorebi details come from their own documentation, checked in December 2026.
+
+**Stay with GlazeWM** if you want i3-style tiling kept in one YAML file. **Stay with komorebi** if you've built scripts around `komorebic`, or rely on a layout Nimble doesn't have, such as its grid.
+
+## What feels the same
+
+- **Workspaces on number keys.** `Alt+1` switches and `Alt+Shift+1` sends a window and follows it, as in GlazeWM's default config. See [Workspace shortcuts](/nimble/workspace-shortcuts/).
+- **`H` `J` `K` `L`.** Choose the **Vim** [key style](/nimble/workspace-shortcuts/#key-styles) to move focus with `Alt` and to move windows with `Alt+Shift`.
+- **Layouts that fill themselves.** [**Split**](/nimble/layouts/#split) opens each new window in half of the one you're using. [**Main and stack**](/nimble/layouts/#main-and-stack) keeps large main windows beside the rest.
+- **Rules for apps.** Choose which apps tile or float with [app rules](/nimble/workspace-rules/#app-rules).
+- **A command for scripts.** The [`nimble` command](/nimble/commands/) switches Workspaces, moves windows and changes layouts.
+
+## What Nimble adds
+
+- **[Benches](/nimble/benches/).** Save the apps, folders, websites and window positions a project needs, and open them all at once.
+- **[Leader Cuts](/nimble/leader-cuts/).** Tap one key, then another, to open an app, folder or website, or run a command.
+- **[Zones](/nimble/zones/).** Draw areas on a wide display and let windows fill them.
+- **Linux too.** Use the same Workspaces and layouts on [X11 and several Wayland desktops](/nimble/platforms/).
+
+## Before you switch on Windows
+
+- Nimble can't move windows that run as administrator.
+- The [Workspace bar](/nimble/workspace-bar/#windows) sits beside the taskbar, and you can't move the keyboard to it with a shortcut.
+- Nimble doesn't read GlazeWM or komorebi config files, so you set up your keys and rules again.
+
+## Switch to Nimble
+
+1. [Install Nimble](/nimble/install/) and follow [your first five minutes](/nimble/get-started/#your-first-five-minutes).
+2. Quit GlazeWM or komorebi, and stop it starting when you sign in. If you used whkd or AutoHotkey for its keys, stop that too. Nimble stays off while another tiling window manager runs, and **Workspaces** names the one it found.
+3. Choose **Turn on** in **Workspaces**.
+4. [Make a Workspace](/nimble/workspaces/#make-a-workspace) for each one you had, and give each the same number key.
+5. Add [app rules](/nimble/workspace-rules/#app-rules) for apps that should float.
+
+If something goes wrong, see [Troubleshooting](/nimble/troubleshooting/). On a Mac, see [Coming from AeroSpace or yabai](/nimble/aerospace-yabai/).

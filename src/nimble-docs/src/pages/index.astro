@@ -1,136 +1,186 @@
 ---
-// The landing page: a desktop that Nimble runs. src/landing/main.js moves the windows as you scroll.
-import Logo from '../components/Logo.astro';
-import ThemeButton from '../components/ThemeButton.astro';
-import ThemeScript from '../components/ThemeProvider.astro';
+// The home page: a set of sample windows that rearrange themselves for each section. src/landing/main.js moves them.
 import { RELEASE_PAGE } from '../landing/release.js';
-import sans from '../fonts/instrument-sans-latin-wght-normal.woff2?url';
-import '../landing/kit.css';
-import '../landing/style.css';
+import host from '../fonts/host-grotesk-latin-wght-normal.woff2?url';
+import '../landing/page.css';
+import '../landing/apps.css';
+import '../landing/bar.css';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const docs = `${base}get-started/`;
 const title = 'Nimble: a tiling window manager for macOS, Windows and Linux';
 const description = 'Nimble is a free tiling window manager with Workspaces, a Workspace bar and a keyboard launcher. It opens what a project needs, puts each window in its place and keeps it all one key away, on macOS, Windows and Linux.';
 const url = new URL(base, Astro.site).href;
+// Tells search engines what Nimble is, where it runs and that it's free.
+const app = {
+	'@context': 'https://schema.org',
+	'@type': 'SoftwareApplication',
+	name: 'Nimble',
+	description,
+	url,
+	image: `${url}social.jpg`,
+	applicationCategory: 'UtilitiesApplication',
+	operatingSystem: 'macOS, Windows, Linux',
+	downloadUrl: `${url}install/`,
+	license: 'https://opensource.org/license/mit',
+	sameAs: 'https://github.com/kerwincarpede/nimble',
+	offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+};
 ---
 
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{title}</title>
 <meta name="description" content={description}>
+<meta name="color-scheme" content="dark">
 <link rel="canonical" href={url}>
 <link rel="icon" href={`${base}favicon.svg`}>
 <link rel="sitemap" href={`${base}sitemap-index.xml`}>
-<link rel="preload" href={sans} as="font" type="font/woff2" crossorigin>
+<link rel="preload" href={host} as="font" type="font/woff2" crossorigin>
 <meta property="og:type" content="website">
 <meta property="og:title" content={title}>
 <meta property="og:description" content={description}>
 <meta property="og:url" content={url}>
 <meta property="og:image" content={`${url}social.jpg`}>
 <meta name="twitter:card" content="summary_large_image">
-<ThemeScript />
-<script is:inline>
-	// `seen` leaves out the opening: it has played on this visit, the link goes to a section, or motion is reduced.
-	(() => {
-		let seen;
-		try { seen = sessionStorage.getItem('nimble-intro'); } catch {}
-		if (new URLSearchParams(location.search).has('intro')) seen = null;
-		if (seen || location.hash.length > 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('seen');
-	})();
-</script>
-<noscript><style is:inline>
-	.intro, .track, .menu, .hud, .cue, .focus, .notch, [data-mess], [data-theme-button] { display: none !important; }
-	.stage, .desk, .w.copy { position: relative; inset: auto; visibility: visible; }
-	.w.copy { margin: 64px 12px 12px; }
-	.steps p { max-height: none !important; opacity: 1 !important; }
-</style></noscript>
+<script is:inline type="application/ld+json" set:html={JSON.stringify(app)} />
+<noscript><style is:inline>.set, .slot, [data-tidy], .js { display: none !important; } section { display: block !important; height: auto !important; min-height: 0 !important; margin-bottom: 0 !important; padding-block: 44px !important; } #home { padding-top: 100px !important; }</style></noscript>
 </head>
 <body>
-<div class="stage">
-  <div class="wall" aria-hidden="true"><i></i><i></i><i></i><i class="slot"></i><i class="stray"></i></div>
+<a class="skip" href="#install">Skip to install</a>
+<div class="sky" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
 
-  <header class="bar">
-    <div class="caps"><a class="cap logo" href="#home" aria-label="Nimble"><Logo /></a><span class="cap front" aria-hidden="true"><em></em><b>Nimble</b></span></div>
-    <nav class="notch" aria-label="Workspaces">
-      <span class="pill" aria-hidden="true"></span>
-      <a href="#home" title="Home">1</a><a href="#leader-cuts" title="Leader Cuts">2</a><a href="#benches" title="Benches">3</a><a href="#workspaces" title="Workspaces">4</a><a href="#bar" title="Workspace bar">5</a><a href="#themes" title="Themes">6</a><a href="#focus" title="Window focus">7</a><a href="#install" title="Install">8</a>
-      <div class="drop" aria-live="polite"><div class="mini" aria-hidden="true"><i></i><i></i><i></i></div><span></span></div>
-    </nav>
-    <div class="caps end"><span class="cap links"><a href={docs}>Docs</a><a href="https://github.com/kerwincarpede/nimble">GitHub</a><ThemeButton /></span><a class="cap get" href="#install">Install</a></div>
-  </header>
+<header class="nav">
+  <a class="logo" href="#home" aria-label="Nimble"><svg class="logo-m" viewBox="0 0 120 120" aria-hidden="true"><rect x="14" y="16" width="42" height="88" rx="11"/><rect x="64" y="64" width="42" height="40" rx="11" opacity=".34"/><rect class="stray" x="64" y="16" width="42" height="40" rx="11"/></svg><span aria-hidden="true">n<span class="li">ı<i></i></span>mble</span></a>
+  <nav aria-label="Site"><button type="button" class="tidy js" data-tidy><kbd>N</kbd><span>Tidy up</span></button><a class="lk" href={docs}>Docs</a><a class="lk" href="https://github.com/kerwincarpede/nimble">GitHub</a><a class="get" href="#install">Install</a></nav>
+</header>
 
-  <main class="desk">
-    <section class="w copy c-home" data-id="home" aria-labelledby="t1">
-      <div class="w-bar"><i></i><i></i><i></i><span>Nimble</span></div>
-      <div class="w-body">
-        <h1 id="t1">Every window, right where you want it.</h1>
-        <div class="foot">
-          <p>Nimble opens what a project needs, puts each window in its place, and keeps it all one key away. Free for Windows, macOS and Linux.</p>
-          <div class="acts"><a class="btn" href="#install">Install Nimble</a><button class="btn alt" type="button" data-mess><span>Mess it up</span></button></div>
-        </div>
+<div class="casts" aria-hidden="true"></div>
+<div class="stage" data-theme="monolith"></div>
+
+<main>
+  <section id="home">
+    <div class="copy">
+      <h1>Every window, right where you want it.</h1>
+      <div class="by">
+        <p>Nimble is a free, open-source tiling window manager and launcher for Windows, macOS and Linux. It opens what a project needs, puts each window in its place, and keeps it all one key away.</p>
+        <p class="acts"><button type="button" class="press js" data-tidy><kbd>N</kbd><span>Put them in place</span></button><a href="#install">Install Nimble</a></p>
       </div>
-    </section>
+    </div>
+    <div class="set"></div>
+  </section>
 
-    <section class="w copy" data-id="leader" aria-labelledby="t2">
-      <div class="w-bar"><i></i><i></i><i></i><span>Leader Cuts</span></div>
-      <div class="w-body"><h2 id="t2">Tap one key. Then one more.</h2><ol class="steps"><li><button type="button">Tap your leader key</button><p><kbd class="kc">Right ⌘</kbd> opens your menu. The app you’re in keeps focus while you choose.</p></li><li><button type="button">Press a key</button><p><kbd class="kc">C</kbd> opens Code. Nothing to memorise: the menu shows you.</p></li><li><button type="button">Open more than apps</button><p>Folders, websites and whole Benches get keys too. <kbd class="kc">T</kbd> runs a command and starts your server.</p></li><li><button type="button">It wears your theme</button><p>The menu matches your Workspace bar. This one is Ember.</p></li></ol></div>
-    </section>
+  <section id="leader-cuts">
+    <div class="copy">
+      <h2>Tap one key.<br>Then one more.</h2>
+      <p>The leader menu waits for one key: an app, a folder, a few websites, a command or a whole Bench. <span class="js">Press an app’s key again to <span class="keep"><button type="button" data-demo="hide">put it away</button>.</span> Step into <span class="keep"><button type="button" data-demo="menu">a menu inside the menu</button>.</span> Know the key already? <button type="button" data-demo="hold">Keep holding</button> the leader and no menu shows. Dashed keys are free, so <span class="keep"><button type="button" data-demo="make">make one yours</button>.</span></span></p>
+      <p class="note js" data-knote aria-live="polite"></p>
+      <p class="fine">Holding works on macOS, Windows and Linux with X11.</p>
+    </div>
+    <div class="set"></div>
+    <div class="slot"></div>
+  </section>
 
-    <section class="w copy" data-id="bench" aria-labelledby="t3">
-      <div class="w-bar"><i></i><i></i><i></i><span>Benches</span></div>
-      <div class="w-body"><h2 id="t3">Sit down to a desk that’s already set.</h2><ol class="steps"><li><button type="button">Online shop</button><p><kbd class="kc">S</kbd> opens the browser, your code and a terminal, each in its saved place.</p></li><li><button type="button">Photo edit</button><p>Switch Bench, and the whole desk changes with it.</p></li><li><button type="button">Week ahead</button><p><kbd class="kc">W</kbd> on a Monday morning: calendar, notes and music.</p></li></ol></div>
-    </section>
+  <section id="hyper">
+    <div class="copy">
+      <h2>Hold one key<br>to press four.</h2>
+      <p>Make <kbd>Caps Lock</kbd> your Hyper key. Held, it sends <span class="keep"><kbd data-m0>⌃</kbd> <kbd data-m1>⌥</kbd> <kbd data-m2>⇧</kbd> <kbd data-m3>⌘</kbd></span> together, so a letter opens its app straight away, with no menu. A quick tap can still be <span class="keep"><kbd>Escape</kbd>.</span></p>
+      <p class="note js" data-hnote aria-live="polite"></p>
+      <p class="fine"><span class="js keyed">Browsers can’t see Caps Lock being held, so H stands in here.</span> <span>Off until you set it up. Works on macOS, Windows, Linux with X11, and Wayland with the keyboard helper.</span></p>
+    </div>
+    <div class="set"></div>
+    <div class="slot"></div>
+  </section>
 
-    <section class="w copy" data-id="spaces" aria-labelledby="t4">
-      <div class="w-bar"><i></i><i></i><i></i><span>Workspaces</span></div>
-      <div class="w-body"><h2 id="t4">Windows that arrange themselves.</h2><ol class="steps"><li><button type="button">Tiles</button><p>Every window in view. Open another and the rest scoot over. Live Workspaces run on macOS, Windows and Linux.</p></li><li><button type="button">Accordion</button><p>One window in front, with the edges of the others showing.</p></li><li><button type="button">Scrolling</button><p>One window in the centre, with its neighbours at each side. Move focus and the next one scrolls in.</p></li><li><button type="button">Zones</button><p>Give your main window more room, stack windows in a zone and keep empty slots ready.</p></li><li><button type="button">Switch Workspace</button><p><kbd class="kc">⌥ 2</kbd> swaps in another job’s windows, right where you left them.</p></li></ol><a href={`${base}zones/#try-it-here`}>Try the Zones editor</a></div>
-    </section>
+  <section id="benches">
+    <div class="copy">
+      <h2>Sit down to a desk that’s already set.</h2>
+      <p>A Bench is a saved recipe for a project. One key opens its apps, sites and commands, and puts each window in its place<span class="dk">, on the right display</span>.</p>
+    </div>
+    <div class="set"></div>
+    <div class="picks js" role="group" aria-label="Benches">
+      <button type="button" data-bench="shop"><b>Online shop</b><span>Browser, code and a terminal.</span></button>
+      <button type="button" data-bench="photo"><b>Photo edit</b><span>Design, notes, music out of the way.</span></button>
+      <button type="button" data-bench="week"><b>Week ahead</b><span>Calendar, notes and music.</span></button>
+    </div>
+  </section>
 
-    <section class="w copy" data-id="bar" aria-labelledby="t5">
-      <div class="w-bar"><i></i><i></i><i></i><span>Workspace bar</span></div>
-      <div class="w-body"><h2 id="t5">Your computer at a glance.</h2><ol class="steps"><li><button type="button">CPU</button><p>Every core, and the apps keeping them busy.</p></li><li><button type="button">Memory</button><p>What’s using it, and how much is left.</p></li><li><button type="button">Battery</button><p>Time left, the last 12 hours and battery health.</p></li><li><button type="button">Sound</button><p>Change the volume or work out which speakers are getting the encore.</p></li><li><button type="button">Clock</button><p>The date, week numbers and a calendar.</p></li><li><button type="button">AI usage</button><p>How much Claude, Codex, Copilot and Antigravity you have left.</p></li><li><button type="button">GitHub</button><p>Builds, pull requests and issues for the repositories you add. Network, Bluetooth and Teams widgets are there too.</p></li></ol><a href={`${base}workspace-bar/#try-it-here`}>Try the Workspace bar</a></div>
-    </section>
+  <section id="layouts">
+    <div class="copy"><h2>Windows that arrange themselves.</h2></div>
+    <div class="set"></div>
+    <div class="modes js" role="group" aria-label="Layouts"><button type="button" data-mode="tiles">Tiles</button><button type="button" data-mode="accordion">Accordion</button><button type="button" data-mode="scrolling">Scrolling</button><button type="button" data-mode="zones">Zones</button><p data-say aria-live="polite"></p></div>
+  </section>
 
-    <section class="w copy" data-id="looks" aria-labelledby="t6">
-      <div class="w-bar"><i></i><i></i><i></i><span>Themes</span></div>
-      <div class="w-body"><h2 id="t6">Six themes. Pick one, and it all follows.</h2><ol class="steps"><li><button type="button">Monolith</button><p>Smoked glass capsules, with your Workspaces in a tab that hangs from the top.</p></li><li><button type="button">Ember</button><p>A warm strip of slanted segments. The Workspace you’re on glows amber.</p></li><li><button type="button">Halo</button><p>A centred island of icons whose shape shows their state. At a notch, it becomes the camera housing.</p></li><li><button type="button">Dynamic Capsule</button><p>One crystal pill in the middle, with a glowing disc that springs to each Workspace.</p></li><li><button type="button">Overdrive</button><p>A full-width band of slanted meters, for watching load at a glance.</p></li><li><button type="button">Orchid</button><p>Plump pastel islands, with the clock in the middle.</p></li><li><button type="button">Make it yours</button><p>Each theme has its own palettes and sits on any edge. The leader menu, panels and focused window wear it too.</p></li></ol><a href={`${base}themes/`}>See every theme</a></div>
-    </section>
+  <section id="zones">
+    <div class="copy">
+      <h2>Draw the layout once.<br>Nimble fills it.</h2>
+      <p>Cut the display where you want, and windows fill your zones in number order. <span class="dk">Close one and its place stays. </span>In the app, hold <kbd data-zmod>⌘</kbd> while you drag a window to drop it in a zone<span class="dk">, on macOS, Windows and Linux with X11</span>.</p>
+    </div>
+    <div class="set"></div>
+    <div class="zbar js">
+      <p class="note" data-znote aria-live="polite">Click anywhere on the display to cut it.</p>
+      <div class="zb" role="group" aria-label="Edit zones"><button type="button" data-zturn aria-pressed="false"><kbd>⇧</kbd>Turn the line</button><button type="button" data-zundo><kbd>U</kbd>Undo</button><button type="button" data-zopen><kbd>O</kbd>Open a window</button></div>
+      <div class="zs" role="group" aria-label="Start from" data-zstart></div>
+      <div class="zp" role="group" aria-label="Display"><button type="button" data-zplace="wide"><span class="dk">Ultrawide</span><span class="thin">Tall</span></button><button type="button" data-zplace="lap">Laptop</button></div>
+    </div>
+  </section>
 
-    <section class="w copy" data-id="glow" aria-labelledby="t7">
-      <div class="w-bar"><i></i><i></i><i></i><span>Window focus</span></div>
-      <div class="w-body"><h2 id="t7">Always know where you’re typing.</h2><ol class="steps"><li><button type="button">Frame</button><p>A thin line around the focused window, in your theme’s accent. It follows you on Windows, macOS and Linux.</p></li><li><button type="button">Aura</button><p>A soft glow, easy to spot on a big screen.</p></li></ol></div>
-    </section>
+  <section id="workspaces">
+    <div class="copy">
+      <h2>Every job keeps its place.</h2>
+      <p>Give each job its own Workspace and step between them with <kbd>⌥ 1</kbd> to <span class="keep"><kbd>⌥ 4</kbd><span class="dk">,</span><span class="thin">.</span></span><span class="dk"> or <kbd>Alt</kbd> on Windows and Linux.</span> Come back, and nothing has moved.</p>
+      <div class="nums js" role="group" aria-label="Workspaces"><button type="button" data-space="1"><kbd>1</kbd>Code</button><button type="button" data-space="2"><kbd>2</kbd>Design</button><button type="button" data-space="3"><kbd>3</kbd>Plan</button><button type="button" data-space="4"><kbd>4</kbd>Chat</button></div>
+    </div>
+    <div class="set"></div>
+  </section>
 
-    <section class="w copy" data-id="get" aria-labelledby="t8">
-      <div class="w-bar"><i></i><i></i><i></i><span>Install</span></div>
-      <div class="w-body">
-        <h2 id="t8">Now do it for real.</h2>
-        <div class="foot">
-          <p>One command on macOS and Linux. It installs the latest Nimble and opens it.</p>
-          <div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button">Copy</button></div>
-          <ul class="dl"><li><a href={RELEASE_PAGE} data-file="msi"><b>Windows</b><span>.msi for Windows 10 and 11</span></a></li><li><a href={RELEASE_PAGE} data-choose="mac" aria-haspopup="dialog"><b>macOS</b><span>For Apple silicon</span></a></li><li><a href={RELEASE_PAGE} data-choose="linux" aria-haspopup="dialog"><b>Linux</b><span>.deb, .rpm and AppImage</span></a></li></ul>
-          <p class="small">No account. One small usage summary a day, which <a href={`${base}privacy/#usage-statistics`}>you can turn off</a>. <a href={docs}>Read the docs</a></p>
-        </div>
-      </div>
-    </section>
+  <section id="bar">
+    <div class="set"></div>
+    <div class="copy">
+      <h2>Your computer at a glance.</h2>
+      <p>The Workspace bar <span class="dk">switches Workspaces and </span>keeps the readings you care about in sight. <span class="js" data-reads>Open one: <span class="keep"><button type="button" data-read="cpu">CPU</button>,</span> <span class="keep"><button type="button" data-read="memory">memory</button>,</span> <span class="keep"><button type="button" data-read="battery">battery</button>,</span> <span class="keep"><button type="button" data-read="sound">sound</button>,</span> the <span class="keep"><button type="button" data-read="clock">clock</button>,</span> <button type="button" data-read="ai">AI usage</button> or <span class="keep"><button type="button" data-read="github">GitHub</button>.</span></span></p>
+    </div>
+  </section>
 
-    <div class="focus" data-mark="frame" aria-hidden="true"></div>
-    <div class="menu" data-style="list" role="group" aria-label="Sample leader menu"></div>
-  </main>
-  <div class="hud" aria-hidden="true"></div>
-  <p class="cue" aria-hidden="true">Scroll to see it work</p>
-</div>
+  <section id="themes">
+    <div class="copy">
+      <h2>Six themes, each with its own light.</h2>
+      <p>The bar, the leader menu and the mark on your focused window all follow. <span class="js">Make that mark a <button type="button" data-look="frame">Frame</button> or an <span class="keep"><button type="button" data-look="aura">Aura</button><span class="dk">,</span><span class="thin">.</span></span><span class="dk"> then click a window and type.</span></span></p>
+      <div class="racks js" role="group" aria-label="Themes"></div>
+    </div>
+    <div class="set"></div>
+  </section>
+
+  <section id="install">
+    <div class="copy">
+      <h2>Now try it on your own windows.</h2>
+      <p>One command on macOS and Linux installs the latest Nimble and opens it.</p>
+      <div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button" class="js" data-copy>Copy</button></div>
+      <p class="or">Or with Homebrew on a Mac</p>
+      <div class="cmd"><code>brew install --cask kerwincarpede/tap/nimble</code><button type="button" class="js" data-copy>Copy</button></div>
+      <ul class="dl">
+        <li><a href={RELEASE_PAGE} data-file="msi"><b>Windows</b><span>.msi for Windows 10 and 11</span></a></li>
+        <li><a href={RELEASE_PAGE} data-choose="mac" aria-haspopup="dialog"><b>macOS</b><span>For Apple silicon</span></a></li>
+        <li><a href={RELEASE_PAGE} data-choose="linux" aria-haspopup="dialog"><b>Linux</b><span>.deb, .rpm and AppImage, x86_64</span></a></li>
+      </ul>
+      <p class="fine">Free under the MIT licence. No account. One small usage summary a day, which <a href={`${base}privacy/#usage-statistics`}>you can turn off</a>.</p>
+    </div>
+    <div class="set"></div>
+  </section>
+  <p class="sr" role="status" data-live></p>
+</main>
+<footer><span>Every app window here is a sample, except Nimble’s own.</span><nav aria-label="More"><a href={docs}>Docs</a><a href="https://github.com/kerwincarpede/nimble">GitHub</a><a href={RELEASE_PAGE}>Releases</a></nav></footer>
+
 <dialog class="choose" data-for="mac" aria-labelledby="choose-mac">
   <form method="dialog"><button class="x" aria-label="Close">✕</button></form>
   <h3 id="choose-mac">Install on your Mac</h3>
   <p class="ver" data-version>The latest Nimble</p>
   <ul>
-    <li><b>One command</b><span class="tag">Recommended</span><p>Paste it into Terminal. Nimble goes into Applications and opens, without the “could not verify” prompt.</p><div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button">Copy</button></div></li>
-    <li><b>Homebrew</b><p>Opens without the prompt too. Nimble keeps itself up to date.</p><div class="cmd"><code>brew install --cask kerwincarpede/tap/nimble</code><button type="button">Copy</button></div></li>
+    <li><b>One command</b><span class="tag">Recommended</span><p>Paste it into Terminal. Nimble goes into Applications and opens, without the “could not verify” prompt.</p><div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button" data-copy>Copy</button></div></li>
+    <li><b>Homebrew</b><p>Opens without the prompt too. Nimble keeps itself up to date.</p><div class="cmd"><code>brew install --cask kerwincarpede/tap/nimble</code><button type="button" data-copy>Copy</button></div></li>
     <li><b>Disk image</b><p>macOS asks you to allow it the first time. <a href={`${base}install/#or-download-an-installer`}>See how</a></p><a class="btn alt" href={RELEASE_PAGE} data-file="dmg">Download the .dmg</a></li>
   </ul>
   <p class="small">For Macs with Apple silicon (M1 or later).</p>
@@ -140,7 +190,7 @@ const url = new URL(base, Astro.site).href;
   <h3 id="choose-linux">Install on Linux</h3>
   <p class="ver" data-version>The latest Nimble</p>
   <ul>
-    <li><b>One command</b><span class="tag">Recommended</span><p>Picks the right package for your system, installs it and opens Nimble.</p><div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button">Copy</button></div></li>
+    <li><b>One command</b><span class="tag">Recommended</span><p>Picks the right package for your system, installs it and opens Nimble.</p><div class="cmd"><code>curl -fsSL https://kerwincarpede.github.io/nimble/install.sh | sh</code><button type="button" data-copy>Copy</button></div></li>
     <li class="files"><b>Or download a package</b>
       <a href={RELEASE_PAGE} data-file="deb"><b>.deb</b><span>Ubuntu, Debian, Mint</span></a>
       <a href={RELEASE_PAGE} data-file="rpm"><b>.rpm</b><span>Fedora, openSUSE, RHEL</span></a>
@@ -149,18 +199,7 @@ const url = new URL(base, Astro.site).href;
   </ul>
   <p class="small">For x86_64 computers. <a href={`${base}install/`}>How to install a download</a></p>
 </dialog>
-<section class="intro" aria-label="It tiles. It snaps. It launches. It goes hyper. It’s Nimble.">
-  <div aria-hidden="true">
-    <i class="slot0"></i><i class="zn"></i><i class="zn"></i><i class="zn"></i><i class="burst"></i>
-    <div class="pc"></div><div class="pc"></div><div class="pc"></div><div class="pc"></div><div class="pc"></div><div class="pc"></div><div class="pc"></div><div class="pc"></div>
-    <div class="hand"><svg viewBox="0 0 24 24" width="38" height="38"><path d="M5 2.5v16.2l4.3-3.9 2.8 6.4 3.1-1.4-2.8-6.2 5.9-.5z" fill="#fff" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
-    <div class="line"><span class="it">It</span><span class="verbs"><b data-say="tiles">tiles.</b><b data-say="snaps">snaps.</b><b data-say="launches">launches.</b><b data-say="hyper">goes hyper.</b><b class="its" data-say="its">’s<i></i><i></i><i></i></b></span></div>
-    <div class="what"><span data-say="tiles">Tiling windows everywhere</span><span data-say="snaps">Zones you draw yourself</span><span data-say="launches">One leader key for everything</span><span data-say="hyper">Caps Lock as a Hyper key</span></div>
-    <div class="wordmark">n<span>ı<i class="tittle"></i></span>mble</div>
-  </div>
-  <button class="skip" type="button">Skip</button>
-</section>
-<div class="track" aria-hidden="true"><span id="home" style="--n:1"></span><span id="leader-cuts" style="--n:4"></span><span id="benches" style="--n:3"></span><span id="workspaces" style="--n:5"></span><span id="bar" style="--n:7"></span><span id="themes" style="--n:7"></span><span id="focus" style="--n:4"></span><span id="install"></span></div>
+
 <script>import '../landing/main.js';</script>
 </body>
 </html>
