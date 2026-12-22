@@ -13,6 +13,21 @@ const docs = `${base}get-started/`;
 const title = 'Nimble: a tiling window manager for macOS, Windows and Linux';
 const description = 'Nimble is a free tiling window manager with Workspaces, a Workspace bar and a keyboard launcher. It opens what a project needs, puts each window in its place and keeps it all one key away, on macOS, Windows and Linux.';
 const url = new URL(base, Astro.site).href;
+// Tells search engines what Nimble is, where it runs and that it's free.
+const app = {
+	'@context': 'https://schema.org',
+	'@type': 'SoftwareApplication',
+	name: 'Nimble',
+	description,
+	url,
+	image: `${url}social.jpg`,
+	applicationCategory: 'UtilitiesApplication',
+	operatingSystem: 'macOS, Windows, Linux',
+	downloadUrl: `${url}install/`,
+	license: 'https://opensource.org/license/mit',
+	sameAs: 'https://github.com/kerwincarpede/nimble',
+	offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+};
 ---
 
 <!doctype html>
@@ -32,6 +47,7 @@ const url = new URL(base, Astro.site).href;
 <meta property="og:url" content={url}>
 <meta property="og:image" content={`${url}social.jpg`}>
 <meta name="twitter:card" content="summary_large_image">
+<script is:inline type="application/ld+json" set:html={JSON.stringify(app)} />
 <ThemeScript />
 <script is:inline>
 	// `seen` leaves out the opening: it has played on this visit, the link goes to a section, or motion is reduced.
