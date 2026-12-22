@@ -12,7 +12,9 @@ use std::{
     sync::mpsc::Sender,
     time::{Duration, Instant},
 };
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
+#[cfg(not(target_os = "linux"))]
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(super) enum Binding {
@@ -335,10 +337,24 @@ fn on_wayland() -> bool {
 }
 
 impl Registrar for tauri::AppHandle {
+    #[cfg(target_os = "linux")]
     fn register(&self, key: Shortcut, tx: &Sender<Event>) -> Result<(), String> {
+        use crate::x11_shortcuts::{Refusal, shortcuts};
         if on_wayland() {
             return Ok(());
         }
+        let sender = tx.clone();
+        shortcuts()
+            .register(key, move |pressed| {
+                let _ = sender.send(Event::Key(key.id(), pressed));
+            })
+            .map_err(|refusal| match refusal {
+                Refusal::InNimble(_) => "already registered in Nimble".to_owned(),
+                refusal => refusal.to_string(),
+            })
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn register(&self, key: Shortcut, tx: &Sender<Event>) -> Result<(), String> {
         let plugin = self.global_shortcut();
         if plugin.is_registered(key) {
             return Err("already registered in Nimble".to_owned());
@@ -353,10 +369,15 @@ impl Registrar for tauri::AppHandle {
             })
             .map_err(|e| e.to_string())
     }
+    #[cfg(target_os = "linux")]
     fn unregister(&self, key: Shortcut) -> Result<(), String> {
         if on_wayland() {
             return Ok(());
         }
+        crate::x11_shortcuts::shortcuts().unregister(key)
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn unregister(&self, key: Shortcut) -> Result<(), String> {
         self.global_shortcut()
             .unregister(key)
             .map_err(|e| e.to_string())

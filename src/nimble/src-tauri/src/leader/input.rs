@@ -10,6 +10,8 @@ mod windows;
 pub(super) use windows::REPLAY_TAG;
 #[cfg(target_os = "linux")]
 mod x11;
+#[cfg(target_os = "linux")]
+pub(crate) use x11::enable_detectable_repeat;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -987,7 +989,7 @@ impl HyperGate {
 }
 
 #[cfg(all(unix, any(test, target_os = "linux")))]
-fn wait_readable<const N: usize>(fds: [std::os::fd::RawFd; N], limit: Duration) -> bool {
+pub(crate) fn wait_readable<const N: usize>(fds: [std::os::fd::RawFd; N], limit: Duration) -> bool {
     let mut waited = fds.map(|fd| libc::pollfd {
         fd,
         events: libc::POLLIN,

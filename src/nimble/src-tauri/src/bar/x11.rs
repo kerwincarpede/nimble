@@ -158,8 +158,8 @@ fn is_running(pid: i32) -> bool {
     std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
-fn update_front_app(app: &AppHandle, x: &Connected) {
-    let mut current = x.front_app();
+fn update_front_app(app: &AppHandle, x: &Connected, active: Option<u32>) {
+    let mut current = active.and_then(|window| x.front_app(window));
     let state = app.state::<State>();
     let known = state.registry.lock().unwrap().front_app.clone();
     if let Some(front) = current.as_mut() {

@@ -272,8 +272,7 @@ impl Connected {
         Some((view, windows))
     }
 
-    pub(super) fn front_app(&self) -> Option<FrontApp> {
-        let window = self.active()?;
+    pub(super) fn front_app(&self, window: u32) -> Option<FrontApp> {
         let pid = self
             .values(window, self.atoms._NET_WM_PID, AtomEnum::CARDINAL)
             .first()

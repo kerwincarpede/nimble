@@ -8,8 +8,8 @@
 
 use std::sync::Mutex;
 
-use gtk::prelude::*;
-use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use gtk::{glib::thread_guard::ThreadGuard, prelude::*};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use x11rb::{
     connection::Connection,
     protocol::xproto::{ConfigureWindowAux, ConnectionExt as _, StackMode},
@@ -32,21 +32,22 @@ pub(super) struct System;
 
 impl Preview for System {
     fn create(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
-        let window = WebviewWindowBuilder::new(
+        let builder = WebviewWindowBuilder::new(
             app,
             label,
             WebviewUrl::App(format!("index.html?window=dropzone&label={label}").into()),
-        )
-        .title("Nimble drop preview")
-        .transparent(true)
-        .decorations(false)
-        .shadow(false)
-        .skip_taskbar(true)
-        .focused(false)
-        .focusable(false)
-        .visible(false)
-        .build()
-        .ok()?;
+        );
+        let window = in_menu_process(app, builder)
+            .title("Nimble drop preview")
+            .transparent(true)
+            .decorations(false)
+            .shadow(false)
+            .skip_taskbar(true)
+            .focused(false)
+            .focusable(false)
+            .visible(false)
+            .build()
+            .ok()?;
         let gtk = window.gtk_window().ok()?;
         gtk.realize();
         gtk.window()?.set_override_redirect(true);
@@ -72,6 +73,22 @@ impl Preview for System {
 
     fn solid() -> bool {
         !x11::composited()
+    }
+}
+
+fn in_menu_process<'a>(
+    app: &'a AppHandle,
+    builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let (send, receive) = std::sync::mpsc::channel();
+    if let Some(menu) = app.get_webview_window(crate::leader::OVERLAY) {
+        let _ = menu.with_webview(move |menu| {
+            let _ = send.send(ThreadGuard::new(menu.inner()));
+        });
+    }
+    match receive.try_recv() {
+        Ok(menu) => builder.with_related_view(menu.into_inner()),
+        Err(_) => builder,
     }
 }
 

@@ -63,12 +63,24 @@
 /* The one loop on the bar: while the display is kept awake, the cup's steam
    drifts up and fades, one wisp after the other. */
 :is(.bar-glyph-steam, .bar-cup-steam) {
-  animation: bar-cup-steam 2.8s cubic-bezier(.45, 0, .55, 1) infinite;
+  animation: bar-cup-steam 1.4s step-end infinite alternate;
 }
 :is(.bar-glyph-steam, .bar-cup-steam) + :is(.bar-glyph-steam, .bar-cup-steam) { animation-delay: -1.4s; }
 @keyframes bar-cup-steam {
-  0%, 100% { opacity: 1; translate: 0 0; }
-  50% { opacity: .35; translate: 0 -1.2px; }
+  0% { opacity: .999; translate: 0 -.0462px; }
+  20.3% { opacity: .95; translate: 0 -.0923px; }
+  28.1% { opacity: .9; translate: 0 -.185px; }
+  34% { opacity: .85; translate: 0 -.277px; }
+  39% { opacity: .8; translate: 0 -.369px; }
+  43.6% { opacity: .75; translate: 0 -.462px; }
+  47.9% { opacity: .7; translate: 0 -.554px; }
+  52.1% { opacity: .65; translate: 0 -.646px; }
+  56.4% { opacity: .6; translate: 0 -.738px; }
+  61% { opacity: .55; translate: 0 -.831px; }
+  66% { opacity: .5; translate: 0 -.923px; }
+  71.9% { opacity: .45; translate: 0 -1.02px; }
+  79.7% { opacity: .4; translate: 0 -1.11px; }
+  100% { opacity: .35; translate: 0 -1.2px; }
 }
 
 .bar-glyph-badge { fill: var(--glyph-bad, var(--bad)); stroke: var(--glyph-cut); stroke-width: 1.6; }

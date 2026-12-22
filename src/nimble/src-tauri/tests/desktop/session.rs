@@ -1102,6 +1102,39 @@ impl Nimble {
         Ok(nimble)
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn page_processes(&self) -> Result<usize, String> {
+        let mut parents = std::collections::HashMap::new();
+        let mut pages = Vec::new();
+        for entry in fs::read_dir("/proc").map_err(|error| error.to_string())? {
+            let Ok(stat) = entry.and_then(|entry| fs::read_to_string(entry.path().join("stat")))
+            else {
+                continue;
+            };
+            let Some((pid, rest)) = stat.split_once(" (") else {
+                continue;
+            };
+            let Some((name, rest)) = rest.rsplit_once(") ") else {
+                continue;
+            };
+            let parent = rest.split(' ').nth(1).and_then(|id| id.parse::<u32>().ok());
+            let (Ok(pid), Some(parent)) = (pid.parse::<u32>(), parent) else {
+                continue;
+            };
+            parents.insert(pid, parent);
+            if name.starts_with("WebKitWebProc") {
+                pages.push(pid);
+            }
+        }
+        Ok(pages
+            .into_iter()
+            .filter(|page| {
+                std::iter::successors(Some(*page), |pid| parents.get(pid).copied())
+                    .any(|pid| pid == self.pid)
+            })
+            .count())
+    }
+
     pub fn open_windows(&self, system: &System, count: usize) -> Result<TestWindows, String> {
         self.open_windows_seen(count, |title| {
             #[cfg(target_os = "macos")]

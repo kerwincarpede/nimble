@@ -3094,6 +3094,10 @@ pub trait Desktop: Send {
     fn set_minimised(&mut self, _: WindowId, _: bool) -> Result<(), String> {
         Err("Minimising windows is unavailable.".into())
     }
+    fn set_all_minimised(&mut self, ids: &[WindowId], minimise: bool) -> Result<(), String> {
+        ids.iter()
+            .try_for_each(|&id| self.set_minimised(id, minimise))
+    }
     fn identify(&mut self, _pid: i32, _window: &WindowHandle) -> Result<WindowId, String> {
         Err("Window identity is unavailable.".into())
     }
